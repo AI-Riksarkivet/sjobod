@@ -22,38 +22,35 @@ Every service builds `app` at module import. Pick the fixture by how settings re
 **Settings through an `lru_cache`d getter**: `get_settings()` in catalog and maintenance. Copy
 `tests/integration/conftest.py::real_ns_client`. The order is load-bearing:
 
-1. `monkeypatch.setenv` every variable the service needs to build and boot. For the catalog that
-   includes both S3 keys, even on the `dir` backend: with no projected token
-   (`LANCE_S3_WEB_IDENTITY_TOKEN_FILE`), the lifespan refuses to boot without both halves of the pair
-   (`lakehouse.storage.store_session.require_env_pair`, shared by catalog and maintenance). A service
-   given a projected token signs with sessions exchanged at STS (`*_S3_STS_ENDPOINT`), and a key pair
-   beside it is refused. A service that reads a secret (its signing key, a signer's published keys, its
-   bus credential) logs in to its secret store itself: request the root conftest's `secret_store`
-   (a `tests.secret_store_double.SecretStoreDouble`, the type to annotate it with), which sets the store's
-   env as the chart does and answers the store's API for the length of the test, and have it hold each
-   secret the test's process reads (`secret_store.hold(name, fields)`, which answers the read's route for
-   counting calls or replacing its answers; a read of one it holds none of fails the test, and so does
-   a secret held that nothing read, unless the test takes `respx_allows_unused_routes`). No test writes
-   the store's address or its answer's shape itself. A service's START under `secret_store` logs in to it
-   first (`secret_store_session`, whose session the start hands each reader), and code a test builds without a
-   start reads under the root conftest's `secret_session` (the `SecretStore` session over that double, closed after the
-   test). A process under it is handed no key pair, acknowledged or
-   not, as a pod is (`lakehouse.storage.store_session.key_pair_in_force`): a test whose code signs an
-   object-store request, or only builds its storage options, projects the service's token, counts itself in as a
-   start does and holds its session (`store_session.SESSIONS.keep`, then `.hold`: a cache holds no session for an
-   identity no start keeps), as
-   `tests/integration/test_a_store_credential_is_in_clear_only_at_the_call_that_signs.py` does, or
-   exchanges it at a moto STS. Each start opens a secret-store session of its own, but the store's env is the
-   process's, so a test that runs two services in one process cannot give only one of them a store. Answer the STS exchange and the object store with a moto server
-   (`services/catalog/tests/conftest.py::two_stores` for the catalog,
-   `services/maintenance/tests/test_maintenance_signs_what_it_emits.py` for maintenance, on its suite's `moto_url`).
-   A maintenance pass that rewrites a table asks the catalog's maintain-tier door first ([[LH-219]]), and one that
-   purges, releases or sweeps the trash, or repairs grants, asks the catalog's trash and grant doors ([[XC-084]]): give
-   it `catalog_url` and answer the doors with respx (`tests/integration/maintenance_vend_doors.py`:
-   `maintain_tier_door` over each table's location from a real catalog, and with `catalog` the maintainer door
-   (`maintenance/disarm`) committing as the catalog does, its routes named `vend` and `maintainer`;
-   `MAINTAIN_TIER_DOOR` for a door of a test's own; `trash_doors` acting on the trash the catalog's database holds (`sjobod.governed_objects`) as the catalog's doors act, its routes named and its end handler
-   `end_door` reusable; `catalog_doors` forwarding the trash and grant doors to a real catalog app).
+1. `monkeypatch.setenv` every variable the service needs to build and boot. For the catalog that includes both S3 keys,
+   even on the `dir` backend: with no projected token (`LANCE_S3_WEB_IDENTITY_TOKEN_FILE`), the lifespan refuses to boot
+   without both halves of the pair (`lakehouse.storage.store_session.require_env_pair`, shared by catalog and
+   maintenance). A service given a projected token signs with sessions exchanged at STS (`*_S3_STS_ENDPOINT`), and a key
+   pair beside it is refused. A service that reads a secret (its signing key, a signer's published keys, its bus
+   credential) logs in to its secret store itself: request the root conftest's `secret_store` (a
+   `tests.secret_store_double.SecretStoreDouble`, the type to annotate it with), which sets the store's env as the chart
+   does and answers the store's API for the length of the test, and have it hold each secret the test's process reads
+   (`secret_store.hold(name, fields)`, which answers the read's route for counting calls or replacing its answers; a
+   read of one it holds none of fails the test, and so does a secret held that nothing read, unless the test takes
+   `respx_allows_unused_routes`). No test writes the store's address or its answer's shape itself. A service's START
+   under `secret_store` logs in to it first (`secret_store_session`, whose session the start hands each reader), and
+   code a test builds without a start reads under the root conftest's `secret_session` (the `SecretStore` session over
+   that double, closed after the test). A process under it is handed no key pair, acknowledged or not, as a pod is
+   (`lakehouse.storage.store_session.key_pair_in_force`): a test whose code signs an object-store request, or only
+   builds its storage options, projects the service's token, counts itself in as a start does and holds its session
+   (`store_session.SESSIONS.keep`, then `.hold`: a cache holds no session for an identity no start keeps), as
+   `tests/integration/test_a_store_credential_is_in_clear_only_at_the_call_that_signs.py` does, or exchanges it at a
+   moto STS. Each start opens a secret-store session of its own, but the store's env is the process's, so a test that
+   runs two services in one process cannot give only one of them a store. Answer the STS exchange and the object store
+   with a moto server (`services/catalog/tests/conftest.py::two_stores` for the catalog,
+   `services/maintenance/tests/test_maintenance_signs_what_it_emits.py` for maintenance, on its suite's `moto_url`). A
+   maintenance pass that rewrites a table asks the catalog's maintain-tier door first, and one that purges, releases or
+   sweeps the trash, or repairs grants, asks the catalog's trash and grant doors: give it `catalog_url` and answer the
+   doors with respx (`tests/integration/maintenance_vend_doors.py`: `maintain_tier_door` over each table's location from
+   a real catalog, and with `catalog` the maintainer door (`maintenance/disarm`) committing as the catalog does, its
+   routes named `vend` and `maintainer`; `MAINTAIN_TIER_DOOR` for a door of a test's own; `trash_doors` acting on the
+   trash the catalog's database holds (`sjobod.governed_objects`) as the catalog's doors act, its routes named and its
+   end handler `end_door` reusable; `catalog_doors` forwarding the trash and grant doors to a real catalog app).
 2. `.cache_clear()` on that getter, or the previous test's values survive.
 3. Import the app **inside** the fixture.
 4. Set `app.dependency_overrides[...]` on the registered callables (`real_ns_client` overrides
@@ -114,15 +111,14 @@ and `test_an_absent_object_is_not_found_rather_than_forbidden.py` are the exampl
   (`LANCE_REST_IMPL=dir`, `LANCE_REST_ROOT=<tmp_path>`, and `get_namespace` overridden with
   `lance_namespace.connect("dir", {"root": ...})`). Every create goes through the real 2.2 +
   stable-row-ids write.
-- **Every name begins with its warehouse** ([[LH-593]], ADR 0206): a table at the catalog's own root is
+- **Every name begins with its warehouse** (ADR 0206): a table at the catalog's own root is
   `lance_catalog$<namespace>$<table>`, a namespace `lance_catalog$<namespace>`, and a table needs three segments (a
-  two-segment table id is refused 400 before any authorization). The directory catalog refuses a namespace whose
-  parent has no row (measured 2026-11-13 on pylance 13.0.0: `create_namespace(["acme", "bronze"])` raises
-  `NamespaceNotFound` until row `acme` exists), so each warehouse root needs the warehouse's own row first. The
-  catalog's lifespan writes the estate's (`lance_catalog`) at boot, so a `TestClient(app)` has it; a bare
-  `connect("dir", ...)` a test drives directly, or another warehouse's root, gets it from
-  `catalog.services.warehouses.ensure_catalog_row(ns, "<warehouse id>")`, which mints its `sjobod.uuid` as the doors do
-  (`services/catalog/tests/test_an_undrop_announces_the_table_exists_again.py`).
+  two-segment table id is refused 400 before any authorization). The directory catalog refuses a namespace whose parent
+  has no row (measured on pylance 13.0.0: `create_namespace(["acme", "bronze"])` raises `NamespaceNotFound` until row
+  `acme` exists), so each warehouse root needs the warehouse's own row first. The catalog's lifespan writes the estate's
+  (`lance_catalog`) at boot, so a `TestClient(app)` has it; a bare `connect("dir", ...)` a test drives directly, or
+  another warehouse's root, gets it from `catalog.services.warehouses.ensure_catalog_row(ns, "<warehouse id>")`, which
+  mints its `sjobod.uuid` as the doors do (`services/catalog/tests/test_an_undrop_announces_the_table_exists_again.py`).
 - **An unusual manifest, written by Lance**: `services/maintenance/tests/test_orphan_files.py::_overlay_dataset`, a helper
   that builds a dataset with data-overlay files (manifest feature flag 64) through
   `LanceFileWriter` and a `LanceOperation.DataOverlay` commit. Build other odd manifests the same way,
@@ -149,9 +145,9 @@ module. The catalog is pointed at it with `LANCE_REST_ROOT=s3://<bucket>` and `L
 - To fail one read a door makes, the same proxy's `answering_unavailable(<predicate over StoreRequest>)` answers each
   matching request 503 `ServiceUnavailable` for the life of the block and forwards the rest: pylance then raises the
   object-store outage `lakehouse.storage.outage` reads. A client that must keep reaching the store is pointed past the
-  proxy with `LANCE_S3_VENDED_ENDPOINT`. The catalog suite imports the helper as `tests.integration.store_requests`, which
-  its conftest makes resolvable by putting the repository root on `sys.path`
-  (`services/catalog/tests/test_a_stock_client_commits_every_operation_through_version_create.py`, [[LH-545]]).
+  proxy with `LANCE_S3_VENDED_ENDPOINT`. The catalog suite imports the helper as `tests.integration.store_requests`,
+  which its conftest makes resolvable by putting the repository root on `sys.path`
+  (`services/catalog/tests/test_a_stock_client_commits_every_operation_through_version_create.py`).
 
 ## A live uvicorn socket
 

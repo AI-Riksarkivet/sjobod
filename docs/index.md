@@ -39,7 +39,7 @@ description: "What Sjöbod is, what each of its parts does, and where to read on
     [Commit events](COMMIT-EVENTS.md) tell a pipeline, a lineage tool or a notifier what changed.
     [The API](API.md) and [maintenance jobs](MAINTENANCE-JOBS.md) you run yourself.
 
--   __You work on sjobod__
+-   __You work on Sjöbod__
 
     ---
 

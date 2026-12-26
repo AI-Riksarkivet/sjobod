@@ -88,7 +88,7 @@ groups:
             owed holds them. Each change happened and is audited, and no subscriber is told. Read the
             `control_emit_withheld_unsigned` and `control_publish_failed` logs for the event id, and the catalog's
             readiness, which reports its signing key.
-            Runbook: docs/runbooks/RUNBOOK-oncall.md#a-bus-door-refusing-events
+            Runbook: docs/runbooks/RUNBOOK-oncall.md#alerts-by-name
 
       - alert: ControlEmitFailing
         expr: sum(rate(catalog_control_emit_failed_total{lance_catalog_staged="true"}[5m])) > 0

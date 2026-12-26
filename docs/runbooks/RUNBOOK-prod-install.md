@@ -42,7 +42,7 @@ tested version of each from `deploy/fixtures/<name>` (each fixture's `fixture.en
 | **OpenFGA** | OpenFGA HA, https, OIDC authn against the cluster's ServiceAccount issuer for audience `sjobod-openfga`, admitting the two subjects step 2 lists; its own datastore is the platform's, and Sjöbod does not name it | `auth.fgaApiUrl`, `auth.fgaEgress` | deployment.md § Prerequisites in production: the platform's Postgres, and OpenFGA |
 | **S3 + STS** | Trusts the cluster's ServiceAccount issuer for `objectStore.identity.audience` (`sjobod-object-store`; `sts.amazonaws.com` on AWS) and grants each workload's subject the policy step 2 renders; answers STS `AssumeRoleWithWebIdentity` at the same address (the chart sets `*_S3_STS_ENDPOINT` to `objectStore.externalEndpoint`); delivers every object write of every Sjöbod bucket (`s3:ObjectCreated:*`) to the bus subject `store.events`, kept through a bus outage | `objectStore.externalEndpoint` (https), `objectStore.egress`, `objectStore.identity.roleArns.*` on AWS | `.claude/skills/sjobod-rustfs` (what Sjöbod demands of a store) |
 | **The IdP** | An https OIDC issuer; issues tokens with audience `auth.oidc.audience` (`sjobod-lakehouse`) to the clients it trusts, through `auth.oidc.audienceScope`; registers the console's public client (`console.oidc.clientId`, `sjobod-console`: PKCE, no secret, redirect `https://<host>/auth/callback`) | `auth.oidc.issuer`, `auth.oidc.idpId`, `auth.oidc.egress` (and `connectors`/`subjectClaims`/`providers` as its shape needs) | deployment.md § Development stand-ins, Dex fixture |
-| **OTLP gateway** | OTLP/HTTP, https; admits a token of `observability.identity.audience` (`sjobod-otlp`) signed by the cluster's issuer; routes the `lance.audit` instrumentation scope to a store that refuses unauthenticated writes and deletes | `observability.export.endpoint`, `observability.export.egress` | [ADR 0215](../adr/0215-each-service-exports-its-telemetry-to-the-platforms-gateway-as-itself.md); `deploy/fixtures/observability` |
+| **OTLP gateway** | OTLP/HTTP, https; admits a token of `observability.identity.audience` (`sjobod-otlp`) signed by the cluster's issuer; routes the `lance.audit` instrumentation scope to a store that refuses unauthenticated writes and deletes, admits that scope only from the two lakehouse ServiceAccounts, and counts what it admits | `observability.export.endpoint`, `observability.export.egress` | deployment.md § Prerequisite: an OTLP gateway; `deploy/fixtures/observability` |
 | **Alert evaluator** | Loads `deploy/alerting/rules.yml` (Prometheus rule-file format) | — | Prove the file with `make alert-rules-check` before loading |
 | **Argo CD** | Can read the chart registry and the platform's git | — | the `gitops-from-empty` lane installs v3.6.7 (`.dagger/gitops.go`) |
 
@@ -169,8 +169,8 @@ two replicas and PDBs, the memory of the catalog's pods, and `observability.enab
    ```
 
 5. Release size: Argo CD applies the render and stores no Helm release object, so Helm's 1 MiB release ceiling
-   (`.claude/skills/sjobod-helm` § 1) binds only an install made with `helm install`; on that path measure the packed
-   release as that section describes before applying.
+   (`.claude/skills/sjobod-helm/references/release-size.md`) binds only an install made with `helm install`; on that path measure the packed
+   release as that page describes before applying.
 
 ## 6 · Install through Argo CD
 

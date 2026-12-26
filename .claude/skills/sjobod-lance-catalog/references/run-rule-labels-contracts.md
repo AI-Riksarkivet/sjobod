@@ -1,0 +1,148 @@
+# The run rule, labels, data contracts and provenance
+
+What governs a write besides its grant. How the commit itself is made is `commits-and-announcements.md`.
+
+## The run rule
+
+A table is under the run rule when any namespace on its path declares `sjobod.requires_run = "true"` (ADR 0156 C8, ADR
+0211). The platform has no tiers and reads no layering vocabulary; `catalog/core/write_judge.py` holds the rule:
+
+## Declared once, inherited
+
+Declared once, inherited. Only the namespace's project admin (`can_administer` on `project:<p>`, the project of the
+name's warehouse, `warehouses.project_of`) declares it, or the estate admin (`can_declare_unowned_run_rule` on the
+root) where no project owns the namespace. It is declared at create, on `POST /v1/namespace/{id}/create`, and binds
+every namespace beneath, whatever it declares itself (`write_judge.requires_run` walks the path shallowest first). The
+catalog's own Overwrite is the only way to drop it, and it asks the same admin; no Lance operation alters a
+namespace's properties.
+
+What a declaration may say. `sjobod.requires_run` takes only `"true"`; `sjobod.tier` and any other `sjobod.*` /
+`lineage.*` namespace key are refused 400 (`write_judge.declares_requires_run`).
+
+## Every write is judged
+
+Every write is judged. `route_guard.authorize` hands each non-read `table` / `materialized_view` door and each create
+of one to `write_judge.judge`, with FGA on or off. The judge asks the route's declared rung first, then whether the
+warehouse is active (`admits`), then, for a write that adds data to its namespace, reads the rule off the request's
+`Resolver.namespace_properties`, the one description of each namespace the router, the judge and an event's namespace
+uuid share, and audits `write_judge` with `requires_run`, whether the write had to name a run (`false` for a write
+that adds no data).
+
+What still reads `__manifest` in a commit, measured on pylance 14.0.3 (3 store requests a lookup): the resolution, the
+walk's namespaces (each namespace inside the warehouse; the warehouse's own row is never read, since no door can give
+it the rule), the guard before a native call (`require_named`) and the backend's own lookup inside that call: 4
+lookups for an insert in `<warehouse>$<namespace>`; a stock append makes 1 (describe), 3 (`version/list`: resolution,
+the backend's, the guard after it) and 4 (`version/create`), pinned by
+`test_an_insert_a_create_and_a_stock_commit_read_the_namespace_manifest_only_for_their_resolutions_and_guards`.
+
+Pinned by tests. `services/catalog/tests/test_an_undeclared_door_is_refused.py` walks every mounted route and fails
+on a write that skips the judge;
+`tests/integration/test_the_run_rule_is_declared_by_its_admin_and_judged_on_every_write.py` covers the admin gate
+and the judged rule over HTTP.
+
+## Under the rule a write names its run
+
+Under the rule a write names its run (ADR 0156 C2). A write adding data to a table under the rule names its run and
+inputs, and every named input, under the rule or not, must resolve to a table the committer may read
+(`can_read_data`), or the commit is refused 400 code 13 with one sentence for an absent name and an unreadable table
+(`write_doors.require_declared_inputs`, ADR 0183 §2); the catalog declares each input's uuid for the writing table's
+uuid as rows of `sjobod.provenance_declared` immediately before each pending commit entry it files
+(`DoorTable.declares`, `file_pending_commit`; a create through its `before_commit` hook), one row a pair of tables,
+`ON CONFLICT DO NOTHING`, a pair already linked skipped (503 code 17 when the database does not answer, nothing
+committed).
+
+A declared input is kept for good: nothing deletes a declaration, since no door, commit or reconcile pass can tell
+every commit that failed from one that landed with its answer lost. The commit's own announcement writes its
+`sjobod.provenance` row and confirms its `sjobod.provenance_links` in the transaction that owes its event
+(`OwedPublisher.owe`; the commit reconcile's `reannounce` the same), the reconciler's only provenance write. A clone's
+links are written by its admission before it is admitted (`table_bases.admit_registered_table`,
+`provenance.link_clone_from_thread`).
+
+## The provenance doors
+
+Three doors answer from them, each asking `can_get_metadata` on the named table and judging every other table on its
+uuid (left out, `complete` false; a table reached only through one is `via_hidden`):
+`GET /management/v1/table/{id}/upstream`, `.../downstream` (`?depth=` 1 to 20, at most 500 tables) and
+`.../provenance?version=&branch=` (without `version`, the last commit that changed rows or columns;
+`catalog/api/v1/endpoints/table_lineage.py`). A fourth, `GET /management/v1/projects/{id}/commits`, pages a project's
+own commits newest first by `recorded_at` (`provenance.project_commits`; a table's project is its name's warehouse's),
+each judged on its table.
+
+## How a write names its run
+
+The run is `catalog.core.run_context`: on `create`, `insert` and `merge_insert` it comes from the spec Context headers
+`x-sjobod-run-id` (a UUID), `x-sjobod-job-namespace`, `x-sjobod-job` (all three or none: the run is the commit's
+OpenLineage `parent`, ADR 0191), `x-sjobod-inputs` (a JSON array of `{table: [segments], version, branch}`) and the
+door stamps it as the transaction properties `sjobod.run_id` / `sjobod.job_namespace` / `sjobod.job` /
+`sjobod.inputs`; at `version/create` the catalog reads the same properties from the staged manifest, which may carry
+no other `sjobod.*` key but `sjobod.author`, and refuses a `sjobod.author` other than the caller (a property any
+committer can write proves authorship only because of that refusal).
+
+A compaction and a restore add no data, so they name no run. A rename commits nothing a run can reach, so moving a
+table into a namespace under the rule from one that is not is refused, and so is `register` into one, which attaches
+bytes no run produced through the catalog. `update` and `add_columns` read no run from the Context, so the rule
+refuses them 406. The judge answers allow or refuse. Nothing reads the rule from a name.
+
+## Labels classify and authorize nothing
+
+Labels classify and authorize nothing (ADR 0211). A project's admin defines its labels
+(`POST /management/v1/projects/{p}/labels/define`, `GET .../labels`, `POST .../labels/{name}/delete`, 409 code 3 while
+any object carries one): a name, a scope (`namespace`, `table`), a kind (`marker`, `free_text`, `enumerated` with
+`allowed_values`) whose scope and allowed values only grow and whose kind never changes. `define` with `renamed_from`
+changes the name of the definition's row (`object_labels.rename`), so the objects keep it; the unique constraint
+refuses a second label of the name, 409 code 2.
+
+An object's owner or modifier attaches them at `can_label`
+(`POST /management/v1/{table|namespace}/{id}/labels/{set,remove}`; `labels/describe` at `can_get_metadata`,
+`attachments` saying who set each and when), and `GET .../labels/objects?label=` lists the project's labelled objects
+the caller may see. Rows (revision 0018): `sjobod.label_definitions`, a child of its project's row, unique by
+(project, name), and `sjobod.labels`, a child of the object's `sjobod.governed_objects` row and of its definition's
+(`catalog.services.object_labels`, `catalog/api/v1/endpoints/labels.py`); a rename keeps them, and the object's end,
+the definition's delete and the project's delete each delete them by cascade.
+
+The listing is a keyset read of the project's own rows (`labels_listing`) through `visible_pages.judged_rows`. No door
+reads a label to decide. Pinned by `tests/integration/test_a_project_defines_labels_its_owners_attach.py`.
+
+## A table's data contract
+
+A table's data contract is checked on every commit, and nowhere else (ADR 0212). A table's modifier sets an ODCS v3
+document at `POST /management/v1/table/{id}/contract/set` (`can_set_contract`, `modifier_effective`;
+`contract/describe` at `can_get_metadata`, `contract/delete` at `can_set_contract`;
+`catalog/api/v1/endpoints/contracts.py`, `catalog/services/contracts.py`). The document is read strictly: a `quality`
+rule, `slaProperties` or `unique` on a column that is no primary key is refused 406 (the catalog scans no data and
+runs no timer), a field outside the enforced subset 400, a contract the table does not meet now (main or a branch) 409
+code 19, and one that takes back what the standing contract promises without a higher major version 400.
+
+`required` is a non-nullable Lance field, `primaryKey` a field of Lance's unenforced primary key, `physicalType` the
+column's Arrow type as pyarrow spells it. The contract is a row of `sjobod.contracts` in the catalog's database, keyed
+by the table's uuid, so a rename keeps it and the table's ending ends it (its foreign key's cascade).
+
+A set is one transaction: it reads the row, writes over it only while it is still the version it read (of two sets at
+once the second is answered 409 code 14), and reads the table again before it commits, so a refusal leaves the
+contract as it was; a document holding a NUL is refused 400, since the database stores none. Set and delete announce
+`table_contract_set` / `table_contract_deleted`.
+
+## A commit is held to the contract
+
+A commit that drops, renames, retypes or loosens a contracted column is refused 409 code 19 (`contracts.require_kept`,
+which refuses only a violation the commit introduces over the version it follows, so a table already breaking its
+contract is not frozen) where every commit passes: `managed_versions.judge` (a stock client),
+`tables.commits.commit_stamped` (every catalog door, a restore and the create door's Overwrite included, the last
+judged before its rows are written too). Each reads the contract where the commit is judged (`DoorTable.contract` from
+a thread, `DoorTable.read_governance` on the loop; `catalog.services.table_governance`), never when its door resolves
+the table, so a commit is answered 503 code 17 while the database does not answer and a door that commits nothing
+reads no contract. Pinned by
+`services/catalog/tests/test_a_stock_client_commits_every_operation_through_version_create.py`, two sets at once among
+its cases.
+
+## The user's pipeline writes and marks
+
+Every table is written through the catalog, and the writer is the user's pipeline (ADR 0154, ADR 0155): a table is a
+`table:` object with a record and ownership tuples from its first row, and the catalog announces every committed write
+on lineage. Moving rows between tables runs on the user's own compute and orchestrator; the lakehouse runs no stage.
+Marking a version ready is the pipeline's own tag (ADR 0212): the catalog serves no gate, publish or promotion.
+
+A pipeline tags the version it vetted through the spec's tag doors (`tags/create`, `tags/update`, at `can_create_tag`
+/ `can_update_tag`, which a modifier or a `tagger` holds), under any name; the tag doors refuse only `sjobod.clone.*`,
+the tag a registered clone holds on its source, and `sjobod.trash.*`, the tag that keeps the version a deleted branch
+was cut from (`tags._refuse_a_catalog_tag`). A governed row needs no column (C9): the platform names none.

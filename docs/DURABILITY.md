@@ -1,21 +1,14 @@
 # Durability & deployment tiers
 
-This makes explicit what the chart only *implied*: which parts of the system are **ephemeral compute**,
-which are the **durable data** that must be backed up, and which should be **external / managed in
-production**. The product chart runs Sjöbod's own services; the object store, the secret store, Dex, NATS, the
-Postgres behind OpenFGA and the observability store are prerequisites (ADR 0153), installed in development from `deploy/fixtures`.
+Which parts of the system are **ephemeral compute**, which are the **durable data** that must be backed up, and which
+are **external in production**.
 
 ## The three tiers
 
 ### 1. Ephemeral compute — stateless, roll freely
-The FastAPI services and the event plumbing hold no durable state; they can be killed, scaled, or
-re-imaged at any time with no data loss.
-
-- `catalog`, `maintenance` and the console's static-file server
-- Dex (a prerequisite)
-
-These read their config from env / OpenBao and their data from the durable tier below. Rolling them is a
-no-op for data.
+`catalog`, `maintenance`, the console's static-file server and Dex hold no durable state. They read their config from
+env and the secret store and their data from the durable tier below, so they can be killed, scaled or re-imaged at any
+time with no data loss.
 
 ### 2. Durable data — must persist + be backed up
 | Store | Holds | Persistence | Lifecycle |
@@ -23,7 +16,7 @@ no-op for data.
 | **Object store (S3)** | the **lakehouse**: every Lance table's files, a trashed table's until its purge | the RustFS fixture's PVC in development; the platform's S3 in production | the permanent data asset — lives for months/years |
 | **Postgres** | OpenFGA's authz store, and the catalog's database: its governance records (the registries and the trash's records among them) and the provenance of every announced commit (ADR 0230, ADR 0231) | the platform's Postgres; in development the `postgres` fixture's PVC, with no backup | grows with history; permanent |
 | **NATS JetStream** | the commit topic's stream (the commit feed a follower reads at the catalog) and the control and maintenance streams | PVC (`fileStore`) | transient (replay window); survives restart so no event is lost across a roll |
-| **Secret store** | secrets | none in the chart ([[XC-149]]): the platform's Vault or OpenBao in production (tier 3); the dev OpenBao fixture is in memory and its seed writes it again | permanent, the platform's |
+| **Secret store** | secrets | none in the chart: the platform's Vault or OpenBao in production (tier 3); the dev OpenBao fixture is in memory and its seed writes it again | permanent, the platform's |
 
 #### Object-store commit safety (conditional writes / CAS) — VALIDATED ✅
 
@@ -33,73 +26,54 @@ store to guarantee **exactly one writer wins** that race (`lance_docs/lance/form
 store that silently *ignores* the header accepts both PUTs and silently loses a commit — a real failure mode
 (GCS S3-interop) that a single-writer smoke test never catches, so a store has to be proven, not assumed.
 
-**RustFS enforces CAS: measured 2026-07-05 with the harness below, and again 2026-10-18 on RustFS 1.0.1** (16 writers
-racing `If-None-Match: *` on one key, one winner in each of 20 rounds; `If-Match` with a stale ETag answers 412;
-`scripts/rustfs_sts_measure.py`, the audit in git history at 64ef118a9, [ADR 0168](adr/0168-the-development-object-store-is-rustfs.md)). The `tests/e2e-py/test_object_store_cas_e2e.py` harness (`make
-e2e-cas`) validates it in three tiers against the deployed store, asserting **data invariants** (not S3 error
-names): (1) a second `If-None-Match: *` PUT of a live key is rejected **412** and does not overwrite; (2) 8
-threads racing the same key at a barrier yield **exactly one winner per round** (the silent-ignore detector);
-(3) 8 processes each appending 100 rows to one Lance dataset **all land — 800/800 rows** with the full id set
-intact, exercising Lance's real manifest-CAS commit+retry path under contention. All three pass. This is the
-gate for any backend swap: re-run `make e2e-cas` against a candidate store before trusting it with the
-lakehouse. If a store FAILS, the remedy lance_docs describe is an external manifest store: the namespace's
-`managed_versioning`. The catalog serves it (ADR 0157, LH-471 #597: stock clients commit through `version/create`),
-but it finalizes each version through the `dir` backend's own put-if-not-exists on the same store, so it is no remedy
-for a store that ignores the header.
+**RustFS enforces it** ([ADR 0168](adr/0168-the-development-object-store-is-rustfs.md)). Before you trust another store
+with the lakehouse, run `make e2e-cas` against it (`LANCE_E2E_S3_ENDPOINT`, and `LANCE_E2E_CREDENTIALS`, a directory
+that holds the store-token file). It asserts data invariants, not S3 error names:
+
+1. a second `If-None-Match: *` PUT of a live key is rejected **412** and does not overwrite;
+2. 8 threads racing the same key yield **exactly one winner per round**;
+3. 8 processes each appending 100 rows to one Lance dataset **all land**, 800 of 800 rows with the full id set intact.
+
+A store that fails cannot hold the lakehouse. The catalog's `managed_versioning` (ADR 0157) is no remedy: it finalizes
+each version through a put-if-not-exists on the same store.
 
 ### 3. External / managed in production
-Development runs every store in-cluster; production names the platform's — disable the in-cluster copy and point
-the apps at the external endpoint:
+Development runs every store in-cluster; production names the platform's. What each must provide:
+[Deployment](architecture/deployment.md).
 
-| Service | Why external in prod | How (wired) |
+| Service | Why external in production | How |
 |---------|----------------------|-----|
-| **S3 lakehouse** | the permanent system of record; you want a managed, replicated, lifecycle-policied object store (AWS S3 / a multi-node RustFS or Ceph cluster) | `objectStore.enabled=false` + `objectStore.externalEndpoint=…` → catalog/maintenance + vending connect there |
-| **Postgres** | a managed DB for backups, HA, PITR | the chart runs none and always names one, for the catalog's own database: `postgres.enabled=false` + `postgres.externalHost=…`, which the render refuses empty (+ `postgres.catalog.*`). With the chart's OpenFGA, its config file names the same server (`postgres.user`/`postgres.database`) |
-| **OpenBao / secrets — app tier** | a hardened external Vault / cloud KMS | `openbao.enabled=false` + `openbao.externalAddr=…` → each service logs in to the external Vault itself, as its own ServiceAccount, and reads its secrets there (`SJOBOD_SECRET_STORE_ADDR`, `lakehouse.governed.secrets`), and there is **no** plaintext-env fallback; the chart renders no store in any mode, and `openbao.egress` admits only the store's readers to it |
-| **infra-tier Secret** | the `infra-credentials` Secret (OpenFGA's config file, carrying the Postgres password OpenFGA and its migrate Job read; rendered only while the chart runs OpenFGA) and, on the dev store, `object-store-root` must come from the secret store, never from chart values | always synced from the store by the External Secrets Operator, a prerequisite (the render refuses a cluster without `external-secrets.io/v1`): `<release>-infra-credentials` from the store's `postgres` key (with `openfga.enabled`), with the OpenFGA DSN assembled from the fetched password; `<release>-object-store-root` with `objectStore.enabled` (`chart/templates/external-secrets.yaml`) |
-| **Observability** (each service → the platform's OTLP gateway → its store) | you don't want observability to die with the cluster it observes — run the store on a separate platform/cluster | the product chart renders no Collector (ADR 0215): with `observability.enabled` each lakehouse service exports OTLP/HTTP to **`observability.export.endpoint`**, the platform's gateway, presenting its pod's ServiceAccount token for `observability.identity.audience`. Tailing logs, scraping OpenFGA, routing the `lance.audit` scope to its own table and the store, dashboards and alerting are the platform's (ADR 0153; development: the `observability` fixture's Collector and GreptimeDB); the alert rules are `deploy/alerting/rules.yml`. In transit a record is durable only to the SDK's in-memory batch per pod, then to the gateway; the fixture's gateway queues on `file_storage` so its own restart loses nothing |
+| **S3 lakehouse** | the permanent system of record: a managed, replicated, lifecycle-policied object store | `objectStore.enabled=false` + `objectStore.externalEndpoint=…` |
+| **Postgres** | backups, HA, PITR | `postgres.enabled=false` + `postgres.externalHost=…`, which the render refuses empty |
+| **Secret store** | a hardened Vault or OpenBao | `openbao.enabled=false` + `openbao.externalAddr=…`. Each service reads its secrets there under its own login, and there is **no** plaintext-env fallback |
+| **OpenFGA** | the authorization every door asks | `openfga.enabled=false` + `auth.fgaApiUrl=…` |
+| **Observability** | it should not die with the cluster it observes | `observability.export.endpoint`, the platform's OTLP gateway. In transit a record is durable only to the SDK's in-memory batch per pod, then to the gateway |
 
-> `make prod-render-check` renders the production overlay and fails one that dials the development object store,
-> generates a credential, or renders no SecretStore. The `values-prod.yaml` EXTERNALIZE block shows the full set.
->
-> No credential is a chart value ([[XC-004]]): the render refuses one by name, and a real deployment
-> with the dev OpenBao is refused. Every credential comes from the store, through ESO (a prerequisite) or the
-> service's own login to it.
+`make prod-render-check` renders the production overlay and fails one that dials the development object store, generates
+a credential, or renders no SecretStore.
 
 ## Data lifecycle — what's permanent vs transient
-The S3 store is permanent **infrastructure**; the *data within it* has a lifecycle:
-
-- **Every governed table** is a Lance table with immutable versions; old versions age out under the table's
-  maintenance policy. The **maintenance** service runs version expiry (`cleanup_old_versions`) in each table's pass,
-  held a short delay after a commit and at least once every `maintenance.queue.recheckHours` (ADR 0198), and the trash
-  purge, the orphan scan and cross-store reconcile in its hourly audit and daily scan, honouring protection. It rewrites no
-  data: compaction and index builds are a bring-your-own job's, committed through `version/create` (ADR 0162).
-- **The commit feed** is the commit topic's stream, kept `nats.streamMaxAgeSeconds` (default seven days). Provenance
-  is kept for good as rows of the catalog's database (a declared input is never deleted, ADR 0231), and answered at the
-  catalog's `upstream`, `downstream` and `provenance` doors; a lineage tool is a client's, which reads the feed with an
-  account of its own.
-
-So: a long-lived lakehouse with provenance, and a version-expiry lifecycle that keeps history bounded.
+- **Every governed table** is a Lance table with immutable versions. Old versions age out under the table's maintenance
+  policy, in each table's pass: a short delay after a commit and at least once every `maintenance.queue.recheckHours`
+  (ADR 0198). The trash purge, the orphan scan and the drift report run in the hourly audit and the daily scan and
+  honour protection. Maintenance rewrites no data: compaction and index builds are a bring-your-own job's (ADR 0162).
+- **The commit feed** is the commit topic's stream, kept `nats.streamMaxAgeSeconds` (default seven days).
+- **Provenance** is kept for good as rows of the catalog's database: a declared input is never deleted (ADR 0231).
 
 ## Backup strategy
-- **Lakehouse (S3)** — the highest-value asset. In prod: an external object store with versioning +
-  cross-region replication + lifecycle rules. The chart renders no backup of the
-  store: a volume snapshot, like the store, is the platform's. Lance datasets are immutable-versioned on disk, so an object-store snapshot is consistent.
-- **The Postgres** (the catalog's database and OpenFGA's) — the platform's: its dumps, WAL archiving and PITR. Sjöbod
-  ships no database backup, and the development `postgres` fixture has none. Every record the catalog keeps is a row there
-  (ADR 0230), so the databases and the object store are restored together. What Sjöbod gives is the restore point both
-  databases and the object store must make together, one point inside the read-only window, and its procedure, whose
-  logical form `make backup-restore` proves ([RUNBOOK-restore.md](runbooks/RUNBOOK-restore.md)).
-- **The secret store** — the platform's own backup; secrets are also re-derivable from the source of truth the
-  operator populates from. The dev OpenBao fixture holds nothing its seed cannot write again.
-- **NATS** — transient; no backup needed (a follower identifies an event by its id, so a replayed event is read
-  once).
+- **Lakehouse (S3)**: the highest-value asset. The platform's object store, with versioning, cross-region replication
+  and lifecycle rules, backs it up; the chart renders no backup of it.
+- **The Postgres** (the catalog's database and OpenFGA's): the platform's dumps, WAL archiving and PITR. Sjöbod ships no
+  database backup, and the development `postgres` fixture has none.
+- **The databases and the object store are restored together**, to one point inside the read-only window. The restore
+  point, the procedure and what is proved of it: [RUNBOOK-restore.md](runbooks/RUNBOOK-restore.md).
+- **The secret store**: the platform's own backup. The dev OpenBao fixture holds nothing its seed cannot write again.
+- **NATS**: transient; no backup needed (a follower identifies an event by its id, so a replayed event is read once).
 
-**Known open gaps in the in-cluster path** (accept the loss window or externalize — see
-[docs/adr/0033-p4-p7-backups-structural-spofs-the-prod-answer-is.md "P4/P7"](adr/0033-p4-p7-backups-structural-spofs-the-prod-answer-is.md) and [RUNBOOK-restore.md](runbooks/RUNBOOK-restore.md)):
-- **RPO/RTO are undocumented.**
+**RPO and RTO are not stated.** The in-cluster development stores accept the loss of what they hold
+([ADR 0033](adr/0033-p4-p7-backups-structural-spofs-the-prod-answer-is.md)).
 
 ## Prod profile
-`deploy/values-prod.yaml` is a starting overlay — it flips the safe-by-default-off prod switches (the
-platform's secret store, governance on, the cluster route on the platform's Gateway) and turns the in-cluster OpenFGA and Postgres off in favour of
-the platform's (`openfga.enabled: false`, `postgres.enabled: false`). Apply with `helm upgrade … -f chart/values.yaml -f deploy/values-prod.yaml`.
+`deploy/values-prod.yaml` is the production overlay: auth on, NetworkPolicy on, and the development OpenFGA, Postgres,
+object store and secret store off. The environment's own values are layered over it, in the order
+[RUNBOOK-prod-install.md](runbooks/RUNBOOK-prod-install.md) gives.

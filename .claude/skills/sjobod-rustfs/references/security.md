@@ -109,30 +109,6 @@ GitOps first: GitOps, cloud native, Lance-namespace/table-idiomatic, zero trust 
   the issuer mirror's alone, whose discovery points `jwks_uri` at itself.
 - The OIDC client secret has no `_FILE` variant (grep of `crates/config`): prefer a public client for STS-only use.
 
-## Provisioning (the hook)
-
-Native admin API under `/rustfs/admin/v3`, SigV4 (service `s3`) with the root pair, plain JSON bodies; measured
-2026-10-18 for add-canned-policy, add-user and set-user-or-group-policy (the 2026-10-18 audit's § Measured, git history at `64ef118a9`):
-
-- `PUT add-canned-policy?name=` (`rustfs@1.0.3:rustfs/src/admin/handlers/policies.rs:71`)
-- `PUT add-user?accessKey=`, body `{"secretKey":"…","status":"enabled"}` (`rustfs@1.0.3:rustfs/src/admin/handlers/user_lifecycle.rs:44`)
-- `PUT set-user-or-group-policy?policyName=&userOrGroup=&isGroup=false`, replaces the binding (`policies.rs:83`)
-- `POST idp/builtin/policy/attach`, adds to it (`policies.rs:93`)
-- `DELETE remove-user`, `DELETE remove-canned-policy` (`user_lifecycle.rs:38`; `policies.rs:77`); remove-user answers
-  404 once the user is gone (measured on 1.0.3)
-- `GET list-users`: plain JSON keyed by access key, regular users only, no session and no service account
-  (`user_lifecycle.rs:26`; `rustfs@1.0.3:crates/iam/src/manager.rs:1367-1377`, measured on 1.0.3); `GET
-  list-canned-policies`, a plain JSON map of name to policy (`policies.rs:59`)
-- `GET export-iam` (`rustfs@1.0.3:rustfs/src/admin/route_registration_test.rs:159`)
-
-The same routes answer under `/minio/admin` with madmin's body encryption
-(`rustfs@1.0.3:rustfs/src/admin/utils.rs:31-62`), which is what `mc admin` would hit; that is unmeasured, and `mc` is
-archived upstream. A Python script with botocore's SigV4 signer and boto3 for `CreateBucket` needs no new tool:
-`scripts/rustfs_admin.py`, whose `--prune` (the install and post-upgrade runs) removes every regular user but the root,
-since no workload signs as one, and every Sjöbod-owned policy (`sjobod-*`, `system:serviceaccount:*`) it does not create, so the store's
-identities are what git declares. Admin
-request bodies are capped at 1 MiB (`rustfs@1.0.3:crates/config/src/constants/body_limits.rs:24`).
-
 ## TLS
 
 - `RUSTFS_TLS_PATH` names a directory with `rustfs_cert.pem` and `rustfs_key.pem`; empty means plain HTTP
@@ -199,27 +175,3 @@ entry; an open design choice.
       actions in any Sjöbod policy. In development the dev OpenBao reads the root to ESO's login alone: each service logs
       in as its own ServiceAccount and reads only its own secrets, and no token is published (ADR 0169).
 - [ ] Image pinned by digest at a GA tag.
-
-## Platform store checklist
-
-What Sjöbod demands of a production store, beyond the 2026-10-18 audit's list (R1-R11, R13, R15; git history at `64ef118a9`):
-
-- No default root credential; root held by the platform only (STS tokens are signed with it).
-- STS `AssumeRoleWithWebIdentity` trusting the cluster's ServiceAccount issuer for the lakehouse's audience
-  (`objectStore.identity.audience`), granting a token only what its subject is given (a canned policy named by `sub`,
-  or a role whose trust policy names the subject), never a role policy every token for the audience gets; no lakehouse
-  workload holds a store key (ADR 0170). The policies to create are the ConfigMap `<release>-object-store-identities`,
-  which the chart renders in every mode.
-- An explicit `RUSTFS_RPC_SECRET` (or the equivalent) on multi-node.
-- TLS with a CA Sjöbod trusts (a private one named in the chart's `objectStore.ca`); Sjöbod's vended endpoint is `https`.
-- Console and admin API unreachable from workload namespaces, or reachable only by identities without `admin:*`.
-- Path-style accepted, or the server domain named so Sjöbod can be configured for virtual-hosted style.
-- `RUSTFS_DURABILITY_MODE=strict` (`operations.md`).
-- Buckets versioned, with a noncurrent-version expiry the platform owns and sets past the time it takes to answer a
-  page: a writer's vend can put over a committed file, and its noncurrent version is what restores it ([[LH-419]]). No
-  Object Lock default retention; no expiration or transition lifecycle on Sjöbod prefixes except
-  AbortIncompleteMultipartUpload and that noncurrent-version expiry.
-- One writable site per table; replication only as a passive DR copy.
-- Conditional writes proven exclusive across nodes (Sjöbod's CAS harness run against it).
-- Encryption at rest from a KMS the platform owns, if required, its key policy granting the catalog's role
-  `kms:Decrypt` and `kms:GenerateDataKey`, which each vend narrows to its tier ([[LH-262]]); SSE-C only with TLS required.

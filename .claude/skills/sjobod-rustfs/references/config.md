@@ -12,32 +12,38 @@ true, `rustfs@1.0.3:rustfs/src/init.rs:78-86`).
 | `RUSTFS_ADDRESS` | `:9000` | `:9000` | `cli.rs:1527-1532`; `crates/config/src/constants/app.rs:269-273` |
 | `RUSTFS_ACCESS_KEY_FILE` / `RUSTFS_SECRET_KEY_FILE` | mounted Secret files | unset (→ `rustfsadmin`) | `cli.rs:1551-1564`; `crates/credentials/src/constants.rs:21,28` |
 | `RUSTFS_CONSOLE_ENABLE` | `false` | `true` | `cli.rs:1566-1571`; `app.rs:52` |
-| `RUSTFS_CONSOLE_CORS_ALLOWED_ORIGINS` | `""` (if the console were on) | `""` in code, `*` in the image | `crates/config/src/constants/console.rs:27-34`; `Dockerfile:115` |
 | `RUSTFS_CHECK_UPDATE` | `false` | `true` | `console.rs:93-96`; `rustfs/src/update.rs:101` |
 | `RUSTFS_HEALTH_MINIMAL_RESPONSE_ENABLE` | `true` | `false` | `crates/config/src/constants/health.rs:65-66` |
 | `RUSTFS_OBS_LOG_DIRECTORY` | `""` (stdout) | unset in code; `/logs` in the image | `crates/config/src/observability/mod.rs:61`; `crates/obs/src/config.rs:286-293`; `Dockerfile:118` |
-| `RUSTFS_OBS_LOGGER_LEVEL` | `info` or `warn` | `error` in code; `warn` in the image | `app.rs:26-27`; `Dockerfile:117` |
 | `RUSTFS_OBS_PROFILING_EXPORT_ENABLED` | `false` | `true` | `observability/mod.rs:48`; `app.rs:367-368` |
 | `RUSTFS_OBS_ENDPOINT` | unset: the fixture logs to stdout, which the development gateway's `file_log` tails | `""` | `cli.rs:1583-1590`; `app.rs:59` |
-| `RUSTFS_OBS_USE_STDOUT` | `false` when OTLP is on | forced true with no endpoint | `observability/mod.rs:37`; `crates/obs/src/config.rs:273-285` |
-| `RUSTFS_OBS_SERVICE_NAME` | `rustfs` | `RustFS` | `app.rs:20` |
 | `RUSTFS_DURABILITY_MODE` | unset (strict) | strict | `crates/ecstore/src/disk/local.rs:1289-1296` |
-| `RUSTFS_REGION` | unset (`us-east-1`) | `us-east-1` | `cli.rs:1600`; `app.rs:289-292` |
+| `RUSTFS_REGION` | the chart's `region` (`us-east-1`) | `us-east-1` | `cli.rs:1600`; `app.rs:289-292` |
 | `RUSTFS_SERVER_DOMAINS` | unset (path-style) | unset | `cli.rs:1535-1548` |
-| `RUSTFS_ON_DEMAND_MIGRATION_ENABLED` | `false` (optional) | on; no outbound call unless a bucket has a source | `rustfs/src/module_switches.rs:41` |
 | `RUSTFS_IDENTITY_OPENID_CONFIG_URL` | `identityProvider.configUrl`: Sjöbod's issuer mirror's discovery | unset (no provider) | `crates/iam/src/oidc/config.rs:566-602` |
 | `RUSTFS_IDENTITY_OPENID_ISSUER` | `identityProvider.issuer`: the cluster's issuer, which the discovered `issuer` must equal | unset (the config URL's issuer) | `crates/iam/src/oidc/provider.rs:498-588` |
 | `RUSTFS_IDENTITY_OPENID_CLIENT_ID` | `identityProvider.clientId`: the catalog's store audience | unset | `crates/iam/src/oidc/runtime.rs:740-798` |
 | `RUSTFS_IDENTITY_OPENID_CLAIM_NAME` | `sub`, with no `ROLE_POLICY`: a token gets the canned policy its subject names | unset | `crates/iam/src/federation/mapper.rs:257-298` |
 | `RUSTFS_IDENTITY_OPENID_HIDE_FROM_UI` | `true`: a discovery with no `authorization_endpoint` is a workload provider | `false` | `crates/iam/src/oidc/provider.rs:128-153` |
 | `RUSTFS_OUTBOUND_ALLOW_ORIGINS` | the issuer mirror's origin | empty; private origins refused | `crates/utils/src/egress.rs:25-29` |
+| `RUSTFS_NOTIFY_ENABLE` and `RUSTFS_NOTIFY_NATS_*_PRIMARY` | on when `events.busAddress` is set: each object change to the bus subject `store.events` | `false` | `crates/config/src/constants/env.rs:30-35` |
+
+The fixture leaves these at the image's value; they matter when a store logs or serves its console otherwise:
+
+| Variable | Set it to | Default | Source |
+|---|---|---|---|
+| `RUSTFS_CONSOLE_CORS_ALLOWED_ORIGINS` | `""` (if the console were on) | `""` in code, `*` in the image | `crates/config/src/constants/console.rs:27-34`; `Dockerfile:115` |
+| `RUSTFS_OBS_LOGGER_LEVEL` | `info` or `warn` | `error` in code; `warn` in the image | `app.rs:26-27`; `Dockerfile:117` |
+| `RUSTFS_OBS_USE_STDOUT` | `false` when OTLP is on | forced true with no endpoint | `observability/mod.rs:37`; `crates/obs/src/config.rs:273-285` |
+| `RUSTFS_OBS_SERVICE_NAME` | `rustfs` | `RustFS` | `app.rs:20` |
+| `RUSTFS_ON_DEMAND_MIGRATION_ENABLED` | `false` (optional) | on; no outbound call unless a bucket has a source | `rustfs/src/module_switches.rs:41` |
 
 ## Leave unset (each opens a surface)
 
 | Variable | Default | Source |
 |---|---|---|
 | `RUSTFS_FTP_ENABLE`, `RUSTFS_FTPS_ENABLE`, `RUSTFS_WEBDAV_ENABLE`, `RUSTFS_SFTP_ENABLE` | false | `rustfs/src/init.rs:947,1064,1185,1308` |
-| `RUSTFS_NOTIFY_ENABLE`, `RUSTFS_AUDIT_ENABLE` | false | `crates/config/src/constants/env.rs:30-35` |
+| `RUSTFS_AUDIT_ENABLE` | false | `crates/config/src/constants/env.rs:30-35` |
 | `RUSTFS_KMS_ENABLE` | false | `cli.rs:1603-1638` |
 | `RUSTFS_POLICY_PLUGIN_URL` | unset | `crates/config/src/opa/mod.rs:16` |
 | `RUSTFS_UNSAFE_BYPASS_DISK_CHECK` (alias `MINIO_CI`) | false | `app.rs:131-140`; `crates/ecstore/src/layout/endpoints.rs:1596-1607` |

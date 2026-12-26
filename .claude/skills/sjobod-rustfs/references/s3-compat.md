@@ -1,8 +1,8 @@
 # The S3 surface Sjöbod uses on RustFS
 
-Status words: **measured** (Sjöbod's live runs on 1.0.1 and 1.0.3, `docs/audits/2026-10-18/rustfs-zero-trust.md` § Measured, git history at `64ef118a9`; `scripts/rustfs_sts_measure.py`),
-**gated** (in RustFS's own s3-tests list at `rustfs@1.0.3:scripts/s3-tests/implemented_tests.txt`), **source** (read,
-not run), **open** (neither).
+Status words: **measured** (Sjöbod's live runs on 1.0.1 and 1.0.3, the § Measured of the audit `SKILL.md` names;
+`scripts/rustfs_sts_measure.py`), **gated** (in RustFS's own s3-tests list at
+`rustfs@1.0.3:scripts/s3-tests/implemented_tests.txt`), **source** (read, not run), **open** (neither).
 
 | Operation | Who uses it in Sjöbod | Status | Evidence |
 |---|---|---|---|

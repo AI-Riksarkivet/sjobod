@@ -189,7 +189,7 @@ _Avoid_: tier judge, write gate
 
 **Write governance**:
 The rules the catalog applies in its own write path to every write, so no writer can bypass them: the writer's
-permission, the run rule where a namespace declares it (ADR 0156, ADR 0211; the run-and-inputs rule is LH-225), the
+permission, the run rule where a namespace declares it (ADR 0156, ADR 0211), the
 reserved platform keys and primary key, and the table's data contract (ADR 0212).
 _Avoid_: tier governance, the medallion service, the cascade
 

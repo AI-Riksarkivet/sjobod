@@ -2,8 +2,7 @@
 
 The lakehouse compacts and indexes nothing itself (ADR 0155, ADR 0162). Maintenance measures each table after its
 commits and lists what is due on it. The work runs on the caller's own compute, a *backend*, and every commit the
-backend makes is judged by the catalog at `version/create`. This page is the contract such a backend follows. No Sjöbod
-code is needed to read it.
+backend makes is judged by the catalog at `version/create`. This page is the contract such a backend follows.
 
 ## The call
 
@@ -47,7 +46,7 @@ The list measures a table's main history only: what a branch's own fragments and
 ## The order is part of the contract
 
 Run a table's jobs in the order listed, and stop that table at the first job that fails, because each job assumes the
-ones before it ran. The order is the one Lance needs, measured on pylance 15.0.0 (2026-12-03):
+ones before it ran. The order is the one Lance needs (pylance 15.0.0):
 
 1. **Index updates before the compaction.** A compaction merges only fragments that the same index segments cover.
    A table of 3,200 indexed rows in 32 fragments plus 800 unindexed rows in 8 fragments compacts to 1 fragment once its

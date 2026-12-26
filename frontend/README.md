@@ -31,7 +31,7 @@ frontend/
                               #   the generated OpenAPI types (`generated/`)
     src/lib/shell/            # the shell every page renders in: the sidebar, the top bar, the
                               #   account menu and its theme toggle
-    src/lib/flow/             # the Svelte Flow binding and the project hierarchy (the governance graphs)
+    src/lib/flow/             # drawing graphs with Svelte Flow: the canvas and the layout
     src/lib/dock/             # what the /workbench dock (`@ui-kit/core/dock`) shows: its panels and
                               #   named views; `store.ts` keeps the layout and the views in this browser's localStorage
     serve.ts        #   the static server the image runs (SPA fallback, /config.json, the CSP header)
@@ -56,10 +56,8 @@ Signing out sends the browser to the issuer's end-session endpoint with the id t
 `id_token_hint`, so the issuer ends that session too; the in-memory user is held until the redirect is
 built. An issuer that advertises no `end_session_endpoint` offers no way to end its session from the
 browser, so sign-out drops the tokens and goes to `/auth/login?prompt=login`: an issuer that keeps a
-session must authenticate whoever signs in next instead of answering from it. The dev Dex is such an
-issuer with no session to reuse: Dex v2.46.1 keeps sessions, reads `prompt` and advertises its
-end-session endpoint only with its sessions flag on (`DEX_SESSIONS_ENABLED`, off by default and unset in
-the fixture), so it shows its login form on every sign-in.
+session must authenticate whoever signs in next instead of answering from it. Dex keeps sessions, reads
+`prompt` and advertises the endpoint only with `DEX_SESSIONS_ENABLED`, which the dev Dex sets.
 
 ## Develop against the k3s estate
 
@@ -69,9 +67,9 @@ answers the issuer there), which serves both Dex at `/dex` and every `/api/*` ro
 `/config.json` (issuer `http://localhost:8080/dex`, the public client `sjobod-console`, the chart's scopes;
 `CONSOLE_CONFIG_FILE` names another), and adds that issuer's origin to the page's `connect-src`, which
 SvelteKit sends as a header under `vite dev`. Dex must list `http://localhost:5173/auth/callback` as a
-redirect URI of `sjobod-console` and answer CORS for `http://localhost:5173`
-(the dev Dex declares both: `console` in `deploy/fixtures/dex/chart/values.yaml`). `make dev` is the same dev server against an edge you
-name with `SJOBOD_EDGE_URL` (default `http://localhost:8080`).
+redirect URI of `sjobod-console` and answer CORS for `http://localhost:5173` (the dev Dex declares both: `console` in
+`deploy/fixtures/dex/chart/values.yaml`). `make dev` is the same dev server against an edge you name with
+`SJOBOD_EDGE_URL` (default `http://localhost:8080`).
 
 ## Scripts (run from the repo root as `bun --cwd=frontend run <script>`)
 
@@ -97,12 +95,11 @@ and the exchange's client and redirect URI must match the authorize request. A s
 with `signIn()` (the issuer reads the `mock_oidc_identity` cookie as its session, and honours
 `prompt=login` by showing its login page, as an issuer that keeps a session does), and every
 API call then carries that bearer. `withoutEndSession()` (`e2e/admin/session.ts`) makes the mock's
-discovery advertise no end-session endpoint, as the dev Dex's does not. Three origins, one
-per family of specs, each with its own mocks and named by its Playwright project: `auth-off`, `estate`
-(the estate pages and the activity log, `e2e/activity/`) and `admin` (`e2e/admin/`: the catalog and operations pages); ports in
-`e2e/ports.ts` and `e2e/admin/ports.ts`.
+discovery advertise no end-session endpoint. Three origins, one per family of specs, each named by its
+Playwright project: `auth-off`, `estate` (`e2e/{home,projects,settings,activity}/`) and `admin` (`e2e/admin/`);
+ports in `e2e/ports.ts` and `e2e/admin/ports.ts`.
 
-Every page in the sidebar works (ADR 0210): a view that needs a door no route serves a browser (the
-audit trail, the bus's streams) has no page. The projects view's grid or
-list choice holds for the page only, since no door keeps per-person state; the workbench keeps its
-layout and named views in this browser (`console/src/lib/dock/store.ts`).
+A view that needs a door no route serves a browser (the audit trail, the bus's streams) has no page
+(ADR 0210). The projects view's grid or list choice holds for the page only, since no door keeps
+per-person state; the workbench keeps its layout and named views in this browser
+(`console/src/lib/dock/store.ts`).

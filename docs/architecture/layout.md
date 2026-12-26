@@ -4,9 +4,8 @@ Sjöbod is a monorepo with three **language-pure planes**: Python at the repo ro
 `operator/`. Each plane is its own root (a uv workspace, a Bun workspace, a Go module), and in the Python plane
 `packages/` holds libraries and `services/` what runs. Each deployable has one `.docker/<name>.dockerfile`.
 
-The repository holds the lakehouse and its console, the lakehouse's own UI. Every client left it and is recovered from
-git history at `64ef118a9`, the last commit that holds every client, when it moves to its own repository; the
-notifications inbox is retired ([ADR 0193](../adr/0193-the-inbox-is-retired-and-the-console-joins-the-product.md)).
+The repository holds the lakehouse, its console and its operator. A client lives in a repository of its own; those that
+once lived here are in git history at `64ef118a9`.
 
 ```mermaid
 flowchart TD
@@ -37,14 +36,14 @@ flowchart TD
 
 | Package | Language | Purpose |
 |---|---|---|
-| `packages/lakehouse` | Python | The lakehouse's one library ([ADR 0195](../adr/0195-the-three-kits-fold-into-one-lakehouse-library.md)), imported by catalog and maintenance and by no client: the lance app factory and what it installs (exceptions, the request's trace (ADR 0209), logging, the probes and the drain, the body cap), the auth plane (`lakehouse.governed`), the naming and the input and credential guards (`lakehouse.arrow_ipc`, `lakehouse.storage.options`), the catalog's records, registries and governance guards, the Lance primitives more than one service reads Lance through (`lakehouse.lancekit`), the events (`lakehouse.events`: the bus, the control and lineage lanes, `signature_doors`, the OpenLineage models and the Ed25519 signing seam) and the address rule `lakehouse.governed.subjects`, and [`lakehouse.storage`](../reference/storage.md), how a process reaches its object store and holds its session there. |
+| `packages/lakehouse` | Python | The lakehouse's one library ([ADR 0195](../adr/0195-the-three-kits-fold-into-one-lakehouse-library.md)), imported by catalog and maintenance and by no client: the lance app factory and what it installs (exceptions, the request's trace (ADR 0209), logging, the probes and the drain, the body cap), the auth plane (`lakehouse.governed`), the naming and the input and credential guards (`lakehouse.arrow_ipc`, `lakehouse.storage.options`), the catalog's records, registries and governance guards, the Lance primitives more than one service reads Lance through (`lakehouse.lancekit`), the events (`lakehouse.events`: the bus, the control and lineage lanes, the OpenLineage models and the signing of events), and [`lakehouse.storage`](../reference/storage.md), how a process reaches its object store and holds its session there. |
 
 ## `services/` · `frontend/console` · `operator/` · `scripts/` — runnable code
 
 | Path | Type | Purpose |
 |---|---|---|
-| `services/{catalog,maintenance}` | FastAPI | The lakehouse: the governed Lance Namespace catalog with write governance, the commit feed (`GET /management/v1/commit-events`) and the provenance it keeps with each commit (its upstream, downstream and version-provenance doors), and maintenance (expiry, purge, orphan scan, reconcile). |
-| `frontend/console` | SvelteKit 3 + Svelte 5 (single-page app) | The console, the lakehouse's own UI, shipped by the product chart (`chart/templates/console.yaml`): static files with no backend of its own, served by its own small Bun server (`serve.ts`) with the runtime `config.json` the chart renders. The browser signs in to Dex with PKCE on the lakehouse's public `sjobod-console` client, keeps its tokens in memory under a strict Content Security Policy, and calls the catalog's API with its bearer. |
+| `services/{catalog,maintenance}` | FastAPI | The lakehouse: the governed Lance Namespace catalog with write governance, the commit feed (`GET /management/v1/commit-events`) and the provenance it keeps with each commit, and maintenance (expiry, purge, orphan scan, reconcile). |
+| `frontend/console` | SvelteKit 3 + Svelte 5 (single-page app) | The console, the lakehouse's own UI, shipped by the product chart (`chart/templates/console.yaml`): static files served by a small Bun server (`serve.ts`), with no backend of its own. More in `frontend/README.md`. |
 | `operator/` | Go (controller-runtime) | The Sjöbod operator ([ADR 0235](../adr/0235-the-sjobod-operator-declares-projects-warehouses-roles-and-grants-as-kubernetes-resources.md)): it reconciles project, warehouse, role and grant resources (`sjobod.dev/v1alpha1`) through the catalog's doors, as its own ServiceAccount. Its Helm charts are in `operator/charts/`: the resource definitions, and the operator. |
 | `scripts/` | Python + shell | Every dev/ops tool in one place: `k3s-install.sh`, the e2e stack drivers, the estate seed, … No production-state-changing CLIs — data enters and moves only through the catalog's namespace doors. |
 
@@ -70,4 +69,5 @@ its one member, `workspaces = ["console"]` in `frontend/package.json`.
   `printWidth: 100`) with `@rsvelte/fmt` for `.svelte`, plus `svelte-check`, each a plain bun script run from
   `frontend/`: `bun --cwd=frontend run lint`.
 - **Images** are built by Dagger (`scripts/dagger-image.sh`), never by docker.
-- Identifiers and env vars carry **no `ra-` prefix** — env vars are `SJOBOD_*`.
+- **Environment variables** are `SJOBOD_*` where several services read one name, `LANCE_*` for the catalog's own and
+  `MAINTENANCE_*` for maintenance's.

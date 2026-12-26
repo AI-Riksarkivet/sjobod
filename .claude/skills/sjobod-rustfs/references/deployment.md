@@ -6,7 +6,7 @@ Citations: `rustfs@1.0.3:<path>:<line>` (source at the pinned tag), `docs:<path>
 
 | Option | What it is | Fit for Sjöbod's fixture |
 |---|---|---|
-| Official Helm chart `helm/rustfs` | published as chart and appVersion 1.0.3 (`https://charts.rustfs.com/index.yaml`, read 2026-10-18; the in-tree `rustfs@1.0.3:helm/rustfs/Chart.yaml:5-6` still reads 1.0.1), classic HTTP repo `https://charts.rustfs.com` (`rustfs@1.0.3:.github/workflows/helm-package.yml:180-210`) | bendable, but most values would be overrides against it (below) |
+| Official Helm chart `helm/rustfs` | published as chart and appVersion 1.0.3 (`https://charts.rustfs.com/index.yaml`; the in-tree `rustfs@1.0.3:helm/rustfs/Chart.yaml:5-6` still reads 1.0.1), classic HTTP repo `https://charts.rustfs.com` (`rustfs@1.0.3:.github/workflows/helm-package.yml:180-210`) | bendable, but most values would be overrides against it (below) |
 | RustFS Operator | v0.1.0 pre-release, CRDs `Tenant` (`rustfs.com/v1alpha1`) and `PolicyBinding` (`sts.rustfs.com/v1alpha1`), Kubernetes ≥ 1.30 (`docs:installation/cloud-native/operator/index.md`) | no: pre-release, source not in the clone, and an operator is its own release by rule (ADR 0153) |
 | A local fixture chart | about 100 lines Sjöbod owns, `deploy/fixtures/rustfs/chart` | **chosen** |
 
@@ -53,7 +53,7 @@ ALL, read-only root, no privilege escalation, `values.yaml:282-293`). Its README
 | Setting | Value | Why |
 |---|---|---|
 | Kind | StatefulSet, 1 replica, headless Service `<name>-hl` | stable claim name for the bytes |
-| Service | `sjobod-rustfs`, port `s3` 9000 only, NodePort 30900 | what Sjöbod dials; vended endpoint reachable off-cluster (LH-489) |
+| Service | `sjobod-rustfs`, port `s3` 9000 only, NodePort 30900 | what Sjöbod dials; vended endpoint reachable off-cluster |
 | Image | `rustfs/rustfs:<GA tag>@sha256:<digest>`, same tag as `rustfsImage` in `.dagger/storage.go` | one server version in fixture and CI; no signature to verify, so a digest. The bare tag is the musl build of `Dockerfile`; a `-glibc` suffix is `Dockerfile.glibc`, which also sets the console on (`rustfs@1.0.3:.github/workflows/docker.yml:344-351`; `rustfs@1.0.3:Dockerfile.glibc:119-126`) |
 | Volumes | one PVC `data` at `/data`; `RUSTFS_VOLUMES=/data` | one drive (`rustfs@1.0.3:rustfs/src/config/cli.rs:1518-1524`); multiple local paths on one device are refused (`rustfs@1.0.3:crates/ecstore/src/layout/endpoints.rs:1590-1607`) |
 | Root pair | Secret volume (not optional) with `items` mapping the ESO keys to `access_key`/`secret_key`; env `RUSTFS_ACCESS_KEY_FILE`, `RUSTFS_SECRET_KEY_FILE` | no secret in env (`cli.rs:1551-1564`); set ONLY the `_FILE` pair, each is in a clap group with its inline form |
@@ -65,10 +65,10 @@ ALL, read-only root, no privilege escalation, `values.yaml:282-293`). Its README
 | Resources | measure on the kind lane | no source-backed number for RustFS; the fixture's bounds (`deploy/fixtures/rustfs/chart/values.yaml`) are unmeasured |
 
 The product chart selects the store by `app.kubernetes.io/component: rustfs` on the pod
-(`chart/templates/network-policy.yaml`), dials it at `lance.objectStoreHost`
-(`<fullname>-rustfs`), and provisions its buckets and canned policies through the native admin API from Sjöbod's own image
-(`chart/templates/object-store-provisioning.yaml`, `scripts/rustfs_admin.py`; `security.md` § Provisioning). No
-`MINIO_*` env in the pod: RustFS maps an allowlist of them silently when the canonical name is unset
+(`chart/templates/network-policy.yaml`), dials it at `lance.objectStoreHost` (`<fullname>-rustfs`), and provisions its
+buckets and canned policies through the native admin API from Sjöbod's own image
+(`chart/templates/object-store-provisioning.yaml`, `scripts/rustfs_admin.py`; `provisioning.md`). No `MINIO_*` env in
+the pod: RustFS maps an allowlist of them silently when the canonical name is unset
 (`rustfs@1.0.3:crates/utils/src/envs.rs:715-730`).
 
 ## CI

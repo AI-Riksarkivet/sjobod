@@ -1607,7 +1607,7 @@ tests:
               service: "lakehouse"
             exp_annotations:
               summary: "Control events were not published and nothing holds them"
-              description: "In the last 15 minutes the catalog lost control events that nothing holds: it could not sign them (its signing key is unresolved, or the event has no canonical form), or the bus refused them and no row of events owed holds them. Each change happened and is audited, and no subscriber is told. Read the `control_emit_withheld_unsigned` and `control_publish_failed` logs for the event id, and the catalog's readiness, which reports its signing key. Runbook: docs/runbooks/RUNBOOK-oncall.md#a-bus-door-refusing-events"
+              description: "In the last 15 minutes the catalog lost control events that nothing holds: it could not sign them (its signing key is unresolved, or the event has no canonical form), or the bus refused them and no row of events owed holds them. Each change happened and is audited, and no subscriber is told. Read the `control_emit_withheld_unsigned` and `control_publish_failed` logs for the event id, and the catalog's readiness, which reports its signing key. Runbook: docs/runbooks/RUNBOOK-oncall.md#alerts-by-name"
       - eval_time: 20m
         alertname: ControlEmitFailing
         exp_alerts: []

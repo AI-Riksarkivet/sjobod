@@ -1,13 +1,12 @@
 # Querying governed tables from DuckDB
 
 The lakehouse is **Lance-on-S3**, so any engine that can read the Lance format can consume the governed
-output directly — no export, no bespoke reader. DuckDB does this through its **core `lance` extension**
+output directly, with no export. DuckDB does this through its **core `lance` extension**
 ([lance-format/lance-duckdb](https://github.com/lance-format/lance-duckdb)). DuckDB is the analyst's own reader; the
 platform embeds no query engine.
 
-The read path below was proven live against pylance 8.0.0 datasets over RustFS; it
-has not been re-proven against pylance 14 datasets (file version 2.2). No test guards it: it exercises
-pylance and DuckDB's extension, and no Sjöbod code sits between them.
+The read path below was proven against pylance 8.0.0 datasets over RustFS. It has not been proven against what the
+catalog holds today (pylance 15, file version 2.2), and no test guards it.
 
 ## Install
 
@@ -82,6 +81,5 @@ without leaving DuckDB.
 - The `lance` extension is versioned per **DuckDB release** (built by DuckDB's CI); it has historically lagged
   new DuckDB versions. If `INSTALL lance` 404s for a very new DuckDB, use the DuckDB version the extension is
   published for, or build from source (`duckdb -unsigned -c "LOAD 'build/release/extension/lance/lance.duckdb_extension'"`).
-- Format compat with the **pylance version the platform writes** (pylance 15, file version 2.2) is the thing that can break
-  on a lance-core bump, and CI does not check it: after a pylance bump, read a governed table back through
-  the extension and compare count, values and schema.
+- What can break is the extension reading files of a **newer pylance**. After a pylance bump, read a governed table back
+  through the extension and compare count, values and schema.

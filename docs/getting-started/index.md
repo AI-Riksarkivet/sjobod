@@ -8,7 +8,8 @@ all of it: the toolchain, the clone, and the k3s estate installed from empty.
 - **[uv](https://docs.astral.sh/uv/)** — Python 3.15 toolchain and workspace manager.
 - **[Bun](https://bun.sh)** — the only JavaScript runtime/package manager used
   (`npm`/`npx`/`pnpm` are intentionally not on PATH).
-- **[Dagger](https://dagger.io)** — builds every image; docker is never used.
+- **Docker Engine** — runs the [Dagger](https://dagger.io) engine and nothing else. Dagger builds every image, and
+  `scripts/dagger.sh` fetches its CLI.
 - For the in-cluster estate: a host that can run **k3s** (`make k3s-install` installs it with helm).
 
 ## Install
@@ -18,6 +19,9 @@ make install        # dependencies, git hooks, subcharts, Claude Code's plugins
 make test           # the tests that need no cluster
 make check          # format, lint, types, contracts, generated files current
 ```
+
+Both need helm and the Dagger engine. On a new computer first run `make k3s-install`, `make dagger-engine` (below),
+`make bootstrap` and `make k3s-deps`.
 
 !!! warning "Shared virtualenv"
     A plain `uv sync` prunes the shared venv to the root + dev members. To keep
@@ -75,8 +79,8 @@ make dev-k3s          # with live reload, against the cluster's Gateway and Dex
 make dev              # the same, against the Gateway SJOBOD_EDGE_URL names
 ```
 
-Both read their sign-in settings from `frontend/console/dev/config.json`, and `SJOBOD_EDGE_URL` is
-`http://localhost:8080` by default.
+Both read their sign-in settings from `frontend/console/dev/config.json` (`CONSOLE_CONFIG_FILE` names another file), and
+`SJOBOD_EDGE_URL` is `http://localhost:8080` by default.
 
 The console is a single-page app with no backend of its own: the browser signs in to the estate's Dex and calls the
 lakehouse's `/api/*` with its bearer, so it needs the k3s estate (or another edge on `SJOBOD_EDGE_URL` that also serves
@@ -95,8 +99,6 @@ Its Playwright suite runs against mocked upstreams instead: `bun --cwd=frontend 
 | Goal | Command |
 |---|---|
 | Build everything | `make build` |
-| Run the offline tests | `make test` |
-| Format + lint + typecheck | `make check` |
 | Single Python test | `uv run pytest services/catalog/tests/<file>.py::<test_name>` |
 | Frontend type-check | `bun --cwd=frontend run check` |
 

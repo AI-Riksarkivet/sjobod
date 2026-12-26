@@ -1,6 +1,6 @@
 ---
 name: sjobod-styling
-description: How the Sjöbod console uses its design system, `@ui-kit/core` (the `ui` repository, pinned to a commit) — the stylesheet `app.css` imports, the tokens and themes, the appearance (the Vite plugin, the boot script, the store, the theme toggle), the legacy `--ink/--line` bridge, subpath imports, the console's own shell, and vendor stylesheets themed through `layer(base)`. Use when the console renders unstyled, when picking a colour or writing `class=`, when a component is missing or needs changing (it is changed in the ui repository, then the pin moves), when the theme or mode misbehaves or flashes, when a vendor sheet out-specifies Tailwind utilities or a dock needs theming (the workbench's horizon-layout `--hl-*`, Svelte Flow), or when touching `app.css` / `app.html` / `appearance-options.ts` / `vite.config.ts`'s plugins.
+description: How the Sjöbod console uses its design system, `@ui-kit/core` (the `ui` repository, pinned to a commit): its stylesheet, tokens and themes, the appearance, the shell, and vendor stylesheets. Use when the console renders unstyled, when picking a colour or writing `class=`, when a component is missing or needs changing (it is changed in the ui repository, then the pin moves), when the theme or mode misbehaves or flashes, when a vendor sheet out-specifies Tailwind utilities or a dock needs theming (the workbench's horizon-layout `--hl-*`, Svelte Flow), or when touching `app.css` / `app.html` / `appearance-options.ts` / `vite.config.ts`'s plugins.
 ---
 
 # Sjöbod styling (`@ui-kit/core`)
@@ -54,11 +54,11 @@ picks the dark half of each pair (`DESIGN.md` § Colour). Reach for the utility 
 `border-border`, `border-field-line`, `bg-success`, `bg-warning`), which follows every theme and both modes at once.
 A colour the console needs and the tokens lack is a change in the ui repository.
 
-**No legacy palette name.** The tokens still alias `--ink/--mut/--faint/--line/--panel/--panel-2/--ok/--fail/--warn/--amber`
-for other consumers; the console references none of them (0 under `frontend/console/src`, measured 2026-11-23). A
-component's own `<style>` names the token itself (`var(--foreground)`, `var(--muted-foreground)`, `var(--border)`,
-`var(--card)`, `var(--muted)`, `var(--success)`, `var(--destructive)`, `var(--warning)`), and new markup uses the
-utility.
+**No legacy palette name.** The tokens still alias
+`--ink/--mut/--faint/--line/--panel/--panel-2/--ok/--fail/--warn/--amber` for other consumers; the console references
+none of them. A component's own `<style>` names the token itself (`var(--foreground)`, `var(--muted-foreground)`,
+`var(--border)`, `var(--card)`, `var(--muted)`, `var(--success)`, `var(--destructive)`, `var(--warning)`), and new
+markup uses the utility.
 
 `e2e/admin/tables-registry.spec.ts` measures the contrast of the label chips, muted text and primary fills in light
 and dark in the built app.
@@ -92,8 +92,8 @@ convenience list; the subpaths are canonical. `cn` and `formatZoned` (every mome
 Two behaviours the console relies on:
 
 - **A clickable `DataTable` row** (`onrowclick`) keeps its table semantics and opens from a visually hidden button in
-  its first cell, named `Open <that cell's value>` unless `rowLabel` names it (`CommitLogTable`: `Show version <n>`). A
-  click elsewhere on the row still opens it; a click on a control inside the row is that control's.
+  its first cell, named `Open <that cell's value>` unless `rowLabel` names it (`#lib/data/TablesTable.svelte`: `Open
+  table <path>`). A click elsewhere on the row still opens it; a click on a control inside the row is that control's.
 - **A `Select`** is named by its `ariaLabel` and the value it shows ("Sort by Created"); `getByLabel('<ariaLabel>')`
   still finds it.
 

@@ -1,13 +1,13 @@
 ---
 name: sjobod-services-fleet
-description: The cluster route across Sjöbod's services — which service a public `/api/*` prefix reaches through the platform's Gateway (Gateway API HTTPRoutes the product chart renders: `sjobod.apiRoutes` and the console's `/`), the public prefix the catalog strips itself, ports, and how the dev loops reach an edge. Use when an `/api/*` call returns a 404, 401, 403 or 5xx through the edge or from the console; when adding or moving an endpoint or a public prefix; when changing a port; or when wiring a service behind the Gateway.
+description: Sjöbod's services and the cluster route to them: each service's port, probes and database role, which one a public `/api/*` prefix reaches through the platform's Gateway (the HTTPRoutes the product chart renders), and how the dev loops reach an edge. Use when an `/api/*` call returns a 404, 401, 403 or 5xx through the edge or from the console; when adding or moving an endpoint or a public prefix; when changing a port; or when wiring a service behind the Gateway.
 ---
 
-# Sjöbod services fleet (the cluster route + the services behind it)
+# Sjöbod services fleet: the services and the cluster route to them
 
-The day-to-day backend map. **Sjöbod runs no edge process.** The edge is the platform's Gateway (Kubernetes Gateway
-API): HTTPRoutes attach to the Gateway `route.parentRefs` names, and each service authenticates every request itself
-(ADR 0165). The product chart renders every route, and routes no client:
+**Sjöbod runs no edge process.** The edge is the platform's Gateway (Kubernetes Gateway API): HTTPRoutes attach to the
+Gateway `route.parentRefs` names, and each service authenticates every request itself (ADR 0165). The product chart
+renders every route, and routes no client:
 
 - `chart/templates/route.yaml`: `<release>-api` holds one rule per public `/api/*` prefix, generated from the
   `sjobod.apiRoutes` helper in `chart/templates/_helpers.tpl`; `<release>-dex` routes `/dex` to the development Dex
@@ -15,19 +15,11 @@ API): HTTPRoutes attach to the Gateway `route.parentRefs` names, and each servic
 - `chart/templates/console.yaml` (`console.enabled`, ADR 0193): `<release>-console` routes `/` to the console's web
   pod, the lakehouse's own UI. The `/api/*` rows and `/dex` are longer prefixes and keep winning.
 
-For FastAPI app/router/lifespan idioms see `fastapi`. This skill is *only* the topology and its invariants.
-
-## When to use
-
-- Adding or moving an endpoint: pick the owning service and confirm a route row reaches it.
-- Debugging a 404, 401, 403 or 5xx seen from the console or through the edge.
-- Changing a port, or wiring a new service behind the Gateway.
-
 ## The route table
 
 | Public prefix | Service | Port | Path at the service | Rendered by |
 |---|---|---|---|---|
-| `/api/catalog/v1`, `/api/catalog/management/v1` | `<release>-catalog` | 2333 | unchanged; the catalog strips `/api/catalog` from the bytes as sent (`LANCE_PUBLIC_PATH_PREFIX`), since a rewrite would turn `%2B` and `%2F` into `+` and `/` ([[LH-526]]) | product chart (`sjobod.catalogPublicPrefix`) |
+| `/api/catalog/v1`, `/api/catalog/management/v1` | `<release>-catalog` | 2333 | unchanged; the catalog strips `/api/catalog` from the bytes as sent (`LANCE_PUBLIC_PATH_PREFIX`), since a rewrite would turn `%2B` and `%2F` into `+` and `/` | product chart (`sjobod.catalogPublicPrefix`) |
 | `<prefix>/docs`, `<prefix>/redoc`, `<prefix>/openapi.json` | the catalog | | as its row | product chart, `docs.enabled` only |
 | `/dex` | `<release>-dex` | 5556 | unchanged | product chart, dev Dex only |
 | `/` | `<release>-console` (the web pod) | 3000 (`console.port`) | unchanged | product chart (`console.enabled`) |
@@ -39,40 +31,38 @@ with its Gateway provider switched on by `deploy/k3s/traefik-gateway.yaml` (a He
 `kube-system`, listener `web` on the node's port 80. `deploy/values-local.yaml` attaches to it (`route.parentRefs`) and
 sets `forwardedAllowIps: 10.42.0.0/16`.
 
-**The route publishes doors, never a service's root** ([[CTL-001]]): the probes are not published at the edge (a
-request there falls to the console's 404), no route takes an event (each service pulls or follows its own on its
-connection to the bus), and no route runs a tick (each periodic tick is a timer inside the service's process,
-`catalog.services.timer_windows`). The pod's port still admits any peer (ADR 0165), so the services guard their doors themselves, and
-only the probes answer a caller with no credential. A docs page (`docs.enabled`) names its schema, and the schema its server, by
-relative URL, so it works under any public prefix. **Adding a
-door at a service's root** is one path in its `sjobod.apiRoutes` row (`prefix`, `component`, `service`, `port`, `paths`,
-each forwarded unchanged); the offline render gate
+**The route publishes doors, never a service's root**: the probes are not published at the edge (a request there falls
+to the console's 404), no route takes an event (each service pulls or follows its own on its connection to the bus), and
+no route runs a tick (each periodic tick is a timer inside the service's process, `catalog.services.timer_windows`). The
+pod's port still admits any peer (ADR 0165), so the services guard their doors themselves, and only the probes answer a
+caller with no credential. A docs page (`docs.enabled`) names its schema, and the schema its server, by relative URL, so
+it works under any public prefix. **Adding a door at a service's root** is one path in its `sjobod.apiRoutes` row
+(`prefix`, `component`, `service`, `port`, `paths`, each forwarded unchanged); the offline render gate
 `tests/chart/test_the_cluster_route_names_one_backend_per_api_prefix.py` boots each app under its rendered env and fails
-until the row lists it. The same row also renders that
-component's `<release>-edge-<component>` NetworkPolicy, so the route and the admission cannot drift apart. The live
-proof that the catalog's row reaches it is `tests/e2e-py/test_the_cluster_route_reaches_the_catalog.py` (marker
-`edge`, `make e2e-edge SJOBOD_E2E_EDGE_URL=…`). A client publishes its own prefixes from its own release; the product
-chart names no client.
+until the row lists it. The same row also renders that component's `<release>-edge-<component>` NetworkPolicy, so the
+route and the admission cannot drift apart. The live proof that the catalog's row reaches it is
+`tests/e2e-py/test_the_cluster_route_reaches_the_catalog.py` (marker `edge`, `make e2e-edge SJOBOD_E2E_EDGE_URL=…`). A
+client publishes its own prefixes from its own release; the product chart names no client.
 
 ## The services
 
-| Service | Port | Public prefix | What it is |
-|---|---|---|---|
-| **catalog** | 2333 | `/api/catalog` (its `/v1` and `/management/v1` doors) | the Lance Namespace REST catalog and the management doors, among them the commit feed (`GET /management/v1/commit-events`) and a table's lineage (`upstream`, `downstream`, `provenance`, ADR 0231) (`sjobod-lance-catalog`) |
-| **catalog-rows** | 2333 | none | the catalog's image again, `<release>-catalog-rows` (ADR 0239): the doors that read or rewrite rows (create, insert, merge, update, delete, query, count and the like), with a memory limit of its own and no background work. The catalog passes each such request on whole to `LANCE_ROWS_ADDRESS`, and the network admits nobody else; the answer to one is in this pod's log and under `service_name="catalog-rows"` |
-| **maintenance** | 8001 (probes only) | none | the work-queue worker (each table's pass, the hourly audit, the daily scan, ADR 0198) and the write-event lane, one process (`python -m maintenance.worker`); it pulls its tasks, its fired schedules, the store's events and the commit announcements from NATS, and is reached by nothing but its probes |
-| **console** | 3000 | `/` | the console's static-file server (`serve.ts`), the lakehouse's own UI; calls no door itself (`sjobod-frontend`) |
+| Service | Port | Public prefix | Database role | What it is |
+|---|---|---|---|---|
+| **catalog** | 2333 | `/api/catalog` (its `/v1` and `/management/v1` doors) | `sjobod_catalog` | the Lance Namespace REST catalog and the management doors, among them the commit feed (`GET /management/v1/commit-events`) and a table's lineage (`upstream`, `downstream`, `provenance`, ADR 0231) (`sjobod-lance-catalog`) |
+| **catalog-rows** | 2333 | none | `sjobod_catalog` | the catalog's image again, `<release>-catalog-rows` (ADR 0239): the doors that read or rewrite rows (create, insert, merge, update, delete, query, count and the like), with a memory limit of its own and no background work. The catalog passes each such request on whole to `LANCE_ROWS_ADDRESS`, and the network admits nobody else; the answer to one is in this pod's log and under `service_name="catalog-rows"` |
+| **maintenance** | 8001 (probes only) | none | `sjobod_maintenance` | the work-queue worker (each table's pass, the hourly audit, the daily scan, ADR 0198) and the write-event lane, one process (`python -m maintenance.worker`); it pulls its tasks, its fired schedules, the store's events and the commit announcements from NATS, and is reached by nothing but its probes |
+| **console** | 3000 | `/` | none | the console's static-file server (`serve.ts`), the lakehouse's own UI; calls no door itself (`sjobod-frontend`) |
 
-**The kubelet probes a port of the probes' own**, named `probes` on each container: 2334 on the catalog and its rows pods
-(`services.catalog.probesPort`, `LANCE_PROBES_PORT`) and the worker's 8001. `/livez` and `/readyz` are answered there from a thread of their own
-(`lakehouse.process.probe_server`), so a probe does not wait behind a burst of requests on the serving loop (measured
-2026-11-23, XC-204: 2.2 to 2.5 s on the serving port against under 0.3 s there), and `/livez` there fails once the
+**The kubelet probes a port of the probes' own**, named `probes` on each container: 2334 on the catalog and its rows
+pods (`services.catalog.probesPort`, `LANCE_PROBES_PORT`) and the worker's 8001. `/livez` and `/readyz` are answered
+there from a thread of their own (`lakehouse.process.probe_server`), so a probe does not wait behind a burst of requests
+on the serving loop (2.2 to 2.5 s on the serving port against under 0.3 s there), and `/livez` there fails once the
 serving loop has marked no beat for 30 s. The serving port answers the same two paths; no Service names the probes port.
 
-The lakehouse's one row is `/api/catalog`. There is no ingest row and no medallion row: the lakehouse
-runs no ingest service, no stage and no training (ADR 0154, ADR 0155), and data enters through the catalog's
-namespace doors on `/api/catalog`. A user's pipeline that moves data between tables writes through those doors on its
-own compute.
+The lakehouse's one row is `/api/catalog`. The lakehouse runs no ingest service, no stage and no training (ADR 0154, ADR
+0155), and data enters through the catalog's namespace doors on `/api/catalog`. A user's pipeline that moves data
+between tables writes through those doors on its own compute, and follows committed writes on the commit feed, `GET
+/management/v1/commit-events`, forward from a `since=` cursor (`docs/COMMIT-EVENTS.md`).
 
 ## Dev loops and the edge
 
@@ -107,18 +97,17 @@ service directly. See `sjobod-frontend`.
    not expose, is answered by the Gateway implementation (Traefik, kgateway, …) with its own status and body, never a
    problem+json. Use that to tell "backend down" from "the service refused": every Sjöbod service answers with its own
    body.
-5. **Every 401 and 403 comes from the service.** The route authenticates and strips nothing: `Authorization` reaches
-   the service as the console attached it, and the service verifies it (`GovernedAuthSettings`, the FGA checker). A
-   person's token passes only when its `aud` names the lakehouse's own audience, `auth.oidc.audience`
-   (`sjobod-lakehouse`, never a client's own sign-in id): the console asks Dex for it with
-   `audience:server:client_id:<audience>`, which Dex grants only to a client the audience client lists in
-   `trustedPeers` ([[LH-515]]), so a token for the sign-in client alone is a 401. Under a Dex connector map
-   (`auth.oidc.connectors`, the dev estate's) a token without `federated:id` is a 401 too
-   (`lakehouse.governed.idp_identity`). Any verified
-   service-account token authenticates at any door (ADR 0156 C5), through the edge included. The FGA denials read
-   `<subject> lacks <relation> on <object>`. A client asks a lakehouse verb through the catalog's decision door, which
-   answers only `can_*` verbs and `member`, and only about objects inside the scope its own identity was granted at the
-   access doors (`decider` on the estate root, a project or a warehouse, [[LH-563]]): anything else is answered refused.
+5. **Every 401 and 403 comes from the service.** The route authenticates and strips nothing: `Authorization` reaches the
+   service as the console attached it, and the service verifies it (`GovernedAuthSettings`, the FGA checker). A person's
+   token passes only when its `aud` names the lakehouse's own audience, `auth.oidc.audience` (`sjobod-lakehouse`, never
+   a client's own sign-in id): the console asks Dex for it with `audience:server:client_id:<audience>`, which Dex grants
+   only to a client the audience client lists in `trustedPeers`, so a token for the sign-in client alone is a 401. Under
+   a Dex connector map (`auth.oidc.connectors`, the dev estate's) a token without `federated:id` is a 401 too
+   (`lakehouse.governed.idp_identity`). Any verified service-account token authenticates at any door (ADR 0156 C5),
+   through the edge included. The FGA denials read `<subject> lacks <relation> on <object>`. A client asks a lakehouse
+   verb through the catalog's decision door, which answers only `can_*` verbs and `member`, and only about objects
+   inside the scope its own identity was granted at the access doors (`decider` on the estate root, a project or a
+   warehouse): anything else is answered refused.
 6. **Forwarded headers are trusted from the Gateway's data plane only.** Every routed pod runs uvicorn with
    `--proxy-headers --forwarded-allow-ips=<forwardedAllowIps>` (the Gateway data plane's pod CIDR; `*` is refused), so
    the client address behind the edge is the real one in every service's logs and audit records.
@@ -135,6 +124,6 @@ service directly. See `sjobod-frontend`.
 
 - **A route with no hostname claims every host its Gateway's listener accepts.** Two releases attached host-less to one
   listener are rival claims on `/` and `/api`, and the oldest route wins the tie. A real deployment
-  (`sjobod.isRealDeployment`) must name `route.hostnames`, and the render refuses an empty list ([[XC-146]]); a second
-  development install sets its own `route.hostnames` or `route.enabled=false`. The console's route takes the same
-  `route.hostnames`, so the page and the APIs it calls share one host.
+  (`sjobod.isRealDeployment`) must name `route.hostnames`, and the render refuses an empty list; a second development
+  install sets its own `route.hostnames` or `route.enabled=false`. The console's route takes the same `route.hostnames`,
+  so the page and the APIs it calls share one host.

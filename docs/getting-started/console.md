@@ -8,8 +8,7 @@ description: "What each page of Sjöbod's console shows and what you can do ther
 The console is the lakehouse's website. You sign in with your own account, and it shows what you may see and no more. An
 action you may not take is grey and says why, or is not offered.
 
-The pictures show a small made-up project; click one to see it in full size. `make docs-pictures` takes them from the console
-in this repository, so run it after a change to a page shown here.
+The pictures show a small made-up project; click one to see it in full size.
 
 ## Home
 

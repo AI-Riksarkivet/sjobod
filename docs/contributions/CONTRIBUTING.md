@@ -8,8 +8,9 @@ Conventional commits — see `cliff.toml` for the changelog parsers.
 
 ## Documentation
 
-The site is `docs/`, and `zensical.toml` holds its menu. A change to what a person sees or does brings its page, its diagram
-and its pictures along, in the same commit:
+The site is `docs/`, and `zensical.toml` holds its menu, which groups the pages by reader: *Use it*, *Run it* and *How it is
+built*. A fact stands on one page, and the others link to it. A change to what a person sees or does brings its page, its
+diagram and its pictures along, in the same commit:
 
 | You change | You also change |
 | --- | --- |

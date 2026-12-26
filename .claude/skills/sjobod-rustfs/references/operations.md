@@ -89,9 +89,9 @@ Citations: `rustfs@1.0.3:<path>:<line>`, `docs:<path>`, Sjöbod paths bare.
 - **Versioning**: a delete on a versioned bucket writes a marker and frees nothing; the inline budget is divided by 8
   (`storageclass.rs:243-256`). Lance keeps its own versions, so maintenance's version expiry and Lance cleanup free
   bytes on a versioned bucket only once its noncurrent-version expiry runs; the warehouse purge deletes every version
-  itself, since a bucket holding one cannot be removed. A platform store keeps versions
-  anyway (SKILL.md § 8): a writer's vend can put over a committed file, maintenance's pass of the table names it ([[LH-419]]), and its
-  noncurrent version is what restores it. The expiry is the platform's, set past the time it takes to answer the page.
+  itself, since a bucket holding one cannot be removed. A platform store keeps versions anyway (`platform-store.md`): a
+  writer's vend can put over a committed file, maintenance's pass of the table names it, and its noncurrent version is
+  what restores it. The expiry is the platform's, set past the time it takes to answer the page.
 - **Object Lock**: needs versioning; a locked version blocks Lance cleanup, the orphan scan, trash purge and warehouse
   purge with AccessDenied (`docs:administration/data/object/object-lock.md`, not checked in source). Never on Sjöbod buckets.
 - **Lifecycle**: an expiration rule over a Lance prefix deletes fragments a manifest references and corrupts the table
@@ -100,12 +100,12 @@ Citations: `rustfs@1.0.3:<path>:<line>`, `docs:<path>`, Sjöbod paths bare.
   (`rustfs@1.0.3:crates/ecstore/src/bucket/lifecycle/bucket_lifecycle_ops.rs:184-188`). Not in the docs.
 - **Quota**: a hard byte cap refused as `InvalidRequest "Bucket quota exceeded"`; a checker fault fails CLOSED with 503
   (`rustfs@1.0.3:rustfs/src/app/object/shared.rs:198-262`). The docs say it degrades to allow (contradiction:
-  `docs:administration/data/bucket/quota.md`). Sjöbod sets no quota (ADR 0234); where a platform does
-  (`PUT /rustfs/admin/v3/quota/<bucket>`, body `{"quota": <bytes>, "quota_type": "hard"}`), a write through the catalog's
-  doors that the store refuses is answered 507 with code 17 (`lakehouse.storage.outage.reads_as_store_full`, measured
-  2026-12-07 on 1.0.3: a `PutObject` past the quota is 400 `InvalidRequest`, and the object is not stored). Until
-  the scanner has measured a bucket that carries a quota, every write to it is 503 "Bucket quota check temporarily
-  unavailable, please retry" (seen on a store booted seconds before); a test waits that out first.
+  `docs:administration/data/bucket/quota.md`). Sjöbod sets no quota (ADR 0234); where a platform does (`PUT
+  /rustfs/admin/v3/quota/<bucket>`, body `{"quota": <bytes>, "quota_type": "hard"}`), a write through the catalog's
+  doors that the store refuses is answered 507 with code 17 (`lakehouse.storage.outage.reads_as_store_full`, measured on 1.0.3:
+  a `PutObject` past the quota is 400 `InvalidRequest`, and the object is not stored). Until the scanner has measured a
+  bucket that carries a quota, every write to it is 503 "Bucket quota check temporarily unavailable, please retry" (seen
+  on a store booted seconds before); a test waits that out first.
 - **Replication**: asynchronous, one-way, needs versioning on both ends (`docs:administration/data/bucket/replication.md`).
   Per-object async copies have no cross-object order, so a replica can hold a manifest whose data files have not
   landed (inference): not a consistent Lance backup, and two writable sites would let two commits win.

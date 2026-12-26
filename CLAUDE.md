@@ -519,13 +519,12 @@ Single-context: root `CONTEXT.md` plus `docs/adr/`. See `docs/agents/domain.md`.
 
 | Working on | Skill |
 | --- | --- |
-| Where code belongs; workspace globs; `pyproject.toml`; a new member or deployable | `sjobod-architecture` |
+| Where code belongs; workspace globs; `pyproject.toml`; a new member or deployable; which seam meets a need for a queue, an event, a schedule, work done once across replicas, a workflow, a secret or a setting | `sjobod-architecture` |
 | The cluster route, an endpoint's public prefix, a 404/401/403 through `/api/*`, ports | `sjobod-services-fleet` |
 | A catalog endpoint, the spec's error codes, the hierarchy guards, trash/protection, maintenance | `sjobod-lance-catalog` |
 | The console: a route, sign-in, data fetching, the CSP, the frontend gates and e2e | `sjobod-frontend` |
 | `@ui-kit/core` in the console, tokens, `class=`, an unstyled page, the appearance | `sjobod-styling` |
 | Whether a feature's outcome can reach a PERSON — emitting a run/control event a notifier targets by, someone who should have been told and was not, a new `ControlAction` | `sjobod-notifications` |
-| Reaching for Dapr, or for a queue, schedule, lock, config or secret seam: the lakehouse runs no Dapr, and where each such need is met | `sjobod-dapr` |
 | An authorization model, tuples, `.fga` files | `openfga` |
 | The catalog's database: a table, a migration, an index, a lock, a query, a pool or a credential | `postgres-skills:postgresql-best-practices`, its references read in full, beside `sjobod-lance-catalog` |
 | RustFS: the dev/CI fixture, its security, admin API, S3 behaviour, operations | `sjobod-rustfs` |

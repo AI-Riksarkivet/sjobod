@@ -1,9 +1,8 @@
 # The data contract: what it is here, and where it is enforced
 
 A data contract is the agreement between a table's **producer** and its **consumers** about what the data looks like and
-how it may change. This page answers, in order: what the contract is made of here, how a contract is stated, where
-the catalog holds a commit to it, what is deliberately not enforced, and what the bus adds. Every claim cites shipped
-code. The decision is [ADR 0212](adr/0212-publication-goes-and-a-tables-data-contract-is-checked-on-every-commit.md).
+how it may change. The decision is
+[ADR 0212](adr/0212-publication-goes-and-a-tables-data-contract-is-checked-on-every-commit.md).
 
 ## 1 · What the contract is made of
 
@@ -14,11 +13,9 @@ code. The decision is [ADR 0212](adr/0212-publication-goes-and-a-tables-data-con
 | **Bus** | Events carry pointers, never data: a write's announcement names the table, its version, its branch and its author. | § 5 and § 7 |
 | **Identity** | One uuid threads every plane: the catalog mints it for a table and keeps it across a rename (ADR 0173). It is the OpenFGA object (`table:<uuid>`), the key of the table's contract, and the `tableUuid` on its events. | `catalog/services/table_claims.py` |
 
-The handshake in practice: the catalog announces every committed write, naming the table and the version it produced.
-A pipeline reads its upstream at a version, writes downstream through the catalog, and names its inputs at their
-versions. It follows the announcements on the catalog's commit feed (`GET /management/v1/commit-events`) with its own
-token
-([`COMMIT-EVENTS.md`](COMMIT-EVENTS.md)).
+The handshake in practice: a pipeline follows the catalog's commit feed ([`COMMIT-EVENTS.md`](COMMIT-EVENTS.md)), which
+names each written table and the version the write produced. It reads its upstream at that version, writes downstream
+through the catalog, and names its inputs at their versions.
 
 There is no schema registry: the manifest is the schema, and the contract is one record beside the table.
 
@@ -107,12 +104,9 @@ Access is a separate gate, checked at every door: OpenFGA decides who may read, 
 
 - **Immutable versions and compare-and-swap commits.** The storage half rests on put-if-not-exists, proven against
   RustFS ([`DURABILITY.md`](DURABILITY.md)).
-- **Breaking changes to a contracted column**, at every commit
-  (`services/catalog/tests/test_a_stock_client_commits_every_operation_through_version_create.py`).
+- **Breaking changes to a contracted column**, at every commit.
 - **Additive schema evolution** is safe by construction: `add_columns` makes a new version, old versions stay
   readable, and each version's manifest carries its own schema.
-- **A lost announcement is found.** A crash between a commit and its announcement loses the event, and the catalog's
-  commit reconciler, which looks a day back, announces it from the version log (ADR 0187).
 
 **Not enforced, by design:**
 
@@ -121,81 +115,53 @@ Access is a separate gate, checked at every door: OpenFGA decides who may read, 
   ([`WRITE-GOVERNANCE.md`](WRITE-GOVERNANCE.md) § Marking a version ready).
 - **Columns no contract names.** A table with no contract, and every column a contract leaves out, changes freely.
 - **Inputs outside the run rule.** Under a namespace declaring `sjobod.requires_run = "true"` a write names its run and
-  inputs (ADR 0211). Elsewhere a writer names them only if it chooses, so a table there may record no upstream.
-- **The claim-check rule is a guard on size, not on shape.** Every publish goes through `lakehouse.events.bus.publish_event`,
-  which refuses an envelope past 900 KiB and logs one past 64 KiB.
-- **A message body is read as an envelope only when it is a JSON object nested no deeper than 300 levels**
-  (`lakehouse.events.bus_delivery.envelope_of`). A body past that is handled as one that carries no event.
+  inputs ([`WRITE-GOVERNANCE.md`](WRITE-GOVERNANCE.md)). Elsewhere a writer names them only if it chooses, so a table
+  there may record no upstream.
 
-**Recorded, not built:** a `DataContract` custom resource, reconciled by the Sjöbod operator (XC-210), will later apply
-the same door from git.
+A contract cannot be declared in git: the operator has no resource for one, so a producer sets it at the door above.
 
 ## 5 · What NATS and the bus seam actually enforce (and what they don't)
 
-NATS and the lakehouse's bus seam do **not** enforce the data contract — they enforce the **delivery contract** that
-makes the data contract *checkable*:
+NATS and the lakehouse's bus seam do **not** enforce the data contract. That is Lance's (the manifest's schema and the
+compare-and-swap commit) and the catalog's, where a commit lands (§ 3). They enforce the **delivery contract** that makes
+it *checkable*:
 
 - **NATS JetStream** guarantees at-least-once delivery on durable streams. `LINEAGE`, `CATALOG_CONTROL` and `DLQ` keep
-  Limits retention for `nats.streamMaxAgeSeconds` (604,800 s, 168 h). The catalog's commit feed reads `LINEAGE` by
-  sequence, and the maintenance worker pulls its durable consumer `maintenance-arrival` on it. Nothing of the lakehouse's is
-  published on `DLQ`: it holds what a subscriber outside the release parks on `dlq.<its own name>`. Maintenance's streams are work queues it reads with
-  nats-py (ADR 0198): `MAINTENANCE_TASKS` holds one task per table for at most 24 h, delivered up to
-  `maintenance.queue.maxDeliver` + 1 (11) times on a `maintenance.queue.ackWaitSeconds` (60 s) ack wait kept alive by
-  heartbeats; `MAINTENANCE_SCHEDULES` holds the message schedules; `STORE_EVENTS` holds the store's change events up to
-  `maintenance.queue.storeEventsMaxBytes` (128 MiB), dropping its oldest (`chart/templates/nats-stream-job.yaml`). Its ~1 MB
-  message bound is *why* the claim-check rule exists: the bus physically cannot carry data, so
-  events must be pointers — a contract enforced by constraint.
-- **The bus seam** (`lakehouse.events.bus`) supplies the consuming side: each service publishes and reads on a
-  connection of its own, as its own bus user, and the bus lets each user pull only its own consumer. The catalog follows
-  its control topic by sequence (`Bus.follow`), and maintenance's work queue and write-event lane settle their own
-  deliveries (`maintenance.services.queue_worker`). Who wrote an event is proven by its `sjobod_signature`, which each lane
-  verifies, not by the bus.
-- The **data** contract itself is enforced by Lance (manifest schema + CAS commit) and by the
-  catalog where a commit lands (§ 3). The bus's job is narrower: an event arrives at least once, and because every
-  handler is idempotent (deterministic run ids, feed dedup), at-least-once is as good as exactly-once. The bus is
-  internal: a user's pipeline reads the durable feed, not the topic.
+  Limits retention for `nats.streamMaxAgeSeconds` (604,800 s, 168 h). Maintenance's streams are work queues (ADR 0198):
+  `MAINTENANCE_TASKS` holds one task per table for at most 24 h, `MAINTENANCE_SCHEDULES` holds the message schedules, and
+  `STORE_EVENTS` holds the store's change events up to `maintenance.queue.storeEventsMaxBytes` (128 MiB), dropping its
+  oldest (`chart/templates/nats-stream-job.yaml`).
+- **An event is a pointer, never data (the claim check).** NATS bounds a message at about 1 MB, so every publish goes
+  through `lakehouse.events.bus.publish_event`, which refuses an envelope past 900 KiB and logs one past 64 KiB. It guards
+  the size, not the shape.
+- **Every handler is idempotent**, so an event that arrives twice does no harm. Each service publishes and reads on a
+  connection of its own, as its own bus user, and the bus lets each user pull only its own consumer. Who wrote an event is
+  proven by its `sjobod_signature`, not by the bus ([`LINEAGE.md`](LINEAGE.md) § Signed events).
+
+The bus is internal: a user's pipeline reads the durable feed, not the topic.
 
 ## 6 · Is this the same as Lakekeeper?
 
-No — related species, different format and bigger scope on our side:
-
-| | **Lakekeeper** | **this platform** |
-|---|---|---|
-| What it is | Apache **Iceberg** REST catalog (Rust) | **Lance** REST catalog + lineage + governance, with opt-in write governance (the run rule, labels) in the catalog |
-| The "contract" | the Iceberg spec: snapshots, schema evolution via column IDs, hidden partitioning — metadata JSON managed by the catalog | the Lance manifest + immutable versions (§ 1) — self-describing storage, catalog is a thin adapter |
-| AuthZ | OpenFGA (same choice — we studied theirs) | OpenFGA, threaded through the SAME table uuid as lineage (`table:<uuid>`) |
-| Lineage | none | the catalog keeps each commit's run and inputs as rows of its database and answers a table's upstream, downstream and a version's run, judged per table; the graph tool is a client's, which follows the commit feed (ADR 0231) |
-| Change events | CloudEvents emitted on every change | OpenLineage events in CloudEvents envelopes, served at the catalog's commit feed |
-| Change approval | a `ContractVerification` trait inside the catalog that can refuse a table change that would break a data contract; the open-source binary installs no verifier | the same idea on the Lance write path, shipped: a table's ODCS contract is checked on every commit, beside the run rule (ADR 0155, ADR 0156, ADR 0211) |
-| Data movement | none (catalog only) | none either: moving data between tables is the user's pipeline (ADR 0155) |
-
-We deliberately mined Lakekeeper for patterns: vended
-credentials with `expires_at_millis`, idempotency keys, scoped event emission — adopted; their
-route-enum conformance markers — skipped. Neither system is a "data contract product" like a
-schema registry; the difference is that Iceberg's contract semantics (column-ID-based evolution)
-are ecosystem-standardized, while ours lean on Lance's manifest and the table's contract, which is why
-the breaking-change check in § 3 is the catalog's own, not something the format gives us.
+No. In Iceberg, schema evolution by column ID is part of the format. Here a commit is held to the Lance manifest and to
+the table's own contract, so the check in § 3 is the catalog's, not something the format gives. Lakekeeper leaves that
+check to an outside service, and its open-source binary installs none. The rest of the comparison is
+[its own page](architecture/lakekeeper-comparison.md).
 
 ## 7 · The event fabric contract
 
-The bus half of the contract, made explicit (2026-07-23). Four rules; every one cites the code that
-enforces it. No test pins the topic constants' values or refuses an inline topic literal at a publish
-site: producers and consumers that import the same constant cannot disagree, and a literal typed at a
-publish site is caught by review alone.
+The bus half of the contract, for whoever changes a producer or a consumer inside the lakehouse. Producers and consumers
+import the same topic constant. No test refuses a topic literal typed at a publish site, so review has to catch one.
 
 ### 7.1 Envelope: CloudEvents, built by the lakehouse
 
-Every publish goes through the one bounded seam `packages/lakehouse/src/lakehouse/events/bus.py::publish_event`, which
-takes the event in its envelope and sends it on the process's own connection in structured mode
-(`application/cloudevents+json`), under the envelope's `id` as the message's `Nats-Msg-Id`. The envelope is derived from the event alone
-(`packages/lakehouse/src/lakehouse/events/cloud_events.py`; its attributes are `docs/COMMIT-EVENTS.md` § The envelope on
-the bus), so a relay's copy of an event carries the `id` its first publish carried, the message id a stream
-deduplicates on. Its `traceparent` and `tracestate` are the publish's own, made in the trace of the request that caused
-the event, which a row the catalog owes keeps with the envelope (ADR 0209). Consumers
-read the envelope from the delivery (`Delivery.envelope()` in `lakehouse.events.bus_delivery`, None for a body that is no
-JSON object) and read its `data`: `Arrivals.hold_task` in `services/maintenance/src/maintenance/services/arrival.py` and
-`ControlLane.handle` in `services/catalog/src/catalog/api/control_lane.py` treat it as untrusted and guard with
-`isinstance` before touching `data`.
+Every publish goes through `packages/lakehouse/src/lakehouse/events/bus.py::publish_event`, which
+sends the event in structured mode (`application/cloudevents+json`), under the envelope's `id` as the message's
+`Nats-Msg-Id`. The envelope is derived from the event alone (`packages/lakehouse/src/lakehouse/events/cloud_events.py`; its
+attributes are in [`COMMIT-EVENTS.md`](COMMIT-EVENTS.md) § The envelope on the bus), except its `traceparent` and
+`tracestate`, which are those of the request that caused the event (ADR 0209).
+
+Consumers read the envelope from the delivery (`Delivery.envelope()` in `lakehouse.events.bus_delivery`). It is None for a
+body that is no JSON object or is nested deeper than 300 levels, which is handled as a message that carries no event.
 
 ### 7.2 The topic is the compatibility unit
 
@@ -205,15 +171,14 @@ JSON object) and read its `data`: `Arrivals.hold_task` in `services/maintenance/
 | `catalog.control.v1` | the catalog (`catalog/services/owed_control.py`) and maintenance (`packages/lakehouse/src/lakehouse/events/control_emit.py`), whose signed events the catalog writes and publishes, each signed as `control_signer_role` names → every catalog replica, each following the topic by reading its stream by sequence (`lakehouse.events.bus.Bus.follow`), each verifying the signature | `lakehouse.events.control_events.CatalogControlEvent`, whose model ignores the top-level `sjobod_signature` member | `CONTROL_TOPIC` in `packages/lakehouse/src/lakehouse/events/control_events.py`, imported by every producer and by the catalog subscriber |
 | `dlq.*` | a subscriber outside the release, on `dlq.<its own name>` | what that subscriber parks; nothing of the lakehouse's | the `DLQ` stream binds `dlq.>` in `nats-stream-job.yaml` |
 
-The two **cross-plane** topics carry an explicit `.v1`: the version in the NAME is the compatibility
-unit — a consumer subscribed to `lineage.events.v1` is entitled to OpenLineage-shaped payloads
-forever. All of these are internal to the estate.
+The two **cross-plane** topics carry an explicit `.v1`: the version in the name is the compatibility
+unit. A consumer of `lineage.events.v1` is entitled to OpenLineage-shaped payloads forever.
 
 ### 7.3 Schema = the pydantic model, validated on consume; invalid → taken, never crash
 
-There is no schema artifact besides the model a consumer validates with (OpenLineage's own schema for
+A consumer validates with the model (OpenLineage's own schema for
 `lineage.events.v1`, `CatalogControlEvent` for the control topic). The rule at every consumer: a payload that fails validation is **acknowledged and counted** (redelivery cannot fix deterministic
-garbage), and a handler never raises on malformed input — a raise would be read as *again* and delivered back.
+garbage), and a handler never raises on malformed input, since a raise would be read as *again* and delivered back.
 
 - maintenance's write-event lane: an event it cannot map to a table's task is acknowledged untouched and counted
   `ignored` (`services/maintenance/src/maintenance/services/arrival.py`).
@@ -225,45 +190,32 @@ garbage), and a handler never raises on malformed input — a raise would be rea
 
 ### 7.4 Evolution: additive-only within a topic; breaking = a new `.vN` topic
 
-Within `*.v1` a producer may **add optional fields**: the consumers tolerate them — the readers of
-`lineage.events.v1` read the fields they need from the event's JSON and ignore the rest, `CatalogControlEvent` rides
-pydantic's default (unknown fields ignored) — and defaulted fields tolerate absence, so old and new
-payloads coexist mid-rollout.
+Within `*.v1` a producer may **add optional fields**: the readers of `lineage.events.v1` read the fields they need from
+the event's JSON and ignore the rest, `CatalogControlEvent` ignores unknown fields, and defaulted fields tolerate
+absence, so old and new payloads coexist mid-rollout.
 It may never rename/remove a field, change a type, or make an optional field required. A breaking
-change ships as a **new topic** (`lineage.events.v2`) with the consumer subscribing to both `.v1`
-and `.v2` until every producer has moved — the same parallel-consumer pattern the JetStream streams
-already support (subjects `lineage.events.*` style bindings cost nothing).
+change ships as a **new topic** (`lineage.events.v2`), with the consumer subscribing to both `.v1`
+and `.v2` until every producer has moved.
 
-### 7.5 Why there is no schema registry (and when to revisit)
+### 7.5 Why there is no schema registry
 
-A registry earns its keep when producers and consumers ship independently. Here they cannot drift:
-**one repo, one CI** — producers and consumers import the same model classes
-(`lakehouse.events.control_events`, `lakehouse.events.lineage_events`, `lakehouse.events.openlineage`), so `ty`
-type-checks both sides of every topic in the same run. A registry would add an operand and a failure mode to re-prove a property CI already
-proves. **Revisit trigger:** the moment a consumer is deployed from OUTSIDE
-this repo's CI — an independently-released service, or tenant-authored consumers on the bus — the
-structural guarantee dissolves and a registry (or published JSON-schema artifacts per topic
-version) becomes the contract carrier.
+Inside the lakehouse, producers and consumers import the same model classes (`lakehouse.events.control_events`,
+`lakehouse.events.lineage_events`, `lakehouse.events.openlineage`) from one repository, so `ty` type-checks both sides of
+every topic in the same run. A client outside reads the published contract instead: [`COMMIT-EVENTS.md`](COMMIT-EVENTS.md)
+and the facet schemas in `spec/facets/sjobod/`.
 
 ### 7.6 Becoming a notification producer
 
-A notifier turns events into things addressed to a PERSON. It is a client of the fabric above, not a parallel one, and
-the lakehouse runs none ([ADR 0193](adr/0193-the-inbox-is-retired-and-the-console-joins-the-product.md)) — so a service that wants its work to reach someone stamps
-the fields a notifier targets by, never a special case inside a notifier.
+A notifier turns events into things addressed to a person, and the lakehouse runs none. A service that wants its work to
+reach someone stamps the fields a notifier targets by
+([`COMMIT-EVENTS.md`](COMMIT-EVENTS.md#telling-people-the-notifier-contract)); the producer's how-to is
+`.claude/skills/sjobod-notifications`.
 
-The targeting contract is not restated here. It lives in one place,
-[`COMMIT-EVENTS.md`](COMMIT-EVENTS.md#telling-people-the-notifier-contract), the lakehouse's published contract for any
-notifier ([ADR 0193](adr/0193-the-inbox-is-retired-and-the-console-joins-the-product.md)), and the producer's
-how-to against it in `.claude/skills/sjobod-notifications`, maintained against the code. Read the contract, then the skill.
-
-What belongs here is the FABRIC-level rule, which this document does own: **a producer never writes
-into a notifier.** It publishes; a notifier derives the audience, re-checks visibility per recipient, and
-keeps a claim-check POINTER — never a payload copy. That is what keeps this document's own rule
-intact one layer up: an event is a refresh hint, and the governed read is still the only path to the
-data.
+**A producer never writes into a notifier.** It publishes; a notifier derives the audience, re-checks visibility per
+recipient, and keeps a pointer, never a copy of the payload. An event is a cue to read again, and the governed read is the
+only path to the data.
 
 ## Related docs
-[`ARCHITECTURE.md`](ARCHITECTURE.md) · [`DURABILITY.md`](DURABILITY.md) (CAS validation) ·
-[`LINEAGE.md`](LINEAGE.md) · [`RESILIENCE.md`](RESILIENCE.md)
-(delivery semantics) ·
-[ADR 0212](adr/0212-publication-goes-and-a-tables-data-contract-is-checked-on-every-commit.md) (a table's data contract, checked on every commit)
+
+[Catalog architecture](architecture/catalog.md) · [`DURABILITY.md`](DURABILITY.md) (compare-and-swap validation) ·
+[`LINEAGE.md`](LINEAGE.md) · [`RESILIENCE.md`](RESILIENCE.md) (delivery semantics)

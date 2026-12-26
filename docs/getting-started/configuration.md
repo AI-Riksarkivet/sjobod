@@ -4,8 +4,7 @@ Sjöbod is configured through environment variables, read by each service's
 `Settings` (pydantic-settings, through the `lakehouse` library) from the process environment.
 In-cluster, the chart renders them from `chart/values.yaml` into each Deployment's `env`, and every
 credential reaches a pod from the secret store (a service's own login to it, or an
-ExternalSecret), never as a chart value. A local `.env`
-is git-ignored and never committed.
+ExternalSecret), never as a chart value. A local `.env` is git-ignored and never committed.
 
 ## Identity and authorization (every governed service)
 
@@ -56,10 +55,10 @@ authenticates every request itself. The route table:
 |---|---|---|
 | `/api/catalog` | catalog | `/api/catalog/…` (unrewritten: the catalog strips its public prefix itself, `LANCE_PUBLIC_PATH_PREFIX`) |
 
-The chart's HTTPRoute
-`sjobod-console` sends `/` to the console's static-file server on the same Gateway, so the page and every API share one
-origin. An unmatched `/api/*` is then caught by the console's `/` rule, and its server (`frontend/console/serve.ts`)
-answers it 404 rather than the page; with `console.enabled: false` it is the Gateway's own 404.
+The chart's HTTPRoute `sjobod-console` sends `/` to the console's static-file server on the same Gateway, so the page and
+every API share one origin. An unmatched `/api/*` is then caught by the console's `/` rule, and its server
+(`frontend/console/serve.ts`) answers it 404 rather than the page; with `console.enabled: false` it is the Gateway's own
+404.
 
 | Value | Meaning |
 |---|---|
@@ -73,11 +72,7 @@ answers it 404 rather than the page; with `console.enabled: false` it is the Gat
 | `route.hostnames` | Hostnames the platform's Gateway routes to this release. Required on a real deployment, which the render refuses with an empty list; empty, in development, the routes match every host the listener accepts. |
 | `forwardedAllowIps` | The data plane's pod CIDR, trusted for `X-Forwarded-For` by every service the route publishes. |
 
-Locally there is no router. The console's Vite dev server serves `frontend/console/dev/config.json` as `/config.json`
-(the issuer `http://localhost:8080/dex` and the public client `sjobod-console`; `CONSOLE_CONFIG_FILE` names another file)
-and proxies `/api` to `SJOBOD_EDGE_URL` (default `http://localhost:8080`), and `make dev-k3s` puts the in-cluster
-Gateway and Dex there by port-forwarding k3s Traefik's Service to `:8080`, or reuses `:8080` when it already serves
-the issuer.
+How the console's development server reaches an edge is in the [quick start](index.md#run-the-console-locally).
 
 ## Storage
 

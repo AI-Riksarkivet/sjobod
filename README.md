@@ -17,8 +17,7 @@ other client does.
 
 ![The console, showing which tables a table was made from and by which jobs](docs/assets/console/lineage.webp)
 
-*Sjöbod* is the Swedish word for a boathouse: the shed by the water where fishing boats, nets and gear are kept. The
-design rule here is as plain as the building: every write is governed, and nothing is built that is not needed.
+*Sjöbod* is the Swedish word for a boathouse: the shed by the water where fishing boats, nets and gear are kept.
 
 <!-- --8<-- [start:parts] -->
 ## What each part does
@@ -65,7 +64,8 @@ flowchart LR
 
 ## Start
 
-You need a Linux machine, [uv](https://docs.astral.sh/uv/) and [Bun](https://bun.sh). `scripts/new-machine.sh` does all of this on a new computer.
+You need a Linux machine, [uv](https://docs.astral.sh/uv/), [Bun](https://bun.sh) and Docker Engine, which runs the Dagger
+engine and nothing else. `scripts/new-machine.sh` does all of this on a new computer.
 
 ```bash
 make install                     # the tools and every dependency
@@ -94,8 +94,7 @@ make k3s-operator k3s-tenants    # the operator, and the projects git declares
 ## Work on it
 
 Python lives in `packages/` and `services/`, the console in `frontend/`, the operator in `operator/`, the chart in
-`chart/`. This repository holds the lakehouse and its console and nothing else: a client of it lives in a repository of
-its own.
+`chart/`. A client of the lakehouse lives in a repository of its own.
 
 | Command | What it does |
 | --- | --- |

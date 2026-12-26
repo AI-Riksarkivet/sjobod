@@ -79,20 +79,17 @@ flowchart TB
   through the catalog's namespace doors, so write governance cannot be bypassed. What it enforces is in
   [Write Governance](../WRITE-GOVERNANCE.md).
 - **The estate is authenticated.** Every service verifies an OIDC token (Dex in development) and authorizes on OpenFGA;
-  the chart turns auth on by default and refuses a half-governed render. The console calls `/api/*` on the cluster
-  route with the signed-in person's bearer, and the route sends each prefix straight to its service; no process at the
-  edge holds a token, so every 401 and 403 comes from the service.
-- **Compute is bring-your-own.** The lakehouse imports no `ray` and no client (the import contract
-  `the-lakehouse-knows-no-client`). A compute engine, its companions and a workload's model environment are clients
-  outside this repository.
+  the chart turns auth on by default and refuses a half-governed render. No process at the edge holds a token, so every
+  401 and 403 comes from the service.
+- **Compute is bring-your-own.** The lakehouse imports no compute engine and no client (the import contract
+  `the-lakehouse-knows-no-client`).
 - **State** is the Lance tables on S3 (RustFS in development), plus the platform's Postgres, which serves OpenFGA's
-  database and the catalog's own, the provenance rows among them. The
-  Helm chart in `chart/` deploys Sjöbod's own services; NATS, the object store, the secret store and the
-  observability store are prerequisites the platform runs.
+  database and the catalog's own, the provenance rows among them.
 
 ## In this section
 
+- **[Catalog architecture](catalog.md)** — credentials, the life of a request, the permission model and the code.
+- **[End-to-end flow](../FLOW.md)** — what happens to a write, in order.
 - **[Monorepo Layout](layout.md)** — the three language-pure planes and what lives where.
 - **[Deployment](deployment.md)** — prerequisites, clusters, container images, CI, and how it ships.
-- **[Ingest and Data Movement](ingest-and-data-movement.md)** — where data enters and who moves it between tables.
 - **[Comparison with Lakekeeper](lakekeeper-comparison.md)** — what each does, crate by crate, and which gaps are open.

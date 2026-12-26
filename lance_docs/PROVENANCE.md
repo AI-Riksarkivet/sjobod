@@ -17,10 +17,6 @@ edited; the repo's pre-commit hooks trim trailing whitespace and add final newli
 | `lance/` | [`lance-format/lance`](https://github.com/lance-format/lance) `docs/src/` | `main` at `cf146835cde2df718b67df3c7bfe316f3e64e4d8` (2026-12-19) | citations across the estate |
 | `ns_catalog/` | [`lance-format/lance-namespace`](https://github.com/lance-format/lance-namespace) `docs/src/` | `main` at `a13c746bdf369b62d4fc583357564f0cddfad667` (2026-10-23) | `tests/integration/test_spec_conformance.py` and criterion 2's `tests/e2e-py/test_the_catalog_is_correct.py` read `ns_catalog/spec.yaml` |
 
-The site's Lance Reference pages (`docs/lance/file-format.md`, `guide.md`, `namespace.md`) embed every page of
-`lance/format/`, `lance/guide/` and `ns_catalog/` in tree order, so a re-vendoring that adds or removes a page
-regenerates those three lists.
-
 **What is not vendored.** lance-ray's docs, LanceDB's rendered Python API reference and the blog posts on multi-base,
 branching and blob v2 have no copy here. A claim once taken from them is cited to a page of these two trees, or to the
 installed package (pylance's own docstrings, measured behaviour), or to lance-ray's upstream `docs/src/` by file name.
@@ -388,6 +384,5 @@ uv run pytest tests/integration/test_spec_conformance.py -q
 ```
 
 Then, in the same commit: update the two pins above (a pin that names a different commit than the bytes is worse than
-no pin), regenerate the page lists of `docs/lance/{file-format,guide,namespace}.md`, re-point every citation whose page
-or line moved (a line citation names the same text in the new copy), and re-read the "ahead of the installed pylance"
-list against the lock.
+no pin), re-point every citation whose page or line moved (a line citation names the same text in the new copy), and
+re-read the "ahead of the installed pylance" list against the lock.

@@ -46,7 +46,7 @@ in `CLAUDE.md`. Add a line when a trap costs a session, and delete one when the 
 - **A failed commit does not stop the chain.** a reformatting hook fails the commit and the chain ships stale HEAD; a failed Dagger build with `;` still lets helm deploy an unpushed tag (rev 284). Gate deploy on build exit.
 - **Write the conclusion from the rows you captured.** twice in one day a corroborating detail was never sampled; decide the field list when designing the experiment.
 - **The easy half of a row usually is not.** three times in one day the unblocked part dissolved on reading the code; read the CONSUMERS before touching it.
-- **An ack_floor has two fields.** consumer_seq counts deliveries, stream_seq names a position; query every NATS node, streams are R1.
+- **An ack_floor has two fields.** consumer_seq counts deliveries, stream_seq names a position; query every NATS node.
 - **A repair cannot confirm its own diagnosis.** granting the thing under test proves it was absent, never that its absence was a bug; read what DECIDES it first.
 - **A duplicate YAML key is silent.** last-wins drops the earlier block; it failed a deploy and had killed secret rotation estate-wide. Checked in the values files by yamllint's `key-duplicates` rule (`.yamllint.yaml`, `make lint` and `dagger call lint`), and in the render by `tests/chart/test_the_chart_renders_no_duplicate_yaml_key.py`.
 - **Independent is not unreadable.** a key 8 pods can fetch identifies none of them; check who can READ, not just who can COMPUTE.

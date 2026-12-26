@@ -39,7 +39,7 @@ itself. The frontend never decides authorization: it decides **disclosure**.
 
 ## What the console holds
 
-The console is a single-page app with no backend of its own, as Lakekeeper's console is:
+The console is a single-page app with no backend of its own:
 
 - **One credential, the person's own.** The browser signs in to the platform's issuer (Dex in development) with
   OIDC and PKCE on the lakehouse's own public client (`console.oidc.clientId`, `sjobod-console` by default; the
@@ -62,7 +62,7 @@ The console is a single-page app with no backend of its own, as Lakekeeper's con
 - **The bell holds only the person's own writes.** Each write the console sends records its success or failure in an
   activity log kept in the tab's `sessionStorage` under the signed-in principal, at most 100 entries and none older than
   24 h, and cleared at sign-out. It is not `localStorage`, where the next person on the same browser profile would find
-  it. Nothing in it comes from a server, so it discloses nothing the person's own calls did not answer (ADR 0193).
+  it. Nothing in it comes from a server, so it discloses nothing the person's own calls did not answer.
 - **Signed-out page loads start the sign-in.** A call answered `401` exchanges the refresh token for a new access token;
   where that fails the session has ended, and the console says so over the page and offers the sign-in, so nobody is
   redirected away from a draft (`frontend/console/src/lib/auth.svelte.ts`).
@@ -85,9 +85,3 @@ The console is a single-page app with no backend of its own, as Lakekeeper's con
   `admin` or `member`; nothing in the UI gates on it. Per-project authorization is FGA's, per request.
 - **Auth-off stacks are fully open** by construction — no OIDC env means no identities, and the
   backend answers `estate_admin: true` for dev parity.
-
-## What pins this
-
-The console's Playwright suite (`frontend/console/e2e`) drives the admin guard: a member sees the `403` page on every
-admin route, an admin passes, and a catalog outage fails closed. That the catalog refuses an admin call from a
-non-admin bearer is pinned by the catalog's own suites, because that refusal is the one that authorizes.

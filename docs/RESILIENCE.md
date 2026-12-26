@@ -2,12 +2,10 @@
 
 What happens when a service goes down, can we get corrupted state, and how do we recover.
 
-> **The standing chaos suite.** Criterion 5's drills (`tests/e2e-py/test_the_estate_is_resilient.py`, [[XC-095]]) take
-> one dependency down at a time (the object store, OpenFGA, the bus, the issuer, the secret store) or kill the
-> catalog mid-commit, drive the doors a pipeline uses while it is gone, restore it, and hold the estate to criteria 1
-> and 4: every version a commit the pipeline made, and the catalog owing the bus nothing. The e2e-stack kind lane runs them on every push, last, with `--chaos`; the deployed release runs
-> them only when invoked explicitly (`bash scripts/e2e_live.sh -m phase1 --require-live --chaos`), and a plain live
-> drive selects none. Their measured record is the section after next.
+> **The standing chaos suite** (`tests/e2e-py/test_the_estate_is_resilient.py`) takes one dependency down at a time (the
+> object store, OpenFGA, the bus, the issuer, the secret store) or kills the catalog mid-commit, drives the doors a
+> pipeline uses while it is gone, and restores it. CI runs it on every push. Against a deployed release it runs only
+> when asked for: `bash scripts/e2e_live.sh -m phase1 --require-live --chaos`.
 
 ## The core guarantee: at-least-once and idempotent, so no corruption and no loss (within bounds)
 
@@ -22,43 +20,36 @@ Two properties make it safe:
    duplicate window once, and holds an event twice under one id when a resend falls outside it. The worst failure mode
    is *under-reporting* (a lost event), never a corrupt one.
 
-## Criterion 5's drills, as measured
+## The drills, as measured
 
-Each drill ends with the readings criteria 1 and 4 hold the scenario to. Every version is a commit the pipeline made,
-carrying the run it named, and the catalog owes the bus nothing once the dependency is back. The durations are each drill's
-whole run, outage and recovery included, on the e2e-stack kind lane (run 39049821010).
+Each drill ends with every version a commit the pipeline made, carrying the run it named, and the catalog owing the bus
+nothing once the dependency is back. The durations are each drill's whole run in CI on
+2026-12-26, outage and recovery included.
 
-| Dependency | Taken down | What the doors answer while it is gone | Kind lane, 2026-10-17 |
+| Dependency | Taken down | What the doors answer while it is gone | Whole run |
 | --- | --- | --- | --- |
-| Object store (`sjobod-rustfs`)¹ | scaled to zero | A write through the catalog's insert door is refused 503 code 17, or gets no answer within the bound the catalog's own store timeouts set (2 × 6 listings × (retries + 1) × max(connect, request): 60 s at the defaults). It never lands while the store is gone. | 24 s |
-| OpenFGA | scaled to zero | A governed write answers 503 code 17 at its authorization check: never an allow, and never a deny that would read as a missing grant. | 20 s |
-| The bus (`sjobod-nats`, three nodes) | scaled 3 → 0 for 150 s | Commits and grants land, and their announcements wait as rows the catalog owes the bus, which its relay sends once the bus is back (measured on the outboxes the rows replaced; the row path is not yet drilled on this lane). Each service's own connection is opened again by its own loop (`lakehouse.events.bus`), and its consumers are pulled or followed again on it (below). | 320 s, 150 s of it the outage² |
-| Dex | its Service cut from its pod | A door holding the issuer's key set (300 s) accepts an existing token. A door that must fetch the key set answers 503 code 17, never 401, and accepts the token again once Dex is back, with no restart. | 69 s |
-| The secret store (`sjobod-openbao`) | sealed in place | The catalog goes on signing with the key it holds for as long as the login the store last admitted it under stands (`openbao.identity.tokenTtl`, 15m by default; ADR 0203), so a write it can still announce lands. Once that login has run out it drops the key at its next re-read (300 s), then refuses every write it would announce with 503 code 17 before committing it. The store's contents survive the seal, so nothing is minted again. | 5 to 6 min on a 2-minute login (a kind lane of my own, 2026-11-22) |
-| The catalog | its uvicorn SIGKILLed, four writers committing through `version/create` | Every acknowledged commit lands once, a commit whose answer the kill lost lands at most once, and no run lands twice: Lance's put-if-not-exists of each `_versions/` manifest keeps one history. | 168 s |
-
-¹ Measured on the RustFS fixture (ADR 0168): run 39129931426, main's e2e-stack lane, 2026-10-18; the drill passed
-again on the estate rebuilt on RustFS from empty the same day (helm rev 1, "XC-163 from empty 9858db38").
-
-² Measured 2026-10-17 on the sidecar delivery path. The drill has not been run on the pull consumers (XC-199 step D4,
-2026-11-14).
+| Object store (`sjobod-rustfs`) | scaled to zero | A write through the catalog's insert door is refused 503 code 17, or gets no answer within the bound the catalog's own store timeouts set (2 × 6 listings × (retries + 1) × max(connect, request): 60 s at the defaults). It never lands while the store is gone. | 30 s |
+| OpenFGA | scaled to zero | A governed write answers 503 code 17 at its authorization check: never an allow, and never a deny that would read as a missing grant. | 31 s |
+| The bus (`sjobod-nats`, three nodes) | scaled 3 → 0 for 70 s | Commits and grants land, and their announcements wait as rows the catalog owes the bus, which its relay sends once the bus is back. Each service's own connection is opened again by its own loop (`lakehouse.events.bus`), and its consumers are pulled or followed again on it (below). | 131 s |
+| Dex | its Service cut from its pod | A door holding the issuer's key set (300 s) accepts an existing token. A door that must fetch the key set answers 503 code 17, never 401, and accepts the token again once Dex is back, with no restart. | 135 s |
+| The secret store (`sjobod-openbao`) | sealed in place | The catalog goes on signing with the key it holds for as long as the login the store last admitted it under stands (`openbao.identity.tokenTtl`, 15m by default; ADR 0203), so a write it can still announce lands. Once that login has run out it drops the key at its next re-read (300 s), then refuses every write it would announce with 503 code 17 before committing it. The store's contents survive the seal, so nothing is minted again. | 294 s on a 2-minute login |
+| The catalog | its uvicorn SIGKILLed, four writers committing through `version/create` | Every acknowledged commit lands once, a commit whose answer the kill lost lands at most once, and no run lands twice: Lance's put-if-not-exists of each `_versions/` manifest keeps one history. | 53 s |
 
 **A bus outage of any length leaves every service pulling again once the bus is back, with no pod restarted.** Each
-service publishes and takes its deliveries on a connection of its own (`lakehouse.events.bus`). While that connection is away
-a publish fails at once, and the event stays a row the catalog owes the bus, which its relay sends once the bus is back.
-Maintenance publishes nothing itself: its run reports are such rows too, so a bus outage loses none. nats-py reconnects by itself through a
-short cut and when a session runs out; past its attempts, or when the bus ends a session early, the service's own loop
-(`Bus.keep_connected`) opens a new client with the token the pod's file holds then. The catalog's control topic (`Bus.follow`) is followed again
-from the message after the last one it handed on. The connection loop is measured
-against a three-node bus on the nats-auth lane (`tests/e2e-py/test_nats_admits_each_client_only_to_its_own_subjects.py`).
+service publishes and takes its deliveries on a connection of its own (`lakehouse.events.bus`). While that connection is
+away a publish fails at once, and the event stays a row the catalog owes the bus, which its relay sends once the bus is
+back. Maintenance publishes nothing itself: its run reports are such rows too, so a bus outage loses none. nats-py
+reconnects by itself through a short cut and when a session runs out; past its attempts, or when the bus ends a session
+early, the service's own loop (`Bus.keep_connected`) opens a new client with the token the pod's file holds then. The
+catalog's control topic is followed again from the message after the last one it handed on.
 
 The maintenance worker holds its work queue on a connection of its own (`maintenance.services.queue.TaskQueue`), which
 reconnects for ever, a session that ran out included, and keeps the task it runs across it. A bus that ends its session
 early, as when it withdraws the user's key, ends the replica, and Kubernetes starts it again.
 
-A node of the bus that dies without closing its connections is left within 60 s: 30 s until its pings are missed, and up to
-30 s more that asyncio waits for the dead node to end TLS (measured on nats-py 2.16.0 and 2.17.0). That can outlast the
-60 s ack wait of a task, so a worker whose pass is running then ends, and another replica takes the task.
+A node of the bus that dies without closing its connections is left within 60 s: 30 s until its pings are missed, and up
+to 30 s more that asyncio waits for the dead node to end TLS. That can outlast the 60 s ack wait of a task, so a worker
+whose pass is running then ends, and another replica takes the task.
 
 ## A delivery a reader cannot settle
 
@@ -83,30 +74,29 @@ asked for again by the lane that met it, on the numbers that lane names:
 > replica follows `CATALOG_CONTROL` by reading it by sequence, so every replica sees every event, in the stream's order.
 > A follower of the commit feed reads `LINEAGE` by sequence through the catalog's door, from a cursor it keeps itself.
 
-## Where it CAN bite — the real gaps (honest)
+## Where it can bite
 
-1. **The commit-to-row window.** The catalog announces a write *after* the Lance write commits to S3
-   (`catalog.services.owed_lineage`): the announcement is a row the catalog owes the bus (ADR 0230 §7), written
-   signed in a transaction of its own right after the commit, published by the door and marked sent, and a publish the
-   bus did not take is sent by the catalog's relay of events owed. A Lance commit is the object store's, so it cannot
-   share that row's transaction: a crash **between the S3 write and the row** loses the announcement while the data
-   exists on storage. The commit reconcile closes that window ([[LH-497]], "the commit is the outbox"): it reads each
-   table's version log and announces, under the event id the row would have held, every version of the last day
-   (`catalog.commitReconcile.horizonSeconds`) that the provenance rows lack and whose author the catalog recorded. An
-   insert with no `Idempotency-Key` can lack one: Lance commits it before the catalog can record who asked, so one cut
-   short right there is counted (`catalog.commit_reconcile.unauthored`) and never announced. With the database not answering after the commit, the announcement is published once with no
-   row behind it; if the bus does not take it either, it waits for the reconcile. Maintenance writes each run report
-   (`expire_versions`, COMPLETE or FAIL), signed, as a row owed in the same table, and the catalog's relay publishes it.
-   A report it cannot sign, or whose row the database does not take, is lost, counted and alerted
-   (`MaintenanceLineageEventsLost`), and the run itself stays recorded on `lance.audit`. What the catalog owes is measured by its relay
-   (`catalog.events_owed.owed`, `.oldest_age`) and refused rows are listed at `GET /management/v1/events-owed/refused`.
+1. **The commit-to-row window.** The catalog announces a write *after* the Lance write commits to S3: the announcement
+   is a row the catalog owes the bus (ADR 0230 §7), written signed in a transaction of its own right after the commit,
+   published by the door and marked sent, and a publish the bus did not take is sent by the catalog's relay. A crash
+   **between the S3 write and the row** loses the announcement while the data exists on storage. The commit reconcile
+   closes that window: it reads each table's version log and announces, under the event id the row would have held,
+   every version of the last day (`catalog.commitReconcile.horizonSeconds`) that the provenance rows lack and whose
+   author the catalog recorded.
+   - An insert with no `Idempotency-Key` can lack an author: Lance commits it before the catalog can record who asked,
+     so one cut short right there is counted (`catalog.commit_reconcile.unauthored`) and never announced.
+   - With the database not answering after the commit, the announcement is published once with no row behind it; if the
+     bus does not take it either, it waits for the reconcile.
+   - A maintenance run report (`expire_versions`, COMPLETE or FAIL) that cannot be signed, or whose row the database
+     does not take, is lost, counted and alerted (`MaintenanceLineageEventsLost`). The run itself stays recorded on
+     `lance.audit`.
 
-2. **Durable cursors.** The worker's consumer is durable ([[LH-303]]): it keeps its place across pod death and
-   redeploys, so an event published while every worker is down is **delivered on recovery** instead of skipped. A
-   follower of the commit feed keeps its own cursor, any catalog replica answers it, and it is told `reset` only when it
-   fell behind past the stream's retention (`nats.streamMaxAgeSeconds`). The catalog's control topic needs no durable consumer: each replica reads the stream by
-   sequence, begins after the stream's last message when it first connects, and asks for the message after the last it
-   handed on, through a read the bus refused and a connection it lost ([[LH-305]]). A stream removed and made again
+2. **Durable cursors.** The worker's consumer is durable: it keeps its place across pod death and redeploys, so an event
+   published while every worker is down is **delivered on recovery** instead of skipped. A follower of the commit feed
+   keeps its own cursor, any catalog replica answers it, and it is told `reset` only when it fell behind past the
+   stream's retention (`nats.streamMaxAgeSeconds`). The catalog's control topic needs no durable consumer: each replica
+   reads the stream by sequence, begins after the stream's last message when it first connects, and asks for the message
+   after the last it handed on, through a read the bus refused and a connection it lost. A stream removed and made again
    numbers its messages from 1: a replica that finds the topic's last message behind its place begins at the new
    stream's first and logs `bus_follow_began_again`.
 
@@ -123,8 +113,10 @@ asked for again by the lane that met it, on the numbers that lane names:
    - **The secret store / OpenFGA / Dex** — one pod each in development (the store and Dex are fixtures; production
      names the platform's). The store sealed or unreachable: a signer goes on signing with the key it holds until the
      login the store last admitted it under has run out (`openbao.identity.tokenTtl`, 15m by default), drops the key at
-     its next re-read (300 s), and from then the catalog refuses every write it would announce; the bus is dialled with the pod's own token, not a credential read from the store. OpenFGA down: every governed door answers 503 code 17. Dex down: a door that still holds
-     its key set accepts the tokens it verifies for up to 300 s, and one that must fetch the key set answers 503 code 17.
+     its next re-read (300 s), and from then the catalog refuses every write it would announce; the bus is dialled with
+     the pod's own token, not a credential read from the store. OpenFGA down: every governed door answers 503 code 17.
+     Dex down: a door that still holds its key set accepts the tokens it verifies for up to 300 s, and one that must
+     fetch the key set answers 503 code 17.
    *In production* each of these is the platform's, whose availability is its own; the lakehouse's services are stateless
    and run several replicas with disruption budgets.
 
@@ -136,23 +128,21 @@ asked for again by the lane that met it, on the numbers that lane names:
 5. **A consumer's config converges on every reconcile, and a change the bus refuses fails the reconcile.** The services
    bind to the consumers the chart declares and create none, so no consumer exists under a config the chart does not
    describe. The stream Job's declare phase edits every declared consumer to its rendered config in place, as it does
-   every stream. Measured on natscli 0.5.1 against nats-server 2.15.2, 2026-11-14: a changed `ack_wait`,
-   `max_ack_pending`, filter or metadata is applied in place, an unchanged config edits to no change, and a changed
-   start sequence or `max_waiting` is refused (`... can not be updated (10012)`). A refused edit fails the Job with the
-   server's reason, and the services keep pulling the consumer as it stands. The retire phase, after the sync, removes
-   each consumer the chart no longer declares that carries the release's mark (`sjobod.dev/release`); a consumer with no
-   mark is another subscriber's and is never touched. Each phase's log is its Job's
-   (`kubectl logs job/<release>-nats-stream-r<rev>`, `kubectl logs job/<release>-nats-stream-retire-r<rev>`).
+   every stream. A changed `ack_wait`, `max_ack_pending`, filter or metadata is applied in place, and a changed start
+   sequence or `max_waiting` is refused (`... can not be updated (10012)`; removing such a consumer is in
+   [OPERATORS.md](OPERATORS.md) § 7). A refused edit fails the Job with the server's reason, and the services keep
+   pulling the consumer as it stands. The retire phase, after the sync, removes each consumer the chart no longer
+   declares that carries the release's mark (`sjobod.dev/release`); a consumer with no mark is another subscriber's and
+   is never touched. Each phase's log is its Job's (`kubectl logs job/<release>-nats-stream-r<rev>`,
+   `kubectl logs job/<release>-nats-stream-retire-r<rev>`).
 
 ## Operational hardening (k8s posture)
 
-Cloud-native guards on the *deployment*, complementing the event-path guarantees above. All applied via the
-chart and live-verified on kind.
+What the chart sets on the deployment itself.
 
-- **No plaintext secrets in the render.** OpenFGA reads its datastore DSN from a mounted config file, which the
-  External Secrets Operator writes into `<release>-infra-credentials`; the services hold no S3 secret, since each
-  exchanges its ServiceAccount token for a store session (ADR 0197). `helm template -f values-prod.yaml` shows
-  zero plaintext secret values in env/args.
+- **No plaintext secrets in the render.** No credential is a chart value, and none stands in a pod's env or args
+  ([Deployment](architecture/deployment.md)).
+
 - **Graceful rollout drain.** Every app Deployment has a `preStop` sleep + `terminationGracePeriodSeconds`
   (maintenance gets a longer budget: a running task has `maintenance.queue.drainSeconds` to finish, and one that has not
   is taken over by another replica) so endpoint removal propagates before SIGTERM —
@@ -165,9 +155,8 @@ chart and live-verified on kind.
   `/readyz` answers from memory: each dependency is read in the background every 5 s (`lakehouse.process.health`);
   the catalog's store and OpenFGA gate, and the bus, the secret store and maintenance's object store are reported
   only (ADR 0203).
-- **A background loop that ends ends its process.** Every loop a lakehouse process starts runs under
-  `lakehouse.process.supervision.Supervisor`; one that ends while the process serves ends it (exit 70) so Kubernetes
-  starts the container again, rather than leaving a Ready pod that does nothing (ADR 0203).
+- **A background loop that ends ends its process.** One that ends while the process serves ends it (exit 70) so
+  Kubernetes starts the container again, rather than leaving a Ready pod that does nothing (ADR 0203).
 - **Every request has a deadline and a panic catcher.** A request with no answer begun after
   `requestDeadlineSeconds` (300 s) is answered 503 code 17 and its door runs on to its commit or its undo; a native
   panic inside one is a 500 problem body, and the process serves on (ADR 0203).
@@ -189,17 +178,13 @@ The lakehouse runs no batch pipeline ([ADR 0155](adr/0155-the-medallion-is-tier-
 pipeline's own invariants are its engine's business. One rule binds the work the lakehouse does run:
 
 - **A stopping worker starts no task it would cut.** A task a pull answers as the maintenance worker stops is handed
-  back to the bus undelayed (`maintenance.services.queue_worker.Worker._hand_on`), so another replica runs its pass
-  rather than one that would end under the drain, and the hand-back spends no delivery the task needs.
+  back to the bus undelayed, so another replica runs its pass rather than one that would end under the drain, and the
+  hand-back spends no delivery the task needs.
 
 ## Bottom line
 
-- **Corruption:** not possible on the event path — the catalog's provenance writes are idempotent, and a follower keys
-  each event on its id.
-- **Loss:** only in the commit-to-row window (a crash between the write and its row, or a row the database refuses
-  AND a publish that fails), which the commit reconcile closes from the version log except for a keyless insert cut short
-  before its author was recorded; and a maintenance run report that
-  could not be signed or whose row the database did not take, which is counted and pages while the run itself stays on `lance.audit`. Everything owed or
-  successfully published is durable and replayed.
-- **Recovery:** automatic — a delivery asked for again for transient faults, and JetStream buffer + replay for downed
-  services.
+- **Corruption:** not possible on the event path.
+- **Loss:** only in the commit-to-row window, which the commit reconcile closes except for a keyless insert cut short
+  before its author was recorded, and a maintenance run report that could not be signed or stored. Both are counted and
+  page.
+- **Recovery:** automatic, by redelivery for transient faults and by the stream's replay for a service that was down.

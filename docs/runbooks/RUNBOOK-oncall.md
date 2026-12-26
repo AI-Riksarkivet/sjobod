@@ -1,11 +1,9 @@
 # On-call runbook
 
-Symptom → cause → action for the known failure modes of the Lance-lakehouse estate. Grounded in how this
-stack actually fails. The proven rules (`deploy/alerting/rules.yml`) page through the platform's evaluator; in
-development the observability fixture's vmalert → Alertmanager evaluates them. `make alert-rules-drill` replays every
-rule against a real GreptimeDB, which proves the engine accepts it. Without an evaluator,
-these are found by watching the Perses dashboards (`perses.observability:8080` in development, the observability
-fixture's) or a user report — not a page.
+Symptom → cause → action for the known failure modes of the lakehouse. The platform's evaluator pages on the rules in
+`deploy/alerting/rules.yml`; in development the observability fixture's vmalert and Alertmanager evaluate them and page
+nobody. Without an evaluator a failure shows only on the dashboards (`perses.observability:8080` in development) or in a
+user's report.
 
 ## Orientation
 
@@ -41,8 +39,10 @@ fixture's) or a user report — not a page.
 | `CatalogEstateWarehouseFaulting` or `CatalogEstateWarehouseWaitingOnADependency` firing | [The estate warehouse's row is not made](#the-estate-warehouses-row-is-not-made) |
 | A lakehouse pod restarts with exit code 70, a `background_work_ended` CRITICAL line before it | [A process ended itself](#a-process-ended-itself-exit-70) |
 | `request_deadline_passed` or `request_panicked` ERROR lines; callers answered 503 code 17 or 500 code 18 | [A request ran past its deadline or panicked](#a-request-ran-past-its-deadline-or-panicked) |
-| `maintenance_arrival_ended` ERROR logs, or `CatalogControlLaneDroppingEvents` firing | [A delivery gave up](#a-delivery-gave-up) |
+| `maintenance_arrival_ended` ERROR logs, `MaintenanceArrivalLaneEndingEvents` or `CatalogControlLaneDroppingEvents` firing | [A delivery gave up](#a-delivery-gave-up) |
 | `MaintenanceLineageEventsLost` firing | [Maintenance run reports lost](#maintenance-run-reports-lost) |
+| `CatalogEventsOwedAging`, `CatalogEventsRefused`, `CatalogEventsIntendedPastLease` or `CatalogEventsFilingDeletedUnread` firing | [Events owed not sent](#events-owed-not-sent) |
+| `MaintenanceArrivalRefusingEvents` or `CatalogControlLaneRefusingEvents` firing, `<service>_signature_refused` WARN logs | [A bus door refusing events](#a-bus-door-refusing-events) |
 | `CatalogCommitsReannounced`, `CatalogCommitsUnauthored` or `CatalogCommitReconcileBlocked` firing | [Committed versions re-announced](#committed-versions-re-announced) |
 | `CatalogCommitFeedUnreadable` firing, `commit_feed_unreadable` WARN logs, followers of `/management/v1/commit-events` answered 503 | [The commit feed cannot be read](#the-commit-feed-cannot-be-read) |
 | `CatalogManifestReclaimFailing` firing, `manifest_reclaim_failed` WARN logs | [A root's namespace index is not reclaimed](#a-roots-namespace-index-is-not-reclaimed) |
@@ -50,14 +50,15 @@ fixture's) or a user report — not a page.
 | `CatalogDeclarationNotConverging` firing, `declaration_converge_failed` WARN or `declaration_unreadable` ERROR logs | [The estate is not what git declares](#the-estate-is-not-what-git-declares) |
 | `LakehouseTimerStopped` firing, `timer_claim_unread` WARN or `timer_work_failed` ERROR logs | [A timer has stopped](#a-timer-has-stopped) |
 | `ErasureDerivedAfterRelease` or `ErasureLateDerivedUnwatched` firing | [A table derived from an erased table found after the release](#a-table-derived-from-an-erased-table-found-after-the-release) |
+| `ErasureReleaseFailing` firing, `erasure_release_failed` WARNING logs | [An erasure's pins are not released](#an-erasures-pins-are-not-released) |
 | Catalog reads/writes fail, Lance data unreachable | [Object store down](#object-store-down-data-plane) |
 | `LanceObjectStoreThrottled` or `LanceObjectStoreRetriesHigh` firing: writes and passes slow, nothing failing yet | [The object store throttles or retries](#the-object-store-throttles-or-retries) |
 | FGA failing across the estate | [Postgres down](#openfgas-postgres-down-fga) |
-| A principal door answers 503 code 17 with `Retry-After`; the catalog's `/readyz` 200 `degraded` with `"database": "unavailable"`; `CatalogDatabasePoolExhausted`, `DatabaseCredentialNotRenewed` or `DatabaseCredentialUndated` firing | [The catalog's database unavailable or its pool exhausted](#the-catalogs-database-unavailable-or-its-pool-exhausted) |
+| Commits and doors on tenants' warehouses answer 503 code 17 with `Retry-After`; the catalog's `/readyz` 200 `degraded` with `"database": "unavailable"`; `CatalogDatabasePoolExhausted`, `DatabaseCredentialNotRenewed` or `DatabaseCredentialUndated` firing | [The catalog's database unavailable or its pool exhausted](#the-catalogs-database-unavailable-or-its-pool-exhausted) |
 | `MaintenanceArrivalLaneRetrying` or `BusConsumerUnreachable` firing: a service asking for its bus deliveries, or reading a followed subject, again without end | [A subscriber retries without end](#a-subscriber-retries-without-end) |
 | `LakehouseResourcesNotReady` firing, or Argo CD shows a tenant Degraded | [A tenant resource is not Ready](#a-tenant-resource-is-not-ready) |
 | `HttpServerMetricsMissing` firing | [No app reports HTTP metrics](#no-app-reports-http-metrics) |
-| `HttpServerErrorRatioHigh` or `HttpServerLatencyHigh` firing | [A service answers 5xx or slowly](#a-service-answers-5xx-or-slowly) |
+| `HttpServerErrorRatioHigh`, `HttpServerLatencyHigh` or `RequestThreadPoolExhausted` firing | [A service answers 5xx or slowly](#a-service-answers-5xx-or-slowly) |
 | Any other alert in `deploy/alerting/rules.yml` | [Alerts by name](#alerts-by-name) |
 
 ---
@@ -91,8 +92,8 @@ restarts the container, looping.
 **Cause.** The platform's store (`openbao.externalAddr`) is sealed or unreachable. Each service logs in to the store
 itself **before it serves** and reads its secrets there, fail-closed: its start asks again for about two minutes and
 then fails, naming its role (`the secret store gave this process no usable login as its role ...`), so while the store
-is sealed every app pod fails its start and is restarted. Unsealing it, and auto-unseal, are the platform's
-([[XC-149]]); the dev OpenBao fixture is in memory and never sealed.
+is sealed every app pod fails its start and is restarted. Unsealing it, and auto-unseal, are the platform's; the dev
+OpenBao fixture is in memory and never sealed.
 
 **Diagnose.** The store's status from the platform (`bao status` or `vault status` against `openbao.externalAddr`)
 → `Sealed: true`.
@@ -122,11 +123,11 @@ not answer), counted on `catalog_estate_warehouse_failed_total` by `lance_catalo
 catalog's boot task on every failed try.
 
 **Cause.** At each replica's start the catalog's boot task gives the estate's own warehouse its row in the directory
-catalog of the estate's own root ([[LH-593]]): every name beneath a warehouse begins with its id, and the directory
-catalog refuses a namespace whose parent has no row. The task retries every failed try with a doubling wait capped at
-60 s and never ends the replica, which is Ready and serving meanwhile (ADR 0203). The task touches the object store
-alone. The kind is `outage` when the store or its credential did not answer, and `fault` for anything else: a store
-refusing the catalog's credential, a missing bucket, a record no reader can parse, a defect.
+catalog of the estate's own root: every name beneath a warehouse begins with its id, and the directory catalog refuses a
+namespace whose parent has no row. The task retries every failed try with a doubling wait capped at 60 s and never ends
+the replica, which is Ready and serving meanwhile (ADR 0203). The task touches the object store alone. The kind is
+`outage` when the store or its credential did not answer, and `fault` for anything else: a store refusing the catalog's
+credential, a missing bucket, a record no reader can parse, a defect.
 
 **Diagnose.** The task's WARN line carries the error, its type and its `kind`, with a traceback on the first failure and
 on each change of type or kind. For an `outage`, the object store's own section:
@@ -259,22 +260,22 @@ cause; `duplicate` is an id the stream holds for another event within its window
 version and an operation. `CatalogCommitsUnauthored` (critical): `commit_unauthored` ERROR logs name a table and
 versions.
 
-**Cause.** The commit is the outbox (LH-497). The catalog records the caller it authorized every commit for, a catalog
-door's commit names its operation, and the catalog's reconcile timer (`catalog-commit-reconcile`) announces every version older than
-`catalog.commitReconcile.graceSeconds` that the catalog's database holds no provenance row of (`sjobod.provenance`, written
-in one transaction with the commit's row of events owed), on each table a door filed a commit for
-(a row of `sjobod.commit_pending`); the walk (`catalog-commit-walk`, every `catalog.commitReconcile.walkPeriodSeconds`)
-does the same over every claimed table, and is the one that finds a version committed past every door. A re-announced version is a write whose own
-announcement the catalog holds no record of past the grace: lost between its commit and its row of events owed (a
-catalog restart mid-write), or published with no row because the database refused the row (`CatalogLineageEmitFailing`
-beside it), in which case the stream may hold the event twice under one id and a follower reads it once by that id. A
-version whose row is still owed is the relay's (`CatalogEventsOwedAging`), and one whose row was refused waits at the
-refused events door; the reconcile counts neither, since the catalog recorded both. An unauthored one is a version the catalog recorded no
-author for at that version, whatever `sjobod.author` or transaction uuid it carries: a manifest finalized past every catalog
-door, which only a credential that can write a final manifest can do, or an unkeyed insert whose author record
-failed just after it landed (a `commit_author_unrecorded` ERROR log names that version, counted on
-`catalog.commit_authors.unrecorded`). A version whose transaction cannot be read is counted the same way, and a
-`commit_reconcile_unidentified` WARN log names it: no catalog commit leaves one.
+**Cause.** The catalog records the caller it authorized every commit for, a catalog door's commit names its operation,
+and the catalog's reconcile timer (`catalog-commit-reconcile`) announces every version older than
+`catalog.commitReconcile.graceSeconds` that the catalog's database holds no provenance row of (`sjobod.provenance`,
+written in one transaction with the commit's row of events owed), on each table a door filed a commit for (a row of
+`sjobod.commit_pending`); the walk (`catalog-commit-walk`, every `catalog.commitReconcile.walkPeriodSeconds`) does the
+same over every claimed table, and is the one that finds a version committed past every door. A re-announced version is
+a write whose own announcement the catalog holds no record of past the grace: lost between its commit and its row of
+events owed (a catalog restart mid-write), or published with no row because the database refused the row
+(`CatalogLineageEmitFailing` beside it), in which case the stream may hold the event twice under one id and a follower
+reads it once by that id. A version whose row is still owed is the relay's (`CatalogEventsOwedAging`), and one whose row
+was refused waits at the refused events door; the reconcile counts neither, since the catalog recorded both. An
+unauthored one is a version the catalog recorded no author for at that version, whatever `sjobod.author` or transaction
+uuid it carries: a manifest finalized past every catalog door, which only a credential that can write a final manifest
+can do, or an unkeyed insert whose author record failed just after it landed (a `commit_author_unrecorded` ERROR log
+names that version, counted on `catalog.commit_authors.unrecorded`). A version whose transaction cannot be read is
+counted the same way, and a `commit_reconcile_unidentified` WARN log names it: no catalog commit leaves one.
 
 **Diagnose.** For a re-announcement, look for a catalog restart or emit failures at the version's commit time; the commit
 feed now serves the version, so a pipeline following it has caught up. For an unauthored version, look first for a
@@ -390,9 +391,9 @@ would drop the lock between statements.
 carry the root and the error, on consecutive ticks.
 
 **Cause.** Every namespace operation writes a root's `__manifest` again as a new version, and only the catalog's
-`catalog-manifest-reclaim` tick removes the versions older than `catalog.manifestReclaim.retainSeconds` (LH-251,
-ADR 0185). While it fails on a root, that root's index keeps every version again, so a describe or a listing there slows
-as the history grows, and a namespace or table dropped there stays readable in the history.
+`catalog-manifest-reclaim` tick removes the versions older than `catalog.manifestReclaim.retainSeconds` (ADR 0185).
+While it fails on a root, that root's index keeps every version again, so a describe or a listing there slows as the
+history grows, and a namespace or table dropped there stays readable in the history.
 
 **Diagnose.** The error says which: a store that does not answer, or refuses the catalog's identity a delete under
 `<root>/__manifest/` (its canned policy grants `s3:DeleteObject` on every bucket; a platform store may not), a bucket
@@ -499,11 +500,11 @@ In production, the platform's Postgres status.
 
 ## The catalog's database unavailable or its pool exhausted
 
-**Symptom.** A door that reads a governance record from the catalog's database (the principal doors, and each kind ADR
-0230 moves there) answers 503 code 17 with `Retry-After: 5`. Either the catalog's `/readyz` answers 200 `degraded` with
+**Symptom.** Every commit, every door that reads or writes a governance record, and every door on a tenant's warehouse
+answers 503 code 17 with `Retry-After: 5`. Either the catalog's `/readyz` answers 200 `degraded` with
 `"database": "unavailable"` in `components` and the catalog logs `dependency_unavailable` naming `database`, or
-`CatalogDatabasePoolExhausted` fires. Every other door serves, and a client on the credentials the catalog vended keeps
-reading and writing its tables.
+`CatalogDatabasePoolExhausted` fires. A door on the estate's own warehouse (`lance_catalog`) that commits nothing still
+serves, and a client on a credential the catalog vended keeps reading its table's files.
 
 **Cause.** Readiness names a database that refuses the catalog's connections: down, failing over, or refusing its login
 (a credential expired or revoked before the secret store's next one reached the pod). The alert names a pool whose every
@@ -743,7 +744,7 @@ is `kubectl logs deploy/sjobod-maintenance-worker -c worker`).
   write load; then add rows pods, or raise the limit it reached: `catalog.maxConcurrentWrites` for many small writes,
   `catalog.maxConcurrentWriteBytes` with `resources.catalogRows` for large ones (OPERATORS.md § 1).
 - `CatalogListingLoadReachedInteractiveFrequency` (warning): namespace, table or warehouse listing above 1 request/s for
-  30 minutes. Nothing is broken: re-read the per-route rates against ADR 0217's parked query store (decision 3).
+  30 minutes. Nothing is broken: re-read the per-route rates against ADR 0217, decision 3.
 - `CatalogEstateWarehouseFaulting` (warning): the catalog's estate-warehouse task has failed every try for 10 minutes
   on a fault no wait clears; `CatalogEstateWarehouseWaitingOnADependency` (warning): for 30 minutes on the object store
   not answering. The catalog keeps serving. First check: the boot task's WARN lines on the catalog (see

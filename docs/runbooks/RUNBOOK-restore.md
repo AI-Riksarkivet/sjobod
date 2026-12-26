@@ -1,19 +1,14 @@
 # Backup & restore runbook
 
-How the estate is backed up, and the **order-sensitive** procedure that restores it to one consistent point. Sjöbod runs no
-backup of its stores: the catalog's database and OpenFGA's are on the platform's Postgres, and the tables and the
-control root on the platform's object store, and each is the platform's to back up (ADR 0228). Sjöbod's part is this
-procedure, the restore point the platform's backups must make together, and the proof of one form of it:
-`make backup-restore` (`dagger call backup-restore`, `.dagger/backup_restore.go`) backs up an estate made through the
-catalog's doors with the development form of this runbook's steps (`scripts/estate_backup.sh`, against the development
-fixtures only), writes more, replaces the Postgres server and the object store with empty ones, restores, and fails on
-any record that is not as it was backed up.
+How the estate is backed up, and the **order-sensitive** procedure that restores it to one consistent point. Sjöbod runs
+no backup of its stores: the catalog's database and OpenFGA's are on the platform's Postgres, and the tables on the
+platform's object store, and each is the platform's to back up (ADR 0228). Sjöbod's part is this procedure and the
+restore point the platform's backups must make together.
 
-**What is proved, and what is not.** The lane proves the logical form: `pg_dump` of each database and a copy of every
-bucket, both taken at one point inside the read-only window, restored into a freshly provisioned server and an empty
-store. It does not prove a point-in-time restore of the Postgres server (§ Restore from a point-in-time restore of the
-server), nor a store snapshot (a volume snapshot, a bucket's versioning or replication, each the platform's): both are
-written here from what they restore, and neither has been drilled.
+**What is proved, and what is not.** `make backup-restore` proves the logical form: `pg_dump` of each database and a
+copy of every bucket, both taken at one point inside the read-only window, restored into a freshly provisioned server
+and an empty store (§ Proved by the lane). A point-in-time restore of the Postgres server and a store snapshot (a volume
+snapshot, a bucket's versioning or replication) are written here from what they restore, and neither has been drilled.
 
 ## What holds the estate's state
 
@@ -59,12 +54,10 @@ point-in-time restore target and a store snapshot that both fall inside it. Any 
   not exist. Refuse it.
 - *A store newer than the databases* is not healed either, and nothing pages for most of what it leaves. The commit
   reconcile announces a version it finds unannounced only for the author the catalog recorded for it (a row of
-  `sjobod.commit_authors`, `catalog.services.commit_rows`), and a version committed after the databases' point has no such
-  row in the restored database: the reconcile counts it unauthored and never announces it, its provenance door answers
-  404 for good, and erasure and the downstream walk never see it. Bytes a cleanup, purge or erasure removed after the
-  databases' point are gone while the restored rows still name them. The lane's red check restored the buckets from after two commits and the
-  databases from before them, and the first door read after the restore failed:
-  `GET .../table/upgrade-lane$curated$daily/provenance -> 404: ... "no commit of version 3 of upgrade-lane$curated$daily is recorded"`.
+  `sjobod.commit_authors`, `catalog.services.commit_rows`), and a version committed after the databases' point has no
+  such row in the restored database: the reconcile counts it unauthored and never announces it, its provenance door
+  answers 404 for good, and erasure and the downstream walk never see it. Bytes a cleanup, purge or erasure removed
+  after the databases' point are gone while the restored rows still name them.
 
 ## Back up
 
@@ -189,41 +182,23 @@ server; it replaces the server.
   restored feed does not stall (§ The cursor rule).
 - **Every restored object's modification time is the restore's.** A file the restore wrote reads as younger than the
   manifests that reference it; such residue above the listing floor is deleted by each table's orphan check once past
-  its grace (`maintenance.services.orphan_check`, [[LH-642]]). Every restored manifest reads as committed at the restore, while each provenance row
-  keeps the time it was recorded: the commit reconcile looks each version it finds young up by its key, so a commit the
-  catalog recorded is never announced again, however long before the restore it was recorded
-  (`catalog.services.commit_reconcile.RecordedCommits.among`).
+  its grace. Every restored manifest reads as committed at the restore, while each provenance row keeps the time it was
+  recorded: a commit the catalog recorded is never announced again, however long before the restore it was recorded.
 - **Credentials vended before the window** have expired before the point is taken and before a restore is closed (§ The
   restore point), and a replaced store refuses every session it did not issue.
 
 ## Proved by the lane
 
-`make backup-restore` runs the logical form of this procedure, in its development form (§ In development and the
-lane), on an empty k3s with authentication on, waiting out the default `vending.ttlSeconds` (900 s, the shortest session
-RustFS issues) from the window's completed rollout and the pods' termination grace, before the backup and before the
-restore. The
-platform's tooling in § Back up and § Restore is the same order and the same acceptance, not the same commands, and is
-not drilled. The upgrade lane's estate (three versions and a tag, a derived table whose
-commits name their run and input, two tables in the trash, a role and its assignee, a direct grant, a label, a contract)
-is made through the doors and recorded; the window is opened, the estate backed up by `scripts/estate_backup.sh backup`,
-and in the same window a bucket of its own is backed up, an object of it rewritten with the same size and its tag
-dropped, and a restore into it must be refused until `RESTORE_REPLACE=1`, then read the object and its tag back as
-backed up; the window is closed; rows are inserted, a run-naming commit made, carol granted, a trashed table undropped,
-a kept one dropped and a table created; the window is opened again and the Postgres and store fixtures are uninstalled with their volumes and
-installed empty; `scripts/estate_backup.sh restore` runs and the window is closed. Then the estate must read exactly as
-recorded (every table's versions, tags and rows, every access answer, every holder of every action, the role's
-assignees, the label, the contract, each version's provenance, the upstream link, the trash, the listings), the table
-made after the backup must be unknown, every tuple the estate declaration asks for held, and the restored estate must
-take writes (rows, a grant, a run-naming commit, an undrop), each read back; the commit feed must announce the insert
-the restore discarded and the restored catalog's insert at the same version under two ids; maintenance's audit after
-the restore may report nothing its audit before the backup did not, and no catalog or maintenance pod started on the
-restored stores may log an ERROR.
+`make backup-restore` runs the logical form of this procedure on an empty k3s with authentication on, in its development
+form (§ In development and the lane), waiting out the default `vending.ttlSeconds` before the backup and before the
+restore. The platform's tooling in § Back up and § Restore follows the same order and the same acceptance, not the same
+commands, and is not drilled.
 
-The live suite's authorization matrix (`tests/e2e-py/test_the_catalog_is_correct.py`) does not run in the lane: it needs
-`scripts/e2e_live.sh`'s estate (a project with its warehouse, the console's service account token, OpenFGA's own token
-and store), which the lane's release is not. What a restore could change of its answers is the tuples and the catalog's
-records, and the lane reads both whole: every access answer and every holder of every action on the estate, and every
-tuple the declaration asks for.
+The lane makes an estate through the doors (versions, a tag, a derived table, tables in the trash, a role, a grant, a
+label, a contract), backs it up, writes more, replaces the Postgres and store fixtures with empty ones, and restores. It
+fails unless every record, access answer and provenance row reads as it was backed up, a table made after the backup is
+unknown, the restored estate takes writes, the commit feed announces the discarded version and its successor under two
+ids, maintenance's audit reports nothing new, and no catalog or maintenance pod logs an ERROR.
 
 ## After restore
 
