@@ -31,8 +31,9 @@ from lance_namespace import (
 from psycopg import sql
 from pydantic import SecretStr
 from tests.exported_points import Exported
-from tests.integration.maintenance_vend_doors import CATALOG_URL, end_door, trash_doors
+from tests.integration.maintenance_vend_doors import CATALOG_URL, VENDED, end_door, trash_doors
 from tests.postgres_server import ROLES, PostgresDatabase
+from tests.vend_answers import vended
 
 from lakehouse.arrow_ipc import encode_arrow_stream
 from lakehouse.database import SCHEMA, Database
@@ -517,19 +518,106 @@ def test_a_reclaimer_that_cannot_read_the_warehouses_does_not_run(  # noqa: PLR0
     assert (reason or "").startswith(stopped_by), reason
 
 
-def test_a_record_the_catalog_does_not_end_keeps_its_record(
-    maintenance_database: Database, catalog_database: PostgresDatabase, tmp_path: Path, doors: respx.MockRouter
+def _ended_before_the_session(estate: _Estate, doors: respx.MockRouter, _monkeypatch: pytest.MonkeyPatch) -> None:
+    """A delete of the table's warehouse keeps the bucket and ends the record, and then the purge asks for its session."""
+    answer = end_door(estate.database_url)
+
+    def _gone(request: httpx.Request, kind: str, uuid: str) -> httpx.Response:
+        seeding.end_trash(estate.database_url, uuid)
+        return answer(request, kind, uuid)
+
+    doors.routes["credentials"].mock(side_effect=_gone)
+
+
+def _ended_after_the_session(estate: _Estate, doors: respx.MockRouter, _monkeypatch: pytest.MonkeyPatch) -> None:
+    """The purge has its session when a delete of the table's warehouse ends the record."""
+
+    def _vend(_request: httpx.Request, kind: str, uuid: str) -> httpx.Response:  # noqa: ARG001 — the route's names
+        seeding.end_trash(estate.database_url, uuid)
+        return httpx.Response(200, json=vended(VENDED))
+
+    doors.routes["credentials"].mock(side_effect=_vend)
+
+
+def _ended_before_the_note(estate: _Estate, _doors: respx.MockRouter, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A delete of the table's warehouse removes the bucket and ends the record while the purge deletes from that bucket."""
+
+    def _no_bucket(at: str, _storage_options: StorageOptions, _paths: list[str]) -> None:
+        seeding.end_trash(estate.database_url, _ORDERS_UUID)
+        raise StoreRefusedError(f"the bucket of {at} does not exist")
+
+    monkeypatch.setattr(mod, "delete_objects", _no_bucket)
+
+
+def _store_refuses(_estate: _Estate, _doors: respx.MockRouter, monkeypatch: pytest.MonkeyPatch) -> None:
+    def _denied(at: str, _storage_options: StorageOptions, _paths: list[str]) -> None:
+        raise StoreRefusedError(f"access denied to {at}")
+
+    monkeypatch.setattr(mod, "delete_objects", _denied)
+
+
+def _end_answered(status: int, code: int) -> Callable[[_Estate, respx.MockRouter, pytest.MonkeyPatch], None]:
+    def _arrange(_estate: _Estate, doors: respx.MockRouter, _monkeypatch: pytest.MonkeyPatch) -> None:
+        doors.routes["end"].mock(return_value=httpx.Response(status, json={"code": code, "detail": "said the catalog"}))
+
+    return _arrange
+
+
+_ALREADY_ENDED = ("INFO", "trash_purge_record_already_ended")
+_REFUSED = ("WARNING", "trash_purge_refused_by_the_catalog")
+
+
+@pytest.mark.parametrize(
+    ("arrange", "refused_for", "told", "bytes_left"),
+    [
+        pytest.param(_ended_before_the_session, None, (*_ALREADY_ENDED, "reclaim session"), True, id="ended-before-the-session"),
+        pytest.param(_ended_after_the_session, None, (*_ALREADY_ENDED, "end"), False, id="ended-after-the-session"),
+        pytest.param(_ended_before_the_note, None, (*_ALREADY_ENDED, "refusal note"), True, id="ended-before-the-purge-noted-its-refusal"),
+        pytest.param(_store_refuses, "failed (StoreRefusedError: ", ("WARNING", "trash_purge_refused", None), True, id="refused-by-the-store"),
+        pytest.param(_end_answered(403, 15), "can_reclaim_trash", (*_REFUSED, "end"), False, id="denied"),
+        pytest.param(_end_answered(503, 17), "could not decide", (*_REFUSED, "end"), False, id="undecided"),
+    ],
+)
+def test_a_record_another_request_ended_is_no_refusal_and_an_unended_one_is(  # noqa: PLR0913 — the fixtures and the case
+    maintenance_database: Database,
+    catalog_database: PostgresDatabase,
+    tmp_path: Path,
+    doors: respx.MockRouter,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    arrange: Callable[[_Estate, respx.MockRouter, pytest.MonkeyPatch], None],
+    refused_for: str | None,
+    told: tuple[str, str, str | None],
+    bytes_left: bool,
 ) -> None:
-    """The files are gone, but only the trash record says what else the table left behind, so the next run needs it."""
+    """A refusal raises an alert. Deleting a warehouse can end a record while the purge works on it, and that delete has
+    dealt with the files as its caller asked, so nobody has to act, whichever request of the purge learns of it."""
+    from maintenance.core import metrics as metrics_mod
+
     estate = _Estate(tmp_path, maintenance_database, catalog_database)
-    canonical, _ = estate.drop_recoverably("team", "orders", uuid=_ORDERS_UUID)
-    doors.routes["end"].mock(return_value=httpx.Response(503, json={"code": 17, "detail": "the store did not answer"}))
+    canonical, location = estate.drop_recoverably("team", "orders", uuid=_ORDERS_UUID)
+    outside = tmp_path / "base" / "orders" / "0.lance"
+    outside.parent.mkdir(parents=True)
+    outside.write_bytes(b"a fragment")
+    directory = f"file://{outside.parent}"
+    base = base_registry.RecordedBase(path=directory, role=base_registry.BaseRole.DATA, origin=base_registry.BaseOrigin.CREATE)
+    seeding.put_base_record(estate.database_url, location, [base])
+    seeding.put_data_directory(estate.database_url, _ORDERS_UUID, directory)
+    arrange(estate, doors, monkeypatch)
+    exported = Exported()
+    monkeypatch.setattr(metrics_mod, "_trash_refused", exported.meter.create_counter("maintenance.trash.purge_refused"))
+    caplog.set_level("INFO", logger=mod.__name__)
 
     out = _run(estate)
 
-    assert (out.purged, [(r.kind, r.id) for r in out.refused]) == ([], [("table", canonical)])
-    assert "could not decide" in out.refused[0].reason
-    assert estate.record(canonical) is not None
+    counted = {str(attributes["lance.maintenance.kind"]): value for attributes, value in exported.points("maintenance.trash.purge_refused")}
+    lines = [(line["levelname"], line["msg"], line.get("asked")) for line in map(vars, caplog.records) if line.get("id") == canonical]
+    assert ([(r.uuid, (refused_for or "") in r.reason) for r in out.refused], counted["table"]) == (([(_ORDERS_UUID, True)], 1) if refused_for else ([], 0))
+    assert out.purged == [], "another request's end was reported as this run's purge"
+    assert lines == [told]
+    assert (Path(location.removeprefix("file://")).exists(), outside.exists()) == (bytes_left, bytes_left)
+    # Until the catalog ends it, only the record says what else the table left behind.
+    assert (estate.record(canonical) is not None) == (refused_for is not None)
 
 
 def test_the_record_is_ended_only_once_its_bytes_are_gone(

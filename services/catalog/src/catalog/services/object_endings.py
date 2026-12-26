@@ -18,8 +18,6 @@ from lakehouse.records.base_registry import forget_base_record
 
 
 if TYPE_CHECKING:
-    from sqlmodel.ext.asyncio.session import AsyncSession
-
     from catalog.core.config import CatalogStore
     from lakehouse.database import Database
     from lakehouse.events.cloud_events import CloudEvent
@@ -77,23 +75,8 @@ async def end_trashed(
 
 async def _end_rows(database: Database, kind: Literal["table", "namespace"], *, uuid: str, announced: CloudEvent | None = None) -> None:
     async with database.writing() as session:
-        ended = await _end_its_rows(session, kind=kind, uuid=uuid)
+        ended = await protections.forget(session, uuid, kind=kind)
+        await kept_policies.forget_policy(session, kind, uuid)
         # Of two endings of one object only the one that deletes its row tells of it.
         if ended and announced is not None:
             await owe_event(session, announced, topic="control")
-
-
-def end_a_destroyed_table(database: Database, *, uuid: str) -> None:
-    """Delete the rows of a table whose bytes are already gone. It blocks, so call it from a worker thread.
-
-    Raises:
-        ServiceUnavailableError: The catalog's database did not answer; no row was deleted.
-        CommitOutcomeUnknownError: The rows' delete may have applied.
-    """
-    database.write_blocking(partial(_end_its_rows, kind="table", uuid=uuid))
-
-
-async def _end_its_rows(session: AsyncSession, *, kind: Literal["table", "namespace"], uuid: str) -> bool:
-    ended = await protections.forget(session, uuid, kind=kind)
-    await kept_policies.forget_policy(session, kind, uuid)
-    return ended

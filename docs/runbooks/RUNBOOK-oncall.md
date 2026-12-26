@@ -814,17 +814,20 @@ is `kubectl logs deploy/sjobod-maintenance-worker -c worker`).
 - `MaintenanceBasesUnrecorded`, `MaintenanceTrashPurgeRefused`, `MaintenanceOrphansStranded`,
   `MaintenanceOrphanChecksFailing` (warnings): a table declares a base nothing sanctions; the purge refused expired
   records; a table holds unreferenced files above its listing floor; orphan checks could not finish. First check: the
-  `maintenance_unrecorded_base`, `trash_purge_refused` and `maintenance_orphan_check` logs.
+  `maintenance_unrecorded_base`, `trash_purge_refused*`, `trash_purge_failed` and `maintenance_orphan_check` logs.
 - `MaintenanceBaseFragmentsHoldingDeletedRows` (warning): a table on a data base holds rows a delete marked deleted, and
   their bytes stay, since no compaction can rewrite a fragment on its base
   ([ADR 0175](../adr/0175-a-data-base-is-its-tables-storage.md)). First check:
   `base_fragments_holding_deleted_rows` in the `maintenance_dataset_outcome` log, which names the table. The bytes go
   only with the table: its owner writes the live rows to a new one and drops this one, which matters where an erasure
   names it.
-- `MaintenanceTableParked` (warning): maintenance of a table has been parked in the last day, so its
-  versions are not reclaimed. First check: `lance_maintenance_refused_by` — `vend_denied` (403: no `can_maintain` on the table, or no
-  such table) or `table_not_governed` (404: the catalog knows no such table); the `maintenance_vend_denied` and
-  `maintenance_table_not_governed` WARNING lines name the dataset.
+- `MaintenanceTableParked` (warning): in the last day the catalog refused maintenance the credential for a table whose
+  row still stands, so its versions are not reclaimed. A table dropped or renamed while its pass ran is not counted.
+  First check: `lance_maintenance_refused_by`. `vend_denied` is a 403 (maintenance's identity holds no `can_maintain`
+  on the table, so its grant on the warehouse is missing) or a 409 (the table's own state forbids it, as an
+  unsanctioned base path does). `table_not_governed` is a 404: the catalog's index names no such table at that place,
+  so the row and the index differ, or the identity sees the namespace and not the table. The `maintenance_vend_denied`
+  and `maintenance_table_not_governed` WARNING lines name the dataset and the catalog's answer.
 - `MaintenanceDriftRising` (warning): a drift category of the hourly audit's report grew in two hours, so something is
   producing it now; a gating category also blocks the trash purge. First check: the `reconcile_drift` log line for the
   category, which names the objects.

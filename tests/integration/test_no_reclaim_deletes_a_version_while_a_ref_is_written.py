@@ -33,7 +33,7 @@ from maintenance.core.config import MaintenanceSettings
 from maintenance.services import table_pass
 from maintenance.services.due import TableIds
 from maintenance.services.expiry import DatasetResult
-from maintenance.services.naming import policy_owners
+from maintenance.services.naming import policy_owners, row_at
 from maintenance.services.plan import PlanContext
 from tests import seeding
 from tests.ended_traces import ended_traces
@@ -93,10 +93,12 @@ class _Estate:
             by_location={normalise(self.location): TABLE},
             namespace_uuids={name: str(answer.json()["properties"][UUID_PROPERTY]) for name, answer in described.items()},
         )
+        held = row_at(self.database, self.location)
+        assert held is not None, f"no row holds {self.location}"
         readings = table_pass.PassReadings(
             table_ids=ids,
             context=PlanContext(policy=seeding.policy(policy) if policy is not None else None, now=now, older_than=timedelta(0)),
-            table=TABLE,
+            held=held,
             owners=policy_owners(ids, TABLE, database=self.database),
             database=self.database,
         )

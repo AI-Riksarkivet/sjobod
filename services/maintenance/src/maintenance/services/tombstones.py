@@ -102,7 +102,11 @@ def sweep_tombstones(
     for target in planned:
         try:
             delete(target)
-        except (MaintenanceDenied, TableNotGoverned) as exc:
+        except TableNotGoverned:
+            # Another request ended the record since the report was read, so nothing is left to end.
+            log.info("tombstone_already_ended", extra={"kind": target.kind, "id": target.id, "uuid": target.uuid})
+            continue
+        except MaintenanceDenied as exc:
             out.refused.append(Refused(kind=target.kind, id=target.id, uuid=target.uuid, reason=str(exc)))
             continue
         except Exception as exc:  # noqa: BLE001 — one record's failure must not stop the others

@@ -66,7 +66,7 @@ from maintenance.services.expiry import (
     lost_staged_manifests,
     released_at,
 )
-from maintenance.services.naming import PolicyOwners, TableIds, policy_owners, read_uuids, row_at
+from maintenance.services.naming import PolicyOwners, TableIds, policy_owners, read_uuids, row_at, stands_as_read
 from maintenance.services.plan import DatasetPlan, PlanContext, cadence_skip, last_maintained, resolve_plan
 
 
@@ -106,8 +106,8 @@ class PassReadings(BaseModel):
     table_ids: TableIds
     context: PlanContext
     database: SkipValidation[Database]
-    #: The table the pass is of.
-    table: str | None = None
+    #: The row of the table the pass is of, as it was before anything else was read.
+    held: TableRow
     #: The uuids the policy in `context` was read under. `None` when they could not be read, and each dataset is then
     #: refused. They are not read again later, since the pass would then name the table without having read its policy.
     owners: PolicyOwners | None = None
@@ -226,6 +226,12 @@ def _record_vend_answer(result: DatasetResult, exc: Exception, *, table_id: str 
         record(result, exc, table_id)
 
 
+def refused_by_a_change(exc: Exception, *, readings: PassReadings) -> bool:
+    """Whether the catalog refused the table because it was dropped, renamed or deregistered while the pass ran. Blocking."""
+    # Exact types, because no subclass of these counts the table as parked.
+    return type(exc) in (credentials.MaintenanceDenied, credentials.TableNotGoverned) and not stands_as_read(readings.database, readings.held)
+
+
 class DisarmOutcome(BaseModel):
     """The failure `_disarm` met, if any, kept until the pass has a result to put it on."""
 
@@ -263,9 +269,28 @@ def _disarm(uri: str, table: str, *, readings: PassReadings, settings: Maintenan
     return DisarmOutcome()
 
 
+def _untouched(probe: WriteProbe, target: ExpiryTarget) -> DatasetResult:
+    """The result of a dataset nothing was done to, with the manifest facts the probe read."""
+    return DatasetResult(uri=target.uri, data_storage_version=probe.data_storage_version, mixed_data_file_versions=probe.mixed_data_file_versions)
+
+
+def _changed_mid_pass(probe: WriteProbe, target: ExpiryTarget, exc: Exception, *, readings: PassReadings) -> DatasetResult | None:
+    """The result of a dataset refused because its table changed while the pass ran; `None` for any other refusal.
+
+    It names no refused table, so the table is not counted as parked: nobody has to act, and the next pass reads it anew.
+    """
+    if not refused_by_a_change(exc, readings=readings):
+        return None
+    log.info("maintenance_table_changed_mid_pass", extra={"uri": target.uri, "table_id": target.table_id, "reason": str(exc)})
+    changed = _untouched(probe, target)
+    _, record = _VEND_ANSWERS[type(exc)]
+    record(changed, exc, None)
+    return changed
+
+
 def _stopped_by_vend(probe: WriteProbe, target: ExpiryTarget, exc: Exception) -> DatasetResult:
-    """The result of a dataset that got no credential, with the manifest facts the probe read."""
-    stopped = DatasetResult(uri=target.uri, data_storage_version=probe.data_storage_version, mixed_data_file_versions=probe.mixed_data_file_versions)
+    """The result of a dataset that got no credential."""
+    stopped = _untouched(probe, target)
     _record_vend_answer(stopped, exc, table_id=target.table_id)
     return stopped
 
@@ -341,8 +366,10 @@ def _expire(uri: str, named: NamedDataset, plan: DatasetPlan, *, readings: PassR
     try:
         vended = readings.vends.write_options_for(uri, settings, table_id=table)
     except VEND_STOPS as exc:
-        return _stopped_by_vend(probe, target, exc)
+        return _changed_mid_pass(probe, target, exc, readings=readings) or _stopped_by_vend(probe, target, exc)
     disarm = _disarm(uri, table, readings=readings, settings=settings) if probe.armed else DisarmOutcome()
+    if disarm.failure is not None and (changed := _changed_mid_pass(probe, target, disarm.failure, readings=readings)) is not None:
+        return changed
     history = TableHistory(database=readings.database, table_uuid=named.owners.table_uuid)
     held = {
         "write_options": vended,
@@ -381,7 +408,7 @@ def name_dataset(uri: str, *, readings: PassReadings, settings: MaintenanceCatal
     table = readings.table_ids.table_of(uri)
     if table is None:
         return _unnamed(uri, settings=settings)
-    if table != readings.table:
+    if table != readings.held.name:
         return _unidentified(uri, table, settings=settings)
     if readings.owners is None:
         return _unidentified(uri, table, settings=settings)
@@ -543,7 +570,7 @@ def _record_dataset_metrics(result: DatasetResult) -> None:
 
 
 def _record_parked(result: DatasetResult) -> None:
-    """Count a table the catalog refused by its id; the alert `MaintenanceTableParked` pages on this counter."""
+    """Count a table the catalog refused while its row still stood; the alert `MaintenanceTableParked` pages on this counter."""
     if result.refused_table_id is None:
         return
     match result.refused_by:
@@ -667,7 +694,7 @@ def read_for(location: str, held: TableRow, settings: MaintenanceSettings, *, da
             log.error("maintenance_policy_unreadable", extra={"uuid": held.uuid, "table": held.name, "error": str(exc)[:300]})
             return None
     context = PlanContext(policy=policy, now=now, older_than=timedelta(days=settings.older_than_days))
-    return PassReadings(table_ids=ids, context=context, table=held.name, owners=owners, database=database)
+    return PassReadings(table_ids=ids, context=context, held=held, owners=owners, database=database)
 
 
 def held_location(location: str) -> str:

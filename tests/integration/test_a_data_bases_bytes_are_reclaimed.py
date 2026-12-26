@@ -47,7 +47,7 @@ from maintenance.core.config import MaintenanceSettings
 from maintenance.services import table_pass
 from maintenance.services.due import TableIds
 from maintenance.services.expiry import DatasetResult
-from maintenance.services.naming import policy_owners
+from maintenance.services.naming import policy_owners, row_at
 from maintenance.services.plan import PlanContext
 from maintenance.services.purge import purge_expired_trash
 from maintenance.services.reconcile import CATEGORIES, ReconcileReport
@@ -146,10 +146,12 @@ class _Estate:
             by_location={normalise(location): table},
             namespace_uuids={name: str(answer.json()["properties"][UUID_PROPERTY]) for name, answer in described.items()},
         )
+        held = row_at(self.database, location)
+        assert held is not None, f"no row holds {location}"
         readings = table_pass.PassReadings(
             table_ids=ids,
             context=PlanContext(policy=None, now=now, older_than=timedelta(0)),
-            table=table,
+            held=held,
             owners=policy_owners(ids, table, database=self.database),
             database=self.database,
         )

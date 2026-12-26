@@ -76,7 +76,7 @@ class DatasetResult(BaseModel):
     #: Why this dataset was refused, and by which of the pass's gates or the catalog's answers.
     refused: str | None = None
     refused_by: Gate | CatalogRefusal | None = None
-    #: The table id the catalog refused, when the refusal was the catalog's.
+    #: The table id the catalog refused while the table's row still stood as the pass read it.
     refused_table_id: str | None = None
     #: The table's file format version as its manifest declares it; `None` when the manifest was not read.
     data_storage_version: str | None = None

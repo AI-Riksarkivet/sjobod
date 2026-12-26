@@ -158,14 +158,14 @@ def _a_second_after(listed: float) -> None:
         assert time.monotonic() < deadline, "the clock did not move"
 
 
-def _check(task: Task, settings: MaintenanceSettings, *, database: Database, vend_refused: bool = False) -> _Queue:
-    """Run `task`. With `vend_refused` the catalog gives maintenance no credential for the table."""
+def _check(task: Task, settings: MaintenanceSettings, *, database: Database, vend: Callable[..., httpx.Response] | None = None) -> _Queue:
+    """Run `task`. `vend` answers in place of the catalog's credential for the table."""
     import asyncio
 
     queue = _Queue()
     with maintain_tier_door(lambda _table: task.location) as router:
-        if vend_refused:
-            router["vend"].mock(return_value=httpx.Response(403, json={"code": 13, "detail": "not yours"}))
+        if vend is not None:
+            router["vend"].mock(side_effect=vend)
         asyncio.run(run_task(task, settings=settings, queue=cast(TaskQueue, queue), emitter=NoopEmitter(), control=NoopControlEmitter(), database=database))
     return queue
 
@@ -403,13 +403,24 @@ def _until(at: float) -> None:
         time.sleep(0.05)
 
 
+def _refused(_task: Task, _database_url: str) -> httpx.Response:
+    return httpx.Response(403, json={"code": 13, "detail": "not yours"})
+
+
+def _dropped_first(task: Task, database_url: str) -> httpx.Response:
+    """The table is dropped just before the catalog answers."""
+    seeding.put_trash(database_url, task.uuid, name=TABLE)
+    return httpx.Response(404, json={"code": 4, "detail": "no such table"})
+
+
 @pytest.mark.parametrize(
-    ("young", "policy", "vend_refused", "deleted", "outcome", "next_check"),
+    ("young", "policy", "vend", "withheld", "deleted", "outcome", "next_check"),
     [
-        pytest.param(False, None, False, True, "reclaimed", (48, 2 * DAY), id="every-aged-file-is-deleted-and-the-interval-doubles"),
-        pytest.param(True, None, False, True, "stranded", (24, DAY), id="a-file-within-its-grace-is-kept-and-holds-the-floor"),
-        pytest.param(False, {"cleanup_enabled": False}, False, False, "stranded", (24, DAY), id="a-table-kept-whole-is-deleted-nothing"),
-        pytest.param(False, None, True, False, "stranded", (24, DAY), id="a-vend-the-catalog-refuses-deletes-nothing"),
+        pytest.param(False, None, None, 0, True, "reclaimed", (48, 2 * DAY), id="every-aged-file-is-deleted-and-the-interval-doubles"),
+        pytest.param(True, None, None, 0, True, "stranded", (24, DAY), id="a-file-within-its-grace-is-kept-and-holds-the-floor"),
+        pytest.param(False, {"cleanup_enabled": False}, None, 0, False, "stranded", (24, DAY), id="a-table-kept-whole-is-deleted-nothing"),
+        pytest.param(False, None, _refused, 2, False, "stranded", (24, DAY), id="a-vend-the-catalog-refuses-deletes-nothing"),
+        pytest.param(False, None, _dropped_first, 0, False, "stranded", (24, DAY), id="a-table-dropped-during-its-check-withholds-nothing"),
     ],
 )
 def test_a_stranded_file_past_its_grace_is_deleted(  # noqa: PLR0913 — one case's store and what the check must leave
@@ -421,7 +432,8 @@ def test_a_stranded_file_past_its_grace_is_deleted(  # noqa: PLR0913 — one cas
     caplog: pytest.LogCaptureFixture,
     young: bool,
     policy: dict[str, object] | None,
-    vend_refused: bool,
+    vend: Callable[[Task, str], httpx.Response] | None,
+    withheld: int,
     deleted: bool,
     outcome: str,
     next_check: tuple[int, timedelta],
@@ -431,7 +443,7 @@ def test_a_stranded_file_past_its_grace_is_deleted(  # noqa: PLR0913 — one cas
 ) -> None:
     """A commit that lost a race leaves its transaction and deletion files where Lance's cleanup never lists them, so the
     check must delete them. It deletes nothing when the table's policy keeps all history or the catalog gives it no
-    credential."""
+    credential, and an alert fires on the files withheld from it unless the table was dropped meanwhile."""
     task = _table(database_url=catalog_database.url, bucket=bucket, options=store).model_copy(update={"interval_hours": 24})
     if policy is not None:
         seeding.put_policy(postgres_database.url, {"kind": "table", "id": TABLE, "uuid": task.uuid, **policy})
@@ -445,14 +457,19 @@ def test_a_stranded_file_past_its_grace_is_deleted(  # noqa: PLR0913 — one cas
     started = datetime.now(UTC)
 
     with caplog.at_level(logging.INFO, logger="maintenance.services.orphan_check"):
-        queue = _check(task, settings(MAINTENANCE_UNREFERENCED_GRACE_SECONDS=str(GRACE_SECONDS)), database=maintenance_database, vend_refused=vend_refused)
+        queue = _check(
+            task,
+            settings(MAINTENANCE_UNREFERENCED_GRACE_SECONDS=str(GRACE_SECONDS)),
+            database=maintenance_database,
+            vend=None if vend is None else lambda _request, **_named: vend(task, catalog_database.url),
+        )
 
     listed = {entry["Key"] for entry in _s3(moto_url).list_objects_v2(Bucket=bucket, Prefix=f"{LOCATION}/").get("Contents", [])}
     left = [rel for rel in [*aged, *kept] if f"{LOCATION}/{rel}" in listed]
     checked = [record.__dict__ for record in caplog.records if record.getMessage() == "maintenance_orphan_check"]
     assert (left, [(entry["outcome"], entry["removed"], entry["withheld"]) for entry in checked]) == (
         kept if deleted else [*aged, *kept],
-        [(outcome, len(aged) if deleted else 0, len(aged) if vend_refused else 0)],
+        [(outcome, len(aged) if deleted else 0, withheld)],
     )
     assert _next(queue, task, started) == next_check
 

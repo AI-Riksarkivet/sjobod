@@ -58,7 +58,7 @@ from maintenance.services import clone_endings as clone_endings_audit
 from maintenance.services import purge, table_pass
 from maintenance.services.due import TableIds
 from maintenance.services.expiry import DatasetResult
-from maintenance.services.naming import policy_owners
+from maintenance.services.naming import policy_owners, row_at
 from maintenance.services.plan import PlanContext
 from tests import seeding
 from tests.app_state import app_of
@@ -229,10 +229,12 @@ def _maintained_through(client: TestClient, estate: _Estate, token_file: Path) -
         by_location={normalise(estate.attacker): "lance_catalog$db$attacker"},
         namespace_uuids={name: estate.namespace_uuid(name) for name in ("lance_catalog", "lance_catalog$db")},
     )
+    held = row_at(estate.maintenance_database, estate.attacker)
+    assert held is not None, f"no row holds {estate.attacker}"
     readings = table_pass.PassReadings(
         table_ids=ids,
         context=PlanContext(policy=None, now=now, older_than=timedelta(0)),
-        table="lance_catalog$db$attacker",
+        held=held,
         owners=policy_owners(ids, "lance_catalog$db$attacker", database=estate.maintenance_database),
         database=estate.maintenance_database,
     )
@@ -548,6 +550,10 @@ def _a_store_that_will_not_delete_a_tag(source_location: str, tag: str, *, stora
 
 def _clone_tags(estate: _Estate, source: str) -> list[str]:
     return [tag for tag in estate.open(source).tags.list() if tag.startswith(clone_sources.TAG_PREFIX)]
+
+
+def _keys_under(estate: _Estate, prefix: str) -> list[str]:
+    return [found["Key"] for found in estate.s3.list_objects_v2(Bucket=estate.bucket, Prefix=prefix).get("Contents", [])]
 
 
 def _finished_by_maintenance(estate: _Estate) -> clone_endings_audit.CloneEndingsReport:
@@ -876,13 +882,18 @@ def test_a_door_whose_native_call_was_attempted_leaves_its_ending_for_the_finish
     assert (seeding.clone_ending_stands_at(estate.database_url, clone), len(_clone_tags(estate, raw))) == (False, tags)
 
 
-def test_a_finish_keeps_the_base_record_of_bytes_a_stopped_drop_left_for_the_purge(estate: _Estate, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The catalog completes the stopped drop by removing the name, and the purge deletes the bytes later.
+def test_a_finish_leaves_a_destroyed_clones_records_to_the_purge(estate: _Estate, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The catalog completes a stopped drop, and then a purge deletes the clone's root and stops before its data directory.
 
-    Until then the clone's tags can go, since nobody can read it, but its base record and row are still needed. The clone's
-    key holds a `%`, which its location spells encoded.
+    Nobody can read the clone, so its tags can go. Only its base record and row still name the file in the directory, so
+    they go when the next purge has deleted it. The clone's key holds a `%`, which its location spells encoded.
     """
     raw, clone = _registered_clone(estate, at="cleaned 100%")
+    clone_uuid, directory = estate.table_uuid("lance_catalog$db$cleaned"), f"{estate.root}/second/data/cleaned"
+    base = base_registry.RecordedBase(path=directory, role=base_registry.BaseRole.DATA, origin=base_registry.BaseOrigin.CREATE)
+    seeding.put_base_record(estate.database_url, clone, [base])
+    seeding.put_data_directory(estate.database_url, clone_uuid, directory)
+    estate.s3.put_object(Bucket=estate.bucket, Key="second/data/cleaned/0.lance", Body=b"a fragment")
     real_call = native.call
     monkeypatch.setattr(native, "call", _a_backend_that_will_not_deregister(real_call))
     assert _ended_by(estate, "/v1/table/lance_catalog$db$cleaned/drop", {"purge": "true"}) == 500
@@ -893,6 +904,8 @@ def test_a_finish_keeps_the_base_record_of_bytes_a_stopped_drop_left_for_the_pur
     assert portal is not None
     settled = portal.call(owed_steps.tick, Tick(app_of(estate.client), get_settings()))
     assert (settled.settled, estate.client.post("/v1/table/lance_catalog$db$cleaned/describe", json={}).status_code) == (1, 404), settled
+    for key in _keys_under(estate, "cleaned 100%/"):
+        estate.s3.delete_object(Bucket=estate.bucket, Key=key)
 
     finished = _finished_by_maintenance(estate)
 
@@ -905,6 +918,9 @@ def test_a_finish_keeps_the_base_record_of_bytes_a_stopped_drop_left_for_the_pur
         [],
         [],
     )
+    residue_task.reclaim(estate.client, estate.maintenance_database, estate.database_url, clone_uuid, estate.maintenance(catalog_url=CATALOG_URL))
+    recorded = base_registry.read_base_record(estate.maintenance_database, clone) is not None
+    assert (_keys_under(estate, "second/data/cleaned/"), recorded) == ([], False)
 
 
 def _taken_over_first(_estate: _Estate, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1005,11 +1005,13 @@ groups:
         annotations:
           summary: "Maintenance of a table is parked ({{ $labels.lance_maintenance_refused_by }})"
           description: >-
-            A table's pass was parked in the last day, so its superseded versions are not reclaimed.
-            vend_denied is a 403: this identity holds no can_maintain on the id,
-            or the id names no table, which is what a stale lineage.dataset_id stamp leaves.
-            table_not_governed is a 404. Grant the id, or fix the stamp or the location. The
-            maintenance_vend_denied and maintenance_table_not_governed WARNING lines name the dataset.
+            The catalog refused maintenance the credential for a table whose row still stands, so its superseded
+            versions are not reclaimed. vend_denied is a 403: maintenance's identity holds no can_maintain on the
+            table, so its grant on the warehouse is missing; or a 409: the table's own state forbids it, as an
+            unsanctioned base path does. table_not_governed is a 404: the catalog's index names no such table at that
+            place, so the row and the index differ, or the identity sees the namespace and not the table. The
+            maintenance_vend_denied and maintenance_table_not_governed WARNING lines name the dataset and the catalog's
+            answer.
 
       - alert: MaintenanceQueueUnsampled
         expr: (sum by (lance_maintenance_stream) (increase(maintenance_queue_unsampled_total{lance_maintenance_stream!=""}[10m])) > 0) or (sum by (lance_maintenance_consumer) (increase(maintenance_queue_unsampled_total{lance_maintenance_consumer!=""}[10m])) > 0)
@@ -1060,9 +1062,11 @@ groups:
         annotations:
           summary: "The trash purge refused expired {{ $labels.lance_maintenance_kind }} records"
           description: >-
-            The daily scan's purge left expired {{ $labels.lance_maintenance_kind }} records unreclaimed: the object is
-            still registered, lies outside the maintained estate or under a control prefix, or its grants could not be
-            revoked. Their bytes stay until it clears. Read the `trash_purge_refused` log for each record and its reason.
+            Maintenance's purge left expired {{ $labels.lance_maintenance_kind }} records unreclaimed: the object is still
+            registered, a clone still reads it, its location is outside the maintained estate, under a control prefix or holds
+            files that are not the table's, what is live could not be read, or the store or the catalog refused. Their
+            bytes stay until it clears. The `trash_purge_refused*` and `trash_purge_failed` log lines name each record and
+            its reason.
 
       - alert: MaintenanceOrphansStranded
         expr: sum(increase(maintenance_orphans_stranded_total[25h])) > 0

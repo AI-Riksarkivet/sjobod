@@ -9,6 +9,7 @@ import logging
 from collections.abc import Mapping
 from functools import partial
 
+from lance_namespace import LanceNamespaceError
 from pydantic import BaseModel, Field
 
 from lakehouse.database import Database
@@ -31,6 +32,21 @@ def row_at(database: Database, location: str) -> TableRow | None:
         ServiceUnavailableError: The catalog's database did not answer.
     """
     return database.read_blocking(partial(table_rows.at_path, location=location))
+
+
+def stands_as_read(database: Database, held: TableRow) -> bool:
+    """Whether the table's row is still as `held` was read, with no change of the table under way. Blocking.
+
+    A row that cannot be read counts as standing, so a refusal of its table is still counted.
+    """
+    if held.owed_step is not None:
+        return False
+    try:
+        rows = database.read_blocking(partial(table_rows.at_keys, paths=[held.path]))
+    except LanceNamespaceError as exc:
+        log.warning("maintenance_table_row_unreadable", extra={"uuid": held.uuid, "error": f"{type(exc).__name__}: {exc}"[:300]})
+        return True
+    return rows.get(held.path) == held
 
 
 def claimed_location(control_root: str, row: TableRow) -> str:

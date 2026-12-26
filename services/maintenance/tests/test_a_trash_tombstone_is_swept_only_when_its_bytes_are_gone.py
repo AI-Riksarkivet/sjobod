@@ -7,6 +7,7 @@ from functools import partial
 from pathlib import Path
 from uuid import uuid4
 
+import pytest
 from tests.postgres_server import PostgresDatabase
 
 from lakehouse.database import Database
@@ -14,6 +15,7 @@ from lakehouse.records.base_registry import BaseOrigin, BaseRole, RecordedBase
 from lakehouse.storage.options import StorageOptions
 from maintenance.core.config import MaintenanceSettings
 from maintenance.services import tombstones
+from maintenance.services.credentials import MaintenanceDenied, TableNotGoverned
 from maintenance.services.outcomes import Failed
 from maintenance.services.purge import held_by
 from maintenance.services.reconcile import OrphanedTrash, ReconcileReport
@@ -161,6 +163,25 @@ def test_two_drops_of_one_name_are_each_refused_by_their_own_record() -> None:
     out = tombstones.sweep_tombstones(_settings(), report=report, probe=_probe, delete=_Deleter())
 
     assert sorted(one.uuid or "" for one in out.refused) == ["held-1", "held-2"]
+
+
+def test_a_record_another_request_ended_is_no_refusal_and_a_denied_one_is(caplog: pytest.LogCaptureFixture) -> None:
+    report = ReconcileReport(
+        checked_at="2026-11-26T00:00:00Z",
+        orphaned_trash=[OrphanedTrash(id="ns$t", uuid=uuid, kind="table", location=_GONE) for uuid in ("ended", "denied")],
+    )
+
+    def _answering(record: tombstones.Tombstone) -> None:
+        if record.uuid == "ended":
+            raise TableNotGoverned("no trashed table holds the uuid")
+        raise MaintenanceDenied("the catalog refused")
+
+    caplog.set_level("INFO", logger=tombstones.__name__)
+
+    out = tombstones.sweep_tombstones(_settings(MAINTENANCE_TOMBSTONE_SWEEP_DRY_RUN=False), report=report, probe=_probe, delete=_answering)
+
+    assert ([one.uuid for one in out.refused], out.failed, out.swept) == (["denied"], [], [])
+    assert [(line["levelname"], line["msg"], line["uuid"]) for line in map(vars, caplog.records)] == [("INFO", "tombstone_already_ended", "ended")]
 
 
 def test_every_record_whose_end_fails_is_named_with_its_failure() -> None:

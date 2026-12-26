@@ -1746,8 +1746,8 @@ governing their data. The project-scoped surface is the console's project page, 
   database's clock, and takes it over in one conditional `UPDATE` (`clone_ending_records.take_over`: the finish that
   loses answers 409 code 14), judged on the row holding the location as it reads it (`table_rows.at_path`):
   another table's, it releases nothing and leaves the ending (409 code 19); the clone's, marked residue by a destroying
-  drop, it releases the tags (and, with no dataset left, ends what the clone held, its row included,
-  `object_endings.end_a_destroyed_table`); the clone's, filed by its own registration, it releases the tags only where the
+  drop, it releases the tags and leaves the base record and the row to the table's purge, whether bytes are left or not:
+  only they name the files in its data directories; the clone's, filed by its own registration, it releases the tags only where the
   clone's base record names fewer sources than the ending; the clone's otherwise (its door never removed it, or is still at work), it
   releases nothing and leaves the ending (409 code 19), removing it with nothing released only once the clone has stood
   a day past the filing (`STANDING_BOUND`); no row, it releases each source's tag and the base record where the bytes
@@ -1866,7 +1866,8 @@ governing their data. The project-scoped surface is the console's project page, 
   maintain-tier vend, unless the table's policy keeps its whole history ([[LH-642]], `orphan_check._delete_aged`), logs
   one `maintenance_orphan_check` line and counts `maintenance.orphans.checks` by `lance.maintenance.outcome`,
   `maintenance.orphans.removed` and `maintenance.orphans.stranded` (files past their grace the check could not delete,
-  the catalog having withheld the vend; a file within its grace counts nowhere).
+  the catalog having withheld the vend; a file within its grace counts nowhere, nor does one of a table dropped,
+  deregistered or renamed during its check, logged `maintenance_table_changed_mid_pass`).
   Its next check rides the schedule's body (`Task.interval_hours`): stranded or undecided -> a day; every stranded file
   deleted (`reclaimed`), clean or only Lance-reclaimable -> twice its interval up to
   `maintenance.orphanCheck.ceilingDays` (30); excluded (a branch, MemWAL, an unsupported flag, files through a base,
@@ -2160,6 +2161,10 @@ governing their data. The project-scoped surface is the console's project page, 
   at DEBUG (`due.compaction_due`). A pass reports each refusal of its own on the dataset's `maintenance_dataset_outcome`
   line and counts it on `maintenance.datasets.refused` by `lance.maintenance.refused_by` (`table_pass._record_dataset_metrics`) — never
   inside `error` or `skipped`.
+  A 403, a 404 or a 409 at the credential door also counts the table on `maintenance.tables.parked`, which
+  `MaintenanceTableParked` pages on, but only while the table's row still stands as the pass read it: a table dropped,
+  deregistered or renamed while its pass ran is logged at INFO (`maintenance_table_changed_mid_pass`) and tried again
+  after `retrySeconds`.
   **The ORPHAN scan stays flags-only, and that is not an oversight.** Its own consequence check cannot
   stand in for the flag: `add_bases` registers a base no `DataFile` resolves through yet, every
   `base_id` stays `None`, and the scan passed such a dataset as `checked=True` with orphans named. A

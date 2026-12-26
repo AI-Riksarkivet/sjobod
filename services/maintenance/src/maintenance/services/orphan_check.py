@@ -30,9 +30,9 @@ from maintenance.core.metrics import OrphanCheckOutcome, record_orphan_check, re
 from maintenance.services.credentials import PassVends
 from maintenance.services.naming import row_at
 from maintenance.services.orphans import DatasetOrphanScan, OrphanFile, scan_dataset
-from maintenance.services.plan import PlanContext, resolve_plan
+from maintenance.services.plan import resolve_plan
 from maintenance.services.queue_wire import ORPHAN_CHECK_FLOOR_HOURS, Task
-from maintenance.services.table_pass import VEND_STOPS, governs, held_location, read_for
+from maintenance.services.table_pass import VEND_STOPS, PassReadings, governs, held_location, read_for, refused_by_a_change
 
 
 log = logging.getLogger(__name__)
@@ -104,11 +104,11 @@ def _check(task: Task, settings: MaintenanceSettings, *, database: Database, now
     table = readings.table_ids.table_of(location)
     if table is None or table != held.name or readings.owners is None:
         return OrphanCheck(outcome="unnamed", next_check=FLOOR), None
-    checked, found = _decide(task, table=table, location=location, context=readings.context, settings=settings)
+    checked, found = _decide(task, table=table, location=location, readings=readings, settings=settings)
     return checked.model_copy(update={"table": table}), found
 
 
-def _decide(task: Task, *, table: str, location: str, context: PlanContext, settings: MaintenanceSettings) -> tuple[OrphanCheck, DatasetOrphanScan]:
+def _decide(task: Task, *, table: str, location: str, readings: PassReadings, settings: MaintenanceSettings) -> tuple[OrphanCheck, DatasetOrphanScan]:
     """Scan the table at `location`, delete what is due, and say when to check it next."""
     options = settings.storage_options()
     ceiling = timedelta(days=settings.orphan_check_ceiling_days)
@@ -127,9 +127,9 @@ def _decide(task: Task, *, table: str, location: str, context: PlanContext, sett
     undecided = [orphan for orphan in found.orphans if orphan.reclaimable_by_lance is None]
     if not stranded and not undecided:
         return OrphanCheck(outcome="reclaimable" if found.orphans else "clean", next_check=_doubled(task, ceiling)), found
-    if undecided or not resolve_plan(context).cleanup_enabled:
+    if undecided or not resolve_plan(readings.context).cleanup_enabled:
         return OrphanCheck(outcome="stranded", next_check=FLOOR), found
-    removed, aged = _delete_aged(location, table=table, stranded=stranded, settings=settings)
+    removed, aged = _delete_aged(location, table=table, stranded=stranded, readings=readings, settings=settings)
     # Some stranded files are never deleted here: a staged manifest is the table's pass's to reclaim, and nothing deletes
     # a key outside Lance's directories. They keep the table on the shortest interval.
     if len(removed) < len(stranded):
@@ -137,14 +137,14 @@ def _decide(task: Task, *, table: str, location: str, context: PlanContext, sett
     return OrphanCheck(outcome="reclaimed", next_check=_doubled(task, ceiling), removed=len(removed)), found
 
 
-def _delete_aged(location: str, *, table: str, stranded: list[OrphanFile], settings: MaintenanceSettings) -> tuple[list[str], int]:
+def _delete_aged(location: str, *, table: str, stranded: list[OrphanFile], readings: PassReadings, settings: MaintenanceSettings) -> tuple[list[str], int]:
     """Delete the `stranded` files of the deleted kinds that are past their grace.
 
     A file's age is the store's stamp against the store's clock, so a pod whose clock runs ahead deletes nothing an
     operation may still be writing (ADR 0179). Without a credential from the catalog nothing is deleted.
 
     Returns:
-        The store paths deleted, and how many files were past their grace.
+        The store paths deleted, and how many files were past their grace: 0 for a table that changed during the check.
 
     Raises:
         OrphanCheckIncompleteError: The store did not answer the listing or the delete.
@@ -166,6 +166,9 @@ def _delete_aged(location: str, *, table: str, stranded: list[OrphanFile], setti
         try:
             vend = PassVends().write_options_for(location, settings, table_id=table)
         except VEND_STOPS as exc:
+            if refused_by_a_change(exc, readings=readings):
+                log.info("maintenance_table_changed_mid_pass", extra={"uri": location, "table_id": table, "reason": str(exc)})
+                return [], 0
             log.warning(
                 "maintenance_unreferenced_not_deleted",
                 extra={"table": table, "location": location, "files": len(aged), "error": f"{type(exc).__name__}: {exc}"[:300]},

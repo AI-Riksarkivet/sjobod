@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.core.config import CatalogStore
-from catalog.services import clone_ending_records, object_endings, request_lease
+from catalog.services import clone_ending_records, request_lease
 from catalog.services.clone_ending_records import CloneEnding, EndingIntent, FiledEnding
 from lakehouse.database import Database
 from lakehouse.problems.ns_errors import TransactionRolledBackError
@@ -166,29 +166,25 @@ def _finished(settings: CatalogStore, database: Database, *, found: clone_ending
             `STANDING_BOUND`.
     """
     ending = found.ending
-    destroyed = False
     held = database.read_blocking(partial(table_rows.at_path, location=ending.location))
     if held is not None:
         if not ending.names(held.uuid, held.name):
             raise _Refused("another table holds the clone's location now; its registration refuses itself while the ending stands")
-        # A destroying drop marked the row, so nothing reads the clone again. Bytes that are still there wait for the
-        # purge with their base record and row. If they are gone, the drop stopped after deleting them.
         if held.residue:
-            if _bytes_stand(ending.location, settings.storage_options()):
-                return release_the_tags(settings, database, ending, by=token)
-            destroyed = True
-        elif ending.door == clone_ending_records.REGISTRATION:
+            # A destroying drop marked the row, so nothing reads the clone again. The table's own purge ends its base
+            # record and row, even where the root is empty: only they name the files left in its data directories.
+            return release_the_tags(settings, database, ending, by=token)
+        if ending.door == clone_ending_records.REGISTRATION:
             return _settle_a_registration(settings, database, ending, token=token)
-        elif found.at - ending.filed_at < STANDING_BOUND:
+        if found.at - ending.filed_at < STANDING_BOUND:
             raise _Refused("the clone still stands at its location: its door never removed it, or is still at work")
-        else:
-            # The door never removed the clone, whose own end will release its tags.
-            _remove(database, ending, by=token)
-            return FinishOutcome(table=ending.table, uuid=ending.uuid, kept=True)
-    return FinishOutcome(table=ending.table, uuid=ending.uuid, released=_release_its_holds(settings, database, ending, destroyed=destroyed, token=token))
+        # The door never removed the clone, whose own end will release its tags.
+        _remove(database, ending, by=token)
+        return FinishOutcome(table=ending.table, uuid=ending.uuid, kept=True)
+    return FinishOutcome(table=ending.table, uuid=ending.uuid, released=_release_its_holds(settings, database, ending, token=token))
 
 
-def _release_its_holds(settings: CatalogStore, database: Database, ending: CloneEnding, *, destroyed: bool, token: str) -> list[str]:
+def _release_its_holds(settings: CatalogStore, database: Database, ending: CloneEnding, *, token: str) -> list[str]:
     """Release everything the clone held and return the sources a tag was released on.
 
     The ending goes last, so a failure before it leaves the rest to the next finish.
@@ -197,8 +193,6 @@ def _release_its_holds(settings: CatalogStore, database: Database, ending: Clone
     released = clone_sources.release_all(ending.sources, clone_location=ending.location, storage_options=so)
     if ending.forget_record and not _bytes_stand(ending.location, so):
         base_registry.forget_base_record(database, ending.location, uuid=ending.uuid, storage_options=so)
-    if destroyed and ending.uuid is not None:
-        object_endings.end_a_destroyed_table(database, uuid=ending.uuid)
     _remove(database, ending, by=token)
     return released
 

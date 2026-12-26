@@ -38,7 +38,7 @@ _refused = _meter.create_counter(
 _tables_parked = _meter.create_counter(
     "maintenance.tables.parked",
     unit="{dataset}",
-    description="Datasets a pass left untouched because the catalog refused their table id, by `refused_by`.",
+    description="Datasets a pass left untouched because the catalog refused their table, whose row still stood as the pass read it, by `refused_by`.",
 )
 
 _unrecorded_bases = _meter.create_counter(
@@ -81,7 +81,10 @@ _trash_purged = _meter.create_counter(
 _trash_refused = _meter.create_counter(
     "maintenance.trash.purge_refused",
     unit="{record}",
-    description="Expired trash records the purge refused: still registered, outside the maintained estate, at a control prefix, or a failed revoke.",
+    description=(
+        "Expired trash records the purge left unreclaimed: still registered, still read by a clone, at a location outside the maintained estate, "
+        "under a control prefix or holding files that are not the table's, what is live could not be read, or the store or the catalog refused."
+    ),
 )
 _trash_bytes = _meter.create_counter(
     "maintenance.trash.bytes_reclaimed",
@@ -411,7 +414,7 @@ def record_pass_overran(*, kind: str) -> None:
 
 
 def record_table_parked(*, refused_by: CatalogRefusal) -> None:
-    """Count a table a pass left untouched because the catalog refused its id."""
+    """Count a table the catalog refused while its row still stood as the pass read it."""
     _tables_parked.add(1, {"lance.maintenance.refused_by": refused_by})
 
 

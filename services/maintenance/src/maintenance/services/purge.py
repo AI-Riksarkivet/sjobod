@@ -444,18 +444,32 @@ def _remove_emptied_directories(location: str, storage_options: StorageOptions, 
 _PURGE_ACTION: Final[frozendict[str, ControlAction]] = frozendict({"table": "table_purged", "namespace": "namespace_purged"})
 
 
-async def _refuse(out: TrashPurgeReport, record: TrashRecord, *, reason: str, settings: MaintenanceCatalogDoor) -> None:
-    """Report a refusal and have the catalog count it on the record, which moves the record back in the purge's order.
+def _tell_already_ended(record: TrashRecord, *, asked: str) -> None:
+    """Log that the catalog no longer has the record, which it answered to the request `asked`. This is no refusal.
 
-    When the catalog does not take the note, the refusal is still reported, with `attempts` unknown.
+    A record ends at its own end door, which refuses while its place holds a file, or with its warehouse, whose delete
+    removes or keeps the files as its caller asked. Either way nothing is left for the purge to do.
+    """
+    log.info("trash_purge_record_already_ended", extra={"kind": record.kind, "id": record.id, "uuid": record.uuid, "asked": asked})
+
+
+async def _refuse(out: TrashPurgeReport, record: TrashRecord, *, reason: str, settings: MaintenanceCatalogDoor) -> None:
+    """Report and log a refusal, and have the catalog count it on the record, which moves the record back in the purge's order.
+
+    When the catalog does not take the note, the refusal is still reported, with `attempts` unknown. A record that had
+    already ended is no refusal and is not reported.
     """
     kind, obj_id, uuid = record.kind, record.id, record.uuid
     attempts: int | None = None
     try:
         attempts = await run_in_threadpool(partial(note_trash_refusal, kind, uuid, settings, reason=reason))
-    except (MaintenanceDenied, TableNotGoverned, VendUndecided) as exc:
+    except TableNotGoverned:
+        _tell_already_ended(record, asked="refusal note")
+        return
+    except (MaintenanceDenied, VendUndecided) as exc:
         log.warning("trash_refusal_not_recorded", extra={"kind": kind, "id": obj_id, "error": f"{type(exc).__name__}: {exc}"})
     out.refused.append(RefusedRecord(kind=kind, id=obj_id, uuid=uuid, reason=reason, attempts=attempts))
+    log.warning("trash_purge_refused", extra={"kind": kind, "id": obj_id, "uuid": uuid, "reason": reason, "attempts": attempts})
 
 
 def refusal_log_entry(record: RefusedRecord) -> dict[str, object]:
@@ -464,26 +478,23 @@ def refusal_log_entry(record: RefusedRecord) -> dict[str, object]:
 
 
 class _Reclaim(BaseModel):
-    """What one record's delete needs beside the record: the session vended for it and the database."""
+    """What one record's delete needs beside the record: the session vended for it and the table's data directories."""
 
-    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
+    model_config = ConfigDict(frozen=True)
 
     session: StorageOptions
-    database: SkipValidation[Database]
+    directories: list[RecordedBase]
 
 
 async def _delete_bytes_or_refuse(out: TrashPurgeReport, record: TrashRecord, reclaim: _Reclaim, *, settings: MaintenanceCatalogDoor) -> tuple[int, int] | None:
-    """Delete the record's bytes and return how many bytes and files went, or refuse the record and return `None`."""
-    location, obj_id = record.location, record.id
+    """How many bytes and files went, or `None` where the record had already ended, or with the refusal reported."""
     try:
-        return await run_in_threadpool(partial(_delete_guarded, record, reclaim.session, database=reclaim.database))
+        return await run_in_threadpool(partial(_delete_guarded, record, reclaim))
     except NotADatasetRootError as exc:
         await _refuse(out, record, reason=str(exc), settings=settings)
-        log.warning("trash_purge_refused_not_a_dataset", extra={"kind": record.kind, "id": obj_id, "location": location})
     except OSError as exc:
-        reason = f"deleting {location!r} failed ({type(exc).__name__}: {exc}) — the record survives and the next pass retries"
+        reason = f"deleting {record.location!r} failed ({type(exc).__name__}: {exc}) — the record survives and the next pass retries"
         await _refuse(out, record, reason=reason, settings=settings)
-        log.error("trash_purge_delete_failed", extra={"kind": record.kind, "id": obj_id, "location": location, "error": str(exc)})
     return None
 
 
@@ -499,7 +510,6 @@ async def _recovered_since_the_snapshot(
     if reason is None:
         return False
     await _refuse(out, record, reason=reason, settings=settings)
-    log.warning("trash_purge_refused_on_recheck", extra={"kind": record.kind, "id": record.id, "reason": reason})
     return True
 
 
@@ -510,16 +520,18 @@ def _purged_uuids(record: TrashRecord) -> ControlUuids:
 
 
 async def _asked_of_the_catalog[T](record: TrashRecord, out: TrashPurgeReport, ask: Callable[[], T], *, asked: str) -> T | None:
-    """What the catalog answers `ask`, or `None` with its refusal reported.
+    """What the catalog answers `ask`, or `None` where the record had already ended, or with the catalog's refusal reported.
 
     The refusal is not noted on the record here: the catalog notes the ones it judged itself.
     """
     try:
         return await run_in_threadpool(ask)
-    except (MaintenanceDenied, TableNotGoverned, VendUndecided) as exc:
+    except TableNotGoverned:
+        _tell_already_ended(record, asked=asked)
+    except (MaintenanceDenied, VendUndecided) as exc:
         out.refused.append(RefusedRecord(kind=record.kind, id=record.id, uuid=record.uuid, reason=str(exc)))
         log.warning("trash_purge_refused_by_the_catalog", extra={"kind": record.kind, "id": record.id, "asked": asked, "reason": str(exc)})
-        return None
+    return None
 
 
 async def _preview_one(record: TrashRecord, out: TrashPurgeReport, *, roots: set[str], live: Liveness | None) -> None:
@@ -530,7 +542,7 @@ async def _preview_one(record: TrashRecord, out: TrashPurgeReport, *, roots: set
     kind, obj_id, location = record.kind, record.id, record.location
     if (reason := check(record, roots=roots, live=live)) is not None:
         out.refused.append(RefusedRecord(kind=kind, id=obj_id, uuid=record.uuid, reason=reason))
-        log.warning("trash_purge_refused", extra={"kind": kind, "id": obj_id, "reason": reason})
+        log.warning("trash_purge_refused", extra={"kind": kind, "id": obj_id, "uuid": record.uuid, "reason": reason, "attempts": None})
         return
     out.would_purge.append(PlannedRecord(kind=kind, id=obj_id, location=location, expires_at=record.expires_at))
     log.info("trash_purge_planned", extra={"kind": kind, "id": obj_id, "location": location})
@@ -563,7 +575,7 @@ async def _purge_or_refuse(record: TrashRecord, out: TrashPurgeReport, *, run: _
     except Exception as exc:
         reason = f"the purge failed ({type(exc).__name__}: {exc}) — the record survives and the next pass retries"
         out.refused.append(RefusedRecord(kind=record.kind, id=record.id, uuid=record.uuid, reason=reason))
-        log.exception("trash_purge_failed", extra={"kind": record.kind, "id": record.id})
+        log.exception("trash_purge_failed", extra={"kind": record.kind, "id": record.id, "uuid": record.uuid})
 
 
 async def _purge_one(
@@ -574,32 +586,33 @@ async def _purge_one(
 ) -> None:
     """Delete one record's bytes, then have the catalog end the record and owe the purge's event with it.
 
-    A refusal at any step is reported in `out` and ends the record's turn. An unexpected failure raises.
+    A refusal at any step is reported in `out` and ends the record's turn. A record that another request ended meanwhile
+    ends its turn too and is not in `out`. An unexpected failure raises.
     """
     settings = run.settings
     kind, obj_id, location = record.kind, record.id, record.location
     uuid = record.uuid
     if (reason := check(record, roots=run.roots, live=run.live)) is not None:
         await _refuse(out, record, reason=reason, settings=settings)
-        log.warning("trash_purge_refused", extra={"kind": kind, "id": obj_id, "reason": reason})
         return
     read = run.roots if run.read is None else run.read
     if await _recovered_since_the_snapshot(record, out, roots=run.roots, recheck_live=partial(liveness_across, read, run.own), settings=settings):
         return
     deleted = (0, 0)
     if kind == "table" and location:
+        # Read before the session: a session shows that the record still stood, so none of its directories is missing here.
+        directories = await run_in_threadpool(partial(_judged_data_directories, location, database=run.database, uuid=uuid))
         # The catalog vends no session while a registered clone still reads through the table.
         if (session := await _asked_of_the_catalog(record, out, partial(reclaim_options_for, kind, uuid, settings), asked="reclaim session")) is None:
             return
-        reclaim = _Reclaim(session=session, database=run.database)
+        reclaim = _Reclaim(session=session, directories=directories)
         reclaimed = await _delete_bytes_or_refuse(out, record, reclaim, settings=settings)
         if reclaimed is None:
             return
         deleted = reclaimed
     deleted_bytes, deleted_files = deleted
     event = run.control.signed(purged_event(record, bytes_deleted=deleted_bytes))
-    ending = partial(end_trash, kind, uuid, settings, event=event)
-    if (ended := await _asked_of_the_catalog(record, out, ending, asked="end")) is None:
+    if (ended := await _asked_of_the_catalog(record, out, partial(end_trash, kind, uuid, settings, event=event), asked="end")) is None:
         return
     revoked = ended.tuples_revoked
     out.purged.append(
@@ -762,13 +775,12 @@ def _judged_data_directories(location: str, *, database: Database, uuid: str) ->
     return directories_to_end(database, location, uuid=uuid)
 
 
-def _delete_guarded(record: TrashRecord, storage_options: StorageOptions, *, database: Database) -> tuple[int, int]:
+def _delete_guarded(record: TrashRecord, reclaim: _Reclaim) -> tuple[int, int]:
     """Delete the table's root and then its data directories, and return how many bytes and files went.
 
-    The directories are read before the root is touched, so a failure to read them deletes nothing. They go last: when one
-    fails, the record still names them, and the next purge finds the root empty and finishes them.
+    The directories go last: when one fails, the record still names them, and the next purge finds the root empty and
+    finishes them.
     """
-    directories = _judged_data_directories(record.location, database=database, uuid=record.uuid)
-    root_bytes, root_files = delete_location(record.location, storage_options, laid_out=record.catalog_laid_out)
-    deleted = delete_directories(directories, storage_options)
+    root_bytes, root_files = delete_location(record.location, reclaim.session, laid_out=record.catalog_laid_out)
+    deleted = delete_directories(reclaim.directories, reclaim.session)
     return root_bytes + deleted.bytes, root_files + deleted.files

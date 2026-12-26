@@ -75,12 +75,14 @@ def maintain_one(
         segments = table_id.split(CATALOG_DELIMITER)
         if seeding.table_at(catalog_database.url, normalise(uri)) is None:
             seeding.put_table(catalog_database.url, str(uuid4()), name=table_id, location=normalise(uri))
+        held = seeding.table_at(catalog_database.url, normalise(uri))
+        assert held is not None, f"no row holds {uri}"
         namespaces = {CATALOG_DELIMITER.join(segments[:depth]): str(uuid4()) for depth in range(1, len(segments))}
         ids = TableIds(by_location={normalise(uri): table_id}, namespace_uuids=namespaces)
         readings = table_pass.PassReadings(
             table_ids=ids,
             context=PlanContext(policy=None, now=now, older_than=timedelta(days=settings.older_than_days)),
-            table=table_id,
+            held=held,
             owners=policy_owners(ids, table_id, database=maintenance_database),
             database=maintenance_database,
         )
