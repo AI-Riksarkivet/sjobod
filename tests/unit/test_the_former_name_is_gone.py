@@ -1,9 +1,9 @@
 """The lint that keeps the product's former name out of this repository finds it as a word, in an identifier and in a path.
 
-The name may stand in vendored files and in the one record of the change. So may it in this file, which the lint skips.
-The test's tree has no `.git`, as in CI.
+Only vendored files may hold the name, so it is decoded here as the lint decodes it. The test's tree has no `.git`, as in CI.
 """
 
+import codecs
 from pathlib import Path
 from types import ModuleType
 from typing import Final
@@ -13,21 +13,25 @@ import pytest
 from tests.script_module import script
 
 
+_LOWER: Final = codecs.decode("enfx", "rot13")
+_CAPITAL: Final = _LOWER.capitalize()
+_UPPER: Final = _LOWER.upper()
+
 _PLANTED: Final = frozendict(
     {
-        "README.md": "The Rask lakehouse\nNebraska, NEBRASKA\n",
-        "Makefile": "export RASK_TOKEN\n",
-        "chart/values.yaml": "release: rask\n",
-        "docs/headers.md": "`x-rask-job` and `rask.run_id`\n",
-        "frontend/console/src/lib/open.ts": "openRask();\n",
-        "operator/api/rask_types.go": "package v1alpha1\n",
-        "operator/charts/operator/values.yaml": "\n# rask\n",
-        "operator/main.go": 'import raskv1alpha1 "sjobod.dev/operator/api"\n',
-        "services/catalog/src/catalog/facets.py": "class RaskLanceFacet: ...\nrask_lance = 1\n",
-        "chart/charts/nats/values.yaml": "# rask\n",
-        "deploy/fixtures/nats/chart/charts/nats/rask.yaml": "# rask\n",
-        "docs/adr/0241-the-product-is-called-sjobod.md": "The former name, rask\n",
-        "lance_docs/lance/index.md": "rask\n",
+        "README.md": f"The {_CAPITAL} lakehouse\nNebraska, NEBRASKA\n",
+        "Makefile": f"export {_UPPER}_TOKEN\n",
+        "chart/values.yaml": f"release: {_LOWER}\n",
+        "docs/adr/0241-the-product-is-called-sjobod.md": f"The former name, {_LOWER}\n",
+        "docs/headers.md": f"`x-{_LOWER}-job` and `{_LOWER}.run_id`\n",
+        "frontend/console/src/lib/open.ts": f"open{_CAPITAL}();\n",
+        f"operator/api/{_LOWER}_types.go": "package v1alpha1\n",
+        "operator/charts/operator/values.yaml": f"\n# {_LOWER}\n",
+        "operator/main.go": f'import {_LOWER}v1alpha1 "sjobod.dev/operator/api"\n',
+        "services/catalog/src/catalog/facets.py": f"class {_CAPITAL}LanceFacet: ...\n{_LOWER}_lance = 1\n",
+        "chart/charts/nats/values.yaml": f"# {_LOWER}\n",
+        f"deploy/fixtures/nats/chart/charts/nats/{_LOWER}.yaml": f"# {_LOWER}\n",
+        "lance_docs/lance/index.md": f"{_LOWER}\n",
     }
 )
 
@@ -46,15 +50,16 @@ def test_the_lint_reports_each_place_the_former_name_stands(lint: ModuleType, tm
 
     assert lint.main(["--root", str(tmp_path)]) == 1
     assert capsys.readouterr().out.splitlines() == [
-        "Makefile:1: 'RASK'",
-        "README.md:1: 'Rask'",
-        "chart/values.yaml:1: 'rask'",
-        "docs/headers.md:1: 'rask'",
-        "docs/headers.md:1: 'rask'",
-        "frontend/console/src/lib/open.ts:1: 'Rask'",
-        "operator/api/rask_types.go: the path holds 'rask'",
-        "operator/charts/operator/values.yaml:2: 'rask'",
-        "operator/main.go:1: 'rask'",
-        "services/catalog/src/catalog/facets.py:1: 'Rask'",
-        "services/catalog/src/catalog/facets.py:2: 'rask'",
+        f"Makefile:1: '{_UPPER}'",
+        f"README.md:1: '{_CAPITAL}'",
+        f"chart/values.yaml:1: '{_LOWER}'",
+        f"docs/adr/0241-the-product-is-called-sjobod.md:1: '{_LOWER}'",
+        f"docs/headers.md:1: '{_LOWER}'",
+        f"docs/headers.md:1: '{_LOWER}'",
+        f"frontend/console/src/lib/open.ts:1: '{_CAPITAL}'",
+        f"operator/api/{_LOWER}_types.go: the path holds '{_LOWER}'",
+        f"operator/charts/operator/values.yaml:2: '{_LOWER}'",
+        f"operator/main.go:1: '{_LOWER}'",
+        f"services/catalog/src/catalog/facets.py:1: '{_CAPITAL}'",
+        f"services/catalog/src/catalog/facets.py:2: '{_LOWER}'",
     ]

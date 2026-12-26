@@ -1,10 +1,10 @@
 # 0241. The product is called Sjöbod (2026-12-26)
 
-**Status:** accepted. This record is the one file in which the former name, rask, may stand.
+**Status:** accepted.
 
 ## Context
 
-The owner asked for a Swedish name that says what the product does. *Rask* means quick and says nothing about it. A *sjöbod* is the shed by
+The owner asked for a Swedish name that says what the product does, which the one it had until this day did not. A *sjöbod* is the shed by
 the water where the nets, the gear and the catch are kept: *sjö* is a lake or the sea, *bod* a store house.
 
 The name is in places a client reads: settings, request headers, the keys on a commit, event types, the API group of the resources in git.
@@ -13,36 +13,39 @@ Changing it later would break every client that exists by then. Today there is o
 ## Decision
 
 - **People read *Sjöbod*, machines read `sjobod`.** Host names, Kubernetes names, SQL names and settings hold no ö.
-- **Everything changes in one commit, and no former name keeps working beside the new one.** No setting, header, key or event is read under
-  two names.
-- **The resources' API group is `sjobod.dev`**, a domain the owner holds.
+- **Everything changes at once, and no former name keeps working beside the new one.** No setting, header, key or event is read under two
+  names.
+- **The former name stands nowhere in this repository, this record included.** Git's history, closed issues and the releases of before keep
+  it: a commit cannot be written again without changing the id of every commit after it.
+- **The resources' API group is `sjobod.dev`.** Nothing looks that address up.
 - **An installation under the former name is not upgraded.** A Helm release cannot be renamed, the keys on a table's commits are part of the
-  table's history, and the permission store names the estate `estate:rask`. A new installation starts empty, and the pipelines write
+  table's history, and the permission store names the estate after the product. A new installation starts empty, and the pipelines write
   their tables again.
 - **What stays:** the doors' paths, the bus subjects, the images' names, `@ui-kit/core`, the identity provider ids and the estate's own
-  warehouse `lance_catalog`. Images and charts published under the former name stay where they are.
+  warehouse `lance_catalog`.
 
-## What a client changes
+## Where a client meets the name
 
-| Where | Former name | Name |
-| --- | --- | --- |
-| Settings | `RASK_*` | `SJOBOD_*` |
-| Request headers | `x-rask-inputs`, `x-rask-job`, `x-rask-job-namespace`, `x-rask-run-id` | `x-sjobod-…` |
-| Keys on a commit, a table, a namespace or a column | `rask.*` | `sjobod.*` |
-| The catalog's own tags | `rask.clone.`, `rask.trash.` | `sjobod.clone.`, `sjobod.trash.` |
-| Event types and sources | `rask.lineage.*`, `rask.catalog.control.*`, `rask/lineage` | `sjobod.…`, `sjobod/lineage` |
-| Facets of an event | `rask_lance`, `rask_author`, `rask_signature` | `sjobod_…` |
-| Dataset and job namespaces, facet schemas | `urn:rask:*` | `urn:sjobod:*` |
-| Resources in git | `rask.dev/v1alpha1` | `sjobod.dev/v1alpha1` |
-| Sign-in clients and audiences | `rask-console`, `rask-lakehouse`, `rask-catalog`, `rask-bus`, … | `sjobod-…` |
-| The estate in the permission store | `estate:rask` | `estate:sjobod` |
-| Database schemas and roles | `rask`, `rask_revocation`, `rask_catalog`, … | `sjobod`, `sjobod_…` |
-| Helm release, objects and paths in a container | `rask`, `rask-*`, `/var/run/secrets/rask/` | `sjobod`, `sjobod-*`, `/var/run/secrets/sjobod/` |
-| Repository | `AI-Riksarkivet/rask` | `AI-Riksarkivet/sjobod` |
+| Where | Name |
+| --- | --- |
+| Settings | `SJOBOD_*` |
+| Request headers | `x-sjobod-inputs`, `x-sjobod-job`, `x-sjobod-job-namespace`, `x-sjobod-run-id` |
+| Keys on a commit, a table, a namespace or a column | `sjobod.*` |
+| The catalog's own tags | `sjobod.clone.`, `sjobod.trash.` |
+| Event types and sources | `sjobod.lineage.*`, `sjobod.catalog.control.*`, `sjobod/lineage` |
+| Facets of an event | `sjobod_lance`, `sjobod_author`, `sjobod_signature` |
+| Dataset and job namespaces, facet schemas | `urn:sjobod:*` |
+| Resources in git | `sjobod.dev/v1alpha1` |
+| Sign-in clients and audiences | `sjobod-console`, `sjobod-lakehouse`, `sjobod-catalog`, `sjobod-bus`, … |
+| The estate in the permission store | `estate:sjobod` |
+| Database schemas and roles | `sjobod`, `sjobod_revocation`, `sjobod_catalog`, … |
+| Helm release, objects and paths in a container | `sjobod`, `sjobod-*`, `/var/run/secrets/sjobod/` |
+| Repository | `AI-Riksarkivet/sjobod` |
 
 ## Consequences
 
-- `scripts/the_former_name_is_gone.py` refuses the former name in every other file and in every path (`make lint`).
+- `scripts/the_former_name_is_gone.py` refuses the former name in every file and in every path (`make lint`). It holds the name in rot13, so
+  that a search for it finds nothing.
 - The lanes that upgrade a previous release start from this change, since no earlier release has the new names.
 - An event or a commit written under the former name is not read as provenance by an installation of this one.
 

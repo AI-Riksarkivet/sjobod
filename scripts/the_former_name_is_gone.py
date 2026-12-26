@@ -1,6 +1,7 @@
 """The product's former name is gone: fail when a file or its path holds it, as a word or in an identifier."""
 
 import argparse
+import codecs
 import re
 import sys
 from collections.abc import Sequence
@@ -12,17 +13,13 @@ from _judged_text import judged_text, line_hits
 
 ROOT = Path(__file__).resolve().parent.parent
 
+#: In rot13, so that a search for the name in this repository finds nothing.
+_NAME = codecs.decode("enfx", "rot13")
 #: The name in its three spellings. A letter before it makes it part of another word, as in Nebraska, unless the name's
 #: own capital begins a new part of an identifier.
-FORMER_NAME = re.compile(r"(?<![A-Za-z])rask|Rask|(?<![A-Z])RASK")
-#: Vendored files, the record of the change, this script, and its test.
-EXCLUDED = (
-    "/chart/charts/",
-    "/lance_docs/",
-    "/docs/adr/0241-the-product-is-called-sjobod.md",
-    "/scripts/the_former_name_is_gone.py",
-    "/tests/unit/test_the_former_name_is_gone.py",
-)
+FORMER_NAME = re.compile(rf"(?<![A-Za-z]){_NAME}|{_NAME.capitalize()}|(?<![A-Z]){_NAME.upper()}")
+#: Vendored files.
+EXCLUDED = ("/chart/charts/", "/lance_docs/")
 
 
 def main(argv: Sequence[str] | None = None) -> int:
