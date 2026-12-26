@@ -7,10 +7,10 @@ although `lance_docs/lance/guide/read_and_write.md` says it does, so maintenance
 import asyncio
 import logging
 import uuid
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Awaitable, Callable, Generator, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from functools import partial
+from types import ModuleType
 from typing import Any
 from urllib.parse import quote
 
@@ -25,16 +25,19 @@ from lance_namespace import ConcurrentModificationError, ErrorCode, InvalidInput
 from pydantic import SecretStr
 
 from catalog.api import commit_reconcile, events_relay, owed_steps, security
+from catalog.api.authz import object_grants
 from catalog.api.dependencies import get_control_emitter
 from catalog.api.ticks import Tick
 from catalog.core import native
 from catalog.core.config import get_settings
-from catalog.services import commit_attempts
+from catalog.services import commit_attempts, directory_endings, kept_directories, object_endings, table_claims, table_rows
 from catalog.services.request_lease import LEASE
+from catalog.services.tables import rename
 from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE, encode_arrow_stream
 from lakehouse.database import Database
-from lakehouse.lancekit.base_refs import normalise
+from lakehouse.lancekit.base_refs import decoded_path, normalise
 from lakehouse.naming import UUID_PROPERTY
+from lakehouse.problems.ns_errors import DatabaseUnansweredError, TransactionRolledBackError
 from lakehouse.records import base_registry, data_directories
 from lakehouse.records.base_registry import BaseOrigin, BaseRole, RecordedBase
 from lakehouse.storage.client import S3Client
@@ -44,12 +47,11 @@ from lakehouse.storage.objectfs import lance_storage_options
 from lakehouse.storage.options import StorageOptions
 from lakehouse.storage.stored_objects import FILE_AUDIT_LOGGER
 from maintenance.core.config import MaintenanceSettings
-from maintenance.services import table_pass
+from maintenance.services import base_reclaim, purge, table_pass
 from maintenance.services.due import TableIds
-from maintenance.services.expiry import DatasetResult
+from maintenance.services.expiry import HISTORY_FENCED, DatasetResult
 from maintenance.services.naming import policy_owners, row_at
 from maintenance.services.plan import PlanContext
-from maintenance.services.purge import purge_expired_trash
 from maintenance.services.reconcile import CATEGORIES, ReconcileReport
 from tests import seeding
 from tests.app_state import app_of
@@ -103,6 +105,18 @@ class _Estate:
         assert answer.status_code == 200, answer.text
         return str(answer.json()["location"])
 
+    def write_own(self, location: str) -> lance.LanceDataset:
+        """Writes a dataset at `location` without the catalog, its data files on the data base in a directory of the same name."""
+        return lance.write_dataset(
+            _ids(0, 3),
+            location,
+            storage_options=self.key.in_clear(),
+            data_storage_version="2.2",
+            enable_stable_row_ids=True,
+            initial_bases=[lance.DatasetBasePath(f"{self.data_base}/{location.rpartition('/')[2]}", is_dataset_root=False, name="data")],
+            target_bases=["data"],
+        )
+
     def door(self, table: str, action: str, **body: object) -> None:
         answer = self.client.post(f"/v1/table/{quote(table, safe='$')}/{action}", json=body)
         assert answer.status_code == 200, f"{action} {table!r}: {answer.text}"
@@ -139,7 +153,7 @@ class _Estate:
 
     def maintained(self, table: str, location: str, *, now: datetime) -> DatasetResult:
         """Runs a maintenance pass at the time `now`, with every version but the current one reclaimable."""
-        described = {name: self.client.post(f"/v1/namespace/{name}/describe", json={}) for name in ("lance_catalog", "lance_catalog$db")}
+        described = {name: self.client.post(f"/v1/namespace/{name}/describe", json={}) for name in (table.split("$")[0], table.rpartition("$")[0])}
         assert [answer.status_code for answer in described.values()] == [200, 200], [answer.text for answer in described.values()]
         settings = self.maintenance(min_versions_to_expire=1, catalog_url=CATALOG_URL)
         ids = TableIds(
@@ -157,6 +171,19 @@ class _Estate:
         )
         with maintain_tier_door(described_by(self.client)):
             return table_pass.maintain_dataset(location, readings=readings, settings=settings)
+
+    def purged(self, *roots: str) -> purge.TrashPurgeReport:
+        """Runs maintenance's purge of the released tables under the estate's root and `roots`."""
+        with catalog_doors(self.client):
+            return asyncio.run(
+                purge.purge_expired_trash(
+                    self.maintenance(trash_purge_enabled=True, catalog_url=CATALOG_URL),
+                    database=self.database,
+                    report=_clean_report(),
+                    control=ControlEmitterDouble(),
+                    data_roots={self.root, *roots},
+                )
+            )
 
 
 @pytest.fixture
@@ -190,13 +217,20 @@ def estate(moto_url: str, monkeypatch: pytest.MonkeyPatch, maintenance_database:
 
 
 @pytest.mark.parametrize(
-    ("days", "superseded_kept"),
-    [pytest.param(0, True, id="a-file-younger-than-the-age-is-kept"), pytest.param(8, False, id="a-file-past-the-age-is-reclaimed")],
+    ("days", "needed", "superseded_kept"),
+    [
+        pytest.param(0, False, True, id="a-file-younger-than-the-age-is-kept"),
+        pytest.param(8, False, False, id="a-file-past-the-age-is-reclaimed"),
+        pytest.param(8, True, True, id="a-file-past-the-age-is-kept-while-another-record-names-the-directory"),
+    ],
 )
-def test_the_expiry_pass_reclaims_a_base_file_nothing_references(estate: _Estate, days: int, superseded_kept: bool, caplog: pytest.LogCaptureFixture) -> None:
+def test_the_expiry_pass_reclaims_a_base_file_nothing_references(  # noqa: PLR0913 — the case and what it reads
+    estate: _Estate, days: int, needed: bool, superseded_kept: bool, caplog: pytest.LogCaptureFixture, catalog_database: PostgresDatabase
+) -> None:
     """A file no version names may belong to a write still under way, so it is kept for 7 days, as Lance's cleanup does.
 
-    A branch still reads the first file, and the last one holds a deleted row that only a compaction can drop.
+    A branch still reads the first file, and the last one holds a deleted row that only a compaction can drop. A table
+    that was deregistered may be registered again, and may read a file that this one no longer does.
     """
     table = f"lance_catalog$db$t{uuid.uuid4().hex[:8]}"
     location = estate.create(table, _ids(0, 3))
@@ -212,6 +246,8 @@ def test_the_expiry_pass_reclaims_a_base_file_nothing_references(estate: _Estate
     transactions = f"{location.removeprefix(f'{estate.root}/')}/_transactions/"
     held = set(estate.keys(estate.bucket, transactions))
     caplog.set_level(logging.INFO, logger=FILE_AUDIT_LOGGER)
+    if needed:
+        seeding.put_base_record(catalog_database.url, f"{estate.root}/copy", [_data_at(f"s3://{directory}")])
 
     result = estate.maintained(table, location, now=datetime.now(UTC) + timedelta(days=days))
 
@@ -223,6 +259,10 @@ def test_the_expiry_pass_reclaims_a_base_file_nothing_references(estate: _Estate
     removed = sorted(f"{estate.bucket}/{key}" for key in held - set(estate.keys(estate.bucket, transactions)))
     assert removed, "precondition: the pass reclaimed versions, and with them their transaction files"
     assert sorted(path for path in _deleted(caplog) if path in removed) == removed, "a transaction file the pass removed has no delete line"
+    if needed:
+        seeding.end_base_record(catalog_database.url, f"{estate.root}/copy")
+        estate.maintained(table, location, now=datetime.now(UTC) + timedelta(days=days))
+        assert estate.files(directory) == {**branched, **current}, "the pass left the file though no other record names the directory any more"
 
 
 def test_the_expiry_pass_keeps_the_base_files_of_a_branch_a_recoverable_delete_hides(estate: _Estate) -> None:
@@ -230,15 +270,7 @@ def test_the_expiry_pass_keeps_the_base_files_of_a_branch_a_recoverable_delete_h
     name = f"r{uuid.uuid4().hex[:8]}"
     table, location = f"lance_catalog$db${name}", f"{estate.root}/{name}"
     options = estate.key.in_clear()
-    main = lance.write_dataset(
-        _ids(0, 3),
-        location,
-        storage_options=options,
-        data_storage_version="2.2",
-        enable_stable_row_ids=True,
-        initial_bases=[lance.DatasetBasePath(f"{estate.data_base}/{name}", is_dataset_root=False, name="data")],
-        target_bases=["data"],
-    )
+    main = estate.write_own(location)
     lance.write_dataset(_ids(10, 13), main.create_branch("work"), mode="append", target_bases=["data"], storage_options=options)
     estate.door(table, "register", location=name)
     estate.door(table, "branches/delete", name="work")
@@ -268,7 +300,7 @@ def _expired(database_url: str, table: str) -> str:
 
 
 def test_the_purge_deletes_a_trashed_tables_data_directory_with_its_root(
-    estate: _Estate, maintenance_database: Database, catalog_database: PostgresDatabase, caplog: pytest.LogCaptureFixture
+    estate: _Estate, catalog_database: PostgresDatabase, caplog: pytest.LogCaptureFixture
 ) -> None:
     table = f"lance_catalog$db$p{uuid.uuid4().hex[:8]}"
     location = estate.create(table, _ids(0, 3))
@@ -285,16 +317,7 @@ def test_the_purge_deletes_a_trashed_tables_data_directory_with_its_root(
     )
     caplog.set_level(logging.INFO, logger=FILE_AUDIT_LOGGER)
 
-    with catalog_doors(estate.client):
-        out = asyncio.run(
-            purge_expired_trash(
-                estate.maintenance(trash_purge_enabled=True, catalog_url=CATALOG_URL),
-                database=maintenance_database,
-                report=_clean_report(),
-                control=ControlEmitterDouble(),
-                data_roots={estate.root},
-            )
-        )
+    out = estate.purged()
 
     assert out.refused == [], out.refused
     assert [(purged.id, purged.files_deleted, purged.bytes_deleted) for purged in out.purged] == [(table, len(held), sum(held.values()))]
@@ -306,9 +329,7 @@ def test_the_purge_deletes_a_trashed_tables_data_directory_with_its_root(
     assert seeding.data_directory_holder(catalog_database.url, directory) is None
 
 
-def test_the_purge_leaves_a_directory_no_row_holds_for_its_table_and_still_purges_the_table(
-    estate: _Estate, maintenance_database: Database, catalog_database: PostgresDatabase
-) -> None:
+def test_the_purge_leaves_a_directory_no_row_holds_for_its_table_and_still_purges_the_table(estate: _Estate, catalog_database: PostgresDatabase) -> None:
     table = f"lance_catalog$db$q{uuid.uuid4().hex[:8]}"
     location = estate.create(table, _ids(0, 3))
     root_prefix = f"{location.removeprefix(f'{estate.root}/')}/"
@@ -319,20 +340,53 @@ def test_the_purge_leaves_a_directory_no_row_holds_for_its_table_and_still_purge
     on_the_base = estate.keys(estate.second, "data/")
     _expired(catalog_database.url, table)
 
-    with catalog_doors(estate.client):
-        out = asyncio.run(
-            purge_expired_trash(
-                estate.maintenance(trash_purge_enabled=True, catalog_url=CATALOG_URL),
-                database=maintenance_database,
-                report=_clean_report(),
-                control=ControlEmitterDouble(),
-                data_roots={estate.root},
-            )
-        )
+    out = estate.purged()
 
     assert (out.refused, [purged.id for purged in out.purged]) == ([], [table]), out
     assert (estate.keys(estate.bucket, root_prefix), estate.keys(estate.second, "data/")) == ({}, on_the_base), "the purge reached the shared base"
     assert base_registry.read_base_record(estate.database, location) is None
+
+
+@contextmanager
+def _withdrawn_by_the_catalog(estate: _Estate, database_url: str, dropped: str) -> Generator[None]:
+    """A release of the table `dropped` outlasts its lease while it revokes the grants, and the catalog's timer withdraws it."""
+
+    async def _outlasts_its_lease(*_args: object) -> list[object]:
+        seeding.age_trash(database_url, dropped, by=2 * LEASE)
+        await owed_steps.tick(Tick(app_of(estate.client), get_settings()))
+        return []
+
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr(object_grants, "revoke_expired_object", _outlasts_its_lease)
+        yield
+
+
+@pytest.mark.parametrize(
+    ("withdrawn", "answered"),
+    [
+        pytest.param(False, (503, None), id="the-database-did-not-answer"),
+        pytest.param(True, (200, False), id="the-catalog-withdrew-it"),
+    ],
+)
+def test_a_release_that_did_not_finish_takes_no_data_directory_and_can_be_sent_again(
+    estate: _Estate, withdrawn: bool, answered: tuple[int, bool | None], catalog_database: PostgresDatabase
+) -> None:
+    """The table may still be restored, so it keeps the directory, which another record names too."""
+    table = f"lance_catalog$db$s{uuid.uuid4().hex[:8]}"
+    directory, dropped = estate.directory(estate.create(table, _ids(0, 3))), _uuid_of(estate, table)
+    seeding.put_base_record(catalog_database.url, f"{estate.root}/copy", [_data_at(f"s3://{directory}")])
+    _relayed(estate, catalog_database.url)
+    estate.door(table, "drop")
+    seeding.age_trash(catalog_database.url, dropped, by=timedelta(days=8))
+    unanswered = _failing(directory_endings, "decide", DatabaseUnansweredError("the catalog's database did not answer"))
+
+    with _withdrawn_by_the_catalog(estate, catalog_database.url, dropped) if withdrawn else unanswered:
+        unfinished = estate.client.post(f"/management/v1/trash/table/{dropped}/release")
+    holder = seeding.data_directory_holder(catalog_database.url, directory)
+    again = estate.client.post(f"/management/v1/trash/table/{dropped}/release")
+
+    assert ((unfinished.status_code, unfinished.json().get("stamped")), holder) == (answered, dropped), unfinished.text
+    assert (again.status_code, again.json().get("stamped")) == (200, True), again.text
 
 
 @contextmanager
@@ -592,10 +646,10 @@ def test_an_undeclared_create_that_fails_after_its_upload_leaves_nothing_on_the_
     refusals = iter([OSError("the store refused the delete")] if refused else [])
     delete_objects = data_directories.delete_objects
 
-    def _refused_at_first(uri: str, storage_options: StorageOptions, paths: list[str]) -> None:
+    def _refused_at_first(uri: str, storage_options: StorageOptions, paths: list[str], **asked: Any) -> None:  # noqa: ANN401 — the delete's own arguments
         if (refusal := next(refusals, None)) is not None:
             raise refusal
-        delete_objects(uri, storage_options, paths)
+        delete_objects(uri, storage_options, paths, **asked)
 
     monkeypatch.setattr(data_directories, "delete_objects", _refused_at_first)
     uploaded: list[str] = []
@@ -642,6 +696,29 @@ class _Warehoused(_Estate):
         made = client.post(f"/v1/namespace/{self.namespace}/create", json={})
         assert made.status_code == 200, made.text
 
+    def delete(self, *, purge: bool, warehouse: str | None = None) -> Response:
+        """The answer to a cascading delete of the warehouse, or of another `warehouse`."""
+        params = {"cascade": "true", "purge_bucket": str(purge).lower()}
+        return self.client.delete(f"/management/v1/warehouses/{warehouse or self.warehouse}", params=params)
+
+    def lose_the_bucket(self, bucket: str) -> None:
+        for key in self.keys(bucket, ""):
+            self.s3.delete_object(Bucket=bucket, Key=key)
+        self.s3.delete_bucket(Bucket=bucket)
+
+    def copy_the_root(self, location: str, name: str, *, bucket: str) -> None:
+        """Copies the root at `location` to `name` in `bucket`. Both share one data directory."""
+        source, _, root_key = location.removeprefix("s3://").partition("/")
+        for key in self.keys(source, f"{root_key}/"):
+            self.s3.copy_object(Bucket=bucket, Key=f"{name}{key.removeprefix(root_key)}", CopySource={"Bucket": source, "Key": key})
+
+    def register_a_copy(self, location: str, table: str, *, bucket: str) -> Response:
+        """The answer to a register of `table` over a copy of the root at `location`, made in `bucket`."""
+        parent, _, name = table.rpartition("$")
+        self.copy_the_root(location, name, bucket=bucket)
+        assert self.client.post(f"/v1/namespace/{quote(parent, safe='$')}/create", json={"mode": "ExistOk"}).status_code == 200
+        return self.client.post(f"/v1/table/{quote(table, safe='$')}/register", json={"location": name})
+
 
 @pytest.fixture
 def warehoused(moto_url: str, monkeypatch: pytest.MonkeyPatch, maintenance_database: Database) -> Iterator[_Warehoused]:
@@ -673,31 +750,58 @@ def warehoused(moto_url: str, monkeypatch: pytest.MonkeyPatch, maintenance_datab
 
 
 @pytest.mark.parametrize(
-    ("door", "trashed", "purge"),
+    ("door", "before", "purge"),
     [
-        pytest.param("table", False, True, id="a-destructive-drop"),
-        pytest.param("namespace", False, True, id="a-namespace-cascade"),
-        pytest.param("warehouse", True, True, id="a-warehouse-cascade-over-a-trashed-table"),
-        pytest.param("warehouse", False, False, id="a-warehouse-cascade-keeping-its-bucket-over-a-live-table"),
-        pytest.param("warehouse", True, False, id="a-warehouse-cascade-keeping-its-bucket-over-a-trashed-table"),
+        pytest.param("table", None, True, id="a-destructive-drop"),
+        pytest.param("namespace", None, True, id="a-namespace-cascade"),
+        pytest.param("warehouse", "drop", True, id="a-warehouse-cascade-over-a-trashed-table"),
+        pytest.param("warehouse", "deregister", True, id="a-warehouse-cascade-after-a-deregister"),
+        pytest.param("warehouse", "lose its row", True, id="a-warehouse-cascade-over-a-table-no-uuid-identifies"),
+        pytest.param("warehouse", "spell its directory with an escape", True, id="a-warehouse-cascade-over-a-directory-recorded-with-an-escape"),
+        pytest.param("warehouse", "be deregistered beside an unfinished table", True, id="a-warehouse-cascade-beside-an-unfinished-table-with-no-directory"),
+        pytest.param("warehouse", None, False, id="a-warehouse-cascade-keeping-its-bucket-over-a-live-table"),
+        pytest.param("warehouse", "drop", False, id="a-warehouse-cascade-keeping-its-bucket-over-a-trashed-table"),
+        pytest.param("warehouse", "lose its bucket", False, id="a-warehouse-cascade-purging-nothing-of-a-missing-bucket"),
+        pytest.param("warehouse", "drop, then lose its bucket", False, id="a-warehouse-cascade-purging-nothing-of-a-missing-bucket-over-a-trashed-table"),
     ],
 )
 def test_every_door_that_ends_a_tables_bytes_ends_its_data_directory_with_them(  # noqa: PLR0913 — the case and what it reads
-    warehoused: _Warehoused, door: str, trashed: bool, purge: bool, caplog: pytest.LogCaptureFixture, catalog_database: PostgresDatabase
+    warehoused: _Warehoused, door: str, before: str | None, purge: bool, caplog: pytest.LogCaptureFixture, catalog_database: PostgresDatabase
 ) -> None:
     """Purging the warehouse's bucket does not reach the data directory, which lies in another. A delete that keeps the
-    bucket keeps the directory too."""
-    table = f"{warehoused.namespace}$t"
+    bucket keeps the directory too, until a second one purges. Only where the bucket is missing does it end the directory
+    of a table whose drop was final, since nothing would purge that table later."""
+    table, destroyed = f"{warehoused.namespace}$t", f"{warehoused.namespace}$destroyed"
     location = warehoused.create(table, _ids(0, 3))
     table_uuid = str(warehoused.client.post(f"/v1/table/{quote(table, safe='$')}/describe", json={}).json()["properties"][UUID_PROPERTY])
-    directory = warehoused.directory(location)
-    created = warehoused.files(directory)
+    created = warehoused.keys(warehoused.second, "")
     assert created, "precondition: the create put the table's fragments in its data directory"
     bucket, _, root_key = location.removeprefix("s3://").partition("/")
-    removed = sorted([*(f"{bucket}/{key}" for key in warehoused.keys(bucket, f"{root_key}/")), *(f"{directory}/{name}" for name in created)])
+    removed = sorted([*(f"{bucket}/{key}" for key in warehoused.keys(bucket, f"{root_key}/")), *(f"{warehoused.second}/{key}" for key in created)])
     caplog.set_level(logging.INFO, logger=FILE_AUDIT_LOGGER)
-    if trashed:
-        warehoused.door(table, "drop")
+    match before:
+        case "drop" | "deregister":
+            warehoused.door(table, before)
+        case "lose its row":
+            seeding.end_trash(catalog_database.url, table_uuid)
+        case "spell its directory with an escape":
+            directory = warehoused.directory(location)
+            warehoused.door(table, "deregister")
+            seeding.end_base_record(catalog_database.url, location)
+            seeding.put_base_record(catalog_database.url, location, [_data_at(f"s3://{_with_an_escape(directory)}")])
+        case "be deregistered beside an unfinished table":
+            warehoused.door(table, "deregister")
+            owed: dict[str, Any] = {"owed_step": "deregister", "owed_by": uuid.uuid4().hex, "owed_since": datetime.now(UTC)}
+            seeding.put_table(catalog_database.url, str(uuid.uuid4()), name=f"{warehoused.namespace}$owing", location=f"s3://{bucket}/owing", **owed)
+            seeding.put_base_record(catalog_database.url, f"s3://{bucket}/owing", [])
+        case "lose its bucket":
+            warehoused.lose_the_bucket(bucket)
+        case "drop, then lose its bucket":
+            warehoused.door(table, "drop")
+            warehoused.create(destroyed, _ids(0, 3))
+            final = warehoused.client.post(f"/v1/table/{quote(destroyed, safe='$')}/drop", params={"purge": "true"}, json={})
+            assert final.status_code == 200, final.text
+            warehoused.lose_the_bucket(bucket)
 
     match door:
         case "table":
@@ -705,43 +809,494 @@ def test_every_door_that_ends_a_tables_bytes_ends_its_data_directory_with_them( 
         case "namespace":
             answer = warehoused.client.post(f"/v1/namespace/{warehoused.namespace}/drop", params={"purge": "true"}, json={"behavior": "Cascade"})
         case _:
-            answer = warehoused.client.delete(
-                f"/management/v1/warehouses/{warehoused.warehouse}", params={"cascade": "true", "purge_bucket": str(purge).lower()}
-            )
+            answer = warehoused.delete(purge=purge)
 
     assert answer.status_code == 200, answer.text
     if door in {"table", "namespace"}:
         # These two doors leave the bytes to the table's trash task.
-        assert warehoused.files(directory) == created, "the request deleted the table's data directory"
+        assert warehoused.keys(warehoused.second, "") == created, "the request deleted the table's data directory"
         residue_task.reclaim(
             warehoused.client, warehoused.database, catalog_database.url, table_uuid, residue_task.settings_on(warehoused.url, warehoused.bucket)
         )
-    assert warehoused.files(directory) == ({} if purge else created)
+    answers = [answer]
+    if not purge:
+        # The second delete finds the directory by the base record alone.
+        kept = (warehoused.keys(warehoused.second, ""), seeding.base_record_locations(catalog_database.url))
+        assert kept == (created, [location.removeprefix("s3://")]), "the first delete did not leave exactly the table's directory and its base record"
+        answers.append(warehoused.delete(purge=True))
+        assert answers[1].status_code == 200, answers[1].text
+    assert warehoused.keys(warehoused.second, "") == {}, "a data directory outlived its table's bytes"
     if door in {"table", "namespace"}:
         assert sorted(path for path in _deleted(caplog) if path in removed) == removed, "a file the drop removed has no delete line of its own"
-    # A live table whose bytes are kept can be registered again, which needs its base record.
-    assert (base_registry.read_base_record(warehoused.database, location) is not None) == (not purge and not trashed)
+    else:
+        assert sum(each.json()["objects_purged"] for each in answers) == len(_deleted(caplog)), "the answers do not count every file that went"
+    assert seeding.base_record_locations(catalog_database.url) == [], "a base record outlived the bytes it named"
 
 
-def test_a_purging_warehouse_cascade_whose_directory_delete_fails_finishes_it_when_reissued(warehoused: _Warehoused, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    ("door", "before"),
+    [
+        pytest.param("warehouse", None, id="a-warehouse-cascade-over-a-live-table"),
+        pytest.param("warehouse", "drop", id="a-warehouse-cascade-over-a-trashed-table"),
+        pytest.param("table", None, id="a-destructive-drop"),
+        pytest.param("table", "lose its data", id="a-destructive-drop-of-a-table-without-data"),
+    ],
+)
+def test_every_door_that_ends_a_table_leaves_the_data_directory_another_tables_record_names(
+    warehoused: _Warehoused, door: str, before: str | None, catalog_database: PostgresDatabase
+) -> None:
+    """The other table was deregistered, which promises to keep its bytes: it is registered again and read.
+
+    A second directory, which only the ended table's record names, goes with that table. The other record's escaped path
+    is compared with it decoded, and lies elsewhere.
+    """
+    table, copy = f"{warehoused.namespace}$t", "lance_catalog$db$copy"
+    location = warehoused.create(table, _ids(0, 3))
+    shared, elsewhere = warehoused.keys(warehoused.second, ""), _data_at(f"{warehoused.data_base}/else%77here")
+    seeding.put_base_record(catalog_database.url, f"{warehoused.root}/copy", [_data_at(f"s3://{warehoused.directory(location)}"), elsewhere])
+    seeding.put_base_record(catalog_database.url, location, [_data_at(f"{warehoused.data_base}/alone")])
+    warehoused.s3.put_object(Bucket=warehoused.second, Key="data/alone/0.lance", Body=b"")
+    refused = warehoused.register_a_copy(location, copy, bucket=warehoused.bucket)
+    assert refused.status_code == 400, f"precondition: the first table holds the directory: {refused.text}"
+    if before == "lose its data":
+        bucket, _, root_key = location.removeprefix("s3://").partition("/")
+        for key in warehoused.keys(bucket, f"{root_key}/"):
+            warehoused.s3.delete_object(Bucket=bucket, Key=key)
+    elif before is not None:
+        warehoused.door(table, before)
+
+    if door == "table":
+        _dropped_whole(warehoused, catalog_database.url, table)
+    else:
+        assert warehoused.delete(purge=True).status_code == 200
+
+    assert warehoused.keys(warehoused.second, "") == shared, "the end took files another table may need, or left the ended table's own"
+    warehoused.door(copy, "register", location="copy")
+    assert lance.dataset(f"{warehoused.root}/copy", storage_options=warehoused.key.in_clear()).to_table() == _ids(0, 3)
+
+
+type _Keeper = Callable[[_Warehoused, PostgresDatabase, str, str], None]
+
+
+def _a_record_in_a_bucket_whose_name_begins_the_same(warehoused: _Warehoused, database: PostgresDatabase, location: str, directory: str) -> None:
+    del warehoused
+    bucket = location.removeprefix("s3://").partition("/")[0]
+    seeding.put_base_record(database.url, f"s3://{bucket}-2/t", [_data_at(f"s3://{directory}")])
+
+
+def _a_table_lying_beneath_it(warehoused: _Warehoused, database: PostgresDatabase, location: str, directory: str) -> None:
+    del warehoused, location
+    seeding.put_table(database.url, str(uuid.uuid4()), name="lance_catalog$db$inner", location=f"s3://{directory}/inner")
+
+
+def _a_record_of_a_table_beneath_it(warehoused: _Warehoused, database: PostgresDatabase, location: str, directory: str) -> None:
+    del warehoused, location
+    seeding.put_base_record(database.url, f"s3://{directory}/inner", [])
+
+
+def _data_at(path: str) -> RecordedBase:
+    return RecordedBase(path=path, role=BaseRole.DATA, origin=BaseOrigin.REGISTER)
+
+
+def _a_record_of_a_wider_base(warehoused: _Warehoused, database: PostgresDatabase, location: str, directory: str) -> None:
+    del location
+    seeding.put_base_record(database.url, f"{warehoused.root}/elsewhere", [_data_at(f"s3://{directory.rpartition('/')[0]}")])
+
+
+def _with_an_escape(path: str) -> str:
+    """The same place, its last character percent-encoded."""
+    return f"{path[:-1]}%{ord(path[-1]):02X}"
+
+
+def _a_record_spelling_a_place_beneath_it_with_an_escape(warehoused: _Warehoused, database: PostgresDatabase, location: str, directory: str) -> None:
+    del location
+    seeding.put_base_record(database.url, f"{warehoused.root}/elsewhere", [_data_at(f"s3://{_with_an_escape(directory)}/inner")])
+
+
+def _a_record_beneath_it_where_its_own_record_has_an_escape(warehoused: _Warehoused, database: PostgresDatabase, location: str, directory: str) -> None:
+    seeding.end_base_record(database.url, location)
+    seeding.put_base_record(database.url, location, [_data_at(f"s3://{_with_an_escape(directory)}")])
+    _a_record_of_a_table_beneath_it(warehoused, database, location, directory)
+
+
+@pytest.mark.parametrize(
+    "keep",
+    [
+        pytest.param(_a_table_lying_beneath_it, id="a-table-lies-beneath-it"),
+        pytest.param(_a_record_of_a_table_beneath_it, id="a-record-is-of-a-table-beneath-it"),
+        pytest.param(_a_record_of_a_wider_base, id="a-record-names-a-place-above-it"),
+        pytest.param(_a_record_spelling_a_place_beneath_it_with_an_escape, id="a-record-spells-a-place-beneath-it-with-an-escape"),
+        pytest.param(_a_record_beneath_it_where_its_own_record_has_an_escape, id="a-record-is-of-a-table-beneath-it-and-its-own-has-an-escape"),
+        pytest.param(_a_record_in_a_bucket_whose_name_begins_the_same, id="a-record-in-a-bucket-whose-name-begins-the-same-names-it"),
+    ],
+)
+def test_a_purging_warehouse_cascade_leaves_a_data_directory_that_another_table_may_need(
+    warehoused: _Warehoused, keep: _Keeper, catalog_database: PostgresDatabase, caplog: pytest.LogCaptureFixture
+) -> None:
     table = f"{warehoused.namespace}$t"
     location = warehoused.create(table, _ids(0, 3))
     directory = warehoused.directory(location)
-    refusals = iter([OSError("the store refused the delete")])
-    delete_objects = data_directories.delete_objects
+    created = warehoused.files(directory)
+    warehoused.door(table, "deregister")
+    recorded = set(seeding.base_record_locations(catalog_database.url))
+    keep(warehoused, catalog_database, location, directory)
+    others = set(seeding.base_record_locations(catalog_database.url)) - recorded
 
-    def _refused_once(uri: str, storage_options: StorageOptions, paths: list[str]) -> None:
-        if (refusal := next(refusals, None)) is not None:
-            raise refusal
-        delete_objects(uri, storage_options, paths)
-
-    monkeypatch.setattr(data_directories, "delete_objects", _refused_once)
-    cascade = partial(warehoused.client.delete, f"/management/v1/warehouses/{warehoused.warehouse}", params={"cascade": "true", "purge_bucket": "true"})
-    refused = cascade()
-    assert refused.status_code == 503, f"precondition: the refused delete failed the cascade: {refused.text}"
-
-    answer = cascade()
+    answer = warehoused.delete(purge=True)
 
     assert answer.status_code == 200, answer.text
-    assert warehoused.files(directory) == {}, "the re-issued cascade left the data directory the failed one did not delete"
+    assert created and warehoused.files(directory) == created, "the delete took files another table may need"
+    assert set(seeding.base_record_locations(catalog_database.url)) == others, "the purged table's record stayed, or another table's went"
+    left = [vars(record)["directories"] for record in caplog.records if record.message == "data_directory_left_to_its_holder"]
+    assert [[decoded_path(path) for path in paths] for paths in left] == [[directory]], "the log does not name the directory that was left"
+
+
+@contextmanager
+def _failing(module: ModuleType, function: str, failure: Exception) -> Generator[None]:
+    """`function` raises `failure` at every call in the block."""
+
+    def _fails(*_args: object, **_kwargs: object) -> None:
+        raise failure
+
+    with pytest.MonkeyPatch.context() as patched:
+        patched.setattr(module, function, _fails)
+        yield
+
+
+_STORE_REFUSES = (data_directories, "delete_objects", OSError("the store refused the delete"))
+
+
+@pytest.mark.parametrize(
+    ("before", "fault"),
+    [
+        pytest.param(None, _STORE_REFUSES, id="over-a-live-table"),
+        pytest.param("delete", (base_registry, "_forget", TransactionRolledBackError()), id="after-the-directory-went-and-nothing-else-did"),
+        pytest.param(
+            "delete beside a record without a directory",
+            (table_rows, "hold_unidentified", ConcurrentModificationError("another claim held the place")),
+            id="after-a-record-went-and-no-file-did",
+        ),
+        pytest.param("drop", (object_endings, "_end_rows", TransactionRolledBackError()), id="after-a-trashed-table-left-its-directory-to-another-record"),
+    ],
+)
+def test_a_purging_warehouse_cascade_that_fails_at_the_data_directory_finishes_when_reissued(
+    warehoused: _Warehoused, before: str | None, fault: tuple[ModuleType, str, Exception], catalog_database: PostgresDatabase
+) -> None:
+    """Every error but the first is a 409 of its own. Once a directory or a record is gone, or a trashed table has given
+    its directory up, the answer must say that part of the delete landed: a 409 would let an undrop follow."""
+    table = f"{warehoused.namespace}$t"
+    location = warehoused.create(table, _ids(0, 3))
+    directory = warehoused.directory(location)
+    created = warehoused.files(directory)
+    needed = created if before == "drop" else {}
+    if before == "drop":
+        warehoused.door(table, before)
+        seeding.put_base_record(catalog_database.url, f"{warehoused.root}/copy", [_data_at(f"s3://{directory}")])
+    if before is not None and before.startswith("delete"):
+        assert warehoused.delete(purge=False).status_code == 200
+    if before == "delete beside a record without a directory":
+        # Its place comes first in the bucket, so its record goes before the delete fails at the other one.
+        seeding.put_base_record(catalog_database.url, f"{location.rpartition('/')[0]}/0", [])
+    with _failing(*fault):
+        refused = warehoused.delete(purge=True)
+    told = (refused.status_code, refused.json().get("partial"), refused.json().get("objects_purged"))
+    assert told == (503, True, len(created) - len(warehoused.files(directory))), refused.text
+    assert seeding.owed_tables(catalog_database.url) == [], "the failed delete kept its hold"
+
+    answer = warehoused.delete(purge=True)
+
+    assert answer.status_code == 200, answer.text
+    assert warehoused.files(directory) == needed, "the re-issued cascade left the data directory the failed one did not delete, or took another table's"
     assert base_registry.read_base_record(warehoused.database, location) is None
+
+
+@pytest.mark.parametrize(
+    ("others_come_before", "others", "status"),
+    [
+        pytest.param("the delete", [400, 409], 200, id="the-timer-runs-after-the-purge-renewed-its-hold"),
+        pytest.param("the question", [200], 503, id="the-timer-ended-the-hold-first"),
+        pytest.param("the decision", [200], 503, id="the-timer-ended-the-hold-before-the-purge-decided"),
+        pytest.param("the listing", [200], 503, id="the-timer-ended-the-hold-once-the-purge-had-decided"),
+    ],
+)
+def test_a_purge_deletes_from_a_data_directory_only_while_it_holds_it(  # noqa: PLR0913 — the case and what it reads
+    warehoused: _Warehoused, others_come_before: str, others: list[int], status: int, monkeypatch: pytest.MonkeyPatch, catalog_database: PostgresDatabase
+) -> None:
+    """Its leases on the directory and on the warehouse have both passed. Beside its request the catalog's timer runs and a
+    table is registered over the files. A second purge finds the first at work.
+
+    A purge that lost its hold keeps the base record as it was, for the next one to find the directory by.
+    """
+    table = f"{warehoused.namespace}$t"
+    location = warehoused.create(table, _ids(0, 3))
+    directory = warehoused.directory(location)
+    kept = (warehoused.files(directory), base_registry.read_base_record(warehoused.database, location))
+    warehoused.door(table, "deregister")
+    write_blocking, delete_objects = Database.write_blocking, data_directories.delete_objects
+    meanwhile: list[Response] = []
+
+    def _before(step: str) -> None:
+        if step == others_come_before:
+            assert warehoused.client.portal is not None
+            warehoused.client.portal.call(owed_steps.tick, Tick(app_of(warehoused.client), get_settings()))
+            meanwhile.append(warehoused.register_a_copy(location, "lance_catalog$db$copy", bucket=warehoused.bucket))
+
+    def _decides_late(database: Database, change: Callable[..., Awaitable[object]]) -> object:
+        if getattr(change, "func", None) is not directory_endings.decide:
+            return write_blocking(database, change)
+        (held,) = seeding.owed_tables(catalog_database.url)
+        seeding.age_table_step(catalog_database.url, held, by=2 * LEASE)
+        with psycopg.connect(catalog_database.url, autocommit=True) as superuser:
+            superuser.execute("UPDATE sjobod.warehouses SET deleting_since = deleting_since - %s WHERE deleting_by IS NOT NULL", (2 * LEASE,))
+        _before("the decision")
+        decided = write_blocking(database, change)
+        _before("the listing")
+        return decided
+
+    def _deletes(uri: str, storage_options: StorageOptions, paths: list[str], *, before_each_delete: Callable[[], None]) -> None:
+        def _asks() -> None:
+            _before("the question")
+            before_each_delete()
+            _before("the delete")
+            meanwhile.append(warehoused.delete(purge=True))
+
+        delete_objects(uri, storage_options, paths, before_each_delete=_asks)
+
+    monkeypatch.setattr(Database, "write_blocking", _decides_late)
+    monkeypatch.setattr(data_directories, "delete_objects", _deletes)
+
+    answer = warehoused.delete(purge=True)
+
+    assert [each.status_code for each in meanwhile] == others, [each.text for each in meanwhile]
+    left = (warehoused.files(directory), base_registry.read_base_record(warehoused.database, location))
+    assert (answer.status_code, left) == (status, ({}, None) if status == 200 else kept), answer.text
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        pytest.param("purge", "purge the other", id="a-purge-during-a-purge"),
+        pytest.param("drop", "purge the other", id="a-purge-during-a-drop"),
+        pytest.param("purge the other", "drop", id="a-drop-during-a-purge"),
+    ],
+)
+def test_of_two_ends_at_once_one_deletes_the_data_directory_both_records_name(
+    warehoused: _Warehoused, first: str, second: str, monkeypatch: pytest.MonkeyPatch, catalog_database: PostgresDatabase
+) -> None:
+    """The second end runs whole when the first has judged the directory and deleted nothing yet.
+
+    A registration claims the directory for the table's row before it writes the table's record. In the last case the
+    purge judges between the two.
+    """
+    table, other = f"{warehoused.namespace}$t", f"{warehoused.warehouse}b"
+    location = warehoused.create(table, _ids(0, 3))
+    table_uuid, directory = _uuid_of(warehoused, table), warehoused.directory(location)
+    named = [_data_at(f"s3://{directory}")]
+    made = warehoused.client.post("/management/v1/warehouses", json={"id": other, "project": f"p{warehoused.warehouse[2:]}"})
+    assert made.status_code == 200, made.text
+    seeding.put_base_record(catalog_database.url, f"s3://{made.json()['bucket']}/copy", named)
+    if second == "drop":
+        seeding.end_base_record(catalog_database.url, location)
+    delete_directories = data_directories.delete_directories
+    pending, asked_for, holders = [second], list[int](), list[str | None]()
+
+    def _end(which: str) -> None:
+        if which == "drop":
+            if second == "drop":
+                seeding.put_base_record(catalog_database.url, location, named)
+            _dropped_whole(warehoused, catalog_database.url, table)
+        else:
+            assert warehoused.delete(purge=True, warehouse=other if which == "purge the other" else None).status_code == 200
+
+    def _meanwhile(directories: list[RecordedBase], *args: Any, **options: Any) -> data_directories.Deleted:  # noqa: ANN401 — the delete's own arguments
+        asked_for.append(len(directories))
+        if pending:
+            holders.append(seeding.data_directory_holder(catalog_database.url, directory))
+            _end(pending.pop())
+        return delete_directories(directories, *args, **options)
+
+    monkeypatch.setattr(data_directories, "delete_directories", _meanwhile)
+    monkeypatch.setattr("maintenance.services.purge.delete_directories", _meanwhile)
+
+    _end(first)
+
+    assert (sorted(asked_for), warehoused.keys(warehoused.second, "")) == ([0, 1], {}), "not exactly one end deleted the directory"
+    assert holders == [table_uuid if second == "drop" else None], "the first end took the directory from the table that holds it, or kept one it had left"
+
+
+@pytest.mark.parametrize(
+    ("deletes", "at", "ends", "told"),
+    [
+        pytest.param("a purge", (data_directories, "delete_directories"), "maintenance's purge", (503, True), id="a-purge-beside-maintenances"),
+        pytest.param("maintenance's purge", (purge, "delete_directories"), "a delete", ([], []), id="maintenances-purge-beside-a-delete"),
+        pytest.param("a pass", (base_reclaim, "delete_objects"), "a delete", (None, HISTORY_FENCED), id="a-pass-beside-a-delete"),
+    ],
+)
+def test_a_delete_in_a_data_directory_stops_once_the_tables_row_has_ended(  # noqa: PLR0913 — the case and what it reads
+    warehoused: _Warehoused,
+    deletes: str,
+    at: tuple[ModuleType, str],
+    ends: str,
+    told: tuple[object, object],
+    monkeypatch: pytest.MonkeyPatch,
+    catalog_database: PostgresDatabase,
+) -> None:
+    """A table registered over a copy of the root then holds the directory, and every file in it is that table's."""
+    table, copy = f"{warehoused.namespace}$t", "lance_catalog$db$copy"
+    location = warehoused.create(table, _ids(0, 3))
+    bucket, _, prefix = warehoused.directory(location).partition("/")
+    warehoused.copy_the_root(location, "copy", bucket=warehoused.bucket)
+    assert warehoused.client.post("/v1/namespace/lance_catalog$db/create", json={}).status_code == 200
+    warehoused.create(table, _ids(3, 6), mode="overwrite")
+    if deletes != "a pass":
+        warehoused.door(table, "drop")
+        _expired(catalog_database.url, table)
+    (module, function), pending = at, [ends]
+    delete, theirs = getattr(module, function), dict[str, int]()
+
+    def _run(what: str) -> tuple[object, object]:
+        match what:
+            case "a pass":
+                result = warehoused.maintained(table, location, now=datetime.now(UTC) + timedelta(days=8))
+                return result.error, result.skipped
+            case "maintenance's purge":
+                out = warehoused.purged(location.rpartition("/")[0])
+                return out.refused, out.purged
+            case _:
+                answer = warehoused.delete(purge=what == "a purge")
+                return answer.status_code, answer.json().get("partial")
+
+    def _meanwhile(*args: Any, **options: Any) -> object:  # noqa: ANN401 — the delete's own arguments
+        if pending:
+            _run(pending.pop())
+            warehoused.door(copy, "register", location="copy")
+            warehoused.s3.put_object(Bucket=bucket, Key=f"{prefix}/new.lance", Body=b"new")
+            theirs.update(warehoused.keys(bucket, prefix))
+        return delete(*args, **options)
+
+    monkeypatch.setattr(module, function, _meanwhile)
+
+    answered = _run(deletes)
+
+    assert warehoused.keys(bucket, prefix) == theirs, "a file went that the directory's new holder had there"
+    assert answered == told
+
+
+def test_a_purge_that_another_attempt_took_over_ends_no_more_records(
+    warehoused: _Warehoused, monkeypatch: pytest.MonkeyPatch, catalog_database: PostgresDatabase
+) -> None:
+    """It is taken over once the first directory is deleted. The next record names none, so no delete of files notices it."""
+    location = warehoused.create(f"{warehoused.namespace}$t", _ids(0, 3))
+    later = f"{location.rpartition('/')[0]}/z"
+    seeding.put_base_record(catalog_database.url, later, [])
+    delete_directories = data_directories.delete_directories
+
+    def _then_taken_over(*args: Any, **options: Any) -> data_directories.Deleted:  # noqa: ANN401 — the delete's own arguments
+        deleted = delete_directories(*args, **options)
+        with psycopg.connect(catalog_database.url, autocommit=True) as connection:
+            connection.execute("UPDATE sjobod.warehouses SET deleting_attempt = 'another', deleting_since = now() WHERE deleting_by IS NOT NULL")
+        return deleted
+
+    monkeypatch.setattr(data_directories, "delete_directories", _then_taken_over)
+
+    answer = warehoused.delete(purge=True)
+
+    assert (answer.status_code, seeding.base_record_locations(catalog_database.url)) == (409, [later.removeprefix("s3://")]), answer.text
+
+
+def _a_deregister_stops(warehoused: _Warehoused, table: str) -> None:
+    warehoused.create(table, _ids(0, 3))
+    with _failing(table_claims, "end", DatabaseUnansweredError("the catalog's database did not answer")):
+        assert warehoused.client.post(f"/v1/table/{quote(table, safe='$')}/deregister", json={}).status_code == 503
+
+
+def _a_create_stops(warehoused: _Warehoused, table: str) -> None:
+    with _failing(table_claims, "settle", DatabaseUnansweredError("the catalog's database did not answer")):
+        warehoused.creating(table, _ids(0, 3))
+
+
+def _a_rename_stops_at(module: ModuleType, function: str, warehoused: _Warehoused, table: str) -> None:
+    warehoused.create(table, _ids(0, 3))
+    served = [warehoused.warehouse, "served"]
+    assert warehoused.client.post(f"/v1/namespace/{'$'.join(served)}/create", json={}).status_code == 200
+    with _failing(module, function, DatabaseUnansweredError("the catalog's database did not answer")):
+        stopped = warehoused.client.post(f"/v1/table/{quote(table, safe='$')}/rename", json={"new_namespace_id": served, "new_table_name": "b"})
+    assert stopped.status_code == 503, stopped.text
+
+
+def _a_rename_stops_without_a_name(warehoused: _Warehoused, table: str) -> None:
+    _a_rename_stops_at(rename, "_register_destination", warehoused, table)
+
+
+def _a_rename_stops_at_a_new_name_whose_namespace_is_lost(warehoused: _Warehoused, table: str) -> None:
+    """No listing of a namespace shows the table then, and its new name still stands."""
+    _a_rename_stops_at(table_claims, "settle", warehoused, table)
+    root = warehoused.client.get(f"/management/v1/warehouses/{warehoused.warehouse}").json()["root_uri"].rstrip("/")
+    lance.dataset(f"{root}/__manifest", storage_options=warehoused.key.in_clear()).delete(f"object_id = '{warehoused.warehouse}$served'")
+
+
+def _a_registration_again_stops(warehoused: _Warehoused, table: str) -> None:
+    """The base record that the first registration wrote stands all the while."""
+    warehoused.write_own(f"s3://{warehoused.warehouse}/mine")
+    warehoused.door(table, "register", location="mine")
+    warehoused.door(table, "deregister")
+    unanswered = DatabaseUnansweredError("the catalog's database did not answer")
+    with _failing(table_claims, "record", unanswered), _failing(table_claims, "end", unanswered):
+        assert warehoused.client.post(f"/v1/table/{quote(table, safe='$')}/register", json={"location": "mine"}).status_code == 503
+
+
+def _an_earlier_purge_stops(warehoused: _Warehoused, table: str) -> None:
+    """Its process died before it deleted the directory, so nothing gave its hold back."""
+    warehoused.create(table, _ids(0, 3))
+    warehoused.door(table, "deregister")
+    with _failing(*_STORE_REFUSES), _failing(kept_directories, "_give_back", DatabaseUnansweredError("the catalog's database did not answer")):
+        assert warehoused.delete(purge=True).status_code == 503
+
+
+@pytest.mark.parametrize(
+    ("stop", "bucket_missing", "aged", "refused", "settled"),
+    [
+        pytest.param(_a_create_stops, False, False, 409, 1, id="a-create"),
+        pytest.param(_a_deregister_stops, False, False, 503, 1, id="a-deregister"),
+        pytest.param(_a_deregister_stops, True, False, 409, 1, id="a-deregister-and-the-bucket-is-missing"),
+        pytest.param(_a_rename_stops_without_a_name, False, False, 503, 0, id="a-rename-without-a-name"),
+        pytest.param(_a_rename_stops_without_a_name, True, False, 409, 0, id="a-rename-and-the-bucket-is-missing"),
+        pytest.param(_a_rename_stops_at_a_new_name_whose_namespace_is_lost, False, True, 503, 0, id="a-rename-whose-new-name-stands-in-a-lost-namespace"),
+        pytest.param(_a_registration_again_stops, False, False, 503, 1, id="a-registration-again"),
+        pytest.param(_an_earlier_purge_stops, False, False, 409, 1, id="an-earlier-purge"),
+    ],
+)
+def test_a_purge_refused_over_an_unfinished_change_of_a_table_ends_its_data_directory_when_sent_again(  # noqa: PLR0913 — the case and what it reads
+    warehoused: _Warehoused,
+    stop: Callable[[_Warehoused, str], None],
+    bucket_missing: bool,
+    aged: bool,
+    refused: int,
+    settled: int,
+    catalog_database: PostgresDatabase,
+) -> None:
+    """The purge is sent again after one tick of the catalog's timer. `settled` is how many steps that tick finished."""
+    stop(warehoused, f"{warehoused.namespace}$t")
+    (table_uuid,) = seeding.owed_tables(catalog_database.url)
+    row = seeding.read_table(catalog_database.url, table_uuid)
+    assert row is not None
+    directory = warehoused.directory(f"s3://{row.path}")
+    created = warehoused.files(directory)
+    assert created, "precondition: the table has files in its data directory"
+    if bucket_missing:
+        warehoused.lose_the_bucket(row.path.partition("/")[0])
+    if aged:
+        seeding.age_table_step(catalog_database.url, table_uuid, by=2 * LEASE)
+
+    first = warehoused.delete(purge=True)
+
+    assert (first.status_code, first.json().get("bucket_purged", False)) == (refused, False), first.text
+    assert (seeding.owed_tables(catalog_database.url), warehoused.files(directory)) == ([table_uuid], created), "the refused purge went past the table"
+    seeding.age_table_step(catalog_database.url, table_uuid, by=2 * LEASE)
+    assert warehoused.client.portal is not None
+    ticked = warehoused.client.portal.call(owed_steps.tick, Tick(app_of(warehoused.client), get_settings()))
+    assert ticked.settled == settled, ticked
+    again = warehoused.delete(purge=True)
+    assert again.status_code == 200, again.text
+    assert warehoused.files(directory) == {}, "the table's data directory outlived its warehouse"
+    assert (seeding.table_at(catalog_database.url, row.path), seeding.base_record_locations(catalog_database.url)) == (None, [])

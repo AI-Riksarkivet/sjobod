@@ -338,7 +338,7 @@
                     "type": "object",
                     "properties": {
                         "dataBases": {
-                            "description": "Bucket URIs a table's fragments may be spread across (`?data_base=` on create). A platform store's operator creates them. Empty: one location per table.",
+                            "description": "Bucket URIs a table's fragments may be spread across (`?data_base=` on create). A platform store's operator creates them. None may lie inside another. Empty: one location per table.",
                             "type": "array"
                         }
                     },

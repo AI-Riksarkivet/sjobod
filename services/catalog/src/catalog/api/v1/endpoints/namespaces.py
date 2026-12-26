@@ -592,7 +592,7 @@ async def _drop(
         if plan.recoverable:
             # A refusal before anything is marked dropped withdraws the filed events; past that the catalog completes the drop.
             async with filing.changing():
-                removal = await _trash_the_cascade(ns, plan, settings=context.settings, database=database, filing=filing)
+                removal = await _trash_the_cascade(ns, plan, database=database, filing=filing)
             await converge.remember(200, removal.response)
             return removal.response
         if target.cascade:
@@ -783,14 +783,13 @@ class _CascadeRemoval(BaseModel):
     removed_tables: frozenset[tuple[str, ...]]
 
 
-async def _trash_the_cascade(ns: LanceNamespace, plan: _DropPlan, *, settings: Settings, database: Database, filing: Filing) -> _CascadeRemoval:
+async def _trash_the_cascade(ns: LanceNamespace, plan: _DropPlan, *, database: Database, filing: Filing) -> _CascadeRemoval:
     """Move a cascade's subtree to the trash and announce each table, then the namespace.
 
     A protection the cascade overrode stays set, so an undrop brings it back.
     """
     detached, unidentified, owed = await namespace_subtrees.trash_subtree(
         ns,
-        settings,
         database,
         cascade=plan.cascade,
         descendants=plan.drop.descendants,

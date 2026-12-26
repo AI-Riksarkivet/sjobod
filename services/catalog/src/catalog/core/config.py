@@ -7,6 +7,7 @@ could not work is refused when the settings are read.
 import re
 from datetime import timedelta
 from functools import lru_cache
+from itertools import permutations
 from typing import TYPE_CHECKING, Annotated, Final, Literal, Self
 
 from pydantic import AfterValidator, Field, field_validator, model_validator
@@ -18,6 +19,7 @@ from lakehouse.events.openlineage import DEFAULT_DATASET_NAMESPACE, require_data
 from lakehouse.events.signature_doors import SignatureDoorSettings
 from lakehouse.governed.principal import PrincipalKey
 from lakehouse.governed.settings import GovernedAuthSettings
+from lakehouse.lancekit.base_refs import decoded_path
 from lakehouse.storage.credential import S3KeyPair
 from lakehouse.storage.objectfs import SSE_KMS_ALGORITHMS, StoreTimeouts, lance_storage_options
 from lakehouse.storage.options import StorageOptions, on_s3
@@ -371,6 +373,15 @@ class Settings(
     def multibase_data_base_list(self) -> list[str]:
         """The parsed `multibase_data_bases`."""
         return [b.strip() for b in self.multibase_data_bases.split(",") if b.strip()]
+
+    @model_validator(mode="after")
+    def _no_data_base_lies_in_another(self) -> Self:
+        """Refuse nested data bases: a table's directory in one could hold another table's, and the end of neither would empty it."""
+        places = {decoded_path(base): base for base in self.multibase_data_base_list}
+        for outer, inner in permutations(places, 2):
+            if inner.startswith(f"{outer}/"):
+                raise ValueError(f"LANCE_MULTIBASE_DATA_BASES: no data base may lie inside another, and {places[inner]!r} lies inside {places[outer]!r}")
+        return self
 
     #: Days a dropped table can be restored, a fraction allowed. At 0 a drop deletes the files at once. The deadline is
     #: written at the drop, so a change here does not affect tables already dropped.

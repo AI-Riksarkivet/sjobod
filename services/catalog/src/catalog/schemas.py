@@ -1328,6 +1328,7 @@ class DeleteWarehouseResponse(BaseModel):
     bucket_missing: bool
     #: Whether the delete was asked to purge the bucket. False while the bucket's data is still stored.
     bucket_purged: bool
+    #: The object versions deleted from the bucket, and the files its tables kept in other buckets that were deleted.
     objects_purged: int
 
 

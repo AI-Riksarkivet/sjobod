@@ -542,7 +542,7 @@ def _ended_after_the_session(estate: _Estate, doors: respx.MockRouter, _monkeypa
 def _ended_before_the_note(estate: _Estate, _doors: respx.MockRouter, monkeypatch: pytest.MonkeyPatch) -> None:
     """A delete of the table's warehouse removes the bucket and ends the record while the purge deletes from that bucket."""
 
-    def _no_bucket(at: str, _storage_options: StorageOptions, _paths: list[str]) -> None:
+    def _no_bucket(at: str, _storage_options: StorageOptions, _paths: list[str], **_asked: object) -> None:
         seeding.end_trash(estate.database_url, _ORDERS_UUID)
         raise StoreRefusedError(f"the bucket of {at} does not exist")
 
@@ -550,7 +550,7 @@ def _ended_before_the_note(estate: _Estate, _doors: respx.MockRouter, monkeypatc
 
 
 def _store_refuses(_estate: _Estate, _doors: respx.MockRouter, monkeypatch: pytest.MonkeyPatch) -> None:
-    def _denied(at: str, _storage_options: StorageOptions, _paths: list[str]) -> None:
+    def _denied(at: str, _storage_options: StorageOptions, _paths: list[str], **_asked: object) -> None:
         raise StoreRefusedError(f"access denied to {at}")
 
     monkeypatch.setattr(mod, "delete_objects", _denied)
@@ -571,7 +571,7 @@ _REFUSED = ("WARNING", "trash_purge_refused_by_the_catalog")
     ("arrange", "refused_for", "told", "bytes_left"),
     [
         pytest.param(_ended_before_the_session, None, (*_ALREADY_ENDED, "reclaim session"), True, id="ended-before-the-session"),
-        pytest.param(_ended_after_the_session, None, (*_ALREADY_ENDED, "end"), False, id="ended-after-the-session"),
+        pytest.param(_ended_after_the_session, None, (*_ALREADY_ENDED, "delete"), True, id="ended-after-the-session"),
         pytest.param(_ended_before_the_note, None, (*_ALREADY_ENDED, "refusal note"), True, id="ended-before-the-purge-noted-its-refusal"),
         pytest.param(_store_refuses, "failed (StoreRefusedError: ", ("WARNING", "trash_purge_refused", None), True, id="refused-by-the-store"),
         pytest.param(_end_answered(403, 15), "can_reclaim_trash", (*_REFUSED, "end"), False, id="denied"),
@@ -778,10 +778,10 @@ def _bytes_the_store_refuses_to_delete(estate: _Estate, _doors: respx.MockRouter
     ordinary, _ = estate.drop_recoverably("team", "b", dropped_at=_NOW - timedelta(days=30))
     delete = mod.delete_objects
 
-    def _refused_for_the_first(at: str, storage_options: StorageOptions, paths: list[str]) -> None:
+    def _refused_for_the_first(at: str, storage_options: StorageOptions, paths: list[str], *, before_each_delete: Callable[[], None]) -> None:
         if at == location:
             raise StoreRefusedError("the store refused to delete 1 object")
-        delete(at, storage_options, paths)
+        delete(at, storage_options, paths, before_each_delete=before_each_delete)
 
     monkeypatch.setattr(mod, "delete_objects", _refused_for_the_first)
     return kept, ordinary

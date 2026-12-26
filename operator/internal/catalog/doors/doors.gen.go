@@ -2119,9 +2119,9 @@ type ClientInterface interface {
 	// Requires `can_administer` on its project. The warehouse must be empty and unprotected, unless the request says otherwise:
 	//
 	// - `cascade=true` removes its namespaces and tables with it, and what is in its trash can no longer be restored.
-	// - `purge_bucket=true` deletes the bucket and all its data for good. Without it the bucket and the data stay, and
-	//   both the id and the bucket stay reserved: creating the same warehouse again brings it back, and deleting it again
-	//   with `purge_bucket=true` frees them.
+	// - `purge_bucket=true` deletes the bucket and all its data for good, and what its tables kept in other buckets unless
+	//   another table may need it. Without it the bucket and the data stay, and both the id and the bucket stay reserved:
+	//   creating the same warehouse again brings it back, and deleting it again with `purge_bucket=true` frees them.
 	// - `force=true` also deletes a protected warehouse and, with `cascade=true`, the protected namespaces and tables in
 	//   it.
 	//
@@ -2130,8 +2130,9 @@ type ClientInterface interface {
 	//
 	// When the object store says that the warehouse's bucket does not exist, `cascade=true` removes the tables, grants and
 	// trash from the catalog's own records, and `bucket_missing` in the answer is true. Data of dropped tables that was still
-	// to be deleted is gone with the bucket and does not hold the delete. `purge_bucket=true` then finds nothing to delete, and
-	// frees the id and the bucket. While the store does not answer, or refuses the catalog, nothing is deleted.
+	// to be deleted is gone with the bucket and does not hold the delete. `purge_bucket=true` then deletes what the tables kept
+	// in other buckets, and frees the id and the bucket's name. While the store does not answer, or refuses the catalog,
+	// nothing is deleted.
 	//
 	// A table that the catalog records and the bucket no longer lists, as when the bucket was deleted and made again, is
 	// removed the same way with `cascade=true`. Without it the delete is refused with 409, and `holds` names the table, or
@@ -2149,8 +2150,9 @@ type ClientInterface interface {
 	//
 	// A refusal changes nothing, unless another delete took this one over half way (code 14): that one then finishes it. A
 	// delete that fails half way is answered with 503, and the error lists what was removed (`namespaces_dropped`,
-	// `tables_removed`, `trash_ended`). What is left keeps its grants, and nothing new can be added to the warehouse. Send
-	// the request again to finish.
+	// `tables_removed`, `trash_ended`) and counts the files deleted (`objects_purged`). The step that failed is left out,
+	// though it may have deleted files too. What is left keeps its grants, and nothing new can be added to the warehouse.
+	// Send the request again to finish.
 	//
 	// Corresponds with DELETE /management/v1/warehouses/{warehouse_id} (the `DeleteWarehouse` operationId).
 	DeleteWarehouse(ctx context.Context, warehouseId string, params *DeleteWarehouseParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -3436,9 +3438,9 @@ func (c *Client) CreateWarehouse(ctx context.Context, params *CreateWarehousePar
 // Requires `can_administer` on its project. The warehouse must be empty and unprotected, unless the request says otherwise:
 //
 //   - `cascade=true` removes its namespaces and tables with it, and what is in its trash can no longer be restored.
-//   - `purge_bucket=true` deletes the bucket and all its data for good. Without it the bucket and the data stay, and
-//     both the id and the bucket stay reserved: creating the same warehouse again brings it back, and deleting it again
-//     with `purge_bucket=true` frees them.
+//   - `purge_bucket=true` deletes the bucket and all its data for good, and what its tables kept in other buckets unless
+//     another table may need it. Without it the bucket and the data stay, and both the id and the bucket stay reserved:
+//     creating the same warehouse again brings it back, and deleting it again with `purge_bucket=true` frees them.
 //   - `force=true` also deletes a protected warehouse and, with `cascade=true`, the protected namespaces and tables in
 //     it.
 //
@@ -3447,8 +3449,9 @@ func (c *Client) CreateWarehouse(ctx context.Context, params *CreateWarehousePar
 //
 // When the object store says that the warehouse's bucket does not exist, `cascade=true` removes the tables, grants and
 // trash from the catalog's own records, and `bucket_missing` in the answer is true. Data of dropped tables that was still
-// to be deleted is gone with the bucket and does not hold the delete. `purge_bucket=true` then finds nothing to delete, and
-// frees the id and the bucket. While the store does not answer, or refuses the catalog, nothing is deleted.
+// to be deleted is gone with the bucket and does not hold the delete. `purge_bucket=true` then deletes what the tables kept
+// in other buckets, and frees the id and the bucket's name. While the store does not answer, or refuses the catalog,
+// nothing is deleted.
 //
 // A table that the catalog records and the bucket no longer lists, as when the bucket was deleted and made again, is
 // removed the same way with `cascade=true`. Without it the delete is refused with 409, and `holds` names the table, or
@@ -3466,8 +3469,9 @@ func (c *Client) CreateWarehouse(ctx context.Context, params *CreateWarehousePar
 //
 // A refusal changes nothing, unless another delete took this one over half way (code 14): that one then finishes it. A
 // delete that fails half way is answered with 503, and the error lists what was removed (`namespaces_dropped`,
-// `tables_removed`, `trash_ended`). What is left keeps its grants, and nothing new can be added to the warehouse. Send
-// the request again to finish.
+// `tables_removed`, `trash_ended`) and counts the files deleted (`objects_purged`). The step that failed is left out,
+// though it may have deleted files too. What is left keeps its grants, and nothing new can be added to the warehouse.
+// Send the request again to finish.
 //
 // Corresponds with DELETE /management/v1/warehouses/{warehouse_id} (the `DeleteWarehouse` operationId).
 func (c *Client) DeleteWarehouse(ctx context.Context, warehouseId string, params *DeleteWarehouseParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -6909,9 +6913,9 @@ type ClientWithResponsesInterface interface {
 	// Requires `can_administer` on its project. The warehouse must be empty and unprotected, unless the request says otherwise:
 	//
 	// - `cascade=true` removes its namespaces and tables with it, and what is in its trash can no longer be restored.
-	// - `purge_bucket=true` deletes the bucket and all its data for good. Without it the bucket and the data stay, and
-	//   both the id and the bucket stay reserved: creating the same warehouse again brings it back, and deleting it again
-	//   with `purge_bucket=true` frees them.
+	// - `purge_bucket=true` deletes the bucket and all its data for good, and what its tables kept in other buckets unless
+	//   another table may need it. Without it the bucket and the data stay, and both the id and the bucket stay reserved:
+	//   creating the same warehouse again brings it back, and deleting it again with `purge_bucket=true` frees them.
 	// - `force=true` also deletes a protected warehouse and, with `cascade=true`, the protected namespaces and tables in
 	//   it.
 	//
@@ -6920,8 +6924,9 @@ type ClientWithResponsesInterface interface {
 	//
 	// When the object store says that the warehouse's bucket does not exist, `cascade=true` removes the tables, grants and
 	// trash from the catalog's own records, and `bucket_missing` in the answer is true. Data of dropped tables that was still
-	// to be deleted is gone with the bucket and does not hold the delete. `purge_bucket=true` then finds nothing to delete, and
-	// frees the id and the bucket. While the store does not answer, or refuses the catalog, nothing is deleted.
+	// to be deleted is gone with the bucket and does not hold the delete. `purge_bucket=true` then deletes what the tables kept
+	// in other buckets, and frees the id and the bucket's name. While the store does not answer, or refuses the catalog,
+	// nothing is deleted.
 	//
 	// A table that the catalog records and the bucket no longer lists, as when the bucket was deleted and made again, is
 	// removed the same way with `cascade=true`. Without it the delete is refused with 409, and `holds` names the table, or
@@ -6939,8 +6944,9 @@ type ClientWithResponsesInterface interface {
 	//
 	// A refusal changes nothing, unless another delete took this one over half way (code 14): that one then finishes it. A
 	// delete that fails half way is answered with 503, and the error lists what was removed (`namespaces_dropped`,
-	// `tables_removed`, `trash_ended`). What is left keeps its grants, and nothing new can be added to the warehouse. Send
-	// the request again to finish.
+	// `tables_removed`, `trash_ended`) and counts the files deleted (`objects_purged`). The step that failed is left out,
+	// though it may have deleted files too. What is left keeps its grants, and nothing new can be added to the warehouse.
+	// Send the request again to finish.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -10504,9 +10510,9 @@ func (c *ClientWithResponses) CreateWarehouseWithResponse(ctx context.Context, p
 // Requires `can_administer` on its project. The warehouse must be empty and unprotected, unless the request says otherwise:
 //
 //   - `cascade=true` removes its namespaces and tables with it, and what is in its trash can no longer be restored.
-//   - `purge_bucket=true` deletes the bucket and all its data for good. Without it the bucket and the data stay, and
-//     both the id and the bucket stay reserved: creating the same warehouse again brings it back, and deleting it again
-//     with `purge_bucket=true` frees them.
+//   - `purge_bucket=true` deletes the bucket and all its data for good, and what its tables kept in other buckets unless
+//     another table may need it. Without it the bucket and the data stay, and both the id and the bucket stay reserved:
+//     creating the same warehouse again brings it back, and deleting it again with `purge_bucket=true` frees them.
 //   - `force=true` also deletes a protected warehouse and, with `cascade=true`, the protected namespaces and tables in
 //     it.
 //
@@ -10515,8 +10521,9 @@ func (c *ClientWithResponses) CreateWarehouseWithResponse(ctx context.Context, p
 //
 // When the object store says that the warehouse's bucket does not exist, `cascade=true` removes the tables, grants and
 // trash from the catalog's own records, and `bucket_missing` in the answer is true. Data of dropped tables that was still
-// to be deleted is gone with the bucket and does not hold the delete. `purge_bucket=true` then finds nothing to delete, and
-// frees the id and the bucket. While the store does not answer, or refuses the catalog, nothing is deleted.
+// to be deleted is gone with the bucket and does not hold the delete. `purge_bucket=true` then deletes what the tables kept
+// in other buckets, and frees the id and the bucket's name. While the store does not answer, or refuses the catalog,
+// nothing is deleted.
 //
 // A table that the catalog records and the bucket no longer lists, as when the bucket was deleted and made again, is
 // removed the same way with `cascade=true`. Without it the delete is refused with 409, and `holds` names the table, or
@@ -10534,8 +10541,9 @@ func (c *ClientWithResponses) CreateWarehouseWithResponse(ctx context.Context, p
 //
 // A refusal changes nothing, unless another delete took this one over half way (code 14): that one then finishes it. A
 // delete that fails half way is answered with 503, and the error lists what was removed (`namespaces_dropped`,
-// `tables_removed`, `trash_ended`). What is left keeps its grants, and nothing new can be added to the warehouse. Send
-// the request again to finish.
+// `tables_removed`, `trash_ended`) and counts the files deleted (`objects_purged`). The step that failed is left out,
+// though it may have deleted files too. What is left keeps its grants, and nothing new can be added to the warehouse.
+// Send the request again to finish.
 //
 // Returns a wrapper object for the known response body format(s).
 //

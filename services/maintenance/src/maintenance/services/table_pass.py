@@ -295,33 +295,37 @@ def _stopped_by_vend(probe: WriteProbe, target: ExpiryTarget, exc: Exception) ->
     return stopped
 
 
-def _data_directories(uri: str, *, uuid: str, readings: PassReadings, opened: DatasetOpener) -> list[base_registry.RecordedBase]:
-    """The data directories outside its root that the table `uuid` holds; none for a branch, whose files are its table's.
+def _data_directories(
+    uri: str, *, uuid: str, readings: PassReadings, opened: DatasetOpener
+) -> tuple[list[base_registry.RecordedBase], list[base_registry.RecordedBase]]:
+    """The data directories outside its root that the table `uuid` holds, and those of them in which the pass may delete.
 
-    Only a directory that the manifest declares and both the table's base record and its row name is answered. The
-    manifest alone is not trusted: a writer can put another table's directory in it, and the pass deletes files there. A
-    directory the manifest does not declare, such as that of a create another one overtook, is outside the pass's
-    credential and goes with the table. A record that cannot be read answers none, so this pass deletes only versions.
+    The manifest alone is not trusted for it: a writer can put another table's directory there, and the pass deletes files
+    in what it answers. In a directory that another base record needs the pass deletes nothing, since a table registered
+    from that record may read a file there that no version of this one references.
     """
     if readings.table_ids.of(uri) is None:
-        return []
+        return [], []
     try:
         declared = manifest_base_path_refs(opened())
     except Exception as exc:  # noqa: BLE001 — the expiry's open reports the failure as its own
         log.debug("maintenance_data_directories_unopened", extra={"uri": uri, "error": f"{type(exc).__name__}: {exc}"[:300]})
-        return []
+        return [], []
     if not any(not ref.is_dataset_root and not base_refs.location_in_store(uri, ref.path) for ref in declared):
-        return []
+        return [], []
     try:
         named = data_directories.recorded_directories(base_registry.read_base_record(readings.database, uri))
         recorded = [directory for directory in named if any(base_reclaim.declared_in(directory, ref.path) for ref in declared)]
         held = [directory for directory in recorded if data_directories.claimed_by(readings.database, directory, uuid)]
+        needed = [each for each in held if readings.database.read_blocking(partial(base_registry.needed_elsewhere, directory=each.path, location=uri))]
     except LanceNamespaceError as exc:
         log.warning("maintenance_base_record_unreadable", extra={"uri": uri, "error": f"{type(exc).__name__}: {exc}"[:300]})
-        return []
+        return [], []
     if unheld := [directory.path for directory in recorded if directory not in held]:
         log.warning("maintenance_data_directory_not_held", extra={"uri": uri, "uuid": uuid, "directories": unheld})
-    return held
+    if needed:
+        log.warning("maintenance_data_directory_left", extra={"uri": uri, "uuid": uuid, "directories": [directory.path for directory in needed]})
+    return held, [directory for directory in held if directory not in needed]
 
 
 def _expiry_policy(plan: DatasetPlan, *, settings: MaintenanceSettings) -> ExpiryPolicy:
@@ -356,10 +360,10 @@ def _expire(uri: str, named: NamedDataset, plan: DatasetPlan, *, readings: PassR
     table = named.table
     options = settings.storage_options()
     policy = _expiry_policy(plan, settings=settings)
-    directories = _data_directories(uri, uuid=named.owners.table_uuid, readings=readings, opened=opened)
+    directories, reclaimable = _data_directories(uri, uuid=named.owners.table_uuid, readings=readings, opened=opened)
     now = readings.context.now
-    probe = _probe_before_vending(uri, options, policy=policy, directories=directories, now=now, opened=opened)
-    target = ExpiryTarget(uri=uri, storage_options=options, table_id=table, data_directories=directories, now=now)
+    probe = _probe_before_vending(uri, options, policy=policy, directories=reclaimable, now=now, opened=opened)
+    target = ExpiryTarget(uri=uri, storage_options=options, table_id=table, data_directories=directories, reclaimable_directories=reclaimable, now=now)
     if not probe.may_write:
         # The expiry reads the handle the probe counted on, so the count still holds.
         return expire_versions(target.model_copy(update={"reclaimable_versions": probe.reclaimable_versions}), policy, opener=opened)

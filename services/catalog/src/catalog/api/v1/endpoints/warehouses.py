@@ -65,6 +65,7 @@ from catalog.services import (
     declaration,
     delete_runs,
     granted_creates,
+    kept_directories,
     namespace_subtrees,
     protections,
     request_lease,
@@ -953,9 +954,9 @@ async def delete_warehouse(
     Requires `can_administer` on its project. The warehouse must be empty and unprotected, unless the request says otherwise:
 
     - `cascade=true` removes its namespaces and tables with it, and what is in its trash can no longer be restored.
-    - `purge_bucket=true` deletes the bucket and all its data for good. Without it the bucket and the data stay, and
-      both the id and the bucket stay reserved: creating the same warehouse again brings it back, and deleting it again
-      with `purge_bucket=true` frees them.
+    - `purge_bucket=true` deletes the bucket and all its data for good, and what its tables kept in other buckets unless
+      another table may need it. Without it the bucket and the data stay, and both the id and the bucket stay reserved:
+      creating the same warehouse again brings it back, and deleting it again with `purge_bucket=true` frees them.
     - `force=true` also deletes a protected warehouse and, with `cascade=true`, the protected namespaces and tables in
       it.
 
@@ -964,8 +965,9 @@ async def delete_warehouse(
 
     When the object store says that the warehouse's bucket does not exist, `cascade=true` removes the tables, grants and
     trash from the catalog's own records, and `bucket_missing` in the answer is true. Data of dropped tables that was still
-    to be deleted is gone with the bucket and does not hold the delete. `purge_bucket=true` then finds nothing to delete, and
-    frees the id and the bucket. While the store does not answer, or refuses the catalog, nothing is deleted.
+    to be deleted is gone with the bucket and does not hold the delete. `purge_bucket=true` then deletes what the tables kept
+    in other buckets, and frees the id and the bucket's name. While the store does not answer, or refuses the catalog,
+    nothing is deleted.
 
     A table that the catalog records and the bucket no longer lists, as when the bucket was deleted and made again, is
     removed the same way with `cascade=true`. Without it the delete is refused with 409, and `holds` names the table, or
@@ -983,8 +985,9 @@ async def delete_warehouse(
 
     A refusal changes nothing, unless another delete took this one over half way (code 14): that one then finishes it. A
     delete that fails half way is answered with 503, and the error lists what was removed (`namespaces_dropped`,
-    `tables_removed`, `trash_ended`). What is left keeps its grants, and nothing new can be added to the warehouse. Send
-    the request again to finish.
+    `tables_removed`, `trash_ended`) and counts the files deleted (`objects_purged`). The step that failed is left out,
+    though it may have deleted files too. What is left keeps its grants, and nothing new can be added to the warehouse.
+    Send the request again to finish.
     """
     # Before the warehouse is read, so that a delete sent twice never removes one created under the id in between.
     converge = await keyed.begin(target=fga_ids.warehouse_object(warehouse_id), takeover="unknown")
@@ -1195,6 +1198,8 @@ class _Landed(BaseModel):
     revoked: int = 0
     #: Whether the warehouse's own entry left its index. No namespace can be created in it without one.
     entry_removed: bool = False
+    #: Whether the end of a trashed table, or of a base record in the bucket, has begun. The other fields need not show it.
+    ending_begun: bool = False
     bucket_purged: bool = False
     purged: int = 0
 
@@ -1206,6 +1211,7 @@ class _Landed(BaseModel):
             trash_ended=[*self.trash_ended, *step.trash_ended],
             revoked=self.revoked + step.revoked,
             entry_removed=self.entry_removed or step.entry_removed,
+            ending_begun=self.ending_begun or step.ending_begun,
             bucket_purged=self.bucket_purged or step.bucket_purged,
             purged=self.purged + step.purged,
         )
@@ -1516,9 +1522,7 @@ async def _empty_the_warehouse(delete: _WarehouseDelete, ns_conn: LanceNamespace
     for table in delete.lost:
         # Its grants stay until the walks below, which find it by them.
         await delete.run.require_running()
-        await warehouse_removal.end_lost_table(
-            context.settings, delete.database, table, purge=delete.purge_bucket, forget=delete.purge_bucket or delete.bucket_missing, force=delete.force
-        )
+        await warehouse_removal.end_lost_table(context.settings, delete.database, table, force=delete.force)
         yield _Step(landed=_Landed(tables_removed=[table.name]), detached=(tuple(table.segments), table.uuid))
     if ns_conn is not None:
         async with aclosing(_remove_every_subtree(delete, ns_conn, context=context)) as removing:
@@ -1549,8 +1553,23 @@ async def _empty_the_warehouse(delete: _WarehouseDelete, ns_conn: LanceNamespace
         names -= {fga_ids.canonical_object_id(namespace) for subtree in delete.subtrees for namespace in subtree.namespaces}
         yield _Step(landed=_Landed(namespaces_dropped=sorted(names, key=lambda name: (-name.count(CATALOG_DELIMITER), name))))
 
+    if delete.purge_bucket:
+        async with aclosing(_purge(delete, context=context)) as purging:
+            async for step in purging:
+                yield step
+
+
+async def _purge(delete: _WarehouseDelete, *, context: AuthzContext) -> AsyncGenerator[_Step]:
+    """Delete what the warehouse's tables kept in other buckets, then its bucket, yielding each step as it lands."""
+    # A missing bucket's tables may still have data directories.
+    kept = kept_directories.end_all(
+        context.settings, delete.database, delete.bucket, warehouse_id=delete.warehouse_id, before_each_change=delete.run.require_running
+    )
+    async with aclosing(kept) as ending:
+        async for files in ending:
+            yield _Step(landed=_Landed(purged=files, ending_begun=True))
     # A bucket made since under the missing one's name is not this warehouse's to empty.
-    if delete.purge_bucket and not delete.bucket_missing:
+    if not delete.bucket_missing:
         still_running = partial(from_thread.run, delete.run.require_running)
         purged = await run_in_threadpool(partial(warehouses.purge_bucket, delete.bucket, delete.so, before_each_delete=still_running))
         yield _Step(landed=_Landed(purged=purged, bucket_purged=True))
@@ -1599,8 +1618,12 @@ async def _end_trashed(entry: TrashRecord, delete: _WarehouseDelete, *, context:
     else:
         log.warning("warehouse_cascade_trash_uuid_unread", extra={"warehouse": delete.warehouse_id, "kind": kind, "id": canonical})
     await delete.run.require_running()
-    await warehouse_removal.forget_trashed(context.settings, delete.database, entry, purge=delete.purge_bucket, bucket_missing=delete.bucket_missing)
-    yield _Step(landed=_Landed(trash_ended=[f"{kind}:{canonical}"]))
+    if entry.location:
+        # Its files, its base record or a clone's tags go before its row does. If the delete fails in between, the answer
+        # must not be a refusal: that lifts the delete's mark, and an undrop would give the table back without them.
+        yield _Step(landed=_Landed(ending_begun=True))
+    files = await warehouse_removal.forget_trashed(context.settings, delete.database, entry, purge=delete.purge_bucket, bucket_missing=delete.bucket_missing)
+    yield _Step(landed=_Landed(trash_ended=[f"{kind}:{canonical}"], purged=files))
 
 
 async def _remove_subtree(
@@ -1613,16 +1636,12 @@ async def _remove_subtree(
         if item.kind != "table":
             continue
         await delete.run.require_running()
-        if await warehouse_removal.detach_table(
-            ns_conn, context.settings, delete.database, segments=item.segments, purge=delete.purge_bucket, force=delete.force, table_uuid=item.uuid
-        ):
+        if await warehouse_removal.detach_table(ns_conn, context.settings, delete.database, segments=item.segments, force=delete.force, table_uuid=item.uuid):
             removed.append(item)
             yield _Step(landed=_Landed(tables_removed=[fga_ids.canonical_object_id(item.segments)]), detached=(tuple(item.segments), item.uuid))
     for unidentified in subtree.unidentified:
         await delete.run.require_running()
-        if await namespace_subtrees.detach_unidentified_table(
-            ns_conn, context.settings, delete.database, table=unidentified, forget_base_record=delete.purge_bucket
-        ):
+        if await namespace_subtrees.detach_unidentified_table(ns_conn, delete.database, table=unidentified):
             yield _Step(landed=_Landed(tables_removed=[fga_ids.canonical_object_id(unidentified.segments)]), detached=(tuple(unidentified.segments), None))
     for namespace in subtree.namespaces:
         await delete.run.require_running()
@@ -1661,6 +1680,7 @@ def _partially_deleted(landed: _Landed, delete: _WarehouseDelete, failure: Excep
             "trash_ended": landed.trash_ended,
             "tuples_revoked": landed.revoked,
             "bucket_purged": landed.bucket_purged,
+            "objects_purged": landed.purged,
         },
         exc_info=failure,
     )
@@ -1677,6 +1697,7 @@ def _partially_deleted(landed: _Landed, delete: _WarehouseDelete, failure: Excep
             "trash_ended": landed.trash_ended,
             "tuples_revoked": landed.revoked,
             "bucket_purged": landed.bucket_purged,
+            "objects_purged": landed.purged,
             "partial": True,
         },
     )

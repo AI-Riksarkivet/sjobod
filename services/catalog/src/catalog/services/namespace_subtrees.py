@@ -42,7 +42,7 @@ from lakehouse.events.lineage_events import DatasetUuids
 from lakehouse.governed import fga_ids
 from lakehouse.naming import uuid_of
 from lakehouse.problems.outage import store_refusal
-from lakehouse.records import base_registry, clone_sources, namespace_index
+from lakehouse.records import clone_sources, namespace_index
 from lakehouse.storage.options import StorageOptions
 
 
@@ -175,7 +175,6 @@ class Cascade(BaseModel):
 
 async def trash_subtree[T](
     ns: LanceNamespace,
-    settings: CatalogStore,
     database: Database,
     *,
     cascade: Cascade,
@@ -190,7 +189,6 @@ async def trash_subtree[T](
 
     Args:
         ns: The backend.
-        settings: The catalog's store settings.
         database: The catalog's database.
         cascade: The request.
         descendants: Everything beneath the namespace that has a uuid.
@@ -256,7 +254,7 @@ async def trash_subtree[T](
     try:
         held = await _Held.read(database, cascade)
         await _detach(ns, held, tables=[item.segments for item, _ in listed], namespaces=[])
-        detached = [table for table in unidentified if await _detach_unidentified_held(ns, settings, database, held=held, table=table)]
+        detached = [table for table in unidentified if await _detach_unidentified_held(ns, database, held=held, table=table)]
         await _detach(ns, held, tables=[], namespaces=[*child_namespaces, cascade.segments])
         async with database.writing() as session:
             await trashing.confirm_drops(session, [each.uuid for each in objects], drop=cascade.drop)
@@ -269,10 +267,10 @@ async def trash_subtree[T](
     return [item for item, _ in listed], detached, owed
 
 
-async def _detach_unidentified_held(ns: LanceNamespace, settings: CatalogStore, database: Database, *, held: _Held, table: UnidentifiedTable) -> bool:
+async def _detach_unidentified_held(ns: LanceNamespace, database: Database, *, held: _Held, table: UnidentifiedTable) -> bool:
     """Run `detach_unidentified_table` if the cascade still holds its rows."""
     held.require(table.segments)
-    return await detach_unidentified_table(ns, settings, database, table=table, forget_base_record=False)
+    return await detach_unidentified_table(ns, database, table=table)
 
 
 class _Held(BaseModel):
@@ -425,7 +423,7 @@ async def destroy_subtree(
         if await _destroy_listed_table(ns, settings, database, item=item, cascade=cascade, namespace_uuid=uuid_at.get(tuple(item.segments[:-1]))):
             yield item.segments
     for table in unidentified:
-        if await detach_unidentified_table(ns, settings, database, table=table, forget_base_record=False):
+        if await detach_unidentified_table(ns, database, table=table):
             yield table.segments
     for child in child_namespaces:
         with suppress(NamespaceNotFoundError):
@@ -485,20 +483,15 @@ async def _owe_nothing(session: AsyncSession) -> None:
     del session
 
 
-async def detach_unidentified_table(
-    ns: LanceNamespace, settings: CatalogStore, database: Database, *, table: UnidentifiedTable, forget_base_record: bool
-) -> bool:
+async def detach_unidentified_table(ns: LanceNamespace, database: Database, *, table: UnidentifiedTable) -> bool:
     """Take a table without a uuid out of the backend's index, and answer whether this call did it.
 
-    Its files stay, and can be registered again as a table.
+    Its files and its base record stay, so it can be registered again as a table.
 
     Args:
         ns: The backend.
-        settings: The catalog's store settings.
         database: The catalog's database.
         table: The table as it was listed.
-        forget_base_record: Whether to delete the record of the table's bases as well. Only right when its files are going
-            to be deleted too.
 
     Raises:
         ConcurrentModificationError: Another table has the name, or the table has got a row since it was listed.
@@ -515,7 +508,5 @@ async def detach_unidentified_table(
     except TableNotFoundError:
         # Another request removed the table since it was resolved.
         return False
-    if forget_base_record:
-        await run_in_threadpool(partial(base_registry.forget_base_record, database, table.location, uuid=None, storage_options=settings.storage_options()))
     log.warning("cascade_detached_unidentified_table", extra={"table": canonical, "location": table.location})
     return True

@@ -22,7 +22,7 @@ from catalog.api.security import Caller, CurrentSubject, CurrentToken, actor_of
 from catalog.core.identifiers import parse_identifier
 from catalog.core.vending import reclaim_or_refuse, role_session_name
 from catalog.schemas import CredentialResponse, VendedCredentials
-from catalog.services import object_endings, trash_reclaim, trashing
+from catalog.services import directory_endings, object_endings, trash_reclaim, trashing
 from catalog.services.announcement_intents import Announcement
 from lakehouse.database import Database
 from lakehouse.events.cloud_events import CloudEvent, control_envelope
@@ -76,10 +76,13 @@ async def release_trash(
 async def _release(kind: TrashKind, uuid: str, *, resolver: Resolver, context: AuthzContext, announcer: Announcer, database: Database) -> tuple[int, bool]:
     """Release a trashed object, answering how many grants went and whether its row is marked released.
 
+    The transaction that marks a table released also decides which data directories go with it, since no undrop can follow.
+
     Raises:
         TableNotFoundError: No trashed table holds that uuid.
         NamespaceNotFoundError: No trashed namespace holds that uuid.
         InvalidTableStateError: The release is refused; the refusal is counted on the row unless it waits for the relay.
+        ConcurrentModificationError: Another claim held a place overlapping one of the table's data directories past the wait.
     """
     async with database.reading() as session:
         record = await trash_reclaim.read_record(session, kind, uuid)
@@ -100,14 +103,17 @@ async def _release(kind: TrashKind, uuid: str, *, resolver: Resolver, context: A
         raise await _noted(database, kind=kind, uuid=uuid, reason="the record changed while its release was judged: an undrop or another release holds it")
     try:
         removed = await _revoke_and_tell(record, uuid=uuid, kind=kind, context=context, announcer=announcer)
+        async with database.writing() as session:
+            stamped = await trashing.confirm_release(session, uuid, by=release)
+            if stamped and record.location:
+                await directory_endings.decide(session, record.location, table_uuid=uuid)
     except Exception:
         # Some grants may be gone already, so the claim is given up for the next release to finish. If that fails too, the
         # catalog withdraws the claim when its lease ends.
         async with database.writing() as session:
             await trashing.withdraw_step(session, [uuid], step="release", by=release)
         raise
-    async with database.writing() as session:
-        return removed, await trashing.confirm_release(session, uuid, by=release)
+    return removed, stamped
 
 
 async def _revoke_and_tell(record: TrashRecord, *, uuid: str, kind: TrashKind, context: AuthzContext, announcer: Announcer) -> int:

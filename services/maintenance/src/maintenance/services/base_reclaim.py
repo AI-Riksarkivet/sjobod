@@ -1,15 +1,15 @@
 """Deletes the unreferenced files of a table's own directories on its data bases.
 
 Lance's `cleanup_old_versions` deletes only under the table's root, so superseded files on a data base would stay for
-ever. Pass only directories the table holds itself (`lakehouse.records.data_directories`): another base's files belong to
-another dataset, such as a clone's source.
+ever. Reclaim only in directories the table holds itself and no other base record needs
+(`lakehouse.records.data_directories`): files elsewhere may belong to another dataset, such as a clone's source.
 
 Rows deleted from a fragment stay in its files, which are still referenced. They are counted and never reclaimed here:
 the compaction that would drop them moves the table's rows off the base into its root.
 """
 
 import logging
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from datetime import datetime, timedelta
 from typing import Final
 
@@ -137,8 +137,13 @@ def unreferenced(
     return _unheld(candidates, prefixes, referenced)
 
 
-def reclaim(ds: lance.LanceDataset, directories: Sequence[RecordedBase], storage_options: StorageOptions, *, now: datetime) -> Reclaimed:
+def reclaim(
+    ds: lance.LanceDataset, directories: Sequence[RecordedBase], storage_options: StorageOptions, *, now: datetime, before_each_delete: Callable[[], None]
+) -> Reclaimed:
     """Delete what `unreferenced` finds.
+
+    `before_each_delete` is called before each request that deletes. It must raise once another table may hold the
+    directories, and what it raises ends the reclaim.
 
     Raises:
         OSError: The store refused a delete; what was deleted before it stays deleted.
@@ -148,7 +153,7 @@ def reclaim(ds: lance.LanceDataset, directories: Sequence[RecordedBase], storage
     files = 0
     size = 0
     for path, objects in found.items():
-        delete_objects(directory_uri(by_path[path]), storage_options, [obj.path for obj in objects])
+        delete_objects(directory_uri(by_path[path]), storage_options, [obj.path for obj in objects], before_each_delete=before_each_delete)
         files += len(objects)
         size += sum(obj.size for obj in objects)
         log.info("maintenance_base_files_reclaimed", extra={"directory": path, "files": len(objects), "bytes": sum(obj.size for obj in objects)})

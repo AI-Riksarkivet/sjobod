@@ -97,8 +97,8 @@ its rows; a store that does not say whether one stands leaves the step for the n
 A create that holds none, and a register once its admission was recorded, are completed where the name resolves in a
 namespace that stands, unless the `parent` edge names another one (a missing edge shows nothing), and left for the
 next tick while something above is being dropped. Every other one is undone (the name dropped or detached where it
-resolves, a create's `.lance-reserved` marker deleted, its base record forgotten, the table's grants revoked, the row
-and its data directories ended).
+resolves, a create's `.lance-reserved` marker and base record deleted, a register's record kept and a clone's tags
+released, the table's grants revoked, the row and its data directories ended).
 
 A create whose failed first write withdrew it (`table_rows.withdraw`, refused by `take_declared`) is undone even where
 its name resolves. A step the timer cannot settle is logged, counted (`catalog.name_steps.failed`) and left for its

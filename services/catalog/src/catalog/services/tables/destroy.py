@@ -23,13 +23,13 @@ from lance_namespace import (
 
 from catalog.core import native
 from catalog.core.table_objects import RESERVED_MARKER, dataset_fs
-from catalog.services import table_claims
+from catalog.services import directory_endings, table_claims
+from lakehouse.database import Database
 from lakehouse.lancekit.base_refs import decoded_path, decoded_segments, location_in_store, normalise, store_of
 from lakehouse.lancekit.table_layout import VERSIONS_DIR, are_the_tables_own
 from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.problems.ns_errors import PartiallyAppliedError
-from lakehouse.records import clone_sources, data_directories
-from lakehouse.records.base_registry import RecordedBase
+from lakehouse.records import clone_sources
 from lakehouse.records.control_prefixes import CONTROL_PREFIXES
 from lakehouse.storage import stored_objects
 from lakehouse.storage.options import StorageOptions, on_s3
@@ -96,7 +96,7 @@ def destroy_table(
     Raises:
         InvalidTableStateError: The location is not one a drop may delete, or a registered clone reads the table. Nothing
             was changed.
-        ServiceUnavailableError: The table's data directories or its tags could not be read. Nothing was changed.
+        ServiceUnavailableError: The table's tags could not be read. Nothing was changed.
         TableNotFoundError: The backend has no such table.
         TableBytesLeftError: The name is removed, and a location without data could not be emptied, or the name turned out
             to have another location, whose bytes were left alone.
@@ -105,7 +105,6 @@ def destroy_table(
     holds_data = _require_destroyable(location, so, stored, spelled=spelled, laid_out=laid_out, estate_roots=estate_roots)
     table = CATALOG_DELIMITER.join(segments)
     require_no_clone_reading(location, so, table=table)
-    directories = data_directories.directories_to_end(claims.database, location, uuid=table_uuid)
     if before_removal is not None:
         before_removal(holds_data)
     removed = _deregister_row(ns, segments, table=table, location=location)
@@ -113,7 +112,7 @@ def destroy_table(
         if removed is not None and decoded_path(str(removed.location or "")) != decoded_path(location):
             raise InternalError(f"the row removed for {table} named {removed.location!r}, not the location judged")
         if not holds_data:
-            empty_the_place(location, so, directories=directories)
+            empty_the_place(location, so, database=claims.database, table_uuid=table_uuid)
     except Exception as exc:
         raise _bytes_left(table, location, exc, held=holds_data) from exc
     if removed is None:
@@ -121,15 +120,19 @@ def destroy_table(
     return DropTableResponse(id=removed.id, location=removed.location)
 
 
-def empty_the_place(location: str, so: StorageOptions, *, directories: list[RecordedBase]) -> None:
-    """Delete everything under `location` and in the data `directories`, for a table that holds no data.
+def empty_the_place(location: str, so: StorageOptions, *, database: Database, table_uuid: str) -> None:
+    """Delete everything under `location` and the data directories that go with its table, which holds no data.
 
     Raises:
         OSError: An object remains, or the store refused a delete.
+        ConcurrentModificationError: Another claim held a place overlapping a data directory past the wait, or the table's
+            row is gone.
+        ServiceUnavailableError: The catalog's database did not answer, or the table's row ended while the directories were
+            being deleted.
     """
     stored, spelled = _table_paths(location)
     _delete_everything_under(location, so, stored, spelled=spelled)
-    data_directories.delete_directories(directories, so)
+    directory_endings.decide_and_delete(database, location, table_uuid=table_uuid, storage_options=so)
 
 
 def _deregister_row(ns: LanceNamespace, segments: list[str], *, table: str, location: str) -> DeregisterTableResponse | None:

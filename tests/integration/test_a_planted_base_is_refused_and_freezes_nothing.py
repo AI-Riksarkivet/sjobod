@@ -36,7 +36,7 @@ from catalog.api import owed_steps
 from catalog.api.ticks import Tick
 from catalog.core import native
 from catalog.core.config import get_settings
-from catalog.services import clone_ending_records, object_endings, object_names, request_lease, table_bases
+from catalog.services import clone_ending_records, object_endings, object_names, provenance, request_lease, table_bases
 from catalog.services import clone_endings as clone_endings_door
 from catalog.services.tables import destroy
 from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE, encode_arrow_stream
@@ -446,9 +446,8 @@ def test_a_clone_of_a_source_branch_is_registered_and_keeps_the_branch_version(e
     assert _reads_cold(clone, estate.key.in_clear()) == _CLONED_IDS
 
 
-def test_a_source_a_registered_clone_reads_is_not_destroyed(estate: _Estate) -> None:
-    """The source's key holds a space and a `%`. The catalog answers it percent-encoded, and the store lists it as it is."""
-    name = "räw 100%"
+def _registered_clone_of_a_registered_source(estate: _Estate, name: str) -> str:
+    """Register a dataset at the key `name` as `raw` and a shallow clone of it as `cleaned`, and return the source's address."""
     raw, clone = f"{estate.root}/{quote(name)}", f"{estate.root}/cleaned"
     source = lance.write_dataset(_ROWS, raw, storage_options=estate.key.in_clear(), data_storage_version="2.2", enable_stable_row_ids=True)
     source.shallow_clone(clone, source.version, storage_options=estate.key.in_clear())
@@ -456,6 +455,13 @@ def test_a_source_a_registered_clone_reads_is_not_destroyed(estate: _Estate) -> 
         registered = estate.client.post(f"/v1/table/lance_catalog$db${table}/register", json={"location": location})
         assert registered.status_code == 200, registered.text
     assert _clone_tags(estate, raw) == [clone_sources.tag_of(clone)], "precondition: the registration tagged the source"
+    return raw
+
+
+def test_a_source_a_registered_clone_reads_is_not_destroyed(estate: _Estate) -> None:
+    """The source's key holds a space and a `%`. The catalog answers it percent-encoded, and the store lists it as it is."""
+    _registered_clone_of_a_registered_source(estate, "räw 100%")
+    clone = f"{estate.root}/cleaned"
 
     refused = estate.client.post("/v1/table/lance_catalog$db$raw/drop", params={"purge": "true"}, json={})
 
@@ -533,10 +539,17 @@ def test_a_trashed_source_a_clone_reads_is_vended_no_session_to_delete_its_bytes
     assert _reads_cold(clone, estate.key.in_clear()) == _CLONED_IDS
 
 
-@pytest.mark.parametrize(("purge", "tags"), [pytest.param("true", 0, id="a-destroyed-clone-frees-it"), pytest.param("false", 1, id="a-trashed-clone-keeps-it")])
-def test_a_clones_end_frees_its_source(estate: _Estate, purge: str, tags: int) -> None:
+@pytest.mark.parametrize(
+    ("source_at", "purge", "tags"),
+    [
+        pytest.param(None, "true", 0, id="a-destroyed-clone-frees-it"),
+        pytest.param("räw 100%", "true", 0, id="a-destroyed-clone-frees-a-source-whose-address-is-percent-encoded"),
+        pytest.param(None, "false", 1, id="a-trashed-clone-keeps-it"),
+    ],
+)
+def test_a_clones_end_frees_its_source(estate: _Estate, source_at: str | None, purge: str, tags: int) -> None:
     """A destroyed clone's tag is deleted from its source. A clone in the trash can come back, so its tag stays."""
-    raw, _ = _registered_clone(estate)
+    raw = _registered_clone(estate)[0] if source_at is None else _registered_clone_of_a_registered_source(estate, source_at)
 
     dropped = estate.client.post("/v1/table/lance_catalog$db$cleaned/drop", params={"purge": purge}, json={})
 
@@ -1189,6 +1202,26 @@ def test_a_registration_that_does_not_finish_leaves_its_clone_tags_to_the_finish
         assert ((retried.status_code, retried.json().get("code")), base_registry.read_base_record(estate.maintenance_database, served)) == ((409, 14), None), (
             retried.text
         )
+
+
+def test_a_clone_whose_registration_the_catalog_undid_holds_no_tag_and_can_be_registered_again(estate: _Estate, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The process dies once the clone's record is written, so maintenance leaves the tag to whatever ends the clone."""
+    raw, clone = _unregistered_clone(estate)
+    with monkeypatch.context() as dying:
+        dying.setattr(provenance, "link_clone_from_thread", _dies_after_the_tags)
+        assert estate.client.post("/v1/table/lance_catalog$db$cleaned/register", json={"location": "cleaned"}).status_code == 500
+    monkeypatch.setattr(request_lease, "LEASE", timedelta(0))
+    monkeypatch.setattr(owed_steps, "LEASE", timedelta(0))
+    _finished_by_maintenance(estate)
+    left = (seeding.clone_ending_stands_at(estate.database_url, clone), len(_clone_tags(estate, raw)))
+    assert left == (False, 1), "precondition: maintenance removed the ending and kept the tag"
+    assert estate.client.portal is not None
+
+    undone = estate.client.portal.call(owed_steps.tick, Tick(app_of(estate.client), get_settings()))
+
+    tags = _clone_tags(estate, raw)
+    again = estate.client.post("/v1/table/lance_catalog$db$cleaned/register", json={"location": "cleaned"})
+    assert (undone.settled, tags, again.status_code) == (1, [], 200), again.text
 
 
 def _registered(estate: _Estate, table: str, location: str) -> str:

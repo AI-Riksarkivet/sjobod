@@ -267,7 +267,7 @@ catalog:
   multibase:
     # The store must grant the catalog's and maintenance's identities on these buckets as on the estate's own: Lance opens
     # every base under the dataset's own options.
-    # -- Bucket URIs a table's fragments may be spread across (`?data_base=` on create). A platform store's operator creates them. Empty: one location per table.
+    # -- Bucket URIs a table's fragments may be spread across (`?data_base=` on create). A platform store's operator creates them. None may lie inside another. Empty: one location per table.
     dataBases: []
   # -- Publish the catalog's control events on `catalog.control.v1`, which the console's live refresh reads, and declare their stream. Off, changes are still audited.
   controlEmit: true

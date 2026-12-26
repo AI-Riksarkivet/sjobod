@@ -20,7 +20,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from catalog.core.config import CatalogStore
 from catalog.core.vending import ReclaimScope
 from lakehouse.database import Database
-from lakehouse.lancekit.base_refs import decoded_segments, key_uri, store_of
+from lakehouse.lancekit.base_refs import decoded_path, decoded_segments, key_uri, store_of
 from lakehouse.records import clone_sources, table_rows, trash
 from lakehouse.records.control_prefixes import CONTROL_PREFIXES
 from lakehouse.records.data_directories import directories_to_end, directory_uri
@@ -131,7 +131,7 @@ def scope_of(database: Database, record: TrashRecord, *, uuid: str) -> ReclaimSc
     """
     location = record.location
     directories = directories_to_end(database, location, uuid=uuid)
-    return ReclaimScope(location=location, data_directories=tuple(key_uri(directory.store, directory.path) for directory in directories))
+    return ReclaimScope(location=location, data_directories=tuple(key_uri(each.store, decoded_path(each.path)) for each in directories))
 
 
 def _place_refusal(location: str, holder: TableRow | None, *, uuid: str) -> str | None:

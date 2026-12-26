@@ -35,7 +35,7 @@ from lakehouse.lancekit.table_layout import VERSIONS_DIR, are_the_tables_own
 from lakehouse.records import trash, warehouse_records
 from lakehouse.records.base_registry import RecordedBase
 from lakehouse.records.control_prefixes import CONTROL_PREFIXES
-from lakehouse.records.data_directories import delete_directories, directories_to_end, directory_uri
+from lakehouse.records.data_directories import TableAlreadyEndedError, delete_directories, directories_to_end, directory_uri, require_standing
 from lakehouse.records.trash import TrashRecord
 from lakehouse.storage.objectfs import fs_and_base
 from lakehouse.storage.options import StorageOptions, on_s3
@@ -406,12 +406,15 @@ def _versions_last(path: str, objects: list[StoredObject]) -> list[str]:
     return sorted((stored.path for stored in objects), key=lambda stored_path: stored_path.startswith(versions))
 
 
-def delete_location(location: str, storage_options: StorageOptions, *, laid_out: bool = False) -> tuple[int, int]:
+def delete_location(
+    location: str, storage_options: StorageOptions, *, laid_out: bool = False, before_each_delete: Callable[[], None] = lambda: None
+) -> tuple[int, int]:
     """Delete the table's files at `location`, `_versions/` last, and return how many bytes and files went.
 
     Both the key the location decodes to and the key it is spelled as are judged before either is touched, so a refusal
     deletes nothing. A location already empty is a success of zero bytes. `laid_out` says the catalog chose the directory,
-    as the table's row holds it.
+    as the table's row holds it. `before_each_delete` is called before each request that deletes, and can stop the delete
+    by raising.
 
     Objects are deleted by key. pyarrow's directory delete writes a marker object at the parent (pyarrow 25.0.0), which the
     session vended for this record may not do.
@@ -426,7 +429,7 @@ def delete_location(location: str, storage_options: StorageOptions, *, laid_out:
     _require_the_tables_own(location, dataset, held, laid_out=laid_out)
     _require_only_the_marker(location, spelled, stray)
     objects = [*held, *stray]
-    delete_objects(location, storage_options, _versions_last(dataset, objects))
+    delete_objects(location, storage_options, _versions_last(dataset, objects), before_each_delete=before_each_delete)
     if store_of(location) == "file":
         _remove_emptied_directories(location, storage_options, dataset, spelled)
     return sum(stored.size for stored in objects), len(objects)
@@ -445,7 +448,7 @@ _PURGE_ACTION: Final[frozendict[str, ControlAction]] = frozendict({"table": "tab
 
 
 def _tell_already_ended(record: TrashRecord, *, asked: str) -> None:
-    """Log that the catalog no longer has the record, which it answered to the request `asked`. This is no refusal.
+    """Log that the catalog no longer has the record, as the purge learned at the step `asked`. This is no refusal.
 
     A record ends at its own end door, which refuses while its place holds a file, or with its warehouse, whose delete
     removes or keeps the files as its caller asked. Either way nothing is left for the purge to do.
@@ -484,12 +487,16 @@ class _Reclaim(BaseModel):
 
     session: StorageOptions
     directories: list[RecordedBase]
+    #: Called before each request that deletes. It raises `TableAlreadyEndedError` once the table's row is gone.
+    still_standing: Callable[[], None]
 
 
 async def _delete_bytes_or_refuse(out: TrashPurgeReport, record: TrashRecord, reclaim: _Reclaim, *, settings: MaintenanceCatalogDoor) -> tuple[int, int] | None:
     """How many bytes and files went, or `None` where the record had already ended, or with the refusal reported."""
     try:
         return await run_in_threadpool(partial(_delete_guarded, record, reclaim))
+    except TableAlreadyEndedError:
+        _tell_already_ended(record, asked="delete")
     except NotADatasetRootError as exc:
         await _refuse(out, record, reason=str(exc), settings=settings)
     except OSError as exc:
@@ -605,7 +612,7 @@ async def _purge_one(
         # The catalog vends no session while a registered clone still reads through the table.
         if (session := await _asked_of_the_catalog(record, out, partial(reclaim_options_for, kind, uuid, settings), asked="reclaim session")) is None:
             return
-        reclaim = _Reclaim(session=session, directories=directories)
+        reclaim = _Reclaim(session=session, directories=directories, still_standing=partial(require_standing, run.database, uuid=uuid))
         reclaimed = await _delete_bytes_or_refuse(out, record, reclaim, settings=settings)
         if reclaimed is None:
             return
@@ -781,6 +788,6 @@ def _delete_guarded(record: TrashRecord, reclaim: _Reclaim) -> tuple[int, int]:
     The directories go last: when one fails, the record still names them, and the next purge finds the root empty and
     finishes them.
     """
-    root_bytes, root_files = delete_location(record.location, reclaim.session, laid_out=record.catalog_laid_out)
-    deleted = delete_directories(reclaim.directories, reclaim.session)
+    root_bytes, root_files = delete_location(record.location, reclaim.session, laid_out=record.catalog_laid_out, before_each_delete=reclaim.still_standing)
+    deleted = delete_directories(reclaim.directories, reclaim.session, before_each_delete=reclaim.still_standing)
     return root_bytes + deleted.bytes, root_files + deleted.files

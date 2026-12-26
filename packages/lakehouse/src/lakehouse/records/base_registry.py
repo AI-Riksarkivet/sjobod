@@ -20,7 +20,7 @@ from typing import Final
 import psycopg
 from lance_namespace import ConcurrentModificationError
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
-from sqlalchemy import BigInteger, Boolean, Column, ForeignKey, Text, delete, tuple_
+from sqlalchemy import BigInteger, Boolean, Column, ForeignKey, Text, and_, delete, func, or_, tuple_
 from sqlalchemy import exc as sa_exc
 from sqlalchemy.dialects.postgresql import insert
 from sqlmodel import Field as SQLField
@@ -28,7 +28,7 @@ from sqlmodel import SQLModel, col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from lakehouse.database import SCHEMA, Database
-from lakehouse.lancekit.base_refs import key_uri, location_in_store, names_a_location, normalise, store_of
+from lakehouse.lancekit.base_refs import decoded_path, key_uri, location_in_store, location_within, names_a_location, normalise, store_of
 from lakehouse.lancekit.features import BasePathRef
 from lakehouse.records import clone_sources, table_rows
 from lakehouse.storage.options import StorageOptions
@@ -50,10 +50,13 @@ __all__ = [
     "is_own",
     "judge_base",
     "judge_bases",
+    "locations_in",
+    "needed_elsewhere",
     "read_base_record",
     "record_at",
     "release_claim",
     "release_clone_sources",
+    "strike",
 ]
 
 
@@ -219,6 +222,29 @@ def read_base_record(database: Database, location: str) -> BaseRecord | None:
     return database.read_blocking(partial(record_at, location=location))
 
 
+async def locations_in(session: AsyncSession, bucket: str) -> list[str]:
+    """The decoded location of every record in `bucket`, sorted."""
+    location = col(BaseRecordRow.location)
+    return list((await session.exec(select(location).where(table_rows.beneath(location, bucket)).order_by(location))).all())
+
+
+async def needed_elsewhere(session: AsyncSession, directory: str, *, location: str) -> bool:
+    """Whether a record other than the one of the table at `location` needs the data `directory`.
+
+    One does when it names an overlapping directory as `DATA`, or when its own location overlaps `directory`. It need not
+    belong to a table with a row, since a deregistered table may be registered again. The other roles do not count: an
+    external blob base is the operator's, and a clone's source is kept by the clone's tag.
+    """
+    here, place = table_rows.claimed_path(location), decoded_path(directory)
+    record, path = col(BaseRecordRow.location), col(BaseEntryRow.path)
+    if (await session.exec(select(record).where(record != here, table_rows.overlapping(record, place)).limit(1))).first() is not None:
+        return True
+    others = and_(col(BaseEntryRow.location) != here, col(BaseEntryRow.role) == BaseRole.DATA.value)
+    # An entry's path is kept as it was spelled, so one holding an escape is compared here, decoded.
+    spelled = await session.exec(select(path).where(others, or_(table_rows.overlapping(path, place), func.strpos(path, "%") > 0)))
+    return any(location_within(named, directory) or location_within(directory, named) for named in spelled.all())
+
+
 def _distinct(entries: Sequence[RecordedBase]) -> list[RecordedBase]:
     seen: set[tuple[str, str, bool, BaseRole]] = set()
     kept: list[RecordedBase] = []
@@ -276,10 +302,15 @@ async def _release(session: AsyncSession, claim: BaseClaim) -> None:
     if claim.created:
         await session.exec(delete(BaseRecordRow).where(col(BaseRecordRow.location) == claim.location))
         return
-    identities = [(entry.path, entry.store, entry.is_dataset_root, entry.role.value) for entry in claim.added]
+    await strike(session, claim.location, claim.added)
+
+
+async def strike(session: AsyncSession, location: str, entries: Sequence[RecordedBase]) -> None:
+    """Take `entries` off a record. `location` is the record's own, already decoded."""
+    identities = [(entry.path, entry.store, entry.is_dataset_root, entry.role.value) for entry in entries]
     await session.exec(
         delete(BaseEntryRow).where(
-            col(BaseEntryRow.location) == claim.location,
+            col(BaseEntryRow.location) == location,
             tuple_(col(BaseEntryRow.path), col(BaseEntryRow.store), col(BaseEntryRow.is_dataset_root), col(BaseEntryRow.role)).in_(identities),
         )
     )
@@ -368,7 +399,7 @@ def release_clone_sources(
 def clone_source_locations(record: BaseRecord | None) -> list[str]:
     """The root of each source table a clone reads through, once each; empty for a table that is no clone."""
     derived = [entry for entry in record.entries if entry.role is BaseRole.DERIVED_FROM] if record is not None else []
-    return list(dict.fromkeys(key_uri(entry.store, entry.source_table or entry.path) for entry in derived))
+    return list(dict.fromkeys(key_uri(entry.store, decoded_path(entry.source_table or entry.path)) for entry in derived))
 
 
 def _standing_without_a_read(table_root: str, ref: BasePathRef, configured: Sequence[str]) -> BaseStanding | None:

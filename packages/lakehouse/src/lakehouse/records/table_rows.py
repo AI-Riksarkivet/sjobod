@@ -7,9 +7,10 @@ tables be registered at one location. A dropped table keeps its row, and so its 
 
 import uuid as uuids
 from collections.abc import Collection
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import Column, ForeignKey, Index, Text, Uuid, any_, literal
+from sqlalchemy import Column, ColumnElement, ForeignKey, Index, Text, Uuid, and_, any_, func, literal, or_
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlmodel import Field, SQLModel, col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -25,10 +26,13 @@ __all__ = [
     "TableRow",
     "at_keys",
     "at_path",
+    "beneath",
     "claimed_path",
     "directory_holder",
     "every_table",
     "of_uuids",
+    "overlapping",
+    "prefixes",
     "table_row",
 ]
 
@@ -77,6 +81,24 @@ class TableRow(BaseModel):
 def claimed_path(location: str) -> str:
     """The path that a claim on `location` is stored under."""
     return decoded_path(location)
+
+
+def prefixes(path: str) -> list[str]:
+    """Each path that `path` lies at or beneath, itself last: `a`, `a/b` and `a/b/c` for `a/b/c`."""
+    segments = path.split("/")
+    return ["/".join(segments[: end + 1]) for end in range(len(segments))]
+
+
+def beneath(column: Any, path: str) -> ColumnElement[bool]:  # noqa: ANN401 — a C-collated text column
+    """`column` lies beneath `path`, and is not `path` itself."""
+    # A path beneath `p` sorts in `[p/, p0)`, since the column compares by byte and `0` is the byte after `/`. `LIKE` would
+    # read a `%` or a backslash in a path as a pattern.
+    return and_(column >= path + "/", column < path + "0")
+
+
+def overlapping(column: Any, path: str) -> ColumnElement[bool]:  # noqa: ANN401 — a C-collated text column
+    """`column` equals `path`, contains it, or lies beneath it."""
+    return or_(column == func.any(literal(prefixes(path), ARRAY(Text))), beneath(column, path))
 
 
 def table_row(row: GovernedObjectRow) -> TableRow:

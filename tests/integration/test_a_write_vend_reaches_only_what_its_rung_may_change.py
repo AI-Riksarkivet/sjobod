@@ -27,6 +27,7 @@ from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE, encode_arrow_stream
 from lakehouse.events.control_events import CatalogControlEvent
 from lakehouse.naming import UUID_PROPERTY
 from lakehouse.records import control_prefixes
+from lakehouse.records.base_registry import BaseOrigin, BaseRole, RecordedBase
 from tests import seeding
 from tests.iam_verdict import permits
 from tests.live_server import serve
@@ -285,8 +286,10 @@ def test_a_trash_door_refuses_what_is_not_the_trashs_to_end(
 
 
 def test_a_reclaim_session_deletes_its_tables_bytes_and_nothing_else(estate: _Estate, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The credential may not even write to the table it empties."""
+    """The credential may not even write to the table it empties. It reaches a data directory recorded with an escape."""
     uuid, location = _released(estate, monkeypatch)
+    seeding.put_base_record(estate.database_url, location, [RecordedBase(path="s3://second/data/on%65", role=BaseRole.DATA, origin=BaseOrigin.CREATE)])
+    seeding.put_data_directory(estate.database_url, uuid, "s3://second/data/one")
 
     vended = estate.client.post(f"/management/v1/trash/table/{uuid}/credentials")
 
@@ -300,8 +303,10 @@ def test_a_reclaim_session_deletes_its_tables_bytes_and_nothing_else(estate: _Es
         "deletes-no-other-table": ("s3:DeleteObject", f"{_within(estate.location, estate.bucket)}/data/f.lance"),
     }
     granted = {name: permits(policy, action, estate.bucket, key) for name, (action, key) in asked.items()}
+    granted["deletes-in-its-data-directory"] = permits(policy, "s3:DeleteObject", "second", "data/one/f.lance")
     assert granted == {
         "deletes-its-bytes": True,
+        "deletes-in-its-data-directory": True,
         "puts-none-of-its-bytes": False,
         "deletes-nothing-on-the-control-root": False,
         "deletes-no-other-table": False,

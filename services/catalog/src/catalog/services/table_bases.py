@@ -382,7 +382,9 @@ def entries_for_registration(
 
     A base is admitted when it is one of these:
 
-    - inside the table's own location, or already in its record; neither adds an entry
+    - inside the table's own location, which adds no entry
+    - already in its record, whose entry is answered again. A deregister keeps the record and ends the table's claims, so
+      the data directories it names must be claimed anew
     - inside a `configured` external blob base and outside `governed` storage
     - a source root `clone` admits
     - one directory beneath a `data_allowlist` base, while the table has no record yet. Any holder of the table's write
@@ -421,6 +423,8 @@ def entries_for_registration(
                 )
             else:
                 refused.append(ref.path)
+        elif judgement.entry is not None:
+            entries.append(judgement.entry)
     if untagged:
         log.warning("register_refused_untaggable_sources", extra={"location": normalise(location), "bases": untagged[:10]})
         raise InvalidInputError(

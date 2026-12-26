@@ -249,9 +249,10 @@ the tick reads.
 The door then admits the dataset, files its announcements and records the admission on the row
 (`registering.record_the_admission`, `{"admitted": true}` in `owed_detail`); the catalog's timer completes a stopped
 register only once its row records it admitted and its name resolves to the location, and otherwise detaches it,
-forgets its base record and tags, revokes its grants and ends the row (`catalog.api.name_steps`), so a dataset nobody
-admitted is never governed. While a table's row owes a `create`, `register` or `rename`, the relay leaves the filings
-that judge its name (`announcing._resolves`): the timer decides first.
+releases a clone's tags, revokes its grants and ends the row, keeping the base record as a deregister does
+(`catalog.api.name_steps`), so a dataset nobody admitted is never governed. While a table's row owes a `create`,
+`register` or `rename`, the relay leaves the filings that judge its name (`announcing._resolves`): the timer decides
+first.
 
 A rename whose two names other tables took since stays owed (`name_step_rename_without_a_name`, alert
 `CatalogNameStepUnsettled`). The versions a register attaches were committed past every door, so none is announced or

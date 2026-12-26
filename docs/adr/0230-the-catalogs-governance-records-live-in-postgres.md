@@ -91,8 +91,8 @@ database.
    - A tuple that gives access is written before the commit and taken back on failure. A tuple that removes access on a move is
      written before the commit. Tuples of a dropped object go after it.
    - Bytes are deleted by a task, never in the request. The one exception is a warehouse delete's `?purge_bucket=true`, which empties
-     the bucket in the request. A warehouse delete that keeps its bucket is refused 409 while a destroyed table's bytes wait there for
-     the purge, since maintenance reads no deleted warehouse's bucket.
+     the bucket in the request, and its tables' data directories in other buckets. A warehouse delete that keeps its bucket is
+     refused 409 while a destroyed table's bytes wait there for the purge, since maintenance reads no deleted warehouse's bucket.
    - A destroying drop's table keeps its tuples until maintenance's task releases it, because DescribeTransaction is asked on them
      and the drop answers a `transaction_id`. The release revokes them and tells each grantee.
    - A project's or a warehouse's create takes its id's advisory lock first, so creates of one id are ordered, and no failed create

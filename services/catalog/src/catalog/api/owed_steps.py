@@ -50,7 +50,7 @@ from lakehouse.database import Database
 from lakehouse.events.control_events import CatalogControlEvent
 from lakehouse.governed import fga_ids, fga_writes
 from lakehouse.naming import CATALOG_DELIMITER
-from lakehouse.records import data_directories, table_rows
+from lakehouse.records import table_rows
 from lakehouse.records.trash import TrashRecord
 
 
@@ -172,14 +172,15 @@ async def _settle_on_the_row(ctx: Tick, database: Database, record: TrashRecord,
 
     Raises:
         OSError: The store refused a listing or a delete; the step stays owed.
+        ConcurrentModificationError: Another claim held a place overlapping one of the table's data directories past the
+            wait; the step stays owed.
     """
     so = ctx.settings.storage_options()
     destroyed = record.owed_step == "drop" and record.kind == "table" and record.is_residue
     if destroyed and record.location and await run_in_threadpool(destroy.holds_only_its_marker, record.location, so):
         if (client := await get_fga_client(ctx.request)) is not None:
             await fga_writes.revoke_object_tuples(client, fga_ids.table_object(record.uuid), actor=name_steps.ACTOR, origin="lifecycle_delete")  # noqa: TID251
-        directories = await run_in_threadpool(data_directories.directories_to_end, database, record.location, uuid=record.uuid)
-        await run_in_threadpool(partial(destroy.empty_the_place, record.location, so, directories=directories))
+        await run_in_threadpool(partial(destroy.empty_the_place, record.location, so, database=database, table_uuid=record.uuid))
         await retirement.end_destroyed(ctx.settings, database, location=record.location, table_uuid=record.uuid)
         return True
     async with database.writing() as session:
@@ -316,7 +317,7 @@ async def _detach_the_unidentified(ctx: Tick, ns: LanceNamespace, database: Data
     for table in listed.unidentified:
         detached = unidentified_table_deregistered(table.segments, location=table.location, actor=None)
         async with announcer.announcing(door="drop_namespace", target=target, announcements=[detached]) as filing, filing.changing():
-            if await detach_unidentified_table(ns, ctx.settings, database, table=table, forget_base_record=False):
+            if await detach_unidentified_table(ns, database, table=table):
                 await filing.send(detached)
 
 

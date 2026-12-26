@@ -241,7 +241,7 @@ def _file_kind(path: str) -> str:
     return "object"
 
 
-def delete_objects(uri: str, storage_options: StorageOptions, paths: list[str]) -> None:
+def delete_objects(uri: str, storage_options: StorageOptions, paths: list[str], *, before_each_delete: Callable[[], None] = lambda: None) -> None:
     """Delete objects by their store paths, which may be in several buckets, and log each one deleted.
 
     A path that does not exist is no error, though on S3 it is logged as deleted. What was deleted before a failure
@@ -251,6 +251,8 @@ def delete_objects(uri: str, storage_options: StorageOptions, paths: list[str]) 
         uri: Any URI in the same store. It only tells S3 from a local directory.
         storage_options: The store's options.
         paths: Paths as `StoredObject.path` has them.
+        before_each_delete: Called before each request, which deletes up to a thousand, or once for local files. It can stop
+            the delete by raising.
 
     Raises:
         StorageError: The store refused a delete, or did not answer it.
@@ -258,6 +260,7 @@ def delete_objects(uri: str, storage_options: StorageOptions, paths: list[str]) 
     if not paths:
         return
     if not on_s3(uri):
+        before_each_delete()
         _delete_local(uri, storage_options, paths)
         return
     client = object_client(storage_options)
@@ -267,6 +270,7 @@ def delete_objects(uri: str, storage_options: StorageOptions, paths: list[str]) 
         by_bucket.setdefault(bucket, []).append(key)
     for bucket, keys in by_bucket.items():
         for start in range(0, len(keys), DELETE_BATCH):
+            before_each_delete()
             _delete_batch(client, bucket, [{"Key": key} for key in keys[start : start + DELETE_BATCH]])
 
 

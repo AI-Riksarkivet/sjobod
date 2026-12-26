@@ -15,29 +15,33 @@ from lance_namespace import ConcurrentModificationError
 from sqlalchemy import ColumnElement, Uuid, and_, any_, delete, func, literal, not_, or_, text, true, update
 from sqlalchemy import select as core_select
 from sqlalchemy.dialects.postgresql import ARRAY, insert
-from sqlalchemy.types import Text
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.services.row_locks import waiting_at_most
 from lakehouse.records.governed_objects import GovernedObjectRow as Row
 from lakehouse.records.governed_objects import hold_standing
-from lakehouse.records.table_rows import DataDirectoryRow, TableRow, claimed_path, table_row
+from lakehouse.records.table_rows import DataDirectoryRow, TableRow, claimed_path, overlapping, prefixes, table_row
 
 
 __all__ = [
     "LocationHeldError",
     "add_directories",
+    "add_free_directories",
     "claim",
     "end",
     "hand_over",
     "hold_as_read",
+    "hold_unidentified",
     "left_owed",
     "mark",
     "only_protected",
+    "owed_detail",
     "postpone",
-    "prefixes",
+    "record",
     "remove_directories",
+    "renames_left_beneath",
+    "renew",
     "settle",
     "standing_beneath",
     "staying_among",
@@ -73,32 +77,19 @@ class LocationHeldError(Exception):
         self.holder = holder
 
 
-def prefixes(path: str) -> list[str]:
-    """Each path that `path` lies at or beneath, itself last: `a`, `a/b` and `a/b/c` for `a/b/c`."""
-    segments = path.split("/")
-    return ["/".join(segments[: end + 1]) for end in range(len(segments))]
-
-
 def _lock_key(prefix: str) -> int:
     # Every replica must compute the same key: `hash` is salted per process, and Postgres does not promise that `hashtext`
     # is stable across major versions.
     return int.from_bytes(hashlib.blake2b(_LOCK_DOMAIN + prefix.encode(), digest_size=8).digest(), "big", signed=True)
 
 
-def _overlapping(column: Any, path: str) -> ColumnElement[bool]:  # noqa: ANN401 — a C-collated text column of either table
-    """`column` equals `path`, contains it, or lies beneath it."""
-    # A path beneath `p` sorts in `[p/, p0)`, since the column compares by byte and `0` is the byte after `/`. `LIKE` would
-    # read a `%` or a backslash in a path as a pattern.
-    beneath = and_(column >= path + "/", column < path + "0")
-    return or_(column == func.any(literal(prefixes(path), ARRAY(Text))), beneath)
-
-
 async def _hold_prefixes(session: AsyncSession, paths: Iterable[str]) -> None:
     """Lock every prefix of `paths` until the transaction ends: exclusively each of `paths`, shared each prefix above one.
 
     Two overlapping claims meet on the shorter path's key, which one of them holds exclusively, so they wait for each
-    other. Claims that do not overlap share only their ancestors' keys and do not wait. The one order in which every
-    replica takes the keys keeps two claims from deadlocking.
+    other. Claims that do not overlap share only their ancestors' keys and do not wait. Every replica takes the keys of
+    one call in one order, which keeps two claims from deadlocking as long as a transaction locks all its paths in a
+    single call.
 
     Raises:
         ConcurrentModificationError: Another claim held one past the wait.
@@ -110,25 +101,30 @@ async def _hold_prefixes(session: AsyncSession, paths: Iterable[str]) -> None:
     await connection.execute(_TAKE_LOCKS, {"keys": keys, "exclusive": [key in exclusive for key in keys]})
 
 
-async def _require_none_overlaps(session: AsyncSession, paths: Iterable[str], *, besides: uuids.UUID) -> None:
-    """Refuse the first of `paths` that overlaps a location or data directory of a table other than `besides`.
+async def _overlapping_holder(session: AsyncSession, path: str, *, besides: uuids.UUID) -> str | None:
+    """The name of a table other than `besides` whose location or data directory overlaps `path`, or `None`.
 
     Call it once the locks are held, in a statement of its own: at READ COMMITTED that statement's snapshot is taken after
     the wait, so it sees the claim it waited for.
+    """
+    by_location = core_select(col(Row.name)).where(overlapping(col(Row.claimed_path), path), col(Row.object_uuid) != besides)
+    by_directory = (
+        core_select(col(Row.name))
+        .join(DataDirectoryRow, col(DataDirectoryRow.object_uuid) == col(Row.object_uuid))
+        .where(overlapping(col(DataDirectoryRow.path), path), col(Row.object_uuid) != besides)
+    )
+    connection = await session.connection()
+    return (await connection.execute(by_location.union_all(by_directory).limit(1))).scalar()
+
+
+async def _require_none_overlaps(session: AsyncSession, paths: Iterable[str], *, besides: uuids.UUID) -> None:
+    """Refuse the first of `paths` that overlaps what a table other than `besides` holds. Call it once the locks are held.
 
     Raises:
         LocationHeldError: Another table holds one.
     """
-    connection = await session.connection()
     for path in paths:
-        by_location = core_select(col(Row.name)).where(_overlapping(col(Row.claimed_path), path), col(Row.object_uuid) != besides)
-        by_directory = (
-            core_select(col(Row.name))
-            .join(DataDirectoryRow, col(DataDirectoryRow.object_uuid) == col(Row.object_uuid))
-            .where(_overlapping(col(DataDirectoryRow.path), path), col(Row.object_uuid) != besides)
-        )
-        holder = (await connection.execute(by_location.union_all(by_directory).limit(1))).scalar()
-        if holder is not None:
+        if (holder := await _overlapping_holder(session, path, besides=besides)) is not None:
             raise LocationHeldError(path, holder)
 
 
@@ -176,10 +172,10 @@ async def claim(
 
 
 async def hold_unidentified(session: AsyncSession, location: str, *, table_uuid: str, name: str, by: str) -> TableRow | None:
-    """Hold `location` under a new row while request `by` deregisters a table there that has no row.
+    """Hold `location` under a new row while request `by` ends what is recorded of a table there that has no row.
 
-    `None` when a row holds that path already. A location that only overlaps another table's is accepted, since a
-    deregister deletes no bytes.
+    `None` when a row holds that path already. A location that only overlaps another table's is accepted, since the row
+    gives no right to delete the bytes there.
 
     Raises:
         ConcurrentModificationError: Another claim held an overlapping lock past the wait.
@@ -220,8 +216,36 @@ async def add_directories(session: AsyncSession, table_uuid: str, directories: C
     async with waiting_at_most(session, what=f"the data directory {paths[0]!r}"):
         await _hold_prefixes(session, paths)
         await _require_none_overlaps(session, paths, besides=key)
-        if not await hold_standing(session, key):
-            raise ConcurrentModificationError(f"the table {table_uuid} was removed while a data directory was claimed for it; describe the table and retry")
+        await _add_locked(session, key, paths)
+
+
+async def add_free_directories(session: AsyncSession, table_uuid: str, directories: Collection[str]) -> set[str]:
+    """Claim for the existing table `table_uuid` each of `directories` that nothing another table holds overlaps.
+
+    Returns the decoded paths of those, one it held already among them. The locks of all of `directories` are kept until
+    the transaction ends.
+
+    Raises:
+        ConcurrentModificationError: Another claim held an overlapping lock past the wait, or the table is gone.
+    """
+    key = uuids.UUID(table_uuid)
+    paths = sorted({claimed_path(directory) for directory in directories})
+    async with waiting_at_most(session, what=f"a data directory of the table {table_uuid}"):
+        await _hold_prefixes(session, paths)
+        free = [path for path in paths if await _overlapping_holder(session, path, besides=key) is None]
+        await _add_locked(session, key, free)
+    return set(free)
+
+
+async def _add_locked(session: AsyncSession, key: uuids.UUID, paths: list[str]) -> None:
+    """Claim `paths`, whose locks are held and which no other table holds, for the table `key`.
+
+    Raises:
+        ConcurrentModificationError: The table is gone.
+    """
+    if not await hold_standing(session, key):
+        raise ConcurrentModificationError(f"the table {key} was removed while a data directory was claimed for it; describe the table and retry")
+    if paths:
         await session.exec(insert(DataDirectoryRow).values([{"path": each, "object_uuid": key} for each in paths]).on_conflict_do_nothing())
 
 
@@ -346,12 +370,21 @@ async def staying_among(session: AsyncSession, object_uuids: Collection[str]) ->
 
 async def standing_beneath(session: AsyncSession, canonical_id: str) -> list[TableRow]:
     """The tables beneath `canonical_id` that are not in the trash and owe no step, by name."""
-    name = col(Row.name)
-    # `%` is the character after `$`, so this is every name that begins with `<canonical_id>$`.
-    beneath = and_(name >= f"{canonical_id}$", name < f"{canonical_id}%")
-    standing = and_(col(Row.kind) == "table", col(Row.dropped_at).is_(None), col(Row.owed_step).is_(None))
-    found = await session.exec(select(Row).where(standing, beneath).order_by(name))
+    found = await session.exec(select(Row).where(_live_beneath(canonical_id), col(Row.owed_step).is_(None)).order_by(col(Row.name)))
     return [table_row(row) for row in found.all()]
+
+
+async def renames_left_beneath(session: AsyncSession, canonical_id: str, *, older_than: timedelta) -> list[tuple[TableRow, dict[str, Any] | None]]:
+    """The tables beneath `canonical_id` that have owed a rename for longer than `older_than`, by name, with its detail."""
+    left = and_(col(Row.owed_step) == "rename", col(Row.owed_since) < func.statement_timestamp() - older_than)
+    found = await session.exec(select(Row).where(_live_beneath(canonical_id), left).order_by(col(Row.name)))
+    return [(table_row(row), row.owed_detail) for row in found.all()]
+
+
+def _live_beneath(canonical_id: str) -> ColumnElement[bool]:
+    # `%` is the character after `$`, so this is every name that begins with `<canonical_id>$`.
+    named_in_it = and_(col(Row.name) >= f"{canonical_id}$", col(Row.name) < f"{canonical_id}%")
+    return and_(col(Row.kind) == "table", col(Row.dropped_at).is_(None), named_in_it)
 
 
 async def left_owed(session: AsyncSession, *, older_than: timedelta, limit: int) -> list[TableRow]:
@@ -384,6 +417,13 @@ async def postpone(session: AsyncSession, row: TableRow, *, older_than: timedelt
     """Leave the step `row` owes for the next tick, behind the others, so it does not keep them waiting."""
     owed = _owed(row.uuid, step=str(row.owed_step), by=str(row.owed_by))
     await session.exec(update(Row).where(owed).values(owed_since=func.clock_timestamp() - older_than))
+
+
+async def renew(session: AsyncSession, *, table_uuid: str, step: str, by: str) -> bool:
+    """Restart the lease of the `step` the request `by` owes; whether `by` still owed it."""
+    renewed = update(Row).where(_owed(table_uuid, step=step, by=by)).values(owed_since=func.clock_timestamp())
+    done = await session.exec(renewed.returning(col(Row.object_uuid)))
+    return done.scalars().first() is not None
 
 
 async def hand_over(session: AsyncSession, *, table_uuid: str, step: str, by: str) -> None:

@@ -93,11 +93,12 @@ namespace directly under the warehouse's name, with its subtree, and holds it to
 locks as it turns the warehouse's), and selects its own trash (`warehouses.trash_owned_by`: every trashed row whose
 `dropped_as` begins with the warehouse's id, `trash.under`, so a sibling's on a shared bucket is never among them), so
 a refusal changes nothing. It ends that trash FIRST, so a re-issue selects the same rows: each trashed object's
-grants, policy and base record, its row (which holds a table's location and data directories) last. Then, one
-namespace at a time, it detaches every table with `deregister_table` (the bytes stay unless `purge_bucket`, and only a
-purge forgets the base record), drops the namespaces deepest first (the `dir` drop is Restrict whatever `behavior`
-says), and only then ends what each object held, children first, through `object_grants.end_removed_subtree`: its
-control-root records, then its policy and contract rows, then its grants.
+grants, then, where a table's bytes go too, its data directories and its base record, then its row (which holds a
+table's location and data directories) and its policy. Then, one namespace at a time, it detaches every table with
+`deregister_table` (the bytes and the base record stay; `purge_bucket` ends them after the walks), drops the namespaces
+deepest first (the `dir` drop is Restrict whatever `behavior` says), and only then ends what each object held, children
+first, through `object_grants.end_removed_subtree`: its control-root records, then its policy and contract rows, then
+its grants.
 
 The grants go last because the `child` edge each object left on its parent is what finds it again: a re-issue lists
 only what still stands, so the walk follows the edges as well as the catalog's listing. Of the tables only an edge
@@ -116,11 +117,13 @@ Overwrite paths.
 ## A cascade that fails part-way
 
 A part-way failure answers 503 `PartiallyAppliedError` naming `namespaces_dropped` (nested ones included),
-`tables_removed`, `trash_ended` and `tuples_revoked`, which counts each revoke as it lands and a partly revoked
-object's removed tuples through `fga_writes.RevokeInterruptedError`; re-issuing the call finishes it. A guard's
-refusal (a spec error answered 4xx, `endpoints.warehouses._a_refusal`) raised before any step landed answers as itself
-and takes back the mark its delete set, since a guard refuses before its step writes; a store's or OpenFGA's failure
-is partial even with nothing counted, since the step it stopped may have landed.
+`tables_removed`, `trash_ended`, `objects_purged` and `tuples_revoked`, which counts each revoke as it lands and a
+partly revoked object's removed tuples through `fga_writes.RevokeInterruptedError`; re-issuing the call finishes it. A
+guard's refusal (a spec error answered 4xx, `endpoints.warehouses._a_refusal`) raised before any step landed answers as
+itself and takes back the mark its delete set, since a guard refuses before its step writes; a store's or OpenFGA's
+failure is partial even with nothing counted, since the step it stopped may have landed. The end of a trashed table
+counts as landed from its beginning (`_Landed.ending_begun`): its files, its base record or a clone's tags go before
+its row, and once the mark is taken back an undrop would give the table back without them.
 
 A destroyed table's base record is keyed by its location, which nothing names once the table is gone, so a failure
 between its drop and the record's release leaves it; the table's row, keyed by its uuid, stays marked residue until
@@ -132,15 +135,16 @@ Pinned by `tests/integration/test_a_warehouse_cascade_revokes_a_grant_only_once_
 ## A purge empties a bucket only one warehouse names
 
 **A purge empties a bucket only one warehouse names.** A bucket backs one warehouse, by the registry's unique
-constraint (ADR 0230 §1), so no sibling shares what a purge deletes, and `?purge_bucket=true` refuses the reserved
-platform buckets before the cascade.
+constraint (ADR 0230 §1), so no sibling shares the bucket it empties, and `?purge_bucket=true` refuses the reserved
+platform buckets before the cascade. In the data bases, which warehouses do share, it deletes only the directories that
+go with its own tables (`drift-and-orphans.md` § A table's data directories).
 
 ## The one request that deletes bytes
 
-The one delete left in a request is the warehouse door's `?purge_bucket=true`, which empties the bucket and answers
-`objects_purged` (owner, 2026-12-04); a warehouse delete that keeps its bucket refuses 409 (`BytesAwaitingPurgeError`,
-`holds` naming them) while a destroyed table's bytes wait there, since it would end their rows and maintenance reads
-no deleted warehouse's bucket (`warehouses._require_no_bytes_awaiting_the_purge`).
+The one delete left in a request is the warehouse door's `?purge_bucket=true`, which empties the bucket, deletes what
+its tables kept in other buckets and answers `objects_purged` for both; a warehouse delete that keeps its bucket refuses
+409 (`BytesAwaitingPurgeError`, `holds` naming them) while a destroyed table's bytes wait there, since it would end
+their rows and maintenance reads no deleted warehouse's bucket (`warehouses._require_no_bytes_awaiting_the_purge`).
 
 ## A table its bucket lost
 
@@ -153,8 +157,10 @@ bucket, a bucket made again empty and an ordinary one: it reads the index throug
 A plain delete is refused 409 naming them, or only the namespaces the index lists when there are any; a cascade ends
 each under its own `deregister` step (`end_lost_table`), and `_require_no_table_left` asks the rows again in the
 transaction that ends the warehouse's row. A row that owes a step is neither named nor ended: the `catalog-owed-steps`
-timer (`api/name_steps.py`) ends it once the warehouse is deleted. A clone outside refuses only a purge of a bucket
-that exists. An empty lost namespace is known by its uuid only (`object_grants.namespaces_beneath`).
+timer (`api/name_steps.py`) ends it once the warehouse is deleted. The exception is a rename owed past the request lease
+whose table has neither its old name nor its new one: it counts as lost, since the timer cannot finish it once the
+namespaces are gone, and `end_lost_table` takes its step over. A clone outside refuses only a purge of a bucket that
+exists. An empty lost namespace is known by its uuid only (`object_grants.namespaces_beneath`).
 
 ## What a stopped request left in a missing bucket
 

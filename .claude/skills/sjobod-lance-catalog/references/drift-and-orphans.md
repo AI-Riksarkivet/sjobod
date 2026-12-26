@@ -156,17 +156,41 @@ plain base, never a dataset root) and its manifest declares (the vend covers no 
 leaves one the winner's manifest does not declare, kept until the table ends), subtracts every file any retained
 version of main or any branch references (a branch inherits the base under the same id and appends into the same
 directory, measured), and deletes what is left once it is older than Lance's unverified-file age, 7 days
-(`lance_docs/lance/guide/read_and_write.md:1633-1640`). It signs with the maintain-tier vend, which gets delete on the
-table's own data directories (`vending.VendableBases`), and the probe asks for that vend when a stranded file is past
-the age, so a table overwritten once still reclaims.
+(`lance_docs/lance/guide/read_and_write.md:1633-1640`). In a directory another base record needs
+(`base_registry.needed_elsewhere`) it deletes nothing, and logs `maintenance_data_directory_left`. It signs with the
+maintain-tier vend, which gets delete on the table's own data directories (`vending.VendableBases`), and the probe asks
+for that vend when a stranded file is past the age, so a table overwritten once still reclaims.
 
 A deleted row's bytes stay in its base fragment behind a deletion vector; the pass reports such fragments
 (`maintenance.base_fragments.holding_deleted_rows`) and the compaction gate keeps refusing the table, since
-`CompactionOptions` has no `target_bases` and a rewrite would move the rows into the root (owner, 2026-10-24). The
-trash purge deletes a dropped table's data directories after its root and before the catalog forgets its base record,
-and so does every catalog door that ends a table with its bytes (`lakehouse.records.data_directories`, one rule for
-which directories: a `data` entry on a plain base whose `sjobod.data_directories` row names the table's uuid,
-`data_directories.claimed_by`): a purging warehouse cascade (`warehouse_removal.detach_table` before the deregister,
-so a failed delete leaves the table for the re-issue; `warehouse_removal.forget_trashed` before the row) and a
-create's undo, in its own request and in the timer's (`name_steps`). A cascade keeping its bucket keeps the
-directories. Pinned by `tests/integration/test_a_data_bases_bytes_are_reclaimed.py`.
+`CompactionOptions` has no `target_bases` and a rewrite would move the rows into the root (owner, 2026-10-24).
+
+The trash purge deletes a dropped table's data directories after its root and before the catalog forgets its base
+record, and so does every catalog door that ends a table with its bytes. The rule stands in
+`lakehouse.records.data_directories` (`directories_to_end`: each `data` entry on a plain base whose
+`sjobod.data_directories` row names the table's uuid), and `catalog.services.directory_endings.decide` applies it once
+the table cannot come back: the row claims each directory its record names and no other table's row overlaps, and each
+one that another row holds or another record needs is struck from the record and logged as
+`data_directory_left_to_its_holder`. It runs when a drop is released (`trash_reclaim._release`, in the transaction that
+sets `released_at`), when a table without data is destroyed (`tables.destroy.empty_the_place`, in the request and for
+its owed step), and when a warehouse's delete ends bytes: for a trashed table before its row ends
+(`warehouse_removal.forget_trashed`), and right before the bucket is emptied, a missing one included, for every base
+record in it that no table's row holds (`kept_directories.end_all`): that of a table the cascade detached, one
+deregistered or kept earlier, and one no uuid identifies.
+
+**A delete in a data directory lists first, and then asks before each request to the store whether the table's row
+still stands** (`data_directories.require_standing`). Once the row has ended, another table may claim the directory and
+write there. What it writes is in no earlier listing, since Lance names each data file by a UUID
+(`lance_docs/lance/format/table/layout.md` § Data Files), so the listing and the question together keep it.
+
+`end_all` gives such a record a row that owes a `deregister` and holds the directories, so that no table is registered
+over one while its files go, and renews it where the others ask. A failed purge ends that row and keeps the record, and
+the timer does so for one that stopped. A row that already stands at the location of a record naming data directories
+refuses the purge (409, or the partial 503 once something landed) before the bucket goes: the timer settles the step it
+owes, and the purge is sent again.
+
+A delete keeping its bucket keeps the directories and the base records that name them, except a finally dropped table's
+whose bucket is missing, since no purge of it follows. A create's undo, in its request and in the timer's
+(`name_steps`), deletes the directories the create made, which no other record can name. A register claims the data
+directories its table's kept record already names (`table_bases.entries_for_registration`), so a table registered again
+holds them. Pinned by `tests/integration/test_a_data_bases_bytes_are_reclaimed.py`.

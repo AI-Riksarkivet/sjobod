@@ -329,11 +329,22 @@ def test_a_registration_reaches_no_base_approved_for_another_warehouse(estate: _
         assert estate.client.post(f"/v1/table/lance_catalog$db${table}/describe", json={}).status_code == 404
 
 
-def test_an_approved_base_naming_no_warehouse_is_refused_when_the_settings_are_read() -> None:
-    """Such a base would be open to every warehouse, so the catalog does not start."""
+@pytest.mark.parametrize(
+    ("approved", "refusal"),
+    [
+        # It would be open to every warehouse.
+        pytest.param({"LANCE_EXTERNAL_BLOB_BASES": '{"s3://ext/media/": []}'}, "name none", id="an-external-base-naming-no-warehouse"),
+        # One table's directory could hold another table's, and the end of neither would empty it.
+        pytest.param({"LANCE_MULTIBASE_DATA_BASES": "s3://ext/a%20b/in,s3://ext/a b"}, "may lie inside another", id="a-data-base-inside-another"),
+    ],
+)
+def test_an_approved_base_is_refused_when_the_settings_are_read(approved: dict[str, str], refusal: str, monkeypatch: pytest.MonkeyPatch) -> None:
     from pydantic import ValidationError
 
     from catalog.core.config import Settings
 
-    with pytest.raises(ValidationError, match="name none"):
-        Settings(s3_access_key_id="k", s3_secret_access_key="s", external_blob_bases={"s3://ext/media/": []})
+    for name, value in approved.items():
+        monkeypatch.setenv(name, value)
+
+    with pytest.raises(ValidationError, match=refusal):
+        Settings(s3_access_key_id="k", s3_secret_access_key="s")

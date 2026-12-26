@@ -30,6 +30,7 @@ from lakehouse.lancekit.lance_session import open_dataset
 from lakehouse.lancekit.versions import cleanup_candidates, committed_at, replaced
 from lakehouse.records import trash
 from lakehouse.records.base_registry import RecordedBase
+from lakehouse.records.data_directories import TableAlreadyEndedError, require_standing
 from lakehouse.records.history_holds import HistoryFencedError, HistoryWork, Hold, TableHistory
 from lakehouse.storage.options import StorageOptions
 from lakehouse.storage.stored_objects import delete_objects, list_under_at, recording_removed_transactions
@@ -160,12 +161,14 @@ class ExpiryTarget(BaseModel):
     table_id: str | None = None
     #: The table's own data directories; empty for a branch, whose files are its table's.
     data_directories: list[RecordedBase] = Field(default_factory=list)
+    #: Those of `data_directories` that no other base record needs. The pass deletes files only in these.
+    reclaimable_directories: list[RecordedBase] = Field(default_factory=list)
     #: The pass's clock, which judges a data directory file's age and how long ago a version was replaced.
     now: datetime = Field(default_factory=lambda: datetime.now(UTC))
     #: The table's history, which the pass holds while it deletes; `None` holds nothing.
     history: TableHistory | None = None
     #: The table's uuid, by which the pass reads again, before it deletes, whether the table was dropped; `None` reads
-    #: nothing.
+    #: nothing, and deletes no file of a data directory.
     table_uuid: str | None = None
     database: SkipValidation[Database] | None = None
     #: Reads the policy that governs the dataset now, asked before the pass deletes; `None` keeps the policy it was given.
@@ -427,20 +430,24 @@ def _reclaim_versions(opened: _Opened, *, result: DatasetResult, target: ExpiryT
 
 
 def _reclaim_data_directories(ds: lance.LanceDataset, *, result: DatasetResult, target: ExpiryTarget, vend: StorageOptions) -> None:
-    """Delete what no retained version references in the table's own data directories.
+    """Delete what no retained version references in the target's `reclaimable_directories`.
 
     It runs after `cleanup_old_versions`, which leaves these directories alone, so the versions just removed no longer
     hold a file here. It runs whatever the number of reclaimable versions, for the files an earlier pass found too young.
+
+    Raises:
+        TableAlreadyEndedError: The table's row ended before a request to delete.
     """
-    if not target.data_directories:
+    if not target.reclaimable_directories or target.database is None or target.table_uuid is None:
         return
-    reclaimed = base_reclaim.reclaim(ds, target.data_directories, vend, now=target.now)
+    still_standing = partial(require_standing, target.database, uuid=target.table_uuid)
+    reclaimed = base_reclaim.reclaim(ds, target.reclaimable_directories, vend, now=target.now, before_each_delete=still_standing)
     result.base_files_removed, result.base_bytes_removed = reclaimed.files, reclaimed.bytes
 
 
 def _deletes(result: DatasetResult, target: ExpiryTarget, policy: ExpiryPolicy) -> bool:
     """Whether this pass may delete versions, or files in the table's data directories."""
-    return _versions_due(result, policy) or (policy.cleanup_enabled and bool(target.data_directories))
+    return _versions_due(result, policy) or (policy.cleanup_enabled and bool(target.reclaimable_directories))
 
 
 def _history_held(result: DatasetResult, target: ExpiryTarget, policy: ExpiryPolicy) -> AbstractContextManager[Hold | None]:
@@ -531,7 +538,7 @@ def expire_versions(target: ExpiryTarget, policy: ExpiryPolicy, *, opener: Datas
         # Outside the hold, since no tag or branch can name these; and whether or not a version is due, since a table that
         # keeps one is due again at once.
         _reclaim_staged_manifests(opened.ds, result=result, target=target, vend=vend)
-    except HistoryFencedError as exc:
+    except (HistoryFencedError, TableAlreadyEndedError) as exc:
         log.info("maintenance_history_fenced", extra={"uri": result.uri, "table_id": result.table_id, "reason": str(exc)})
         result.skipped = HISTORY_FENCED
     except BaseException as exc:

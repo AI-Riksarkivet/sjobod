@@ -498,7 +498,7 @@ def test_a_trash_task_the_purge_refuses_holds_itself_for_a_wait_that_doubles(
 
 def test_a_drop_whose_base_record_the_database_does_not_answer_drops_nothing_and_answers_503(moto_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     """The base record lists the other places the table may read files from. The drop reads it before it changes anything."""
-    from lakehouse.records import data_directories
+    from lakehouse.records import base_registry
 
     rows = pa.table({"id": pa.array([1], pa.int64())})
     table = f"lance_catalog$baseread{uuid.uuid4().hex[:8]}$t"
@@ -507,12 +507,12 @@ def test_a_drop_whose_base_record_the_database_does_not_answer_drops_nothing_and
     def _unanswered(_database: Any, _location: str) -> Any:
         raise ServiceUnavailableError("the catalog's database did not answer")
 
-    monkeypatch.setattr(data_directories, "read_base_record", _unanswered)
+    monkeypatch.setattr(base_registry, "read_base_record", _unanswered)
 
     dropped = moto_client.post(f"/v1/table/{table}/drop?purge=true", json={})
 
     monkeypatch.undo()
-    assert (dropped.status_code, dropped.json()["code"]) == (503, 17), dropped.text
+    assert (dropped.status_code, dropped.json().get("code")) == (503, 17), dropped.text
     assert moto_client.post(f"/v1/table/{table}/describe", json={}).status_code == 200, "a drop that could not read its base record dropped the table"
 
 

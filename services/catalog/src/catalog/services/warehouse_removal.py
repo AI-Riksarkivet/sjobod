@@ -26,14 +26,16 @@ from pydantic import BaseModel, ConfigDict
 
 from catalog.core import native
 from catalog.core.config import CatalogStore, Settings
-from catalog.services import clone_endings, namespace_subtrees, object_endings, protections, request_lease, table_claims, table_rows
+from catalog.services import clone_endings, directory_endings, namespace_subtrees, object_endings, protections, request_lease, table_claims, table_rows
 from catalog.services.clone_ending_records import FiledEnding
 from catalog.services.governed_object import GovernedObject, UnidentifiedTable
 from catalog.services.tables import destroy
+from catalog.services.tables.rename import RenameDetail
 from lakehouse.database import Database
 from lakehouse.governed import fga_ids
 from lakehouse.lancekit.base_refs import key_uri
-from lakehouse.records import base_registry, clone_sources, data_directories
+from lakehouse.records import base_registry, clone_sources
+from lakehouse.records.data_directories import Deleted
 from lakehouse.records.table_rows import TableRow
 from lakehouse.records.trash import TrashRecord
 from lakehouse.records.warehouse_records import WarehouseRecord
@@ -84,14 +86,8 @@ class NamespaceSubtree(BaseModel):
         return [*self.descendants, *own]
 
 
-async def detach_table(
-    ns: LanceNamespace, settings: CatalogStore, database: Database, *, segments: list[str], purge: bool, force: bool, table_uuid: str
-) -> bool:
-    """Take one table out of the catalog and leave its bytes, so that it can be registered again.
-
-    `purge` is for a delete that also empties the bucket. It deletes the table's data directories, which may be outside the
-    bucket, and its base record, which would otherwise allow those bases to the next table registered at the location. The
-    directories go before the deregister, because a repeated delete no longer sees a deregistered table.
+async def detach_table(ns: LanceNamespace, settings: CatalogStore, database: Database, *, segments: list[str], force: bool, table_uuid: str) -> bool:
+    """Take one table out of the catalog and leave its bytes and its base record, so that it can be registered again.
 
     A detach that fails while the table is still registered can be repeated.
 
@@ -100,7 +96,6 @@ async def detach_table(
         settings: The catalog's store settings.
         database: The catalog's database.
         segments: The table's name.
-        purge: Whether the bucket is emptied too.
         force: Whether the caller overrides the table's protection.
         table_uuid: The uuid the table was listed under.
 
@@ -120,7 +115,7 @@ async def detach_table(
     location = str(resolved.location)
     # A clone's ending is filed in the mark's transaction, so the catalog can finish a tag release that fails below. A
     # repeated delete would no longer list the clone.
-    intent = await run_in_threadpool(partial(clone_endings.intent_for, database, location, table=canonical, forget_record=purge, door="warehouse_cascade"))
+    intent = await run_in_threadpool(partial(clone_endings.intent_for, database, location, table=canonical, forget_record=False, door="warehouse_cascade"))
     marked = await run_in_threadpool(
         partial(
             table_claims.mark,
@@ -134,8 +129,6 @@ async def detach_table(
     )
     ending = None if intent is None else FiledEnding(**intent.model_dump(), filing=marked.by)
     try:
-        if purge:
-            await _delete_table_directories(database, location, table_uuid=table_uuid, ending=ending, settings=settings)
         await run_in_threadpool(native.call, ns, "deregister_table", DeregisterTableRequest(id=segments))
     except TableNotFoundError:
         # Another request removed the name. The catalog settles the step this one owes, and finishing the clone's ending
@@ -149,10 +142,9 @@ async def detach_table(
         raise
     # The clone's tags go before its row. If one cannot be deleted, the row keeps the location taken, and no later clone
     # there can end up owning that tag.
-    so = settings.storage_options()
-    release = base_registry.forget_base_record if purge else base_registry.release_clone_sources
     try:
-        await run_in_threadpool(partial(release, database, location, uuid=table_uuid, storage_options=so))
+        release = partial(base_registry.release_clone_sources, database, location, uuid=table_uuid, storage_options=settings.storage_options())
+        await run_in_threadpool(release)
         await run_in_threadpool(table_claims.end, database, marked)
     except LanceNamespaceError as exc:
         await run_in_threadpool(table_claims.leave_to_the_catalog, database, marked)
@@ -161,26 +153,6 @@ async def detach_table(
     if ending is not None:
         await run_in_threadpool(clone_endings.clear_ending, database, ending)
     return True
-
-
-async def _delete_table_directories(
-    database: Database,
-    location: str,
-    *,
-    table_uuid: str,
-    ending: FiledEnding | None,
-    settings: CatalogStore,
-) -> None:
-    """Delete the data directories of the table at `location`."""
-    try:
-        await run_in_threadpool(
-            partial(data_directories.delete_table_directories, database, location, uuid=table_uuid, storage_options=settings.storage_options())
-        )
-    except Exception:
-        # The table is still registered, so a clone keeps its tags and its ending is withdrawn.
-        if ending is not None:
-            await run_in_threadpool(clone_endings.clear_ending, database, ending)
-        raise
 
 
 async def require_no_outside_clones(
@@ -234,56 +206,58 @@ def location_of(table: TableRow) -> str:
 async def lost_tables(ns: LanceNamespace | None, database: Database, warehouse_id: str, *, subtrees: list[NamespaceSubtree]) -> list[TableRow]:
     """The tables of the warehouse that the catalog has a row for and the warehouse's index no longer names, by name.
 
-    `ns` is `None` for a bucket that does not exist, whose index names nothing. A table that owes a step is left out: its
-    name may be missing only for the moment, and the catalog's timer ends it once its warehouse is deleted.
+    `ns` is `None` for a bucket that does not exist, whose index names nothing. A table that owes a step is left out, since
+    its name may be missing only for the moment. One that has owed a rename for longer than the lease is lost when the
+    index has neither its old name nor its new one: the catalog's timer cannot give it a name in a namespace that is gone.
     """
     # Read after the subtrees were listed, so a table that left in between is not taken for a lost one.
     async with database.reading() as session:
-        standing = await table_rows.standing_beneath(session, warehouse_id)
+        names = {table: [table.segments] for table in await table_rows.standing_beneath(session, warehouse_id)}
+        for table, detail in await table_rows.renames_left_beneath(session, warehouse_id, older_than=request_lease.LEASE):
+            names[table] = [table.segments, RenameDetail.model_validate(detail).destination]
+    by_name = sorted(names, key=lambda table: table.name)
     if ns is None:
-        return standing
+        return by_name
     listed = {item.uuid for subtree in subtrees for item in subtree.descendants}
     lost: list[TableRow] = []
-    for table in standing:
+    for table in by_name:
         if table.uuid in listed:
             continue
         # A table created since, or one whose namespace is gone, is in no subtree and still has its name.
-        named = await run_in_threadpool(table_claims.resolve, ns, database, table.segments)
-        if named.uuid != table.uuid:
+        named = [await run_in_threadpool(table_claims.resolve, ns, database, segments) for segments in names[table]]
+        if all(each.uuid != table.uuid for each in named):
             lost.append(table)
     return lost
 
 
-async def end_lost_table(settings: CatalogStore, database: Database, table: TableRow, *, purge: bool, forget: bool, force: bool) -> None:
+async def end_lost_table(settings: CatalogStore, database: Database, table: TableRow, *, force: bool) -> None:
     """End the row of a table that its warehouse's index no longer names, without asking the bucket for the table.
 
-    A delete that fails here clears its mark, so the same delete sent again finds the table lost as before.
+    Its bytes and its base record stay. A delete that fails here clears its mark, so the same delete sent again finds the
+    table lost as before.
 
     Args:
         settings: The catalog's store settings.
         database: The catalog's database.
         table: The table's row, as the delete was planned on it.
-        purge: Whether to delete the table's data directories, which may be in another bucket.
-        forget: Whether the table's bytes are gone, or go with this delete, so that its base record goes too.
         force: Whether the caller overrides the table's protection.
 
     Raises:
         ProtectedTableError: The table is protected and `force` is not set.
         ConcurrentModificationError: The table changed, or another request is acting on it.
-        OSError: The store refused, or did not answer, a delete in another bucket.
+        OSError: The store refused, or did not answer, the delete of a clone's tag on its source.
     """
     by = uuid4().hex
     async with database.writing() as session:
+        if table.owed_step == "rename" and await table_rows.take_over(session, table, older_than=request_lease.LEASE, by=by) is not None:
+            await table_rows.settle(session, table_uuid=table.uuid, step="rename", by=by)
         if await table_rows.mark(session, table, step="deregister", by=by, force=force) is None:
             protections.require_not_protected(protected=await table_rows.only_protected(session, table), kind="table", obj_id=table.name, force=force)
             raise ConcurrentModificationError(f"cannot deregister {table.name}: another request is changing it; retry")
-    location, so = location_of(table), settings.storage_options()
-    release = base_registry.forget_base_record if forget else base_registry.release_clone_sources
     try:
-        if purge:
-            await run_in_threadpool(partial(data_directories.delete_table_directories, database, location, uuid=table.uuid, storage_options=so))
         # The tags a clone holds on its sources go before its row, as in `detach_table`.
-        await run_in_threadpool(partial(release, database, location, uuid=table.uuid, storage_options=so))
+        release = partial(base_registry.release_clone_sources, database, location_of(table), uuid=table.uuid, storage_options=settings.storage_options())
+        await run_in_threadpool(release)
         async with database.writing() as session:
             await table_rows.end(session, table_uuid=table.uuid, step="deregister", by=by)
     except Exception:
@@ -293,18 +267,26 @@ async def end_lost_table(settings: CatalogStore, database: Database, table: Tabl
         raise
 
 
-async def forget_trashed(settings: CatalogStore, database: Database, entry: TrashRecord, *, purge: bool, bucket_missing: bool = False) -> None:
-    """End what a trashed object kept for an undrop, except its grants.
+async def forget_trashed(settings: CatalogStore, database: Database, entry: TrashRecord, *, purge: bool, bucket_missing: bool = False) -> int:
+    """End what a trashed object kept for an undrop, except its grants. Returns how many files were deleted.
 
-    With `purge` a table's data directories are deleted first. They may be outside the bucket, and nothing names them once
-    the records are gone. Without it the bytes stay, and the table can be registered again. With `bucket_missing` the
-    directories of a table whose drop was final go too, since no purge of it follows.
+    With `purge` the data directories that go with a table are deleted first, while its row still holds them: maintenance
+    may be deleting there too, for a table already released. Without it the bytes stay, and the base record with them: a
+    later purge of the bucket finds the directories by it, and a table that was registered at its location can be registered
+    there again. With `bucket_missing` the directories of a table whose drop was final go too, since no purge of it follows.
     """
-    uuid = entry.uuid
-    if (location := entry.location) and (purge or (bucket_missing and entry.is_residue)):
-        delete = partial(data_directories.delete_table_directories, database, location, uuid=uuid, storage_options=settings.storage_options())
-        await run_in_threadpool(delete)
+    uuid, so = entry.uuid, settings.storage_options()
+    ends_its_bytes = purge or (bucket_missing and entry.is_residue)
+    if (location := entry.location) and not ends_its_bytes:
+        # The tags a clone holds on its sources go before its row, as in `detach_table`.
+        await run_in_threadpool(partial(base_registry.release_clone_sources, database, location, uuid=uuid, storage_options=so))
+        await object_endings.end_what_it_keeps(database, entry.kind, uuid=uuid)
+        return 0
+    deleted = Deleted()
+    if location:
+        deleted = await run_in_threadpool(partial(directory_endings.decide_and_delete, database, location, table_uuid=uuid, storage_options=so))
     await object_endings.end_trashed(settings, database, entry, kind=entry.kind, uuid=uuid)
+    return deleted.files
 
 
 def require_bucket_purgeable(settings: Settings, record: WarehouseRecord) -> None:

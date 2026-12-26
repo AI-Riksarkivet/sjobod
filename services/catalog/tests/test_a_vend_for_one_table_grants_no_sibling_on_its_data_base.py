@@ -49,6 +49,25 @@ def _directory(two_stores: Any, location: str) -> str:  # noqa: ANN401
     return base
 
 
+def _registered_again(client: TestClient, two_stores: Any, base: str) -> tuple[str, str]:  # noqa: ANN401
+    """Register a dataset with a data directory on `base`, deregister it, which keeps its base record, and register it again."""
+    name = f"own-{uuid.uuid4().hex[:8]}"
+    table, location = f"lance_catalog$mb${name}", f"s3://{two_stores.estate_bucket}/{name}"
+    lance.write_dataset(
+        _ids(1, 2),
+        location,
+        storage_options=_options(two_stores),
+        data_storage_version="2.2",
+        enable_stable_row_ids=True,
+        initial_bases=[lance.DatasetBasePath(f"{base.rstrip('/')}/{name}", is_dataset_root=False, name="data")],
+        target_bases=["data"],
+    )
+    for door, body in (("register", {"location": name}), ("deregister", {}), ("register", {"location": name})):
+        answered = client.post(f"/v1/table/{table}/{door}", json=body)
+        assert answered.status_code == 200, answered.text
+    return table, location
+
+
 def _fragment_keys(two_stores: Any, directory: str) -> list[tuple[str, str]]:  # noqa: ANN401
     bucket, _, prefix = directory.removeprefix("s3://").partition("/")
     s3 = boto3.client("s3", endpoint_url=two_stores.url, region_name="us-east-1", **two_stores.estate.model_dump())  # noqa: TID251 — a test reading moto
@@ -79,6 +98,7 @@ def _capture_policy(client: TestClient) -> dict[str, Any]:
         "created-and-described",
         "registered-over-its-directory",
         "registered-over-a-renamed-tables-directory",
+        "registered-over-the-directory-of-a-table-registered-again",
         "registered-under-a-dropped-tables-name-over-its-directory",
     ],
 )
@@ -95,6 +115,8 @@ def test_a_table_on_a_data_base_reaches_none_of_another_tables_fragments(
         # A renamed table keeps the directories it holds, which are recorded under its uuid.
         renamed = two_store_catalog.post(f"/v1/table/{owner}/rename", json={"new_table_name": f"{owner.rpartition('$')[2]}r"})
         assert renamed.status_code == 200, renamed.text
+    if second_table == "registered-over-the-directory-of-a-table-registered-again":
+        owner, owner_location = _registered_again(two_store_catalog, two_stores, plain_base)
     if second_table == "registered-under-a-dropped-tables-name-over-its-directory":
         # A recoverable drop frees the name and keeps the directory for the undrop. A new table under the name that took the
         # directory too would delete the dropped one's bytes in its own maintenance.

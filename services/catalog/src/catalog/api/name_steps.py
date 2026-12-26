@@ -163,7 +163,7 @@ async def _settle_a_claim(settling: _Settling, owed: table_claims.Marked) -> boo
     A create that committed a version is completed even where its namespace is gone: undoing it deletes its rows, which its
     caller may have been told are saved. Any other create, and a register, are undone where the namespace is gone or
     replaced. A create its request had withdrawn and a register whose dataset was never recorded as admitted are always
-    undone. Undoing a register deletes nothing at its location, which is not the catalog's.
+    undone. Undoing a register leaves the bytes and the base record, as a deregister does.
 
     Raises:
         ConcurrentModificationError: Something above a table with no committed version, or above a register, is being
@@ -184,15 +184,17 @@ async def _settle_a_claim(settling: _Settling, owed: table_claims.Marked) -> boo
         undo = ("drop_table", DropTableRequest(id=row.segments)) if owed.step == "create" else ("deregister_table", DeregisterTableRequest(id=row.segments))
         with suppress(TableNotFoundError):
             await run_in_threadpool(native.call, ns, *undo)
-    if owed.step == "create" and row.catalog_laid_out:
-        # The catalog chose the directory, so the marker in it is the catalog's.
-        await run_in_threadpool(delete_table_object, location, so, RESERVED_MARKER)
     if owed.step == "create":
-        # While the base record still names them. A register's data directories are its registrar's.
+        if row.catalog_laid_out:
+            # The catalog chose the directory, so the marker in it is the catalog's.
+            await run_in_threadpool(delete_table_object, location, so, RESERVED_MARKER)
+        # While the base record still names them. The record stands where the first write claimed bases and its own undo failed.
         delete = partial(data_directories.delete_table_directories, settling.database, location, uuid=row.uuid, storage_options=so)
         await run_in_threadpool(delete)
-    # A create leaves such a record too, where its first write claimed bases and its own undo failed.
-    await run_in_threadpool(partial(base_registry.forget_base_record, settling.database, location, uuid=row.uuid, storage_options=so))
+        await run_in_threadpool(partial(base_registry.forget_base_record, settling.database, location, uuid=row.uuid, storage_options=so))
+    else:
+        # An earlier registration of the dataset may have written the record, and a later one is judged by it.
+        await run_in_threadpool(partial(base_registry.release_clone_sources, settling.database, location, uuid=row.uuid, storage_options=so))
     if settling.client is not None:
         await fga_writes.revoke_object_tuples(settling.client, fga_ids.table_object(row.uuid), actor=ACTOR, origin="create")  # noqa: TID251
     ended = await run_in_threadpool(table_claims.end, settling.database, owed)
@@ -229,7 +231,7 @@ async def _settle_a_rename(settling: _Settling, owed: table_claims.Marked) -> bo
         TableAlreadyExistsError: Other tables have taken both names. Every tick fails on the step until an operator frees
             one of them.
         NamespaceNotFoundError: The new name cannot be taken and the old one's namespace is gone. Every tick fails on the
-            step until the namespace is made again.
+            step until the namespace is made again or a delete of the warehouse ends the table.
     """
     row = owed.row
     if await require_active_warehouse(settling.request, settling.settings, row.segments[0]) is None:

@@ -9,7 +9,7 @@ import logging
 import threading
 import uuid
 from collections.abc import Callable, Iterator
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from types import ModuleType
 from typing import Any
 
@@ -42,7 +42,7 @@ from lakehouse.governed.audit import AUDIT_LOGGER, AuditAction, AuditOutcome
 from lakehouse.governed.fga_ids import user_object
 from lakehouse.naming import UUID_PROPERTY
 from lakehouse.problems.ns_errors import DatabaseUnansweredError
-from lakehouse.records import base_registry, clone_sources, data_directories
+from lakehouse.records import base_registry, clone_sources
 from lakehouse.records.trash import TrashKind
 from lakehouse.storage.client import S3Client
 from lakehouse.storage.options import StorageOptions
@@ -730,31 +730,16 @@ def test_a_purging_cascade_whose_clone_ending_cannot_be_filed_deletes_nothing(te
     """The database does not answer when the end of the clone is recorded. That comes before any delete, so the table is
     whole when the call is sent again."""
     _registered_clone(tenant, moto_url)
-    reached: list[str] = []
-    real_directories = data_directories.delete_table_directories
-
-    def _directories(*args: Any, **kwargs: Any) -> object:  # noqa: ANN401 — the deleter's own arguments, passed on
-        reached.append(str(kwargs.get("uuid")))
-        return real_directories(*args, **kwargs)
 
     async def _a_database_that_will_not_file(*_args: object, **_kwargs: object) -> object:
         raise DatabaseUnansweredError("the catalog's database did not answer the filing")
 
-    tenant.monkeypatch.setattr(data_directories, "delete_table_directories", _directories)
     tenant.monkeypatch.setattr(clone_ending_records, "file", _a_database_that_will_not_file)
 
     ended = tenant.delete_warehouse()
 
     described = tenant.client.post("/v1/table/acme-wh$raw$cleaned/describe", json={})
-    cleaned = described.json().get("properties", {}).get(UUID_PROPERTY)
-    assert (ended.status_code, ended.json().get("code"), described.status_code, cleaned in reached) == (503, 17, 200, False), ended.text
-
-
-def _a_store_that_will_not_delete_directories(tenant: _Tenant) -> None:
-    def _refused(*_args: object, **_kwargs: object) -> object:
-        raise OSError("the store did not answer the delete")
-
-    tenant.monkeypatch.setattr(data_directories, "delete_table_directories", _refused)
+    assert (ended.status_code, ended.json().get("code"), described.status_code) == (503, 17, 200), ended.text
 
 
 def _a_backend_that_will_not_deregister(tenant: _Tenant) -> None:
@@ -783,21 +768,17 @@ def _a_backend_that_removes_the_row_and_answers_not_found(tenant: _Tenant) -> No
 
 
 @pytest.mark.parametrize(
-    ("failing", "answered", "ending_stands"),
+    ("failing", "answered"),
     [
-        pytest.param(_a_store_that_will_not_delete_directories, (503, 17, 200), False, id="directory-delete-before-the-native-call"),
-        pytest.param(_a_backend_that_will_not_deregister, (503, 17, 200), True, id="the-native-call-failed"),
-        pytest.param(_a_backend_that_removes_the_row_and_answers_not_found, (200, None, 403), True, id="the-native-call-answered-not-found"),
+        pytest.param(_a_backend_that_will_not_deregister, (503, 17, 200), id="the-native-call-failed"),
+        pytest.param(_a_backend_that_removes_the_row_and_answers_not_found, (200, None, 403), id="the-native-call-answered-not-found"),
     ],
 )
-def test_a_purging_cascade_that_fails_on_a_clone_removes_its_ending_only_if_it_never_reached_the_row(
-    tenant: _Tenant, moto_url: str, failing: Callable[[_Tenant], None], answered: tuple[int, int | None, int], ending_stands: bool
+def test_a_cascade_that_asked_the_backend_to_deregister_a_clone_keeps_its_ending(
+    tenant: _Tenant, moto_url: str, failing: Callable[[_Tenant], None], answered: tuple[int, int | None, int]
 ) -> None:
-    """A failure while the clone's files are deleted leaves the clone in place, so the recorded ending is taken back.
-
-    Once the backend was asked to deregister the clone, the ending stays whatever the answer was: another request may
-    have taken the name since, and only the finish door can tell. A describe of the clone answers 403 once the warehouse
-    is gone, since alice's grants went with it.
+    """The ending stays whatever the backend answered: another request may have taken the name since, and only the finish
+    door can tell. A describe of the clone answers 403 once the warehouse is gone, since alice's grants went with it.
     """
     _, clone, _ = _registered_clone(tenant, moto_url)
     failing(tenant)
@@ -806,7 +787,7 @@ def test_a_purging_cascade_that_fails_on_a_clone_removes_its_ending_only_if_it_n
 
     described = tenant.client.post("/v1/table/acme-wh$raw$cleaned/describe", json={}).status_code
     assert (ended.status_code, ended.json().get("code"), described) == answered, ended.text
-    assert bool(seeding.clone_endings(tenant.database.url)) is ending_stands
+    assert seeding.clone_ending_stands_at(tenant.database.url, clone)
     held = seeding.table_at(tenant.database.url, clone)
     assert (held.name if held is not None else None) == ("acme-wh$raw$cleaned" if ended.status_code == 503 else None), f"the clone's location is left as {held}"
 
@@ -848,14 +829,19 @@ def test_a_warehouse_delete_refuses_every_rename_beneath_it_and_ends_each_table_
 
 
 @pytest.mark.parametrize(
-    ("started_before", "created"),
+    ("started_before", "renaming", "holds", "created"),
     [
-        pytest.param(False, 200, id="its-own-mark-goes"),
-        pytest.param(True, 409, id="the-mark-of-an-earlier-delete-stays"),
+        pytest.param(False, False, ["acme-wh$raw$t"], 200, id="its-own-mark-goes"),
+        pytest.param(False, True, None, 200, id="its-own-mark-goes-over-a-table-whose-rename-stopped-at-its-old-name"),
+        pytest.param(True, False, ["acme-wh$raw$t"], 409, id="the-mark-of-an-earlier-delete-stays"),
     ],
 )
-def test_a_refused_warehouse_delete_takes_back_only_the_mark_it_set(tenant: _Tenant, started_before: bool, created: int) -> None:
+def test_a_refused_warehouse_delete_takes_back_only_the_mark_it_set(
+    tenant: _Tenant, started_before: bool, renaming: bool, holds: list[str] | None, created: int
+) -> None:
     """A table whose namespace is gone is in no listing, so only the delete's first step finds it and is refused.
+
+    One that owes a rename is not named: it still has its old name, so it is not lost, and the catalog settles it.
 
     A delete that started earlier may have removed something, so its mark must keep refusing creates.
     """
@@ -863,6 +849,12 @@ def test_a_refused_warehouse_delete_takes_back_only_the_mark_it_set(tenant: _Ten
     tenant.create_table("acme-wh$raw$t")
     root = tenant.client.get(f"/management/v1/warehouses/{WAREHOUSE}").json()["root_uri"].rstrip("/")
     lance.dataset(f"{root}/__manifest", storage_options=get_settings().storage_options().in_clear()).delete("object_id = 'acme-wh$raw'")
+    if renaming:
+        row = seeding.read_table(tenant.database.url, tenant.objects["table:acme-wh$raw$t"].removeprefix("table:"))
+        assert row is not None
+        detail = rename.RenameDetail(destination=["acme-wh", "raw", "b"], location=row.path.partition("/")[2]).model_dump()
+        owed: dict[str, Any] = {"owed_step": "rename", "owed_by": "a-stopped-request", "owed_since": datetime.now(UTC) - 2 * LEASE, "owed_detail": detail}
+        seeding.put_table(tenant.database.url, row.uuid, name=row.name, location=f"s3://{row.path}", **owed)
     if started_before:
         with psycopg.connect(tenant.database.url, autocommit=True) as connection:
             connection.execute("UPDATE sjobod.warehouses SET deleting_by = 'user:earlier' WHERE id = %s", (WAREHOUSE,))
@@ -870,7 +862,7 @@ def test_a_refused_warehouse_delete_takes_back_only_the_mark_it_set(tenant: _Ten
     refused = tenant.client.delete(f"/management/v1/warehouses/{WAREHOUSE}")
 
     held = refused.json()
-    assert (refused.status_code, held["code"], held.get("holds")) == (409, NamespaceNotEmptyError.code, ["acme-wh$raw$t"]), refused.text
+    assert (refused.status_code, held["code"], held.get("holds")) == (409, NamespaceNotEmptyError.code, holds), refused.text
     answer = tenant.client.post("/v1/namespace/acme-wh$next/create", json={})
     assert answer.status_code == created, answer.text
 

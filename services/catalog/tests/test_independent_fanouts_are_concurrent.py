@@ -5,7 +5,6 @@ Judged by the most calls in flight at once, which a sequential loop never gets p
 
 import asyncio
 import threading
-from pathlib import Path
 from typing import Any, cast
 from uuid import uuid4
 
@@ -15,12 +14,10 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.api.authz.objects import GovernedObject
 from catalog.core import native
-from catalog.core.config import Settings
 from catalog.services import namespace_subtrees
 from lakehouse.naming import UUID_PROPERTY
 from tests import seeding
 from tests.catalog_database_lifespan import opened_catalog_database
-from tests.catalog_settings import catalog_settings
 from tests.postgres_server import PostgresDatabase
 
 
@@ -44,10 +41,6 @@ class _Tracker:
             self.live -= 1
 
 
-def _settings(tmp_path: Path) -> Settings:
-    return catalog_settings(root=f"file://{tmp_path}", registry_root=f"file://{tmp_path}")
-
-
 def _slow(tracker: _Tracker, result: Any = None):
     """A blocking call that takes long enough for others to overlap it."""
 
@@ -64,10 +57,9 @@ def _slow(tracker: _Tracker, result: Any = None):
     return call
 
 
-def test_the_trash_subtree_describes_every_table_concurrently(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, catalog_database: PostgresDatabase) -> None:
+def test_the_trash_subtree_describes_every_table_concurrently(monkeypatch: pytest.MonkeyPatch, catalog_database: PostgresDatabase) -> None:
     tracker = _Tracker()
     calls: list[str] = []
-    settings = _settings(tmp_path)
     descendants = [GovernedObject(kind="table", segments=["bronze", f"t{i}"], uuid=str(uuid4())) for i in range(8)]
     for item in descendants:
         # The cascade detaches a table only under the row its name resolves to, so each table needs one.
@@ -101,7 +93,7 @@ def test_the_trash_subtree_describes_every_table_concurrently(tmp_path: Path, mo
 
         async with opened_catalog_database() as database:
             await namespace_subtrees.trash_subtree(
-                cast("LanceNamespace", object()), settings, database, cascade=cascade, descendants=descendants, owe=owe, unidentified=[]
+                cast("LanceNamespace", object()), database, cascade=cascade, descendants=descendants, owe=owe, unidentified=[]
             )
 
     asyncio.run(_trashed())
