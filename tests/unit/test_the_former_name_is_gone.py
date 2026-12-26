@@ -32,6 +32,7 @@ _PLANTED: Final = frozendict(
         "chart/charts/nats/values.yaml": f"# {_LOWER}\n",
         f"deploy/fixtures/nats/chart/charts/nats/{_LOWER}.yaml": f"# {_LOWER}\n",
         "lance_docs/lance/index.md": f"{_LOWER}\n",
+        ".localbin/dagger-1.0.0": f"\x7fELF\x00{_LOWER}\x00",
     }
 )
 

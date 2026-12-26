@@ -1,6 +1,6 @@
 """The files a lint over the repository's text reads: the tracked ones, and the untracked ones git does not ignore.
 
-A CI container's copy has no `.git`. There every file counts but environments, caches and build output.
+A CI container's copy has no `.git`. There every file counts but environments, caches, downloaded tools and build output.
 """
 
 import re
@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 
-UNTRACKED_PARTS = frozenset({".venv", "__pycache__", ".pytest_cache", ".ruff_cache", "node_modules", ".svelte-kit"})
+UNTRACKED_PARTS = frozenset({".venv", ".localbin", "__pycache__", ".pytest_cache", ".ruff_cache", "node_modules", ".svelte-kit"})
 #: Only where a build writes, so a tracked directory named `build` or `dist` elsewhere is read.
 BUILD_OUTPUT = re.compile(r"(?:(?:packages|services)/[^/]+/|frontend/console/)?(?:dist|build)/")
 
