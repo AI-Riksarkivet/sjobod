@@ -303,7 +303,7 @@ jobs:
           if [ "$EVENT" = schedule ]; then echo "run=true" >>"$GITHUB_OUTPUT"; exit 0; fi
           if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then BASE=origin/main; fi
           merge_base="$(git merge-base HEAD "$BASE")"
-          paths='^(scripts/estate_backup\.sh|scripts/backup_restore\.sh|scripts/lane_steps\.sh|\.dagger/backup_restore\.go|tests/e2e-py/backup_restore\.py|docs/runbooks/RUNBOOK-restore\.md|chart/.*|services/catalog/src/catalog/core/commit_ids\.py|services/catalog/src/catalog/core/lineage_emit\.py|services/catalog/src/catalog/api/commit_reconcile\.py)$'
+          paths='^(scripts/estate_backup\.sh|scripts/backup_restore\.sh|scripts/lane_steps\.sh|\.dagger/backup_restore\.go|tests/e2e-py/backup_restore\.py|docs/runbooks/RUNBOOK-restore\.md|chart/.*|services/catalog/src/catalog/core/commit_ids\.py|services/catalog/src/catalog/core/lineage_emit\.py|services/catalog/src/catalog/api/commit_reconcile\.py|services/maintenance/src/maintenance/services/reconcile\.py)$'
           # Not a pipe: `grep -q` stops at its first match, and pipefail would then read the cut-off diff as no match.
           changed="$(git diff --name-only "$merge_base" HEAD)"
           if grep -Eq "$paths" <<<"$changed"; then echo "run=true" >>"$GITHUB_OUTPUT"; else echo "run=false" >>"$GITHUB_OUTPUT"; fi
