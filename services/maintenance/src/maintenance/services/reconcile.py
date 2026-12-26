@@ -817,13 +817,6 @@ async def load_sources(
         if sources.table_locations is not None:
             sources.table_uuids = _uuids_of(sources.table_locations, rows)
     sources.namespace_uuids_error = await _read_standing_namespaces(sources, database, namespace_root=namespace_root, storage_options=storage_options)
-    claimed = {record.bucket for record in sources.warehouse_records or []}
-    if unclaimed := [bucket for bucket in sources.young_buckets if bucket not in claimed]:
-        reason = (
-            "made within the catalog's request deadline and claimed by no warehouse yet, so a create may still be writing the row that claims them; "
-            f"the next sweep judges them: {', '.join(unclaimed)}"
-        )
-        sources.incomplete.append(IncompleteScan(source="storage:buckets", reason=reason))
     return sources
 
 
@@ -975,17 +968,24 @@ def build_report(
         detect=lambda: _unlinked_objects(sources, warehouses=set(served.values())),
     )
 
+    claimed = {record.bucket for record in sources.warehouse_records or []}
     report.orphan_buckets = _run_category(
         report,
         "orphan_buckets",
         inputs=(sources.buckets_error, sources.warehouse_records_error),
-        detect=lambda: _orphan_buckets(sources.buckets or [], claimed={record.bucket for record in sources.warehouse_records or []}, platform=platform_buckets),
+        detect=lambda: _orphan_buckets(sources.buckets or [], claimed=claimed, platform=platform_buckets),
     )
+    if sources.warehouse_records is not None and (unclaimed := _orphan_buckets(sources.young_buckets, claimed=claimed, platform=platform_buckets)):
+        reason = (
+            "made within the catalog's request deadline and claimed by no warehouse yet, so a create may still be writing the row that claims them; "
+            f"the next sweep judges them: {', '.join(young.bucket for young in unclaimed)}"
+        )
+        report.incomplete.append(IncompleteScan(source="storage:buckets", reason=reason))
     report.orphaned_trash = _run_category(
         report,
         "orphaned_trash",
         inputs=(sources.trash_error, sources.warehouse_records_error),
-        detect=lambda: _orphaned_trash(sources.trash or [], claimed={record.bucket for record in sources.warehouse_records or []} | platform_buckets),
+        detect=lambda: _orphaned_trash(sources.trash or [], claimed=claimed | platform_buckets),
     )
 
     report.total = sum(count for name, count in report.counts.items() if name not in NON_GATING_CATEGORIES)

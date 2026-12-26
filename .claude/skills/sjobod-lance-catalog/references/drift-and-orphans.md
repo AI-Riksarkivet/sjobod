@@ -61,9 +61,10 @@ whose create is still being settled is kept by the catalog, which reads its fili
 only projects standing both before the census and after, and `unlinked_objects` only the tables and namespaces that
 stood under one name on both sides of it with no step owed after it.
 
-A bucket younger than the deadline and claimed by no row is left to the next sweep as an `incomplete` note, since a
-warehouse create provisions its bucket before its row's transaction begins. Every warehouse create is a request to
-that door, the Sjöbod operator's included, so a row commits within the deadline or not at all.
+A bucket younger than the deadline that `orphan_buckets` would otherwise name (claimed by no row, and not the platform's
+own) is left to the next sweep as an `incomplete` note, since a warehouse create provisions its bucket before its row's
+transaction begins. Every warehouse create is a request to that door, the Sjöbod operator's included, so a row commits
+within the deadline or not at all.
 
 ## A location is compared as the path it decodes to
 

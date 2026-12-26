@@ -623,6 +623,7 @@ def _a_project_whose_row_commits_after_its_grant_is_read(sweep: _MidSweep) -> Ca
 
 def _a_create_that_outlives_the_wait(sweep: _MidSweep) -> Callable[[], GrantCensusResponse]:
     sweep.estate.settings = sweep.estate.settings.model_copy(update={"catalog_request_deadline_s": 0.3})
+    sweep.estate.s3 = _FakeS3([_PRIMARY_BUCKET, sweep.estate.bucket], made_now=frozenset({sweep.estate.bucket}))
 
     def census() -> GrantCensusResponse:
         sweep.project_being_created("late")
@@ -679,6 +680,12 @@ def _a_bucket_made_for_a_warehouse_whose_row_stands(sweep: _MidSweep) -> Callabl
     return sweep.estate.fga.census
 
 
+def _the_platforms_own_buckets_just_made(sweep: _MidSweep) -> Callable[[], GrantCensusResponse]:
+    sweep.estate.settings = sweep.estate.settings.model_copy(update={"s3_platform_buckets": "extra-platform"})
+    sweep.estate.s3 = _FakeS3([_PRIMARY_BUCKET, sweep.estate.bucket, "extra-platform"], made_now=frozenset({_PRIMARY_BUCKET, "extra-platform"}))
+    return sweep.estate.fga.census
+
+
 def _named(report: mod.ReconcileReport) -> dict[str, list[str]]:
     return {
         "ghost_projects": [g.id for g in report.ghost_projects],
@@ -713,6 +720,7 @@ _NOTHING: dict[str, list[str]] = {
         pytest.param(_a_table_created_after_the_census, _NOTHING, id="a-table-created-after-the-census"),
         pytest.param(_a_bucket_provisioned_before_its_warehouse_row, {**_NOTHING, "incomplete": ["storage:buckets"]}, id="a-bucket-provisioned-before-its-row"),
         pytest.param(_a_bucket_made_for_a_warehouse_whose_row_stands, _NOTHING, id="a-young-bucket-its-row-claims"),
+        pytest.param(_the_platforms_own_buckets_just_made, _NOTHING, id="the-platforms-own-young-buckets"),
         pytest.param(_a_warehouse_removed_after_its_root_was_read, _NOTHING, id="a-warehouse-removed-after-its-root-was-read"),
         pytest.param(
             _a_create_that_outlives_the_wait,
