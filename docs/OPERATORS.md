@@ -1177,8 +1177,9 @@ on each connection it opens.
 **A static role** needs the login to exist and the issuer to administer it (`GRANT <login> TO <issuer> WITH ADMIN
 OPTION`), and the client's Postgres reachable: writing it sets the login's password at once, so until then the seed
 reports the pass unconverged and retries. Writing it again on each pass keeps the password (measured on OpenBao 2.2.0);
-`clients/<id>/database/rotate-role/<role>` rotates it now. A static role declared with another login is deleted and written
-again (2.2.0 refuses to change a static role's login in place). A connection's leased and static roles share one set of names (2.2.0:
+`clients/<id>/database/rotate-role/<role>` rotates it now. A Postgres made anew under a living store does not hold that
+password, so its login is refused until the next rotation: once the new server's CA has arrived, rotate it by hand. A
+static role declared with another login is deleted and written again (2.2.0 refuses to change a static role's login in place). A connection's leased and static roles share one set of names (2.2.0:
 "Role and Static Role names must be unique"), so the seed deletes the roles an entry stops declaring before it writes
 any, and a role moved from leased to static, or back, is written on the same pass; the logins the leased role issued are
 revoked first. A static role the entry stops declaring is deleted, and the

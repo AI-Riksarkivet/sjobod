@@ -24,11 +24,11 @@ until_it_is() {
   exit 0
 }
 
-# ask_again <grep argument>...: ask for each secret that is not there and whose name grep keeps, and wait until it is.
+# ask_again <JSONPath condition>: ask for each secret that is not there and that meets the condition, and wait until it is.
 ask_again() {
   local missing
-  missing="$("${K[@]}" get externalsecrets "${OWN[@]}" -o jsonpath='{range .items[*]}{.metadata.name}={.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}' |
-    sed -n '/=True$/d; s/=.*//p' | grep "$@" | xargs)"
+  missing="$("${K[@]}" get externalsecrets "${OWN[@]}" -o jsonpath="{range .items[?($1)]}{.metadata.name}={.status.conditions[?(@.type==\"Ready\")].status}{\"\\n\"}{end}" |
+    sed -n '/=True$/d; s/=.*//p' | xargs)"
   [ -n "$missing" ] || return 0
   echo "   asking again for $missing"
   # shellcheck disable=SC2086 # a list of names
@@ -58,10 +58,11 @@ until_it_is --for=condition=Available "deploy/$RELEASE-openbao"
 "${K[@]}" wait --for=condition=Ready "secretstore/$RELEASE-vault" --timeout=1s >/dev/null 2>&1 ||
   "${K[@]}" annotate secretstore "$RELEASE-vault" "rask.dev/store-seeded=$(date +%s)" --overwrite >/dev/null
 until_it_is --for=condition=Ready "secretstore/$RELEASE-vault"
-# The database engine issues nothing before Postgres is provisioned.
-ask_again -v "^$RELEASE-database-"
+# Not the certificate of a client's own database: it comes from the client's namespace, once the client is installed.
+ask_again "@.spec.secretStoreRef.name==\"$RELEASE-vault\""
 look_again
 
 until_it_is --for=condition=Complete job --selector app.kubernetes.io/component=postgres-provision
-ask_again "^$RELEASE-database-"
+# The logins that the secret store's database engine issues, which it cannot before.
+ask_again '@.spec.dataFrom[0].sourceRef.generatorRef.kind=="VaultDynamicSecret"'
 look_again

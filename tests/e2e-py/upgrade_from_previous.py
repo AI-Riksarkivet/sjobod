@@ -46,12 +46,17 @@ DOOMED: Final = f"{RAW}$doomed"
 DAILY: Final = f"{CURATED}$daily"
 TABLES: Final = (EVENTS, DAILY)
 NAMESPACES: Final = (RAW, CURATED)
+#: The objects whose access every pod answers, by kind.
+GOVERNED: Final = frozendict(namespace=NAMESPACES, table=TABLES)
 TAG: Final = "first"
 ROLE: Final = "analysts"
 #: How long the warehouse keeps a dropped table: longer than any run of these phases.
 GRACE_DAYS: Final = 7
-#: The action every access question asks about.
 READ: Final = "can_read_data"
+#: Whoever holds a grant on a table has this action on the namespace above it.
+SEE: Final = "can_get_metadata"
+#: The action an access question asks about, by the kind of its object.
+ASKED_ACTION: Final = frozendict(namespace=SEE, table=READ)
 #: The catalog's default names for the estate and the estate's own warehouse in the authorization store.
 ESTATE_ROOT, ESTATE_WAREHOUSE = "estate:rask", "warehouse:lance_catalog"
 #: The development Dex's user for each part. The analyst reads through a role and the reader through a direct grant, the
@@ -64,8 +69,8 @@ PEOPLE: Final = frozendict(
     grantee="carol@example.com",
     stranger="bob@example.com",
 )
-#: The questions "may this person read this table" put to every pod.
-ASKED: Final = tuple((table, part) for table in TABLES for part in ("analyst", "reader", "stranger", "grantee"))
+#: The questions "may this person see this namespace" and "may this person read this table" put to every pod.
+ASKED: Final = tuple((kind, name, part) for kind, names in GOVERNED.items() for name in names for part in ("analyst", "reader", "stranger", "grantee"))
 CONTRACT: Final = frozendict(
     apiVersion="v3.0.2",
     kind="DataContract",
@@ -80,8 +85,6 @@ SETTLE_SECONDS: Final = 120.0
 #: missing its provenance, after `LANCE_COMMIT_RECONCILE_GRACE_SECONDS` (600 s by default). A wait that long would hide
 #: that the committing pod did not record its own.
 RUN_READ_SECONDS: Final = 20.0
-#: The one action that a `reader` grant on a table gives on the namespace above it.
-PARENT_ACTION: Final = "can_get_metadata"
 
 
 class DoorError(RuntimeError):
@@ -194,7 +197,8 @@ class TableState(_Record):
 class Asked(_Record):
     """One access question and its answer."""
 
-    table: str
+    #: The namespace or table asked about.
+    name: str
     part: str
     allowed: bool
 
@@ -206,6 +210,7 @@ class Estate(_Record):
     tables: dict[str, TableState]
     asked: list[Asked]
     #: The users who may take each action the pod's release defines, by `<kind> <name> <action>`. Empty where nobody may.
+    #: Who sees a namespace is in `asked` instead (`grants_on`).
     grants: dict[str, list[str]]
     assignees: list[str]
     labels: dict[str, Any]
@@ -273,9 +278,12 @@ def table_state(stock: lance_namespace.LanceNamespace, table: str) -> TableState
 
 
 def grants_on(admin: Caller, kind: str, name: str) -> dict[str, list[str]]:
-    """The users who may take each action on an object, by `<kind> <name> <action>`."""
+    """The users who may take each action on an object, by `<kind> <name> <action>`.
+
+    `SEE` on a namespace is left out: its listing does not name who sees the namespace through a grant inside it.
+    """
     listed = admin.call("POST", f"/management/v1/{kind}/{path(name)}/access/list", json={})
-    return {f"{kind} {name} {held['relation']}": sorted(held["users"]) for held in listed["grants"]}
+    return {f"{kind} {name} {held['relation']}": sorted(held["users"]) for held in listed["grants"] if (kind, held["relation"]) != ("namespace", SEE)}
 
 
 def assignees_of(admin: Caller, role: str) -> list[str]:
@@ -290,13 +298,15 @@ def read_estate(pod: Pod, *, people: dict[str, str], role: str) -> Estate:
     listed = {name: sorted(stock.list_tables(lance_namespace.ListTablesRequest(id=id_of(name))).tables) for name in NAMESPACES}
     asked = [
         Asked(
-            table=table,
+            name=name,
             part=part,
-            allowed=bool(admin.call("POST", f"/management/v1/table/{path(table)}/access/check", json={"user": people[part], "relation": READ})["allowed"]),
+            allowed=bool(
+                admin.call("POST", f"/management/v1/{kind}/{path(name)}/access/check", json={"user": people[part], "relation": ASKED_ACTION[kind]})["allowed"]
+            ),
         )
-        for table, part in ASKED
+        for kind, name, part in ASKED
     ]
-    grants = {**grants_on(admin, kind, name) for kind, names in (("namespace", NAMESPACES), ("table", TABLES)) for name in names}
+    grants = {**grants_on(admin, kind, name) for kind, names in GOVERNED.items() for name in names}
     tables = {table: table_state(stock, table) for table in TABLES}
     return Estate(
         listed=listed,
@@ -471,10 +481,10 @@ def seeded_shape(seeded: Seeded) -> list[str]:
     The later phases compare with the seed's record, so anything missing from it would go unchecked.
     """
     estate, people = seeded.estate, seeded.people
-    allowed = {(asked.table, asked.part): asked.allowed for asked in estate.asked}
-    expected_allowed = {(EVENTS, "reader"): True, (DAILY, "analyst"): True} | dict.fromkeys(
-        ((EVENTS, "analyst"), (EVENTS, "stranger"), (EVENTS, "grantee"), (DAILY, "reader"), (DAILY, "stranger"), (DAILY, "grantee")), False
-    )
+    allowed = {(asked.name, asked.part): asked.allowed for asked in estate.asked}
+    # The reader's one grant is on `EVENTS` and shows them `RAW`. The analyst's role is granted `CURATED`, `DAILY` with it.
+    may = {(RAW, "reader"), (EVENTS, "reader"), (CURATED, "analyst"), (DAILY, "analyst")}
+    expected_allowed = {(name, part): (name, part) in may for _, name, part in ASKED}
     # Each item: what the previous release read, and what the seed made.
     shape: dict[str, tuple[object, object]] = {
         "events versions": (estate.tables[EVENTS].versions, [1, 2, 3]),
@@ -490,7 +500,6 @@ def seeded_shape(seeded: Seeded) -> list[str]:
         "upstream tables": ([table["uuid"] for table in estate.upstream["tables"]], [estate.tables[EVENTS].uuid]),
         "trash": (sorted(str(entry["uuid"]) for entry in estate.trash), sorted([seeded.scratch_uuid, seeded.restored_uuid])),
         "reader rung": (sorted(reader_rung(estate, people)), sorted({*reader_rung(estate, people), READ})),
-        "direct reader's actions on the namespace above": (actions_of(estate, f"namespace {RAW}", people["reader"]), [PARENT_ACTION]),
     }
     return [f"seed: the {what} read back {read!r}, not what the seed made, {made!r}" for what, (read, made) in shape.items() if read != made]
 
@@ -595,6 +604,8 @@ def read_the_moves(pod: Pod, record: Seeded, *, label: str) -> list[str]:
 def after_writes(record: Seeded, written: Written, read: Estate) -> Estate:
     """What a pod should answer once both pods have written, worked out from the seed's record.
 
+    The grantee reads each table they were granted and sees the namespace above it.
+
     The grants, the new versions' provenance, the upstream links and the trash are copied from `read`, so comparing the
     result with `read` proves nothing about them. `added_grants`, `read_the_run` and `read_the_moves` check those.
     """
@@ -618,7 +629,8 @@ def after_writes(record: Seeded, written: Written, read: Estate) -> Estate:
         ),
     }
     granted = {written.old.granted, written.new.granted}
-    asked = [asked.model_copy(update={"allowed": True}) if asked.part == "grantee" and asked.table in granted else asked for asked in seeded.asked]
+    opened = granted | {table.rsplit(CATALOG_DELIMITER, 1)[0] for table in granted}
+    asked = [asked.model_copy(update={"allowed": True}) if asked.part == "grantee" and asked.name in opened else asked for asked in seeded.asked]
     return seeded.model_copy(
         update={
             "tables": tables,
@@ -637,25 +649,19 @@ def holders(estate: Estate) -> set[tuple[str, str]]:
     return {(key, user) for key, users in estate.grants.items() for user in users}
 
 
-def actions_of(estate: Estate, obj: str, user: str) -> list[str]:
-    """The actions `user` may take on `obj`, a `<kind> <name>`, sorted."""
-    return sorted(key.removeprefix(f"{obj} ") for key, holder in holders(estate) if holder == user and key.startswith(f"{obj} "))
-
-
 def reader_rung(estate: Estate, people: dict[str, str]) -> set[str]:
     """The actions a direct `reader` grant on a table gives, read off the seed's own grant on `EVENTS`."""
-    return set(actions_of(estate, f"table {EVENTS}", people["reader"]))
+    on_events = f"table {EVENTS} "
+    return {key.removeprefix(on_events) for key, user in holders(estate) if user == people["reader"] and key.startswith(on_events)}
 
 
 def added_grants(seeded: Estate, read: Estate, *, written: Sequence[PodWrite], people: dict[str, str], where: str) -> list[str]:
     """Who gained or lost an action since the seed, other than by the grants in `written`.
 
-    A `reader` grant on a table gives its actions there and `PARENT_ACTION` on the namespace above.
+    A `reader` grant on a table gives its actions there. That it also shows the namespace above is `after_writes`'s to say.
     """
     grantee, rung = people["grantee"], reader_rung(seeded, people)
-    given = {(f"table {write.granted} {action}", grantee) for write in written for action in rung} | {
-        (f"namespace {write.granted.rsplit(CATALOG_DELIMITER, 1)[0]} {PARENT_ACTION}", grantee) for write in written
-    }
+    given = {(f"table {write.granted} {action}", grantee) for write in written for action in rung}
     before, now = holders(seeded), holders(read)
     added = now - before
     return [

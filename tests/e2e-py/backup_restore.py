@@ -96,7 +96,7 @@ def after(dex: str, catalog: str, *, record: Seeded) -> After:
     move_the_trash(pod)
     late_uuid = write_raw(pod.pipeline.namespace(), LATE, range(900, 902), author=people["pipeline"])
     estate = read_estate(pod, people=people, role=record.role)
-    allowed = {(asked.table, asked.part): asked.allowed for asked in estate.asked}
+    allowed = {(asked.name, asked.part): asked.allowed for asked in estate.asked}
     wrote = {
         "events version": (estate.tables[EVENTS].version, inserted.version),
         "derived table version": (estate.tables[DAILY].version, run.version),
