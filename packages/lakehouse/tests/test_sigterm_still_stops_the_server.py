@@ -8,8 +8,7 @@ SIGKILLs, and the lifespan teardown never runs. The maintenance worker's memory 
 self, so on that lane it never recycles at all.
 
 A REAL uvicorn in a child process, because the defect is the handoff between two handlers and an
-in-process double of either one cannot see it (resilience.md §1 measured the process still alive 12 s
-after SIGTERM with the flag already flipped).
+in-process double of either one cannot see it.
 """
 
 import os
