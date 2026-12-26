@@ -12,7 +12,7 @@ sjobod:
 # connection's ServiceAccount token with a TokenReview and signs a short session for the user the table
 # `<sjobod>-nats-permissions` binds to that account. It holds every signing seed in its pod.
 signer:
-  image: localhost:5000/bus-signer:d2aea683c
+  image: localhost:5000/bus-signer:737273bc0
   replicas: 2
 
 nats:
