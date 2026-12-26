@@ -103,7 +103,7 @@ def published_key_fetch(store: SecretStore | None) -> Callable[[str], Mapping[st
 
     def fetch(identity: str) -> dict[str, str]:
         if store is None:
-            raise RuntimeError("this process is configured with no secret store (RASK_SECRET_STORE_ADDR is unset), so it has no secret to read")
+            raise RuntimeError("this process is configured with no secret store (SJOBOD_SECRET_STORE_ADDR is unset), so it has no secret to read")
         return store.read(signing_public_secret(identity), timeout=KEY_READ_TIMEOUT_SECONDS, retries=1)
 
     return fetch

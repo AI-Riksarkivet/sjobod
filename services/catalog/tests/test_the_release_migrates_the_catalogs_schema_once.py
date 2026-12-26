@@ -29,10 +29,10 @@ from tests.secret_store_double import SecretStoreDouble
 
 
 #: Makes the schema a newer release's, at a revision this image does not know. Each case adds the floor.
-_NEWER_RELEASE: Final = "UPDATE rask.alembic_version SET version_num = '9999'; UPDATE rask.schema_floor SET serves_from = "
+_NEWER_RELEASE: Final = "UPDATE sjobod.alembic_version SET version_num = '9999'; UPDATE sjobod.schema_floor SET serves_from = "
 
 #: The secret store's role for the migration Job's credential, which the chart names `<release>-migrator`.
-_ENGINE_ROLE = "rask-migrator"
+_ENGINE_ROLE = "sjobod-migrator"
 
 
 @pytest.fixture
@@ -46,7 +46,7 @@ def _waiting_on_a_lock(watcher: psycopg.Connection, migrator: IssuedCredential, 
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
         row = watcher.execute(
-            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND usename = %s AND application_name = 'rask-catalog-migrate' "
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND usename = %s AND application_name = 'sjobod-catalog-migrate' "
             "AND wait_event_type = 'Lock'",
             (migrator.username,),
         ).fetchone()
@@ -75,11 +75,11 @@ def _stage(catalog_database: PostgresDatabase, staging: LiteralString) -> None:
 def test_two_migrations_at_once_leave_the_schema_at_head(
     postgres: PostgresServer, catalog_database: PostgresDatabase, migrator: IssuedCredential, tmp_path: Path
 ) -> None:
-    _stage(catalog_database, "DROP SCHEMA rask CASCADE")
+    _stage(catalog_database, "DROP SCHEMA sjobod CASCADE")
     env = _migrator_env(postgres, catalog_database, migrator, tmp_path)
     with psycopg.connect(catalog_database.url) as holder, psycopg.connect(catalog_database.url, autocommit=True) as watcher:
         # An uncommitted schema of the same name makes both runs wait, so that they are under way at once.
-        holder.execute("CREATE SCHEMA rask")
+        holder.execute("CREATE SCHEMA sjobod")
         runs = [
             subprocess.Popen([sys.executable, "-m", "catalog.schema", "migrate"], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
             for _ in range(2)
@@ -89,7 +89,7 @@ def test_two_migrations_at_once_leave_the_schema_at_head(
         answers = [run.communicate(timeout=60) for run in runs]
 
     with psycopg.connect(catalog_database.url) as superuser:
-        floor = superuser.execute("SELECT serves_from FROM rask.schema_floor").fetchall()
+        floor = superuser.execute("SELECT serves_from FROM sjobod.schema_floor").fetchall()
     assert ([(run.returncode, out) for run, (out, _) in zip(runs, answers, strict=True)], floor) == (
         [(0, "the catalog's database schema is at revision 0049\n"), (0, "the catalog's database schema is at revision 0049\n")],
         [("0032",)],
@@ -130,7 +130,7 @@ def test_a_migration_against_a_schema_a_newer_release_migrated_applies_nothing(
     run = subprocess.run([sys.executable, "-m", "catalog.schema", "migrate"], env=env, capture_output=True, text=True, timeout=60)
 
     with psycopg.connect(catalog_database.url) as superuser:
-        held = superuser.execute("SELECT version_num, serves_from FROM rask.alembic_version, rask.schema_floor").fetchall()
+        held = superuser.execute("SELECT version_num, serves_from FROM sjobod.alembic_version, sjobod.schema_floor").fetchall()
     assert ((run.returncode, run.stdout, run.stderr), held) == (answer, [("9999", floor)])
 
 
@@ -139,13 +139,13 @@ def test_a_migration_against_a_schema_a_newer_release_migrated_applies_nothing(
     [
         pytest.param(
             "migrate",
-            "DROP SCHEMA rask CASCADE",
-            'the catalog\'s database refused: role "rask_absent" does not exist: UndefinedObject (SQLSTATE 42704)\n',
+            "DROP SCHEMA sjobod CASCADE",
+            'the catalog\'s database refused: role "sjobod_absent" does not exist: UndefinedObject (SQLSTATE 42704)\n',
             id="a-revision-granting-to-a-role-the-database-does-not-know",
         ),
         pytest.param(
             "wait",
-            "REVOKE SELECT ON rask.alembic_version FROM rask_catalog",
+            "REVOKE SELECT ON sjobod.alembic_version FROM sjobod_catalog",
             "the catalog's database refused: permission denied for table alembic_version: InsufficientPrivilege (SQLSTATE 42501)\n",
             id="a-pod-whose-role-may-not-read-the-schemas-revision",
         ),
@@ -157,7 +157,7 @@ def test_a_refusal_of_the_database_ends_the_command_at_once_on_one_line(
     """A misspelled role or a missing grant is no outage, so the command does not wait for it to pass."""
     _stage(catalog_database, staging)
     env = (
-        {**_migrator_env(postgres, catalog_database, migrator, tmp_path), "RASK_DATABASE_CATALOG_ROLE": "rask_absent"}
+        {**_migrator_env(postgres, catalog_database, migrator, tmp_path), "SJOBOD_DATABASE_CATALOG_ROLE": "sjobod_absent"}
         if command == "migrate"
         else dict(os.environ)
     )
@@ -170,14 +170,14 @@ def test_a_refusal_of_the_database_ends_the_command_at_once_on_one_line(
 def test_a_migration_whose_change_waits_past_its_lock_bound_ends_on_one_line_and_applies_nothing(
     postgres: PostgresServer, catalog_database: PostgresDatabase, migrator: IssuedCredential, tmp_path: Path
 ) -> None:
-    _stage(catalog_database, "DROP SCHEMA rask CASCADE")
+    _stage(catalog_database, "DROP SCHEMA sjobod CASCADE")
     env = _migrator_env(postgres, catalog_database, migrator, tmp_path)
     with psycopg.connect(catalog_database.url) as holder:
         # An uncommitted schema of the same name, held past the ten seconds the migration waits for a lock.
-        holder.execute("CREATE SCHEMA rask")
+        holder.execute("CREATE SCHEMA sjobod")
         run = subprocess.run([sys.executable, "-m", "catalog.schema", "migrate"], env=env, capture_output=True, text=True, timeout=60)
         holder.rollback()
-        applied = holder.execute("SELECT to_regnamespace('rask') IS NOT NULL").fetchone()
+        applied = holder.execute("SELECT to_regnamespace('sjobod') IS NOT NULL").fetchone()
 
     # The server also sends a CONTEXT, which quotes values of the row it waited on. It must not be printed.
     assert (run.returncode, run.stdout, run.stderr, applied) == (
@@ -198,20 +198,20 @@ def test_a_migration_stopped_by_sigterm_ends_its_store_login_and_applies_nothing
 ) -> None:
     """The kubelet stops a Job at its deadline or when its node is drained. Ending the login to the secret store revokes
     the database credential issued under it."""
-    _stage(catalog_database, "DROP SCHEMA rask CASCADE")
+    _stage(catalog_database, "DROP SCHEMA sjobod CASCADE")
     issuing = secret_store.issue(_ENGINE_ROLE, username=migrator.username, password=migrator.password)
-    monkeypatch.delenv("RASK_DATABASE_CREDENTIALS_DIR")
+    monkeypatch.delenv("SJOBOD_DATABASE_CREDENTIALS_DIR")
     for name, value in postgres.migrate_settings_from_the_store(catalog_database.name, _ENGINE_ROLE).model_dump(by_alias=True, exclude_none=True).items():
         monkeypatch.setenv(name, str(value))
     with psycopg.connect(catalog_database.url) as holder, psycopg.connect(catalog_database.url, autocommit=True) as watcher:
         # An uncommitted schema of the same name makes the migration wait, so that it is under way when it is stopped.
-        holder.execute("CREATE SCHEMA rask")
+        holder.execute("CREATE SCHEMA sjobod")
         stopper = threading.Thread(target=_stop_once_waiting, args=(watcher, migrator))
         stopper.start()
         code = main(["migrate"])
         stopper.join(timeout=60)
         holder.rollback()
-        applied = watcher.execute("SELECT to_regnamespace('rask') IS NOT NULL").fetchone()
+        applied = watcher.execute("SELECT to_regnamespace('sjobod') IS NOT NULL").fetchone()
 
     assert (code, capsys.readouterr().err, issuing.call_count, secret_store.revoke_self.call_count, applied) == (
         1,
@@ -249,4 +249,4 @@ def test_a_floor_the_schema_cannot_take_refuses_the_migration_and_records_nothin
         engine.dispose()
 
     with psycopg.connect(catalog_database.url) as superuser:
-        assert superuser.execute("SELECT serves_from FROM rask.schema_floor").fetchall() == [("0032",)]
+        assert superuser.execute("SELECT serves_from FROM sjobod.schema_floor").fetchall() == [("0032",)]

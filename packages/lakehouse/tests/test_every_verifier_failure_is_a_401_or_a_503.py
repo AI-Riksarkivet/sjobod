@@ -66,7 +66,7 @@ from tests.app_state import app_of
 from tests.exported_points import Exported
 
 
-AUDIENCE = "rask"
+AUDIENCE = "sjobod"
 KID = "signing-1"
 DISCOVERY_PATH = "/.well-known/openid-configuration"
 JWKS_PATH = "/jwks"

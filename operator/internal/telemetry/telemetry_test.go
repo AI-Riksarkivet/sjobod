@@ -18,7 +18,7 @@ import (
 	metricspb "go.opentelemetry.io/proto/otlp/metrics/v1"
 	"google.golang.org/protobuf/proto"
 
-	"rask.dev/operator/internal/telemetry"
+	"sjobod.dev/operator/internal/telemetry"
 )
 
 // gateway stands in for the platform's: it takes only what bears the pod's token, and keeps the text of each log record

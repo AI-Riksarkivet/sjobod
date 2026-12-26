@@ -1,4 +1,4 @@
-"""The rows of `rask.clone_endings`, each naming the tags to release when a registered shallow clone ends.
+"""The rows of `sjobod.clone_endings`, each naming the tags to release when a registered shallow clone ends.
 
 A clone holds a tag on every table it reads from, so that its files are not cleaned up. A tag left behind after the clone is
 gone would keep its source from ever being destroyed. So a door files an ending before it removes the clone and deletes the

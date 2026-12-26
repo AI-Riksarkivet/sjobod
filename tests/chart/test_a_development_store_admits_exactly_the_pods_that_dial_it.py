@@ -18,7 +18,7 @@ from tests.chart import chart_render
 #: `nats.url` is set again because every render `--set`s another address, which outranks the values file's.
 _DEPLOYED: tuple[str, ...] = (
     "--set", "image.localImages=true", "-f", str(chart_render.REPO / "deploy/values-local.yaml"),
-    "--set", "networkPolicy.enabled=true", "--set-string", "nats.url=nats://rask-nats:4222",
+    "--set", "networkPolicy.enabled=true", "--set-string", "nats.url=nats://sjobod-nats:4222",
 )  # fmt: skip
 
 #: The fixtures installed into the release's namespace, each with the values that run all its pods.
@@ -39,9 +39,9 @@ class _Store(BaseModel):
 
 
 _STORES: dict[str, _Store] = {
-    "object store": _Store(component="rustfs", port=9000, service="rask-rustfs"),
-    "bus": _Store(component="nats", port=4222, service="rask-nats"),
-    "secret store": _Store(component="openbao", port=8200, service="rask-openbao"),
+    "object store": _Store(component="rustfs", port=9000, service="sjobod-rustfs"),
+    "bus": _Store(component="nats", port=4222, service="sjobod-nats"),
+    "secret store": _Store(component="openbao", port=8200, service="sjobod-openbao"),
 }
 
 
@@ -83,7 +83,7 @@ def _pods(docs: tuple[dict, ...]) -> list[_Pod]:
 
 
 def _names(pod: _Pod, service: str) -> bool:
-    """Whether the pod names `service`, and not only a longer name it is part of (`rask-nats-box`)."""
+    """Whether the pod names `service`, and not only a longer name it is part of (`sjobod-nats-box`)."""
     return re.search(rf"(?<![\w-]){re.escape(service)}(?![\w-])", pod.spec) is not None
 
 
@@ -137,7 +137,7 @@ def test_a_development_store_admits_exactly_the_pods_that_dial_it(store: str) ->
     carried_by_no_pod = [way for peer in peers for way in _each_way_in(peer) if not _admitted([way], pods)]
 
     # The catalog dials every store; without it the walk read no pod at all.
-    assert "Deployment/rask-catalog" in dialers, f"{store}: dialers read as {sorted(dialers)}"
+    assert "Deployment/sjobod-catalog" in dialers, f"{store}: dialers read as {sorted(dialers)}"
     assert (sorted(admitted - dialers), sorted(dialers - admitted)) == ([], []), f"{store}: admitted and not dialling it, then dialling it and not admitted"
     assert carried_by_no_pod == [], f"{store}: the door admits peers no pod of the namespace is"
 

@@ -53,8 +53,8 @@ def _rows(*ids: int) -> bytes:
 def _run(label: str, *inputs: str) -> dict[str, str]:
     """The headers a pipeline's write names its run and inputs in, each input read at version 1."""
     named = [{"table": name.split("$"), "version": 1} for name in inputs]
-    return {**_ARROW, "x-rask-run-id": "4c1e3c6a-6d0b-4e0f-9a51-3b7e0f0d2a11", "x-rask-job-namespace": "pipelines", "x-rask-job": label} | (
-        {"x-rask-inputs": json.dumps(named)} if named else {}
+    return {**_ARROW, "x-sjobod-run-id": "4c1e3c6a-6d0b-4e0f-9a51-3b7e0f0d2a11", "x-sjobod-job-namespace": "pipelines", "x-sjobod-job": label} | (
+        {"x-sjobod-inputs": json.dumps(named)} if named else {}
     )
 
 
@@ -90,7 +90,7 @@ def _written(page: dict[str, Any]) -> list[tuple[str, str]]:
     for served in page["events"]:
         event = served["event"]["data"]
         dataset = event["outputs"][0] if "outputs" in event else event["dataset"]
-        lance = (event.get("run") or {}).get("facets", {}).get("rask_lance") or dataset["facets"]["rask_lance"]
+        lance = (event.get("run") or {}).get("facets", {}).get("sjobod_lance") or dataset["facets"]["sjobod_lance"]
         found.append((dataset["name"], lance["operation"]))
     return found
 
@@ -245,8 +245,8 @@ def test_the_filters_keep_a_tables_or_a_namespaces_events_and_a_page_that_served
 def test_the_event_feed_account_reads_every_event_and_one_naming_no_table(catalog: GovernedCatalog, bus: BusDouble) -> None:
     catalog.ok(f"/v1/table/{_RAW}/create", "alice", content=_rows(1), headers=_ARROW)
     tableless = {"eventType": "COMPLETE", "eventTime": "2026-11-30T12:00:00+00:00", "run": {"runId": "r-1", "facets": {}}, "job": {}, "outputs": []}
-    bus.take(_TOPIC, {"specversion": "1.0", "id": "r-1@COMPLETE", "source": "rask/elsewhere", "type": "rask.lineage.run.complete.v1", "data": tableless})
-    catalog.store.write((catalog.person("erin"), "event_reader", "estate:rask"))
+    bus.take(_TOPIC, {"specversion": "1.0", "id": "r-1@COMPLETE", "source": "sjobod/elsewhere", "type": "sjobod.lineage.run.complete.v1", "data": tableless})
+    catalog.store.write((catalog.person("erin"), "event_reader", "estate:sjobod"))
 
     every = _read(catalog, "erin")
     owner = _read(catalog, "alice")
@@ -262,10 +262,11 @@ def test_a_page_judged_per_table_names_at_most_one_batch_of_tables(catalog: Gove
     uuids = [f"00000000-0000-4000-8000-{n:012d}" for n in range(batch + 5)]
     for n, table_uuid in enumerate(uuids):
         bus.take(
-            _TOPIC, {"specversion": "1.0", "id": f"run-{n}@COMPLETE", "source": "rask", "type": "rask.lineage", "data": _announcement(n, "alice", table_uuid)}
+            _TOPIC,
+            {"specversion": "1.0", "id": f"run-{n}@COMPLETE", "source": "sjobod", "type": "sjobod.lineage", "data": _announcement(n, "alice", table_uuid)},
         )
     catalog.store.write(*((catalog.person("bob"), "reader", fga_ids.table_object(table_uuid)) for table_uuid in uuids if table_uuid != uuids[7]))
-    catalog.store.write((catalog.person("erin"), "event_reader", "estate:rask"))
+    catalog.store.write((catalog.person("erin"), "event_reader", "estate:sjobod"))
 
     every = _read(catalog, "erin", since=0, limit=commit_events.MAX_LIMIT)
     oldest = _read(catalog, "bob", since=0, limit=commit_events.MAX_LIMIT)
@@ -280,15 +281,15 @@ def test_a_page_judged_per_table_names_at_most_one_batch_of_tables(catalog: Gove
     assert ([served["seq"] for served in newest["events"]], newest["cursor"]) == ([seq for seq in seqs[-batch:] if seq != hidden], seqs[-1])
 
 
-CATALOG = "kubernetes~system:serviceaccount:default:rask-sa-catalog"
-MAINTENANCE = "kubernetes~system:serviceaccount:default:rask-sa-maintenance"
+CATALOG = "kubernetes~system:serviceaccount:default:sjobod-sa-catalog"
+MAINTENANCE = "kubernetes~system:serviceaccount:default:sjobod-sa-maintenance"
 _TABLE_UUID = "0b7f6a0e-6a52-4c7a-9a64-3f2d6a1c9e10"
 
 
 def _announcement(n: int, author: str, table_uuid: str) -> dict[str, Any]:
     """An OpenLineage run announcing version `n` of the table `table_uuid`, authored by `author`."""
-    output = {"namespace": "lance-namespace://catalog", "name": "lance_catalog$db$t", "facets": {"rask_lance": {"tableUuid": table_uuid}}}
-    facets = {"rask_author": {"name": author, "sub": author}, "rask_lance": {"operation": "insert", "version": n}}
+    output = {"namespace": "lance-namespace://catalog", "name": "lance_catalog$db$t", "facets": {"sjobod_lance": {"tableUuid": table_uuid}}}
+    facets = {"sjobod_author": {"name": author, "sub": author}, "sjobod_lance": {"operation": "insert", "version": n}}
     return {"eventType": "COMPLETE", "eventTime": "2026-11-30T12:00:00+00:00", "run": {"runId": f"run-{n}", "facets": facets}, "outputs": [output]}
 
 
@@ -303,7 +304,9 @@ class _Replicas:
     def publish(self, *events: dict[str, Any]) -> None:
         """Put `events` on the commit topic's stream, each in its envelope."""
         for event in events:
-            self.bus.take(_TOPIC, {"specversion": "1.0", "id": f"{event['run']['runId']}@COMPLETE", "source": "rask", "type": "rask.lineage", "data": event})
+            self.bus.take(
+                _TOPIC, {"specversion": "1.0", "id": f"{event['run']['runId']}@COMPLETE", "source": "sjobod", "type": "sjobod.lineage", "data": event}
+            )
 
     def signed(self, n: int, by: str, table_uuid: str = _TABLE_UUID) -> dict[str, Any]:
         return self.signers[by].sign(_announcement(n, by, table_uuid))
@@ -328,8 +331,8 @@ def replicas(
     import catalog.main
 
     signers = {identity: event_signer(identity) for identity in (CATALOG, MAINTENANCE)}
-    projected = tmp_path / "projected-rask-object-store-token"
-    projected.write_text("projected-for-rask-object-store")
+    projected = tmp_path / "projected-sjobod-object-store-token"
+    projected.write_text("projected-for-sjobod-object-store")
     monkeypatch.delenv("LANCE_S3_ACCESS_KEY_ID", raising=False)
     monkeypatch.delenv("LANCE_S3_SECRET_ACCESS_KEY", raising=False)
     env = {
@@ -338,11 +341,11 @@ def replicas(
         "LANCE_S3_WEB_IDENTITY_TOKEN_FILE": str(projected),
         "LANCE_S3_STS_ENDPOINT": two_stores.url,
         "LANCE_S3_ASSUME_ROLE_ARN": two_stores.role_on(two_stores.estate_bucket),
-        "RASK_BUS_URL": "nats://bus.test:4222",
-        "RASK_BUS_USER": "catalog",
-        "RASK_SIGNATURE_DOORS": "enforce",
-        "RASK_EVENT_SIGNERS": json.dumps([CATALOG, MAINTENANCE]),
-        "RASK_EVENT_DELEGATORS": json.dumps([CATALOG]),
+        "SJOBOD_BUS_URL": "nats://bus.test:4222",
+        "SJOBOD_BUS_USER": "catalog",
+        "SJOBOD_SIGNATURE_DOORS": "enforce",
+        "SJOBOD_EVENT_SIGNERS": json.dumps([CATALOG, MAINTENANCE]),
+        "SJOBOD_EVENT_DELEGATORS": json.dumps([CATALOG]),
     }
     for name, value in env.items():
         monkeypatch.setenv(name, value)
@@ -429,7 +432,7 @@ def test_a_filtered_page_checks_no_signature_of_an_event_naming_other_tables(rep
     followed = "lance_catalog$db$followed"
     assert first.post("/v1/namespace/lance_catalog$db/create", json={}).status_code == 200
     assert first.post(f"/v1/table/{followed}/create", content=_rows(1), headers=_ARROW).status_code == 200
-    uuid = first.post(f"/v1/table/{followed}/describe", json={}).json()["properties"]["rask.uuid"]
+    uuid = first.post(f"/v1/table/{followed}/describe", json={}).json()["properties"]["sjobod.uuid"]
     replicas.publish(replicas.signed(1, CATALOG, uuid), replicas.signed(2, CATALOG), replicas.signed(3, MAINTENANCE), replicas.signed(4, MAINTENANCE, uuid))
 
     page = replicas.read(1, 0, table=followed)

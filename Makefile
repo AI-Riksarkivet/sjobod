@@ -4,7 +4,7 @@ help:
 	@echo "Targets:"
 	@echo "  install build test lint fmt clean"
 	@echo "  typecheck knip check ci   frontend-check frontend-build"
-	@echo "  dev                                    — the console (Vite HMR, /api → RASK_EDGE_URL)"
+	@echo "  dev                                    — the console (Vite HMR, /api → SJOBOD_EDGE_URL)"
 	@echo "  dev-k3s                                — the console against the IN-CLUSTER edge (Traefik, port-forwarded)"
 	@echo "  console-image                          — the console's static-file image (web + serve.ts), as an OCI tarball"
 	@echo "  docs                                   — the documentation site, into site/"
@@ -92,6 +92,7 @@ lint: $(SHELLCHECK_BIN)
 	uv run python scripts/lakehouse_names_no_client.py
 	uv run python scripts/code_names_no_reference_product.py
 	uv run python scripts/the_repository_names_no_institution.py
+	uv run python scripts/the_former_name_is_gone.py
 	uv run python scripts/the_lakehouse_runs_no_dapr.py
 	uv run python scripts/one_audit_writer.py
 	uv run yamllint --strict chart deploy operator/charts
@@ -297,8 +298,8 @@ claude-bootstrap:
 
 # ---- the console (one SvelteKit single-page app) --------------------------
 # Vite serves `frontend/console/dev/config.json` as /config.json, and its issuer must be DEV_ISSUER, the one the estate's
-# tokens name. RASK_EDGE_URL (default :8080) must serve both the issuer and /api/*.
-dev:                  # the console with Vite HMR, /api → RASK_EDGE_URL, signing in at the issuer dev/config.json names
+# tokens name. SJOBOD_EDGE_URL (default :8080) must serve both the issuer and /api/*.
+dev:                  # the console with Vite HMR, /api → SJOBOD_EDGE_URL, signing in at the issuer dev/config.json names
 	bun --cwd=frontend run dev
 
 # Seconds dev-k3s waits for the issuer and the edge. The route publishes no health probe, so the edge counts as up when the
@@ -309,7 +310,7 @@ dev-k3s:              # the console with Vite HMR against the cluster's edge and
 	    case "$$(curl -s -o /dev/null -w '%{http_code}' 'http://localhost:8080/api/catalog/management/v1/commit-events?limit=1')" in 200|401) ;; *) false ;; esac; }; \
 	if serves; then \
 	  echo "==> :8080 already serves the issuer and the edge; using it"; \
-	  RASK_EDGE_URL=http://localhost:8080 bun --cwd=frontend run dev; \
+	  SJOBOD_EDGE_URL=http://localhost:8080 bun --cwd=frontend run dev; \
 	else \
 	  echo "==> port-forward kube-system/traefik → http://localhost:8080 (Ctrl-C stops both)"; \
 	  $(KUBECTL) -n kube-system port-forward svc/traefik 8080:80 >/dev/null 2>&1 & \
@@ -320,7 +321,7 @@ dev-k3s:              # the console with Vite HMR against the cluster's edge and
 	    [ "$$(date +%s)" -lt "$$deadline" ] || { echo "!! :8080 did not serve both the issuer and the catalog's /api/catalog/management/v1/commit-events within $(DEV_K3S_WAIT) s"; exit 1; }; \
 	    sleep 1; done; \
 	  echo "==> issuer and edge reachable; starting the console (Vite HMR)"; \
-	  RASK_EDGE_URL=http://localhost:8080 bun --cwd=frontend run dev; \
+	  SJOBOD_EDGE_URL=http://localhost:8080 bun --cwd=frontend run dev; \
 	fi
 
 frontend-build:       # production-build the console
@@ -377,14 +378,14 @@ release-handoff: ## A release signs only the images its scan returned, and a cha
 # ---- local k3s ------------------------------------------------------------
 # `make k3s-install` writes this copy of the admin kubeconfig.
 KUBECONFIG ?= $(HOME)/.kube/k3s.yaml
-# The fixtures rask reaches by name (rask-rustfs, rask-dex, rask-openbao, rask-nats) install into `default`, so the release
+# The fixtures Sjöbod reaches by name (sjobod-rustfs, sjobod-dex, sjobod-openbao, sjobod-nats) install into `default`, so the release
 # must be there too, whatever namespace the kubeconfig's context names.
 RELEASE_NAMESPACE ?= default
 # scripts/helm.sh and scripts/fixtures.sh refuse a kubeconfig whose context is not this one, instead of installing on
 # another cluster. For another estate, name both: `make k3s-up KUBECONFIG=<file> K3S_CONTEXT=<ctx>`.
 K3S_CONTEXT ?= default
-HELM ?= KUBECONFIG=$(KUBECONFIG) RASK_EXPECT_CONTEXT=$(K3S_CONTEXT) HELM_NAMESPACE=$(RELEASE_NAMESPACE) ./scripts/helm.sh
-FIXTURES_SH ?= KUBECONFIG=$(KUBECONFIG) RASK_EXPECT_CONTEXT=$(K3S_CONTEXT) ./scripts/fixtures.sh
+HELM ?= KUBECONFIG=$(KUBECONFIG) SJOBOD_EXPECT_CONTEXT=$(K3S_CONTEXT) HELM_NAMESPACE=$(RELEASE_NAMESPACE) ./scripts/helm.sh
+FIXTURES_SH ?= KUBECONFIG=$(KUBECONFIG) SJOBOD_EXPECT_CONTEXT=$(K3S_CONTEXT) ./scripts/fixtures.sh
 KUBECTL ?= KUBECONFIG=$(KUBECONFIG) kubectl --namespace $(RELEASE_NAMESPACE)
 # The images k3s-up deploys. The catalog and maintenance both run lance-rest-catalog.
 K3S_IMAGES = web-console lance-rest-catalog
@@ -415,13 +416,13 @@ DEV_NODE_IP         ?= $(shell $(KUBECTL) get nodes -o jsonpath='{.items[0].stat
 DEV_STORE_NODE_PORT := $(shell sed -n 's/^nodePort: *//p' deploy/fixtures/rustfs/chart/values.yaml)
 DEV_VENDED_ENDPOINT ?= http://$(DEV_NODE_IP):$(DEV_STORE_NODE_PORT)
 
-# nats, postgres, rustfs and openbao start only once rask is installed, which renders their credentials and seed scripts.
+# nats, postgres, rustfs and openbao start only once Sjöbod is installed, which renders their credentials and seed scripts.
 FIXTURES ?= external-secrets nats postgres dex rustfs openbao observability
 
 # The CA of the dev bus's client port, over which the object store publishes its events.
-DEV_BUS_CA := rask-nats-ca
+DEV_BUS_CA := sjobod-nats-ca
 
-# Values files from outside this repository, for what a client needs an install to carry: for the rask release, the Dex
+# Values files from outside this repository, for what a client needs an install to carry: for the Sjöbod release, the Dex
 # fixture (a sign-in client), the secret store fixture (a `clients` entry) and the operator (a namespace to watch). Each
 # is a list of paths, and every `make k3s-up` must name them again. A value k3s-up passes with `--set` wins over them.
 K3S_EXTRA_VALUES ?=
@@ -443,7 +444,7 @@ k3s-extra-values-check: ## Refuse a values file K3S_EXTRA_VALUES, K3S_DEX_EXTRA_
 	@for f in $(K3S_EXTRA_VALUES) $(K3S_DEX_EXTRA_VALUES) $(K3S_OPENBAO_EXTRA_VALUES) $(K3S_OPERATOR_EXTRA_VALUES); do [ -r "$$f" ] || { echo "values file '$$f' (K3S_EXTRA_VALUES / K3S_DEX_EXTRA_VALUES / K3S_OPENBAO_EXTRA_VALUES / K3S_OPERATOR_EXTRA_VALUES) is not readable from $(CURDIR)" >&2; exit 1; }; done
 	@for f in $(K3S_OPENBAO_EXTRA_VALUES); do uv run --no-sync python -c "$$OPENBAO_CLIENT_FILE_CHECK" "$$f" || exit 1; done
 
-k3s-fixtures: k3s-extra-values-check ## Install the development fixtures (FIXTURES) as their own releases, before the rask chart
+k3s-fixtures: k3s-extra-values-check ## Install the development fixtures (FIXTURES) as their own releases, before the Sjöbod chart
 	$(if $(filter-out dex nats rustfs openbao,$(FIXTURES)),$(FIXTURES_SH) $(filter-out dex nats rustfs openbao,$(FIXTURES)))
 	$(if $(filter nats,$(FIXTURES)),$(FIXTURES_SH) nats -- --set nats.auth.server=true)
 	$(if $(filter rustfs,$(FIXTURES)),$(FIXTURES_SH) rustfs -- --set-string events.busCa=$(DEV_BUS_CA))
@@ -478,13 +479,13 @@ k3s-values-check: k3s-extra-values-check ## Refuse to compose the release's valu
 
 k3s-up: k3s-fixtures k3s-deps k3s-stem-check k3s-values-check ## Install fixtures, vendor deps, then install/upgrade the release from git's values and wait for the catalog
 	@$(K3S_PINS_CHECK)
-	KUBECONFIG=$(KUBECONFIG) NAMESPACE=$(RELEASE_NAMESPACE) ./scripts/wake_first_install.sh rask & \
-	$(HELM) upgrade --install rask ./chart --wait --wait-for-jobs --timeout 20m --take-ownership $(K3S_VALUES)
-	$(KUBECTL) rollout status deploy/rask-catalog --timeout=300s
-	$(KUBECTL) rollout status deploy/rask-catalog-rows --timeout=300s
-	@# The bus fixture's install does not wait for the bus, whose pods start once rask is installed.
-	$(if $(filter nats,$(FIXTURES)),$(KUBECTL) rollout status statefulset/rask-nats --timeout=300s)
-	$(if $(filter nats,$(FIXTURES)),$(KUBECTL) rollout status deploy/rask-nats-signer --timeout=300s)
+	KUBECONFIG=$(KUBECONFIG) NAMESPACE=$(RELEASE_NAMESPACE) ./scripts/wake_first_install.sh sjobod & \
+	$(HELM) upgrade --install sjobod ./chart --wait --wait-for-jobs --timeout 20m --take-ownership $(K3S_VALUES)
+	$(KUBECTL) rollout status deploy/sjobod-catalog --timeout=300s
+	$(KUBECTL) rollout status deploy/sjobod-catalog-rows --timeout=300s
+	@# The bus fixture's install does not wait for the bus, whose pods start once Sjöbod is installed.
+	$(if $(filter nats,$(FIXTURES)),$(KUBECTL) rollout status statefulset/sjobod-nats --timeout=300s)
+	$(if $(filter nats,$(FIXTURES)),$(KUBECTL) rollout status deploy/sjobod-nats-signer --timeout=300s)
 	@$(MAKE) --no-print-directory k3s-images-check
 	@echo "API → http://<node-ip>/api/catalog/v1/… and /api/catalog/management/v1/commit-events   (host-less routes on Traefik's Gateway; over VS Code/ssh -L forward port 80 → http://localhost:<port>/)"
 
@@ -494,28 +495,28 @@ K3S_OPERATOR_VALUES ?= deploy/operator/values-local.yaml
 K3S_OPERATOR_NAMESPACES ?= deploy/operator/namespaces-local.yaml
 k3s-operator: k3s-extra-values-check ## Install or upgrade the operator's CRD release and its own release from deploy/operator/values-local.yaml and K3S_OPERATOR_EXTRA_VALUES, after the namespaces it watches
 	$(KUBECTL) apply $(foreach f,$(K3S_OPERATOR_NAMESPACES),-f $(f))
-	$(HELM) upgrade --install rask-operator-crds ./operator/charts/rask-operator-crds --reset-values --wait
-	$(HELM) upgrade --install rask-operator ./operator/charts/rask-operator --reset-values -f $(K3S_OPERATOR_VALUES) $(foreach f,$(K3S_OPERATOR_EXTRA_VALUES),-f $(f)) --wait --timeout 5m
+	$(HELM) upgrade --install sjobod-operator-crds ./operator/charts/sjobod-operator-crds --reset-values --wait
+	$(HELM) upgrade --install sjobod-operator ./operator/charts/sjobod-operator --reset-values -f $(K3S_OPERATOR_VALUES) $(foreach f,$(K3S_OPERATOR_EXTRA_VALUES),-f $(f)) --wait --timeout 5m
 
 K3S_TENANTS ?= deploy/tenants/local.yaml deploy/tenants/e2e-suites.yaml
 
-k3s-tenants: ## Apply the estate's tenant resources (K3S_TENANTS) for the rask operator to reconcile, and wait until each is Ready
+k3s-tenants: ## Apply the estate's tenant resources (K3S_TENANTS) for the Sjöbod operator to reconcile, and wait until each is Ready
 	$(KUBECTL) apply $(foreach f,$(K3S_TENANTS),-f $(f))
 	$(KUBECTL) wait --for=condition=Ready --timeout=5m $(foreach f,$(K3S_TENANTS),-f $(f))
 
 helm-history: ## The release's last MAX=10 revisions
-	$(HELM) history rask --max $(or $(MAX),10)
+	$(HELM) history sjobod --max $(or $(MAX),10)
 
 helm-rollback: ## Roll the release back to REV=<revision> (a killed upgrade leaves it pending-upgrade until this runs)
 	@test -n "$(REV)" || { echo "!! make helm-rollback REV=<revision>   (make helm-history lists them)" >&2; exit 1; }
-	$(HELM) rollback rask $(REV) --wait
+	$(HELM) rollback sjobod $(REV) --wait
 
-k3s-values: k3s-values-check ## Print the values `make k3s-up` supplies, as `helm get values rask -o json` reads them (a server dry run: writes nothing)
+k3s-values: k3s-values-check ## Print the values `make k3s-up` supplies, as `helm get values sjobod -o json` reads them (a server dry run: writes nothing)
 	@$(K3S_PINS_CHECK)
-	@$(HELM) upgrade --install rask ./chart --dry-run=server -o json $(K3S_VALUES) | jq -S .config
+	@$(HELM) upgrade --install sjobod ./chart --dry-run=server -o json $(K3S_VALUES) | jq -S .config
 
 k3s-images-check: ## Check that every running pod's own images are the ones deploy/values-live-pins.yaml pins
-	@$(KUBECTL) get pods -l app.kubernetes.io/instance=rask -o json | uv run python scripts/k3s_pods_run_the_pinned_images.py $(K3S_PINS)
+	@$(KUBECTL) get pods -l app.kubernetes.io/instance=sjobod -o json | uv run python scripts/k3s_pods_run_the_pinned_images.py $(K3S_PINS)
 
 k3s-stem-check: ## Refuse an upgrade while any image stem runs more than one tag
 	@# The chart takes one tag per image stem, so an upgrade would silently revert a workload that `kubectl set image` had
@@ -531,7 +532,7 @@ k3s-converge: k3s-values-check ## Move every workload of an image stem to one ta
 	@test -n "$(TAG)" || { echo "!! TAG is required, e.g. make k3s-converge TAG=main-$$(git rev-parse --short=8 HEAD)"; exit 2; }
 	@./scripts/k3s-pins.sh --tag $(or $(STEM),lance-rest-catalog)=$(TAG) $(K3S_PINS)
 	@$(K3S_PINS_CHECK)
-	$(HELM) upgrade --install rask ./chart --wait --wait-for-jobs --timeout 20m --take-ownership $(K3S_VALUES)
+	$(HELM) upgrade --install sjobod ./chart --wait --wait-for-jobs --timeout 20m --take-ownership $(K3S_VALUES)
 	@# The check reads every stem, and another one being split does not make this upgrade a failure, so it only reports.
 	@# No backticks in these messages: the shell would run what they hold.
 	@if KUBECONFIG=$(KUBECONFIG) ./scripts/k3s-pins.sh --check-only; then \
@@ -544,8 +545,8 @@ k3s-converge: k3s-values-check ## Move every workload of an image stem to one ta
 k9s: bootstrap ## Browse the k3s cluster in k9s (the chart's NOTES.txt points here)
 	@KUBECONFIG=$(KUBECONFIG) $(LOCALBIN)/k9s
 
-k3s-down: ## Uninstall the rask release (the fixtures and their volumes stay)
-	$(HELM) uninstall rask --ignore-not-found --wait
+k3s-down: ## Uninstall the Sjöbod release (the fixtures and their volumes stay)
+	$(HELM) uninstall sjobod --ignore-not-found --wait
 
 # ---- kind (a throwaway cluster for the e2e lane) ----
 # kind starts its nodes on a container runtime, so these targets need one on the host. `make bootstrap` does not.
@@ -553,7 +554,7 @@ k3s-down: ## Uninstall the rask release (the fixtures and their volumes stay)
 
 LOCALBIN     := $(CURDIR)/.localbin
 KIND         := $(LOCALBIN)/kind
-KIND_CLUSTER := rask
+KIND_CLUSTER := sjobod
 # A shell `case` would not work here: its `)` closes make's $(shell …).
 HOST_OS   := $(shell uname -s | tr '[:upper:]' '[:lower:]')
 HOST_ARCH := $(shell uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')
@@ -587,23 +588,23 @@ bootstrap: ## Download kind/kubectl/fga/k9s/helm-docs/helm-schema into .localbin
 	@command -v helm   >/dev/null || { echo "!! helm not on PATH — install https://helm.sh/docs/intro/install/"; exit 1; }
 	@echo "toolchain ready in .localbin ($(HOST_OS)/$(HOST_ARCH))"
 
-kind-up: bootstrap ## Create the rask kind cluster (idempotent; deploy/kind/kind-config.yaml)
+kind-up: bootstrap ## Create the Sjöbod kind cluster (idempotent; deploy/kind/kind-config.yaml)
 	@$(KIND) get clusters 2>/dev/null | grep -qx $(KIND_CLUSTER) || \
 	  $(KIND) create cluster --name $(KIND_CLUSTER) --config deploy/kind/kind-config.yaml --wait 150s
 
-kind-down: ## Delete the rask kind cluster
+kind-down: ## Delete the Sjöbod kind cluster
 	$(KIND) delete cluster --name $(KIND_CLUSTER)
 
 e2e-live: ## Run the e2e suites against the deployed k3s release, reading its addresses and credentials from the cluster
 	@bash scripts/e2e_live.sh $(ARGS)
 
 e2e-ci: bootstrap ## Install the governed stack on kind and run every e2e session on it (CI's e2e-stack job)
-	CLUSTER=$(KIND_CLUSTER) RELEASE=rask bash scripts/e2e_stack.sh
+	CLUSTER=$(KIND_CLUSTER) RELEASE=sjobod bash scripts/e2e_stack.sh
 
 e2e-release: bootstrap ## Phase 1 on kind against a published release (VERSION=0.6.0 CHARTS=oci://<registry>/charts)
 	@test -n "$(VERSION)" || { echo "  !! e2e-release needs VERSION=<release> and CHARTS=oci://<registry>/charts"; exit 2; }
 	@test -n "$(CHARTS)" || { echo "  !! e2e-release needs VERSION=<release> and CHARTS=oci://<registry>/charts"; exit 2; }
-	CLUSTER=$(KIND_CLUSTER) RELEASE=rask E2E_SESSIONS=phase1 PUBLISHED_VERSION=$(VERSION) PUBLISHED_CHARTS=$(CHARTS) bash scripts/e2e_stack.sh
+	CLUSTER=$(KIND_CLUSTER) RELEASE=sjobod E2E_SESSIONS=phase1 PUBLISHED_VERSION=$(VERSION) PUBLISHED_CHARTS=$(CHARTS) bash scripts/e2e_stack.sh
 
 e2e-isolation: ## A tenant's vended credential against another tenant's tables, on a deployed release (needs LANCE_E2E_CATALOG_URL, LANCE_E2E_DEX, LANCE_E2E_S3)
 	@test -n "$(LANCE_E2E_CATALOG_URL)" || { echo "  !! e2e-isolation needs LANCE_E2E_CATALOG_URL, LANCE_E2E_DEX, LANCE_E2E_S3, or run: bash scripts/e2e_live.sh tests/e2e-py/test_credential_isolation_e2e.py"; exit 1; }
@@ -666,16 +667,16 @@ check-fast: $(OPENFGA_BIN) $(POSTGRES_STAMP) $(OPENBAO_BIN) ## The root unit, ch
 	uv run pytest tests/unit tests/chart tests/integration -q -n 16 --dist loadfile
 
 e2e-edge:           ## Each /api prefix through the cluster's Gateway: refused without a token or with another audience's, and an idle connection stays open
-	@test -n "$(RASK_E2E_EDGE_URL)" || { echo "set RASK_E2E_EDGE_URL, e.g. make e2e-edge RASK_E2E_EDGE_URL=http://10.16.51.55 LANCE_E2E_DEX=http://localhost:8080/dex"; exit 1; }
+	@test -n "$(SJOBOD_E2E_EDGE_URL)" || { echo "set SJOBOD_E2E_EDGE_URL, e.g. make e2e-edge SJOBOD_E2E_EDGE_URL=http://10.16.51.55 LANCE_E2E_DEX=http://localhost:8080/dex"; exit 1; }
 	@test -n "$(LANCE_E2E_DEX)" || { echo "set LANCE_E2E_DEX, the Dex the estate's issuer names, e.g. http://localhost:8080/dex"; exit 1; }
 	@test -n "$(LANCE_E2E_CATALOG_URL)" || { echo "set LANCE_E2E_CATALOG_URL, the catalog's Service address, e.g. http://<cluster ip>:2333"; exit 1; }
-	RASK_E2E_EDGE_URL=$(RASK_E2E_EDGE_URL) LANCE_E2E_DEX=$(LANCE_E2E_DEX) LANCE_E2E_CATALOG_URL=$(LANCE_E2E_CATALOG_URL) uv run pytest tests/e2e-py -m edge -v --require-live
-e2e-load:           ## Load through the Gateway at 1 and then 2 catalog replicas, which scales the live catalog and puts it back. RASK_LOAD_SECONDS (600) and RASK_LOAD_WORKERS (16) size it, and RASK_LOAD_REPORT names a file for the numbers (needs kubectl on the release's cluster)
-	@test -n "$(LANCE_E2E_CATALOG_URL)" || { echo "  !! e2e-load needs LANCE_E2E_CATALOG_URL, LANCE_E2E_DEX, RASK_E2E_EDGE_URL, LANCE_E2E_GREPTIME_URL"; exit 1; }
-	@test -n "$(LANCE_E2E_DEX)" || { echo "  !! e2e-load needs LANCE_E2E_CATALOG_URL, LANCE_E2E_DEX, RASK_E2E_EDGE_URL, LANCE_E2E_GREPTIME_URL"; exit 1; }
-	@test -n "$(RASK_E2E_EDGE_URL)" || { echo "  !! e2e-load needs LANCE_E2E_CATALOG_URL, LANCE_E2E_DEX, RASK_E2E_EDGE_URL, LANCE_E2E_GREPTIME_URL"; exit 1; }
-	@test -n "$(LANCE_E2E_GREPTIME_URL)" || { echo "  !! e2e-load needs LANCE_E2E_CATALOG_URL, LANCE_E2E_DEX, RASK_E2E_EDGE_URL, LANCE_E2E_GREPTIME_URL"; exit 1; }
-	LANCE_E2E_CATALOG_URL=$(LANCE_E2E_CATALOG_URL) LANCE_E2E_DEX=$(LANCE_E2E_DEX) RASK_E2E_EDGE_URL=$(RASK_E2E_EDGE_URL) LANCE_E2E_GREPTIME_URL=$(LANCE_E2E_GREPTIME_URL) uv run pytest tests/e2e-py -m load -v -s --require-live --load
+	SJOBOD_E2E_EDGE_URL=$(SJOBOD_E2E_EDGE_URL) LANCE_E2E_DEX=$(LANCE_E2E_DEX) LANCE_E2E_CATALOG_URL=$(LANCE_E2E_CATALOG_URL) uv run pytest tests/e2e-py -m edge -v --require-live
+e2e-load:           ## Load through the Gateway at 1 and then 2 catalog replicas, which scales the live catalog and puts it back. SJOBOD_LOAD_SECONDS (600) and SJOBOD_LOAD_WORKERS (16) size it, and SJOBOD_LOAD_REPORT names a file for the numbers (needs kubectl on the release's cluster)
+	@test -n "$(LANCE_E2E_CATALOG_URL)" || { echo "  !! e2e-load needs LANCE_E2E_CATALOG_URL, LANCE_E2E_DEX, SJOBOD_E2E_EDGE_URL, LANCE_E2E_GREPTIME_URL"; exit 1; }
+	@test -n "$(LANCE_E2E_DEX)" || { echo "  !! e2e-load needs LANCE_E2E_CATALOG_URL, LANCE_E2E_DEX, SJOBOD_E2E_EDGE_URL, LANCE_E2E_GREPTIME_URL"; exit 1; }
+	@test -n "$(SJOBOD_E2E_EDGE_URL)" || { echo "  !! e2e-load needs LANCE_E2E_CATALOG_URL, LANCE_E2E_DEX, SJOBOD_E2E_EDGE_URL, LANCE_E2E_GREPTIME_URL"; exit 1; }
+	@test -n "$(LANCE_E2E_GREPTIME_URL)" || { echo "  !! e2e-load needs LANCE_E2E_CATALOG_URL, LANCE_E2E_DEX, SJOBOD_E2E_EDGE_URL, LANCE_E2E_GREPTIME_URL"; exit 1; }
+	LANCE_E2E_CATALOG_URL=$(LANCE_E2E_CATALOG_URL) LANCE_E2E_DEX=$(LANCE_E2E_DEX) SJOBOD_E2E_EDGE_URL=$(SJOBOD_E2E_EDGE_URL) LANCE_E2E_GREPTIME_URL=$(LANCE_E2E_GREPTIME_URL) uv run pytest tests/e2e-py -m load -v -s --require-live --load
 e2e-observability:  ## One table create leaves its metric, its trace from the catalog to maintenance, and logs in GreptimeDB
 	@test -n "$(LANCE_E2E_CATALOG_URL)" || { echo "  !! e2e-observability needs LANCE_E2E_CATALOG_URL, LANCE_E2E_GREPTIME_URL"; exit 1; }
 	@test -n "$(LANCE_E2E_GREPTIME_URL)" || { echo "  !! e2e-observability needs LANCE_E2E_CATALOG_URL, LANCE_E2E_GREPTIME_URL"; exit 1; }

@@ -24,5 +24,5 @@ regenerated (`make openlineage-models`).
 | `openlineage.io/spec/facets/1-2-0/ParentRunFacet.json` | <https://openlineage.io/spec/facets/1-2-0/ParentRunFacet.json> | 1-2-0 | 2026-12-13 |
 | `openlineage.io/spec/facets/1-2-0/SchemaDatasetFacet.json` | <https://openlineage.io/spec/facets/1-2-0/SchemaDatasetFacet.json> | 1-2-0 | 2026-12-13 |
 
-The facet documents are byte copies of what each URL served on the day fetched. rask's own facet schemas are not here:
-they are rask's, under `spec/facets/rask/`, published at the tag each `_schemaURL` names.
+The facet documents are byte copies of what each URL served on the day fetched. Sjöbod's own facet schemas are not here:
+they are Sjöbod's, under `spec/facets/sjobod/`, published at the tag each `_schemaURL` names.

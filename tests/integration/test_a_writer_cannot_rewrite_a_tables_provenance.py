@@ -55,16 +55,16 @@ def tier(real_ns_client: TestClient) -> tuple[TestClient, str]:
 CASES: dict[str, tuple[str, Any]] = {
     "set lineage.* on the native route": ("/v1/table/lance_catalog$m$t/schema_metadata/update", {"lineage.dataset_id": "lance_catalog$victim$payroll"}),
     "null lineage.* on the dataplane route": ("/v1/table/lance_catalog$m$t/schema_metadata/update", {"lineage.dataset_id": None}),
-    "set rask.* through the spec envelope": (
+    "set sjobod.* through the spec envelope": (
         "/v1/table/lance_catalog$m$t/schema_metadata/update",
-        {"id": ["m", "t"], "metadata": {"rask.blob.external_base": "s3://other/"}},
+        {"id": ["m", "t"], "metadata": {"sjobod.blob.external_base": "s3://other/"}},
     ),
     "lineage.* in a create payload": ("create", _rows({b"lineage.dataset_id": b"victim$payroll"})),
-    "rask.* in a create payload": ("create", _rows({b"rask.blob.external_base": b"s3://other/"})),
+    "sjobod.* in a create payload": ("create", _rows({b"sjobod.blob.external_base": b"s3://other/"})),
     "lineage.* in create properties": ("create?properties=" + json.dumps({"lineage.dataset_id": "lance_catalog$victim$payroll"}), _rows()),
-    # The catalog gives a table its uuid and answers it as `rask.uuid`. No door takes one from a caller.
-    "rask.* in declare properties": ("/v1/table/lance_catalog$m$u/declare", {"properties": {UUID_PROPERTY: FORGED_UUID}}),
-    "rask.* in register properties": ("/v1/table/lance_catalog$m$u/register", {"location": "elsewhere", "properties": {UUID_PROPERTY: FORGED_UUID}}),
+    # The catalog gives a table its uuid and answers it as `sjobod.uuid`. No door takes one from a caller.
+    "sjobod.* in declare properties": ("/v1/table/lance_catalog$m$u/declare", {"properties": {UUID_PROPERTY: FORGED_UUID}}),
+    "sjobod.* in register properties": ("/v1/table/lance_catalog$m$u/register", {"location": "elsewhere", "properties": {UUID_PROPERTY: FORGED_UUID}}),
     "lineage.* in an insert overwrite payload": ("/v1/table/lance_catalog$m$t/insert?mode=overwrite", _rows({b"lineage.dataset_id": b"victim$payroll"})),
     # A create that overwrites a table makes a new version of it, so the key must stay.
     "a create overwrite without the primary key": ("/v1/table/lance_catalog$m$t/create?mode=overwrite", _rows().drop_columns(["id"])),

@@ -18,7 +18,7 @@ from tests.postgres_server import PostgresDatabase
 
 
 #: Makes the schema a newer release's, at a revision this image does not know. Each case adds the floor.
-_NEWER_RELEASE: Final = "UPDATE rask.alembic_version SET version_num = '9999'; UPDATE rask.schema_floor SET serves_from = "
+_NEWER_RELEASE: Final = "UPDATE sjobod.alembic_version SET version_num = '9999'; UPDATE sjobod.schema_floor SET serves_from = "
 _BEHIND: Final = "the catalog's database schema is at revision none and this image needs 0049: the migration Job has not applied it"
 _PAST_THE_FLOOR: Final = (
     "the catalog's database schema is at revision 9999, which this image does not know (its newest is 0049), and serves "
@@ -49,10 +49,10 @@ def catalog_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Non
 @pytest.mark.parametrize(
     ("entry", "staging", "outcome"),
     [
-        pytest.param("catalog", "DROP SCHEMA rask CASCADE", _BEHIND, id="catalog-behind"),
+        pytest.param("catalog", "DROP SCHEMA sjobod CASCADE", _BEHIND, id="catalog-behind"),
         pytest.param("catalog", _NEWER_RELEASE + "'0049'", "started", id="catalog-ahead-with-the-floor-at-its-head"),
         pytest.param("catalog", _NEWER_RELEASE + "'9998'", _PAST_THE_FLOOR, id="catalog-ahead-with-the-floor-above-its-head"),
-        pytest.param("maintenance-init", "DROP SCHEMA rask CASCADE", _BEHIND, id="maintenance-init-behind"),
+        pytest.param("maintenance-init", "DROP SCHEMA sjobod CASCADE", _BEHIND, id="maintenance-init-behind"),
         pytest.param("maintenance-init", _NEWER_RELEASE + "'0049'", "started at 9999", id="maintenance-init-ahead-with-the-floor-at-its-head"),
         pytest.param("maintenance-init", _NEWER_RELEASE + "'9998'", _PAST_THE_FLOOR, id="maintenance-init-ahead-with-the-floor-above-its-head"),
     ],
@@ -71,7 +71,7 @@ def test_a_catalog_starts_only_against_a_schema_it_is_right_for(
     if entry == "maintenance-init":
         # The step waits for a schema that is behind, so the wait is cut short.
         request.getfixturevalue("maintenance_worker_database")
-        monkeypatch.setenv("RASK_DATABASE_SCHEMA_WAIT_SECONDS", "0.1")
+        monkeypatch.setenv("SJOBOD_DATABASE_SCHEMA_WAIT_SECONDS", "0.1")
 
     assert (_start_the_catalog() if entry == "catalog" else _wait_for_the_schema()) == outcome
 

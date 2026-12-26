@@ -7,7 +7,7 @@ Run it on a stack of its own with `dagger call governance-chain --demo`, or on a
 Environment:
     CATALOG_URL        default http://localhost:2333
     DEX_URL            default http://localhost:5556/dex
-    DEX_CLIENT_SECRET  the secret of the sign-in client `rask-web`, default the development Dex's
+    DEX_CLIENT_SECRET  the secret of the sign-in client `sjobod-web`, default the development Dex's
     ESTATE_WAREHOUSE   the warehouse the demo's namespace is created in, default `lance_catalog`
 """
 
@@ -52,11 +52,11 @@ def token(username: str) -> str:
         f"{DEX}/token",
         data={
             "grant_type": "password",
-            "client_id": "rask-web",
+            "client_id": "sjobod-web",
             "client_secret": DEX_CLIENT_SECRET,
             "username": username,
             "password": "password",
-            "scope": "openid federated:id audience:server:client_id:rask-lakehouse",
+            "scope": "openid federated:id audience:server:client_id:sjobod-lakehouse",
         },
         timeout=10,
     )
@@ -169,10 +169,10 @@ def _the_create_is_authored_by_alice(raw: str, ah: dict[str, str], alice_sub: st
 def _a_job_promotes_raw_to_cleaned(raw: str, cleaned: str, *, ah: dict[str, str]) -> None:
     step("a pipeline job promotes raw -> cleaned, naming its run and the input it read")
     run = {
-        "x-rask-run-id": str(uuid.uuid4()),
-        "x-rask-job-namespace": "pipeline",
-        "x-rask-job": "promote_raw_to_cleaned",
-        "x-rask-inputs": json.dumps([{"table": raw.split("$"), "version": 1}]),
+        "x-sjobod-run-id": str(uuid.uuid4()),
+        "x-sjobod-job-namespace": "pipeline",
+        "x-sjobod-job": "promote_raw_to_cleaned",
+        "x-sjobod-inputs": json.dumps([{"table": raw.split("$"), "version": 1}]),
     }
     rows = pa.table({"id": pa.array([1, 2], pa.int64()), "kind": ["a", "b"]})
     r = requests.post(f"{CATALOG}/v1/table/{cleaned}/create", headers={**ah, **ARROW, **run}, data=ipc(rows), timeout=30)

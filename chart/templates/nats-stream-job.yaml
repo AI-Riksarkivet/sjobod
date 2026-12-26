@@ -7,7 +7,7 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: {{ include "lance.fullname" $ }}-nats-stream-{{ if $retire }}retire-{{ end }}{{ include "rask.bootstrapRev" $ }}
+  name: {{ include "lance.fullname" $ }}-nats-stream-{{ if $retire }}retire-{{ end }}{{ include "sjobod.bootstrapRev" $ }}
   labels: {{- include "lance.labels" $ | nindent 4 }}
   annotations:
     {{- if $retire }}
@@ -176,7 +176,7 @@ spec:
               # Removes only consumers that carry this release's mark, since a subscriber outside the release may hold its own
               # on any stream. Never removes a stream.
               DECLARED="{{ range $consumers }}{{ .stream }}/{{ .name }} {{ end }}"
-              MARK='"rask.dev/release":"{{ $.Release.Name }}"'
+              MARK='"sjobod.dev/release":"{{ $.Release.Name }}"'
               streams=$(bus stream ls --names 2>&1) || { echo "!! could not list the bus's streams: $streams"; exit 1; }
               for st in $streams; do
                 names=$(bus consumer ls "$st" --names 2>&1) || { echo "!! could not list the consumers of $st: $names"; exit 1; }

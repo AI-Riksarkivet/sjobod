@@ -16,7 +16,7 @@ source, for any app that wants the same components and look. A second copy in th
   layouts and named views are kept.
 - **The console owns one copy of each of the library's peers**, `bits-ui` with the library's patch among them.
 - **Appearance is the library's**: its Vite plugin serves the boot script, and the console states one set of options.
-- **A change the library needs is made in the ui repository** and reaches the console by moving the pin. rask carries no patch of
+- **A change the library needs is made in the ui repository** and reaches the console by moving the pin. Sjöbod carries no patch of
   it.
 
 ## Consequences

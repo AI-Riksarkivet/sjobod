@@ -6,7 +6,7 @@ pod reads its key under its own login to the secret store).
 **Problem.** Who an event says wrote it is a claim until something proves it, and more than one consumer has to check.
 
 **Decision.** A producer signs its event with an Ed25519 key of its own, kept in the secret store, and the signature rides
-inside the event as the facet `rask_signature`. A verifier reads published public keys only. An identity's private key is
+inside the event as the facet `sjobod_signature`. A verifier reads published public keys only. An identity's private key is
 readable under that identity's own store role and no other.
 
 **Alternatives.**
@@ -15,7 +15,7 @@ readable under that identity's own store role and no other.
   forger.
 - OpenBao Transit, which keeps the private key inside the store. It makes a durable store part of every signature.
 
-**The prefix.** Only the signature facet carries `rask_`, which the OpenLineage spec requires of a custom facet. The
+**The prefix.** Only the signature facet carries `sjobod_`, which the OpenLineage spec requires of a custom facet. The
 author, lance and model facets keep their names: renaming a facet that a separately deployed consumer reads makes that
 consumer skip events until both sides have moved.
 

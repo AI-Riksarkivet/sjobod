@@ -70,7 +70,7 @@ SCHEMA = pa.schema([pa.field("id", pa.int64())])
 WRITERS = 6
 
 #: The stamp a door commits with.
-STAMP = {"rask.author": "alice", "rask.operation": "add_columns"}
+STAMP = {"sjobod.author": "alice", "sjobod.operation": "add_columns"}
 
 #: What the door found that a new column's expression builds for a row.
 BUILT = [Built(own_bytes=8, copies={"id": 1}, text_copies={"id": 1})]
@@ -158,7 +158,7 @@ def test_an_attempt_refused_its_turns_wait_leaves_nothing_it_wrote(
     Staged on the database: the seated threads' watch and the door's own read of the row both wait on the test's lock, which
     takes a pool of two.
     """
-    application = "rask-catalog-turn-seats"
+    application = "sjobod-catalog-turn-seats"
     with opened_pool(postgres, postgres_database, tmp_path / "pool", catalog_credential, role=ROLES.catalog, application_name=application, pool_size=2) as pool:
         table = door_table(ns, ControlRoot(control_root=str(tmp_path / "control")), TABLE_ID, database=pool.database)
         turns = TableTurns(database=pool.database, table_uuid=table.resolved.require_uuid())
@@ -241,7 +241,7 @@ def test_each_attempt_of_a_commit_is_counted_by_how_it_ended(table: DoorTable, t
 
     def update() -> object:
         request = UpdateTableRequest(id=TABLE_ID, predicate="id >= 0", updates=[["id", "id + 10"]])
-        return update_table(table, StorageOptions(), request, transaction_properties={"rask.author": "alice", "rask.operation": "update"})
+        return update_table(table, StorageOptions(), request, transaction_properties={"sjobod.author": "alice", "sjobod.operation": "update"})
 
     def create() -> object:
         claims = table_claims.TableClaims(control_root="", storage_options={}, database=table.database)
@@ -254,7 +254,7 @@ def test_each_attempt_of_a_commit_is_counted_by_how_it_ended(table: DoorTable, t
         update()
     create()
     body = encode_arrow_stream(pa.table({"id": pa.array([4], pa.int64())}))
-    stamp = {"rask.author": "alice", "rask.operation": "insert"}
+    stamp = {"sjobod.author": "alice", "sjobod.operation": "insert"}
     insert_into_table(table, StorageOptions(), InsertIntoTableRequest(id=TABLE_ID), data=body, max_bytes=1 << 20, transaction_properties=stamp)
 
     counted = {tuple(point.values()): count for point, count in exported.points("catalog.commit.attempts") if count}
@@ -337,7 +337,7 @@ def test_a_finalize_refused_after_its_version_landed_keeps_that_commits_record(
         monkeypatch.setattr("catalog.services.tables.commits.committed_manifest_digest", unanswered)
     request = UpdateTableRequest(id=TABLE_ID, predicate="id >= 0", updates=[["id", "id + 10"]])
     try:
-        updated, _ = update_table(table, StorageOptions(), request, transaction_properties={**STAMP, "rask.operation": "update"})
+        updated, _ = update_table(table, StorageOptions(), request, transaction_properties={**STAMP, "sjobod.operation": "update"})
         outcome: int | type[Exception] = updated.version
     except Exception as error:  # noqa: BLE001 — the door's answer is the outcome under test
         outcome = type(error)
@@ -463,7 +463,7 @@ def _replace(table: DoorTable, rows: pa.Table, *, before_commit: Callable[[str, 
         claims=table_claims.TableClaims(control_root="", storage_options={}, database=table.database),
         overwriting=table,
         before_commit=before_commit,
-        transaction_properties={"rask.author": "alice", "rask.operation": "overwrite_table"},
+        transaction_properties={"sjobod.author": "alice", "sjobod.operation": "overwrite_table"},
     )
     return created.response.version
 
@@ -527,17 +527,17 @@ def _add_a_null_column(table: DoorTable) -> int | None:
 
 def _drop_a_column(table: DoorTable) -> int | None:
     request = AlterTableDropColumnsRequest(id=APPENDED_TO, columns=["w"])
-    return drop_columns(table, StorageOptions(), request, transaction_properties={**STAMP, "rask.operation": "drop_columns"})[0].version
+    return drop_columns(table, StorageOptions(), request, transaction_properties={**STAMP, "sjobod.operation": "drop_columns"})[0].version
 
 
 def _update_the_first_row(table: DoorTable) -> int | None:
     request = UpdateTableRequest(id=APPENDED_TO, predicate="id = 0", updates=[["v", "7"]])
-    return update_table(table, StorageOptions(), request, transaction_properties={**STAMP, "rask.operation": "update"})[0].version
+    return update_table(table, StorageOptions(), request, transaction_properties={**STAMP, "sjobod.operation": "update"})[0].version
 
 
 def _delete_the_first_row(table: DoorTable) -> int | None:
     request = DeleteFromTableRequest(id=APPENDED_TO, predicate="id = 0")
-    return delete_from_table(table, StorageOptions(), request, transaction_properties={**STAMP, "rask.operation": "delete"})[0].version
+    return delete_from_table(table, StorageOptions(), request, transaction_properties={**STAMP, "sjobod.operation": "delete"})[0].version
 
 
 @pytest.mark.parametrize(

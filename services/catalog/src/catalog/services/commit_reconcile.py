@@ -1,8 +1,8 @@
 """Find the committed versions of a table that the catalog never announced.
 
-A version counts as announced when `rask.provenance` has a row for it (ADR 0231). A pass reads each branch's versions
+A version counts as announced when `sjobod.provenance` has a row for it (ADR 0231). A pass reads each branch's versions
 after the mark it left last time, and rebuilds an unannounced one from the version log and the author the catalog
-recorded. The `rask.author` a version itself carries is never used, because any writer can stamp it.
+recorded. The `sjobod.author` a version itself carries is never used, because any writer can stamp it.
 
 Every function blocks, so call it from a thread.
 """

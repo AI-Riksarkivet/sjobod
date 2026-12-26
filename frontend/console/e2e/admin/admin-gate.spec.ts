@@ -39,7 +39,7 @@ test('an estate admin passes the door and gets the Estate rows as links', async 
 	await expect(nav.locator('a[href="/admin/events"]')).toHaveAttribute('data-active', 'true');
 });
 
-test('a page has one name across its sidebar row, crumb, h1 and title; a named object is "<path> · <collection> · rask"', async ({
+test('a page has one name across its sidebar row, crumb, h1 and title; a named object is "<path> · <collection> · Sjöbod"', async ({
 	context,
 	page,
 }) => {
@@ -56,7 +56,7 @@ test('a page has one name across its sidebar row, crumb, h1 and title; a named o
 		['/workbench', 'Workbench'],
 	] as const) {
 		await page.goto(path);
-		await expect(page, path).toHaveTitle(`${name} · rask`);
+		await expect(page, path).toHaveTitle(`${name} · Sjöbod`);
 		// Projects has no row in the sidebar.
 		if (path !== '/projects') await expect(nav.locator(`a[href="${path}"]`), path).toHaveText(name);
 		await expect(current, path).toHaveText(name);
@@ -64,12 +64,12 @@ test('a page has one name across its sidebar row, crumb, h1 and title; a named o
 	}
 	await page.goto('/admin');
 	await expect(page).toHaveURL(/\/admin\/events$/);
-	await expect(page).toHaveTitle('Events · rask');
+	await expect(page).toHaveTitle('Events · Sjöbod');
 	const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
 	await expect(crumbs.getByText('Estate', { exact: true })).toBeVisible();
 	await expect(crumbs.getByRole('link', { name: 'Estate' })).toHaveCount(0);
 	for (const [path, title, h1] of [
-		['/projects/acme/tables/db1%24t', 'db1 › t · tables · rask', 'db1 › t'],
+		['/projects/acme/tables/db1%24t', 'db1 › t · tables · Sjöbod', 'db1 › t'],
 	] as const) {
 		await page.goto(path);
 		await expect(page, path).toHaveTitle(title);

@@ -3,5 +3,5 @@
 package operator
 
 //go:generate go tool controller-gen object paths=./api/...
-//go:generate go tool controller-gen crd paths=./api/... output:crd:dir=./charts/rask-operator-crds/templates
-//go:generate go tool controller-gen rbac:roleName=rask-operator paths=./... output:rbac:dir=./charts/rask-operator/files
+//go:generate go tool controller-gen crd paths=./api/... output:crd:dir=./charts/sjobod-operator-crds/templates
+//go:generate go tool controller-gen rbac:roleName=sjobod-operator paths=./... output:rbac:dir=./charts/sjobod-operator/files

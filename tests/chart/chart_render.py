@@ -81,13 +81,13 @@ PROD_ARGS: tuple[str, ...] = (
     "--set-json", f'postgres.egress=[{{"to":[{{"ipBlock":{{"cidr":"{POSTGRES_CIDR}"}}}}],"ports":[{{"protocol":"TCP","port":5432}}]}}]',
     # `--set-json`, so a gate's later `--set-json route.hostnames=[]` replaces it: helm applies every `--set` after every `--set-json`.
     "--set-json", 'route.hostnames=["lance.example.com"]',
-    "--set", "image.repository=ghcr.io/example/rask",
+    "--set", "image.repository=ghcr.io/example/sjobod",
     "--set-string", "image.tags.lance-rest-catalog=1.2.3",
     "--set-string", "image.tags.web-console=1.2.3",
 )  # fmt: skip
 
 #: A cluster whose ServiceAccount issuer anyone may read, as a managed cluster's is.
-PUBLIC_SA_ISSUER_URL = "https://oidc.cluster.example.com/id/rask"
+PUBLIC_SA_ISSUER_URL = "https://oidc.cluster.example.com/id/sjobod"
 PUBLIC_SA_ISSUER_CIDR = "203.0.113.40/32"
 PUBLIC_SA_ISSUER_ARGS: tuple[str, ...] = (
     "--set", "auth.serviceAccountIssuerPublic=true",
@@ -105,7 +105,7 @@ def render_chart_text(chart: pathlib.Path, *extra: str) -> str:
     helm = shutil.which("helm") or str(REPO / ".localbin/helm")
     if not pathlib.Path(helm).exists():
         pytest.fail("helm is on neither the PATH nor .localbin: run `make bootstrap`")
-    argv = [helm, "template", "rask", str(chart), *OIDC_ARGS, *extra]
+    argv = [helm, "template", "sjobod", str(chart), *OIDC_ARGS, *extra]
     return subprocess.run(argv, capture_output=True, text=True, check=True).stdout  # noqa: S603
 
 
@@ -121,7 +121,7 @@ def by_source(*extra: str) -> tuple[tuple[str, dict], ...]:
     header names it (`templates/<file>`); a subchart's documents are left out."""
     found: list[tuple[str, dict]] = []
     for chunk in render_text(*extra).split("\n---\n"):
-        source = re.search(r"^# Source: rask/(templates/\S+)", chunk, re.MULTILINE)
+        source = re.search(r"^# Source: sjobod/(templates/\S+)", chunk, re.MULTILINE)
         doc = yaml.load(chunk, Loader=FAST_LOADER)  # noqa: S506 — FAST_LOADER is yaml's safe loader (chart_yaml)
         if source and isinstance(doc, dict):
             found.append((source.group(1), doc))
@@ -156,8 +156,8 @@ def render_fixture(name: str, *extra: str) -> tuple[dict, ...]:
 def render_operator(*extra: str) -> tuple[dict, ...]:
     """Every mapping document the operator's chart renders, with the two values it requires set, plus `extra`."""
     helm = shutil.which("helm") or str(REPO / ".localbin/helm")
-    required = ("--set-string", "image.tag=1.2.3", "--set-string", "catalog.url=http://rask-catalog.rask.svc:2333")
-    argv = [helm, "template", "rask-operator", str(REPO / "operator/charts/rask-operator"), "--namespace", "rask-operator", *required, *extra]
+    required = ("--set-string", "image.tag=1.2.3", "--set-string", "catalog.url=http://sjobod-catalog.sjobod.svc:2333")
+    argv = [helm, "template", "sjobod-operator", str(REPO / "operator/charts/sjobod-operator"), "--namespace", "sjobod-operator", *required, *extra]
     text = subprocess.run(argv, capture_output=True, text=True, check=True).stdout  # noqa: S603
     return tuple(doc for doc in yaml.load_all(text, Loader=FAST_LOADER) if isinstance(doc, dict))
 
@@ -226,21 +226,21 @@ _MARK = re.compile(r"""^[^\S\n]*MARK='("[^']+")'$""", re.MULTILINE)
 
 
 def seed_scripts(docs: tuple[dict, ...]) -> dict[str, str]:
-    """The dev store's seed scripts rask renders (`<release>-openbao-seed`: `mint.sh`, `open-and-seed.sh`); empty when it renders none."""
+    """The dev store's seed scripts Sjöbod renders (`<release>-openbao-seed`: `mint.sh`, `open-and-seed.sh`); empty when it renders none."""
     found = [d for d in docs if d.get("kind") == "ConfigMap" and d["metadata"]["name"].endswith("-openbao-seed")]
     return dict(found[0]["data"]) if found else {}
 
 
 def store_identities(docs: tuple[dict, ...]) -> dict[str, str]:
-    """The role and policy of every identity that reads the secret store, which rask renders for any store
+    """The role and policy of every identity that reads the secret store, which Sjöbod renders for any store
     (`<release>-secret-store-identities`: `policy-<role>.json`, `role-<role>.json`); empty when it renders none."""
     found = [d for d in docs if d.get("kind") == "ConfigMap" and d["metadata"]["name"].endswith("-secret-store-identities")]
     return dict(found[0]["data"]) if found else {}
 
 
 def with_dev_store(docs: tuple[dict, ...]) -> tuple[dict, ...]:
-    """rask's render plus the openbao fixture's objects, each container that runs a seed script (`sh /seed/<script>`) given
-    that script's text. Unchanged when rask renders no seed."""
+    """Sjöbod's render plus the openbao fixture's objects, each container that runs a seed script (`sh /seed/<script>`) given
+    that script's text. Unchanged when Sjöbod renders no seed."""
     scripts = seed_scripts(docs)
     if not scripts:
         return docs

@@ -1,7 +1,7 @@
 """A timer that every replica runs as a loop, and whose work runs once a window, on one replica at a time.
 
 A replica runs a window's work while it holds the timer's session lock, and only after it has claimed the window in
-`rask.timer_windows`. The lock ends with the login that holds it, so a replica that dies holds nothing. Windows are named by
+`sjobod.timer_windows`. The lock ends with the login that holds it, so a replica that dies holds nothing. Windows are named by
 the database's clock, so the pods' clocks are never compared.
 
 Work that raises is logged and counted, and runs again at the next window, so it must be safe to repeat and to cut short.
@@ -39,7 +39,7 @@ _WATCH_SECONDS: Final = 5.0
 #: The shortest wait between two turns, so a turn that ends on a boundary does not spin.
 _SHORTEST_WAIT: Final = 0.05
 #: Keeps the timers' lock keys apart from the database's other lock keys.
-_LOCK_PREFIX: Final = "rask.timer:"
+_LOCK_PREFIX: Final = "sjobod.timer:"
 
 _meter = metrics.get_meter("lance.timers")
 _turns = _meter.create_counter(

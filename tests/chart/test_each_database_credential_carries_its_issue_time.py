@@ -24,15 +24,15 @@ def test_each_pools_credential_reaches_its_pods_with_its_issue_time_and_the_refr
         if (volume.get("secret") or {}).get("secretName") in issued_by_the_engine
     }
     told = {
-        env_of(container).get("RASK_DATABASE_CREDENTIALS_REFRESH_SECONDS")
+        env_of(container).get("SJOBOD_DATABASE_CREDENTIALS_REFRESH_SECONDS")
         for _, _, container in containers(chart)
-        if "RASK_DATABASE_CREDENTIALS_DIR" in env_of(container)
+        if "SJOBOD_DATABASE_CREDENTIALS_DIR" in env_of(container)
     }
 
     stamped = {"engineVersion": "v2", "data": {"username": "{{ .username }}", "password": "{{ .password }}", CREDENTIAL_ISSUED_FILE: "{{ now | unixEpoch }}"}}
     files = tuple(sorted(("username", "password", CREDENTIAL_ISSUED_FILE)))
     assert (issued_by_the_engine, projected, told) == (
-        {"rask-database-catalog": ("600s", stamped), "rask-database-maintenance": ("600s", stamped)},
-        {("rask-database-catalog", files), ("rask-database-maintenance", files)},
+        {"sjobod-database-catalog": ("600s", stamped), "sjobod-database-maintenance": ("600s", stamped)},
+        {("sjobod-database-catalog", files), ("sjobod-database-maintenance", files)},
         {"600"},
     )

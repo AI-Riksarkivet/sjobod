@@ -28,8 +28,8 @@ from tests.catalog_settings import catalog_settings
 from tests.secret_store_double import SecretStoreDouble
 
 
-CATALOG = "kubernetes~system:serviceaccount:default:rask-sa-catalog"
-MAINTENANCE = "kubernetes~system:serviceaccount:default:rask-sa-maintenance"
+CATALOG = "kubernetes~system:serviceaccount:default:sjobod-sa-catalog"
+MAINTENANCE = "kubernetes~system:serviceaccount:default:sjobod-sa-maintenance"
 
 #: Says warehouse `wh-acme` is gone, which a forged event would tell every reader of the feed.
 FORGED_DELETE: dict[str, Any] = {
@@ -106,16 +106,16 @@ def lane(
     monkeypatch.setenv("LANCE_S3_SECRET_ACCESS_KEY", "s")
     monkeypatch.setenv("LANCE_CONTROL_EMIT_ENABLED", "true")
     # A catalog that emits must be given a bus address. Nothing here publishes on it.
-    monkeypatch.setenv("RASK_BUS_URL", "nats://bus.test:4222")
-    monkeypatch.setenv("RASK_BUS_USER", "catalog")
+    monkeypatch.setenv("SJOBOD_BUS_URL", "nats://bus.test:4222")
+    monkeypatch.setenv("SJOBOD_BUS_USER", "catalog")
     get_settings.cache_clear()
     catalog, maintenance = event_signer(CATALOG), event_signer(MAINTENANCE)
     settings = catalog_settings(
         LANCE_CONTROL_EMIT_ENABLED="true",
-        RASK_SIGNATURE_DOORS="enforce",
-        RASK_EVENT_SIGNERS=[CATALOG, MAINTENANCE],
-        RASK_EVENT_DELEGATORS=[CATALOG],
-        RASK_CONTROL_SIGNER_ROLES={"catalog": [CATALOG], "maintenance": [MAINTENANCE]},
+        SJOBOD_SIGNATURE_DOORS="enforce",
+        SJOBOD_EVENT_SIGNERS=[CATALOG, MAINTENANCE],
+        SJOBOD_EVENT_DELEGATORS=[CATALOG],
+        SJOBOD_CONTROL_SIGNER_ROLES={"catalog": [CATALOG], "maintenance": [MAINTENANCE]},
     )
     reader = InMemoryMetricReader()
     meter = MeterProvider(metric_readers=[reader]).get_meter("lance.catalog")

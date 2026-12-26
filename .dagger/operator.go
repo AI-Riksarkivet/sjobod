@@ -14,7 +14,7 @@ import (
 	"net"
 	"time"
 
-	"dagger/rask/internal/dagger"
+	"dagger/sjobod/internal/dagger"
 )
 
 const (
@@ -28,8 +28,8 @@ const (
 	// laneKubeIssuer is the lane's API server and the `iss` of every ServiceAccount token it signs.
 	laneKubeIssuer = "https://kube:6443"
 	// laneOperatorPrincipal is the ServiceAccount the lane's estate declaration grants `operator`.
-	laneOperatorNamespace = "rask-operator"
-	laneOperatorPrincipal = "kubernetes~system:serviceaccount:" + laneOperatorNamespace + ":rask-operator"
+	laneOperatorNamespace = "sjobod-operator"
+	laneOperatorPrincipal = "kubernetes~system:serviceaccount:" + laneOperatorNamespace + ":sjobod-operator"
 	// laneAuditorPrincipal is the estate admin the test reads the catalog as, so what it finds does not depend on what the
 	// operator may see.
 	laneAuditorPrincipal = laneIDP + "~alice"
@@ -61,7 +61,7 @@ service:
 // OperatorLane runs operator/test/lane: the operator as its own ServiceAccount under its chart's Role, against a real
 // Kubernetes API server and a real catalog on the governed stack, which verifies the operator's token against that API
 // server. The test reads the audit trail from the collector the catalog exports to.
-func (m *Rask) OperatorLane(
+func (m *Sjobod) OperatorLane(
 	ctx context.Context,
 	// +defaultPath="/"
 	// +optional
@@ -75,7 +75,7 @@ func (m *Rask) OperatorLane(
 
 	etcd := dag.Container().
 		From(etcdImage).
-		WithMountedCache("/var/lib/etcd", dag.CacheVolume("rask-operator-etcd-"+run)).
+		WithMountedCache("/var/lib/etcd", dag.CacheVolume("sjobod-operator-etcd-"+run)).
 		WithExposedPort(2379).
 		WithDefaultArgs([]string{
 			"/usr/local/bin/etcd",
@@ -122,10 +122,10 @@ curl() { command curl -sS --fail-with-body --cacert /pki/ca.crt --cert /pki/admi
 for i in $(seq 1 90); do curl -o /dev/null https://kube:6443/readyz 2>/dev/null && break; sleep 2; done
 curl -o /dev/null https://kube:6443/readyz
 curl -o /dev/null -X POST -H 'Content-Type: application/json' https://kube:6443/api/v1/namespaces/default/serviceaccounts \
-  -d '{"metadata":{"name":"rask-sa-catalog"}}'
+  -d '{"metadata":{"name":"sjobod-sa-catalog"}}'
 mkdir -p /out
 curl -X POST -H 'Content-Type: application/json' \
-  https://kube:6443/api/v1/namespaces/default/serviceaccounts/rask-sa-catalog/token \
+  https://kube:6443/api/v1/namespaces/default/serviceaccounts/sjobod-sa-catalog/token \
   -d '{"spec":{"expirationSeconds":14400}}' | sed -n 's/.*"token": *"\([^"]*\)".*/\1/p' > /out/token
 test -s /out/token`}).
 		File("/out/token")
@@ -142,7 +142,7 @@ test -s /out/token`}).
 		return "", err
 	}
 
-	audit := dag.CacheVolume("rask-operator-audit-" + run)
+	audit := dag.CacheVolume("sjobod-operator-audit-" + run)
 	collector, err := dag.Container().
 		From(collectorImage).
 		WithNewFile("/etc/otelcol/lane.yaml", laneCollectorConfig).
@@ -165,22 +165,22 @@ test -s /out/token`}).
 
 	catalog := m.catalogContainer(src, stack, bus).
 		WithServiceBinding("kube", kube).
-		WithFile("/var/run/secrets/rask/sa-fetch/ca.crt", pki.File("ca.crt")).
-		WithFile("/var/run/secrets/rask/sa-fetch/token", fetchToken).
-		WithEnvVariable("RASK_SA_ISSUER", laneKubeIssuer).
-		WithEnvVariable("RASK_SA_AUDIENCE", "rask-catalog").
-		WithEnvVariable("RASK_SA_FETCH_TOKEN_FILE", "/var/run/secrets/rask/sa-fetch/token").
-		WithEnvVariable("RASK_SA_CA_FILE", "/var/run/secrets/rask/sa-fetch/ca.crt").
-		WithNewFile("/etc/rask/declaration/declaration.json", string(declaration)).
-		WithEnvVariable("LANCE_DECLARATION_FILE", "/etc/rask/declaration/declaration.json").
+		WithFile("/var/run/secrets/sjobod/sa-fetch/ca.crt", pki.File("ca.crt")).
+		WithFile("/var/run/secrets/sjobod/sa-fetch/token", fetchToken).
+		WithEnvVariable("SJOBOD_SA_ISSUER", laneKubeIssuer).
+		WithEnvVariable("SJOBOD_SA_AUDIENCE", "sjobod-catalog").
+		WithEnvVariable("SJOBOD_SA_FETCH_TOKEN_FILE", "/var/run/secrets/sjobod/sa-fetch/token").
+		WithEnvVariable("SJOBOD_SA_CA_FILE", "/var/run/secrets/sjobod/sa-fetch/ca.crt").
+		WithNewFile("/etc/sjobod/declaration/declaration.json", string(declaration)).
+		WithEnvVariable("LANCE_DECLARATION_FILE", "/etc/sjobod/declaration/declaration.json").
 		WithEnvVariable("LANCE_DECLARATION_CONVERGE_PERIOD_SECONDS", "5").
 		WithEnvVariable("LANCE_CONTROL_EMIT_ENABLED", "true").
 		WithServiceBinding("collector", collector).
-		WithNewFile("/var/run/secrets/rask/otlp/token", "lane").
-		WithEnvVariable("RASK_AUDIT_ENABLED", "true").
+		WithNewFile("/var/run/secrets/sjobod/otlp/token", "lane").
+		WithEnvVariable("SJOBOD_AUDIT_ENABLED", "true").
 		WithEnvVariable("OTEL_SERVICE_NAME", "catalog").
-		WithEnvVariable("OTEL_PYTHON_EXPORTER_OTLP_HTTP_CREDENTIAL_PROVIDER", "rask_service_account").
-		WithEnvVariable("RASK_OTLP_TOKEN_FILE", "/var/run/secrets/rask/otlp/token").
+		WithEnvVariable("OTEL_PYTHON_EXPORTER_OTLP_HTTP_CREDENTIAL_PROVIDER", "sjobod_service_account").
+		WithEnvVariable("SJOBOD_OTLP_TOKEN_FILE", "/var/run/secrets/sjobod/otlp/token").
 		WithEnvVariable("OTEL_TRACES_EXPORTER", "otlp").
 		WithEnvVariable("OTEL_METRICS_EXPORTER", "otlp").
 		WithEnvVariable("OTEL_LOGS_EXPORTER", "otlp").
@@ -196,8 +196,8 @@ test -s /out/token`}).
 
 	return dag.Container().
 		From(goImage).
-		WithMountedCache("/go/pkg/mod", dag.CacheVolume("rask-operator-gomod")).
-		WithMountedCache("/root/.cache/go-build", dag.CacheVolume("rask-operator-gobuild")).
+		WithMountedCache("/go/pkg/mod", dag.CacheVolume("sjobod-operator-gomod")).
+		WithMountedCache("/root/.cache/go-build", dag.CacheVolume("sjobod-operator-gobuild")).
 		WithDirectory("/src", src.Directory("operator")).
 		WithWorkdir("/src").
 		WithDirectory("/pki", pki).
@@ -237,7 +237,7 @@ func newLanePKI() (*dagger.Directory, error) {
 	}
 	caTemplate := &x509.Certificate{
 		SerialNumber:          big.NewInt(1),
-		Subject:               pkix.Name{CommonName: "rask-operator-lane-ca"},
+		Subject:               pkix.Name{CommonName: "sjobod-operator-lane-ca"},
 		NotBefore:             time.Now().Add(-time.Hour),
 		NotAfter:              time.Now().Add(24 * time.Hour),
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
@@ -317,7 +317,7 @@ func privatePEM(key *ecdsa.PrivateKey) ([]byte, error) {
 
 // OperatorCheck is the operator's gate: what `go generate` writes is current, then gofmt, vet, the module's tests and
 // golangci-lint, the lane's build tag included. OperatorFixed applies the fixes.
-func (m *Rask) OperatorCheck(
+func (m *Sjobod) OperatorCheck(
 	ctx context.Context,
 	// +defaultPath="/"
 	// +optional
@@ -328,8 +328,8 @@ func (m *Rask) OperatorCheck(
 		WithFile("docs/catalog-openapi.json", src.File("docs/catalog-openapi.json"))
 	gocache := func(c *dagger.Container) *dagger.Container {
 		return c.
-			WithMountedCache("/go/pkg/mod", dag.CacheVolume("rask-operator-gomod")).
-			WithMountedCache("/root/.cache/go-build", dag.CacheVolume("rask-operator-gobuild"))
+			WithMountedCache("/go/pkg/mod", dag.CacheVolume("sjobod-operator-gomod")).
+			WithMountedCache("/root/.cache/go-build", dag.CacheVolume("sjobod-operator-gobuild"))
 	}
 	checked, err := dag.Container().
 		From(goImage).
@@ -352,7 +352,7 @@ echo "generated, formatted, vetted and tested"`}).
 	linted, err := dag.Container().
 		From(golangciLintImage).
 		With(gocache).
-		WithMountedCache("/root/.cache/golangci-lint", dag.CacheVolume("rask-operator-golangci")).
+		WithMountedCache("/root/.cache/golangci-lint", dag.CacheVolume("sjobod-operator-golangci")).
 		WithDirectory("/src", tree).
 		WithWorkdir("/src/operator").
 		WithExec([]string{"golangci-lint", "run", "--build-tags", "lane", "./..."}).
@@ -365,16 +365,16 @@ echo "generated, formatted, vetted and tested"`}).
 
 // OperatorFixed returns operator/ with golangci-lint's fixes and formatters applied and its code regenerated:
 // `dagger call operator-fixed export --path=operator`.
-func (m *Rask) OperatorFixed(
+func (m *Sjobod) OperatorFixed(
 	// +defaultPath="/"
 	// +optional
 	src *dagger.Directory,
 ) *dagger.Directory {
 	return dag.Container().
 		From(golangciLintImage).
-		WithMountedCache("/go/pkg/mod", dag.CacheVolume("rask-operator-gomod")).
-		WithMountedCache("/root/.cache/go-build", dag.CacheVolume("rask-operator-gobuild")).
-		WithMountedCache("/root/.cache/golangci-lint", dag.CacheVolume("rask-operator-golangci")).
+		WithMountedCache("/go/pkg/mod", dag.CacheVolume("sjobod-operator-gomod")).
+		WithMountedCache("/root/.cache/go-build", dag.CacheVolume("sjobod-operator-gobuild")).
+		WithMountedCache("/root/.cache/golangci-lint", dag.CacheVolume("sjobod-operator-golangci")).
 		WithDirectory("/src/operator", src.Directory("operator")).
 		// `go generate` builds the catalog's client from this.
 		WithFile("/src/docs/catalog-openapi.json", src.File("docs/catalog-openapi.json")).

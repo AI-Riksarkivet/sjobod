@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"dagger/rask/internal/dagger"
+	"dagger/sjobod/internal/dagger"
 )
 
 // provenance turns the OCI label values into build args, leaving out the empty ones so the dockerfile's default applies.
@@ -44,7 +44,7 @@ func extraArgs(kv []string) []dagger.BuildArg {
 //
 // The ignore list also keeps out files that change while Dagger reads the source, such as a test run's output, since one
 // that does aborts the build with "failed to sync: conflict".
-func (m *Rask) Image(
+func (m *Sjobod) Image(
 	// +ignore=["**/.venv", ".git", "**/node_modules", "**/.svelte-kit", "**/.turbo",
 	//          ".localbin", ".playwright-cli", "**/e2e", "**/test-results", "**/playwright-report", "**/*.spec.ts",
 	//          "**/coverage", "**/storybook-static", "**/build",

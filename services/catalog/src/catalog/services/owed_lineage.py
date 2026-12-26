@@ -1,4 +1,4 @@
-"""The catalog's lineage emitter: each write it announces is written as a row of `rask.events_owed`, then published.
+"""The catalog's lineage emitter: each write it announces is written as a row of `sjobod.events_owed`, then published.
 
 Lance commits data on the object store, so the row cannot share the commit's transaction and is written right after it. A
 process that dies in between loses the announcement until the commit reconciler makes it again from the table's log, under

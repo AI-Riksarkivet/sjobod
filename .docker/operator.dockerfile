@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1.11
-# The rask operator. Its generated code is committed, so the build reads nothing outside operator/.
+# The Sjöbod operator. Its generated code is committed, so the build reads nothing outside operator/.
 
 FROM golang:1.26.12-alpine@sha256:4d2cf55d41880773be5cf6ad35fbdd53d3555d44e476a7892594482eac973bbe AS build
 WORKDIR /src
@@ -15,7 +15,7 @@ ARG BUILD_DATE
 ARG VCS_REF
 ARG VERSION
 LABEL org.opencontainers.image.title="lance-operator" \
-      org.opencontainers.image.description="The rask operator: lakehouse projects declared as Kubernetes resources, reconciled through the catalog's doors" \
+      org.opencontainers.image.description="The Sjöbod operator: lakehouse projects declared as Kubernetes resources, reconciled through the catalog's doors" \
       org.opencontainers.image.created="${BUILD_DATE}" \
       org.opencontainers.image.revision="${VCS_REF}" \
       org.opencontainers.image.version="${VERSION}"

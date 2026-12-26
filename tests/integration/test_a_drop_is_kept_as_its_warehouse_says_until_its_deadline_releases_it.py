@@ -172,7 +172,7 @@ def test_a_purge_is_announced_though_its_worker_stops_once_the_record_ended(esta
     with psycopg.connect(estate.database_url) as connection:
         owed = connection.execute(
             "SELECT topic, state, body::jsonb -> 'data' ->> 'action', body::jsonb -> 'data' ->> 'actor', split_part(body::jsonb ->> 'traceparent', '-', 2)"
-            " FROM rask.events_owed WHERE body::jsonb -> 'data' ->> 'object_id' = %s",
+            " FROM sjobod.events_owed WHERE body::jsonb -> 'data' ->> 'object_id' = %s",
             (f"table:{destroyed}",),
         ).fetchall()
     assert owed == [("control", "owed", "table_purged", "service:maintenance", trace_named("purge"))]
@@ -291,7 +291,7 @@ class _Signing(ControlEmitterDouble):
 
     @override
     def signed(self, event: CatalogControlEvent) -> dict[str, Any]:
-        return {**super().signed(event), "rask_signature": "maintenance's"}
+        return {**super().signed(event), "sjobod_signature": "maintenance's"}
 
 
 def test_the_sweep_of_a_drop_whose_warehouse_is_gone_announces_its_purge(estate: _Estate, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -307,7 +307,7 @@ def test_the_sweep_of_a_drop_whose_warehouse_is_gone_announces_its_purge(estate:
     for key in estate.objects_at(location):
         estate.s3.delete_object(Bucket=bucket, Key=key)
     with psycopg.connect(estate.database_url) as superuser:
-        superuser.execute("DELETE FROM rask.warehouses WHERE bucket = %s", (bucket,))
+        superuser.execute("DELETE FROM sjobod.warehouses WHERE bucket = %s", (bucket,))
     monkeypatch.setenv("MAINTENANCE_TOMBSTONE_SWEEP_ENABLED", "true")
     monkeypatch.setenv("MAINTENANCE_TOMBSTONE_SWEEP_DRY_RUN", "false")
     maintenance_settings.cache_clear()
@@ -317,9 +317,9 @@ def test_the_sweep_of_a_drop_whose_warehouse_is_gone_announces_its_purge(estate:
 
     assert ([found["uuid"] for found in swept["swept"]], estate.record(dropped)) == ([dropped], None), swept
     with psycopg.connect(estate.database_url) as connection:
-        owed = [json.loads(body) for (body,) in connection.execute("SELECT body FROM rask.events_owed WHERE body::text LIKE %s", (f"%{dropped}%",))]
+        owed = [json.loads(body) for (body,) in connection.execute("SELECT body FROM sjobod.events_owed WHERE body::text LIKE %s", (f"%{dropped}%",))]
     told = [event["data"] for event in owed if event.get("data", {}).get("action") == "table_purged"]
-    named = [(event["object_id"], event["object_name"], event["namespace_uuid"], event["actor"], event["rask_signature"]) for event in told]
+    named = [(event["object_id"], event["object_name"], event["namespace_uuid"], event["actor"], event["sjobod_signature"]) for event in told]
     assert named == [(f"table:{dropped}", f"{raw}$t", namespace, "service:maintenance", "maintenance's")], owed
 
 
@@ -342,7 +342,7 @@ def _told(action: ControlAction, object_uuid: str) -> dict[str, Any]:
 
 def _owed_ids(database_url: str) -> set[str]:
     with psycopg.connect(database_url) as connection:
-        return {event_id for (event_id,) in connection.execute("SELECT event_id FROM rask.events_owed")}
+        return {event_id for (event_id,) in connection.execute("SELECT event_id FROM sjobod.events_owed")}
 
 
 @pytest.mark.parametrize(
@@ -433,7 +433,7 @@ def test_a_destroying_drop_landed_inside_a_warehouses_delete_keeps_the_warehouse
     destroyed = estate.create_table(f"{hot}$t")
     destroyed_at = estate.location(f"{hot}$t")
     with psycopg.connect(catalog_database.url) as holder, ThreadPoolExecutor(max_workers=1) as pool:
-        holder.execute("SELECT id FROM rask.warehouses WHERE id = %s FOR UPDATE", (f"hard-{suffix}",))
+        holder.execute("SELECT id FROM sjobod.warehouses WHERE id = %s FOR UPDATE", (f"hard-{suffix}",))
         delete = pool.submit(estate.catalog.delete, f"/management/v1/warehouses/hard-{suffix}?cascade=true")
         until_waiting_on_a_lock(catalog_database, 1, unless=delete.done)
         estate.post(f"/v1/table/{hot}$t/drop")
@@ -461,7 +461,7 @@ def test_a_recoverable_drop_landed_inside_a_warehouses_delete_is_ended_by_the_de
     raw = estate.warehouse(f"wh-{suffix}", "raw")
     dropped = estate.create_table(f"{raw}$t")
     with psycopg.connect(catalog_database.url) as holder, ThreadPoolExecutor(max_workers=1) as pool:
-        holder.execute("SELECT id FROM rask.warehouses WHERE id = %s FOR UPDATE", (f"wh-{suffix}",))
+        holder.execute("SELECT id FROM sjobod.warehouses WHERE id = %s FOR UPDATE", (f"wh-{suffix}",))
         delete = pool.submit(estate.catalog.delete, f"/management/v1/warehouses/wh-{suffix}?cascade=true")
         until_waiting_on_a_lock(catalog_database, 1, unless=delete.done)
         estate.post(f"/v1/table/{raw}$t/drop")
@@ -484,7 +484,7 @@ def test_the_announcement_a_drop_owes_queues_its_trash_task_on_the_commit_lane(
     estate.post(f"/v1/table/{raw}$t/drop")
     with psycopg.connect(estate.database_url) as reader:
         owed = reader.execute(
-            "SELECT body FROM rask.events_owed WHERE topic = 'lineage' AND body LIKE %s AND body LIKE '%%drop_table%%'", (f"%{dropped}%",)
+            "SELECT body FROM sjobod.events_owed WHERE topic = 'lineage' AND body LIKE %s AND body LIKE '%%drop_table%%'", (f"%{dropped}%",)
         ).fetchall()
     ((announcement,),) = owed
     queue = residue_task.RecordingQueue()
@@ -541,7 +541,7 @@ def test_a_drops_trash_task_holds_itself_until_its_release_then_releases_its_rec
 @pytest.fixture
 def two_connections(monkeypatch: pytest.MonkeyPatch) -> None:
     """Gives the catalog two database connections. The tests' default of one cannot hold two requests at once."""
-    monkeypatch.setenv("RASK_DATABASE_POOL_SIZE", "2")
+    monkeypatch.setenv("SJOBOD_DATABASE_POOL_SIZE", "2")
 
 
 def _until_expired(database: PostgresDatabase, object_uuid: str) -> None:
@@ -549,7 +549,7 @@ def _until_expired(database: PostgresDatabase, object_uuid: str) -> None:
     deadline = time.monotonic() + 20
     with psycopg.connect(database.url, autocommit=True) as watcher:
         while time.monotonic() < deadline:
-            row = watcher.execute("SELECT deadline <= clock_timestamp() FROM rask.governed_objects WHERE object_uuid = %s", (object_uuid,)).fetchone()
+            row = watcher.execute("SELECT deadline <= clock_timestamp() FROM sjobod.governed_objects WHERE object_uuid = %s", (object_uuid,)).fetchone()
             if row is not None and row[0]:
                 return
             time.sleep(0.05)
@@ -559,8 +559,8 @@ def _until_expired(database: PostgresDatabase, object_uuid: str) -> None:
 @pytest.mark.parametrize(
     ("held", "winner"),
     [
-        pytest.param("LOCK TABLE rask.events_owed IN SHARE MODE", "release", id="the-undrop-held-before-its-claim"),
-        pytest.param("SELECT 1 FROM rask.governed_objects WHERE object_uuid = %(uuid)s FOR UPDATE", "undrop", id="the-undrop-held-at-its-claim"),
+        pytest.param("LOCK TABLE sjobod.events_owed IN SHARE MODE", "release", id="the-undrop-held-before-its-claim"),
+        pytest.param("SELECT 1 FROM sjobod.governed_objects WHERE object_uuid = %(uuid)s FOR UPDATE", "undrop", id="the-undrop-held-at-its-claim"),
     ],
 )
 def test_an_undrop_racing_the_trashs_expiry_has_exactly_one_winner(
@@ -600,7 +600,7 @@ def test_two_ends_of_one_record_at_once_owe_one_purge(two_connections: None, est
     events = [_told("namespace_purged", namespace) for _ in range(2)]
     with psycopg.connect(catalog_database.url) as holder, ThreadPoolExecutor(max_workers=2) as pool:
         # A share lock lets both requests read the record and holds both at the delete of its row.
-        holder.execute("LOCK TABLE rask.governed_objects IN SHARE MODE")
+        holder.execute("LOCK TABLE sjobod.governed_objects IN SHARE MODE")
         ends = [pool.submit(estate.catalog.request, "DELETE", f"/management/v1/trash/namespace/{namespace}", json={"event": event}) for event in events]
         until_waiting_on_a_lock(catalog_database, 2)
         holder.commit()

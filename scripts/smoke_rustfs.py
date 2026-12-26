@@ -2,9 +2,9 @@
 
 `make smoke-rustfs` runs it on a RustFS of its own. By hand, on any S3 endpoint:
 
-    RASK_S3_ENDPOINT_URL=http://localhost:9000 \
+    SJOBOD_S3_ENDPOINT_URL=http://localhost:9000 \
     AWS_ACCESS_KEY_ID=rustfsadmin AWS_SECRET_ACCESS_KEY=rustfsadmin \
-    RASK_S3_INSECURE=1 uv run python scripts/smoke_rustfs.py
+    SJOBOD_S3_INSECURE=1 uv run python scripts/smoke_rustfs.py
 """
 
 import os
@@ -39,12 +39,12 @@ def main() -> int:
     print(f"endpoint: {endpoint}", flush=True)
     print(f"creds set: {bool(os.getenv('AWS_ACCESS_KEY_ID') and os.getenv('AWS_SECRET_ACCESS_KEY'))}", flush=True)
     if not endpoint:
-        print("RASK_S3_ENDPOINT_URL not set — point it at an S3 endpoint (`make smoke-rustfs` runs this against RustFS).", flush=True)
+        print("SJOBOD_S3_ENDPOINT_URL not set — point it at an S3 endpoint (`make smoke-rustfs` runs this against RustFS).", flush=True)
         return 2
 
-    bucket = os.getenv("RASK_SMOKE_BUCKET", "rask-rustfs-smoke")
+    bucket = os.getenv("SJOBOD_SMOKE_BUCKET", "sjobod-rustfs-smoke")
     key = f"smoke/{uuid.uuid4().hex}.txt"
-    body = b"hello rustfs from rask storage"
+    body = b"hello rustfs from sjobod storage"
     ok = True
 
     print("\n== boto3 path (lakehouse.storage.client.s3_client) ==", flush=True)
@@ -53,7 +53,7 @@ def main() -> int:
 
     ok &= _create_and_read_a_lance_table(endpoint, pair, bucket)
 
-    print("\n" + ("ALL PASS — rustfs works with rask storage." if ok else "FAILURES above (see ^)."), flush=True)
+    print("\n" + ("ALL PASS — rustfs works with Sjöbod storage." if ok else "FAILURES above (see ^)."), flush=True)
     return 0 if ok else 1
 
 

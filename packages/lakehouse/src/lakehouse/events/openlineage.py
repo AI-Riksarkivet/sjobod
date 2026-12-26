@@ -1,7 +1,7 @@
 """The facets a lakehouse emitter builds its lineage events from, and the JSON an event is signed as.
 
 The models are generated (`scripts/openlineage_models.sh`) from OpenLineage 2-0-2, the standard facets at the versions
-their `_schemaURL` names, and rask's own facets. They keep every time, URI and uuid as the text its producer wrote,
+their `_schemaURL` names, and Sjöbod's own facets. They keep every time, URI and uuid as the text its producer wrote,
 because the signature covers that text.
 """
 
@@ -26,9 +26,9 @@ from lakehouse.events.openlineage_models import (
     ParentRunFacetJob,
     ParentRunFacetRun,
     ProcessingEngineRunFacet,
-    RaskAuthorFacet,
-    RaskLanceFacet,
     SchemaDatasetFacet,
+    SjobodAuthorFacet,
+    SjobodLanceFacet,
     SymlinksDatasetFacet,
     SymlinksDatasetFacetIdentifier,
 )
@@ -82,9 +82,9 @@ def lance_facet(
     project: str | None = None,
     originator: str | None = None,
     uuids: DatasetUuids | None = None,
-) -> RaskLanceFacet:
-    """A `rask_lance` facet carrying what its producer knows."""
-    return RaskLanceFacet(
+) -> SjobodLanceFacet:
+    """A `sjobod_lance` facet carrying what its producer knows."""
+    return SjobodLanceFacet(
         producer=producer,
         schema_url=LANCE_FACET_SCHEMA_URL,
         operation=operation,
@@ -98,15 +98,15 @@ def lance_facet(
     )
 
 
-def dataset_lance_facet(producer: str, uuids: DatasetUuids, *, ref: str | None = None, branch_identifier: str | None = None) -> RaskLanceFacet | None:
-    """The `rask_lance` facet of a dataset (its ref, its incarnation and its uuids), or `None` when it would name nothing."""
+def dataset_lance_facet(producer: str, uuids: DatasetUuids, *, ref: str | None = None, branch_identifier: str | None = None) -> SjobodLanceFacet | None:
+    """The `sjobod_lance` facet of a dataset (its ref, its incarnation and its uuids), or `None` when it would name nothing."""
     facet = lance_facet(producer, ref=ref, branch_identifier=branch_identifier, uuids=uuids)
     return facet if wire(facet).keys() - {"_producer", "_schemaURL"} else None
 
 
-def author_facet(producer: str, subject: str) -> RaskAuthorFacet:
-    """The `rask_author` facet naming `subject`, a principal key."""
-    return RaskAuthorFacet(producer=producer, schema_url=AUTHOR_FACET_SCHEMA_URL, name=subject, sub=subject)
+def author_facet(producer: str, subject: str) -> SjobodAuthorFacet:
+    """The `sjobod_author` facet naming `subject`, a principal key."""
+    return SjobodAuthorFacet(producer=producer, schema_url=AUTHOR_FACET_SCHEMA_URL, name=subject, sub=subject)
 
 
 def version_facet(producer: str, version: int) -> DatasetVersionDatasetFacet:
@@ -122,7 +122,7 @@ def datasource_facet(producer: str, uri: str) -> DatasourceDatasetFacet:
 def error_message_facet(producer: str, message: str, *, retryable: bool | None = None) -> ErrorMessageRunFacet:
     """The standard `errorMessage` facet of a failed run.
 
-    `retryable` is a member of rask's own, left out when `None`.
+    `retryable` is a member of Sjöbod's own, left out when `None`.
     """
     extra = {} if retryable is None else {"retryable": retryable}
     return ErrorMessageRunFacet.model_validate(
@@ -289,7 +289,7 @@ def symlinks_facet(producer: str, *, location: str) -> SymlinksDatasetFacet:
 
 
 #: The producer named in a signature facet.
-PRODUCER: Final = "urn:rask:lakehouse"
+PRODUCER: Final = "urn:sjobod:lakehouse"
 
 PARENT_RUN_FACET_SCHEMA_URL: Final = "https://openlineage.io/spec/facets/1-2-0/ParentRunFacet.json#/$defs/ParentRunFacet"
 

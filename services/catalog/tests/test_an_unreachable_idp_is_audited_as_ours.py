@@ -38,12 +38,12 @@ def unreachable_issuer() -> Iterator[str]:
 def _client(verifier: IdpVerifier | None, issuer: str) -> TestClient:
     """The catalog's door behind the problem handlers `build_service_app` installs."""
     settings = catalog_settings(
-        RASK_OIDC_ENABLED=True,
-        RASK_OIDC_ISSUER=issuer,
-        RASK_OIDC_AUDIENCE=AUDIENCE,
-        RASK_OIDC_ALLOW_INSECURE=True,
-        RASK_OIDC_IDP_ID="dex",
-        RASK_OIDC_CONNECTORS=CONNECTORS,
+        SJOBOD_OIDC_ENABLED=True,
+        SJOBOD_OIDC_ISSUER=issuer,
+        SJOBOD_OIDC_AUDIENCE=AUDIENCE,
+        SJOBOD_OIDC_ALLOW_INSECURE=True,
+        SJOBOD_OIDC_IDP_ID="dex",
+        SJOBOD_OIDC_CONNECTORS=CONNECTORS,
     )
     app = FastAPI(telemetry=FRAMEWORK_TELEMETRY_OFF)
     install_problem_handlers(app, logging.getLogger(__name__))

@@ -1,4 +1,4 @@
-"""Writes and deletes the maintenance policies, the rows of `rask.maintenance_policies`.
+"""Writes and deletes the maintenance policies, the rows of `sjobod.maintenance_policies`.
 
 Setting a policy locks the row it merges onto, so that of two changes at once the second merges onto the first.
 """

@@ -363,7 +363,7 @@ def _uuid_of(estate: _Estate, table: str) -> str:
 def _relayed(estate: _Estate, database_url: str) -> None:
     """Has the relay judge every event a door filed and never settled, as if its request had ended long ago."""
     with psycopg.connect(database_url, autocommit=True) as superuser:
-        superuser.execute("UPDATE rask.events_owed SET owed_at = owed_at - %s WHERE state = 'intended'", (2 * LEASE,))
+        superuser.execute("UPDATE sjobod.events_owed SET owed_at = owed_at - %s WHERE state = 'intended'", (2 * LEASE,))
     assert estate.client.portal is not None
     estate.client.portal.call(events_relay.tick, Tick(app_of(estate.client), get_settings()))
 
@@ -412,9 +412,9 @@ def test_a_create_whose_commit_landed_is_answered_as_a_success(estate: _Estate, 
     assert estate.client.post(f"/v1/table/{quote(table, safe='$')}/count_rows", json={}).text == "3"
     table_uuid = _uuid_of(estate, table)
     with psycopg.connect(catalog_database.url) as superuser:
-        files = superuser.execute("SELECT count(*) FROM rask.committed_files WHERE table_uuid = %s", (table_uuid,)).fetchone()
-        authors = superuser.execute("SELECT version, author FROM rask.commit_authors WHERE table_uuid = %s", (table_uuid,)).fetchall()
-        untold = superuser.execute("SELECT count(*) FROM rask.events_owed WHERE state = 'intended'").fetchone()
+        files = superuser.execute("SELECT count(*) FROM sjobod.committed_files WHERE table_uuid = %s", (table_uuid,)).fetchone()
+        authors = superuser.execute("SELECT version, author FROM sjobod.commit_authors WHERE table_uuid = %s", (table_uuid,)).fetchall()
+        untold = superuser.execute("SELECT count(*) FROM sjobod.events_owed WHERE state = 'intended'").fetchone()
     assert (files, authors) == ((1,), [(1, "dex~alice")])
     created = [event.object_name for event in control.events if event.action == "table_created"]
     assert (created, untold) == ([table], (0,)), "the create is told once, and no event is left for the relay to tell"
@@ -467,7 +467,7 @@ def test_a_create_whose_version_cannot_be_read_keeps_a_readable_table(
     assert (resent.status_code, resent.json().get("version")) == (200, 1), resent.text
     with psycopg.connect(catalog_database.url) as superuser:
         # This catalog has no bus, so an event the relay would publish stays owed.
-        relayed = superuser.execute("SELECT state, body::json->>'actor' FROM rask.events_owed WHERE body::json->>'action' = 'table_created'").fetchall()
+        relayed = superuser.execute("SELECT state, body::json->>'actor' FROM sjobod.events_owed WHERE body::json->>'action' = 'table_created'").fetchall()
     sent = [event.object_name for event in control.events if event.action == "table_created"]
     assert (relayed, sent) == ([("owed", "user:dex~alice")], []), "the create is told once, by the relay"
     assert _dropped_whole(estate, catalog_database.url, table) == {}, "the drop left the create's data file on the base"

@@ -5,7 +5,7 @@
 // the bus user the pod named (connection name) among the users the permission table binds to that ServiceAccount, and
 // answers with a short-lived user signed by that bus user's scoped account signing key. The user carries no permissions
 // of its own: the scope lives on the key and the server enforces it. A platform runs its own signer against the same
-// permission table; nothing in rask depends on this one.
+// permission table; nothing in Sjöbod depends on this one.
 package main
 
 import (

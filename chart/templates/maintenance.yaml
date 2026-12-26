@@ -14,18 +14,18 @@
 {{- include "lance.busEnv" (list $root "maintenance-worker") | nindent 0 }}
 {{- if $root.Values.maintenance.vendWriteCredentials }}
 - { name: MAINTENANCE_CATALOG_URL, value: {{ printf "http://%s-catalog:%v" (include "lance.fullname" $root) $root.Values.services.catalog.port | quote }} }
-- { name: RASK_AUDIT_ENABLED, value: {{ hasKey $root.Values.auth "audit" | ternary $root.Values.auth.audit true | quote }} }
+- { name: SJOBOD_AUDIT_ENABLED, value: {{ hasKey $root.Values.auth "audit" | ternary $root.Values.auth.audit true | quote }} }
 - { name: MAINTENANCE_CATALOG_SERVICE_IDENTITY, value: {{ include "lance.saSubject" (list $root "maintenance") | quote }} }
 {{- end }}
 - { name: MAINTENANCE_ARRIVAL_ENABLED, value: {{ $arrival | quote }} }
 - { name: MAINTENANCE_CATALOG_REQUEST_DEADLINE_S, value: {{ .Values.catalog.requestDeadlineSeconds | quote }} }
 {{- if $arrival }}
-- { name: RASK_LINEAGE_TOPIC, value: {{ .Values.pubsub.topic | quote }} }
+- { name: SJOBOD_LINEAGE_TOPIC, value: {{ .Values.pubsub.topic | quote }} }
 {{- with include "lance.doorEnv" (list $root false) }}{{ . | nindent 0 }}{{- end }}
 {{- end }}
 {{- if .Values.maintenance.lineageEmit }}
 - { name: MAINTENANCE_LINEAGE_EMIT_ENABLED, value: "true" }
-- { name: MAINTENANCE_LINEAGE_DATASET_NAMESPACE, value: {{ include "rask.lineageDatasetNamespace" $root | quote }} }
+- { name: MAINTENANCE_LINEAGE_DATASET_NAMESPACE, value: {{ include "sjobod.lineageDatasetNamespace" $root | quote }} }
 {{- end }}
 - { name: MAINTENANCE_TRASH_PURGE_ENABLED, value: {{ hasKey .Values.maintenance "trashPurge" | ternary .Values.maintenance.trashPurge false | quote }} }
 - { name: MAINTENANCE_TRASH_PURGE_DRY_RUN, value: {{ hasKey .Values.maintenance "trashPurgeDryRun" | ternary .Values.maintenance.trashPurgeDryRun false | quote }} }
@@ -86,11 +86,11 @@
 - { name: LANCE_EXTERNAL_BLOB_BASES, value: {{ include "lance.externalBlobBases" . | quote }} }
 {{- include "lance.databaseEnv" (list $root "maintenance") | nindent 0 }}
 {{- with $root.Values.postgres.catalog.pool }}
-- { name: RASK_DATABASE_POOL_SIZE, value: {{ required "postgres.catalog.pool.maintenanceSize is required" .maintenanceSize | quote }} }
-- { name: RASK_DATABASE_ACQUIRE_TIMEOUT_SECONDS, value: {{ required "postgres.catalog.pool.acquireTimeoutSeconds is required" .acquireTimeoutSeconds | quote }} }
-- { name: RASK_DATABASE_RECYCLE_SECONDS, value: {{ required "postgres.catalog.pool.recycleSeconds is required" .recycleSeconds | quote }} }
-- { name: RASK_DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_SECONDS, value: {{ required "postgres.catalog.pool.idleInTransactionTimeoutSeconds is required" .idleInTransactionTimeoutSeconds | quote }} }
-- { name: RASK_DATABASE_STATEMENT_TIMEOUT_SECONDS, value: {{ required "postgres.catalog.pool.statementTimeoutSeconds is required" .statementTimeoutSeconds | quote }} }
+- { name: SJOBOD_DATABASE_POOL_SIZE, value: {{ required "postgres.catalog.pool.maintenanceSize is required" .maintenanceSize | quote }} }
+- { name: SJOBOD_DATABASE_ACQUIRE_TIMEOUT_SECONDS, value: {{ required "postgres.catalog.pool.acquireTimeoutSeconds is required" .acquireTimeoutSeconds | quote }} }
+- { name: SJOBOD_DATABASE_RECYCLE_SECONDS, value: {{ required "postgres.catalog.pool.recycleSeconds is required" .recycleSeconds | quote }} }
+- { name: SJOBOD_DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_SECONDS, value: {{ required "postgres.catalog.pool.idleInTransactionTimeoutSeconds is required" .idleInTransactionTimeoutSeconds | quote }} }
+- { name: SJOBOD_DATABASE_STATEMENT_TIMEOUT_SECONDS, value: {{ required "postgres.catalog.pool.statementTimeoutSeconds is required" .statementTimeoutSeconds | quote }} }
 {{- end }}
 {{- end -}}
 {{- end -}}
@@ -140,7 +140,7 @@ spec:
           args: ["python", "-m", "catalog.schema", "wait"]
           env:
             {{- include "lance.databaseEnv" (list $root "maintenance") | nindent 12 }}
-            - { name: RASK_DATABASE_SCHEMA_WAIT_SECONDS, value: {{ required "postgres.catalog.schemaWaitSeconds is required" .Values.postgres.catalog.schemaWaitSeconds | quote }} }
+            - { name: SJOBOD_DATABASE_SCHEMA_WAIT_SECONDS, value: {{ required "postgres.catalog.schemaWaitSeconds is required" .Values.postgres.catalog.schemaWaitSeconds | quote }} }
           resources:
             requests: { cpu: "50m", memory: "128Mi" }
             limits: { cpu: "500m", memory: "512Mi" }
@@ -168,7 +168,7 @@ spec:
           resources: {{- include "lance.resources" (dict "root" . "comp" "maintenanceWorker") | nindent 12 }}
           volumeMounts:
             {{- include "lance.tmpMount" . | nindent 12 }}
-            {{- include "lance.identityTokens" (list "mounts" "rask-catalog" (include "lance.objectStoreAudience" .)) | nindent 12 }}
+            {{- include "lance.identityTokens" (list "mounts" "sjobod-catalog" (include "lance.objectStoreAudience" .)) | nindent 12 }}
             {{- include "lance.objectStoreCa" (list $root "mounts") | nindent 12 }}
             {{- include "lance.storeIdentity" (list . .Values.maintenance.appId "mounts") | nindent 12 }}
             {{- include "lance.busIdentity" (list $root "mounts") | nindent 12 }}
@@ -180,7 +180,7 @@ spec:
         {{- include "lance.databaseCredential" (list $root "volumes" "maintenance") | nindent 8 }}
         {{- include "lance.databaseCa" (list $root "volumes") | nindent 8 }}
         {{- include "lance.storeIdentity" (list $root .Values.maintenance.appId "volumes") | nindent 8 }}
-        {{- include "lance.identityTokens" (list "volumes" "rask-catalog" (include "lance.objectStoreAudience" .)) | nindent 8 }}
+        {{- include "lance.identityTokens" (list "volumes" "sjobod-catalog" (include "lance.objectStoreAudience" .)) | nindent 8 }}
         {{- include "lance.objectStoreCa" (list $root "volumes") | nindent 8 }}
         {{- include "lance.busIdentity" (list $root "volumes") | nindent 8 }}
         {{- include "lance.otlpIdentity" (list $root "volumes") | nindent 8 }}

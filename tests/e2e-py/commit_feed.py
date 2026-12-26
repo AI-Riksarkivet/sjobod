@@ -76,16 +76,16 @@ def lineage_event(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def lance_facet(row: dict[str, Any]) -> dict[str, Any]:
-    """The `rask_lance` facet of a row's event. A write carries it on the run, a definition change on the dataset."""
+    """The `sjobod_lance` facet of a row's event. A write carries it on the run, a definition change on the dataset."""
     event = lineage_event(row)
     carrier = event.get("run") or event.get("dataset") or {}
-    return (carrier.get("facets") or {}).get("rask_lance") or {}
+    return (carrier.get("facets") or {}).get("sjobod_lance") or {}
 
 
 def author_sub(event: object) -> str | None:
     """The verified author an event names, or `None`.
 
-    It is the `rask_author` facet's `sub`, which the catalog stamps. The facet's `name` and the standard `ownership`
+    It is the `sjobod_author` facet's `sub`, which the catalog stamps. The facet's `name` and the standard `ownership`
     facet are only what a producer claims.
     """
     if not isinstance(event, dict):

@@ -8,7 +8,7 @@ consumer on the bus, and the doors are the catalog's control lane, its commit fe
 
 **Decision.** A door verifies the producer's signature ([ADR 0084](0084-lineage-events-are-signed-with-ed25519-the-keys-in-the.md))
 against its published key before it acts. Only an event the door would act on is verified, so an ignored event costs no
-key read. A control event carries its `rask_signature` at the top level, and one signed for a person names that person in
+key read. A control event carries its `sjobod_signature` at the top level, and one signed for a person names that person in
 `onBehalfOf`.
 
 `signing.doors` sets the mode:

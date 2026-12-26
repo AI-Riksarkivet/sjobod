@@ -31,8 +31,8 @@ _SPEC_VERSION: Final = "1.0"
 _DATA_CONTENT_TYPE: Final = "application/json"
 
 #: The `source` of an event that names no OpenLineage `producer`, since CloudEvents requires one.
-_LINEAGE_SOURCE: Final = "rask/lineage"
-_LINEAGE_DATASET_TYPE: Final = "rask.lineage.dataset.v1"
+_LINEAGE_SOURCE: Final = "sjobod/lineage"
+_LINEAGE_DATASET_TYPE: Final = "sjobod.lineage.dataset.v1"
 #: The state in a dataset change's id. Followers key the change by it (`docs/COMMIT-EVENTS.md` § A dataset change).
 _DATASET_STATE: Final = "COMPLETE"
 #: OpenLineage's own state for a run event that declares no other transition.
@@ -126,8 +126,8 @@ def control_envelope(event: Mapping[str, Any]) -> CloudEvent:
     trace = current_trace_context()
     return CloudEvent(
         id=parsed.event_id,
-        source=f"rask/{control_signer_role(parsed.action)}",
-        type=f"rask.catalog.control.{parsed.action}.v1",
+        source=f"sjobod/{control_signer_role(parsed.action)}",
+        type=f"sjobod.catalog.control.{parsed.action}.v1",
         subject=parsed.object_id or None,
         time=_in_utc(parsed.occurred_at),
         data=dict(event),
@@ -160,7 +160,7 @@ def _lineage_id(event: Mapping[str, Any]) -> str:
 def _lineage_type(event: Mapping[str, Any]) -> str:
     if _is_dataset_change(event):
         return _LINEAGE_DATASET_TYPE
-    return f"rask.lineage.run.{_run_state(event).lower()}.v1"
+    return f"sjobod.lineage.run.{_run_state(event).lower()}.v1"
 
 
 def _written_table(event: Mapping[str, Any]) -> str | None:

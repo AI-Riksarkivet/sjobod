@@ -12,7 +12,7 @@ WAREHOUSE = os.environ.get("LANCE_E2E_WAREHOUSE") or "lance_catalog"
 #: A user with no grant on the estate, for a test that expects a 403. `bob@example.com` will not do on the chart's estate,
 #: where he administers `project:acme`. The `governance-chain` lane has another set of users (`.docker/dex.config.yaml`)
 #: and names its own outsider.
-OUTSIDER = os.environ.get("LANCE_E2E_OUTSIDER", "publisher@rask.internal")
+OUTSIDER = os.environ.get("LANCE_E2E_OUTSIDER", "publisher@sjobod.internal")
 
 
 #: What this run created, as `(server, namespace id, headers)`. A namespace that already existed is left out, so the

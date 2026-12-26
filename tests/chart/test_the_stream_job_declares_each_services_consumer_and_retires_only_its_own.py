@@ -37,8 +37,8 @@ def test_the_job_declares_the_consumers_the_services_bind_to_and_its_retire_phas
     assert declared.keys() == bound
     assert spared == bound
     assert (mark, {key: config["metadata"] for key, config in declared.items()}) == (
-        '"rask.dev/release":"rask"',
-        {key: {"rask.dev/release": "rask"} for key in bound},
+        '"sjobod.dev/release":"sjobod"',
+        {key: {"sjobod.dev/release": "sjobod"} for key in bound},
     )
 
 
@@ -70,7 +70,7 @@ def test_a_store_the_release_runs_has_a_stream_to_publish_its_events_to_with_mai
     scripts = " ".join(
         " ".join(str(arg) for arg in container.get("command") or [])
         for workload, _, container in containers(render(*DEFAULT_ARGS, "--set", "maintenance.enabled=false"))
-        if workload.startswith("Job/rask-nats-stream-r")
+        if workload.startswith("Job/sjobod-nats-stream-r")
     )
 
     assert "converge_stream STORE_EVENTS" in scripts

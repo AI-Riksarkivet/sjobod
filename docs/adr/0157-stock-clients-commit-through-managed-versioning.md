@@ -23,8 +23,8 @@ keeps them governed is the credential.
   `_refs/`, and it carries an explicit Deny on final manifest names: an Allow on `_versions/*.manifest-*` alone also
   matches `<n>.manifest-<uuid>.manifest`, which pylance reads as a final manifest, and one planted there leaves the table
   unopenable.
-- **Provenance is read off the commit.** Under the run rule, a commit whose staged manifest names no `rask.run_id` and
-  `rask.inputs` is refused, and `can_read_data` is asked on each input.
+- **Provenance is read off the commit.** Under the run rule, a commit whose staged manifest names no `sjobod.run_id` and
+  `sjobod.inputs` is refused, and `can_read_data` is asked on each input.
 
 ## Consequences
 

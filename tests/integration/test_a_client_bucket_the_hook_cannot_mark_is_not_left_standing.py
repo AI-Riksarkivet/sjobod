@@ -36,4 +36,4 @@ def test_a_bucket_whose_mark_is_refused_is_removed_and_the_next_run_makes_it(mot
     rustfs_admin.provision(plan)
 
     assert left is False, "the bucket the run could not mark was left standing"
-    assert store.get_bucket_tagging(Bucket=bucket)["TagSet"] == [{"Key": "rask.client", "Value": "client"}]
+    assert store.get_bucket_tagging(Bucket=bucket)["TagSet"] == [{"Key": "sjobod.client", "Value": "client"}]

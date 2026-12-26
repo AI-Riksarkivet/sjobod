@@ -1,6 +1,6 @@
 """Ed25519 signatures over lineage and control events, so that nobody can forge the author an event names.
 
-The signature is a facet inside the event, `rask_signature`: in `run.facets` or `dataset.facets` of an OpenLineage event,
+The signature is a facet inside the event, `sjobod_signature`: in `run.facets` or `dataset.facets` of an OpenLineage event,
 and at the top level of a control event. It covers the whole event except its own value, so the signer, the key id, the
 canonical form and the delegation cannot be rewritten on the way. The signer must be the author the event names, or a
 delegator that declares whom it signs for. Keys are NATS NKEYs, and a verifier holds public ones only.
@@ -25,10 +25,10 @@ from lakehouse.events.lineage_events import AUTHOR_FACET
 from lakehouse.events.openlineage import PRODUCER
 
 
-SIGNATURE_FACET = "rask_signature"
+SIGNATURE_FACET = "sjobod_signature"
 
-#: The schema the facet names, `spec/facets/rask/RaskSignatureRunFacet.json`. A verifier never reads it.
-SIGNATURE_FACET_SCHEMA_URL = "urn:rask:facets:2.0.0:RaskSignatureRunFacet.json"
+#: The schema the facet names, `spec/facets/sjobod/SjobodSignatureRunFacet.json`. A verifier never reads it.
+SIGNATURE_FACET_SCHEMA_URL = "urn:sjobod:facets:2.0.0:SjobodSignatureRunFacet.json"
 
 _SIGNATURE_ALG = "Ed25519"
 
@@ -84,7 +84,7 @@ class SignatureError(Exception):
 
 
 class UnsignedEventError(SignatureError):
-    """The event carries no `rask_signature` facet."""
+    """The event carries no `sjobod_signature` facet."""
 
     def __init__(self, message: str) -> None:
         super().__init__(message, "unsigned")
@@ -204,7 +204,7 @@ class SigningKey(BaseModel):
 
 
 class Signature(BaseModel):
-    """The `rask_signature` facet an event carries, a claim until it is verified.
+    """The `sjobod_signature` facet an event carries, a claim until it is verified.
 
     A member of the wrong type is an error. Members not named here are ignored, though the signature covers them.
     """

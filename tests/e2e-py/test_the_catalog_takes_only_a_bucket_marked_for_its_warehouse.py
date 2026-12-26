@@ -1,4 +1,4 @@
-"""The catalog takes a bucket for a warehouse only when the bucket's `rask.warehouse` tag names that warehouse.
+"""The catalog takes a bucket for a warehouse only when the bucket's `sjobod.warehouse` tag names that warehouse.
 
 A bucket with no tag is taken when the create asks to adopt it, and one tagged for another warehouse never is. The catalog
 reads and writes the tag on a real RustFS under the store policy the chart gives it, and is told under it whether a bucket
@@ -49,7 +49,7 @@ def test_a_bucket_is_taken_only_under_its_warehouses_mark(rustfs_store: Throwawa
     for bucket in (found, foreign):
         root.create_bucket(Bucket=bucket)
     root.put_bucket_tagging(Bucket=foreign, Tagging={"TagSet": [{"Key": BUCKET_MARK, "Value": "elsewhere"}]})
-    user, secret, policy = f"catalog-{suffix}", secrets.token_hex(16), f"rask-test-catalog-{suffix}"
+    user, secret, policy = f"catalog-{suffix}", secrets.token_hex(16), f"sjobod-test-catalog-{suffix}"
     store_admin = admin(rustfs_store)
     store_admin.put("add-canned-policy", {"name": policy}, canned_policy("catalog").encode())
     store_admin.put("add-user", {"accessKey": user}, json.dumps({"secretKey": secret, "status": "enabled"}).encode())

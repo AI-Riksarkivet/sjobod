@@ -49,7 +49,7 @@ IdempotencyKeyHeader = Annotated[
         description=(
             "Optional; a UUID. The same request resent under the key within a day of the first is answered with the first "
             "request's response and applies nothing. The same request means the same body bytes, query parameters and "
-            "x-rask-* headers: the same JSON with other spacing is a different one. The key sent with a different "
+            "x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different "
             "request, or for another operation or object, is refused 400 (code 13); one sent while the first request "
             "still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered "
             "with the first request's response where the catalog can prove that its change was made: a table's create, "

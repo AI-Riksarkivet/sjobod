@@ -7,7 +7,7 @@ description: Vendored upstream Lance and lance-namespace documentation.
 
 A **read-only, vendored copy** of the upstream documentation, kept in
 `lance_docs/` at the
-repo root as the reference every Lance and lance-namespace question in rask is answered from. It holds two upstream
+repo root as the reference every Lance and lance-namespace question in Sjöbod is answered from. It holds two upstream
 trees as they are, each at the commit [Provenance](provenance.md) names:
 
 - `lance_docs/lance/` — `lance-format/lance` `docs/src/`:

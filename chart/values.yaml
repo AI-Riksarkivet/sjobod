@@ -2,7 +2,7 @@
 # A template reads a number with `hasKey` and `ternary`: `default` turns an explicit 0 into the default.
 
 # -- Base name of the `/api` and `/dex` routes and of the development store's provisioning Job. Every other object takes the release's name.
-fullnameOverride: "rask"
+fullnameOverride: "sjobod"
 # -- Value of the `app.kubernetes.io/name` labels. Empty uses the chart's own name.
 nameOverride: ""
 
@@ -148,7 +148,7 @@ networkPolicy:
 auth:
   # A service authenticates to a door as its pod's ServiceAccount, with a projected token the door checks offline. A token
   # from any namespace verifies, as `kubernetes~system:serviceaccount:<ns>:<sa>`; OpenFGA decides what it may do.
-  # -- Issuer of the cluster's ServiceAccount tokens, which every door verifies a service's token against (RASK_SA_ISSUER). Must equal OpenFGA's issuer alias, or the render fails. The default is k3s's.
+  # -- Issuer of the cluster's ServiceAccount tokens, which every door verifies a service's token against (SJOBOD_SA_ISSUER). Must equal OpenFGA's issuer alias, or the render fails. The default is k3s's.
   serviceAccountIssuer: &serviceAccountIssuer https://kubernetes.default.svc.cluster.local
   # While false, each door fetches the keys with an API-audience token of its own, and the issuer mirror republishes the
   # two public documents without authentication for OpenFGA and the development object store, which fetch with none.
@@ -158,46 +158,46 @@ auth:
   serviceAccountIssuerEgress: []
   # At this deadline OpenFGA answers what it has found so far as a success, so the catalog trusts only a list that came
   # back sooner.
-  # -- OpenFGA's deadline for ListObjects and ListUsers, in seconds with an `s` (RASK_FGA_LIST_DEADLINE_SECONDS). Must equal both deadlines OpenFGA itself runs with.
+  # -- OpenFGA's deadline for ListObjects and ListUsers, in seconds with an `s` (SJOBOD_FGA_LIST_DEADLINE_SECONDS). Must equal both deadlines OpenFGA itself runs with.
   fgaListDeadline: &fgaListDeadline 3s
-  # -- Seconds one OpenFGA request of the catalog may take (RASK_FGA_TIMEOUT_SECONDS); keep it above `fgaListDeadline`.
+  # -- Seconds one OpenFGA request of the catalog may take (SJOBOD_FGA_TIMEOUT_SECONDS); keep it above `fgaListDeadline`.
   fgaTimeoutSeconds: 5 # @schema type: number; minimum: 0.1
   # A door checks a token offline, so a token outlives its pod and its account by the lifetime it was minted with.
-  # -- Longest lifetime, in seconds, a ServiceAccount token presented at a door may have been minted with (RASK_SA_MAX_TOKEN_SECONDS). The chart's own pods project 600.
+  # -- Longest lifetime, in seconds, a ServiceAccount token presented at a door may have been minted with (SJOBOD_SA_MAX_TOKEN_SECONDS). The chart's own pods project 600.
   serviceAccountMaxTokenSeconds: 3600 # @schema type: integer; minimum: 1
   # On by default, so an install that forgets its values file fails to render instead of coming up open.
   # -- Authenticate every request and authorize it with OpenFGA. Needs `oidc.issuer`. A real deployment refuses it off.
   enabled: true
   oidc:
-    # -- The OIDC issuer every governed door trusts (RASK_OIDC_ISSUER); a token is accepted only when its `iss` equals it. Required with `auth.enabled`; https unless `dex.enabled`.
+    # -- The OIDC issuer every governed door trusts (SJOBOD_OIDC_ISSUER); a token is accepted only when its `iss` equals it. Required with `auth.enabled`; https unless `dex.enabled`.
     issuer: ""
     # -- NetworkPolicy egress rules ({to, ports}) admitting the catalog to the platform's IdP at `issuer` and at each of `providers`. Required under networkPolicy.enabled while `auth.enabled` and `dex.enabled` is false.
     egress: []
-    # -- Audience every governed door checks (RASK_OIDC_AUDIENCE), so a token issued for another client is refused. Never a client's own id.
-    audience: rask-lakehouse
+    # -- Audience every governed door checks (SJOBOD_OIDC_AUDIENCE), so a token issued for another client is refused. Never a client's own id.
+    audience: sjobod-lakehouse
     # -- Scope a client asks the IdP for to get a token for `audience`. Empty is Dex's cross-client scope, `audience:server:client_id:<audience>`.
     audienceScope: ""
     # Every grant and every attribution keys on the principal the keys below make, so changing one orphans both.
-    # -- Prefix of the issuer's people and clients (RASK_OIDC_IDP_ID): with `corp`, the person `s` is `corp~s` and the client `etl` is `corp-client~etl`. Lower-case letters, digits and `-`, never `kubernetes`, never ending in `-client`. Empty is `dex` with `dex.enabled`, and refused otherwise.
+    # -- Prefix of the issuer's people and clients (SJOBOD_OIDC_IDP_ID): with `corp`, the person `s` is `corp~s` and the client `etl` is `corp-client~etl`. Lower-case letters, digits and `-`, never `kubernetes`, never ending in `-client`. Empty is `dex` with `dex.enabled`, and refused otherwise.
     idpId: ""
-    # -- Claims a person's subject is read from, the first the token carries winning (RASK_OIDC_SUBJECT_CLAIMS); empty is `sub`. Name another where `sub` is not a stable id (Entra's `oid`). Never set beside `connectors`.
+    # -- Claims a person's subject is read from, the first the token carries winning (SJOBOD_OIDC_SUBJECT_CLAIMS); empty is `sub`. Name another where `sub` is not a stable id (Entra's `oid`). Never set beside `connectors`.
     subjectClaims: []
-    # -- How the issuer marks a token issued to a client for itself, where `sub` is not the client's id (RASK_OIDC_CLIENT_MARKER): `{claim: client_id}` for Keycloak, `{claim: idtyp, value: app}` for Entra, whose tenant must turn that claim on or its apps read as people. Never a claim every token carries. Empty: a token is a client's when its `sub` is its `client_id` (RFC 9068).
+    # -- How the issuer marks a token issued to a client for itself, where `sub` is not the client's id (SJOBOD_OIDC_CLIENT_MARKER): `{claim: client_id}` for Keycloak, `{claim: idtyp, value: app}` for Entra, whose tenant must turn that claim on or its apps read as people. Never a claim every token carries. Empty: a token is a client's when its `sub` is its `client_id` (RFC 9068).
     clientMarker: {} # @schema additionalProperties: true
-    # -- Further issuers people and clients sign in at (RASK_OIDC_PROVIDERS), each `{issuer, idpId, discoveryUrl, subjectClaims, connectors, clientMarker}` read as the keys above. Each issuer is https and named once, and no two share an idp id. `egress` must admit them under networkPolicy.enabled.
+    # -- Further issuers people and clients sign in at (SJOBOD_OIDC_PROVIDERS), each `{issuer, idpId, discoveryUrl, subjectClaims, connectors, clientMarker}` read as the keys above. Each issuer is https and named once, and no two share an idp id. `egress` must admit them under networkPolicy.enabled.
     providers: []
     # Renaming a connector in Dex re-keys no grant when the new name maps to the same idp id here.
-    # -- For a Dex that brokers several providers, the idp id of each connector's people, keyed by connector id (RASK_OIDC_CONNECTORS): `{ldap: corp}` makes user `u` of connector `ldap` the principal `corp~u`. Takes the same names as `idpId`, which then names the issuer's clients alone. The development Dex's `local` connector is `dex` unless named here.
+    # -- For a Dex that brokers several providers, the idp id of each connector's people, keyed by connector id (SJOBOD_OIDC_CONNECTORS): `{ldap: corp}` makes user `u` of connector `ldap` the principal `corp~u`. Takes the same names as `idpId`, which then names the issuer's clients alone. The development Dex's `local` connector is `dex` unless named here.
     connectors: {} # @schema additionalProperties: true
-  # -- Write the audit records: each sign-in, each authorization decision, each credential vended and each deletion maintenance makes (RASK_AUDIT_ENABLED). The catalog reads it only with `auth.enabled`.
+  # -- Write the audit records: each sign-in, each authorization decision, each credential vended and each deletion maintenance makes (SJOBOD_AUDIT_ENABLED). The catalog reads it only with `auth.enabled`.
   audit: true
-  # -- HTTP API of the platform's OpenFGA (e.g. `https://fga.internal:8080`), required while `openfga.enabled` is false; https on a real deployment. It must admit `rask-openfga` ServiceAccount tokens from the subjects `lance.openfgaSubjects` lists and from no other.
+  # -- HTTP API of the platform's OpenFGA (e.g. `https://fga.internal:8080`), required while `openfga.enabled` is false; https on a real deployment. It must admit `sjobod-openfga` ServiceAccount tokens from the subjects `lance.openfgaSubjects` lists and from no other.
   fgaApiUrl: ""
   # -- NetworkPolicy egress rules ({to, ports}) admitting the catalog and the openfga-model hook to `fgaApiUrl`. Required under networkPolicy.enabled while `openfga.enabled` is false.
   fgaEgress: []
   # -- OpenFGA store id the catalog and the openfga-model hook use. Empty: the newest store named `lance-catalog`.
   fgaStoreId: ""
-  # -- The estate's administrator, as a person's principal (`<idp-id>~<user id>`, e.g. `dex~<userID>`): the catalog grants them `owner` on the estate's own warehouse and `admin` on `estate:rask`, moves both when this changes and revokes them when it is emptied. Anything but a person's principal fails the render, and a real deployment refuses it empty.
+  # -- The estate's administrator, as a person's principal (`<idp-id>~<user id>`, e.g. `dex~<userID>`): the catalog grants them `owner` on the estate's own warehouse and `admin` on `estate:sjobod`, moves both when this changes and revokes them when it is emptied. Anything but a person's principal fails the render, and a real deployment refuses it empty.
   bootstrapAdmin: ""
 
 # === Credential vending ============================================================================
@@ -316,13 +316,13 @@ catalog:
     retainSeconds: 3600 # @schema type: integer; minimum: 0
 
 pubsub:
-  # -- Topic the commit announcements and maintenance's run reports are published on (RASK_LINEAGE_TOPIC).
+  # -- Topic the commit announcements and maintenance's run reports are published on (SJOBOD_LINEAGE_TOPIC).
   topic: lineage.events.v1
 
-# === The rask operator's account ===================================================================
+# === The Sjöbod operator's account ===================================================================
 # The operator is a release of its own. Its role is declared here so that it cannot grant itself authority.
 operator:
-  # -- Declare the estate role `operator` for the rask operator's ServiceAccount. Off, the catalog revokes the one it granted.
+  # -- Declare the estate role `operator` for the Sjöbod operator's ServiceAccount. Off, the catalog revokes the one it granted.
   enabled: false
   serviceAccount:
     # -- The operator's ServiceAccount. Required with `operator.enabled`.
@@ -484,7 +484,7 @@ objectStore:
   # the permission policy of the role `roleArns` names, whose trust policy names the account).
   identity:
     # -- Audience of the token each workload presents to the store's STS (`sts.amazonaws.com` for AWS; the rustfs fixture's `identityProvider.clientId`). Required.
-    audience: rask-object-store
+    audience: sjobod-object-store
     # -- Seconds a workload's store session lasts, 900 to 43200. A service renews its own at half of it.
     sessionSeconds: 3600
     # AWS assumes the role. RustFS ignores it, but boto3 requires one.
@@ -492,7 +492,7 @@ objectStore:
       # -- Role the catalog's token is exchanged for, for its own reads and writes and for every vended credential.
       catalog: "arn:aws:iam::000000000000:role/lance-vend"
       # -- Role maintenance's token is exchanged for.
-      maintenance: "arn:aws:iam::000000000000:role/rask-maintenance"
+      maintenance: "arn:aws:iam::000000000000:role/sjobod-maintenance"
     # -- Store identities of other ServiceAccounts in the release's namespace, as `{<ServiceAccount name>: [<policy statement>, ...]}`. Each is rendered with no token mounted, and on the development store the provisioning hook writes its statements as its policy.
     extra: {} # @schema additionalProperties: true
   provisioning:
@@ -517,7 +517,7 @@ objectStore:
   # overwritten in place. The body is S3's notification shape, `{"Records": [...]}`, each record bare or under `data`. Of a
   # record maintenance reads `eventName`, `s3.bucket.name` and the URL-encoded `s3.object.key`.
   events:
-    # -- Attest that the platform's store sends every object write of every rask bucket (`s3:ObjectCreated:*`), the warehouses' included, to the bus subject `store.events`. The render refuses a platform store without it.
+    # -- Attest that the platform's store sends every object write of every Sjöbod bucket (`s3:ObjectCreated:*`), the warehouses' included, to the bus subject `store.events`. The render refuses a platform store without it.
     provisioned: false
 
 # An implementation's own limits are set on the Gateway: allow request bodies of `catalog.maxBodyBytes`.
@@ -543,7 +543,7 @@ console:
   runAsUser: 10001
   oidc:
     # -- The IdP's public client the console signs in with (PKCE, no secret).
-    clientId: rask-console
+    clientId: sjobod-console
     # -- Scopes the console asks for. The chart adds the audience scope, and `federated:id` with `auth.oidc.connectors`. `offline_access` asks for a refresh token, which the issuer must rotate at each use and bound by age and idleness; without one the session ends when the access token expires.
     scopes: [openid, profile, email, groups, offline_access]
   # -- CPU/memory of the console's static server.
@@ -594,7 +594,7 @@ nats:
     # -- Attest that the platform's signer admits each session user of `<release>-nats-permissions` and that its store holds `nats-user-<user>` for each static user. Required while `openbao.enabled` is false.
     provisioned: false
     # -- Audience of the ServiceAccount token a pod presents to the bus.
-    audience: rask-bus
+    audience: sjobod-bus
     # -- Longest a bus session lives, in seconds; below the 600 of the pod's token.
     sessionSeconds: 300 # @schema type: integer; minimum: 60; maximum: 599
     # -- Grants merged into `users` only while a flag is on, keyed by the flag's value path, or by several joined by `,`.
@@ -675,7 +675,7 @@ nats:
         subscribe: [_INBOX.>]
 
 # === OpenFGA (subchart) ============================================================================
-# Subchart values take no templates, so the names that carry the release's (`rask-…`) are written out here, and
+# Subchart values take no templates, so the names that carry the release's (`sjobod-…`) are written out here, and
 # templates/openfga-authn.yaml refuses a render where one is wrong.
 openfga: # @schema skipProperties: true; additionalProperties: true
   # -- Run OpenFGA in this release. Off, set `auth.fgaApiUrl` to the platform's.
@@ -684,10 +684,10 @@ openfga: # @schema skipProperties: true; additionalProperties: true
   replicaCount: 1
   # The subchart's own account mounts a Kubernetes API token with no switch to turn it off, and OpenFGA needs none.
   serviceAccount:
-    # -- Subchart passthrough: off, so OpenFGA runs as the tokenless account rask renders.
+    # -- Subchart passthrough: off, so OpenFGA runs as the tokenless account Sjöbod renders.
     create: false
     # -- Subchart passthrough: that account, `<release>-openfga`.
-    name: rask-openfga
+    name: sjobod-openfga
 
   # -- Subchart passthrough: OpenFGA's traces, over OTLP/gRPC and with no token. Off by default: one Check makes about 1,900 spans, so set the ratio by spans, not requests.
   telemetry:
@@ -708,7 +708,7 @@ openfga: # @schema skipProperties: true; additionalProperties: true
   # If the migrate Job fails, OpenFGA never becomes Ready and the release stays in `pending-upgrade` until
   # `make helm-rollback REV=<rev>`.
   image:
-    # -- OpenFGA image tag, for the server and for rask's migrate Job, so the schema matches the server.
+    # -- OpenFGA image tag, for the server and for Sjöbod's migrate Job, so the schema matches the server.
     tag: v1.23.1
   # Leave `weighted_graph_check` off: on v1.23.1, refusing one stranger a warehouse of 200 tables ran past the 3 s request
   # deadline in 11 of 12 tries, where the default resolver takes about 50 ms.
@@ -718,7 +718,7 @@ openfga: # @schema skipProperties: true; additionalProperties: true
     - name: OPENFGA_AUTHN_OIDC_ISSUER_ALIASES
       value: *serviceAccountIssuer
     - name: OPENFGA_AUTHN_OIDC_SUBJECTS
-      valueFrom: { configMapKeyRef: { name: rask-openfga-authn, key: subjects } }
+      valueFrom: { configMapKeyRef: { name: sjobod-openfga-authn, key: subjects } }
     - name: OPENFGA_LIST_OBJECTS_DEADLINE
       value: *fgaListDeadline
     - name: OPENFGA_LIST_USERS_DEADLINE
@@ -727,9 +727,9 @@ openfga: # @schema skipProperties: true; additionalProperties: true
   # restarts no pod. The annotations do.
   # -- Subchart passthrough: annotations that restart OpenFGA when its clients, its account or its Postgres (`<host>:<port>/<database>`) change.
   podAnnotations:
-    rask.dev/openfga-clients: "catalog,hooks"
-    rask.dev/openfga-account: rask-openfga
-    rask.dev/openfga-datastore: "rask-postgres:5432/openfga"
+    sjobod.dev/openfga-clients: "catalog,hooks"
+    sjobod.dev/openfga-account: sjobod-openfga
+    sjobod.dev/openfga-datastore: "sjobod-postgres:5432/openfga"
   # Without authentication any pod that reaches the API could make itself estate administrator.
   authn:
     # -- Subchart passthrough: `oidc` admits only projected ServiceAccount tokens.
@@ -738,7 +738,7 @@ openfga: # @schema skipProperties: true; additionalProperties: true
       # -- Subchart passthrough, templated by the subchart: where OpenFGA fetches the keys, the issuer mirror; with `auth.serviceAccountIssuerPublic`, set it to `auth.serviceAccountIssuer`.
       issuer: "http://{{ .Release.Name }}-issuer-mirror:8080"
       # -- Subchart passthrough: the audience OpenFGA requires. The render refuses any other.
-      audience: rask-openfga
+      audience: sjobod-openfga
   playground:
     # -- Subchart passthrough: OpenFGA's browser playground, which runs only without authentication.
     enabled: false
@@ -753,7 +753,7 @@ openfga: # @schema skipProperties: true; additionalProperties: true
   # -- Subchart passthrough: OpenFGA's config file, which holds the Postgres password, so the password never enters the environment.
   extraVolumes:
     - name: openfga-config
-      secret: { secretName: rask-infra-credentials, items: [{ key: openfga-config.yaml, path: config.yaml }], defaultMode: 0440 }
+      secret: { secretName: sjobod-infra-credentials, items: [{ key: openfga-config.yaml, path: config.yaml }], defaultMode: 0440 }
   # -- Subchart passthrough: mounts it where OpenFGA looks for its config file.
   extraVolumeMounts:
     - { name: openfga-config, mountPath: /etc/openfga, readOnly: true }
@@ -794,21 +794,21 @@ postgres:
   # -- OpenFGA's database.
   database: openfga
   catalog:
-    # -- The catalog's own database, owned by the migrator role; its records are in schema `rask`.
+    # -- The catalog's own database, owned by the migrator role; its records are in schema `sjobod`.
     database: catalog
     # The store's database engine issues every session a login role of its own that expires, a member of one of the first
     # three roles, which nobody logs in as.
     roles:
-      # -- Role the migration Job acts as; it owns the database and schema `rask`.
-      migrator: rask_migrator
+      # -- Role the migration Job acts as; it owns the database and schema `sjobod`.
+      migrator: sjobod_migrator
       # -- Role the catalog acts as.
-      catalog: rask_catalog
+      catalog: sjobod_catalog
       # -- Role maintenance acts as.
-      maintenance: rask_maintenance
-      # -- Role the store's database engine logs in as: `CREATEROLE`, `ADMIN` on the three roles without acting as one, and `EXECUTE` on `rask_revocation.end_sessions_of_dropped_roles()`.
-      issuer: rask_issuer
+      maintenance: sjobod_maintenance
+      # -- Role the store's database engine logs in as: `CREATEROLE`, `ADMIN` on the three roles without acting as one, and `EXECUTE` on `sjobod_revocation.end_sessions_of_dropped_roles()`.
+      issuer: sjobod_issuer
     issuer:
-      # -- Secret in the store holding the issuer's password (field `password`). No rask pod reads it.
+      # -- Secret in the store holding the issuer's password (field `password`). No Sjöbod pod reads it.
       secret: database-issuer
     credentials:
       # -- Mount of the store's database engine; credentials are read at `<mount>/creds/<release>-<catalog|maintenance|migrator>`.
@@ -857,7 +857,7 @@ openbao:
   # writes them, and a platform store's operator creates them.
   identity:
     # -- Audience of the token a pod logs in to the store with.
-    audience: rask-openbao
+    audience: sjobod-openbao
     # -- Lifetime of the store token a login returns, `1m` to `1h`, as `<n>s`, `<n>m` or `<n>h`. A service logs in again at half of it.
     tokenTtl: 15m
     # -- Longest a renewed store token lives, at most `1h` and no shorter than `tokenTtl`. Only an external reader or the secrets operator renews one.
@@ -879,7 +879,7 @@ openbao:
 # whole secret.
 #
 # The development store mints them. To rotate one, run `bao kv metadata delete secret/signing-key-<name>` and roll
-# `deploy/rask-openbao`. Never `bao kv delete`: the seed refuses the deleted version it leaves, and the new pod never becomes
+# `deploy/sjobod-openbao`. Never `bao kv delete`: the seed refuses the deleted version it leaves, and the new pod never becomes
 # Ready. Rotate at most once in `nats.streamMaxAgeSeconds`, since the old key verifies what is still on the bus.
 signing:
   # Use `observe` before a change to who signs. While the keys cannot be read, an enforcing door asks for the event again.
@@ -889,7 +889,7 @@ signing:
   provisioned: false
 
 # === External Secrets Operator =====================================================================
-# A prerequisite: rask never installs it. A render without a cluster names the APIs it needs with --api-versions.
+# A prerequisite: Sjöbod never installs it. A render without a cluster names the APIs it needs with --api-versions.
 externalSecrets:
   # -- How often each ExternalSecret is read again (e.g. `1h`).
   refreshInterval: "1h"
@@ -926,7 +926,7 @@ observability:
   # -- Export the lakehouse services' traces, metrics and logs to `export.endpoint`.
   enabled: false
   # -- Value of the `deployment.environment.name` resource attribute. Empty: the release's namespace.
-  environment: rask
+  environment: sjobod
   export:
     # -- OTLP/HTTP base URL of the platform's gateway (`/v1/traces` and so on are appended). Required while `enabled`; https on a real deployment.
     endpoint: ""
@@ -934,10 +934,10 @@ observability:
     egress: []
   identity:
     # -- Audience of the ServiceAccount token each export presents as a bearer; the gateway verifies it against the cluster's issuer.
-    audience: rask-otlp
+    audience: sjobod-otlp
   # The lines go to stderr, outside OTLP, so the platform's log collector must keep them. `lance::error` is off because its
   # message can quote a row's value (pylance 15.0.0).
   # -- LANCE_LOG of the catalog and maintenance: one line for each file Lance creates or deletes and for each dataset it opens or commits. Empty turns them off. Keep `lance::error=off`: that logger prints a row's value.
   lanceLog: "warn,lance::events::file_audit=info,lance::events::dataset_events=info,lance::error=off"
-  # -- RASK_LOG_LEVEL of every lakehouse container: the level of the lakehouse's own loggers. Libraries stay at INFO or above, and `auth.audit` alone switches the audit records.
+  # -- SJOBOD_LOG_LEVEL of every lakehouse container: the level of the lakehouse's own loggers. Libraries stay at INFO or above, and `auth.audit` alone switches the audit records.
   logLevel: INFO # @schema enum: [DEBUG, INFO, WARNING, ERROR, CRITICAL]

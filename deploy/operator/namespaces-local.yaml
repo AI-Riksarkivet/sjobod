@@ -1,8 +1,8 @@
 # The namespaces values-local.yaml's `watchNamespaces` names. `make k3s-operator` applies this file first, since the
-# operator's chart renders a Role into each of them. `rask-load` holds the scratch tenants of `make e2e-load`.
+# operator's chart renders a Role into each of them. `sjobod-load` holds the scratch tenants of `make e2e-load`.
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: rask-load
+  name: sjobod-load
   labels:
-    rask.dev/purpose: load-test
+    sjobod.dev/purpose: load-test

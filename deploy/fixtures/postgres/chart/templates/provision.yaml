@@ -24,8 +24,8 @@ metadata:
   name: {{ .Values.name }}-provision-issuer
   labels: {{- toYaml $labels | nindent 4 }}
 spec:
-  refreshInterval: {{ .Values.rask.refreshInterval | quote }}
-  secretStoreRef: { name: {{ .Values.rask.release }}-vault, kind: SecretStore }
+  refreshInterval: {{ .Values.sjobod.refreshInterval | quote }}
+  secretStoreRef: { name: {{ .Values.sjobod.release }}-vault, kind: SecretStore }
   target:
     name: {{ .Values.name }}-provision-issuer
     creationPolicy: Owner
@@ -38,8 +38,8 @@ metadata:
   name: {{ .Values.name }}-provision-superuser
   labels: {{- toYaml $labels | nindent 4 }}
 spec:
-  refreshInterval: {{ .Values.rask.refreshInterval | quote }}
-  secretStoreRef: { name: {{ .Values.rask.release }}-vault, kind: SecretStore }
+  refreshInterval: {{ .Values.sjobod.refreshInterval | quote }}
+  secretStoreRef: { name: {{ .Values.sjobod.release }}-vault, kind: SecretStore }
   target:
     name: {{ .Values.name }}-provision-superuser
     creationPolicy: Owner
@@ -69,7 +69,7 @@ spec:
       containers:
         - name: provision
           image: {{ .Values.image }}
-          args: ["sh", "/etc/rask/provision/provision.sh", {{ $c.roles.migrator | quote }}, {{ $c.roles.catalog | quote }}, {{ $c.roles.maintenance | quote }}, {{ $c.roles.issuer | quote }}, {{ $c.roles.ender | quote }}, {{ $c.database | quote }}]
+          args: ["sh", "/etc/sjobod/provision/provision.sh", {{ $c.roles.migrator | quote }}, {{ $c.roles.catalog | quote }}, {{ $c.roles.maintenance | quote }}, {{ $c.roles.issuer | quote }}, {{ $c.roles.ender | quote }}, {{ $c.database | quote }}]
           env:
             - { name: PGHOST, value: {{ .Values.name | quote }} }
             - { name: PGPORT, value: {{ .Values.port | quote }} }
@@ -84,7 +84,7 @@ spec:
             capabilities: { drop: ["ALL"] }
           volumeMounts:
             - { name: tmp, mountPath: /tmp }
-            - { name: sql, mountPath: /etc/rask/provision, readOnly: true }
+            - { name: sql, mountPath: /etc/sjobod/provision, readOnly: true }
             - { name: issuer, mountPath: /run/secrets/database-issuer, readOnly: true }
             - { name: superuser, mountPath: /run/secrets/postgres-superuser, readOnly: true }
           resources:

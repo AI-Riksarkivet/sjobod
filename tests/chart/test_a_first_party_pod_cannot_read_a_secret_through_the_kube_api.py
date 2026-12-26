@@ -27,7 +27,7 @@ _OVERLAYS: dict[str, tuple[str, ...]] = {
     "prod": PROD_ARGS,
 }
 
-_FIRST_PARTY_SOURCE = "rask/templates/"
+_FIRST_PARTY_SOURCE = "sjobod/templates/"
 
 #: The subresources that reach inside a node or a pod. `nodes/proxy` answers the kubelet's own exec into every pod on the
 #: node, and `get` is enough for it, since a websocket upgrade is a GET.
@@ -67,18 +67,18 @@ _SERVICE_ACCOUNT_USER = re.compile(r"^system:serviceaccount:(?P<namespace>[^:]+)
 
 #: SAs that more than one long-running workload may share, and why.
 _SHARED_IDENTITIES: dict[str, str] = {
-    "rask-sa-catalog": "the catalog and its rows pods run the same doors, commit to the same tables and sign as one catalog",
-    "rask-sa-maintenance": "the sweep and its work-queue executor are one maintenance identity",
+    "sjobod-sa-catalog": "the catalog and its rows pods run the same doors, commit to the same tables and sign as one catalog",
+    "sjobod-sa-maintenance": "the sweep and its work-queue executor are one maintenance identity",
 }
 
 #: The workloads that verify SA tokens, for which each reads the cluster issuer's discovery document and keys.
-_ISSUER_VERIFIERS = ("Deployment/rask-catalog", "Deployment/rask-catalog-rows")
+_ISSUER_VERIFIERS = ("Deployment/sjobod-catalog", "Deployment/sjobod-catalog-rows")
 
 #: The hook phases Helm runs before it applies the release manifest, which is what creates an ordinary SA.
 _BEFORE_THE_MANIFEST = frozenset({"pre-install", "pre-upgrade"})
 #: SAs a pre-upgrade hook finds from the previous revision. Before adding one, make sure it exists on every estate the
 #: upgrade reaches, which no render can check (docs/chart/templates/security-sa.yaml.md).
-_ESTABLISHED = frozenset({"rask-sa-hooks"})
+_ESTABLISHED = frozenset({"sjobod-sa-hooks"})
 #: The kinds that are an identity or its grants. None may be a hook: Helm deletes a hook's objects when it is done, and a
 #: failed hook's pod may still hold the token.
 _IDENTITY_KINDS = frozenset({"ServiceAccount", "Role", "ClusterRole", "RoleBinding", "ClusterRoleBinding"})
@@ -291,7 +291,7 @@ def test_no_first_party_service_account_can_read_a_secret_review_a_token_or_reac
         assert bindings, f"{overlay}: the walk found no binding at all"
 
     assert _offending(args) == [], f"{overlay}: {_offending(args)}"
-    assert delegated == [], f"{overlay}: rask runs no OpenBao and still binds the auth-delegator to {delegated}"
+    assert delegated == [], f"{overlay}: Sjöbod runs no OpenBao and still binds the auth-delegator to {delegated}"
     fixture = render_fixture("openbao")
     [pod] = [doc["spec"]["template"]["spec"] for doc in fixture if doc.get("kind") == "Deployment"]
     reviewers = [

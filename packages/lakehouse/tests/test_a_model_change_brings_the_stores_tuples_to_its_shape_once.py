@@ -30,11 +30,11 @@ from lakehouse.process.own_threads import ThreadSet
 from tests.forwarding_gateway import forwarding_gateway
 
 
-ROOT = "estate:rask"
-LINEAGE = user_object("kubernetes~system:serviceaccount:rask:rask-sa-lineage")
+ROOT = "estate:sjobod"
+LINEAGE = user_object("kubernetes~system:serviceaccount:sjobod:sjobod-sa-lineage")
 #: A client of the decision door that was also given the probe.
 CLIENT = user_object("kubernetes~system:serviceaccount:notify:notifier")
-OPERATOR = user_object("kubernetes~system:serviceaccount:rask:rask-operator")
+OPERATOR = user_object("kubernetes~system:serviceaccount:sjobod:sjobod-operator")
 ADMIN = user_object("dex~alice")
 
 #: The grants on the root the model this image carries still gives, which no migration takes.
@@ -135,10 +135,10 @@ async def _booted(settings: _ServiceSettings, threads: ThreadSet, lineage: str |
 
 
 def _settings_on(monkeypatch: pytest.MonkeyPatch, api: str, store: str) -> _ServiceSettings:
-    monkeypatch.setenv("RASK_FGA_ENABLED", "true")
-    monkeypatch.setenv("RASK_FGA_API_URL", api)
-    monkeypatch.setenv("RASK_FGA_STORE_ID", store)
-    monkeypatch.delenv("RASK_FGA_TOKEN_FILE", raising=False)
+    monkeypatch.setenv("SJOBOD_FGA_ENABLED", "true")
+    monkeypatch.setenv("SJOBOD_FGA_API_URL", api)
+    monkeypatch.setenv("SJOBOD_FGA_STORE_ID", store)
+    monkeypatch.delenv("SJOBOD_FGA_TOKEN_FILE", raising=False)
     return _ServiceSettings()
 
 

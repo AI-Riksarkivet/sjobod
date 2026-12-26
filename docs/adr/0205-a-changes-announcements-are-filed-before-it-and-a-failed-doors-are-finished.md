@@ -1,7 +1,7 @@
 # 0205. A change's announcements are filed before it, and a failed door's are finished by the catalog (2026-11-12)
 
 **Status:** accepted, amended by [ADR 0230](0230-the-catalogs-governance-records-live-in-postgres.md) §7: a filing is rows of
-`rask.events_owed`, and the catalog's relay of those rows finishes what a stopped door left.
+`sjobod.events_owed`, and the catalog's relay of those rows finishes what a stopped door left.
 
 ## Context
 

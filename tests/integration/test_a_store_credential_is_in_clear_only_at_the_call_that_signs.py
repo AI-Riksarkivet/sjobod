@@ -59,7 +59,7 @@ _VEND = vended(
 @pytest.fixture
 def catalog(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Settings:
     """A catalog signing with the store session its token was exchanged for, as the deployed one does."""
-    token = tmp_path / "rask-object-store-token"
+    token = tmp_path / "sjobod-object-store-token"
     token.write_text("projected\n")
     sessions = store_session.SessionCache()
     monkeypatch.setattr(store_session, "SESSIONS", sessions)
@@ -82,12 +82,12 @@ def catalog(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Settings:
 @pytest.fixture
 def maintenance(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> MaintenanceSettings:
     """Maintenance under its own key pair, with its catalog token projected."""
-    token = tmp_path / "rask-catalog-token"
+    token = tmp_path / "sjobod-catalog-token"
     token.write_text("sa-token\n")
-    monkeypatch.setenv("RASK_CATALOG_IDENTITY_TOKEN_FILE", str(token))
+    monkeypatch.setenv("SJOBOD_CATALOG_IDENTITY_TOKEN_FILE", str(token))
     return MaintenanceSettings(
         MAINTENANCE_CATALOG_URL=_CATALOG_URL,
-        s3_access_key_id="rask-maintenance",
+        s3_access_key_id="sjobod-maintenance",
         s3_secret_access_key=_MAINTENANCE_SECRET,
     )
 

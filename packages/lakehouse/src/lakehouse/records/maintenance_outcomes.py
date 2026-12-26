@@ -1,7 +1,7 @@
-"""The last outcome of each table's maintenance pass and what one last removed, a row of `rask.maintenance_outcomes`.
+"""The last outcome of each table's maintenance pass and what one last removed, a row of `sjobod.maintenance_outcomes`.
 
 Maintenance writes it and the catalog answers it to whoever may describe the table, so it keeps no exception message,
-which may carry a location, a key or a store's answer. The row goes with its table's row in `rask.governed_objects`.
+which may carry a location, a key or a store's answer. The row goes with its table's row in `sjobod.governed_objects`.
 """
 
 import re

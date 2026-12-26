@@ -15,7 +15,7 @@ class SecretStoreDouble:
     """
 
     ADDRESS: Final = "http://secret-store.test:8200"
-    ROLE: Final = "rask-test"
+    ROLE: Final = "sjobod-test"
     LOGIN: Final = f"{ADDRESS}/v1/auth/kubernetes/login"
     #: Where a token asks the store about itself.
     LOOKUP: Final = f"{ADDRESS}/v1/auth/token/lookup-self"
@@ -71,7 +71,7 @@ class SecretStoreDouble:
     @staticmethod
     def honoured() -> httpx.Response:
         """The store's answer to a token it honours asking about itself."""
-        return httpx.Response(200, json={"data": {"display_name": "kubernetes-default-rask-sa-test", "ttl": 899}})
+        return httpx.Response(200, json={"data": {"display_name": "kubernetes-default-sjobod-sa-test", "ttl": 899}})
 
     @staticmethod
     def held(fields: Mapping[str, str]) -> httpx.Response:

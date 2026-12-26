@@ -15,7 +15,7 @@ const PROVENANCE_DOOR = `GET /management/v1/table/${TABLE}/provenance`;
 const TIP_DOOR = `${HISTORY_DOOR}?limit=1`;
 
 const ALICE = 'dex~alice';
-const MAINTENANCE = 'kubernetes~system:serviceaccount:rask:rask-maintenance';
+const MAINTENANCE = 'kubernetes~system:serviceaccount:sjobod:sjobod-maintenance';
 
 const at = (minute: number): string => `2023-11-14T22:${String(minute).padStart(2, '0')}:00+00:00`;
 
@@ -191,7 +191,7 @@ test('versions are listed newest first, each by what it did, who or which job wr
 	await openVersions(page);
 	await expect(rows(page)).toHaveText([
 		'v10 Went back to v4 Alice Ek Latest −118 −118 rows 14 Nov 2023, 22:10',
-		'v9 Files compacted rask-maintenance 14 Nov 2023, 22:09',
+		'v9 Files compacted sjobod-maintenance 14 Nov 2023, 22:09',
 		'v8 Index removed Alice Ek 14 Nov 2023, 22:08',
 		'v7 Index built Nobody named 14 Nov 2023, 22:07',
 		'v6 Properties changed Alice Ek 14 Nov 2023, 22:06',
@@ -255,7 +255,7 @@ test('a version that changed the columns names them, and one that only tidied th
 	await expect(panel.getByRole('heading', { name: 'Made from' })).toBeVisible();
 
 	await row(page, 9).click();
-	await expect(panel).toContainText('by rask-maintenance');
+	await expect(panel).toContainText('by sjobod-maintenance');
 	await expect(panel.getByRole('heading', { name: 'Made from' })).toHaveCount(0);
 });
 

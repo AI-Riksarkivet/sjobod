@@ -29,8 +29,8 @@ from catalog.api.authz.context import AuthzContextDep
 from catalog.api.authz.rungs import SKIP_RECOVERY_WINDOW_RELATION
 from catalog.api.dependencies import ClockDep, ControlEmitterDep, DatabaseDep, DoorTableDep, SettingsDep, StorageOptionsDep
 from catalog.api.pagination import ListLimit
-from catalog.api.rask_params import RaskFlag
 from catalog.api.security import Caller, CurrentToken, actor_of, record_actor_of
+from catalog.api.sjobod_params import SjobodFlag
 from catalog.core.config import Settings
 from catalog.core.identifiers import parse_identifier, reconcile_body_id
 from catalog.services import erasure_release, trash_doors
@@ -129,7 +129,7 @@ async def delete_table_branch(
     clock: ClockDep,
     context: AuthzContextDep,
     token: CurrentToken = None,
-    purge: RaskFlag = False,
+    purge: SjobodFlag = False,
 ) -> DeleteTableBranchResponse:
     """Delete a branch, with the branches nested inside it.
 

@@ -1,7 +1,7 @@
 """An estate of many tenants and tables serves a mixed load and its listings within their time bounds, and loses nothing.
 
-The rask operator makes the tenants from declared resources and must finish within its recheck period. Run only with
-`--load`; `RASK_LOAD_SIZE_TENANTS`, `RASK_LOAD_SIZE_TABLES_EACH` and `RASK_LOAD_SIZE_SECONDS` shrink a trial.
+The Sjöbod operator makes the tenants from declared resources and must finish within its recheck period. Run only with
+`--load`; `SJOBOD_LOAD_SIZE_TENANTS`, `SJOBOD_LOAD_SIZE_TABLES_EACH` and `SJOBOD_LOAD_SIZE_SECONDS` shrink a trial.
 """
 
 import os
@@ -22,19 +22,19 @@ from scratch_tenant import Tenant
 
 pytestmark = [pytest.mark.e2e, pytest.mark.load, pytest.mark.skipif(not scenario.LIVE, reason=scenario.REQUIRES)]
 
-TENANTS = int(os.environ.get("RASK_LOAD_SIZE_TENANTS", "100"))
-TABLES_EACH = int(os.environ.get("RASK_LOAD_SIZE_TABLES_EACH", "20"))
-SECONDS = float(os.environ.get("RASK_LOAD_SIZE_SECONDS", "300"))
-WORKERS = int(os.environ.get("RASK_LOAD_WORKERS", "16"))
+TENANTS = int(os.environ.get("SJOBOD_LOAD_SIZE_TENANTS", "100"))
+TABLES_EACH = int(os.environ.get("SJOBOD_LOAD_SIZE_TABLES_EACH", "20"))
+SECONDS = float(os.environ.get("SJOBOD_LOAD_SIZE_SECONDS", "300"))
+WORKERS = int(os.environ.get("SJOBOD_LOAD_WORKERS", "16"))
 #: The floor of the catalog's autoscaler.
 REPLICAS = 2
 #: How many tenants are set up, and deleted, at once.
 AT_ONCE = 8
 #: The p95 bound in milliseconds of a read made while nothing else runs: half the ceiling under load.
 QUIET_BOUND_MS = 2_000
-#: The operator's recheck period (`recheckSeconds` in operator/charts/rask-operator). A recheck asks the catalog less than
+#: The operator's recheck period (`recheckSeconds` in operator/charts/sjobod-operator). A recheck asks the catalog less than
 #: the first pass does, so a first pass within one period shows that every later one fits too.
-OPERATOR_BOUND_SECONDS = float(os.environ.get("RASK_LOAD_OPERATOR_RECHECK_SECONDS", "300"))
+OPERATOR_BOUND_SECONDS = float(os.environ.get("SJOBOD_LOAD_OPERATOR_RECHECK_SECONDS", "300"))
 #: How long to wait for the operator at most. It is longer than the bound, so that a slow pass is still measured.
 OPERATOR_WAIT_SECONDS = 3 * OPERATOR_BOUND_SECONDS
 
@@ -85,7 +85,7 @@ def _within_bound(what: str, timed: declared_tenants.Timed) -> list[str]:
 @pytest.fixture(scope="module")
 def estate() -> Iterator[Estate]:
     if not EDGE:
-        pytest.skip("RASK_E2E_EDGE_URL names no Gateway: the load is driven through the edge, as every client reaches it")
+        pytest.skip("SJOBOD_E2E_EDGE_URL names no Gateway: the load is driven through the edge, as every client reaches it")
     made = [Tenant("load", grants=("writer",)) for _ in range(TENANTS)]
     for tenant in made:
         tenants.record(tenant.project)

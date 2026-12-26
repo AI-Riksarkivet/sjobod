@@ -1,17 +1,17 @@
 [project]
-site_name = "rask"
+site_name = "Sjöbod"
 site_description = "An agnostic multimodal lakehouse: Lance tables governed by a catalog, with lineage and authorization over any modality (Python, Svelte and Go)."
-site_author = "rask maintainers"
-copyright = "Copyright &copy; 2026 rask maintainers"
+site_author = "sjobod maintainers"
+copyright = "Copyright &copy; 2026 Sjöbod maintainers"
 
 nav = [
-  { "rask" = [
+  { "Sjöbod" = [
     "index.md",
   ]},
   { "Getting Started" = [
     { "Quick Start" = "getting-started/index.md" },
     { "The Console" = "getting-started/console.md" },
-    { "Use rask from Python" = "getting-started/python.md" },
+    { "Use Sjöbod from Python" = "getting-started/python.md" },
     { "Configuration" = "getting-started/configuration.md" },
   ]},
   { "Architecture" = [
@@ -68,8 +68,8 @@ extra_css = ["stylesheets/extra.css"]
 [project.theme]
 language = "en"
 custom_dir = "docs/overrides"
-logo = "assets/ra.svg"
-favicon = "assets/ra.svg"
+logo = "assets/sjobod.svg"
+favicon = "assets/sjobod.svg"
 
 features = [
     "announce.dismiss",

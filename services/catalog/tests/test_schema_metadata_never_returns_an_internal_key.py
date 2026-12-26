@@ -20,7 +20,7 @@ from tests.door_tables import door_table, judged
 
 TABLE_ID = ["db", "rows"]
 #: The stamp a door commits with.
-STAMP = {"rask.author": "alice", "rask.operation": "update_schema_metadata"}
+STAMP = {"sjobod.author": "alice", "sjobod.operation": "update_schema_metadata"}
 SCHEMA = pa.schema([pa.field("id", pa.int64())])
 INTERNAL = "lineage.run_id"
 

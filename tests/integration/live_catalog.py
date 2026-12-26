@@ -37,7 +37,7 @@ def catalog_bus(monkeypatch: pytest.MonkeyPatch) -> CatalogBus:
     import catalog.main
 
     bus = CatalogBus()
-    for name, value in {"LANCE_LINEAGE_EMIT_ENABLED": "true", "RASK_BUS_URL": "nats://bus.test:4222", "RASK_BUS_USER": "catalog"}.items():
+    for name, value in {"LANCE_LINEAGE_EMIT_ENABLED": "true", "SJOBOD_BUS_URL": "nats://bus.test:4222", "SJOBOD_BUS_USER": "catalog"}.items():
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(catalog.main, "bus_session", session_holding(bus))
     monkeypatch.setattr("catalog.api.events_relay.GRACE_SECONDS", 0)
@@ -52,8 +52,8 @@ def live_catalog(root: Path, monkeypatch: pytest.MonkeyPatch, **env: str) -> Gen
         "LANCE_REST_ROOT": str(root),
         "LANCE_S3_ACCESS_KEY_ID": "test",
         "LANCE_S3_SECRET_ACCESS_KEY": "test",
-        "RASK_OIDC_ENABLED": "false",
-        "RASK_FGA_ENABLED": "false",
+        "SJOBOD_OIDC_ENABLED": "false",
+        "SJOBOD_FGA_ENABLED": "false",
         **env,
     }.items():
         monkeypatch.setenv(key, value)

@@ -35,8 +35,8 @@ def test_a_report_no_row_holds_is_counted_lost_once_and_the_pass_completes(
     bucket = f"lake-{uuid.uuid4().hex[:8]}"
     s3 = boto3.client("s3", endpoint_url=moto_url, aws_access_key_id="test", aws_secret_access_key="test", region_name="us-east-1")
     s3.create_bucket(Bucket=bucket)
-    token = tmp_path / "projected-rask-object-store-token"
-    token.write_text("projected-for-rask-object-store")
+    token = tmp_path / "projected-sjobod-object-store-token"
+    token.write_text("projected-for-sjobod-object-store")
     for name, value in {
         "MAINTENANCE_S3_WEB_IDENTITY_TOKEN_FILE": str(token),
         "MAINTENANCE_S3_STS_ENDPOINT": moto_url,
@@ -46,7 +46,7 @@ def test_a_report_no_row_holds_is_counted_lost_once_and_the_pass_completes(
     }.items():
         monkeypatch.setenv(name, value)
     with psycopg.connect(maintenance_worker_database.url, autocommit=True) as superuser:
-        superuser.execute("REVOKE INSERT ON rask.events_owed FROM rask_maintenance")
+        superuser.execute("REVOKE INSERT ON sjobod.events_owed FROM sjobod_maintenance")
     reader = InMemoryMetricReader()
     counting(monkeypatch, MeterProvider(metric_readers=[reader]))
     from maintenance import runtime

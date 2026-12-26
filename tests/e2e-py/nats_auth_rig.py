@@ -48,11 +48,11 @@ if TYPE_CHECKING:
 
 
 #: The directory with the binaries (`nsc`, `nats-server`, `bus-signer`, `job/nats`, `box/nats`) and `images.json`.
-TOOLS_ENV = "RASK_NATS_AUTH_TOOLS"
+TOOLS_ENV = "SJOBOD_NATS_AUTH_TOOLS"
 #: The values file that holds the users under `nats.auth.users`; the chart's own when unset.
-VALUES_ENV = "RASK_NATS_AUTH_VALUES"
+VALUES_ENV = "SJOBOD_NATS_AUTH_VALUES"
 
-_OPERATOR = "rask-test"
+_OPERATOR = "sjobod-test"
 _ACCOUNT = "APP"
 _AUTH = "AUTH"
 _CREDS_JWT = re.compile(r"-----BEGIN NATS USER JWT-----\s+(\S+)\s+------END NATS USER JWT------")
@@ -73,7 +73,7 @@ _SIGNER_SUBSCRIBED = "<<- [SUB $SYS.REQ.USER.AUTH bus-signer"
 #: The namespace `helm template` renders into when it is given none.
 NAMESPACE: Final = "default"
 #: Names a CA for the bus, so that the chart gives every pod and the stream Job a CA file.
-RENDER_ARGS: Final = ("--set", "nats.ca.configMap=rask-nats-ca")
+RENDER_ARGS: Final = ("--set", "nats.ca.configMap=sjobod-nats-ca")
 
 
 def service_account(name: str) -> str:
@@ -97,7 +97,7 @@ class Tools(BaseModel):
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str]) -> Self:
-        """Read the directory that `RASK_NATS_AUTH_TOOLS` names.
+        """Read the directory that `SJOBOD_NATS_AUTH_TOOLS` names.
 
         Raises:
             LookupError: The variable is unset, or a binary is missing.
@@ -183,8 +183,8 @@ def _stream_job_environment(docs: tuple[dict[str, Any], ...], token: Path, ca: P
         LookupError: The Job names a file the rig does not have.
     """
     job = next(env_of(c) for workload, _, c in containers(docs) if workload.startswith("Job/") and "-nats-stream-r" in workload)
-    service = next(env_of(c) for _, _, c in containers(docs) if "RASK_BUS_TOKEN_FILE" in env_of(c))
-    files = {service["RASK_BUS_TOKEN_FILE"]: str(token), service.get("RASK_BUS_CA_FILE", ""): str(ca)}
+    service = next(env_of(c) for _, _, c in containers(docs) if "SJOBOD_BUS_TOKEN_FILE" in env_of(c))
+    files = {service["SJOBOD_BUS_TOKEN_FILE"]: str(token), service.get("SJOBOD_BUS_CA_FILE", ""): str(ca)}
     environment = {}
     for name, value in job.items():
         if name == "HOME":
@@ -267,7 +267,7 @@ class Pki(BaseModel):
         home.mkdir(parents=True)
         now = datetime.datetime.now(datetime.UTC)
         ca_key, server_key = ec.generate_private_key(ec.SECP256R1()), ec.generate_private_key(ec.SECP256R1())
-        ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, f"rask-test-ca-{secrets.token_hex(4)}")])
+        ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, f"sjobod-test-ca-{secrets.token_hex(4)}")])
         since, until = now - datetime.timedelta(minutes=5), now + datetime.timedelta(days=1)
         ca = (
             x509.CertificateBuilder(
@@ -484,11 +484,11 @@ class Broker:
             (home / "resolver.conf").write_text(self._mint.resolver_conf)
             (home / "server.conf").write_text(
                 f"listen: 127.0.0.1:{port}\n"
-                f"server_name: rask-test-{node}\n"
+                f"server_name: sjobod-test-{node}\n"
                 f'tls: {{ cert_file: "{self.pki.cert}", key_file: "{self.pki.key}", timeout: 5, handshake_first: auto }}\n'
                 f"default_sentinel: {self._mint.sentinel}\n"
                 f'jetstream: {{ store_dir: "{home / "js"}", max_file_store: 1G, max_memory_store: 64M }}\n'
-                f"cluster: {{ name: rask-test, listen: 127.0.0.1:{route}, routes: [{routes}], no_advertise: true }}\n"
+                f"cluster: {{ name: sjobod-test, listen: 127.0.0.1:{route}, routes: [{routes}], no_advertise: true }}\n"
                 "trace: true\n"
                 "logtime: true\n"
                 "include resolver.conf\n"
@@ -560,7 +560,7 @@ class Broker:
             code = self._processes[node].poll()
             state = "still running" if code is None else f"exit code {code}"
             said = [line for line in self._log(node).splitlines() if " [TRC] " not in line]
-            ends.append("\n".join([f"rask-test-{node} ({state}):", *said[-_LOG_END_LINES:]]))
+            ends.append("\n".join([f"sjobod-test-{node} ({state}):", *said[-_LOG_END_LINES:]]))
         return "\n".join(ends)
 
     def _log(self, node: int) -> str:
@@ -756,11 +756,11 @@ class Pod(BaseModel):
     def env(self, url: str, session_seconds: int) -> dict[str, str]:
         """The environment variables the chart gives a pod for its bus connection."""
         return {
-            "RASK_BUS_URL": url,
-            "RASK_BUS_USER": self.user,
-            "RASK_BUS_TOKEN_FILE": str(self.token_file),
-            "RASK_BUS_CA_FILE": str(self.ca_file),
-            "RASK_BUS_SESSION_SECONDS": str(session_seconds),
+            "SJOBOD_BUS_URL": url,
+            "SJOBOD_BUS_USER": self.user,
+            "SJOBOD_BUS_TOKEN_FILE": str(self.token_file),
+            "SJOBOD_BUS_CA_FILE": str(self.ca_file),
+            "SJOBOD_BUS_SESSION_SECONDS": str(session_seconds),
         }
 
     def settings(self, url: str, session_seconds: int) -> BusSettings:

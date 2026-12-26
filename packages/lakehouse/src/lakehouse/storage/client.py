@@ -41,9 +41,9 @@ class S3EnvSettings(BaseSettings):
 
     model_config = SettingsConfigDict(case_sensitive=True, extra="ignore", env_ignore_empty=True)
 
-    endpoint: str | None = Field(default=None, validation_alias="RASK_S3_ENDPOINT_URL")
-    insecure: bool = Field(default=False, validation_alias="RASK_S3_INSECURE")
-    ca_bundle: str | None = Field(default=None, validation_alias="RASK_S3_CA_BUNDLE")
+    endpoint: str | None = Field(default=None, validation_alias="SJOBOD_S3_ENDPOINT_URL")
+    insecure: bool = Field(default=False, validation_alias="SJOBOD_S3_INSECURE")
+    ca_bundle: str | None = Field(default=None, validation_alias="SJOBOD_S3_CA_BUNDLE")
 
     @field_validator("insecure", mode="before")
     @classmethod

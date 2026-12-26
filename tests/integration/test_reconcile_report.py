@@ -343,7 +343,7 @@ def test_unreadable_table_rows_degrade_only_the_categories_that_read_them(stores
     estate = _Estate(tmp_path, stores)
     estate.fga.tuples["table:wh-a$team_ns$dropped"] = [("user:alice", "owner")]
     with psycopg.connect(stores.database_url, autocommit=True) as superuser:
-        superuser.execute("REVOKE SELECT ON rask.governed_objects FROM rask_maintenance")
+        superuser.execute("REVOKE SELECT ON sjobod.governed_objects FROM sjobod_maintenance")
 
     report = estate.run()
 
@@ -390,8 +390,10 @@ def _fingerprint(estate: _Estate) -> dict[str, dict[str, str]]:
     s3 = boto3.client("s3", endpoint_url=estate.stores.store_url, aws_access_key_id="unit", aws_secret_access_key="unit", region_name="us-east-1")
     keys = [entry["Key"] for entry in s3.list_objects_v2(Bucket=estate.bucket)["Contents"]]
     with psycopg.connect(estate.stores.database_url) as superuser:
-        tables = [name for (name,) in superuser.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'rask' AND tablename <> 'drift_counts'")]
-        rows = {name: str(superuser.execute(sql.SQL("SELECT t::text FROM {} t ORDER BY 1").format(sql.Identifier("rask", name))).fetchall()) for name in tables}
+        tables = [name for (name,) in superuser.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'sjobod' AND tablename <> 'drift_counts'")]
+        rows = {
+            name: str(superuser.execute(sql.SQL("SELECT t::text FROM {} t ORDER BY 1").format(sql.Identifier("sjobod", name))).fetchall()) for name in tables
+        }
     return {
         "data": {str(p.relative_to(estate.data)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(estate.data.rglob("*")) if p.is_file()},
         "bucket": {key: hashlib.sha256(s3.get_object(Bucket=estate.bucket, Key=key)["Body"].read()).hexdigest() for key in keys},
@@ -666,7 +668,7 @@ def _a_warehouse_removed_after_its_root_was_read(sweep: _MidSweep) -> Callable[[
 
     def census() -> GrantCensusResponse:
         with psycopg.connect(sweep.estate.stores.database_url, autocommit=True) as superuser:
-            superuser.execute("DELETE FROM rask.warehouses WHERE id = 'wh-a'")
+            superuser.execute("DELETE FROM sjobod.warehouses WHERE id = 'wh-a'")
         return sweep.estate.fga.census()
 
     return census

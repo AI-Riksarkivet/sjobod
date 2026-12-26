@@ -104,7 +104,7 @@ class _Request(BaseModel):
 def _uuid(client: GovernedCatalog, kind: str, name: str) -> str:
     described = client.client.post(f"/v1/{kind}/{name}/describe", json={}, headers=client.bearer(ROOT))
     assert described.status_code == 200, described.text
-    return described.json()["properties"]["rask.uuid"]
+    return described.json()["properties"]["sjobod.uuid"]
 
 
 def _marked(url: str, warehouse_id: str) -> _Mark:
@@ -112,7 +112,7 @@ def _marked(url: str, warehouse_id: str) -> _Mark:
     with psycopg.connect(url, autocommit=True) as connection:
         row = connection.execute(
             "SELECT deleting_by IS NOT NULL, deleting_attempt, coalesce(deleting_since <= clock_timestamp() - interval '15 minutes', false),"
-            " deleted_at IS NOT NULL FROM rask.warehouses WHERE id = %s",
+            " deleted_at IS NOT NULL FROM sjobod.warehouses WHERE id = %s",
             (warehouse_id,),
         ).fetchone()
     assert row is not None, f"no row of {warehouse_id}: a delete that keeps the bytes keeps the row"
@@ -122,7 +122,7 @@ def _marked(url: str, warehouse_id: str) -> _Mark:
 @pytest.fixture
 def two_connections(catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch) -> PostgresDatabase:
     """The catalog's pool at two connections, for two deletes at once. The catalog reads the size as it starts."""
-    monkeypatch.setenv("RASK_DATABASE_POOL_SIZE", "2")
+    monkeypatch.setenv("SJOBOD_DATABASE_POOL_SIZE", "2")
     return catalog_database
 
 
@@ -130,7 +130,7 @@ def two_connections(catalog_database: PostgresDatabase, monkeypatch: pytest.Monk
 def estate(two_connections: PostgresDatabase, governed_catalog: GovernedCatalog) -> GovernedCatalog:
     """The catalog with `root` its estate admin, and the project `acme`."""
     del two_connections
-    governed_catalog.store.write((governed_catalog.person(ROOT), "admin", "estate:rask"))
+    governed_catalog.store.write((governed_catalog.person(ROOT), "admin", "estate:sjobod"))
     made = governed_catalog.client.post("/management/v1/projects", json={"id": "acme"}, headers=governed_catalog.bearer(ROOT))
     assert made.status_code == 200, made.text
     return governed_catalog
@@ -229,7 +229,7 @@ def test_a_warehouse_delete_runs_alone_however_its_attempts_interleave(
         @rule()
         def lease_passes(self) -> None:
             with psycopg.connect(url, autocommit=True) as connection:
-                connection.execute("UPDATE rask.warehouses SET deleting_since = deleting_since - interval '1 hour' WHERE id = %s", (self.warehouse,))
+                connection.execute("UPDATE sjobod.warehouses SET deleting_since = deleting_since - interval '1 hour' WHERE id = %s", (self.warehouse,))
 
         @precondition(lambda self: bool(self._steppable()))
         @rule(data=st.data())

@@ -16,8 +16,8 @@ class _Door(SignatureDoorSettings, BaseSettings):
 
 @pytest.mark.parametrize("mode", [pytest.param("observe", id="observing"), pytest.param("enforce", id="enforcing")])
 def test_a_door_that_verifies_refuses_to_boot_without_signers(monkeypatch: pytest.MonkeyPatch, mode: str) -> None:
-    monkeypatch.setenv("RASK_SIGNATURE_DOORS", mode)
-    monkeypatch.delenv("RASK_EVENT_SIGNERS", raising=False)
+    monkeypatch.setenv("SJOBOD_SIGNATURE_DOORS", mode)
+    monkeypatch.delenv("SJOBOD_EVENT_SIGNERS", raising=False)
 
-    with pytest.raises(ValidationError, match="needs RASK_EVENT_SIGNERS"):
+    with pytest.raises(ValidationError, match="needs SJOBOD_EVENT_SIGNERS"):
         _Door()

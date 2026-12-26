@@ -25,8 +25,8 @@ class VendingStore(BaseModel):
 
 def vending_store(two_stores: Any, tmp_path: Path) -> VendingStore:  # noqa: ANN401 — conftest.TwoStores
     """The estate's bucket of `two_stores`, with the catalog's token written under `tmp_path`."""
-    token = tmp_path / "projected-rask-object-store-token"
-    token.write_text("projected-for-rask-object-store")
+    token = tmp_path / "projected-sjobod-object-store-token"
+    token.write_text("projected-for-sjobod-object-store")
     return VendingStore(url=two_stores.url, bucket=two_stores.estate_bucket, role_arn=two_stores.role_on(two_stores.estate_bucket), token_file=str(token))
 
 
@@ -45,8 +45,8 @@ def vending_catalog_env(store: VendingStore, monkeypatch: pytest.MonkeyPatch, **
         "LANCE_S3_ASSUME_ROLE_ARN": store.role_arn,
         "LANCE_VENDING_MODE": "web_identity",
         "LANCE_CONTROL_EMIT_ENABLED": "false",
-        "RASK_OIDC_ENABLED": "false",
-        "RASK_FGA_ENABLED": "false",
+        "SJOBOD_OIDC_ENABLED": "false",
+        "SJOBOD_FGA_ENABLED": "false",
         "AWS_EC2_METADATA_DISABLED": "true",
         **extra,
     }.items():

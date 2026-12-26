@@ -96,7 +96,7 @@ RUN --network=none --mount=type=bind,source=.docker/pool-gate.py,target=/tmp/poo
 RUN find / -xdev -perm /6000 -type f -exec chmod a-s {} + || true
 
 # The catalog answers it at /management/v1/me.
-ENV RASK_IMAGE_VERSION="${VERSION}"
+ENV SJOBOD_IMAGE_VERSION="${VERSION}"
 
 # A number, because the kubelet refuses a pod with `runAsNonRoot` whose image names its user (CreateContainerConfigError).
 USER 10001
@@ -107,5 +107,5 @@ HEALTHCHECK --interval=15s --timeout=3s --start-period=10s --retries=5 \
     CMD ["python", "-c", "import socket,sys; s=socket.socket(); s.settimeout(2); s.connect(('127.0.0.1',2333)); s.close()"]
 
 ENTRYPOINT ["tini", "--"]
-# The same parser and header limit the chart starts it with (`rask.headerLimitArgs`).
+# The same parser and header limit the chart starts it with (`sjobod.headerLimitArgs`).
 CMD ["uvicorn", "catalog.main:app", "--host", "0.0.0.0", "--port", "2333", "--http", "h11", "--h11-max-incomplete-event-size", "65536"]

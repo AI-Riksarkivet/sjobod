@@ -8,8 +8,8 @@ with column lineage, job history and its own views, is a client's, and follows t
 
 ```
 a pipeline ── CreateTable / InsertIntoTable / MergeInsertIntoTable / version/create ──▶ catalog
-                                                       │  rows: rask.provenance, rask.provenance_links,
-                                                       │        rask.provenance_declared, rask.provenance_tables
+                                                       │  rows: sjobod.provenance, sjobod.provenance_links,
+                                                       │        sjobod.provenance_declared, sjobod.provenance_tables
                                                        ├─▶ upstream · downstream · provenance doors
                                                        └─▶ lineage.events.v1 (stream LINEAGE) ──▶ GET /management/v1/commit-events
                                                                                                    └─▶ a client's lineage tool
@@ -19,17 +19,17 @@ a pipeline ── CreateTable / InsertIntoTable / MergeInsertIntoTable / version
 
 | Question | System |
 |---|---|
-| **who** may read/write/commit | OpenFGA (`can_*` on `table:<uuid>`, the uuid each event's `rask_lance` facet names) |
+| **who** may read/write/commit | OpenFGA (`can_*` on `table:<uuid>`, the uuid each event's `sjobod_lance` facet names) |
 | **what / when** changed | Lance versions + tags (immutable, time-travel) |
 | **how / from where / by whom** | the catalog's provenance rows, its three lineage doors and its commit feed; the full graph in a client's own lineage tool |
 
 ## Where the record comes from
 
-A writer names its run and its inputs on the commit itself, as `rask.*` transaction properties (ADR 0156); where the
+A writer names its run and its inputs on the commit itself, as `sjobod.*` transaction properties (ADR 0156); where the
 run rule is on, a write that adds data must name them or is refused ([`WRITE-GOVERNANCE.md`](WRITE-GOVERNANCE.md)).
 The catalog checks that each named input is a table the writer may read, declares each input as a row before the commit
-can land (`rask.provenance_declared`, the record an erasure walks), and writes the commit's own row and its links in the
-transaction that owes the commit's event (`rask.provenance`, `rask.provenance_links`, `rask.provenance_tables`). A
+can land (`sjobod.provenance_declared`, the record an erasure walks), and writes the commit's own row and its links in the
+transaction that owes the commit's event (`sjobod.provenance`, `sjobod.provenance_links`, `sjobod.provenance_tables`). A
 commit therefore has its event and its provenance, or neither. A declared input is kept for good: no commit, door or
 reconcile pass deletes one. The writes are in
 `catalog.services.provenance`, and [ADR 0231](adr/0231-the-catalog-keeps-provenance-and-the-lakehouse-runs-no-lineage-service.md) decides them.
@@ -90,32 +90,32 @@ read every table's commits. The lakehouse holds no credential to it and delivers
 
 The catalog and maintenance build each `RunEvent` by hand and keep it spec-true through one shared helper
 (`lakehouse.events.openlineage`): a UUID `runId`, the top-level `schemaURL`, and `_producer`/`_schemaURL` on every facet,
-so an OpenLineage backend ingests a feed event unchanged. The facets rask adds:
+so an OpenLineage backend ingests a feed event unchanged. The facets Sjöbod adds:
 
 | Facet | Kind | Carries |
 |---|---|---|
-| `rask_author` (custom) | run / dataset | the verified author of the commit |
-| `rask_lance` (custom) | run / dataset | the catalog operation, the run's write ref, the ref an input was read on, each table's uuid |
+| `sjobod_author` (custom) | run / dataset | the verified author of the commit |
+| `sjobod_lance` (custom) | run / dataset | the catalog operation, the run's write ref, the ref an input was read on, each table's uuid |
 | `version` | dataset | the Lance version on each side of a link |
 | `errorMessage` | run | the failure of a failed run |
-| `rask_signature` (custom) | run / dataset | the producer's signature (below) |
+| `sjobod_signature` (custom) | run / dataset | the producer's signature (below) |
 
-## Signed events (the `rask_signature` facet)
+## Signed events (the `sjobod_signature` facet)
 
 The bus's permission table says which user may publish on a topic, not who wrote a given event, so the author an event
 stamps is a claim until a signature proves it. Every producer that publishes to `lineage.events.v1` signs each event
-with its own Ed25519 key. The signature rides inside the event, in the `rask_signature` facet of `run.facets` (or
+with its own Ed25519 key. The signature rides inside the event, in the `sjobod_signature` facet of `run.facets` (or
 `dataset.facets` for a catalog change), over the canonical bytes of the whole event that its `canon` names (RFC 8785
 under `canon` 2; how any client verifies one: [COMMIT-EVENTS.md](COMMIT-EVENTS.md) § Verifying a signature). The facet names the signer
 (`identity`), its key (`kid`) and, for a delegation, `onBehalfOf`. A verifier holds public keys only, so it can admit or
 refuse an event and cannot forge one (`packages/lakehouse/src/lakehouse/events/signing.py` owns the format).
 
-- **Who signs.** The identities the chart lists in `RASK_EVENT_SIGNERS` (`lance.signingIdentities`): the catalog and
+- **Who signs.** The identities the chart lists in `SJOBOD_EVENT_SIGNERS` (`lance.signingIdentities`): the catalog and
   maintenance. A signer is its own author. The one exception is
-  the catalog, the sole entry in `RASK_EVENT_DELEGATORS`, which signs for the person it authenticated.
+  the catalog, the sole entry in `SJOBOD_EVENT_DELEGATORS`, which signs for the person it authenticated.
 - **Control events.** A `CatalogControlEvent` on `catalog.control.v1` is a flat envelope with no facet bag, so the same
-  facet rides as its top-level `rask_signature` member, and the signed bytes are the canonical bytes of the whole envelope with only
-  `rask_signature.signature` removed. The envelope's `actor` plays the author: a `user:` actor, the OpenFGA user of a
+  facet rides as its top-level `sjobod_signature` member, and the signed bytes are the canonical bytes of the whole envelope with only
+  `sjobod_signature.signature` removed. The envelope's `actor` plays the author: a `user:` actor, the OpenFGA user of a
   caller the catalog authenticated, verifies only under a delegation (`onBehalfOf` equal to the whole actor) declared by
   a delegator, and an absent or non-`user:` actor is a service acting for itself, signed with no delegation. The
   emitting service signs the event before it is written as a row the catalog owes the bus: the catalog in
@@ -136,9 +136,9 @@ refuse an event and cannot forge one (`packages/lakehouse/src/lakehouse/events/s
   subscriber deduplicate on.
 - **Who verifies.** The catalog's commit feed, the catalog's control lane (which feeds `GET /management/v1/events`), the
   maintenance worker's write-event lane and a notifier a client builds verify the same signatures, in the mode
-  `RASK_SIGNATURE_DOORS` names (chart `signing.doors`: off, observe or enforce), with the same settings
-  (`lakehouse.events.signature_doors`). A commit event verifies against `RASK_EVENT_SIGNERS` and
-  `RASK_EVENT_DELEGATORS`. A control event verifies against the identities `RASK_CONTROL_SIGNER_ROLES` lists for the
+  `SJOBOD_SIGNATURE_DOORS` names (chart `signing.doors`: off, observe or enforce), with the same settings
+  (`lakehouse.events.signature_doors`). A commit event verifies against `SJOBOD_EVENT_SIGNERS` and
+  `SJOBOD_EVENT_DELEGATORS`. A control event verifies against the identities `SJOBOD_CONTROL_SIGNER_ROLES` lists for the
   role its action names. Only an event the door would act on is verified. Enforcing, a refusal is passed over and
   drives nothing: the commit feed counts it on `catalog.commit_feed.events` under outcome `refused`, and the lanes in
   `<service>_signature_refused_total` by door and reason; every one of those lane series exists at 0 from the door's
@@ -148,7 +148,7 @@ refuse an event and cannot forge one (`packages/lakehouse/src/lakehouse/events/s
   read. Observing, the door acts as before and counts what enforcing would refuse in
   `<service>_signature_would_refuse_total`.
 - **What is refused.** An event with no facet (`unsigned`), a malformed facet or an unsupported `alg` or `canon`, an
-  identity outside `RASK_EVENT_SIGNERS` (`signer`), a signer that is not the stamped author and declares no delegation
+  identity outside `SJOBOD_EVENT_SIGNERS` (`signer`), a signer that is not the stamped author and declares no delegation
   (`author`), a delegation from a non-delegator (`delegation`) or for another subject (`author`), a `kid` its signer does
   not publish (`kid`), and bytes that do not verify (`signature`, `uncanonical`, `encoding`). A refusal is final, so
   nothing retries it.

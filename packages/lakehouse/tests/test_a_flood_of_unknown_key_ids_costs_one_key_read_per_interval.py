@@ -10,7 +10,7 @@ from lakehouse.events.published_keys import KEY_REFRESH_INTERVAL_SECONDS, Publis
 from lakehouse.events.signing import KeySourceUnavailableError
 
 
-SIGNER = "kubernetes~system:serviceaccount:default:rask-sa-catalog"
+SIGNER = "kubernetes~system:serviceaccount:default:sjobod-sa-catalog"
 
 
 class _Clock:

@@ -14,7 +14,7 @@ from tests.postgres_server import PostgresDatabase
 
 
 #: A maintenance account the release declares, which is granted `maintenance` on each warehouse.
-MAINTAINER = "kubernetes~system:serviceaccount:rask:rask-sa-maintenance"
+MAINTAINER = "kubernetes~system:serviceaccount:sjobod:sjobod-sa-maintenance"
 
 
 async def _backfill(settings: Settings, client: OpenFgaClient | None) -> tuple[int, int, list[str]]:

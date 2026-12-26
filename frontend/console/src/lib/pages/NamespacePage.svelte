@@ -141,7 +141,7 @@
 	);
 </script>
 
-<svelte:head><title>{catalogPath(ns)} · namespaces · rask</title></svelte:head>
+<svelte:head><title>{catalogPath(ns)} · namespaces · Sjöbod</title></svelte:head>
 <ScopeCheck {scope} kind="namespace" id={ns} />
 
 <div class="min-w-0 px-6 py-6">

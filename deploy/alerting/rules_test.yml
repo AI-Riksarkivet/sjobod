@@ -66,9 +66,9 @@ tests:
   # The rows pods answer neither of two catalog pods from 5m on: fires at 10m, and no sooner.
   - interval: 1m
     input_series:
-      - series: 'dependency_answering{service_name="catalog", dependency="rows", k8s_pod_name="rask-catalog-a"}'
+      - series: 'dependency_answering{service_name="catalog", dependency="rows", k8s_pod_name="sjobod-catalog-a"}'
         values: "1x4 0x15"
-      - series: 'dependency_answering{service_name="catalog", dependency="rows", k8s_pod_name="rask-catalog-b"}'
+      - series: 'dependency_answering{service_name="catalog", dependency="rows", k8s_pod_name="sjobod-catalog-b"}'
         values: "1x4 0x15"
     alert_rule_test:
       - eval_time: 9m
@@ -87,11 +87,11 @@ tests:
   # One of two catalog pods has no answer from them, and the other does; another dependency is down everywhere: quiet.
   - interval: 1m
     input_series:
-      - series: 'dependency_answering{service_name="catalog", dependency="rows", k8s_pod_name="rask-catalog-a"}'
+      - series: 'dependency_answering{service_name="catalog", dependency="rows", k8s_pod_name="sjobod-catalog-a"}'
         values: "0x20"
-      - series: 'dependency_answering{service_name="catalog", dependency="rows", k8s_pod_name="rask-catalog-b"}'
+      - series: 'dependency_answering{service_name="catalog", dependency="rows", k8s_pod_name="sjobod-catalog-b"}'
         values: "1x20"
-      - series: 'dependency_answering{service_name="catalog", dependency="other", k8s_pod_name="rask-catalog-b"}'
+      - series: 'dependency_answering{service_name="catalog", dependency="other", k8s_pod_name="sjobod-catalog-b"}'
         values: "0x20"
     alert_rule_test:
       - eval_time: 18m
@@ -101,7 +101,7 @@ tests:
   # A rows pod's pool times out a wait every minute: the same alert.
   - interval: 1m
     input_series:
-      - series: 'db_client_connection_timeouts_total{service_name="catalog-rows", db_client_connection_pool_name="rask-catalog@rask-postgres:5432/catalog"}'
+      - series: 'db_client_connection_timeouts_total{service_name="catalog-rows", db_client_connection_pool_name="sjobod-catalog@sjobod-postgres:5432/catalog"}'
         values: "0+1x30"
     promql_expr_test:
       - expr: count(ALERTS{alertname="CatalogDatabasePoolExhausted", alertstate="firing"})
@@ -113,7 +113,7 @@ tests:
   # The pool times out a wait every minute: fires 10m after the first, and no sooner.
   - interval: 1m
     input_series:
-      - series: 'db_client_connection_timeouts_total{service_name="catalog", db_client_connection_pool_name="rask-catalog@rask-postgres:5432/catalog"}'
+      - series: 'db_client_connection_timeouts_total{service_name="catalog", db_client_connection_pool_name="sjobod-catalog@sjobod-postgres:5432/catalog"}'
         values: "0+1x30"
     alert_rule_test:
       - eval_time: 9m
@@ -127,23 +127,23 @@ tests:
               service: catalog
             exp_annotations:
               summary: "Catalog requests have waited out their database connection for 10m"
-              description: "The catalog's database pool has given requests no connection within its acquire timeout for 10 minutes, and each was answered 503 (code 17): every door that reads a governance record fails while it lasts. db_client_connection_count by state against db_client_connection_max says whether every connection is held; the database's pg_stat_activity, for application_name rask-catalog, says by what. Runbook: docs/runbooks/RUNBOOK-oncall.md#the-catalogs-database-unavailable-or-its-pool-exhausted"
+              description: "The catalog's database pool has given requests no connection within its acquire timeout for 10 minutes, and each was answered 503 (code 17): every door that reads a governance record fails while it lasts. db_client_connection_count by state against db_client_connection_max says whether every connection is held; the database's pg_stat_activity, for application_name sjobod-catalog, says by what. Runbook: docs/runbooks/RUNBOOK-oncall.md#the-catalogs-database-unavailable-or-its-pool-exhausted"
 
   # One of two catalog replicas keeps a credential issued at 0 under a 900 s refresh. It is older than two refreshes from
   # 31m, so the rule fires at 36m and not at 35m. Maintenance's pool is renewed: quiet.
   - interval: 1m
     input_series:
-      - series: 'database_credential_issued_seconds{service_name="catalog", db_client_connection_pool_name="rask-catalog@rask-postgres:5432/catalog", k8s_pod_name="rask-catalog-a"}'
+      - series: 'database_credential_issued_seconds{service_name="catalog", db_client_connection_pool_name="sjobod-catalog@sjobod-postgres:5432/catalog", k8s_pod_name="sjobod-catalog-a"}'
         values: "0x40"
-      - series: 'database_credential_issued_seconds{service_name="catalog", db_client_connection_pool_name="rask-catalog@rask-postgres:5432/catalog", k8s_pod_name="rask-catalog-b"}'
+      - series: 'database_credential_issued_seconds{service_name="catalog", db_client_connection_pool_name="sjobod-catalog@sjobod-postgres:5432/catalog", k8s_pod_name="sjobod-catalog-b"}'
         values: "0x14 900x14 1800x10"
-      - series: 'database_credential_refresh_seconds{service_name="catalog", db_client_connection_pool_name="rask-catalog@rask-postgres:5432/catalog", k8s_pod_name="rask-catalog-a"}'
+      - series: 'database_credential_refresh_seconds{service_name="catalog", db_client_connection_pool_name="sjobod-catalog@sjobod-postgres:5432/catalog", k8s_pod_name="sjobod-catalog-a"}'
         values: "900x40"
-      - series: 'database_credential_refresh_seconds{service_name="catalog", db_client_connection_pool_name="rask-catalog@rask-postgres:5432/catalog", k8s_pod_name="rask-catalog-b"}'
+      - series: 'database_credential_refresh_seconds{service_name="catalog", db_client_connection_pool_name="sjobod-catalog@sjobod-postgres:5432/catalog", k8s_pod_name="sjobod-catalog-b"}'
         values: "900x40"
-      - series: 'database_credential_issued_seconds{service_name="maintenance", db_client_connection_pool_name="rask-maintenance@rask-postgres:5432/catalog"}'
+      - series: 'database_credential_issued_seconds{service_name="maintenance", db_client_connection_pool_name="sjobod-maintenance@sjobod-postgres:5432/catalog"}'
         values: "0x14 900x14 1800x10"
-      - series: 'database_credential_refresh_seconds{service_name="maintenance", db_client_connection_pool_name="rask-maintenance@rask-postgres:5432/catalog"}'
+      - series: 'database_credential_refresh_seconds{service_name="maintenance", db_client_connection_pool_name="sjobod-maintenance@sjobod-postgres:5432/catalog"}'
         values: "900x40"
     alert_rule_test:
       - eval_time: 35m
@@ -156,7 +156,7 @@ tests:
               severity: critical
               service: catalog
               service_name: catalog
-              db_client_connection_pool_name: rask-catalog@rask-postgres:5432/catalog
+              db_client_connection_pool_name: sjobod-catalog@sjobod-postgres:5432/catalog
             exp_annotations:
               summary: "The catalog pool's database credential has not been renewed for two refreshes"
               description: "The credential the catalog pool logs in with was issued 36m 0s ago, more than two of its refreshes: ESO, the secret store or the kubelet stopped delivering the next one. When its lease ends the pool's logins are refused: the catalog then answers 503 at every door that reads its database, and maintenance's passes fail. The ExternalSecret <release>-database-<consumer> says whether ESO renewed it, in its status and events; if it did, the kubelet stopped updating the pod's files, and a new pod reads the current ones. Runbook: docs/runbooks/RUNBOOK-oncall.md#the-catalogs-database-unavailable-or-its-pool-exhausted"
@@ -164,11 +164,11 @@ tests:
   # A pool exports its refresh and no issue time: fires at 15m and not at 14m. A pool that exports both: quiet.
   - interval: 1m
     input_series:
-      - series: 'database_credential_refresh_seconds{service_name="maintenance", db_client_connection_pool_name="rask-maintenance@rask-postgres:5432/catalog"}'
+      - series: 'database_credential_refresh_seconds{service_name="maintenance", db_client_connection_pool_name="sjobod-maintenance@sjobod-postgres:5432/catalog"}'
         values: "900x30"
-      - series: 'database_credential_refresh_seconds{service_name="catalog", db_client_connection_pool_name="rask-catalog@rask-postgres:5432/catalog"}'
+      - series: 'database_credential_refresh_seconds{service_name="catalog", db_client_connection_pool_name="sjobod-catalog@sjobod-postgres:5432/catalog"}'
         values: "900x30"
-      - series: 'database_credential_issued_seconds{service_name="catalog", db_client_connection_pool_name="rask-catalog@rask-postgres:5432/catalog"}'
+      - series: 'database_credential_issued_seconds{service_name="catalog", db_client_connection_pool_name="sjobod-catalog@sjobod-postgres:5432/catalog"}'
         values: "0x30"
     alert_rule_test:
       - eval_time: 14m
@@ -181,7 +181,7 @@ tests:
               severity: warning
               service: maintenance
               service_name: maintenance
-              db_client_connection_pool_name: rask-maintenance@rask-postgres:5432/catalog
+              db_client_connection_pool_name: sjobod-maintenance@sjobod-postgres:5432/catalog
             exp_annotations:
               summary: "The maintenance pool's database credential carries no issue time"
               description: "The maintenance pool exports the refresh its credential is renewed at but not when that credential was issued: its files hold no readable `issued_at`, so DatabaseCredentialNotRenewed cannot page for it. The chart's ExternalSecret <release>-database-<consumer> writes the stamp and the pod's credential volume projects it. Runbook: docs/runbooks/RUNBOOK-oncall.md#the-catalogs-database-unavailable-or-its-pool-exhausted"
@@ -189,9 +189,9 @@ tests:
   # A burst of timeouts inside one 5-minute window, or another service's pool: quiet.
   - interval: 1m
     input_series:
-      - series: 'db_client_connection_timeouts_total{service_name="catalog", db_client_connection_pool_name="rask-catalog@rask-postgres:5432/catalog"}'
+      - series: 'db_client_connection_timeouts_total{service_name="catalog", db_client_connection_pool_name="sjobod-catalog@sjobod-postgres:5432/catalog"}'
         values: "0 0 4 9 9+0x26"
-      - series: 'db_client_connection_timeouts_total{service_name="maintenance", db_client_connection_pool_name="rask-maintenance@rask-postgres:5432/catalog"}'
+      - series: 'db_client_connection_timeouts_total{service_name="maintenance", db_client_connection_pool_name="sjobod-maintenance@sjobod-postgres:5432/catalog"}'
         values: "0+1x30"
     alert_rule_test:
       - eval_time: 15m
@@ -1004,7 +1004,7 @@ tests:
               service: "catalog"
             exp_annotations:
               summary: "A table holds versions no catalog door committed"
-              description: "The catalog's commit reconciler found committed versions for which the catalog recorded no author, whatever rask.author they carry: a manifest was finalized past every catalog door, by a credential that can write one, or the catalog's own record of a write Lance committed failed (a `commit_author_unrecorded` log names that version). The version is unjudged and unannounced. Read the catalog's `commit_unauthored` logs for the tables and versions. Runbook: docs/runbooks/RUNBOOK-oncall.md#committed-versions-re-announced"
+              description: "The catalog's commit reconciler found committed versions for which the catalog recorded no author, whatever sjobod.author they carry: a manifest was finalized past every catalog door, by a credential that can write one, or the catalog's own record of a write Lance committed failed (a `commit_author_unrecorded` log names that version). The version is unjudged and unannounced. Read the catalog's `commit_unauthored` logs for the tables and versions. Runbook: docs/runbooks/RUNBOOK-oncall.md#committed-versions-re-announced"
 
   # A ref the reconciler cannot read past, tick after tick: fires after half an hour.
   - interval: 1m
@@ -1075,7 +1075,7 @@ tests:
               service: "catalog"
             exp_annotations:
               summary: "A table holds versions no catalog door committed"
-              description: "The catalog's commit reconciler found committed versions for which the catalog recorded no author, whatever rask.author they carry: a manifest was finalized past every catalog door, by a credential that can write one, or the catalog's own record of a write Lance committed failed (a `commit_author_unrecorded` log names that version). The version is unjudged and unannounced. Read the catalog's `commit_unauthored` logs for the tables and versions. Runbook: docs/runbooks/RUNBOOK-oncall.md#committed-versions-re-announced"
+              description: "The catalog's commit reconciler found committed versions for which the catalog recorded no author, whatever sjobod.author they carry: a manifest was finalized past every catalog door, by a credential that can write one, or the catalog's own record of a write Lance committed failed (a `commit_author_unrecorded` log names that version). The version is unjudged and unannounced. Read the catalog's `commit_unauthored` logs for the tables and versions. Runbook: docs/runbooks/RUNBOOK-oncall.md#committed-versions-re-announced"
 
   # One late derived table: fires.
   - interval: 1m
@@ -1409,14 +1409,14 @@ tests:
               timer: "catalog-commit-reconcile"
             exp_annotations:
               summary: "A lakehouse timer runs on no replica"
-              description: "The timer catalog-commit-reconcile has claimed no window for three of its periods and is not held by a read-only window, or every turn it took in fifteen minutes could not read or claim its window, so its work runs on no replica: each replica's loop takes the timer's lock and claims the window in its row of the catalog's database (`rask.timer_windows`), and none has, or one replica's tick hangs holding the timer's lock. Read the service's `timer_claim_unread` WARN logs for the error (the catalog's database, or the service's login at it) and `timer_work_failed` for a tick that raises. Runbook: docs/runbooks/RUNBOOK-oncall.md#a-timer-has-stopped"
+              description: "The timer catalog-commit-reconcile has claimed no window for three of its periods and is not held by a read-only window, or every turn it took in fifteen minutes could not read or claim its window, so its work runs on no replica: each replica's loop takes the timer's lock and claims the window in its row of the catalog's database (`sjobod.timer_windows`), and none has, or one replica's tick hangs holding the timer's lock. Read the service's `timer_claim_unread` WARN logs for the error (the catalog's database, or the service's login at it) and `timer_work_failed` for a tick that raises. Runbook: docs/runbooks/RUNBOOK-oncall.md#a-timer-has-stopped"
           - exp_labels:
               severity: "warning"
               service: "lakehouse"
               timer: "catalog-events-relay"
             exp_annotations:
               summary: "A lakehouse timer runs on no replica"
-              description: "The timer catalog-events-relay has claimed no window for three of its periods and is not held by a read-only window, or every turn it took in fifteen minutes could not read or claim its window, so its work runs on no replica: each replica's loop takes the timer's lock and claims the window in its row of the catalog's database (`rask.timer_windows`), and none has, or one replica's tick hangs holding the timer's lock. Read the service's `timer_claim_unread` WARN logs for the error (the catalog's database, or the service's login at it) and `timer_work_failed` for a tick that raises. Runbook: docs/runbooks/RUNBOOK-oncall.md#a-timer-has-stopped"
+              description: "The timer catalog-events-relay has claimed no window for three of its periods and is not held by a read-only window, or every turn it took in fifteen minutes could not read or claim its window, so its work runs on no replica: each replica's loop takes the timer's lock and claims the window in its row of the catalog's database (`sjobod.timer_windows`), and none has, or one replica's tick hangs holding the timer's lock. Read the service's `timer_claim_unread` WARN logs for the error (the catalog's database, or the service's login at it) and `timer_work_failed` for a tick that raises. Runbook: docs/runbooks/RUNBOOK-oncall.md#a-timer-has-stopped"
 
   # A timer whose first turns could not read the claim and whose next one found the window claimed: quiet. That turn's series
   # begins at one, which an increase does not see.
@@ -1631,7 +1631,7 @@ tests:
               service: "catalog"
             exp_annotations:
               summary: "The catalog announced changes with no row of events owed behind them"
-              description: "In the last 30 minutes the catalog could not write a row that holds one of its announcements for the relay, and published it once with none: an announcement the bus did not take then is lost to the relay, a commit's waits for the commit reconcile, and a control event's is gone. Read the catalog's `event_not_owed` log (ERROR for a fault such as a refused grant, WARNING for an outage) and the database's health and grants on `rask.events_owed`. Runbook: docs/runbooks/RUNBOOK-oncall.md#events-owed-not-sent"
+              description: "In the last 30 minutes the catalog could not write a row that holds one of its announcements for the relay, and published it once with none: an announcement the bus did not take then is lost to the relay, a commit's waits for the commit reconcile, and a control event's is gone. Read the catalog's `event_not_owed` log (ERROR for a fault such as a refused grant, WARNING for an outage) and the database's health and grants on `sjobod.events_owed`. Runbook: docs/runbooks/RUNBOOK-oncall.md#events-owed-not-sent"
       - eval_time: 20m
         alertname: CatalogEventsSentWithoutRow
         exp_alerts:
@@ -1640,7 +1640,7 @@ tests:
               service: "catalog"
             exp_annotations:
               summary: "The catalog announced changes with no row of events owed behind them"
-              description: "In the last 30 minutes the catalog could not write a row that holds one of its announcements for the relay, and published it once with none: an announcement the bus did not take then is lost to the relay, a commit's waits for the commit reconcile, and a control event's is gone. Read the catalog's `event_not_owed` log (ERROR for a fault such as a refused grant, WARNING for an outage) and the database's health and grants on `rask.events_owed`. Runbook: docs/runbooks/RUNBOOK-oncall.md#events-owed-not-sent"
+              description: "In the last 30 minutes the catalog could not write a row that holds one of its announcements for the relay, and published it once with none: an announcement the bus did not take then is lost to the relay, a commit's waits for the commit reconcile, and a control event's is gone. Read the catalog's `event_not_owed` log (ERROR for a fault such as a refused grant, WARNING for an outage) and the database's health and grants on `sjobod.events_owed`. Runbook: docs/runbooks/RUNBOOK-oncall.md#events-owed-not-sent"
       - eval_time: 5m
         alertname: ControlEventsLost
         exp_alerts: []
@@ -2035,15 +2035,15 @@ tests:
         values: "0+100x40"
       - series: 'otel_sdk_processor_log_processed_total{service_name="maintenance", error_type="queue_full"}'
         values: "3+0x24 4+0x16"
-      - series: 'otel_sdk_exporter_log_exported_total{service_name="rask-operator", error_type="ConnectionError"}'
+      - series: 'otel_sdk_exporter_log_exported_total{service_name="sjobod-operator", error_type="ConnectionError"}'
         values: "7+0x40"
-      - series: 'otel_sdk_exporter_metric_data_point_exported_total{service_name="rask-operator", error_type="ConnectionError"}'
+      - series: 'otel_sdk_exporter_metric_data_point_exported_total{service_name="sjobod-operator", error_type="ConnectionError"}'
         values: "0+50x40"
-      - series: 'otel_sdk_exporter_operation_duration_seconds_count{service_name="rask-operator", otel_component_type="otlp_http_metric_exporter", http_response_status_code="503"}'
+      - series: 'otel_sdk_exporter_operation_duration_seconds_count{service_name="sjobod-operator", otel_component_type="otlp_http_metric_exporter", http_response_status_code="503"}'
         values: "0+1x40"
-      - series: 'otel_sdk_exporter_operation_duration_seconds_count{service_name="rask-operator", otel_component_type="otlp_http_span_exporter", http_response_status_code="200"}'
+      - series: 'otel_sdk_exporter_operation_duration_seconds_count{service_name="sjobod-operator", otel_component_type="otlp_http_span_exporter", http_response_status_code="200"}'
         values: "0+4x40"
-      - series: 'otel_sdk_exporter_operation_duration_seconds_count{service_name="rask-operator", otel_component_type="otlp_http_span_exporter", http_response_status_code="401"}'
+      - series: 'otel_sdk_exporter_operation_duration_seconds_count{service_name="sjobod-operator", otel_component_type="otlp_http_span_exporter", http_response_status_code="401"}'
         values: "_x20 1+0x20"
     alert_rule_test:
       - eval_time: 18m
@@ -2069,10 +2069,10 @@ tests:
           - exp_labels:
               severity: warning
               service: fleet
-              service_name: rask-operator
+              service_name: sjobod-operator
             exp_annotations:
-              summary: "rask-operator lost spans or log records"
-              description: "In the last quarter of an hour rask-operator lost spans or log records it had made: its queue was full, or the gateway refused an export or did not take it in time. They are in no store, so a trace or a log of that time may have gaps. Read on the service's own counters which it was: `error_type` on `otel_sdk_processor_*` (`queue_full`) and on `otel_sdk_exporter_*` (no answer from the gateway), and `http_response_status_code` on `otel_sdk_exporter_operation_duration_seconds_count` (the gateway's refusal). Then read the gateway's own log. Runbook: docs/runbooks/RUNBOOK-oncall.md#alerts-by-name"
+              summary: "sjobod-operator lost spans or log records"
+              description: "In the last quarter of an hour sjobod-operator lost spans or log records it had made: its queue was full, or the gateway refused an export or did not take it in time. They are in no store, so a trace or a log of that time may have gaps. Read on the service's own counters which it was: `error_type` on `otel_sdk_processor_*` (`queue_full`) and on `otel_sdk_exporter_*` (no answer from the gateway), and `http_response_status_code` on `otel_sdk_exporter_operation_duration_seconds_count` (the gateway's refusal). Then read the gateway's own log. Runbook: docs/runbooks/RUNBOOK-oncall.md#alerts-by-name"
       - eval_time: 45m
         alertname: TelemetryLost
         exp_alerts: []
@@ -2161,11 +2161,11 @@ tests:
   # minutes, and the resources that are Ready, stay quiet.
   - interval: 1m
     input_series:
-      - series: 'rask_operator_resources{rask_operator_kind="LakehouseWarehouse", rask_operator_ready="false"}'
+      - series: 'sjobod_operator_resources{sjobod_operator_kind="LakehouseWarehouse", sjobod_operator_ready="false"}'
         values: "0x2 1x20 0x10"
-      - series: 'rask_operator_resources{rask_operator_kind="LakehouseWarehouse", rask_operator_ready="true"}'
+      - series: 'sjobod_operator_resources{sjobod_operator_kind="LakehouseWarehouse", sjobod_operator_ready="true"}'
         values: "3x32"
-      - series: 'rask_operator_resources{rask_operator_kind="LakehouseProject", rask_operator_ready="false"}'
+      - series: 'sjobod_operator_resources{sjobod_operator_kind="LakehouseProject", sjobod_operator_ready="false"}'
         values: "0x2 2x10 0x20"
     alert_rule_test:
       - eval_time: 15m
@@ -2177,7 +2177,7 @@ tests:
           - exp_labels:
               severity: "warning"
               service: "operator"
-              rask_operator_kind: "LakehouseWarehouse"
+              sjobod_operator_kind: "LakehouseWarehouse"
             exp_annotations:
               summary: "LakehouseWarehouse resources are not Ready"
               description: "LakehouseWarehouse resources have stood not Ready for 15 minutes, so the catalog does not hold what they declare. List them with `kubectl get lakehouseprojects,lakehousewarehouses,lakehouseroles,lakehousegrants -A`: each one's `Ready` condition names the reason and the catalog's own refusal, and `CatalogAnswered` says whether the catalog answered at all. Runbook: docs/runbooks/RUNBOOK-oncall.md#a-tenant-resource-is-not-ready"

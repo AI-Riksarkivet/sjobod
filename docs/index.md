@@ -1,9 +1,11 @@
 ---
-title: rask
-description: "What rask is, what each of its parts does, and where to read on."
+title: Sjöbod
+description: "What Sjöbod is, what each of its parts does, and where to read on."
 ---
 
-# rask
+# Sjöbod
+
+![A red boathouse on a jetty by the sea, a rowing boat in front of it, and a child fishing for crabs](assets/sjobod-picture.svg){ align=right width="300" }
 
 --8<-- "README.md:what"
 
@@ -19,7 +21,7 @@ description: "What rask is, what each of its parts does, and where to read on."
 
     ---
 
-    [The console](getting-started/console.md), page by page. [Use rask from Python](getting-started/python.md).
+    [The console](getting-started/console.md), page by page. [Use Sjöbod from Python](getting-started/python.md).
     What a write must fulfil: [write governance](WRITE-GOVERNANCE.md) and [the data contract](DATA-CONTRACT.md).
     Where data came from: [lineage](LINEAGE.md).
 
@@ -37,7 +39,7 @@ description: "What rask is, what each of its parts does, and where to read on."
     [Commit events](COMMIT-EVENTS.md) tell a pipeline, a lineage tool or a notifier what changed.
     [The API](API.md) and [maintenance jobs](MAINTENANCE-JOBS.md) you run yourself.
 
--   __You work on rask__
+-   __You work on sjobod__
 
     ---
 

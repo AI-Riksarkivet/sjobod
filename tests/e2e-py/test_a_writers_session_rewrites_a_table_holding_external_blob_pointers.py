@@ -32,7 +32,7 @@ def test_a_writers_session_rewrites_the_table_and_is_refused_the_objects_its_poi
     root = s3_client(rustfs_store, rustfs_store.root_access_key, rustfs_store.root_secret())
     for bucket in (warehouse, external):
         root.create_bucket(Bucket=bucket)
-    parent, secret, policy = f"catalog{suffix}", uuid.uuid4().hex, f"rask-compact-parent-{suffix}"
+    parent, secret, policy = f"catalog{suffix}", uuid.uuid4().hex, f"sjobod-compact-parent-{suffix}"
     store_admin = admin(rustfs_store)
     store_admin.put("add-canned-policy", {"name": policy}, canned_policy("catalog").encode())
     store_admin.put("add-user", {"accessKey": parent}, json.dumps({"secretKey": secret, "status": "enabled"}).encode())

@@ -24,11 +24,11 @@
             "type": "object",
             "properties": {
                 "audit": {
-                    "description": "Write the audit records: each sign-in, each authorization decision, each credential vended and each deletion maintenance makes (RASK_AUDIT_ENABLED). The catalog reads it only with `auth.enabled`.",
+                    "description": "Write the audit records: each sign-in, each authorization decision, each credential vended and each deletion maintenance makes (SJOBOD_AUDIT_ENABLED). The catalog reads it only with `auth.enabled`.",
                     "type": "boolean"
                 },
                 "bootstrapAdmin": {
-                    "description": "The estate's administrator, as a person's principal (`\u003cidp-id\u003e~\u003cuser id\u003e`, e.g. `dex~\u003cuserID\u003e`): the catalog grants them `owner` on the estate's own warehouse and `admin` on `estate:rask`, moves both when this changes and revokes them when it is emptied. Anything but a person's principal fails the render, and a real deployment refuses it empty.",
+                    "description": "The estate's administrator, as a person's principal (`\u003cidp-id\u003e~\u003cuser id\u003e`, e.g. `dex~\u003cuserID\u003e`): the catalog grants them `owner` on the estate's own warehouse and `admin` on `estate:sjobod`, moves both when this changes and revokes them when it is emptied. Anything but a person's principal fails the render, and a real deployment refuses it empty.",
                     "type": "string"
                 },
                 "enabled": {
@@ -36,7 +36,7 @@
                     "type": "boolean"
                 },
                 "fgaApiUrl": {
-                    "description": "HTTP API of the platform's OpenFGA (e.g. `https://fga.internal:8080`), required while `openfga.enabled` is false; https on a real deployment. It must admit `rask-openfga` ServiceAccount tokens from the subjects `lance.openfgaSubjects` lists and from no other.",
+                    "description": "HTTP API of the platform's OpenFGA (e.g. `https://fga.internal:8080`), required while `openfga.enabled` is false; https on a real deployment. It must admit `sjobod-openfga` ServiceAccount tokens from the subjects `lance.openfgaSubjects` lists and from no other.",
                     "type": "string"
                 },
                 "fgaEgress": {
@@ -44,7 +44,7 @@
                     "type": "array"
                 },
                 "fgaListDeadline": {
-                    "description": "OpenFGA's deadline for ListObjects and ListUsers, in seconds with an `s` (RASK_FGA_LIST_DEADLINE_SECONDS). Must equal both deadlines OpenFGA itself runs with.",
+                    "description": "OpenFGA's deadline for ListObjects and ListUsers, in seconds with an `s` (SJOBOD_FGA_LIST_DEADLINE_SECONDS). Must equal both deadlines OpenFGA itself runs with.",
                     "type": "string"
                 },
                 "fgaStoreId": {
@@ -52,7 +52,7 @@
                     "type": "string"
                 },
                 "fgaTimeoutSeconds": {
-                    "description": "Seconds one OpenFGA request of the catalog may take (RASK_FGA_TIMEOUT_SECONDS); keep it above `fgaListDeadline`.",
+                    "description": "Seconds one OpenFGA request of the catalog may take (SJOBOD_FGA_TIMEOUT_SECONDS); keep it above `fgaListDeadline`.",
                     "type": "number",
                     "minimum": 0.1
                 },
@@ -60,7 +60,7 @@
                     "type": "object",
                     "properties": {
                         "audience": {
-                            "description": "Audience every governed door checks (RASK_OIDC_AUDIENCE), so a token issued for another client is refused. Never a client's own id.",
+                            "description": "Audience every governed door checks (SJOBOD_OIDC_AUDIENCE), so a token issued for another client is refused. Never a client's own id.",
                             "type": "string"
                         },
                         "audienceScope": {
@@ -68,12 +68,12 @@
                             "type": "string"
                         },
                         "clientMarker": {
-                            "description": "How the issuer marks a token issued to a client for itself, where `sub` is not the client's id (RASK_OIDC_CLIENT_MARKER): `{claim: client_id}` for Keycloak, `{claim: idtyp, value: app}` for Entra, whose tenant must turn that claim on or its apps read as people. Never a claim every token carries. Empty: a token is a client's when its `sub` is its `client_id` (RFC 9068).",
+                            "description": "How the issuer marks a token issued to a client for itself, where `sub` is not the client's id (SJOBOD_OIDC_CLIENT_MARKER): `{claim: client_id}` for Keycloak, `{claim: idtyp, value: app}` for Entra, whose tenant must turn that claim on or its apps read as people. Never a claim every token carries. Empty: a token is a client's when its `sub` is its `client_id` (RFC 9068).",
                             "type": "object",
                             "additionalProperties": true
                         },
                         "connectors": {
-                            "description": "For a Dex that brokers several providers, the idp id of each connector's people, keyed by connector id (RASK_OIDC_CONNECTORS): `{ldap: corp}` makes user `u` of connector `ldap` the principal `corp~u`. Takes the same names as `idpId`, which then names the issuer's clients alone. The development Dex's `local` connector is `dex` unless named here.",
+                            "description": "For a Dex that brokers several providers, the idp id of each connector's people, keyed by connector id (SJOBOD_OIDC_CONNECTORS): `{ldap: corp}` makes user `u` of connector `ldap` the principal `corp~u`. Takes the same names as `idpId`, which then names the issuer's clients alone. The development Dex's `local` connector is `dex` unless named here.",
                             "type": "object",
                             "additionalProperties": true
                         },
@@ -82,26 +82,26 @@
                             "type": "array"
                         },
                         "idpId": {
-                            "description": "Prefix of the issuer's people and clients (RASK_OIDC_IDP_ID): with `corp`, the person `s` is `corp~s` and the client `etl` is `corp-client~etl`. Lower-case letters, digits and `-`, never `kubernetes`, never ending in `-client`. Empty is `dex` with `dex.enabled`, and refused otherwise.",
+                            "description": "Prefix of the issuer's people and clients (SJOBOD_OIDC_IDP_ID): with `corp`, the person `s` is `corp~s` and the client `etl` is `corp-client~etl`. Lower-case letters, digits and `-`, never `kubernetes`, never ending in `-client`. Empty is `dex` with `dex.enabled`, and refused otherwise.",
                             "type": "string"
                         },
                         "issuer": {
-                            "description": "The OIDC issuer every governed door trusts (RASK_OIDC_ISSUER); a token is accepted only when its `iss` equals it. Required with `auth.enabled`; https unless `dex.enabled`.",
+                            "description": "The OIDC issuer every governed door trusts (SJOBOD_OIDC_ISSUER); a token is accepted only when its `iss` equals it. Required with `auth.enabled`; https unless `dex.enabled`.",
                             "type": "string"
                         },
                         "providers": {
-                            "description": "Further issuers people and clients sign in at (RASK_OIDC_PROVIDERS), each `{issuer, idpId, discoveryUrl, subjectClaims, connectors, clientMarker}` read as the keys above. Each issuer is https and named once, and no two share an idp id. `egress` must admit them under networkPolicy.enabled.",
+                            "description": "Further issuers people and clients sign in at (SJOBOD_OIDC_PROVIDERS), each `{issuer, idpId, discoveryUrl, subjectClaims, connectors, clientMarker}` read as the keys above. Each issuer is https and named once, and no two share an idp id. `egress` must admit them under networkPolicy.enabled.",
                             "type": "array"
                         },
                         "subjectClaims": {
-                            "description": "Claims a person's subject is read from, the first the token carries winning (RASK_OIDC_SUBJECT_CLAIMS); empty is `sub`. Name another where `sub` is not a stable id (Entra's `oid`). Never set beside `connectors`.",
+                            "description": "Claims a person's subject is read from, the first the token carries winning (SJOBOD_OIDC_SUBJECT_CLAIMS); empty is `sub`. Name another where `sub` is not a stable id (Entra's `oid`). Never set beside `connectors`.",
                             "type": "array"
                         }
                     },
                     "additionalProperties": false
                 },
                 "serviceAccountIssuer": {
-                    "description": "Issuer of the cluster's ServiceAccount tokens, which every door verifies a service's token against (RASK_SA_ISSUER). Must equal OpenFGA's issuer alias, or the render fails. The default is k3s's.",
+                    "description": "Issuer of the cluster's ServiceAccount tokens, which every door verifies a service's token against (SJOBOD_SA_ISSUER). Must equal OpenFGA's issuer alias, or the render fails. The default is k3s's.",
                     "type": "string"
                 },
                 "serviceAccountIssuerEgress": {
@@ -113,7 +113,7 @@
                     "type": "boolean"
                 },
                 "serviceAccountMaxTokenSeconds": {
-                    "description": "Longest lifetime, in seconds, a ServiceAccount token presented at a door may have been minted with (RASK_SA_MAX_TOKEN_SECONDS). The chart's own pods project 600.",
+                    "description": "Longest lifetime, in seconds, a ServiceAccount token presented at a door may have been minted with (SJOBOD_SA_MAX_TOKEN_SECONDS). The chart's own pods project 600.",
                     "type": "integer",
                     "minimum": 1
                 }
@@ -1064,7 +1064,7 @@
                     "type": "object",
                     "properties": {
                         "provisioned": {
-                            "description": "Attest that the platform's store sends every object write of every rask bucket (`s3:ObjectCreated:*`), the warehouses' included, to the bus subject `store.events`. The render refuses a platform store without it.",
+                            "description": "Attest that the platform's store sends every object write of every Sjöbod bucket (`s3:ObjectCreated:*`), the warehouses' included, to the bus subject `store.events`. The render refuses a platform store without it.",
                             "type": "boolean"
                         }
                     },
@@ -1221,7 +1221,7 @@
                     "type": "string"
                 },
                 "logLevel": {
-                    "description": "RASK_LOG_LEVEL of every lakehouse container: the level of the lakehouse's own loggers. Libraries stay at INFO or above, and `auth.audit` alone switches the audit records.",
+                    "description": "SJOBOD_LOG_LEVEL of every lakehouse container: the level of the lakehouse's own loggers. Libraries stay at INFO or above, and `auth.audit` alone switches the audit records.",
                     "type": "string",
                     "enum": [
                         "DEBUG",
@@ -1301,7 +1301,7 @@
             "type": "object",
             "properties": {
                 "enabled": {
-                    "description": "Declare the estate role `operator` for the rask operator's ServiceAccount. Off, the catalog revokes the one it granted.",
+                    "description": "Declare the estate role `operator` for the Sjöbod operator's ServiceAccount. Off, the catalog revokes the one it granted.",
                     "type": "boolean"
                 },
                 "serviceAccount": {
@@ -1360,14 +1360,14 @@
                             "additionalProperties": false
                         },
                         "database": {
-                            "description": "The catalog's own database, owned by the migrator role; its records are in schema `rask`.",
+                            "description": "The catalog's own database, owned by the migrator role; its records are in schema `sjobod`.",
                             "type": "string"
                         },
                         "issuer": {
                             "type": "object",
                             "properties": {
                                 "secret": {
-                                    "description": "Secret in the store holding the issuer's password (field `password`). No rask pod reads it.",
+                                    "description": "Secret in the store holding the issuer's password (field `password`). No Sjöbod pod reads it.",
                                     "type": "string"
                                 }
                             },
@@ -1417,7 +1417,7 @@
                                     "type": "string"
                                 },
                                 "issuer": {
-                                    "description": "Role the store's database engine logs in as: `CREATEROLE`, `ADMIN` on the three roles without acting as one, and `EXECUTE` on `rask_revocation.end_sessions_of_dropped_roles()`.",
+                                    "description": "Role the store's database engine logs in as: `CREATEROLE`, `ADMIN` on the three roles without acting as one, and `EXECUTE` on `sjobod_revocation.end_sessions_of_dropped_roles()`.",
                                     "type": "string"
                                 },
                                 "maintenance": {
@@ -1425,7 +1425,7 @@
                                     "type": "string"
                                 },
                                 "migrator": {
-                                    "description": "Role the migration Job acts as; it owns the database and schema `rask`.",
+                                    "description": "Role the migration Job acts as; it owns the database and schema `sjobod`.",
                                     "type": "string"
                                 }
                             },
@@ -1503,7 +1503,7 @@
             "type": "object",
             "properties": {
                 "topic": {
-                    "description": "Topic the commit announcements and maintenance's run reports are published on (RASK_LINEAGE_TOPIC).",
+                    "description": "Topic the commit announcements and maintenance's run reports are published on (SJOBOD_LINEAGE_TOPIC).",
                     "type": "string"
                 }
             },

@@ -27,7 +27,7 @@ because botocore and pyarrow would otherwise sign with their default chain (envi
 profiles, a credential process, container or instance metadata). Every client is built from one boto3 session that reads
 no profile and no shared file, so no `AWS_PROFILE` or config file the environment names changes what a client is.
 
-**TLS precedence:** a custom CA (`RASK_S3_CA_BUNDLE`) wins; else insecure (`RASK_S3_INSECURE` set to
+**TLS precedence:** a custom CA (`SJOBOD_S3_CA_BUNDLE`) wins; else insecure (`SJOBOD_S3_INSECURE` set to
 `1`/`true`/`yes`) sets `verify=False` and silences urllib3 warnings; else system trust.
 
 ## Listing and errors

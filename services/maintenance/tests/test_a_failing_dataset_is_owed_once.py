@@ -17,7 +17,7 @@ from maintenance.core.lineage_emit import OwedMaintenanceEmitter
 def _owed(database: PostgresDatabase) -> list[CloudEvent]:
     """Every report owed, in the order written."""
     with psycopg.connect(database.url) as connection:
-        bodies = connection.execute("SELECT body FROM rask.events_owed WHERE topic = 'lineage' ORDER BY seq").fetchall()
+        bodies = connection.execute("SELECT body FROM sjobod.events_owed WHERE topic = 'lineage' ORDER BY seq").fetchall()
     return [CloudEvent.model_validate_json(body) for (body,) in bodies]
 
 

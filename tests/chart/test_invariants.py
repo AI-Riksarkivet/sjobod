@@ -30,7 +30,7 @@ def _helm_template(*set_values: str) -> str:
     """The chart's render as text, on side-loaded images and the dev issuer, with each of ``set_values`` set.
 
     Through the shared render (`chart_render.render_text`), which supplies the prerequisites every render needs and
-    names the release `rask`: the chart's defaults name the release in the literals a subchart cannot template, and
+    names the release `sjobod`: the chart's defaults name the release in the literals a subchart cannot template, and
     the render refuses any other (templates/openfga-authn.yaml).
     """
     # The shared render names its issuer with `--set-string`, which Helm applies after every `--set`, so an issuer is
@@ -162,7 +162,7 @@ _REAL_REGISTRY = (
     "objectStore.externalEndpoint=https://s3.example.com",
     "postgres.enabled=false",
     "postgres.externalHost=pg.example.com",
-    r"openfga.podAnnotations.rask\.dev/openfga-datastore=pg.example.com:5432/openfga",
+    r"openfga.podAnnotations.sjobod\.dev/openfga-datastore=pg.example.com:5432/openfga",
 )
 
 
@@ -219,9 +219,9 @@ def test_a_values_file_naming_what_the_chart_does_not_declare_fails_the_render(t
     """[[XC-194]], XC-086: a key the chart stopped reading, kept by a release or an overlay, or a key misspelt at any depth, is
     refused rather than carried unread.
 
-    Measured 2026-11-06 at rask helm revision 12: the live release held top-level keys of departed clients and image tags
+    Measured 2026-11-06 at Sjöbod helm revision 12: the live release held top-level keys of departed clients and image tags
     of departed images that no template read, and nothing refused them. The values schema's root admits only the keys
-    `values.yaml` declares, and Helm's `global`; `image.tags` and `image.digests` only the images `rask.image` renders.
+    `values.yaml` declares, and Helm's `global`; `image.tags` and `image.digests` only the images `sjobod.image` renders.
 
     The refusal is read by the node it names, the key and the verdict, never by Helm's sentence, which differs by
     version (measured 2026-11-07): Helm 3.16 writes "image.tags: Additional property undeclared is not allowed" and
@@ -333,8 +333,8 @@ def test_the_worker_connects_as_the_session_user_the_table_admits_whatever_its_a
     env = {entry["name"]: entry.get("value") for container in pod["containers"] for entry in container.get("env", [])}
     table = chart_render.bus_sessions(docs)
 
-    assert "MAINTENANCE_NATS_CREDENTIALS_SECRET" not in env and env["RASK_BUS_TOKEN_FILE"].endswith(f"/{table['audience']}/token")
-    assert env["RASK_BUS_USER"] == "maintenance-worker"
+    assert "MAINTENANCE_NATS_CREDENTIALS_SECRET" not in env and env["SJOBOD_BUS_TOKEN_FILE"].endswith(f"/{table['audience']}/token")
+    assert env["SJOBOD_BUS_USER"] == "maintenance-worker"
     assert table["users"]["maintenance-worker"]["serviceAccount"] == f"system:serviceaccount:default:{pod['serviceAccountName']}"
     assert "_INBOX_maintenance-worker.>" in table["users"]["maintenance-worker"]["subscribe"]
 
@@ -366,7 +366,7 @@ def test_the_object_store_carries_no_credential_in_its_environment() -> None:
 
     The root pair signs every request as root and every STS session token the store issues, so it is the
     estate's storage trust root. RustFS reads it from `RUSTFS_ACCESS_KEY_FILE` / `RUSTFS_SECRET_KEY_FILE`
-    (`.claude/skills/rask-rustfs/references/config.md`), so no env var need hold it: an env value or a
+    (`.claude/skills/sjobod-rustfs/references/config.md`), so no env var need hold it: an env value or a
     `secretKeyRef` is readable by anything that can read the process environment, a file in a 0400 secret
     volume is not. The OIDC client secret has no `_FILE` variant and web-identity verification needs only the
     client id (`references/security.md` § Web identity), so the store is given none at all.
@@ -401,7 +401,7 @@ def test_the_object_store_carries_no_credential_in_its_environment() -> None:
                 keys = [i["key"] for i in secret.get("items") or [] if i["path"] == filename]
                 assert keys, f"{var}={path} maps to no key of Secret {secret['secretName']!r}"
                 held = written.get(secret["secretName"])
-                assert held is not None, f"{var} reads Secret {secret['secretName']!r}, which nothing rask's chart renders writes"
+                assert held is not None, f"{var} reads Secret {secret['secretName']!r}, which nothing Sjöbod's chart renders writes"
                 assert keys[0] in held, f"{var} reads key {keys[0]!r}, absent from Secret {secret['secretName']!r} (has {sorted(held)})"
 
 
@@ -424,7 +424,7 @@ def _rendered_docs(*set_values: str) -> list[dict]:
 
 
 def test_every_bus_client_dials_the_bus_the_estate_names_and_the_render_runs_none() -> None:
-    """[[XC-129]]: NATS JetStream is a prerequisite (ADR 0153). The platform runs the bus and rask names it in `nats.url`;
+    """[[XC-129]]: NATS JetStream is a prerequisite (ADR 0153). The platform runs the bus and Sjöbod names it in `nats.url`;
     every service's own connection, maintenance's work queue and both phases of the stream Job dial that one address, and
     no render holds a NATS server or its JetStream volumes (nats-box's CLI, which the stream Job and the dev mint run, is a
     client). That the render refuses with no bus named is the prerequisite gate in
@@ -434,9 +434,9 @@ def test_every_bus_client_dials_the_bus_the_estate_names_and_the_render_runs_non
         f"stream Job, {phase}": set(re.findall(r'^\s*S="([^"]+)"', script, re.MULTILINE)) for phase, script in chart_render.bus_jobs(docs).items()
     }
     for workload, name, container in chart_render.containers(docs):
-        if url := chart_render.env_of(container).get("RASK_BUS_URL"):
+        if url := chart_render.env_of(container).get("SJOBOD_BUS_URL"):
             dialled.setdefault(f"{workload}/{name}", set()).add(url)
-    services = ("Deployment/rask-catalog/catalog", "Deployment/rask-catalog-rows/catalog", "Deployment/rask-maintenance-worker/worker")
+    services = ("Deployment/sjobod-catalog/catalog", "Deployment/sjobod-catalog-rows/catalog", "Deployment/sjobod-maintenance-worker/worker")
     assert dialled == {client: {chart_render.NATS_URL} for client in ("stream Job, declare", "stream Job, retire", *services)}, dialled
 
     bus = sorted(
@@ -473,18 +473,18 @@ def test_a_production_render_runs_no_store_the_platform_serves_and_dials_the_pla
     found += sorted(
         f"{doc['kind']}/{doc['metadata']['name']}"
         for doc in docs
-        if doc["metadata"]["name"] in {"rask-postgres", "rask-openfga"} or "openbao" in doc["metadata"]["name"]
+        if doc["metadata"]["name"] in {"sjobod-postgres", "sjobod-openfga"} or "openbao" in doc["metadata"]["name"]
     )
     assert not found, f"the render runs part of a store the platform serves: {found}"
 
     text = json.dumps(docs)
-    in_chart = r"rask-(?:postgres|openfga|openbao)(?::\d| \d|\.[a-z0-9-]+\.svc)|(?:@|//|host=|-h )rask-(?:postgres|openfga|openbao)\b|'rask-(?:postgres|openfga|openbao)'"
+    in_chart = r"sjobod-(?:postgres|openfga|openbao)(?::\d| \d|\.[a-z0-9-]+\.svc)|(?:@|//|host=|-h )sjobod-(?:postgres|openfga|openbao)\b|'sjobod-(?:postgres|openfga|openbao)'"
     assert not re.findall(in_chart, text), "a client still dials the in-chart instance"
-    fga_urls = {env[k] for _, _, c in chart_render.containers(docs) for k in ("RASK_FGA_API_URL", "FGA_API_URL") if k in (env := chart_render.env_of(c))}
+    fga_urls = {env[k] for _, _, c in chart_render.containers(docs) for k in ("SJOBOD_FGA_API_URL", "FGA_API_URL") if k in (env := chart_render.env_of(c))}
     assert fga_urls == {fga}, fga_urls
 
     named = {doc["spec"]["provider"]["vault"]["server"] for doc in docs if doc.get("kind") == "SecretStore"}
-    named |= {env["RASK_SECRET_STORE_ADDR"] for _, _, c in chart_render.containers(docs) if "RASK_SECRET_STORE_ADDR" in (env := chart_render.env_of(c))}
+    named |= {env["SJOBOD_SECRET_STORE_ADDR"] for _, _, c in chart_render.containers(docs) if "SJOBOD_SECRET_STORE_ADDR" in (env := chart_render.env_of(c))}
     assert named == {store}, f"the services and ESO's SecretStore read {named}, not the store the deployment names"
     peer = {"ipBlock": {"cidr": chart_render.SECRET_STORE_CIDR}}
     admitting = [
@@ -496,10 +496,10 @@ def test_a_production_render_runs_no_store_the_platform_serves_and_dials_the_pla
     readers = {
         name
         for name, pod in pods.items()
-        if any(entry.get("name") == "RASK_SECRET_STORE_ADDR" for container in pod["spec"]["containers"] for entry in container.get("env") or [])
+        if any(entry.get("name") == "SJOBOD_SECRET_STORE_ADDR" for container in pod["spec"]["containers"] for entry in container.get("env") or [])
     }
     admitted = {name for name, pod in pods.items() if any(chart_render.selects(selector, pod["metadata"]["labels"]) for selector in admitting)}
-    assert "Deployment/rask-catalog" in readers, f"the readers read as {sorted(readers)}"
+    assert "Deployment/sjobod-catalog" in readers, f"the readers read as {sorted(readers)}"
     assert admitted == readers, (
         f"admitted to the store and not reading it: {sorted(admitted - readers)}; reading it and not admitted: {sorted(readers - admitted)}"
     )
@@ -590,7 +590,7 @@ def test_the_one_read_only_window_reaches_every_lakehouse_service(window: tuple[
 
 
 #: The one Deployment the chart renders from a subchart, by its exact name: not ours to template, so not ours to harden.
-_UNCOVERED_DEPLOYMENTS = ("rask-openfga",)
+_UNCOVERED_DEPLOYMENTS = ("sjobod-openfga",)
 
 
 def _first_party_deployments(docs: list[dict]) -> list[dict]:
@@ -668,7 +668,7 @@ def test_the_services_run_with_the_bounds_an_operator_sets_for_the_platform_and_
     assert (caches.lance_metadata_cache_mb, caches.lance_index_cache_mb) == (512, 1024)
     assert [worker.get(f"MAINTENANCE_STORE_{call}_TIMEOUT_S") for call in ("CONNECT", "REQUEST")] == ["4", "45"]
     assert [worker.get(f"MAINTENANCE_LANCE_{cache}_CACHE_MB") for cache in ("METADATA", "INDEX")] == ["192", "384"]
-    assert (bounds.query_max_response_mb, env.get("RASK_FGA_TIMEOUT_SECONDS")) == (64, "12")
+    assert (bounds.query_max_response_mb, env.get("SJOBOD_FGA_TIMEOUT_SECONDS")) == (64, "12")
 
 
 def _written_secrets(docs: list[dict]) -> dict[str, set[str]]:

@@ -90,7 +90,7 @@ _CATALOG = "catalog"
 #: Publishes each object write on `store.events`.
 _STORE = "object-store"
 #: The test's own user, for reading and arranging the bus.
-_RIG = "rask-test-rig"
+_RIG = "sjobod-test-rig"
 #: Longer than the module runs, so that no session ends in a test that is not about sessions.
 _LONG_SESSION = 3600
 #: The shortest session `BusSettings` accepts. A worker renews it 5 s before its end.
@@ -396,7 +396,7 @@ _NO_DATABASE: Final = DatabaseSettings.model_validate(
         "database_host": "database.invalid",
         "database_name": "catalog",
         "database_credentials_dir": "/nonexistent",
-        "database_role": "rask_maintenance",
+        "database_role": "sjobod_maintenance",
     }
 )
 
@@ -1365,7 +1365,7 @@ async def test_a_store_event_the_database_answers_on_no_delivery_is_ended_on_its
 def _write_announcement(location: str) -> bytes:
     """An announcement of a write at `location`. It names no table uuid, so the worker must look the table up."""
     event = {"run": {"facets": {LANCE_FACET: {"operation": "append"}}}, "outputs": [{"name": "db.t", "facets": {"dataSource": {"uri": location}}}]}
-    return json.dumps({"specversion": "1.0", "id": f"announced-{location}", "source": "rask/lane", "type": "rask.test.lane.v1", "data": event}).encode()
+    return json.dumps({"specversion": "1.0", "id": f"announced-{location}", "source": "sjobod/lane", "type": "sjobod.test.lane.v1", "data": event}).encode()
 
 
 class _Announcements(_StoreEvents):
@@ -1478,10 +1478,10 @@ async def test_a_replica_whose_commit_lane_is_on_holds_the_pass_an_announced_wri
     table = "5d0a6c0e-7c1b-4e0a-9f4e-3b1f6f0c2a55"
     location = {"name": "s3://b/announced", "uri": "s3://b/announced"}
     output = with_dataset_uuids(
-        {"name": "db$t", "namespace": "rask", "facets": {"dataSource": location}}, DatasetUuids(table_uuid=table), producer="https://example.test/catalog"
+        {"name": "db$t", "namespace": "sjobod", "facets": {"dataSource": location}}, DatasetUuids(table_uuid=table), producer="https://example.test/catalog"
     )
     event = {"eventType": "COMPLETE", "run": {"runId": "r-1", "facets": {LANCE_FACET: {"operation": "append"}}}, "outputs": [output]}
-    body = json.dumps({"specversion": "1.0", "id": "announced-to-a-replica", "source": "rask/lane", "type": "rask.test.lane.v1", "data": event}).encode()
+    body = json.dumps({"specversion": "1.0", "id": "announced-to-a-replica", "source": "sjobod/lane", "type": "sjobod.test.lane.v1", "data": event}).encode()
     reader = await fleet.rig()
     catalog = await fleet.client(_CATALOG, answer_within=10.0)
     held_at = Task(kind="table", uuid=table).follow_up_subject("schedule")

@@ -2,7 +2,7 @@
 
 ## `{{- if .Values.route.enabled }}`
 
-The platform's Gateway serves these routes, and rask runs no process at the edge (ADR 0165). Each service authenticates
+The platform's Gateway serves these routes, and Sjöbod runs no process at the edge (ADR 0165). Each service authenticates
 every request itself. The routes use only Core path matches and no filter, so any conforming Gateway API implementation
 can serve them.
 
@@ -13,15 +13,15 @@ The platform's Gateway must accept request bodies of 256 MiB, the most the catal
 
 A route with no parent is published nowhere, and Helm installs it without an error.
 
-## `{{- if and (include "rask.isRealDeployment" .) (not .Values.route.hostnames) }}{{ fail ... }}`
+## `{{- if and (include "sjobod.isRealDeployment" .) (not .Values.route.hostnames) }}{{ fail ... }}`
 
 A route with no hostname claims every host its Gateway's listener accepts. When two releases attach such routes to one
 listener with the same prefixes, the older one silently wins, `/dex` included. A real deployment must therefore name its
 hosts. On a development estate, give a second install its own `hostnames` or set `route.enabled=false`.
 
-## `name: {{ include "rask.fullname" . }}-api`
+## `name: {{ include "sjobod.fullname" . }}-api`
 
-One rule for each row of `rask.apiRoutes`. `network-policy.yaml` opens its ports from the same list.
+One rule for each row of `sjobod.apiRoutes`. `network-policy.yaml` opens its ports from the same list.
 
 | Public prefix | Service | Path at the service |
 | --- | --- | --- |
@@ -43,4 +43,4 @@ arrive as `+` and `/` (seen on Traefik 3.7.8). The catalog strips its public pre
 ## `{{- if and .Values.auth.enabled .Values.dex.enabled }}`
 
 The development Dex, on the same origin as `/api`. Browsers reach it here and pods by its Service. Without that Dex the
-route must not render: any workload that took the name `rask-dex` would be served from the app's own origin.
+route must not render: any workload that took the name `sjobod-dex` would be served from the app's own origin.

@@ -1,6 +1,6 @@
 # chart/templates/catalog-migrate.yaml
 
-## `name: {{ include "lance.fullname" . }}-catalog-migrate-{{ include "rask.bootstrapRev" . }}`
+## `name: {{ include "lance.fullname" . }}-catalog-migrate-{{ include "sjobod.bootstrapRev" . }}`
 
 This Job migrates the catalog's database schema (ADR 0230). Each catalog pod waits in an init container for the revision
 it needs, so a post-upgrade hook would deadlock `helm --wait`, and a pre-upgrade hook would run before the release has
@@ -34,12 +34,12 @@ credential valid for at most the Job's deadline.
 Each connection acts as the migrator's base role, so every table belongs to that role and the store can drop the issued
 one.
 
-## `- { name: RASK_DATABASE_CATALOG_ROLE, value: {{ $c.roles.catalog | quote }} }`
+## `- { name: SJOBOD_DATABASE_CATALOG_ROLE, value: {{ $c.roles.catalog | quote }} }`
 
 Each schema revision grants the catalog and maintenance roles what their code needs, by the names the platform chose in
 `postgres.catalog.roles`.
 
-## `- { name: RASK_DATABASE_STATEMENT_TIMEOUT_SECONDS, value: {{ include "lance.bootstrapJobDeadlineSeconds" . | quote }} }`
+## `- { name: SJOBOD_DATABASE_STATEMENT_TIMEOUT_SECONDS, value: {{ include "lance.bootstrapJobDeadlineSeconds" . | quote }} }`
 
 A revision may run long on a large table, so its statements get the Job's whole deadline. The server then ends the
 statement of a run that was killed. Waiting for another session's lock has its own bound, 10 s (`catalog.core.schema`),

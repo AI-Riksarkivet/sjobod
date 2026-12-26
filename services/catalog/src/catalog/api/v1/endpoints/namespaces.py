@@ -57,8 +57,8 @@ from catalog.api.dependencies import (
     TrashedUuidQuery,
 )
 from catalog.api.pagination import ListingTokensDep, ListLimit
-from catalog.api.rask_params import RaskFlag
 from catalog.api.security import Caller, CurrentToken, actor_of, record_actor_of
+from catalog.api.sjobod_params import SjobodFlag
 from catalog.core import native, table_objects, write_judge
 from catalog.core.config import Settings
 from catalog.core.formats import reject_unsupported_properties
@@ -117,7 +117,7 @@ async def create_namespace(
     and grants the caller nothing, and `Overwrite`, which needs `can_delete` on the namespace, drops it when it is empty and
     creates a new one.
 
-    The property `rask.requires_run` set to `true` makes every write that adds data beneath the namespace name its run. Only
+    The property `sjobod.requires_run` set to `true` makes every write that adds data beneath the namespace name its run. Only
     an administrator of the project may declare it, only when the namespace is created, or remove it with an `Overwrite`.
 
     Send an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with
@@ -500,8 +500,8 @@ async def drop_namespace(
     uuids: ObjectUuidsDep,
     resolver: ResolverDep,
     body: DropNamespaceRequest | None = None,
-    force: RaskFlag = False,
-    purge: RaskFlag = False,
+    force: SjobodFlag = False,
+    purge: SjobodFlag = False,
 ) -> DropNamespaceResponse:
     """Drop a namespace, and with `behavior` `Cascade` everything in it.
 

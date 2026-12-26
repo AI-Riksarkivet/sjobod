@@ -36,7 +36,7 @@ n=$(cat "$STORES/sleeps" 2>/dev/null || echo 0)
 echo $((n + 1)) > "$STORES/sleeps"
 if [ -e "$STORES/restart" ] && [ "$n" -eq 0 ]; then mv "$STORES/local" "$STORES/before-restart"; rm -f "$STORES/local.state" "$STORES/local.tokens" "$STORES/local.kv"; : > "$STORES/served.refused"; exit 0; fi
 if [ -e "$STORES/rotate" ] && [ "$n" -eq 0 ]; then cp "$STORES/rotate" "$DEV_CREDENTIALS/postgres-password"; exit 0; fi
-if [ -e "$STORES/change" ] && [ "$n" -eq 0 ]; then cp -R "$STORES/local/secret" "$STORES/first-secret"; echo "# a later rask render" >> "$SEED_SCRIPT"; exit 0; fi
+if [ -e "$STORES/change" ] && [ "$n" -eq 0 ]; then cp -R "$STORES/local/secret" "$STORES/first-secret"; echo "# a later Sjöbod render" >> "$SEED_SCRIPT"; exit 0; fi
 exit 1
 """
 
@@ -110,9 +110,9 @@ def _store(stores: Path, name: str, key: str) -> dict[str, str]:
 def _signing_identities(docs: tuple[dict, ...]) -> list[str]:
     """The names the signers read their key pairs by, from the env the chart renders on them."""
     found = {
-        signing_key_name(env["RASK_SIGNING_IDENTITY"])
+        signing_key_name(env["SJOBOD_SIGNING_IDENTITY"])
         for _, _, container in chart_render.containers(docs)
-        if "RASK_SIGNING_IDENTITY" in (env := chart_render.env_of(container))
+        if "SJOBOD_SIGNING_IDENTITY" in (env := chart_render.env_of(container))
     }
     return sorted(found)
 
@@ -212,7 +212,7 @@ def _arrange_nats(case: str, stores: Path, tmp_path: Path, env: dict[str, str], 
         return {}
     root = tmp_path / "earlier-root"
     root.mkdir()
-    for call in (["add", "operator", "-n", "rask", "--sys"], ["add", "account", "-n", "APP"]):
+    for call in (["add", "operator", "-n", "sjobod", "--sys"], ["add", "account", "-n", "APP"]):
         subprocess.run([str(tmp_path / "nsc"), "-H", str(root), *call], env=env, check=True, capture_output=True)  # noqa: S603
     packed = io.BytesIO()
     with tarfile.open(fileobj=packed, mode="w:gz") as tar:
@@ -255,7 +255,7 @@ def _arrange_undeclared(case: str, stores: Path, event_signer: Any) -> dict[str,
         (store / "secret" / f"nats-user-{user}").write_text(f"jwt=eyJ.{base64.b64encode(claim.encode()).decode().rstrip('=')}\nseed={pair.seed}\n")
     for kind in ("roles", "policies", "database/roles"):
         (stores / f"local.{kind}").mkdir(parents=True)
-        (stores / f"local.{kind}" / "rask-gone").write_text("{}")
+        (stores / f"local.{kind}" / "sjobod-gone").write_text("{}")
     for held, _, name in _CLIENT_DECLARED:
         (stores / f"local.{held}" / name).write_text("{}")
     return {user: pair for user, (_, pair) in left.items()}
@@ -323,7 +323,7 @@ def _signer_problems(docs: tuple[dict, ...], signer: dict[str, str], root: dict[
         pytest.param(DEFAULT_ARGS, "lacks", "readonly", False, "minted", id="a-failed-write-stops-the-seed"),
         pytest.param(DEFAULT_ARGS, "lacks", "restart", True, "minted", id="a-server-restarted-in-place-gets-the-same-keys"),
         pytest.param(DEFAULT_ARGS, "lacks", "rotate", True, "minted", id="a-rotated-credential-reaches-the-store-in-place"),
-        pytest.param(DEFAULT_ARGS, "lacks", "change", True, "minted", id="a-seed-rask-changes-runs-again-in-place-keeping-its-keys-and-bus-root"),
+        pytest.param(DEFAULT_ARGS, "lacks", "change", True, "minted", id="a-seed-sjobod-changes-runs-again-in-place-keeping-its-keys-and-bus-root"),
         pytest.param(DEFAULT_ARGS, "lacks", "", True, "carried", id="a-signing-pair-behind-the-service-is-carried"),
         pytest.param(DEFAULT_ARGS, "lacks", "", True, "rotated", id="a-list-without-its-key-is-a-rotation-that-keeps-one-previous"),
         pytest.param(DEFAULT_ARGS, "lacks", "", True, "kept", id="a-kept-pair-beats-a-new-mint-candidate"),
@@ -341,7 +341,7 @@ def _signer_problems(docs: tuple[dict, ...], signer: dict[str, str], root: dict[
             "nats-carried",
             id="carried-bus-root-and-route-and-a-regranted-user-keeps-its-key-and-loses-its-old-grant",
         ),
-        pytest.param(DEFAULT_ARGS, "lacks", "", True, "undeclared", id="a-bus-user-and-a-store-reader-rask-stops-declaring-are-revoked-and-deleted"),
+        pytest.param(DEFAULT_ARGS, "lacks", "", True, "undeclared", id="a-bus-user-and-a-store-reader-sjobod-stops-declaring-are-revoked-and-deleted"),
         pytest.param(
             DEFAULT_ARGS, "lacks", "", True, "unreadable-seed", id="a-bus-user-whose-stored-seed-is-unreadable-is-issued-a-new-pair-and-its-old-key-revoked"
         ),
@@ -519,7 +519,7 @@ def test_the_dev_store_is_seeded_by_its_own_pod_and_keeps_its_signing_keys(  # n
     assert all(call.startswith(f"{_OWN} ") for call in writes), (
         f"writes reached {sorted({call.split(' ', 1)[0] for call in writes} - {_OWN})}, the Service's pick of OpenBao pod, not the server beside the seed"
     )
-    assert workload == "Deployment/rask-openbao", f"the seed runs in {workload}, so 127.0.0.1 is not the server it seeds"
+    assert workload == "Deployment/sjobod-openbao", f"the seed runs in {workload}, so 127.0.0.1 is not the server it seeds"
     assert (ran.returncode == 0) is succeeds, f"exit {ran.returncode}: {ran.stderr[-2000:]}"
     seeded = [call for call in writes if call.startswith(f"{_OWN} kv put {_SENTINEL} ")]
     if not succeeds:
@@ -556,14 +556,14 @@ def test_the_dev_store_is_seeded_by_its_own_pod_and_keeps_its_signing_keys(  # n
         if held.is_dir()
         for p in held.iterdir()
     }
-    assert documents and applied == documents, f"the store holds {sorted(applied)}, not the policies and roles rask renders: {sorted(documents)}"
-    engine = _store(stores, "local.database", "config/rask-catalog")
+    assert documents and applied == documents, f"the store holds {sorted(applied)}, not the policies and roles Sjöbod renders: {sorted(documents)}"
+    engine = _store(stores, "local.database", "config/sjobod-catalog")
     assert (engine.get("username"), engine.get("password"), set(engine.get("allowed_roles", "").split(","))) == (
-        "rask_issuer",
+        "sjobod_issuer",
         generated["database-issuer-password"],
         {name.removeprefix("database-role-").removesuffix(".json") for name in documents if name.startswith("database-role-")},
     ), (
-        f"the store's database engine connects as {engine.get('username')} for {engine.get('allowed_roles')}, not as the issuer with its generated password for the roles rask renders"
+        f"the store's database engine connects as {engine.get('username')} for {engine.get('allowed_roles')}, not as the issuer with its generated password for the roles Sjöbod renders"
     )
     assert len(seeded) == (2 if local in {"restart", "rotate", "change"} else 1), f"seeds that completed: {len(seeded)}"
 
@@ -580,7 +580,7 @@ def test_the_dev_store_is_seeded_by_its_own_pod_and_keeps_its_signing_keys(  # n
     assert set(revoked) == {"*"} | {pair.public for pair in undeclared.values()} | ({bus_pairs[regranted].public} if regranted else set()) | (
         {unreadable[1].public} if unreadable else set()
     ), (
-        f"the APP account the server preloads revokes {sorted(revoked)}: a user rask stops declaring, or a grant it narrowed, keeps admitting,"
+        f"the APP account the server preloads revokes {sorted(revoked)}: a user Sjöbod stops declaring, or a grant it narrowed, keeps admitting,"
         " or a declared user is refused"
     )
     oldest = min(_claim(_store(stores, "local", f"secret/nats-user-{user}")["jwt"])["iat"] for user in users)
@@ -603,9 +603,9 @@ def test_the_dev_store_is_seeded_by_its_own_pod_and_keeps_its_signing_keys(  # n
         f"the seed issued the bus users as {issued_as}"
     )
     if local == "change":
-        assert signer == _store(stores, "first-secret", "nats-callout"), "a seed rask changed gave the signer another key, though nothing it declares changed"
+        assert signer == _store(stores, "first-secret", "nats-callout"), "a seed Sjöbod changed gave the signer another key, though nothing it declares changed"
     kept = sorted(user for user in undeclared if _store(stores, "local", f"secret/nats-user-{user}"))
-    assert not kept, f"this pod's store still serves {kept}, users rask no longer declares"
+    assert not kept, f"this pod's store still serves {kept}, users Sjöbod no longer declares"
     told = [line for line in ran.stdout.splitlines() if line.startswith(("revoked NATS user ", "deleted "))]
     assert sorted(line.split(",")[0] for line in told) == sorted(
         [
@@ -613,9 +613,9 @@ def test_the_dev_store_is_seeded_by_its_own_pod_and_keeps_its_signing_keys(  # n
             *(
                 [
                     "deleted secret/nats-user-catalog",
-                    "deleted the database role rask-gone",
-                    "deleted the store policy rask-gone",
-                    "deleted the store role rask-gone",
+                    "deleted the database role sjobod-gone",
+                    "deleted the store policy sjobod-gone",
+                    "deleted the store role sjobod-gone",
                 ]
                 if undeclared
                 else []
@@ -627,10 +627,10 @@ def test_the_dev_store_is_seeded_by_its_own_pod_and_keeps_its_signing_keys(  # n
     )
     if local == "change":
         assert root == _store(stores, "first-secret", "nats-server"), (
-            "a seed rask changed gave the bus another trust root or account, though nothing it declares changed"
+            "a seed Sjöbod changed gave the bus another trust root or account, though nothing it declares changed"
         )
         reissued = sorted(user for user in users if _store(stores, "local", f"secret/nats-user-{user}") != _store(stores, "first-secret", f"nats-user-{user}"))
-        assert not reissued, f"a seed rask changed issued {reissued} another credential while the one it held still admits"
+        assert not reissued, f"a seed Sjöbod changed issued {reissued} another credential while the one it held still admits"
     if carried:
         assert root["operator"] == carried["operator"] and route["password"] == carried["password"], (
             "the trust root or the route credential behind the Service was replaced, so the running server refuses every new client"
@@ -706,7 +706,7 @@ def test_the_dev_store_is_seeded_by_its_own_pod_and_keeps_its_signing_keys(  # n
     signers = {
         doc["spec"]["template"]["metadata"]["labels"]["app.kubernetes.io/component"]
         for doc in docs
-        if doc.get("kind") == "Deployment" and any("RASK_SIGNING_IDENTITY" in chart_render.env_of(c) for c in doc["spec"]["template"]["spec"]["containers"])
+        if doc.get("kind") == "Deployment" and any("SJOBOD_SIGNING_IDENTITY" in chart_render.env_of(c) for c in doc["spec"]["template"]["spec"]["containers"])
     }
     assert signers and signers <= admitted, f"the OpenBao lock does not admit the signers {sorted(signers - admitted)}: they cannot read their own keys"
     [server] = [c for c in pod["containers"] if c["name"] == "openbao"]

@@ -14,7 +14,7 @@ from tests.chart.chart_render import DEFAULT_ARGS, containers, env_of, render, r
 
 
 def _openfga(docs: tuple[dict, ...]) -> dict[str, str]:
-    return next(env_of(c) for workload, name, c in containers(docs) if workload == "Deployment/rask-openfga" and name == "openfga")
+    return next(env_of(c) for workload, name, c in containers(docs) if workload == "Deployment/sjobod-openfga" and name == "openfga")
 
 
 def test_openfga_runs_oidc_against_the_mirrored_cluster_issuer_with_no_playground() -> None:
@@ -26,12 +26,12 @@ def test_openfga_runs_oidc_against_the_mirrored_cluster_issuer_with_no_playgroun
 
     assert {k: server.get(k) for k in ("OPENFGA_AUTHN_METHOD", "OPENFGA_AUTHN_OIDC_AUDIENCE", "OPENFGA_PLAYGROUND_ENABLED")} == {
         "OPENFGA_AUTHN_METHOD": "oidc",
-        "OPENFGA_AUTHN_OIDC_AUDIENCE": "rask-openfga",
+        "OPENFGA_AUTHN_OIDC_AUDIENCE": "sjobod-openfga",
         "OPENFGA_PLAYGROUND_ENABLED": "false",
     }
     assert mirror_service is not None and [p["port"] for p in mirror_service["spec"]["ports"]] == [int(port)], f"no Service {host}:{port} for OpenFGA's issuer"
-    assert mirror.get("RASK_ISSUER_MIRROR_ISSUER") == server.get("OPENFGA_AUTHN_OIDC_ISSUER_ALIASES") == "https://kubernetes.default.svc.cluster.local"
-    assert mirror.get("RASK_LOG_LEVEL") == "ERROR", "the mirror logs at a level the release does not name"
+    assert mirror.get("SJOBOD_ISSUER_MIRROR_ISSUER") == server.get("OPENFGA_AUTHN_OIDC_ISSUER_ALIASES") == "https://kubernetes.default.svc.cluster.local"
+    assert mirror.get("SJOBOD_LOG_LEVEL") == "ERROR", "the mirror logs at a level the release does not name"
     assert server.get("OPENFGA_HTTP_CORS_ALLOWED_ORIGINS", "*") != "*"
 
 
@@ -58,34 +58,34 @@ def test_only_a_tuple_writer_holds_an_openfga_token_and_no_governed_service_deci
     subjects_ref = next(
         e["valueFrom"]["configMapKeyRef"]
         for workload, name, c in containers(docs)
-        if workload == "Deployment/rask-openfga" and name == "openfga"
+        if workload == "Deployment/sjobod-openfga" and name == "openfga"
         for e in c.get("env") or []
         if e["name"] == "OPENFGA_AUTHN_OIDC_SUBJECTS"
     )
     config_map = next(d for d in docs if d.get("kind") == "ConfigMap" and d["metadata"]["name"] == subjects_ref["name"])
     admitted = set(config_map["data"][subjects_ref["key"]].split(","))
     # OpenFGA reads its subjects once, at start; naming its clients on the pod template restarts it when they change.
-    server_pod = next(d for d in docs if d.get("kind") == "Deployment" and d["metadata"]["name"] == "rask-openfga")["spec"]["template"]
-    named = (server_pod["metadata"].get("annotations") or {}).get("rask.dev/openfga-clients", "")
-    writers = {f"system:serviceaccount:default:rask-sa-{w}" for w in _WRITERS}
+    server_pod = next(d for d in docs if d.get("kind") == "Deployment" and d["metadata"]["name"] == "sjobod-openfga")["spec"]["template"]
+    named = (server_pod["metadata"].get("annotations") or {}).get("sjobod.dev/openfga-clients", "")
+    writers = {f"system:serviceaccount:default:sjobod-sa-{w}" for w in _WRITERS}
     declared = Declaration.model_validate_json(
-        next(d for d in docs if d.get("kind") == "ConfigMap" and d["metadata"]["name"] == "rask-catalog-declaration")["data"]["declaration.json"]
+        next(d for d in docs if d.get("kind") == "ConfigMap" and d["metadata"]["name"] == "sjobod-catalog-declaration")["data"]["declaration.json"]
     )
     seeded: dict[str, list[str]] = {}
     for role in declared.roles:
         seeded.setdefault(role.principal, []).append(role.relation)
-    reaching = next(d for d in docs if d.get("kind") == "NetworkPolicy" and d["metadata"]["name"] == "rask-openfga")["spec"]["ingress"][0]["from"]
+    reaching = next(d for d in docs if d.get("kind") == "NetworkPolicy" and d["metadata"]["name"] == "sjobod-openfga")["spec"]["ingress"][0]["from"]
     reachers = {v for peer in reaching for e in peer["podSelector"]["matchExpressions"] for v in e["values"]}
 
     openfga_clients, wrong = set(), []
     for workload, name, container in containers(docs):
         env, pod = env_of(container), pods.get(workload, {})
         account = f"system:serviceaccount:default:{pod.get('serviceAccountName')}"
-        if {"RASK_FGA_API_URL", "FGA_API_URL"} & env.keys():
+        if {"SJOBOD_FGA_API_URL", "FGA_API_URL"} & env.keys():
             openfga_clients.add(account)
-            if _projected(pod, container, env.get("RASK_FGA_TOKEN_FILE", "/unset")) != {(audience, "token")}:
-                wrong.append(f"{workload}/{name}: no projected {audience!r} token at RASK_FGA_TOKEN_FILE")
-        elif env.get("RASK_FGA_ENABLED") == "true":
+            if _projected(pod, container, env.get("SJOBOD_FGA_TOKEN_FILE", "/unset")) != {(audience, "token")}:
+                wrong.append(f"{workload}/{name}: no projected {audience!r} token at SJOBOD_FGA_TOKEN_FILE")
+        elif env.get("SJOBOD_FGA_ENABLED") == "true":
             wrong.append(f"{workload}/{name}: turns authorization on with no OpenFGA address to decide at")
         if (
             any(
@@ -99,7 +99,7 @@ def test_only_a_tuple_writer_holds_an_openfga_token_and_no_governed_service_deci
             wrong.append(f"{workload}/{name}: projects a {audience!r} token, and {account} writes no tuple")
 
     assert wrong == [], wrong
-    assert admitted == openfga_clients == writers == {f"system:serviceaccount:default:rask-sa-{c}" for c in named.split(",")}, (
+    assert admitted == openfga_clients == writers == {f"system:serviceaccount:default:sjobod-sa-{c}" for c in named.split(",")}, (
         f"OpenFGA admits {sorted(admitted)}; its clients are {sorted(openfga_clients)}; the writers are {sorted(writers)}; its pod names {named!r}"
     )
     deciding = {subject for subject, roles in seeded.items() if "decider" in roles}
@@ -107,7 +107,7 @@ def test_only_a_tuple_writer_holds_an_openfga_token_and_no_governed_service_deci
     assert deciding == set(), f"the declaration grants decision roles to {sorted(deciding)}"
     # Maintenance reclaims the trash and reports drift, both through the catalog.
     assert {subject: roles for subject, roles in seeded.items() if subject not in deciding} == {
-        "kubernetes~system:serviceaccount:default:rask-sa-maintenance": ["reclaimer", "reconciler"]
+        "kubernetes~system:serviceaccount:default:sjobod-sa-maintenance": ["reclaimer", "reconciler"]
     }, seeded
     assert reachers == {"catalog", "catalog-rows", "openfga-model"}, f"OpenFGA's API is reachable from {sorted(reachers)}"
 
@@ -117,20 +117,22 @@ def test_only_a_tuple_writer_holds_an_openfga_token_and_no_governed_service_deci
     [
         pytest.param(
             ("--set-string", "openfga.serviceAccount.name=other-openfga"),
-            'openfga.serviceAccount must be create=false, name="rask-openfga"',
+            'openfga.serviceAccount must be create=false, name="sjobod-openfga"',
             id="another-account",
         ),
         pytest.param(
-            ("--set", "openfga.serviceAccount.create=true"), 'openfga.serviceAccount must be create=false, name="rask-openfga"', id="the-subcharts-own-account"
+            ("--set", "openfga.serviceAccount.create=true"),
+            'openfga.serviceAccount must be create=false, name="sjobod-openfga"',
+            id="the-subcharts-own-account",
         ),
         pytest.param(
-            ("--set-string", r"openfga.podAnnotations.rask\.dev/openfga-account=another"),
-            'openfga.podAnnotations.rask.dev/openfga-account is "another", but OpenFGA runs as "rask-openfga"',
+            ("--set-string", r"openfga.podAnnotations.sjobod\.dev/openfga-account=another"),
+            'openfga.podAnnotations.sjobod.dev/openfga-account is "another", but OpenFGA runs as "sjobod-openfga"',
             id="a-pod-template-naming-another-account",
         ),
         pytest.param(
             ("--set-json", 'openfga.extraVolumes=[{"name":"openfga-config","secret":{"secretName":"other-infra-credentials"}}]'),
-            'mounts the Secret "other-infra-credentials" as openfga-config, but this release renders the datastore credentials as "rask-infra-credentials"',
+            'mounts the Secret "other-infra-credentials" as openfga-config, but this release renders the datastore credentials as "sjobod-infra-credentials"',
             id="another-releases-credentials",
         ),
         # The catalog takes a list answered before the deadline as whole, so both of OpenFGA's deadlines must equal its own.
@@ -143,7 +145,7 @@ def test_only_a_tuple_writer_holds_an_openfga_token_and_no_governed_service_deci
             (
                 "--set-json",
                 'openfga.extraEnvVars=[{"name":"OPENFGA_AUTHN_OIDC_ISSUER_ALIASES","value":"https://kubernetes.default.svc.cluster.local"},'
-                '{"name":"OPENFGA_AUTHN_OIDC_SUBJECTS","valueFrom":{"configMapKeyRef":{"name":"rask-openfga-authn","key":"subjects"}}},'
+                '{"name":"OPENFGA_AUTHN_OIDC_SUBJECTS","valueFrom":{"configMapKeyRef":{"name":"sjobod-openfga-authn","key":"subjects"}}},'
                 '{"name":"OPENFGA_LIST_OBJECTS_DEADLINE","value":"3s"},{"name":"OPENFGA_LIST_USERS_DEADLINE","value":"5s"}]',
             ),
             'OpenFGA\'s OPENFGA_LIST_USERS_DEADLINE is "5s", but the catalog trusts a list answered before "3s"',

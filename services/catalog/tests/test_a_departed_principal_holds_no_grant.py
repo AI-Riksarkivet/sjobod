@@ -35,7 +35,7 @@ from tests.postgres_server import PostgresDatabase
 INVALID_INPUT, CONCURRENT_MODIFICATION, SERVICE_UNAVAILABLE, INTERNAL = 13, 14, 17, 18
 PRINCIPALS = "/management/v1/access/principals"
 ALICE = "dex~alice"
-OPERATOR = "kubernetes~system:serviceaccount:rask:rask-operator"
+OPERATOR = "kubernetes~system:serviceaccount:sjobod:sjobod-operator"
 
 
 def _ok(response: httpx.Response) -> httpx.Response:
@@ -50,7 +50,7 @@ def estate(administered: tuple[Any, ControlEmitterDouble]) -> tuple[Any, Control
     _ok(catalog.client.post("/management/v1/projects", json={"id": "acme"}, headers=catalog.bearer("root")))
     for user, relation in (("dex~alice", "admin"), ("dex~bob", "admin"), ("dex~gina", "member")):
         _ok(catalog.client.put("/management/v1/projects/acme/members", json={"user": user, "relation": relation}, headers=catalog.bearer("root")))
-    for relation, obj in (("assignee", "role:stewards"), ("curator", "classification:pii"), ("event_reader", "estate:rask")):
+    for relation, obj in (("assignee", "role:stewards"), ("curator", "classification:pii"), ("event_reader", "estate:sjobod")):
         tuple_body = {"user": fga_ids.user_object(ALICE), "relation": relation, "object": obj}
         _ok(catalog.client.post("/management/v1/access/tuples", json=tuple_body, headers=catalog.bearer("root")))
     return catalog, recorder
@@ -71,7 +71,7 @@ def test_the_door_revokes_every_grant_naming_the_principal_and_records_it_delete
         (fga_ids.user_object(ALICE), "admin", "project:acme"),
         (fga_ids.user_object(ALICE), "assignee", "role:stewards"),
         (fga_ids.user_object(ALICE), "curator", "classification:pii"),
-        (fga_ids.user_object(ALICE), "event_reader", "estate:rask"),
+        (fga_ids.user_object(ALICE), "event_reader", "estate:sjobod"),
     }
 
     deleted = _ok(catalog.client.delete(f"{PRINCIPALS}/{ALICE}", headers=catalog.bearer("root"))).json()
@@ -85,19 +85,19 @@ def test_the_door_revokes_every_grant_naming_the_principal_and_records_it_delete
         ("principal_deleted", "principal", fga_ids.user_object(ALICE), fga_ids.user_object(ALICE))
     ]
     with psycopg.connect(catalog_database.url) as connection:
-        profile = connection.execute("SELECT display_name, email, kind FROM rask.principal_profiles WHERE principal = %s", (ALICE,)).fetchone()
+        profile = connection.execute("SELECT display_name, email, kind FROM sjobod.principal_profiles WHERE principal = %s", (ALICE,)).fetchone()
     assert profile == (None, None, "person")
     # Her IdP still signs her in. A profile is written once per interval, so it is aged past one to be written again.
     with psycopg.connect(catalog_database.url) as connection:
         connection.execute(
-            "UPDATE rask.principal_profiles SET first_seen = first_seen - interval '16 minutes', last_seen = last_seen - interval '16 minutes'"
+            "UPDATE sjobod.principal_profiles SET first_seen = first_seen - interval '16 minutes', last_seen = last_seen - interval '16 minutes'"
             " WHERE principal = %s",
             (ALICE,),
         )
-        before = connection.execute("SELECT last_seen FROM rask.principal_profiles WHERE principal = %s", (ALICE,)).fetchone()
+        before = connection.execute("SELECT last_seen FROM sjobod.principal_profiles WHERE principal = %s", (ALICE,)).fetchone()
     assert catalog.client.get("/management/v1/me", headers=catalog.bearer("alice", name="Alice Andersson")).status_code == 200
     with psycopg.connect(catalog_database.url) as connection:
-        signed_in = connection.execute("SELECT display_name, email, last_seen FROM rask.principal_profiles WHERE principal = %s", (ALICE,)).fetchone()
+        signed_in = connection.execute("SELECT display_name, email, last_seen FROM sjobod.principal_profiles WHERE principal = %s", (ALICE,)).fetchone()
     assert signed_in is not None and before is not None
     assert (signed_in[0], signed_in[1], signed_in[2] > before[0]) == (None, None, True)
 
@@ -134,10 +134,10 @@ def test_a_deletion_that_would_strand_an_administration_or_undo_git_is_refused_w
         _ok(catalog.client.request("DELETE", beta, json={"user": "dex~root", "relation": "admin"}, headers=catalog.bearer("root")))
     if arrange == "estate-admin-through-a-role":
         # carol holds the estate rung only through a role, so no tuple of hers is on the estate itself.
-        catalog.store.write(("role:ops#assignee", "owner", "estate:rask"), (catalog.person("carol"), "assignee", "role:ops"))
+        catalog.store.write(("role:ops#assignee", "owner", "estate:sjobod"), (catalog.person("carol"), "assignee", "role:ops"))
     if arrange == "an-estate-authority":
         # As the catalog's declaration grants the estate admin its values name.
-        catalog.store.write((catalog.person("alice"), "admin", "estate:rask"))
+        catalog.store.write((catalog.person("alice"), "admin", "estate:sjobod"))
     if arrange == "named-in-the-catalogs-settings":
         # As the chart names a maintenance account, which the catalog grants at each warehouse.
         monkeypatch.setenv("LANCE_FGA_MAINTAINERS", json.dumps([ALICE]))
@@ -146,7 +146,7 @@ def test_a_deletion_that_would_strand_an_administration_or_undo_git_is_refused_w
         # As the chart declares the operator's account, whose role the catalog's converge writes back.
         declared = tmp_path / "declaration.json"
         declared.write_text(json.dumps({"roles": [{"relation": "operator", "principal": OPERATOR}]}), encoding="utf-8")
-        catalog.store.write((fga_ids.user_object(OPERATOR), "operator", "estate:rask"))
+        catalog.store.write((fga_ids.user_object(OPERATOR), "operator", "estate:sjobod"))
         monkeypatch.setenv("LANCE_DECLARATION_FILE", str(declared))
         get_settings.cache_clear()
     if arrange in {"granted-by-a-resource", "found-by-a-resource"}:
@@ -154,7 +154,7 @@ def test_a_deletion_that_would_strand_an_administration_or_undo_git_is_refused_w
         # one a door granted that it asked for (`written` false).
         with psycopg.connect(catalog_database.url) as connection:
             connection.execute(
-                "INSERT INTO rask.declared_grants (object, relation, grantee, source, written) VALUES ('project:acme', 'admin', %s, 'identity', %s)",
+                "INSERT INTO sjobod.declared_grants (object, relation, grantee, source, written) VALUES ('project:acme', 'admin', %s, 'identity', %s)",
                 (fga_ids.user_object(ALICE), arrange == "granted-by-a-resource"),
             )
     if arrange == "in-a-role-git-declares":
@@ -162,7 +162,7 @@ def test_a_deletion_that_would_strand_an_administration_or_undo_git_is_refused_w
         role_id = uuid.uuid4()
         with psycopg.connect(catalog_database.url) as connection:
             connection.execute(
-                "INSERT INTO rask.roles (id, project, name, created_by, managed_by) VALUES (%s, 'acme', 'readers', 'operator', 'git')",
+                "INSERT INTO sjobod.roles (id, project, name, created_by, managed_by) VALUES (%s, 'acme', 'readers', 'operator', 'git')",
                 (role_id,),
             )
         catalog.store.write((fga_ids.user_object(ALICE), "assignee", f"role:{role_id}"), ("project:acme", "project", f"role:{role_id}"))
@@ -180,7 +180,7 @@ def test_a_deletion_that_would_strand_an_administration_or_undo_git_is_refused_w
 @pytest.fixture
 def two_connections(catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch) -> PostgresDatabase:
     """The catalog's pool at two connections, for two requests held at once."""
-    monkeypatch.setenv("RASK_DATABASE_POOL_SIZE", "2")
+    monkeypatch.setenv("SJOBOD_DATABASE_POOL_SIZE", "2")
     return catalog_database
 
 
@@ -189,7 +189,7 @@ def test_two_offboardings_at_once_record_one_deletion(two_connections: PostgresD
     headers = catalog.bearer("root")
     with psycopg.connect(two_connections.url) as holder, ThreadPoolExecutor(max_workers=2) as pool:
         # Held on a connection of the test's own, so both inserts reach the table and wait on it together.
-        holder.execute("LOCK TABLE rask.principals IN SHARE MODE")
+        holder.execute("LOCK TABLE sjobod.principals IN SHARE MODE")
         started = threading.Barrier(2)
 
         def offboard() -> httpx.Response:
@@ -210,15 +210,16 @@ def test_two_offboardings_at_once_record_one_deletion(two_connections: PostgresD
 _COMMIT_LOCK = 862
 #: A deferred constraint on the principals table, checked when an insert's transaction commits.
 _AT_THE_COMMIT = (
-    "CREATE CONSTRAINT TRIGGER at_the_commit AFTER INSERT ON rask.principals DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION rask.at_the_commit()"
+    "CREATE CONSTRAINT TRIGGER at_the_commit AFTER INSERT ON sjobod.principals DEFERRABLE INITIALLY DEFERRED "
+    "FOR EACH ROW EXECUTE FUNCTION sjobod.at_the_commit()"
 )
 #: The check waits on the test's lock, so the commit is held where its outcome is decided.
 _WAITS = sql.SQL(
-    "CREATE FUNCTION rask.at_the_commit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock({}); RETURN NULL; END $$"
+    "CREATE FUNCTION sjobod.at_the_commit() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM pg_advisory_xact_lock({}); RETURN NULL; END $$"
 ).format(sql.Literal(_COMMIT_LOCK))
 #: The check refuses the commit, as a constraint the write breaks does.
 _REFUSES = (
-    "CREATE FUNCTION rask.at_the_commit() RETURNS trigger LANGUAGE plpgsql AS "
+    "CREATE FUNCTION sjobod.at_the_commit() RETURNS trigger LANGUAGE plpgsql AS "
     "$$ BEGIN RAISE EXCEPTION 'refused at the commit' USING ERRCODE = 'check_violation'; END $$"
 )
 
@@ -233,7 +234,7 @@ def _checked_at_the_commit(database: PostgresDatabase, check: sql.Composed | Lit
 @pytest.mark.parametrize(
     ("held", "answer"),
     [
-        pytest.param(("LOCK TABLE rask.principals IN SHARE MODE", ()), (503, SERVICE_UNAVAILABLE, "DatabaseUnansweredError"), id="at-its-insert"),
+        pytest.param(("LOCK TABLE sjobod.principals IN SHARE MODE", ()), (503, SERVICE_UNAVAILABLE, "DatabaseUnansweredError"), id="at-its-insert"),
         pytest.param(("SELECT pg_advisory_lock(%s)", (_COMMIT_LOCK,)), (500, INTERNAL, "CommitOutcomeUnknownError"), id="at-its-commit"),
     ],
 )
@@ -250,7 +251,7 @@ def test_an_offboarding_the_database_stops_answering_is_retryable_only_before_it
         holder.execute(statement, params)
         offboarding = pool.submit(catalog.client.delete, f"{PRINCIPALS}/{ALICE}", headers=catalog.bearer("root"))
         until_waiting_on_a_lock(catalog_database, 1)
-        holder.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'rask-catalog'")
+        holder.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'sjobod-catalog'")
         holder.commit()
         answered = offboarding.result(timeout=30)
     standing = filed_doors(catalog_database.url, fga_ids.user_object(ALICE))
@@ -265,7 +266,7 @@ def test_an_offboarding_the_database_stops_answering_is_retryable_only_before_it
 
 def _profile(database: PostgresDatabase, principal: str) -> tuple[Any, ...] | None:
     with psycopg.connect(database.url) as connection:
-        return connection.execute("SELECT display_name, email FROM rask.principal_profiles WHERE principal = %s", (principal,)).fetchone()
+        return connection.execute("SELECT display_name, email FROM sjobod.principal_profiles WHERE principal = %s", (principal,)).fetchone()
 
 
 @pytest.mark.parametrize("standing", [pytest.param(True, id="a-standing-profile"), pytest.param(False, id="no-profile-yet")])
@@ -279,7 +280,7 @@ def test_a_sign_in_racing_an_offboarding_writes_no_name_back(
         assert catalog.client.get("/management/v1/me", headers=catalog.bearer("alice", name="Alice Andersson")).status_code == 200
         with psycopg.connect(two_connections.url) as connection:
             connection.execute(
-                "UPDATE rask.principal_profiles SET first_seen = first_seen - interval '16 minutes', last_seen = last_seen - interval '16 minutes'"
+                "UPDATE sjobod.principal_profiles SET first_seen = first_seen - interval '16 minutes', last_seen = last_seen - interval '16 minutes'"
                 " WHERE principal = %s",
                 (ALICE,),
             )
@@ -336,7 +337,7 @@ def _until_the_catalog_rests(database: PostgresDatabase) -> None:
     with psycopg.connect(database.url, autocommit=True) as watcher:
         while time.monotonic() < deadline:
             row = watcher.execute(
-                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'rask-catalog' AND state <> 'idle'"
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'sjobod-catalog' AND state <> 'idle'"
             ).fetchone()
             if row is not None and row[0] == 0:
                 return
@@ -350,7 +351,7 @@ def _until_the_catalog_rests(database: PostgresDatabase) -> None:
     [
         pytest.param(("SELECT pg_advisory_lock(%s)", (_COMMIT_LOCK,)), (500, INTERNAL, "CommitOutcomeUnknownError"), 200, [], id="held-at-its-commit"),
         pytest.param(
-            ("LOCK TABLE rask.principals IN SHARE MODE", ()),
+            ("LOCK TABLE sjobod.principals IN SHARE MODE", ()),
             (503, SERVICE_UNAVAILABLE, "Service Unavailable"),
             404,
             ["delete_principal"],
@@ -390,7 +391,7 @@ def test_a_read_past_its_request_deadline_is_answered_503_whatever_was_committed
     catalog, _ = estate
     _ok(catalog.client.delete(f"{PRINCIPALS}/{ALICE}", headers=catalog.bearer("root")))
     with psycopg.connect(catalog_database.url) as holder:
-        holder.execute("LOCK TABLE rask.principals IN ACCESS EXCLUSIVE MODE")
+        holder.execute("LOCK TABLE sjobod.principals IN ACCESS EXCLUSIVE MODE")
         answered = catalog.client.get(f"{PRINCIPALS}/{ALICE}", headers=catalog.bearer("root"))
     _until_the_catalog_rests(catalog_database)
 
@@ -403,7 +404,7 @@ async def _until_its_session_ends(database: PostgresDatabase) -> None:
     deadline = time.monotonic() + 20
     with psycopg.connect(database.url, autocommit=True) as watcher:
         while time.monotonic() < deadline:
-            row = watcher.execute("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'rask-catalog'").fetchone()
+            row = watcher.execute("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'sjobod-catalog'").fetchone()
             if row is not None and row[0] == 0:
                 return
             await asyncio.sleep(0.05)
@@ -416,7 +417,7 @@ async def test_a_session_the_database_ended_while_it_idled_in_its_transaction_is
 ) -> None:
     # One second is far above the gap between the write's own statements. The server ends the session before its commit
     # (FATAL 25P03), so nothing applied and a retry is safe.
-    monkeypatch.setenv("RASK_DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_SECONDS", "1")
+    monkeypatch.setenv("SJOBOD_DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_SECONDS", "1")
     database = open_database(DatabaseSettings(), application_name=DATABASE_APPLICATION_NAME)
     try:
         with pytest.raises(ServiceUnavailableError, match="did not answer"):
@@ -433,11 +434,11 @@ async def test_a_statement_past_the_sessions_bound_is_ended_by_the_server_and_is
 ) -> None:
     # A read held behind the test's lock is cancelled by the server (SQLSTATE 57014) while the lock still stands, so no
     # statement runs on after its request was answered.
-    monkeypatch.setenv("RASK_DATABASE_STATEMENT_TIMEOUT_SECONDS", "1")
+    monkeypatch.setenv("SJOBOD_DATABASE_STATEMENT_TIMEOUT_SECONDS", "1")
     database = open_database(DatabaseSettings(), application_name=DATABASE_APPLICATION_NAME)
     try:
         with psycopg.connect(catalog_database.url) as holder:
-            holder.execute("LOCK TABLE rask.principals IN ACCESS EXCLUSIVE MODE")
+            holder.execute("LOCK TABLE sjobod.principals IN ACCESS EXCLUSIVE MODE")
             with pytest.raises(ServiceUnavailableError, match="did not answer"):
                 async with database.reading() as session:
                     await asyncio.wait_for(principals.read_record(session, ALICE), timeout=15)

@@ -253,7 +253,7 @@ def _require_https(url: str, *, label: str, allow_insecure: bool) -> None:
         raise ProviderUnavailableError(f"OIDC {label} is not a URL") from exc
     if scheme != "https":
         log.warning("oidc_insecure_url", extra={"label": label, "scheme": scheme})
-        raise ProviderUnavailableError(f"OIDC {label} must use HTTPS (set RASK_OIDC_ALLOW_INSECURE=true for dev IdPs)")
+        raise ProviderUnavailableError(f"OIDC {label} must use HTTPS (set SJOBOD_OIDC_ALLOW_INSECURE=true for dev IdPs)")
 
 
 class OIDCVerifier:

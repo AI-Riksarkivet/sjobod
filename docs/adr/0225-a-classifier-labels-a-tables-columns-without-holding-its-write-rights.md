@@ -4,7 +4,7 @@
 
 ## Context
 
-A column's classification is field metadata under the platform prefix (`rask.classification`), written through
+A column's classification is field metadata under the platform prefix (`sjobod.classification`), written through
 `update_field_metadata`. The model has a `classifier` rung (`can_classify`) on the table, and `can_apply` on each
 `classification:<value>`, so that a person can classify without holding data or DDL rights. A door that asks `can_write_data` first
 defeats that separation of duties.
@@ -13,7 +13,7 @@ defeats that separation of duties.
 
 The rung of `update_field_metadata` is decided by what its body changes.
 
-- **A body that changes governance keys and nothing else** (every update names at least one key, every key is under `rask.`, and no
+- **A body that changes governance keys and nothing else** (every update names at least one key, every key is under `sjobod.`, and no
   update sets `replace`) asks `can_classify` on the table in place of `can_write_data`, and `can_apply` on each value it sets.
 - **A body that changes any ordinary key**, or replaces a field's metadata, asks `can_write_data`, and `can_classify` and
   `can_apply` as well when it touches the governance namespace.
@@ -26,7 +26,7 @@ classification as to any write.
 
 - A classifier labels and clears labels on any branch, and reads and writes no row. A writer who is not a classifier is refused
   every governance key.
-- A classifier may clear any governance key without a grant on its value. Clearing `rask.classification=restricted` makes the table
+- A classifier may clear any governance key without a grant on its value. Clearing `sjobod.classification=restricted` makes the table
   vendable as raw bytes again, to the readers it already has.
 - Every classification commits a version, so a classifier adds versions to the table and contends with its writers.
 - A label pins its column: alter and drop are refused until an owner or a classifier clears it.

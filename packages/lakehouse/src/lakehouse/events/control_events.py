@@ -87,7 +87,7 @@ type ControlObjectType = Literal["project", "grant", "warehouse", "policy", "nam
 class CatalogControlEvent(BaseModel):
     """One control-plane change, published after it succeeded.
 
-    `actor` is only a claim until the event's `rask_signature` is verified. The model ignores that member, so a signed
+    `actor` is only a claim until the event's `sjobod_signature` is verified. The model ignores that member, so a signed
     and an unsigned event parse alike.
     """
 
@@ -123,7 +123,7 @@ class ControlUuids(BaseModel):
     namespace_uuid: str | None = None
 
 
-#: A service that signs the control actions it emits. Also a key of `RASK_CONTROL_SIGNER_ROLES`, which lists each role's
+#: A service that signs the control actions it emits. Also a key of `SJOBOD_CONTROL_SIGNER_ROLES`, which lists each role's
 #: signing identities.
 type ControlSigner = Literal["catalog", "maintenance"]
 

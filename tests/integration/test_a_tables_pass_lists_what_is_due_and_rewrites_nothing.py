@@ -197,7 +197,7 @@ def test_a_tables_task_expires_versions_lists_the_compaction_it_does_not_run_and
         "target_rows_per_fragment": 1000,
     }
     with psycopg.connect(postgres_database.url) as connection:
-        owed = [CloudEvent.model_validate_json(body).data for (body,) in connection.execute("SELECT body FROM rask.events_owed ORDER BY seq").fetchall()]
+        owed = [CloudEvent.model_validate_json(body).data for (body,) in connection.execute("SELECT body FROM sjobod.events_owed ORDER BY seq").fetchall()]
     named = [dataset_uuids(output) for event in owed for output in event["outputs"] if output["name"] == TABLE]
     assert named == [DatasetUuids(table_uuid=LOCATION, namespace_uuid=NAMESPACE_UUID)], json.dumps(owed)
     assert [held for held, _ in queue.held] == [task], "the pass did not hold the table's next one"

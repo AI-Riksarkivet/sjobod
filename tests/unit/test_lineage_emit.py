@@ -43,7 +43,7 @@ def _written(event: dict) -> dict:
 def _facets(event: dict) -> dict:
     """The facets of the table and of the run together.
 
-    `rask_author` and `rask_lance` are on the run of a `RunEvent`, and on the table of a `DatasetEvent`.
+    `sjobod_author` and `sjobod_lance` are on the run of a `RunEvent`, and on the table of a `DatasetEvent`.
     """
     merged = dict(_written(event).get("facets") or {})
     merged.update((event.get("run") or {}).get("facets") or {})
@@ -51,7 +51,7 @@ def _facets(event: dict) -> dict:
 
 
 def test_build_write_event_stamps_the_project_so_watchers_can_be_found() -> None:
-    """People who watch a project are found by `rask_lance.project`. Without it only the author would be told."""
+    """People who watch a project are found by `sjobod_lance.project`. Without it only the author would be told."""
     event = build_write_event(
         table_id="acme-raw$images",
         namespace="acme-raw",
@@ -135,17 +135,17 @@ def test_a_derived_write_event_pins_each_input_at_its_version_and_branch_under_t
         run=RunContext(run_id=_PIPELINE_RUN, job_namespace="pipelines", job="nightly"),
     )
     parent = {key: value for key, value in event["run"]["facets"]["parent"].items() if not key.startswith("_")}
-    assert (parent, {"runId", "job"} & set(event["run"]["facets"]["rask_lance"])) == (
+    assert (parent, {"runId", "job"} & set(event["run"]["facets"]["sjobod_lance"])) == (
         {"run": {"runId": _PIPELINE_RUN}, "job": {"namespace": "pipelines", "name": "nightly"}},
         set(),
     )
     on_main, on_branch = event["inputs"]
-    assert (on_main["facets"]["version"]["datasetVersion"], "rask_lance" in on_main["facets"]) == ("4", False)
+    assert (on_main["facets"]["version"]["datasetVersion"], "sjobod_lance" in on_main["facets"]) == ("4", False)
     # The empty `branch_identifier` is left out of the event.
     assert (
         on_branch["facets"]["version"]["datasetVersion"],
-        on_branch["facets"]["rask_lance"]["ref"],
-        "branchIdentifier" in on_branch["facets"]["rask_lance"],
+        on_branch["facets"]["sjobod_lance"]["ref"],
+        "branchIdentifier" in on_branch["facets"]["sjobod_lance"],
     ) == (
         "2",
         "draft",
@@ -180,9 +180,9 @@ def test_emit_write_event_root_table_has_empty_namespace() -> None:
 def test_an_emission_the_catalog_is_named_no_bus_for_is_refused_at_boot(monkeypatch: pytest.MonkeyPatch) -> None:
     """Lineage is switched on and no bus is named. Started like that, the catalog would announce no write and not say so."""
     monkeypatch.setenv("LANCE_LINEAGE_EMIT_ENABLED", "true")
-    monkeypatch.delenv("RASK_BUS_URL", raising=False)
+    monkeypatch.delenv("SJOBOD_BUS_URL", raising=False)
 
-    with pytest.raises(ValueError, match="RASK_BUS_URL"):
+    with pytest.raises(ValueError, match="SJOBOD_BUS_URL"):
         Settings.model_validate(dict(DATABASE))
 
 
@@ -229,7 +229,7 @@ def test_a_write_is_announced_with_its_operation_and_version_under_the_commits_r
 
 @pytest.mark.asyncio
 async def test_a_service_run_can_name_the_person_it_runs_for() -> None:
-    """The service signed in, so it is the author. `rask_lance.originator` names the person to tell, and grants nothing."""
+    """The service signed in, so it is the author. `sjobod_lance.originator` names the person to tell, and grants nothing."""
     emitter = _Recording()
 
     await emitter.emit_create(
@@ -237,9 +237,9 @@ async def test_a_service_run_can_name_the_person_it_runs_for() -> None:
     )
 
     [event] = emitter.events
-    lance = _facets(event)["rask_lance"]
+    lance = _facets(event)["sjobod_lance"]
     assert lance["originator"] == "dex~08a8684b-db88"
-    assert _facets(event)["rask_author"]["sub"] == "service-publisher", "the service remains the author; originator is additive"
+    assert _facets(event)["sjobod_author"]["sub"] == "service-publisher", "the service remains the author; originator is additive"
 
 
 @pytest.mark.asyncio
@@ -250,4 +250,4 @@ async def test_a_non_personal_originator_is_dropped() -> None:
     await emitter.emit_create(table_id="db$t", namespace="db", author="svc", version=1, fields=EmitFields(originator="system"))
 
     [event] = emitter.events
-    assert "originator" not in _facets(event)["rask_lance"]
+    assert "originator" not in _facets(event)["sjobod_lance"]

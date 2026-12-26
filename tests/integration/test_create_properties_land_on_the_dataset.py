@@ -34,7 +34,7 @@ def _table() -> pa.Table:
 
 def test_a_property_set_at_create_is_readable_off_the_table(real_ns: LanceNamespace, tmp_path: Path) -> None:
     """They must be stored in the commit that names the writer and its run. A second commit for them would name nobody."""
-    run = {"rask.run_id": "run-7", "rask.author": "dex~ana"}
+    run = {"sjobod.run_id": "run-7", "sjobod.author": "dex~ana"}
     created = creation.create_table(
         real_ns,
         StorageOptions(),

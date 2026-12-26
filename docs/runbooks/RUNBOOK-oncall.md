@@ -11,9 +11,9 @@ fixture's) or a user report — not a page.
 
 - **Services** (FastAPI): `catalog` (REST catalog and write governance; it keeps provenance as rows in its database,
   answers a table's lineage and serves the commit feed, ADR 0231), `maintenance` (a NATS work queue its replicas share: each table's pass, the hourly audit with the drift report, the daily scan; and the write-event lane, ADR 0198),
-  and the console's static-file server `rask-console`; public `/api/*` reaches the lakehouse through the platform's Gateway on the chart's HTTPRoutes (`chart/templates/route.yaml`), and `/` reaches the console on the chart's HTTPRoute `rask-console` (`chart/templates/console.yaml`). The lakehouse runs no stage and no pipeline: moving data
+  and the console's static-file server `sjobod-console`; public `/api/*` reaches the lakehouse through the platform's Gateway on the chart's HTTPRoutes (`chart/templates/route.yaml`), and `/` reaches the console on the chart's HTTPRoute `sjobod-console` (`chart/templates/console.yaml`). The lakehouse runs no stage and no pipeline: moving data
   between tables is the user's job on their own compute ([ADR 0155](../adr/0155-the-medallion-is-tier-governance-in-the-catalog.md)).
-- **Stores**: the Postgres (the platform's; the `rask-postgres` fixture in development), which holds OpenFGA's tuples and
+- **Stores**: the Postgres (the platform's; the `sjobod-postgres` fixture in development), which holds OpenFGA's tuples and
   the catalog's database (its registries, governance records and provenance, ADR 0230),
   the object store (RustFS in development: every Lance table), `openfga` (authz), the secret store (the openbao
   fixture in development; the platform's Vault or OpenBao in production), `greptimedb` (metrics), `dex` (OIDC).
@@ -77,7 +77,7 @@ returns. The production overlay runs none (`openfga.enabled: false`): there Open
 
 **Diagnose.** In production, the platform's OpenFGA. Where the chart runs it,
 `kubectl get pods -l app.kubernetes.io/name=openfga`, then its datastore: it stores tuples in a Postgres
-(`postgres.externalHost`, or `rask-postgres` in development).
+(`postgres.externalHost`, or `sjobod-postgres` in development).
 
 **Act.** Wait for reschedule / scale it back up; if the datastore is the real cause, see
 [Postgres down](#openfgas-postgres-down-fga). Never "fix" a fail-closed 503 by disabling auth in prod.
@@ -165,11 +165,11 @@ about three minutes after that unless another refusal follows. The catalog's own
 refusals in `catalog_signature_refused_total` with a `catalog_signature_refused` WARN line, which `CatalogControlLaneRefusingEvents`
 reads.
 
-**Cause.** With `RASK_SIGNATURE_DOORS=enforce`,
+**Cause.** With `SJOBOD_SIGNATURE_DOORS=enforce`,
 the catalog's control lane and the maintenance worker's write-event lane act on a bus event only when
-a signer that door allows verifiably signed it with the published Ed25519 key its `rask_signature` names
-([LINEAGE.md](../LINEAGE.md#signed-events-the-rask_signature-facet)): a commit event against `RASK_EVENT_SIGNERS` and `RASK_EVENT_DELEGATORS`,
-a control event against the identities `RASK_CONTROL_SIGNER_ROLES` lists for the role
+a signer that door allows verifiably signed it with the published Ed25519 key its `sjobod_signature` names
+([LINEAGE.md](../LINEAGE.md#signed-events-the-sjobod_signature-facet)): a commit event against `SJOBOD_EVENT_SIGNERS` and `SJOBOD_EVENT_DELEGATORS`,
+a control event against the identities `SJOBOD_CONTROL_SIGNER_ROLES` lists for the role
 `lakehouse.events.control_events.control_signer_role` names for its action. A refusal is **acked**: the event drove nothing,
 is not retried and is not parked. By reason: `kid` — the signer signed with a key its `signing-public-<identity>` secret
 does not list (a store that was re-minted under signers that kept the old key, or an identity that never published);
@@ -199,7 +199,7 @@ maintenance refused to plan is picked up by its table's next scheduled pass.
 `maintenance_event_withheld_unsigned` or `maintenance_event_unowed` log lines naming the table.
 
 **Cause.** Maintenance publishes nothing itself: it signs each run report (`expire_versions`, COMPLETE or FAIL) and
-writes it as a row of `rask.events_owed`, which the catalog's relay verifies and publishes
+writes it as a row of `sjobod.events_owed`, which the catalog's relay verifies and publishes
 ([ADR 0230](../adr/0230-the-catalogs-governance-records-live-in-postgres.md) §9). A purge's control event is not among
 them: the catalog writes its row with the end of the trash record. A report no row holds is lost:
 `unsigned` means the worker had no signing key or no canonical form for the report, `no_row` that the catalog's database
@@ -208,7 +208,7 @@ itself happened and is recorded on `lance.audit`, and a failing pass keeps pagin
 (`MaintenanceDatasetsFailing`). A row written and not sent is the relay's ([Events owed not sent](#events-owed-not-sent)).
 
 **Diagnose.** The worker's log lines say which reason. For `unsigned`, the worker's readiness and its signing key; for
-`no_row`, the catalog's database and maintenance's grant on `rask.events_owed` (`INSERT (event_id, topic, body, state)`,
+`no_row`, the catalog's database and maintenance's grant on `sjobod.events_owed` (`INSERT (event_id, topic, body, state)`,
 revision 0023).
 
 **Act.** Restore the signing key or the database. A lost report is not sent again.
@@ -261,16 +261,16 @@ versions.
 
 **Cause.** The commit is the outbox (LH-497). The catalog records the caller it authorized every commit for, a catalog
 door's commit names its operation, and the catalog's reconcile timer (`catalog-commit-reconcile`) announces every version older than
-`catalog.commitReconcile.graceSeconds` that the catalog's database holds no provenance row of (`rask.provenance`, written
+`catalog.commitReconcile.graceSeconds` that the catalog's database holds no provenance row of (`sjobod.provenance`, written
 in one transaction with the commit's row of events owed), on each table a door filed a commit for
-(a row of `rask.commit_pending`); the walk (`catalog-commit-walk`, every `catalog.commitReconcile.walkPeriodSeconds`)
+(a row of `sjobod.commit_pending`); the walk (`catalog-commit-walk`, every `catalog.commitReconcile.walkPeriodSeconds`)
 does the same over every claimed table, and is the one that finds a version committed past every door. A re-announced version is a write whose own
 announcement the catalog holds no record of past the grace: lost between its commit and its row of events owed (a
 catalog restart mid-write), or published with no row because the database refused the row (`CatalogLineageEmitFailing`
 beside it), in which case the stream may hold the event twice under one id and a follower reads it once by that id. A
 version whose row is still owed is the relay's (`CatalogEventsOwedAging`), and one whose row was refused waits at the
 refused events door; the reconcile counts neither, since the catalog recorded both. An unauthored one is a version the catalog recorded no
-author for at that version, whatever `rask.author` or transaction uuid it carries: a manifest finalized past every catalog
+author for at that version, whatever `sjobod.author` or transaction uuid it carries: a manifest finalized past every catalog
 door, which only a credential that can write a final manifest can do, or an unkeyed insert whose author record
 failed just after it landed (a `commit_author_unrecorded` ERROR log names that version, counted on
 `catalog.commit_authors.unrecorded`). A version whose transaction cannot be read is counted the same way, and a
@@ -350,16 +350,16 @@ on its own.
 the timer took in fifteen minutes could not read or claim its window.
 
 **Cause.** Each timer is a loop in every replica of its service. Once a window, each replica reads the timer's row of
-`rask.timer_windows` in the catalog's database, takes the timer's session lock there on a login of its own, and claims
+`sjobod.timer_windows` in the catalog's database, takes the timer's session lock there on a login of its own, and claims
 the window with one conditional upsert of the row; the replica holding the lock whose claim lands runs the tick, and
 holds the lock until it ends (ADR 0230). A timer stops when no replica can read the row, take the lock or write the
 claim, or when one replica's tick hangs: it holds the lock, every other replica's turn finds it held, and the row's
 window stops moving. A read-only window holds every timer on purpose and does not page.
 
-**Diagnose.** In the catalog's log (`kubectl logs deploy/rask-catalog -c catalog`):
+**Diagnose.** In the catalog's log (`kubectl logs deploy/sjobod-catalog -c catalog`):
 
 - `timer_claim_unread` WARN, with the error: the catalog's database did not answer or refused the login (see the
-  database's own alerts), or the catalog's role lacks its grant on `rask.timer_windows`.
+  database's own alerts), or the catalog's role lacks its grant on `sjobod.timer_windows`.
 - `timer_work_failed` ERROR, with a traceback: the tick itself raises. Its window stays claimed, so this does not page
   here; the tick's own alert does (the events owed, the reconcile, the reclaim, the converge).
 - `timer_lock_lost` ERROR: the server ended the session holding a running tick's lock (an operator's terminate, a
@@ -370,7 +370,7 @@ window stops moving. A read-only window holds every timer on purpose and does no
 - no line at all: the loop is not running. A loop that ends ends its process (exit 70,
   [A process ended itself](#a-process-ended-itself-exit-70)), so look for restarts.
 
-Read the row (`SELECT * FROM rask.timer_windows`): `window_start` is when the last claimed window began and `claimed_by`
+Read the row (`SELECT * FROM sjobod.timer_windows`): `window_start` is when the last claimed window began and `claimed_by`
 the pod that claimed it; a replica whose tick runs now holds a session lock its login's `application_name` names
 (`<service>-lock` in `pg_stat_activity`, with `pg_locks` showing the advisory lock). The same reading is in the
 telemetry store without touching the database: `time() - max by (timer) (timer_last_claimed_seconds)` is the age of each timer's newest window, and
@@ -408,7 +408,7 @@ connection that holds a version it removes answers `InternalError` until it is b
 **Symptom.** `CatalogNameStepUnsettled` (warning) fires with the step (`create`, `register`, `rename`, `deregister`), and
 the catalog's `name_step_not_settled` ERROR logs name the table's uuid and the error on every tick.
 
-**Cause.** A door that changes a table's name owes the change on the table's row in `rask.governed_objects` before it
+**Cause.** A door that changes a table's name owes the change on the table's row in `sjobod.governed_objects` before it
 calls the backend, and the catalog's owed-steps tick settles one whose request stopped, on what `__manifest` shows once
 the lease has passed (`catalog.api.name_steps`). It cannot settle a rename whose destination and source names other
 tables took since (`name_step_rename_without_a_name`): no name is left to register the location under. Any other error
@@ -440,7 +440,7 @@ table is found; fix the claim, the store or the database and the next tick finds
 ## An erasure's pins are not released
 
 **Symptom.** `ErasureReleaseFailing` (warning): `erasure_release_failed` WARNING logs on the catalog name a release, its
-table and the class of the failure on every tick, and its row in `rask.erasure_releases` holds that class in `last_error`.
+table and the class of the failure on every tick, and its row in `sjobod.erasure_releases` holds that class in `last_error`.
 
 **Cause.** The grace period is over and the tick cannot delete the tags or recreate the branches the release names: the
 store refuses or does not answer, or objects stand at the location and open as no table. A release whose location holds
@@ -456,12 +456,12 @@ that the refs still keep the subject's bytes.
 the control root fails (`dependency_unavailable` naming `dependency=store`).
 
 **Cause.** In development the object store is the `rustfs` fixture (`deploy/fixtures/rustfs`, StatefulSet
-`rask-rustfs`), a data-plane single point of failure. The production answer is the platform's managed S3
+`sjobod-rustfs`), a data-plane single point of failure. The production answer is the platform's managed S3
 (`objectStore.externalEndpoint` — see
 [docs/adr/0033-p4-p7-backups-structural-spofs-the-prod-answer-is.md "P4/P7"](../adr/0033-p4-p7-backups-structural-spofs-the-prod-answer-is.md)).
 
 **Diagnose.** `kubectl get pods -l app.kubernetes.io/component=rustfs`; check its claim
-(`data-rask-rustfs-0`) is bound and the node can mount it. The pod is Ready only when `/health/ready` answers on
+(`data-sjobod-rustfs-0`) is bound and the node can mount it. The pod is Ready only when `/health/ready` answers on
 :9000; liveness answers during startup while every S3 request still gets 503, so judge "back" by readiness.
 
 **Act.** Recover the pod/volume; for prod durability, use the platform's managed S3.
@@ -512,23 +512,23 @@ transactions that do not end (a lock a session holds, a slow statement) or by mo
 waits for a connection time out (`db_client_connection_timeouts_total`).
 
 **Diagnose.** The `dependency_unavailable` line's `error` says which: a refused connection, a timeout, or an
-authentication failure. In development, `kubectl exec rask-postgres-0 -- pg_isready`. For a login,
-`kubectl describe externalsecret rask-database-catalog` (its last refresh) and the issued role's `VALID UNTIL` in
+authentication failure. In development, `kubectl exec sjobod-postgres-0 -- pg_isready`. For a login,
+`kubectl describe externalsecret sjobod-database-catalog` (its last refresh) and the issued role's `VALID UNTIL` in
 `pg_roles`. `db_client_connection_wait_time_seconds` by `error_type` shows how long the catalog's waits for a connection
 ended without one, and as what. For the pool, the catalog's sessions: `SELECT pid, client_addr, usename, state, wait_event_type,
-now() - xact_start FROM pg_stat_activity WHERE application_name = 'rask-catalog'` (the readiness read logs in as
-`rask-catalog-health`). The rows pods log in under the same names, so `client_addr`, the pod's address, says whose a session is.
+now() - xact_start FROM pg_stat_activity WHERE application_name = 'sjobod-catalog'` (the readiness read logs in as
+`sjobod-catalog-health`). The rows pods log in under the same names, so `client_addr`, the pod's address, says whose a session is.
 
 **`DatabaseCredentialNotRenewed`** comes before any 503: the credential a pool logs in with was issued more than two
 refreshes ago (`database_credential_issued_seconds` against `database_credential_refresh_seconds`, by pool, the oldest
 replica's), so ESO, the store or the kubelet stopped delivering the next one, and the pool's logins are refused when that
 credential's lease ends, about twenty-five minutes after the alert at the chart's defaults. `kubectl describe externalsecret
-rask-database-<catalog|maintenance>` shows whether ESO renewed it, and the refresh that failed and why (the store
+sjobod-database-<catalog|maintenance>` shows whether ESO renewed it, and the refresh that failed and why (the store
 unreachable, its role or policy refused, its engine not issuing); fix that, and `kubectl annotate externalsecret
-rask-database-<consumer> force-sync=$(date +%s) --overwrite` issues the next credential at once. If ESO renewed it and a
+sjobod-database-<consumer> force-sync=$(date +%s) --overwrite` issues the next credential at once. If ESO renewed it and a
 pod still reports the old one, the kubelet stopped updating that pod's files: its events say why, and a new pod reads the
 current ones. **`DatabaseCredentialUndated`** warns that a pool exports no issue time, so the alert above cannot page
-for it: the Secret (`kubectl get secret rask-database-<consumer> -o json | jq '.data | keys'`) or the pod's credential
+for it: the Secret (`kubectl get secret sjobod-database-<consumer> -o json | jq '.data | keys'`) or the pod's credential
 volume lacks `issued_at`; a release of the chart writes and projects it.
 
 **Act.** Recover the database (the platform's in production; the `postgres` fixture in development): the catalog
@@ -543,11 +543,11 @@ service's pool timed out, when the load is the cause.
 count) answer 503 code 17 with `Retry-After: 5` (60 for a write lost under its `Idempotency-Key`), or 500 code 18 for a write
 that may have landed, a create with `mode=Overwrite` among them. Every other door serves.
 
-**Cause.** The catalog passes those doors on to `rask-catalog-rows` (ADR 0239), and no pod of it answers: each was ended for
-memory, none becomes Ready, or the network policy `rask-catalog-rows` or the Service does not let the catalog's pods through.
+**Cause.** The catalog passes those doors on to `sjobod-catalog-rows` (ADR 0239), and no pod of it answers: each was ended for
+memory, none becomes Ready, or the network policy `sjobod-catalog-rows` or the Service does not let the catalog's pods through.
 
 **Diagnose.** `kubectl get pods -l app.kubernetes.io/component=catalog-rows`: `OOMKilled` as a container's last state is
-memory. Otherwise `kubectl logs deploy/rask-catalog-rows -c catalog` and the pod's readiness name what it waits for, the
+memory. Otherwise `kubectl logs deploy/sjobod-catalog-rows -c catalog` and the pod's readiness name what it waits for, the
 same dependencies as the catalog's. Pods that are Ready point at the network between the two.
 
 **Act.** For memory, read `process_memory_usage_bytes` for `catalog-rows` and size it (OPERATORS.md § 1). For the rest, bring
@@ -589,7 +589,7 @@ down at once would do it too, and the other alerts would say so.
 **Diagnose.** An app's pod names the gateway in `OTEL_EXPORTER_OTLP_ENDPOINT`. In development the gateway is the
 observability fixture's Collector: `kubectl -n observability get deploy otel-collector`, and its log for refusals and
 export errors (`kubectl -n observability logs deploy/otel-collector`). A 401 there is a token the gateway refused: check
-that the app's pod mounts the file its `RASK_OTLP_TOKEN_FILE` names and that the token's audience is
+that the app's pod mounts the file its `SJOBOD_OTLP_TOKEN_FILE` names and that the token's audience is
 `observability.identity.audience` (the gateway's `identity.audience`). After the cluster's ServiceAccount signing key
 rotates, the development gateway refuses every token until it restarts, since it reads the issuer's keys at start. On
 a platform, the gateway's own runbook takes over.
@@ -677,20 +677,20 @@ shows the resource Degraded or Progressing.
 its `recheckSeconds` (300 by default), so nothing needs a restart.
 
 **What it does not say.** The count is the operator's own: with no operator running there is no series and the alert is
-quiet. `kubectl get deploy rask-operator` answers that.
+quiet. `kubectl get deploy sjobod-operator` answers that.
 
 ## Alerts by name
 
 Each alert below is read from its rule in `deploy/alerting/rules.yml`; the rule's own description carries the detail.
-Every log line named is in the service's container log (`kubectl logs deploy/rask-<service> -c <service>`; maintenance's
-is `kubectl logs deploy/rask-maintenance-worker -c worker`).
+Every log line named is in the service's container log (`kubectl logs deploy/sjobod-<service> -c <service>`; maintenance's
+is `kubectl logs deploy/sjobod-maintenance-worker -c worker`).
 
 **Events** (see also [Events owed not sent](#events-owed-not-sent)):
 
 - `CatalogEventsSentWithoutRow` (warning): the catalog could not write the row that holds an announcement for its relay
   and published it once with none; one the bus did not take then is lost to the relay (a commit's waits for the commit
   reconcile, a control event's is gone). First check: the `event_not_owed` log, whose level says which (WARNING an
-  outage of the database, ERROR a fault such as a refused grant on `rask.events_owed`).
+  outage of the database, ERROR a fault such as a refused grant on `sjobod.events_owed`).
 - `CatalogEventsOwedAging` (critical), `CatalogEventsRefused` (warning): the catalog has owed an event to the bus for
   five minutes, a control event or a write's announcement, or holds events the bus refused. See
   [Events owed not sent](#events-owed-not-sent).
@@ -712,7 +712,7 @@ is `kubectl logs deploy/rask-maintenance-worker -c worker`).
 - `LakehouseTimerFailing` (warning): a timer's work has raised on every window a replica claimed, none returning, for 20 minutes. First check: the
   service's `timer_work_failed` log.
 - `CatalogCommitAuthorsUnrecorded` (warning): the catalog could not record who committed a version. First check: the
-  `commit_author_unrecorded` ERROR log (location, version, error), then the catalog's database (`rask.commit_authors`).
+  `commit_author_unrecorded` ERROR log (location, version, error), then the catalog's database (`sjobod.commit_authors`).
 - `BusConsumerUnreachable` (critical): the bus refuses every read of a followed subject, so its follower takes nothing.
   First check: the chart's stream Job's last run (a stream it did not converge), then the bus.
 - `BusPublishRefused` (warning): an event was built past the bus's claim-check size and refused unsent. First check: the
@@ -729,7 +729,7 @@ is `kubectl logs deploy/rask-maintenance-worker -c worker`).
 
 **Tenants declared in git:**
 
-- `LakehouseResourcesNotReady` (warning): resources of one kind (`rask_operator_kind`) have stood not Ready for 15
+- `LakehouseResourcesNotReady` (warning): resources of one kind (`sjobod_operator_kind`) have stood not Ready for 15
   minutes. See [A tenant resource is not Ready](#a-tenant-resource-is-not-ready).
 
 **Catalog:**
@@ -749,7 +749,7 @@ is `kubectl logs deploy/rask-maintenance-worker -c worker`).
   not answering. The catalog keeps serving. First check: the boot task's WARN lines on the catalog (see
   [The estate warehouse's row is not made](#the-estate-warehouses-row-is-not-made)).
 - `CommittedFilesUnrecorded` (warning): a one-call commit's added files could not be recorded in the catalog's database
-  (`rask.committed_files`), so maintenance never checks them. First check: the `committed_files_unrecorded` ERROR line
+  (`sjobod.committed_files`), so maintenance never checks them. First check: the `committed_files_unrecorded` ERROR line
   (location, version, error), then the catalog's database, or the object store where the error is the store's.
 
 **A table's files and format:**

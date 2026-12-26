@@ -95,7 +95,7 @@ def reclaim(rustfs_store: ThrowawayStore, postgres_database: PostgresDatabase) -
     root = s3_client(rustfs_store, rustfs_store.root_access_key, rustfs_store.root_secret())
     for bucket in (control, data):
         root.create_bucket(Bucket=bucket)
-    parent, secret, policy = f"reclaimer{suffix}", uuid.uuid4().hex, f"rask-reclaim-parent-{suffix}"
+    parent, secret, policy = f"reclaimer{suffix}", uuid.uuid4().hex, f"sjobod-reclaim-parent-{suffix}"
     store_admin = admin(rustfs_store)
     store_admin.put("add-canned-policy", {"name": policy}, canned_policy("catalog").encode())
     store_admin.put("add-user", {"accessKey": parent}, json.dumps({"secretKey": secret, "status": "enabled"}).encode())

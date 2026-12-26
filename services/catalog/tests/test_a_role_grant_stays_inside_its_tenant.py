@@ -130,7 +130,7 @@ def test_a_projects_managers_hand_nobody_the_estate(tenants: tuple[Any, dict[str
     catalog, names = tenants
 
     grant = catalog.client.post(
-        TUPLES, json={"user": f"role:{names['acme']}#assignee", "relation": "owner", "object": "estate:rask"}, headers=catalog.bearer("root")
+        TUPLES, json={"user": f"role:{names['acme']}#assignee", "relation": "owner", "object": "estate:sjobod"}, headers=catalog.bearer("root")
     )
     added = catalog.client.put(f"/management/v1/projects/acme/roles/{names[filled]}/assignees", json={"user": "dex~mallory"}, headers=catalog.bearer(manager))
 
@@ -229,7 +229,7 @@ def test_the_tuple_editor_leaves_no_grant_on_what_is_being_deleted(
     tenants: tuple[Any, dict[str, str]], catalog_database: PostgresDatabase, table: str, object_id: str, relation: str, target: str
 ) -> None:
     catalog, _ = tenants
-    being_deleted = sql.SQL("UPDATE rask.{} SET deleting_by = 'dex~root', deleting_attempt = 'running', deleting_since = now() WHERE id = %s")
+    being_deleted = sql.SQL("UPDATE sjobod.{} SET deleting_by = 'dex~root', deleting_attempt = 'running', deleting_since = now() WHERE id = %s")
     with psycopg.connect(catalog_database.url, autocommit=True) as connection:
         assert connection.execute(being_deleted.format(sql.Identifier(table)), (object_id,)).rowcount == 1
     before = catalog.store.tuples()

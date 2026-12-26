@@ -1,4 +1,4 @@
-# rask
+# Sjöbod
 
 An agnostic, multimodal lakehouse: Lance tables governed by a catalog, with lineage, authorization and events across
 them. Every write, from any engine or tool the user brings, comes in through the catalog's Lance Namespace doors; the
@@ -13,7 +13,7 @@ The Helm chart that installs the lakehouse itself and nothing else: its services
 _Avoid_: umbrella chart, platform chart, the chart
 
 **Prerequisite**:
-A service rask needs that someone other than rask installs and runs, named by reference: NATS JetStream, an OTLP
+A service Sjöbod needs that someone other than Sjöbod installs and runs, named by reference: NATS JetStream, an OTLP
 endpoint, an object store, a secret store, an OIDC issuer, a Gateway, and the Postgres that holds OpenFGA's database and
 the catalog's own.
 _Avoid_: dependency, bundled service, platform component
@@ -55,7 +55,7 @@ _Avoid_: inbox, notification service
 
 **Declaration**:
 What git declares of the estate. Its tenants (projects with their admins, warehouses, a project's roles, and grants on
-a project, warehouse or namespace) are lakehouse resources the rask operator reconciles at the catalog's doors as the
+a project, warehouse or namespace) are lakehouse resources the Sjöbod operator reconciles at the catalog's doors as the
 declaring identity (ADR 0235). The estate's own grants (its administrators and its services' roles on the root) are the
 **estate declaration**, rendered by the product chart and converged by the catalog itself on a tick. Namespaces,
 tables and people's other grants are never declared.
@@ -72,7 +72,7 @@ only once its declared roles are. With no declaring identity named in git, every
 _Avoid_: locked, read-only, operator-owned
 
 **Declaring identity**:
-The one account holding `operator` on the estate root: the rask operator's ServiceAccount, named by the estate
+The one account holding `operator` on the estate root: the Sjöbod operator's ServiceAccount, named by the estate
 declaration (ADR 0235). It makes, marks, changes and releases what git declares through the catalog's doors, changes
 nothing its own doors manage, and holds no rung beneath the root: it reads no table and is vended no credential.
 _Avoid_: provisioner, admin, service admin
@@ -169,7 +169,7 @@ upgrade revokes it. An object outside the scope is answered refused, as one that
 _Avoid_: external decider, decider role (for a client's estate-wide grant)
 
 **Run rule**:
-The opt-in namespace property `rask.requires_run = "true"`: under it, every write that adds data names its run and
+The opt-in namespace property `sjobod.requires_run = "true"`: under it, every write that adds data names its run and
 its inputs. A namespace declares it once, when it is created, by its project's admin (the estate admin where no
 project owns the namespace), and every namespace beneath is bound by it. A name never says whether the rule holds
 (ADR 0211).
@@ -209,7 +209,7 @@ _Avoid_: quality gate, schema registry, promotion gate
 
 **Tag**:
 Lance's named pointer to one version of a table. A pipeline marks the version it vetted with a tag under a name it
-chooses, and its readers open that tag; the names under `rask.clone.` and `rask.trash.` are the catalog's.
+chooses, and its readers open that tag; the names under `sjobod.clone.` and `sjobod.trash.` are the catalog's.
 _Avoid_: published version, publication, promotion, release
 
 **Erasure obligation**:

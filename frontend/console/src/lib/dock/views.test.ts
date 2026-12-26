@@ -19,7 +19,7 @@ async function viewsOver(storage: Storage) {
 describe('the named views', () => {
 	it('refuses every write while the stored views cannot be read', async () => {
 		const stored = JSON.stringify({ views: 'not a list' });
-		const storage = memoryStorage({ 'rask-workbench:local': stored });
+		const storage = memoryStorage({ 'sjobod-workbench:local': stored });
 		const { views } = await viewsOver(storage);
 		expect(views.phase).toBe('unreadable');
 
@@ -27,7 +27,7 @@ describe('the named views', () => {
 		expect(await views.rename('a', 'Y')).toBe(false);
 		expect(await views.remove('a')).toBe(false);
 		expect(views.lastError).toMatch(/refused/);
-		expect(storage.getItem('rask-workbench:local')).toBe(stored);
+		expect(storage.getItem('sjobod-workbench:local')).toBe(stored);
 	});
 
 	it('marks the active view modified when the dock moves away from it, and clears it on the way back', async () => {

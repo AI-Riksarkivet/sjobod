@@ -101,24 +101,24 @@ class SecretStoreSettings(BaseSettings):
     model_config = SettingsConfigDict(extra="ignore")
 
     #: The store's address. Empty for a process with no secret store, which reads no secret and signs nothing.
-    address: str = Field(default="", alias="RASK_SECRET_STORE_ADDR")
+    address: str = Field(default="", alias="SJOBOD_SECRET_STORE_ADDR")
     #: The Kubernetes auth role this process logs in as, which the store binds to the pod's own ServiceAccount.
-    role: str = Field(default="", alias="RASK_SECRET_STORE_ROLE")
+    role: str = Field(default="", alias="SJOBOD_SECRET_STORE_ROLE")
     #: The mount of the store's Kubernetes auth method.
-    auth_mount: str = Field(default="kubernetes", alias="RASK_SECRET_STORE_AUTH_MOUNT")
+    auth_mount: str = Field(default="kubernetes", alias="SJOBOD_SECRET_STORE_AUTH_MOUNT")
     #: The KV v2 mount the secrets are under.
-    kv_mount: str = Field(default="secret", alias="RASK_SECRET_STORE_KV_MOUNT")
+    kv_mount: str = Field(default="secret", alias="SJOBOD_SECRET_STORE_KV_MOUNT")
     #: The projected ServiceAccount token a login presents, read at each login because the kubelet rotates it.
-    token_file: Path | None = Field(default=None, alias="RASK_SECRET_STORE_TOKEN_FILE")
+    token_file: Path | None = Field(default=None, alias="SJOBOD_SECRET_STORE_TOKEN_FILE")
     #: The only CA the store's certificate is checked against. Unset, it is checked against the certifi bundle.
-    ca_file: Path | None = Field(default=None, alias="RASK_SECRET_STORE_CA_FILE")
+    ca_file: Path | None = Field(default=None, alias="SJOBOD_SECRET_STORE_CA_FILE")
 
     @model_validator(mode="after")
     def _a_store_names_who_logs_in(self) -> Self:
         if self.address and not (self.role and self.token_file):
             raise ValueError(
-                "RASK_SECRET_STORE_ADDR names a store this process logs in to as itself: set RASK_SECRET_STORE_ROLE to its role "
-                "there and RASK_SECRET_STORE_TOKEN_FILE to its projected token"
+                "SJOBOD_SECRET_STORE_ADDR names a store this process logs in to as itself: set SJOBOD_SECRET_STORE_ROLE to its role "
+                "there and SJOBOD_SECRET_STORE_TOKEN_FILE to its projected token"
             )
         return self
 
@@ -225,7 +225,7 @@ class SecretStore:
             ssl.SSLError: That file holds no certificate.
         """
         if not settings.address or settings.token_file is None:
-            raise ValueError("no secret store is configured: RASK_SECRET_STORE_ADDR is unset")
+            raise ValueError("no secret store is configured: SJOBOD_SECRET_STORE_ADDR is unset")
         self._settings = settings
         self._token_file = settings.token_file
         self._clock = clock

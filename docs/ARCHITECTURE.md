@@ -18,7 +18,7 @@ where we are right now, and what's next**. Skim the diagrams; read the section y
 
 ## 1. What this is (one paragraph)
 
-rask's catalog is a **REST catalog for Lance datasets** — a thin HTTP service (FastAPI) that
+Sjöbod's catalog is a **REST catalog for Lance datasets** — a thin HTTP service (FastAPI) that
 lets clients create/list/describe namespaces & tables, read/write table data (Arrow-IPC),
 and does it with **authentication** (OIDC) and **fine-grained authorization** (OpenFGA,
 Zanzibar-style). The actual table bytes live in object storage (S3; RustFS in development) as **Lance
@@ -53,7 +53,7 @@ data between tables is the user's job, while the rules a write must satisfy are 
 ### Credential vending & STS — how, and why it matters for the lakehouse
 
 A client asks for a **credential** to reach object storage directly through the spec's own parameter,
-`DescribeTable` / `DeclareTable` with `vend_credentials` (`lance_docs/ns_catalog/spec.yaml`), or through rask's
+`DescribeTable` / `DeclareTable` with `vend_credentials` (`lance_docs/ns_catalog/spec.yaml`), or through Sjöbod's
 extension `POST /management/v1/table/{id}/credentials?tier=read|write|maintain`, which names a tier. The spec doors
 vend the tier the caller's grants allow, and a write credential reaches neither `_refs/` nor a final manifest. Two pluggable modes
 (`chart` `vending.mode`; `services/catalog/src/catalog/core/vending.py`, `VendingMode`):
@@ -97,8 +97,8 @@ holds no key. A Lance client that is not told the store asks AWS for the bucket 
 
 ```mermaid
 flowchart LR
-  C[Client / a user's pipeline / curl] -->|Bearer token| API[rask-catalog]
-  API -->|requests that read<br/>or rewrite rows| ROWS[rask-catalog-rows]
+  C[Client / a user's pipeline / curl] -->|Bearer token| API[sjobod-catalog]
+  API -->|requests that read<br/>or rewrite rows| ROWS[sjobod-catalog-rows]
   API --> USES
   ROWS --> USES
   subgraph USES[What both Deployments call]
@@ -226,7 +226,7 @@ How data is layered is the user's choice, and the platform has no layering vocab
 ([ADR 0211](adr/0211-labels-a-project-defines-replace-tiers-and-the-run-rule-stands-alone.md)). Two opt-in seams
 govern what a project chooses to:
 
-- **The run rule.** A namespace MAY declare `rask.requires_run = "true"`, once at create, by its project's admin (the
+- **The run rule.** A namespace MAY declare `sjobod.requires_run = "true"`, once at create, by its project's admin (the
   estate admin where no project owns it); every namespace beneath it is bound by it, and nothing reads it from a name.
   Under it, a write that adds data names its run and its inputs, and `update`, `add_columns`, `register` and a rename
   in from a namespace outside the rule are refused.
@@ -297,7 +297,7 @@ So **commit auth already exists**: committing goes through the same `authorize` 
 on `table:<uuid>`. A stock client commits through the spec's `CreateTableVersion`: the
 catalog answers `managed_versioning=true`, judges the staged version (the operation's rung, file versions, bases,
 footers, the primary key, protected columns) and finalizes it (ADR 0157, LH-471 #597). Under the run rule a commit
-names its run and its inputs, in the spec `Context` headers on the catalog's own write doors or as `rask.*` transaction
+names its run and its inputs, in the spec `Context` headers on the catalog's own write doors or as `sjobod.*` transaction
 properties in a stock client's staged manifest; the catalog checks `can_read_data` on each input, stamps the run into
 the commit, and records the inputs as provenance rows in the transaction that owes the commit's announcement (ADR 0156 C2,
 LH-225 #180, ADR 0231;
@@ -327,8 +327,8 @@ commit  ──▶  OpenFGA check (may you?)        ← access control      [done
 
 **The catalog keeps provenance, the graph is bring-your-own** ([ADR 0231](adr/0231-the-catalog-keeps-provenance-and-the-lakehouse-runs-no-lineage-service.md)).
 With each commit it announces, the catalog writes the run, job, author, table, ref and version, and each input table at
-its version, as rows of its database (`rask.provenance`, `rask.provenance_links`), and keeps every input a door declared
-before a commit (`rask.provenance_declared`), which erasure walks. A table's upstream and downstream
+its version, as rows of its database (`sjobod.provenance`, `sjobod.provenance_links`), and keeps every input a door declared
+before a commit (`sjobod.provenance_declared`), which erasure walks. A table's upstream and downstream
 (`GET /management/v1/table/{id}/upstream`, `/downstream`) and the run behind one version (`/provenance`) are answered
 from those rows, every table judged on `can_get_metadata`. The lakehouse takes no lineage claim from outside and
 forwards nothing: a client's lineage tool follows the commit feed. The lakehouse's own emitters build the standard wire form without
@@ -350,8 +350,8 @@ make governance-chain           # = dagger call governance-chain: anon 401 → a
 ```
 
 Config is env-driven and estate-wide — ONE name per setting, declared once in
-`packages/lakehouse/src/lakehouse/governed/settings.py`: `RASK_OIDC_ENABLED`, `RASK_FGA_ENABLED`,
-`RASK_FGA_API_URL`, `RASK_FGA_TIMEOUT_SECONDS`, etc.
+`packages/lakehouse/src/lakehouse/governed/settings.py`: `SJOBOD_OIDC_ENABLED`, `SJOBOD_FGA_ENABLED`,
+`SJOBOD_FGA_API_URL`, `SJOBOD_FGA_TIMEOUT_SECONDS`, etc.
 
 ---
 
@@ -368,7 +368,7 @@ Config is env-driven and estate-wide — ONE name per setting, declared once in
   `project` or `parent` edge.
 - **Create-on-parent** — creating a child is authorized against its parent.
 - **Credential vending** — the catalog returns scoped storage creds per table (`describe` with `vend_credentials`).
-- **Run rule** — `rask.requires_run = "true"`, which a namespace may declare at create and which binds every namespace
+- **Run rule** — `sjobod.requires_run = "true"`, which a namespace may declare at create and which binds every namespace
   beneath it; under it a write that adds data names its run and inputs. A namespace that declares none, under none
   that does, has no run rule.
 - **Label** — a classification a project defines and an object's owner or a modifier attaches to a table or namespace; it authorizes

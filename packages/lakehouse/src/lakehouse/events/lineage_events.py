@@ -1,7 +1,7 @@
-"""rask's own OpenLineage facets, the uuids a dataset carries in them, and the identity of an event.
+"""Sjöbod's own OpenLineage facets, the uuids a dataset carries in them, and the identity of an event.
 
 Emitters and readers of the lineage events both use these names. Clients read the same events by their published
-contract, `docs/COMMIT-EVENTS.md` and `spec/facets/rask/`.
+contract, `docs/COMMIT-EVENTS.md` and `spec/facets/sjobod/`.
 """
 
 import uuid
@@ -11,17 +11,17 @@ from typing import Any, Final
 from pydantic import BaseModel, ConfigDict
 
 
-#: The name of rask's facet schemas (`spec/facets/rask/`, each file's `$id`). OpenLineage wants a facet's `_schemaURL` to
+#: The name of Sjöbod's facet schemas (`spec/facets/sjobod/`, each file's `$id`). OpenLineage wants a facet's `_schemaURL` to
 #: be an immutable pointer, so a changed schema takes a new version.
-RASK_FACET_SCHEMAS: Final = "urn:rask:facets:1.0.0"
-LANCE_FACET_SCHEMA_URL: Final = f"{RASK_FACET_SCHEMAS}:RaskLanceFacet.json#/$defs/RaskLanceFacet"
-AUTHOR_FACET_SCHEMA_URL: Final = f"{RASK_FACET_SCHEMAS}:RaskAuthorFacet.json#/$defs/RaskAuthorFacet"
+SJOBOD_FACET_SCHEMAS: Final = "urn:sjobod:facets:1.0.0"
+LANCE_FACET_SCHEMA_URL: Final = f"{SJOBOD_FACET_SCHEMAS}:SjobodLanceFacet.json#/$defs/SjobodLanceFacet"
+AUTHOR_FACET_SCHEMA_URL: Final = f"{SJOBOD_FACET_SCHEMAS}:SjobodAuthorFacet.json#/$defs/SjobodAuthorFacet"
 
 #: The dataset and run facet that holds the ref an input was read on or a run wrote, and the table's and namespace's uuids.
-LANCE_FACET: Final = "rask_lance"
+LANCE_FACET: Final = "sjobod_lance"
 #: The facet naming the verified subject a run was authored by, `{"name", "sub"}`. On a `DatasetEvent` it is a dataset
 #: facet.
-AUTHOR_FACET: Final = "rask_author"
+AUTHOR_FACET: Final = "sjobod_author"
 _TABLE_UUID: Final = "tableUuid"
 _NAMESPACE_UUID: Final = "namespaceUuid"
 
@@ -40,7 +40,7 @@ class DatasetUuids(BaseModel):
 
 
 def dataset_uuids(dataset: object) -> DatasetUuids:
-    """The uuids an OpenLineage dataset's `rask_lance` facet carries.
+    """The uuids an OpenLineage dataset's `sjobod_lance` facet carries.
 
     Never raises: a payload of another shape carries none.
     """
@@ -93,7 +93,7 @@ __all__ = [
     "AUTHOR_FACET_SCHEMA_URL",
     "LANCE_FACET",
     "LANCE_FACET_SCHEMA_URL",
-    "RASK_FACET_SCHEMAS",
+    "SJOBOD_FACET_SCHEMAS",
     "DatasetUuids",
     "dataset_uuids",
     "event_identity",

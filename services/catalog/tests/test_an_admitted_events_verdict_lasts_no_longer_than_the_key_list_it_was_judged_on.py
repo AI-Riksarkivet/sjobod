@@ -11,7 +11,7 @@ from lakehouse.events.door_verdict import DoorMode
 from lakehouse.events.published_keys import KEY_TTL_SECONDS, PublishedKeys
 
 
-CATALOG = "kubernetes~system:serviceaccount:default:rask-sa-catalog"
+CATALOG = "kubernetes~system:serviceaccount:default:sjobod-sa-catalog"
 
 
 class _Clock:
@@ -29,7 +29,7 @@ def test_an_admission_is_judged_again_once_the_key_list_it_used_is_past_its_ttl(
     keys = PublishedKeys(lambda identity: dict(published) if identity == CATALOG else {}, clock=clock)
     verdicts = Verdicts(10, clock=clock)
     rule = SignatureRule(mode=DoorMode.ENFORCE, signers=frozenset({CATALOG}), delegators=frozenset({CATALOG}))
-    facets = {"rask_author": {"name": CATALOG, "sub": CATALOG}, "rask_lance": {"operation": "insert"}}
+    facets = {"sjobod_author": {"name": CATALOG, "sub": CATALOG}, "sjobod_lance": {"operation": "insert"}}
 
     def signed(run: str) -> dict[str, Any]:
         return first.sign({"eventType": "COMPLETE", "eventTime": "2026-12-03T12:00:00+00:00", "run": {"runId": run, "facets": facets}, "outputs": []})

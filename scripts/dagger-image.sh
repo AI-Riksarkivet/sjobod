@@ -39,7 +39,7 @@ if [[ -z "$MODE" ]]; then
 fi
 
 if [[ -z "${DAGGER_ENGINE:-}" ]]; then
-  engine="${DAGGER_ENGINE_NAME:-rask-dagger-engine}"
+  engine="${DAGGER_ENGINE_NAME:-sjobod-dagger-engine}"
   state="${DAGGER_ENGINE_STATE:-$engine-state}"
   if [[ "$(docker inspect -f '{{.State.Running}}' "$engine" 2>/dev/null || echo false)" == "true" ]]; then
     export DAGGER_ENGINE="container+docker://$engine"

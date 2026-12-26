@@ -29,9 +29,9 @@ def test_a_cluster_less_render_mints_no_credential(overlay: str) -> None:
 
     generators = {doc["metadata"]["name"] for doc in yaml.load_all(first, Loader=FAST_LOADER) if isinstance(doc, dict) and doc.get("kind") == "Password"}
     assert generators == {
-        "rask-dev-credential-object-store-secret-key",
-        "rask-dev-credential-postgres-password",
-        "rask-dev-credential-database-issuer-password",
+        "sjobod-dev-credential-object-store-secret-key",
+        "sjobod-dev-credential-postgres-password",
+        "sjobod-dev-credential-database-issuer-password",
     }, f"{overlay}: the dev credentials are not generated, so this would pass vacuously"
     assert first == second, f"{overlay}: two renders differ, so the render minted something the release then stores"
 
@@ -59,7 +59,7 @@ def test_a_credential_passed_as_a_value_is_refused_naming_it() -> None:
         pytest.param(("--set-string", "auth.bootstrapAdmin="), "auth.bootstrapAdmin is empty", id="no-estate-administrator"),
         pytest.param(
             ("--set-string", "image.tags.web-console=dev"),
-            "ghcr.io/example/rask/web-console:dev: a first-party image at the development tag",
+            "ghcr.io/example/sjobod/web-console:dev: a first-party image at the development tag",
             id="an-image-at-the-development-tag",
         ),
         pytest.param(
@@ -120,7 +120,7 @@ def test_a_render_for_a_cluster_without_a_prerequisite_fails_naming_it(api: str,
     """The chart installs neither the External Secrets Operator nor the bus."""
     pairs = zip(OIDC_ARGS[::2], OIDC_ARGS[1::2], strict=True)
     without = tuple(arg for flag, value in pairs if api not in value for arg in (flag, value))
-    argv = ["helm", "template", "rask", str(REPO / "chart"), *without, *DEFAULT_ARGS]
+    argv = ["helm", "template", "sjobod", str(REPO / "chart"), *without, *DEFAULT_ARGS]
     refused = subprocess.run(argv, capture_output=True, text=True, check=False)  # noqa: S603, S607
 
     assert refused.returncode != 0

@@ -253,7 +253,7 @@ def test_the_vend_and_read_doors_refuse_the_planting_table(estate: _Estate, plan
     _refused(estate.client.post("/v1/table/lance_catalog$db$attacker/describe", json={"vend_credentials": True}), _INVALID_TABLE_STATE)
     _refused(estate.client.post("/v1/table/lance_catalog$db$attacker/query", json=_QUERY), _INVALID_TABLE_STATE)
     catalog = TestClient(estate.client.app, raise_server_exceptions=False)
-    assert _maintained_through(catalog, estate, tmp_path / "rask-catalog-token").refused_by == "vend_denied", "the refusal became an ambient-key pass"
+    assert _maintained_through(catalog, estate, tmp_path / "sjobod-catalog-token").refused_by == "vend_denied", "the refusal became an ambient-key pass"
 
     # The same path in another store is not the table's own: a `file://` base would read the catalog pod's disk.
     lance.write_dataset(_MINE, f"{estate.root}/plain", storage_options=estate.key.in_clear(), data_storage_version="2.2", enable_stable_row_ids=True)
@@ -297,7 +297,7 @@ def test_the_vend_and_read_doors_refuse_the_planting_table(estate: _Estate, plan
     monkeypatch.setattr(base_registry, "read_base_record", _unanswered)
     unjudged = catalog.post("/management/v1/table/lance_catalog$db$attacker/credentials")
     assert unjudged.status_code == 503 and unjudged.json()["title"] == "ServiceUnavailableError", unjudged.text
-    stopped = _maintained_through(catalog, estate, tmp_path / "rask-catalog-token")
+    stopped = _maintained_through(catalog, estate, tmp_path / "sjobod-catalog-token")
     assert (stopped.error or "").startswith("maintain:") and stopped.error_type == "VendUndecided", f"a door that could not decide was signed around: {stopped}"
 
 
@@ -327,7 +327,7 @@ def test_the_maintenance_pass_names_the_plant(estate: _Estate, planted: str, tmp
     def unrecorded() -> set[tuple[str, str]]:
         caplog.clear()
         with caplog.at_level(logging.WARNING, logger="maintenance.services.table_pass"):
-            _maintained_through(catalog, estate, tmp_path / "rask-catalog-token")
+            _maintained_through(catalog, estate, tmp_path / "sjobod-catalog-token")
         found = [record for record in caplog.records if record.message == "maintenance_unrecorded_base"]
         return {(normalise(str(getattr(record, "referrer", ""))), normalise(base)) for record in found for base in getattr(record, "bases", [])}
 
@@ -699,7 +699,7 @@ def test_a_registration_the_database_refuses_the_commit_mark_of_registers_nothin
     installation (code 18), which trying again does not cure."""
     _unregistered_clone(estate)
     with psycopg.connect(estate.database_url, autocommit=True) as superuser:
-        superuser.execute("REVOKE INSERT ON rask.commit_marks FROM rask_catalog")
+        superuser.execute("REVOKE INSERT ON sjobod.commit_marks FROM sjobod_catalog")
 
     refused = estate.client.post("/v1/table/lance_catalog$db$cleaned/register", json={"location": "cleaned"})
 

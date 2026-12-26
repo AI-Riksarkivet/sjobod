@@ -1,6 +1,6 @@
 """Reads which table holds a location, from the tables' rows in the catalog's database.
 
-A table's row is its claim on its location, and on each data directory it has elsewhere (`rask.data_directories`). No
+A table's row is its claim on its location, and on each data directory it has elsewhere (`sjobod.data_directories`). No
 claimed path may equal, contain or lie beneath another. The rows are needed because Lance's `dir` namespace lets two
 tables be registered at one location. A dropped table keeps its row, and so its claim, until its bytes are deleted.
 """

@@ -87,7 +87,7 @@ def issuer(tmp_path: Path) -> Iterator[_Issuer]:
 
 
 def test_a_verifier_with_no_credential_reads_the_discovery_and_keys_through_the_mirror(issuer: _Issuer) -> None:
-    settings = IssuerMirrorSettings(issuer=issuer.url, public_url="http://rask-issuer-mirror:8080", token_file=str(issuer.token))
+    settings = IssuerMirrorSettings(issuer=issuer.url, public_url="http://sjobod-issuer-mirror:8080", token_file=str(issuer.token))
 
     with TestClient(create_app(settings)) as verifier:
         discovery = verifier.get("/.well-known/openid-configuration")
@@ -95,7 +95,7 @@ def test_a_verifier_with_no_credential_reads_the_discovery_and_keys_through_the_
         keys = verifier.get("/openid/v1/jwks")
 
     assert (discovery.status_code, keys.status_code) == (200, 200), f"{discovery.text} {keys.text}"
-    assert discovery.json() == {"issuer": "https://kubernetes.default.svc.cluster.local", "jwks_uri": "http://rask-issuer-mirror:8080/openid/v1/jwks"}
+    assert discovery.json() == {"issuer": "https://kubernetes.default.svc.cluster.local", "jwks_uri": "http://sjobod-issuer-mirror:8080/openid/v1/jwks"}
     assert keys.json() == _KEYS
     keys_fetched_with = [bearer for path, bearer in issuer.seen if path == "/node-ip/openid/v1/jwks"]
     assert (issuer.seen[0][1], keys_fetched_with) == ("Bearer mirror-token-1", ["Bearer mirror-token-2"])
@@ -103,10 +103,10 @@ def test_a_verifier_with_no_credential_reads_the_discovery_and_keys_through_the_
 
 def test_the_mirror_is_ready_while_the_issuer_answers_it_and_never_once_it_drains(issuer: _Issuer, tmp_path: Path) -> None:
     """`/readyz` is what the kubelet asks. It names neither the issuer's address nor its answer."""
-    app = create_app(IssuerMirrorSettings(issuer=issuer.url, public_url="http://rask-issuer-mirror:8080", token_file=str(issuer.token)))
+    app = create_app(IssuerMirrorSettings(issuer=issuer.url, public_url="http://sjobod-issuer-mirror:8080", token_file=str(issuer.token)))
     refused = tmp_path / "refused"
     refused.write_text("a token the issuer does not admit\n")
-    unanswered = create_app(IssuerMirrorSettings(issuer=issuer.url, public_url="http://rask-issuer-mirror:8080", token_file=str(refused)))
+    unanswered = create_app(IssuerMirrorSettings(issuer=issuer.url, public_url="http://sjobod-issuer-mirror:8080", token_file=str(refused)))
 
     not_started = TestClient(app).get("/readyz")
     with TestClient(app) as probe, TestClient(unanswered) as cut_off:
@@ -126,7 +126,7 @@ def test_a_probe_answers_while_the_issuer_is_slow_to(issuer: _Issuer) -> None:
 
     The test compares the order of the answers and no times, because a loaded host can stall for longer than that second.
     """
-    app = create_app(IssuerMirrorSettings(issuer=issuer.url, public_url="http://rask-issuer-mirror:8080", token_file=str(issuer.token)))
+    app = create_app(IssuerMirrorSettings(issuer=issuer.url, public_url="http://sjobod-issuer-mirror:8080", token_file=str(issuer.token)))
 
     with TestClient(app) as probe:
         issuer.stall[0] = 2.0
@@ -147,7 +147,7 @@ def test_a_probe_answers_while_the_issuer_is_slow_to(issuer: _Issuer) -> None:
 )
 def test_an_issuer_answer_that_is_not_its_document_is_the_specs_outage(issuer: _Issuer, path: str, answer: bytes, door: str) -> None:
     """The issuer answers 200, and the body is a proxy's page or a document that names no key set."""
-    settings = IssuerMirrorSettings(issuer=issuer.url, public_url="http://rask-issuer-mirror:8080", token_file=str(issuer.token))
+    settings = IssuerMirrorSettings(issuer=issuer.url, public_url="http://sjobod-issuer-mirror:8080", token_file=str(issuer.token))
     issuer.answers[path] = (200, answer)
 
     with TestClient(create_app(settings)) as verifier:
@@ -165,7 +165,7 @@ def test_an_issuer_that_refuses_the_mirror_is_the_specs_outage_and_its_address_s
     url = issuer.url
     refused = tmp_path / "refused"
     refused.write_text("a token the issuer does not admit\n")
-    settings = IssuerMirrorSettings(issuer=url, public_url="http://rask-issuer-mirror:8080", token_file=str(refused))
+    settings = IssuerMirrorSettings(issuer=url, public_url="http://sjobod-issuer-mirror:8080", token_file=str(refused))
     caplog.set_level(logging.WARNING)
 
     with TestClient(create_app(settings)) as verifier:
@@ -186,7 +186,7 @@ def test_an_issuer_that_refuses_the_mirror_is_the_specs_outage_and_its_address_s
 def unconfigured_logging(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """No handler on the root logger until the app's own setup adds one, at the default level; restored after."""
     saved = {name: (list(logging.getLogger(name).handlers), logging.getLogger(name).level) for name in _LOGGERS}
-    monkeypatch.delenv("RASK_LOG_LEVEL", raising=False)
+    monkeypatch.delenv("SJOBOD_LOG_LEVEL", raising=False)
     logging.getLogger().handlers = []
     yield
     for name, (handlers, level) in saved.items():
@@ -197,7 +197,7 @@ def test_a_mirror_whose_own_token_cannot_be_read_says_so_and_names_no_file(
     issuer: _Issuer, tmp_path: Path, capsys: pytest.CaptureFixture[str], unconfigured_logging: None
 ) -> None:
     """Anybody may call the mirror, so the path of its token file goes to the log alone."""
-    settings = IssuerMirrorSettings(issuer=issuer.url, public_url="http://rask-issuer-mirror:8080", token_file=str(tmp_path / "absent"))
+    settings = IssuerMirrorSettings(issuer=issuer.url, public_url="http://sjobod-issuer-mirror:8080", token_file=str(tmp_path / "absent"))
 
     with TestClient(create_app(settings)) as verifier:
         answer = verifier.get("/.well-known/openid-configuration")

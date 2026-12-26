@@ -12,9 +12,9 @@
 {{- if or (($fga.serviceAccount).create) (ne ((($fga.serviceAccount).name) | default "") $account) }}
 {{- fail (printf "openfga.serviceAccount must be create=false, name=%q, the tokenless ServiceAccount this release renders for OpenFGA; it is create=%v, name=%q, so the pod would run as an account holding an API token, or as one that does not exist" $account (($fga.serviceAccount).create) ((($fga.serviceAccount).name) | default "")) }}
 {{- end }}
-{{- $running := index (($fga.podAnnotations) | default dict) "rask.dev/openfga-account" | default "" }}
+{{- $running := index (($fga.podAnnotations) | default dict) "sjobod.dev/openfga-account" | default "" }}
 {{- if ne $running $account }}
-{{- fail (printf "openfga.podAnnotations.rask.dev/openfga-account is %q, but OpenFGA runs as %q: a running pod would keep the token of the account it started as" $running $account) }}
+{{- fail (printf "openfga.podAnnotations.sjobod.dev/openfga-account is %q, but OpenFGA runs as %q: a running pod would keep the token of the account it started as" $running $account) }}
 {{- end }}
 {{- $credentials := printf "%s-infra-credentials" (include "lance.fullname" .) }}
 {{- $mounted := "" }}{{- range $fga.extraVolumes }}{{- if eq .name "openfga-config" }}{{- $mounted = ((.secret).secretName) | default "" }}{{- end }}{{- end }}
@@ -22,14 +22,14 @@
 {{- fail (printf "openfga.extraVolumes mounts the Secret %q as openfga-config, but this release renders the datastore credentials as %q: OpenFGA would start with no datastore DSN" $mounted $credentials) }}
 {{- end }}
 {{- $cm := $ref.name }}
-{{- $named := index (($fga.podAnnotations) | default dict) "rask.dev/openfga-clients" | default "" }}
+{{- $named := index (($fga.podAnnotations) | default dict) "sjobod.dev/openfga-clients" | default "" }}
 {{- if ne $named (include "lance.openfgaClients" .) }}
-{{- fail (printf "openfga.podAnnotations.rask.dev/openfga-clients is %q, but OpenFGA's clients are %q (lance.openfgaClients): a running OpenFGA would keep admitting the subjects it started with" $named (include "lance.openfgaClients" .)) }}
+{{- fail (printf "openfga.podAnnotations.sjobod.dev/openfga-clients is %q, but OpenFGA's clients are %q (lance.openfgaClients): a running OpenFGA would keep admitting the subjects it started with" $named (include "lance.openfgaClients" .)) }}
 {{- end }}
 {{- $datastore := printf "%s:%v/%s" (include "lance.postgresHost" .) .Values.postgres.port .Values.postgres.database }}
-{{- $dialled := index (($fga.podAnnotations) | default dict) "rask.dev/openfga-datastore" | default "" }}
+{{- $dialled := index (($fga.podAnnotations) | default dict) "sjobod.dev/openfga-datastore" | default "" }}
 {{- if ne $dialled $datastore }}
-{{- fail (printf "openfga.podAnnotations.rask.dev/openfga-datastore is %q, but OpenFGA's Postgres is %q (postgres.externalHost or the development fixture's host, postgres.port, postgres.database): set the annotation to it, or a running OpenFGA would keep dialling the database it started with" $dialled $datastore) }}
+{{- fail (printf "openfga.podAnnotations.sjobod.dev/openfga-datastore is %q, but OpenFGA's Postgres is %q (postgres.externalHost or the development fixture's host, postgres.port, postgres.database): set the annotation to it, or a running OpenFGA would keep dialling the database it started with" $dialled $datastore) }}
 {{- end }}
 {{- $subjects := include "lance.openfgaSubjects" . }}
 
@@ -38,7 +38,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata:
   name: {{ $cm }}
-  labels: {{- include "rask.componentLabels" (list . "openfga") | nindent 4 }}
+  labels: {{- include "sjobod.componentLabels" (list . "openfga") | nindent 4 }}
 data:
   subjects: {{ $subjects | quote }}
 ---

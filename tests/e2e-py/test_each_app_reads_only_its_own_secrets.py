@@ -17,8 +17,8 @@ pytestmark = pytest.mark.e2e
 #: app -> (a secret it owns, a field of that secret, a secret it may not read).
 OWN_READS: Final[frozendict[str, tuple[str, str, str]]] = frozendict(
     {
-        "catalog": ("signing-key-rask-sa-catalog", "seed", "signing-key-rask-sa-maintenance"),
-        "maintenance": ("signing-key-rask-sa-maintenance", "seed", "signing-key-rask-sa-catalog"),
+        "catalog": ("signing-key-sjobod-sa-catalog", "seed", "signing-key-sjobod-sa-maintenance"),
+        "maintenance": ("signing-key-sjobod-sa-maintenance", "seed", "signing-key-sjobod-sa-catalog"),
     }
 )
 
@@ -102,17 +102,17 @@ def test_each_app_reads_its_own_secret_from_the_store_as_itself_and_none_of_anot
 
 def _told(spec: dict) -> dict[str, str]:
     """The secret store's settings in a pod's environment."""
-    return {row["name"]: row["value"] for row in spec["containers"][0].get("env") or [] if row["name"].startswith("RASK_SECRET_STORE_") and "value" in row}
+    return {row["name"]: row["value"] for row in spec["containers"][0].get("env") or [] if row["name"].startswith("SJOBOD_SECRET_STORE_") and "value" in row}
 
 
 def test_the_store_refuses_each_app_s_token_another_app_s_secret_and_role() -> None:
     pod = _store_pod()
     specs = {app: json.loads(chaos.kubectl("get", f"deployment/{DEPLOYMENTS[app]}", "-o", "json"))["spec"]["template"]["spec"] for app in SIGNERS}
     keys = {app: f"signing-key-{spec['serviceAccountName']}" for app, spec in specs.items()}
-    roles = {app: _told(spec)["RASK_SECRET_STORE_ROLE"] for app, spec in specs.items()}
+    roles = {app: _told(spec)["SJOBOD_SECRET_STORE_ROLE"] for app, spec in specs.items()}
     found: dict[str, object] = {}
     for app, foreign in (SIGNERS, SIGNERS[::-1]):
-        account, mount = specs[app]["serviceAccountName"], _told(specs[app])["RASK_SECRET_STORE_AUTH_MOUNT"]
+        account, mount = specs[app]["serviceAccountName"], _told(specs[app])["SJOBOD_SECRET_STORE_AUTH_MOUNT"]
         [audience] = [
             source["serviceAccountToken"]["audience"]
             for volume in specs[app]["volumes"]

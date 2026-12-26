@@ -30,7 +30,7 @@ from tests.postgres_fixtures import OpenedPool, opened_pool
 from tests.postgres_server import ROLES, PostgresDatabase, PostgresServer
 
 
-_A, _B = "rask-catalog-replica-a", "rask-catalog-replica-b"
+_A, _B = "sjobod-catalog-replica-a", "sjobod-catalog-replica-b"
 
 
 @pytest.fixture

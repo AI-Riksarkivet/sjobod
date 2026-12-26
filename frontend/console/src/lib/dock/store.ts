@@ -13,7 +13,7 @@ import {
 } from '@ui-kit/core/dock';
 import { PANEL_IDS } from './panels.ts';
 
-const PREFIX = 'rask-workbench:';
+const PREFIX = 'sjobod-workbench:';
 const ANONYMOUS = `${PREFIX}local`;
 
 export interface StoredView {

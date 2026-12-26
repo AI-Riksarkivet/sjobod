@@ -38,7 +38,7 @@ _GOVERNED: Final[frozendict[str, Any]] = frozendict(
     {
         "oidc_enabled": True,
         "oidc_issuer": "https://issuer.test",
-        "oidc_audience": "rask",
+        "oidc_audience": "sjobod",
         "oidc_discovery_url": "http://dex.internal/dex",
         "oidc_idp_id": "dex",
         "oidc_connectors": {"local": "dex"},

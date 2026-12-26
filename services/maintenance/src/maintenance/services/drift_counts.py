@@ -1,4 +1,4 @@
-"""The last count of each category of maintenance's drift report, a row of `rask.drift_counts`."""
+"""The last count of each category of maintenance's drift report, a row of `sjobod.drift_counts`."""
 
 from collections.abc import Collection, Mapping
 

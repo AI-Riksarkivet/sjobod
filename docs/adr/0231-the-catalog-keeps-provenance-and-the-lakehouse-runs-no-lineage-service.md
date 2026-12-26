@@ -12,7 +12,7 @@ catalog, and erasure relies on the catalog's own record of each writing table's 
 would keep a second record of the same links, filled only once it consumes the catalog's announcement, so it can lag. It would also
 need an intake for claims from outside, with an authorization of its own, which nothing in the lakehouse posts to.
 
-Lance engines report no lineage of their own, as Iceberg engines do through their OpenLineage integrations, and rask's erasure needs
+Lance engines report no lineage of their own, as Iceberg engines do through their OpenLineage integrations, and Sjöbod's erasure needs
 the record.
 
 ## Decision
@@ -50,7 +50,7 @@ the record.
 - **Apache AGE in Postgres.** Cypher has no unique constraints and AGE's `MERGE` duplicates nodes under concurrent writers. Its
   variable-length match enumerates paths, and lineage has one path per run between the same two tables. A walk over table-to-table
   rows is a recursive query on ordinary tables.
-- **A full OpenLineage backend inside rask** (jobs, column lineage, search). The catalog does not hold column or job detail, only an
+- **A full OpenLineage backend inside Sjöbod** (jobs, column lineage, search). The catalog does not hold column or job detail, only an
   engine does, so it means an intake of claims.
 - **A lineage service with its own intake, feed and edge list.** It keeps two records of the links, and each of its parts is a copy or
   a lineage tool's job.

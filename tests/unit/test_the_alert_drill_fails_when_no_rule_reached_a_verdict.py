@@ -69,7 +69,7 @@ def test_the_drill_fails_only_when_no_rule_reached_a_verdict(store: _Store, eval
     done = subprocess.run(
         [sys.executable, "scripts/alert_rules_drill.py"],
         cwd=_ROOT,
-        env={"PATH": "/usr/bin:/bin", "RASK_GREPTIME_URL": f"http://{host}:{port}"},
+        env={"PATH": "/usr/bin:/bin", "SJOBOD_GREPTIME_URL": f"http://{host}:{port}"},
         capture_output=True,
         text=True,
         timeout=120,

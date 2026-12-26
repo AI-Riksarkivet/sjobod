@@ -28,15 +28,15 @@ make check          # format, lint, types, contracts, generated files current
 
 The lakehouse services (catalog, maintenance) need NATS JetStream, OpenFGA and
 an object store, so they run in-cluster. Development installs those prerequisites from `deploy/fixtures`, each its own
-release, before rask's:
+release, before Sjöbod's:
 
 ```bash
 make k3s-install      # one-time: k3s + helm (sudo)
 make dev-registry     # one-time: the image registry; restarts k3s (sudo)
 make dagger-engine    # one-time: a Dagger engine that may push to that registry
 make k3s-build        # build the images git pins that the registry lacks
-make k3s-up           # the fixtures, then rask: the lakehouse and its console
-make k3s-operator     # the rask operator
+make k3s-up           # the fixtures, then Sjöbod: the lakehouse and its console
+make k3s-operator     # the Sjöbod operator
 make k3s-tenants      # the projects, warehouses and grants git declares
 make k9s              # inspect it
 ```
@@ -61,7 +61,7 @@ estate requires a sign-in, so it needs the estate admin's Dex `id_token` in a fi
 port in another terminal (`SEED_CATALOG_URL` names another address):
 
 ```bash
-kubectl port-forward svc/rask-catalog 2333:2333
+kubectl port-forward svc/sjobod-catalog 2333:2333
 make seed-dev TOKEN_FILE=<file holding the id_token>
 ```
 
@@ -72,21 +72,21 @@ and the in-cluster loop.
 
 ```bash
 make dev-k3s          # with live reload, against the cluster's Gateway and Dex
-make dev              # the same, against the Gateway RASK_EDGE_URL names
+make dev              # the same, against the Gateway SJOBOD_EDGE_URL names
 ```
 
-Both read their sign-in settings from `frontend/console/dev/config.json`, and `RASK_EDGE_URL` is
+Both read their sign-in settings from `frontend/console/dev/config.json`, and `SJOBOD_EDGE_URL` is
 `http://localhost:8080` by default.
 
 The console is a single-page app with no backend of its own: the browser signs in to the estate's Dex and calls the
-lakehouse's `/api/*` with its bearer, so it needs the k3s estate (or another edge on `RASK_EDGE_URL` that also serves
+lakehouse's `/api/*` with its bearer, so it needs the k3s estate (or another edge on `SJOBOD_EDGE_URL` that also serves
 the issuer `dev/config.json` names) behind it. With `/config.json` missing or malformed it runs nothing and shows why.
 Its Playwright suite runs against mocked upstreams instead: `bun --cwd=frontend run test:e2e`.
 
 !!! tip "Frontend host binding"
     The Vite dev server binds loopback-only by default. Start it with `--host`
     (e.g. `bun --cwd=frontend/console run dev -- --host`) to reach it over IPv4 `localhost` or the LAN. Signing in
-    from another origin needs that origin's `/auth/callback` among `rask-console`'s redirect URIs and the origin in
+    from another origin needs that origin's `/auth/callback` among `sjobod-console`'s redirect URIs and the origin in
     Dex's `allowedOrigins`, both under the Dex fixture's `console` value (`deploy/fixtures/dex/chart/values.yaml`);
     only `http://localhost:5173` is there.
 

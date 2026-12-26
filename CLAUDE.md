@@ -26,7 +26,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   which page goes with which change.
 - **Tests: invoke the testing skills first, every time.** Before writing, changing, deleting or auditing any test,
   invoke `testing-python` and read `writing-python`'s `references/testing.md` (the principles, which hold for any
-  codebase; `fastapi`'s testing reference for a FastAPI door), then `rask-testing` (only rask's pytest wiring,
+  codebase; `fastapi`'s testing reference for a FastAPI door), then `sjobod-testing` (only Sjöbod's pytest wiring,
   fixtures and the row rule). Integration tests (the real app over HTTP, real pylance on moto, a real OpenFGA, real uvicorn,
   several services in one flow) are the keepers; a unit test earns its place only for a pure function's distinct
   branches, and a unit test covering what an integration test covers is deleted, not kept. A change adds at most
@@ -43,11 +43,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Lance-idiomatic, answered from `lance_docs/`, never guessed.** A question about Lance or
   lance-namespace behaviour is settled by citing `lance_docs/` (upstream `docs/src` of lance in `lance/` and of
   lance-namespace in `ns_catalog/`, pinned in `lance_docs/PROVENANCE.md`; `ns_catalog/spec.yaml` is authoritative over
-  the namespace prose, and the docs run ahead of the installed pylance, so a claim rask relies on holds on it) or by
+  the namespace prose, and the docs run ahead of the installed pylance, so a claim Sjöbod relies on holds on it) or by
   measuring on the installed pylance — never from memory.
 - **Lakekeeper is the reference, not the stack.** For how zero trust, authn/authz, governance,
   provenance, events and secrets are solved well, read Lakekeeper (`github.com/lakekeeper/lakekeeper`
-  and `lakekeeper-charts`). rask translates those answers onto ITS stack — Lance + lance-namespace,
+  and `lakekeeper-charts`). Sjöbod translates those answers onto ITS stack — Lance + lance-namespace,
   NATS JetStream, OpenFGA, Dex — and imports neither Iceberg nor Lakekeeper's own stack choices.
 - **Python follows the ra-skills `writing-python` and `fastapi` references, read before writing:**
   Pydantic-only structured models, typed `lance_namespace` errors from catalog code, `TypeError` for a
@@ -86,7 +86,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   (`/grill-with-docs`, `/to-spec`, `/to-tickets`, `/implement`, `/tdd`, `/code-review`) and every option, naming the fact
   each one meets or breaks, before offering it. **GitOps**: the estate is what git declares. Every object, value,
   identity and policy is rendered from the repo and converges when a reconciler re-applies it (Argo CD applies the
-  chart and the tenant resources; the catalog converges the estate's own grants the chart declares, and the rask
+  chart and the tenant resources; the catalog converges the estate's own grants the chart declares, and the Sjöbod
   operator reconciles each project, warehouse, role and grant resource, with a status per object, ADR 0235), with no imperative step, live-only state or hand-run command that an install from git would
   miss, and drift is corrected by the next reconcile. **Cloud native**: platform services are named, never bundled
   ("Platform services are external" below), and every component is a declarative Kubernetes workload.
@@ -96,12 +96,12 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   whose purpose is closing a zero-trust gap (an unsigned writer admitted, a credential that never rotates, an identity
   trusted by position) is pre-approved: do it and report it. Still ask before anything destructive on shared live
   state, and still ask a real trade-off between two designs that both meet the four facts.
-- **The lakehouse names no client, anywhere** (owner, 2026-11-04: "Lakehouse don't know anything about the other stuff what so ever. It does not eg know flows or compute"). No file the lakehouse owns (the product chart, `deploy/values-*`, its alert rules, the platform dev fixtures, the `lakehouse` library, catalog/lineage/maintenance, their tests) names a client; `scripts/lakehouse_names_no_client.py` enforces it in `make lint` and `dagger call lint` ([[XC-191]]), over the console's tree too. **This repository hosts no client** (owner, 2026-11-06: "Console in product", ADR 0193): the console is the lakehouse's own UI, shipped by the product chart with its own settings and its own sign-in client, and the notifications inbox is retired. The lakehouse ships only the generic seam, with empty defaults: `openbao.externalReaders`, `networkPolicy.objectStoreExtraFrom`, `nats.auth.users`, the Dex fixture's `clients`. A client's roles on the catalog are grants to its own identity: made at the catalog's access doors, which no upgrade or boot revokes ([[LH-563]]), or declared as a `LakehouseGrant` in the client's own repository, which the rask operator writes and revokes only when that resource goes (ADR 0235). A client's integration values (its Dex sign-in client, its store peer) are written in the client's own repository and supplied to a lakehouse install from there (`-f <client values>`, or `Lakehouse(values, dexClient, …)` for its e2e). The removal test holds for files as well as imports: deleting every client changes no lakehouse file.
+- **The lakehouse names no client, anywhere** (owner, 2026-11-04: "Lakehouse don't know anything about the other stuff what so ever. It does not eg know flows or compute"). No file the lakehouse owns (the product chart, `deploy/values-*`, its alert rules, the platform dev fixtures, the `lakehouse` library, catalog/lineage/maintenance, their tests) names a client; `scripts/lakehouse_names_no_client.py` enforces it in `make lint` and `dagger call lint` ([[XC-191]]), over the console's tree too. **This repository hosts no client** (owner, 2026-11-06: "Console in product", ADR 0193): the console is the lakehouse's own UI, shipped by the product chart with its own settings and its own sign-in client, and the notifications inbox is retired. The lakehouse ships only the generic seam, with empty defaults: `openbao.externalReaders`, `networkPolicy.objectStoreExtraFrom`, `nats.auth.users`, the Dex fixture's `clients`. A client's roles on the catalog are grants to its own identity: made at the catalog's access doors, which no upgrade or boot revokes ([[LH-563]]), or declared as a `LakehouseGrant` in the client's own repository, which the Sjöbod operator writes and revokes only when that resource goes (ADR 0235). A client's integration values (its Dex sign-in client, its store peer) are written in the client's own repository and supplied to a lakehouse install from there (`-f <client values>`, or `Lakehouse(values, dexClient, …)` for its e2e). The removal test holds for files as well as imports: deleting every client changes no lakehouse file.
 - **Platform services are external in production** (owner, 2026-10-04). OpenBao, Dex, S3, the OTel backend, ESO, the
-  operators, NATS and the Postgres (OpenFGA's database and the catalog's) are the platform's; the bundled copies are development fixtures. rask
+  operators, NATS and the Postgres (OpenFGA's database and the catalog's) are the platform's; the bundled copies are development fixtures. Sjöbod
   references them by name, mints no production trust root, and does not engineer a fixture's durability. The app
   chart is the product (ADR 0153): operators, CRDs and compute go in their own releases.
-- **Research before asking** (owner, 2026-09-26). A question `lance_docs/`, a measurement or rask's own callers can
+- **Research before asking** (owner, 2026-09-26). A question `lance_docs/`, a measurement or Sjöbod's own callers can
   answer is researched and decided, with the evidence reported; only product scope, risk appetite, priority, facts
   outside the repo and outward-facing actions go to the owner. Justify a design from `lance_docs/`, never from what
   Lakekeeper chose (owner, 2026-10-10). When the owner asks how or whether, answer in plain prose with one
@@ -132,8 +132,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   anything in `.docker/` (`--name=frontend` is the console). **`docker build`
   and `docker buildx build` must not appear** in the `Makefile`, `scripts/` or `.github/workflows/`;
   `scripts/dagger-image.sh` is the single seam every build goes through.
-  **`dagger` in this file and in `docs/` means `scripts/dagger.sh`**: the CLI `dagger.json` names, on rask's own engine
-  (`rask-dagger-engine`, `make dagger-engine`). A host's own `dagger` is another repository's version, and one that names
+  **`dagger` in this file and in `docs/` means `scripts/dagger.sh`**: the CLI `dagger.json` names, on Sjöbod's own engine
+  (`sjobod-dagger-engine`, `make dagger-engine`). A host's own `dagger` is another repository's version, and one that names
   no engine removes every `dagger-engine-*` container on the host.
   The dockerfile stays the single source of truth — Dagger changes the *driver*, not the definition, so
   a build cannot behave one way locally and another in CI.
@@ -151,7 +151,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **The JS/TS plane lives in `frontend/`** — its own bun workspace root (its own `package.json`, `bun.lock`). Every bun call is **scoped to it**: `bun --cwd=frontend run <task>`. Use the `--cwd=` form — `bun --cwd <path>` with a space silently no-ops.
 - **JS/TS lint + format is oxlint + oxfmt**, not ESLint/Prettier (both deleted). Svelte support comes from `@rsvelte/oxlint-plugin` (lint) and `@rsvelte/fmt` (format); configs live at `frontend/.oxlintrc.json` and `frontend/.oxfmtrc.json`. `lint` / `fmt` / `fmt:check` are per-package scripts the workspace root runs over every package (`bun run --filter '*'`), from `frontend/`.
 - **Python uses uv** (Python 3.15, uv 0.13) with Ruff + `ty` for type-checking. Run Python via `uv run <cmd>`; type-check via `uv run ty check` (the locked ty; `uvx ty` resolves the newest release and drifts from the lock).
-- Identifiers and env vars carry **no `ra-`/`ra_` prefix** (legacy from the ra-batch migration). Env vars are `RASK_*`.
+- Identifiers and env vars carry **no `ra-`/`ra_` prefix** (legacy from the ra-batch migration). Env vars are `SJOBOD_*`.
 
 ## Common commands
 
@@ -174,17 +174,17 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ### Run the app locally
 
 ```bash
-make dev               # the console with Vite HMR on :5173, /config.json from frontend/console/dev/config.json, /api proxied to RASK_EDGE_URL (default :8080)
+make dev               # the console with Vite HMR on :5173, /config.json from frontend/console/dev/config.json, /api proxied to SJOBOD_EDGE_URL (default :8080)
 make dev-k3s           # the same against the IN-CLUSTER edge and Dex (port-forwards k3s Traefik's Service to :8080, or reuses :8080 when it already serves /dex)
 ```
 
 **The console is one static single-page app with no server of its own** (`frontend/console`): the browser signs in to
-Dex with PKCE on the lakehouse's public client `rask-console`, keeps its tokens in memory, and calls the lakehouse's `/api/*`
+Dex with PKCE on the lakehouse's public client `sjobod-console`, keeps its tokens in memory, and calls the lakehouse's `/api/*`
 with its bearer, same-origin through the Gateway. The product chart ships it (`chart/templates/console.yaml`, ADR 0193). `make dev` therefore needs an edge on
-`RASK_EDGE_URL` that also serves the issuer `frontend/console/dev/config.json` names (`http://localhost:8080/dex`,
-client `rask-console`; `CONSOLE_CONFIG_FILE` names another file): `make dev-k3s` provides the cluster's. Its Playwright suite needs none: it serves the BUILT app behind
+`SJOBOD_EDGE_URL` that also serves the issuer `frontend/console/dev/config.json` names (`http://localhost:8080/dex`,
+client `sjobod-console`; `CONSOLE_CONFIG_FILE` names another file): `make dev-k3s` provides the cluster's. Its Playwright suite needs none: it serves the BUILT app behind
 `frontend/console/e2e/edge.ts` with mocked upstreams and a mock OIDC issuer (`e2e/mock-oidc.ts`), so the real PKCE
-path runs. See `.claude/skills/rask-frontend`.
+path runs. See `.claude/skills/sjobod-frontend`.
 
 ### The in-cluster loop: k3s + k9s
 
@@ -254,7 +254,7 @@ and k3s holds running images in its own containerd cache.
 
 
 (The lakehouse's relational store is the platform's Postgres, which serves OpenFGA's database and the catalog's own
-(database `catalog`, schema `rask`, ADR 0230); development gets it from the `postgres` fixture. The catalog keeps provenance there
+(database `catalog`, schema `sjobod`, ADR 0230); development gets it from the `postgres` fixture. The catalog keeps provenance there
 too, as rows written with each commit it announces, ADR 0231.)
 
 ## Repository layout
@@ -303,10 +303,10 @@ build straight from the root uv workspace via `uv sync --package <name>`, one do
     DECIDED AT THE PRODUCER:** a state change that names nobody is not under-delivered, it is undeliverable — so a
     producer that stamps a role literal in `author.sub`, omits `lance.project`, or emits no event at all fails silently
     and is reported by nothing. Before adding a feature whose outcome a person should hear about, read
-    `.claude/skills/rask-notifications` (the producer's contract).
+    `.claude/skills/sjobod-notifications` (the producer's contract).
   - **Write governance lives in the catalog's write path, not in a service** (ADR 0155, ADR 0211), so no writer can
     bypass it, and the platform has no layering vocabulary: nothing reads a tier. It offers two opt-in seams:
-    the **run rule**, `rask.requires_run = "true"` on a namespace, declared at create by its project's admin (the estate
+    the **run rule**, `sjobod.requires_run = "true"` on a namespace, declared at create by its project's admin (the estate
     admin's `can_declare_unowned_run_rule` where no project owns it) and binding every namespace beneath, under which a
     write that adds data names its run and inputs and `update`/`add_columns`/`register` and a rename in from outside are
     refused (`catalog/core/write_judge.py`); and **labels**, which a project's admin defines and an object's owner
@@ -320,14 +320,14 @@ build straight from the root uv workspace via `uv sync --package <name>`, one do
     gate, publish or promotion (ADR 0212). The catalog serves no model
     registry (LH-558). There is no protocol-specific ingest door, and adding one would make that protocol privileged.
 - `frontend/` — the **JS/TS plane** and its own bun workspace root: `package.json` (plain bun scripts, no Turborepo),
-  `bun.lock`, `knip.json`, `.oxlintrc.json`, `.oxfmtrc.json`, `patches/`, `assets/`.
+  `bun.lock`, `knip.json`, `.oxlintrc.json`, `.oxfmtrc.json`, `patches/`.
   - `frontend/console` — **the console**, the lakehouse's own UI, shipped by the product chart
     (`chart/templates/console.yaml`, `console.enabled`; ADR 0193): ONE SvelteKit 3 + Svelte 5 single-page app
     (`adapter-static`, `ssr = false`, fallback `index.html`) with no backend of its own, Lakekeeper-style. The browser
-    signs in with OIDC and PKCE on the lakehouse's public client (`console.oidc.clientId`, `rask-console`; the dev Dex
+    signs in with OIDC and PKCE on the lakehouse's public client (`console.oidc.clientId`, `sjobod-console`; the dev Dex
     declares it under its own `console` value), with `oidc-client-ts`, tokens in memory and only the transient PKCE
     state in sessionStorage. It reads its issuer, client and scopes from `/config.json` at boot (the chart's ConfigMap
-    `rask-console-config`, which adds the audience scope every governed door requires, and `federated:id` under a Dex connector map), and calls
+    `sjobod-console-config`, which adds the audience scope every governed door requires, and `federated:id` under a Dex connector map), and calls
     the catalog's API with its bearer, same-origin. Its bell is a browser-side log of the reader's own
     writes (`#lib/activity.svelte.ts`: each `command`'s success or failure, in sessionStorage under the principal, at
     most 100 and none older than 24 h, cleared at sign-out). `serve.ts` is its static server: the build with an
@@ -335,7 +335,7 @@ build straight from the root uv workspace via `uv sync --package <name>`, one do
     Every page of the former `home` and `lakehouse` zones lives in one route tree (`/`, `/projects`, `/estate/...`,
     `/admin/...`, `/settings/...`, `/workbench`); an admin page's guard is a
     client-side `+layout.ts`, which discloses nothing the catalog's per-request check would not refuse. See
-    `.claude/skills/rask-frontend`.
+    `.claude/skills/sjobod-frontend`.
   - The design system is **`@ui-kit/core`** (ADR 0223), the Svelte 5 + Bits UI + Tailwind 4 library of the
     `ui` repository, a dependency of the console pinned to a full commit sha
     (`"github:<owner>/ui#<sha>"` in `frontend/console/package.json`). No build step: its exports name its
@@ -343,16 +343,16 @@ build straight from the root uv workspace via `uv sync --package <name>`, one do
     which carries the tokens, the themes and its own `@source`. Its Vite plugin (`uiKit`) serves the appearance
     boot script, and the console owns the one copy of its peers (`bits-ui` 2.18.1 with the library's patch). A change
     to a component is made in that repository and reaches the console by moving the pin. See
-    `.claude/skills/rask-styling`.
+    `.claude/skills/sjobod-styling`.
   - The console holds the code only it uses: `console/src/lib/shell` (the shell every page renders in: the sidebar,
     the top bar, the account menu), `console/src/lib/api` (the typed `/api/*` client with the bearer
     supplied by a provider the app installs, and the OpenAPI types generated from
     `docs/*-openapi.json`), `console/src/lib/flow` (the canvas and the layout the graph views draw with) and
     `console/src/lib/dock` (the workbench's panels, named views and their store, ADR 0200). The bell and the dock are
     drawn by `@ui-kit/core` (ADR 0223).
-- `operator/` — **the Go plane**: the rask operator (ADR 0235), its own Go module (`rask.dev/operator`,
-  controller-runtime), image (`.docker/operator.dockerfile`) and Helm releases (`operator/charts/rask-operator-crds`, the
-  resource definitions, kept on uninstall; `operator/charts/rask-operator`). Its resources are `rask.dev/v1alpha1`. It
+- `operator/` — **the Go plane**: the Sjöbod operator (ADR 0235), its own Go module (`sjobod.dev/operator`,
+  controller-runtime), image (`.docker/operator.dockerfile`) and Helm releases (`operator/charts/sjobod-operator-crds`, the
+  resource definitions, kept on uninstall; `operator/charts/sjobod-operator`). Its resources are `sjobod.dev/v1alpha1`. It
   reaches the catalog only through its doors, with its pod's projected token, under the estate role `operator` the
   lakehouse chart declares for its ServiceAccount; its Role names only its own kinds and its lease. `go generate` writes
   the catalog client (oapi-codegen, from `docs/catalog-openapi.json`), the deep copies, the resource definitions and the
@@ -386,7 +386,7 @@ image (`.docker/operator.dockerfile`, `lance-operator`) builds from `operator/` 
 
 ## Architecture
 
-**`rask` IS AN AGNOSTIC, MULTIMODAL LAKEHOUSE. Any pipeline, on any compute and orchestrator, reads and
+**`Sjöbod` IS AN AGNOSTIC, MULTIMODAL LAKEHOUSE. Any pipeline, on any compute and orchestrator, reads and
 writes its governed tables through the catalog.** That is the whole of what it is. A Lance lakehouse under Lance
 Namespace (catalog + provenance), events on NATS JetStream, with lineage and authorization across all of it;
 the compute engine and the workflow engine are the user's (ADR 0154, ADR 0155).
@@ -399,7 +399,7 @@ one is, that file is wrong.
 must never enter a shared seam — the catalog, write governance, maintenance, lineage, the events — and the test for every one of those is *would this be right for audio?* If an answer
 needs a modality's name, it belongs in the workload that writes it, outside this repository. An organisation name is
 only ever an external identifier someone else owns — a model repo, a source URL, the GitHub org — never
-a description of what rask is.
+a description of what Sjöbod is.
 
 Key facts that aren't obvious from any single file:
 
@@ -425,29 +425,29 @@ Key facts that aren't obvious from any single file:
   such a set (`lakehouse.lancekit.features.describe_foreign_data_file_versions`), and the maintenance
   counter `maintenance.datasets.mixed_file_versions` pages on one. From pylance 13, `update()`,
   `merge_insert().data_storage_version()` and `compact_files()` also take a `data_storage_version` that
-  can stamp the flag: a stock client's such commit is refused at `version/create`, and rask code never passes it.
+  can stamp the flag: a stock client's such commit is refused at `version/create`, and Sjöbod code never passes it.
 - **A workload is the user's, and the platform knows nothing about it.** Whatever a workload's stage graph, model or output format is, it reaches the platform as a client of the catalog's doors: bytes in, a governed table out, lineage emitted.
 - **The estate is AUTHENTICATED.** `chart/values.yaml` defaults auth ON, every service mixes in `GovernedAuthSettings`,
   and `chart/templates/route.yaml` publishes every `/api/*` prefix at the edge. Owner ruling 2026-08-26: authenticated is the truth, the ungated services get the door
   their siblings share, and body caps + rate limiting land as one seam rather than per route (the catalog's
   `lakehouse.service_app.body_limit` cap and its write-concurrency shed).
-  **rask runs no edge process** (ADR 0165): the platform's
+  **Sjöbod runs no edge process** (ADR 0165): the platform's
   Gateway (Kubernetes Gateway API) serves the chart's HTTPRoutes (`chart/templates/route.yaml`), which route each
   public `/api/*` prefix straight to its service's app port, forwarding the path as it was sent, which the service
-  strips its public prefix from itself (table: `rask.apiRoutes` in `chart/templates/_helpers.tpl`),
-  and each service authenticates every request itself. The chart's HTTPRoute `rask-console`
+  strips its public prefix from itself (table: `sjobod.apiRoutes` in `chart/templates/_helpers.tpl`),
+  and each service authenticates every request itself. The chart's HTTPRoute `sjobod-console`
   (`chart/templates/console.yaml`) sends `/` to the console's web pod on the same Gateway, and the `/api/*` and `/dex`
   routes are longer prefixes that keep winning, so the browser reaches every API same-origin with its bearer and no
   CORS. On k3s the Gateway
   is Traefik's Gateway provider (`deploy/k3s/traefik-gateway.yaml`, Gateway `traefik-gateway` in `kube-system`).
-- **State surface:** the lakehouse (Lance datasets on S3; RustFS in development, `rask-rustfs`, ADR 0168) governed by the catalog, and the platform's **Postgres**, which serves OpenFGA's database and the catalog's own (database `catalog`, schema `rask`). The chart runs no Postgres (ADR 0228): it names the platform's by `postgres.externalHost`, and development and CI get a stock server from the `postgres` fixture (`deploy/fixtures/postgres`), whose provisioning Job creates the catalog's database, its three base roles (`rask_migrator`, `rask_catalog`, `rask_maintenance`), which log in as nobody, and the issuer `rask_issuer`, as the platform's DBA does in production; every session is an expiring credential the secret store's database engine issues as the issuer (ADR 0230 §8) (`docs/OPERATORS.md`). **The catalog's governance records move into that database kind by kind** (ADR 0230): principals, roles, data contracts, maintenance policies, projects, warehouses (each holding its bucket's claim) and the declared grants are rows (`rask.principals`, `rask.roles`, `rask.contracts`, `rask.maintenance_policies`, `rask.projects`, `rask.warehouses`, `rask.declared_grants`), a table's and a namespace's deletion protection and its trash (dropped, deadline, the step a drop, undrop or release still owes) are columns of its own row (`rask.governed_objects`; a drop a stopped request left owed is completed by the catalog's own timer, `catalog-owed-steps`), a table's row holds its location (`claimed_path`, one row per place, none containing or beneath another) and the change of its name a door owes (`owed_step`), which the same timer settles on what `__manifest` shows where a request stopped, a data directory it registered is a row of `rask.data_directories`, a table's base record (the foreign bases it may declare, keyed by its location) is `rask.base_records` with its `rask.base_entries`, a registered clone's ending (the tags on its sources a door that ends it must release, written with that door's mark and finished by the catalog's finish door) is a row of `rask.clone_endings`, a project's label definitions and the labels its tables and namespaces carry are rows of `rask.label_definitions` and `rask.labels`, an erasure obligation is a row of `rask.erasure_obligations`, kept past its table's end, and the release of what pins its residual a row of `rask.erasure_releases` under it, written in the transaction that releases the obligation and owes its notices, and maintenance reads the policies, the two registries, the table rows and the trash on a credential of its own as `rask_maintenance`, and writes its due list, cadence stamps and each table pass's last outcome (`rask.maintenance_due`, `rask.cadence_stamps`, `rask.maintenance_outcomes`, which the catalog's tasks door reads), each deleted with its table's row, the drift report's last counts (`rask.drift_counts`), the holds it takes on a table's history (`rask.history_holds`) and the events it owes the bus (`rask.events_owed`, insert alone), and it deletes rows of `rask.committed_files`; the object store holds no record of the catalog's own. The schema is applied by the release's migration Job (`python -m catalog.schema migrate`: Alembic, every pending revision in one transaction behind an advisory lock), and a catalog pod refuses to start against a schema behind its image, or one whose floor, the oldest image it still serves, is above it. Provenance is the catalog's (ADR 0231): each commit it announces leaves rows of its run and inputs (`rask.provenance`, `rask.provenance_links`, `rask.provenance_declared`, `rask.provenance_tables`), which its lineage doors (`GET /management/v1/table/{id}/upstream`, `/downstream`, `/provenance`) and erasure read; a follower reads new commits at the catalog's commit feed (`GET /management/v1/commit-events`), and a lineage graph tool is a client's, following that feed with an account of its own. **No Redis**; the catalog publishes every event on NATS JetStream over its own connection (`lakehouse.events.bus`), maintenance's among them, which maintenance writes as rows owed to the bus, and each service takes its deliveries on a connection of its own, from the durable consumers the chart's stream Job declares (each catalog replica follows its control topic by reading the stream by sequence). The Helm chart in `chart/` is the single deploy artifact for both local k3s and production, and installs no operator: the External Secrets Operator and NATS JetStream are prerequisites, installed in development from `deploy/fixtures`, each its own release. No compute engine is in the chart (ADR 0153, ADR 0155): the engine is bring-your-own, and the product chart names no part of it — no address, token, scrape job, alert or network peer (ADR 0189). `make k3s-up` installs the lakehouse with its console and no client (XC-183, ADR 0193). Local deploy: `make k3s-install`, `make dev-registry` and `make dagger-engine` (one-time), then `make k3s-build` and `make k3s-up`, which pulls from `K3S_REGISTRY` (default `localhost:5000`) at the tags `deploy/values-live-pins.yaml` pins; `make k3s-down` uninstalls rask's release and leaves the fixtures and their volumes. See `docs/architecture/deployment.md` and `chart/README.md`.
-- **Observability (optional, `observability.enabled`):** the product chart renders **no OTel Collector** (ADR 0215). Each lakehouse service (catalog, maintenance-worker) exports plain OTLP/HTTP straight to **`observability.export.endpoint`**, the platform's OTLP gateway, as itself: every export presents the pod's projected ServiceAccount token for `observability.identity.audience` (`rask-otlp`) as a bearer, through the OTel SDK credential entry point `rask_service_account` (`lakehouse.governed.otlp_identity`), so no telemetry secret exists. The governance trail is the `lance.audit` instrumentation scope; routing it to its own table, tailing pod logs and scraping OpenFGA are the gateway's. In development the gateway is the `observability` fixture's Collector (Service `otel-collector`, `http://otel-collector.observability:4318`, `deploy/fixtures/observability/chart/templates/collector.yaml`): it verifies the token against the cluster issuer's keys, splits the audit scope into GreptimeDB's `lance_audit`, ships pod logs (`file_log`, the single log shipper), scrapes OpenFGA, and takes OpenFGA's traces on an unauthenticated OTLP/gRPC port that feeds no log pipeline. **The store, dashboards and alerting are the platform's, not the chart's** ([[XC-127]], ADR 0153): the alert rules are an artefact of their own, `deploy/alerting/rules.yml` (promtool-proven by `make alert-rules-check`, replayed against GreptimeDB by `make alert-rules-drill`), for the platform's evaluator. Development gets the chain from the `observability` fixture (`deploy/fixtures/observability`, namespace `observability`): the gateway Collector → GreptimeDB (`greptimedb.observability:4000`, local volume, retention Job) → Perses (rask's dashboards) and vmalert → Alertmanager, which `deploy/values-local.yaml` names. Standard OTLP throughout (not OTel-Arrow).
-- **The lakehouse runs no ingest, no stage, no training and no engine (ADR 0154, ADR 0155).** Data enters through the catalog's namespace doors and the catalog announces each committed write; nothing inside the lakehouse reacts to that announcement by copying rows into the next table — a user's pipeline does, on its own compute. Ingest of an external source is a bring-your-own client job that commits through the catalog, built in the client's own repository; data reaches the lakehouse only from a client speaking the namespace doors; the live lane `tests/e2e-py/test_a_bring_your_own_pipeline_runs_end_to_end.py` is such a client, seeding a table with stock pylance on the credential the catalog vends. A create that commits no rows is a DDL event, and one that commits rows is announced as a write (LH-492). **No table carries a workload-shaped schema**: a governed row needs no column, because its run and inputs ride the commit as `rask.*` transaction properties (ADR 0156 C9, LH-225); the platform names no column, every column is the writer's, and a column a consumer relies on is held by the table's data contract (ADR 0212). A workload's own output shape belongs to the user's pipeline.
+- **State surface:** the lakehouse (Lance datasets on S3; RustFS in development, `sjobod-rustfs`, ADR 0168) governed by the catalog, and the platform's **Postgres**, which serves OpenFGA's database and the catalog's own (database `catalog`, schema `sjobod`). The chart runs no Postgres (ADR 0228): it names the platform's by `postgres.externalHost`, and development and CI get a stock server from the `postgres` fixture (`deploy/fixtures/postgres`), whose provisioning Job creates the catalog's database, its three base roles (`sjobod_migrator`, `sjobod_catalog`, `sjobod_maintenance`), which log in as nobody, and the issuer `sjobod_issuer`, as the platform's DBA does in production; every session is an expiring credential the secret store's database engine issues as the issuer (ADR 0230 §8) (`docs/OPERATORS.md`). **The catalog's governance records move into that database kind by kind** (ADR 0230): principals, roles, data contracts, maintenance policies, projects, warehouses (each holding its bucket's claim) and the declared grants are rows (`sjobod.principals`, `sjobod.roles`, `sjobod.contracts`, `sjobod.maintenance_policies`, `sjobod.projects`, `sjobod.warehouses`, `sjobod.declared_grants`), a table's and a namespace's deletion protection and its trash (dropped, deadline, the step a drop, undrop or release still owes) are columns of its own row (`sjobod.governed_objects`; a drop a stopped request left owed is completed by the catalog's own timer, `catalog-owed-steps`), a table's row holds its location (`claimed_path`, one row per place, none containing or beneath another) and the change of its name a door owes (`owed_step`), which the same timer settles on what `__manifest` shows where a request stopped, a data directory it registered is a row of `sjobod.data_directories`, a table's base record (the foreign bases it may declare, keyed by its location) is `sjobod.base_records` with its `sjobod.base_entries`, a registered clone's ending (the tags on its sources a door that ends it must release, written with that door's mark and finished by the catalog's finish door) is a row of `sjobod.clone_endings`, a project's label definitions and the labels its tables and namespaces carry are rows of `sjobod.label_definitions` and `sjobod.labels`, an erasure obligation is a row of `sjobod.erasure_obligations`, kept past its table's end, and the release of what pins its residual a row of `sjobod.erasure_releases` under it, written in the transaction that releases the obligation and owes its notices, and maintenance reads the policies, the two registries, the table rows and the trash on a credential of its own as `sjobod_maintenance`, and writes its due list, cadence stamps and each table pass's last outcome (`sjobod.maintenance_due`, `sjobod.cadence_stamps`, `sjobod.maintenance_outcomes`, which the catalog's tasks door reads), each deleted with its table's row, the drift report's last counts (`sjobod.drift_counts`), the holds it takes on a table's history (`sjobod.history_holds`) and the events it owes the bus (`sjobod.events_owed`, insert alone), and it deletes rows of `sjobod.committed_files`; the object store holds no record of the catalog's own. The schema is applied by the release's migration Job (`python -m catalog.schema migrate`: Alembic, every pending revision in one transaction behind an advisory lock), and a catalog pod refuses to start against a schema behind its image, or one whose floor, the oldest image it still serves, is above it. Provenance is the catalog's (ADR 0231): each commit it announces leaves rows of its run and inputs (`sjobod.provenance`, `sjobod.provenance_links`, `sjobod.provenance_declared`, `sjobod.provenance_tables`), which its lineage doors (`GET /management/v1/table/{id}/upstream`, `/downstream`, `/provenance`) and erasure read; a follower reads new commits at the catalog's commit feed (`GET /management/v1/commit-events`), and a lineage graph tool is a client's, following that feed with an account of its own. **No Redis**; the catalog publishes every event on NATS JetStream over its own connection (`lakehouse.events.bus`), maintenance's among them, which maintenance writes as rows owed to the bus, and each service takes its deliveries on a connection of its own, from the durable consumers the chart's stream Job declares (each catalog replica follows its control topic by reading the stream by sequence). The Helm chart in `chart/` is the single deploy artifact for both local k3s and production, and installs no operator: the External Secrets Operator and NATS JetStream are prerequisites, installed in development from `deploy/fixtures`, each its own release. No compute engine is in the chart (ADR 0153, ADR 0155): the engine is bring-your-own, and the product chart names no part of it — no address, token, scrape job, alert or network peer (ADR 0189). `make k3s-up` installs the lakehouse with its console and no client (XC-183, ADR 0193). Local deploy: `make k3s-install`, `make dev-registry` and `make dagger-engine` (one-time), then `make k3s-build` and `make k3s-up`, which pulls from `K3S_REGISTRY` (default `localhost:5000`) at the tags `deploy/values-live-pins.yaml` pins; `make k3s-down` uninstalls Sjöbod's release and leaves the fixtures and their volumes. See `docs/architecture/deployment.md` and `chart/README.md`.
+- **Observability (optional, `observability.enabled`):** the product chart renders **no OTel Collector** (ADR 0215). Each lakehouse service (catalog, maintenance-worker) exports plain OTLP/HTTP straight to **`observability.export.endpoint`**, the platform's OTLP gateway, as itself: every export presents the pod's projected ServiceAccount token for `observability.identity.audience` (`sjobod-otlp`) as a bearer, through the OTel SDK credential entry point `sjobod_service_account` (`lakehouse.governed.otlp_identity`), so no telemetry secret exists. The governance trail is the `lance.audit` instrumentation scope; routing it to its own table, tailing pod logs and scraping OpenFGA are the gateway's. In development the gateway is the `observability` fixture's Collector (Service `otel-collector`, `http://otel-collector.observability:4318`, `deploy/fixtures/observability/chart/templates/collector.yaml`): it verifies the token against the cluster issuer's keys, splits the audit scope into GreptimeDB's `lance_audit`, ships pod logs (`file_log`, the single log shipper), scrapes OpenFGA, and takes OpenFGA's traces on an unauthenticated OTLP/gRPC port that feeds no log pipeline. **The store, dashboards and alerting are the platform's, not the chart's** ([[XC-127]], ADR 0153): the alert rules are an artefact of their own, `deploy/alerting/rules.yml` (promtool-proven by `make alert-rules-check`, replayed against GreptimeDB by `make alert-rules-drill`), for the platform's evaluator. Development gets the chain from the `observability` fixture (`deploy/fixtures/observability`, namespace `observability`): the gateway Collector → GreptimeDB (`greptimedb.observability:4000`, local volume, retention Job) → Perses (Sjöbod's dashboards) and vmalert → Alertmanager, which `deploy/values-local.yaml` names. Standard OTLP throughout (not OTel-Arrow).
+- **The lakehouse runs no ingest, no stage, no training and no engine (ADR 0154, ADR 0155).** Data enters through the catalog's namespace doors and the catalog announces each committed write; nothing inside the lakehouse reacts to that announcement by copying rows into the next table — a user's pipeline does, on its own compute. Ingest of an external source is a bring-your-own client job that commits through the catalog, built in the client's own repository; data reaches the lakehouse only from a client speaking the namespace doors; the live lane `tests/e2e-py/test_a_bring_your_own_pipeline_runs_end_to_end.py` is such a client, seeding a table with stock pylance on the credential the catalog vends. A create that commits no rows is a DDL event, and one that commits rows is announced as a write (LH-492). **No table carries a workload-shaped schema**: a governed row needs no column, because its run and inputs ride the commit as `sjobod.*` transaction properties (ADR 0156 C9, LH-225); the platform names no column, every column is the writer's, and a column a consumer relies on is held by the table's data contract (ADR 0212). A workload's own output shape belongs to the user's pipeline.
 - **Source bytes are a WORKLOAD concern.** A workload may read from S3, an HTTP endpoint, a read-through cache, anywhere — the platform takes data only through the catalog's namespace doors and does not care where the bytes came from. A workload's source and sink adapters are its own code; the platform ships none and has no privileged ingress for any particular protocol.
 
 ## Conventions
 
-- **The console calls `/api/*` same-origin, in development too.** `vite dev` proxies `/api` to `RASK_EDGE_URL` (default `http://localhost:8080`, an edge: `make dev-k3s` port-forwards k3s Traefik's Service there); the built app is served by `serve.ts` behind the platform's Gateway. See `.claude/skills/rask-services-fleet` and `rask-frontend`.
+- **The console calls `/api/*` same-origin, in development too.** `vite dev` proxies `/api` to `SJOBOD_EDGE_URL` (default `http://localhost:8080`, an edge: `make dev-k3s` port-forwards k3s Traefik's Service there); the built app is served by `serve.ts` behind the platform's Gateway. See `.claude/skills/sjobod-services-fleet` and `sjobod-frontend`.
 - **Pytest import mode is `importlib`** (`--import-mode=importlib` in `pyproject.toml`). Test paths are globbed (`testpaths` names `packages/*/tests`, `services/*/tests` and the four root suites), not discovered from the rootdir.
 - **Ruff line length is 160**, not 100. Selected rule families include `ANN` (annotations); tests are exempted via `per-file-ignores`.
 - **oxfmt uses tabs**, single quotes, `printWidth: 100` — defined in `frontend/.oxfmtrc.json`, applied across the console. Prettier is gone.
@@ -515,23 +515,23 @@ Single-context: root `CONTEXT.md` plus `docs/adr/`. See `docs/agents/domain.md`.
 
 - All project-local config lives under `.claude/`. **No `.mcp.json` at repo root** by design — the svelte MCP server is registered at `local` scope via `make claude-bootstrap` (idempotent). The install command in the `Makefile` is the source of truth for which MCP servers this project needs.
 - `.claude/settings.json` is committed (team-shared: `enabledPlugins`, `extraKnownMarketplaces`, permissions, hooks). `.claude/settings.local.json` is gitignored (personal overrides + local-scope MCP).
-- **Shared skills come from the `ra-skills` marketplace** (language/toolchain: writing-python, fastapi, dagger, dockerfile, otel, testing-python, turborepo, zensical-_, …) — not vendored; `make claude-bootstrap` installs them, and you change one by editing it in ra-skills. **rask's own project skills are vendored in `.claude/skills/`** — they describe rask internals and evolve with the code, so edit them in place (the same way ra-hcp keeps its `hcp-*` skills local). Route by plane:
+- **Shared skills come from the `ra-skills` marketplace** (language/toolchain: writing-python, fastapi, dagger, dockerfile, otel, testing-python, turborepo, zensical-_, …) — not vendored; `make claude-bootstrap` installs them, and you change one by editing it in ra-skills. **Sjöbod's own project skills are vendored in `.claude/skills/`** — they describe Sjöbod internals and evolve with the code, so edit them in place (the same way ra-hcp keeps its `hcp-*` skills local). Route by plane:
 
 | Working on | Skill |
 | --- | --- |
-| Where code belongs; workspace globs; `pyproject.toml`; a new member or deployable | `rask-architecture` |
-| The cluster route, an endpoint's public prefix, a 404/401/403 through `/api/*`, ports | `rask-services-fleet` |
-| A catalog endpoint, the spec's error codes, the hierarchy guards, trash/protection, maintenance | `rask-lance-catalog` |
-| The console: a route, sign-in, data fetching, the CSP, the frontend gates and e2e | `rask-frontend` |
-| `@ui-kit/core` in the console, tokens, `class=`, an unstyled page, the appearance | `rask-styling` |
-| Whether a feature's outcome can reach a PERSON — emitting a run/control event a notifier targets by, someone who should have been told and was not, a new `ControlAction` | `rask-notifications` |
-| Reaching for Dapr, or for a queue, schedule, lock, config or secret seam: the lakehouse runs no Dapr, and where each such need is met | `rask-dapr` |
+| Where code belongs; workspace globs; `pyproject.toml`; a new member or deployable | `sjobod-architecture` |
+| The cluster route, an endpoint's public prefix, a 404/401/403 through `/api/*`, ports | `sjobod-services-fleet` |
+| A catalog endpoint, the spec's error codes, the hierarchy guards, trash/protection, maintenance | `sjobod-lance-catalog` |
+| The console: a route, sign-in, data fetching, the CSP, the frontend gates and e2e | `sjobod-frontend` |
+| `@ui-kit/core` in the console, tokens, `class=`, an unstyled page, the appearance | `sjobod-styling` |
+| Whether a feature's outcome can reach a PERSON — emitting a run/control event a notifier targets by, someone who should have been told and was not, a new `ControlAction` | `sjobod-notifications` |
+| Reaching for Dapr, or for a queue, schedule, lock, config or secret seam: the lakehouse runs no Dapr, and where each such need is met | `sjobod-dapr` |
 | An authorization model, tuples, `.fga` files | `openfga` |
-| The catalog's database: a table, a migration, an index, a lock, a query, a pool or a credential | `postgres-skills:postgresql-best-practices`, its references read in full, beside `rask-lance-catalog` |
-| RustFS: the dev/CI fixture, its security, admin API, S3 behaviour, operations | `rask-rustfs` |
-| Writing, changing, deleting or auditing any test; a test audit or prune | `testing-python` + `rask-testing` |
-| Anything under `chart/`, a subchart or CRD, `helm upgrade`, a value that never reaches a pod, the 1 MiB release ceiling | `rask-helm` |
-| Lance's own API (write, scan, index choice) or a table's health | `lance-user-guide`, `lance-table-maintenance`: upstream's, pinned in `skills-lock.json`, `lance_docs/` still the authority. On a governed table only `doctor.py`'s read-only check applies; its compaction, index update and cleanup are rask maintenance's pass and its due list (`GET /management/v1/maintenance/due`), committed through the catalog's doors, so `maintain.py submit` never runs against the estate |
+| The catalog's database: a table, a migration, an index, a lock, a query, a pool or a credential | `postgres-skills:postgresql-best-practices`, its references read in full, beside `sjobod-lance-catalog` |
+| RustFS: the dev/CI fixture, its security, admin API, S3 behaviour, operations | `sjobod-rustfs` |
+| Writing, changing, deleting or auditing any test; a test audit or prune | `testing-python` + `sjobod-testing` |
+| Anything under `chart/`, a subchart or CRD, `helm upgrade`, a value that never reaches a pod, the 1 MiB release ceiling | `sjobod-helm` |
+| Lance's own API (write, scan, index choice) or a table's health | `lance-user-guide`, `lance-table-maintenance`: upstream's, pinned in `skills-lock.json`, `lance_docs/` still the authority. On a governed table only `doctor.py`'s read-only check applies; its compaction, index update and cleanup are Sjöbod maintenance's pass and its due list (`GET /management/v1/maintenance/due`), committed through the catalog's doors, so `maintain.py submit` never runs against the estate |
 
 These skills are maintained against the code and **will drift** — when you find a claim that contradicts a file, fix the skill in the same commit as the code. A correction replaces the wrong sentence in place; the section does not grow.
 - See `.claude/README.md` for the full plugin/marketplace/MCP surface and bootstrap steps.

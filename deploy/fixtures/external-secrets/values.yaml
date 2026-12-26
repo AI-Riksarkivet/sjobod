@@ -1,2 +1,2 @@
-# The rask chart does not render without these resource definitions.
+# The Sjöbod chart does not render without these resource definitions.
 installCRDs: true

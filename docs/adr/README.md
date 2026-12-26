@@ -53,7 +53,7 @@ history at `64ef118a9`, the last commit that holds every client.
 | 0038 |  | Helm release storage: the SQL driver stands; the chart is NOT split (2026-08-15) | deleted: superseded by 0153 (last in 00ac8e85f) |
 | [0039](0039-lineage-records-what-happened-to-data-an-authorization.md) |  | Lineage records what happened to DATA; an authorization denial is not a data event (2026-08-16) | accepted |
 | 0040 |  | The publication verdict rides the run FACET, not the inbox pointer (2026-08-16) | deleted: superseded by 0193 (last in 00ac8e85f) |
-| 0041 |  | Watch enrolment does not wait for the `platform.rask.io` CRD (2026-08-16) | deleted: superseded by 0193 (last in 00ac8e85f) |
+| 0041 |  | Watch enrolment does not wait for the platform's CRD (2026-08-16) | deleted: superseded by 0193 (last in 00ac8e85f) |
 | 0043 |  | The bell cannot carry the publication verdict, and the reason is the claim check (2026-08-16) | deleted: superseded by 0193 (last in 00ac8e85f) |
 | [0044](0044-comments-carry-rationale-and-provenance-never-a-changelog.md) |  | Comments carry rationale and provenance, never a changelog of the prose (2026-08-30, owner ruling) | accepted |
 | [0045](0045-the-lakehouse-cloud-native-cutover-2026-09-03-04.md) |  | The lakehouse cloud-native cutover (2026-09-03/04) | amended |
@@ -117,7 +117,7 @@ history at `64ef118a9`, the last commit that holds every client.
 | 0105 |  | A training run is a work order, and only an engine that can lose a record is resubmitted to (CP-044, 2026-10-05) | deleted: its subject left this repository (last in 00ac8e85f) |
 | 0106 |  | The stage write is one module both engines land through (CP-056 step 2, 2026-10-05) | deleted: its subject left this repository (last in 00ac8e85f) |
 | [0107](0107-keep-the-catalog-diy-not-lakekeeper-gravitino-unity-or-ducklake.md) |  | Keep the catalog DIY, not Lakekeeper, Gravitino, Unity or DuckLake (2026-09-02) | amended |
-| 0108 | R1, R2 | The lance-ns merge is total, and the medallion replaces rask's orchestration (R1, R2, 2026-07-24) | deleted: superseded by 0154 (last in 00ac8e85f) |
+| 0108 | R1, R2 | The lance-ns merge is total, and the medallion replaces Sjöbod's orchestration (R1, R2, 2026-07-24) | deleted: superseded by 0154 (last in 00ac8e85f) |
 | 0110 | R4, R25 | Serialization is a projection from gold, served by its own service (R4, R25, 2026-07-24) | deleted: its subject left this repository (last in 00ac8e85f) |
 | 0111 | R26 | Gold carries its lineage as a JSONB column (R26, 2026-07-28) | deleted: superseded by 0156 (last in 00ac8e85f) |
 | [0114](0114-lance-ns-s-frontend-toolchain-and-zone-directory-win-r10-r11.md) | R10, R11 | lance-ns's frontend toolchain and zone directory win (R10, R11, 2026-07-27) | amended |
@@ -151,21 +151,21 @@ history at `64ef118a9`, the last commit that holds every client.
 | [0148](0148-classification-governs-delivery-not-column-reads.md) | LH-288 | Classification governs delivery, not column reads (2026-10-10) | accepted |
 | 0149 | LH-300 | One token grammar for every door | deleted: its subject left this repository (last in 00ac8e85f) |
 | [0150](0150-protection-guards-deletion-not-history-reclaim.md) | LH-300 | Protection guards deletion, not history reclaim (2026-10-10) | accepted |
-| 0151 | D8 | A boot-bound secret rotates only for consumers rask owns in production | deleted: superseded by 0228 (last in 00ac8e85f) |
+| 0151 | D8 | A boot-bound secret rotates only for consumers Sjöbod owns in production | deleted: superseded by 0228 (last in 00ac8e85f) |
 | 0152 | PS | service-kit ships py.typed, and skip attribution reports zeros | deleted: superseded by 0195 (last in 00ac8e85f) |
 | [0153](0153-the-app-chart-is-the-product.md) | XC-085 | The app chart is the product; operators, compute and observability are prerequisites (2026-10-11) | amended |
 | [0154](0154-the-lakehouse-runs-no-ingest-and-no-workflow-engine.md) | LH-461 | The lakehouse runs no ingest and no workflow engine; data enters through the catalog's namespace doors (2026-10-12) | accepted |
 | [0155](0155-the-medallion-is-tier-governance-in-the-catalog.md) | LH-461 | Write governance is in the catalog's write path; the lakehouse runs no stage, no training and no engine (2026-10-12) | amended |
 | [0156](0156-the-audit-grilling-amends-0155.md) | LH-464 | Provenance travels in the spec's Context, and one judge decides every write (2026-10-12) | amended |
 | [0157](0157-stock-clients-commit-through-managed-versioning.md) | C3 | Stock clients commit through managed versioning (2026-10-12) | amended |
-| 0158 | LH-468 | Provenance is a rask service; the lineage graph is bring-your-own | deleted: superseded by 0231 (last in 00ac8e85f) |
+| 0158 | LH-468 | Provenance is a Sjöbod service; the lineage graph is bring-your-own | deleted: superseded by 0231 (last in 00ac8e85f) |
 | [0159](0159-four-owner-rulings-recorded-from-agent-memory.md) | LH-063 | A table writer writes every branch of it (2026-10-12) | amended |
 | 0160 | LH-470 | The tier judge owns the write rung, and a tier is declared once | deleted: superseded by 0211 (last in 00ac8e85f) |
 | 0161 | LH-466 | The tag gate runs when a version is published, so a hold is the publish door's answer | deleted: superseded by 0212 (last in 00ac8e85f) |
 | [0162](0162-the-lakehouse-builds-nothing-maintenance-decides.md) | LH-467 | The lakehouse builds nothing: compaction and indexing commit through `version/create`, and maintenance decides (2026-10-15) | amended |
 | [0163](0163-an-erasure-is-an-obligation-a-job-fulfils-and-the-catalog-verifies.md) | LH-493 | An erasure is an obligation a bring-your-own job fulfils and the catalog verifies (2026-10-15) | amended |
 | [0164](0164-a-stock-client-commits-on-a-branch-through-create-table-version.md) | LH-490 | A stock client commits on a branch through `CreateTableVersion`; `CreateTableBranch` creates it (2026-10-15) | accepted |
-| [0165](0165-the-edge-is-the-platforms-gateway-api.md) | XC-150 | The edge is the platform's Gateway: rask renders HTTPRoutes and runs no edge process (2026-10-16) | amended |
+| [0165](0165-the-edge-is-the-platforms-gateway-api.md) | XC-150 | The edge is the platform's Gateway: Sjöbod renders HTTPRoutes and runs no edge process (2026-10-16) | amended |
 | 0166 | XC-082 | A secret read from the store is re-read on a TTL; a service's own S3 key pair is held in the store | deleted: superseded by 0169 (last in 00ac8e85f) |
 | [0167](0167-the-deployed-estate-is-driven-per-deploy-not-on-a-clock.md) | XC-033 | The deployed estate is driven per deploy, not on a clock; the e2e lane runs every module it can serve (2026-10-18) | amended |
 | [0168](0168-the-development-object-store-is-rustfs.md) | XC-163 | The development and CI object store is RustFS; MinIO leaves the repo (2026-10-18) | amended |
@@ -209,9 +209,9 @@ history at `64ef118a9`, the last commit that holds every client.
 | [0206](0206-the-tenant-stays-above-the-warehouse-names-belong-to-the-warehouse-and-the-catalog-converges-what-git-declares.md) | owner | The tenant stays above the warehouse, names belong to the warehouse, and the catalog converges the estate's grants (2026-11-13) | amended |
 | [0207](0207-the-lakehouse-runs-no-dapr-and-each-pod-asks-the-bus-for-a-session.md) | XC-199 | The lakehouse runs no Dapr, and each pod asks the bus for a session with its own token (2026-11-15) | amended |
 | [0208](0208-a-person-is-named-by-their-issuer-and-subject-at-any-openid-provider.md) | XC-214 | A person is named by their issuer and subject at any OpenID provider, several issuers each with idp ids of their own, a client under `<idp id>-client`; a Dex connector map is the one alternative (2026-11-15) | accepted |
-| [0209](0209-the-requests-w3c-trace-is-the-one-correlation-id.md) | XC-048 | The request's W3C trace is the one correlation id: request-id is gone, every request runs in a trace, events carry it on their envelope and commits as `rask.traceparent` (2026-11-15) | accepted |
+| [0209](0209-the-requests-w3c-trace-is-the-one-correlation-id.md) | XC-048 | The request's W3C trace is the one correlation id: request-id is gone, every request runs in a trace, events carry it on their envelope and commits as `sjobod.traceparent` (2026-11-15) | accepted |
 | [0210](0210-the-console-shows-what-is-there-by-its-path.md) | FE-022 | The console shows what is there, by its path: only working pages, Home from real reads, catalog objects named by path, connect snippets, a Versions tab (2026-11-15) | amended |
-| [0211](0211-labels-a-project-defines-replace-tiers-and-the-run-rule-stands-alone.md) | LH-596 | Labels a project defines replace tiers, and the run rule stands alone as `rask.requires_run` (2026-11-15) | amended |
+| [0211](0211-labels-a-project-defines-replace-tiers-and-the-run-rule-stands-alone.md) | LH-596 | Labels a project defines replace tiers, and the run rule stands alone as `sjobod.requires_run` (2026-11-15) | amended |
 | [0212](0212-publication-goes-and-a-tables-data-contract-is-checked-on-every-commit.md) | LH-594 | The catalog publishes nothing, and a table's data contract is checked on every commit (2026-11-16) | amended |
 | [0213](0213-a-projects-administrators-are-everyone-its-admin-reaches-through-its-roles.md) | LH-597 | A project's administrators are everyone its admin reaches through its roles (2026-11-16) | accepted |
 | [0214](0214-the-e2e-lane-runs-the-telemetry-chain.md) | XC-208 | The e2e lane runs the telemetry chain (2026-11-16) | accepted |
@@ -220,7 +220,7 @@ history at `64ef118a9`, the last commit that holds every client.
 | [0217](0217-four-behaviours-stand-as-the-spec-the-format-and-the-load-leave-them.md) | XC-217 | Four behaviours stand as the spec, the format and the measured load leave them: no inline bytes on the query door, a tag move is last-writer-wins, no query store until listings are interactive, a merge that lost its version is planned again (2026-11-17) | accepted |
 | [0218](0218-a-table-carries-no-lance-compaction-config.md) | XC-206 | A table carries no `lance.compaction.*` config: its compaction is planned from its maintenance policy (2026-11-17) | accepted |
 | [0219](0219-an-endpoint-module-exports-named-routers-and-a-worker-has-no-api-tree.md) | LH-580 | An endpoint module exports named routers, one list mounts them, and a worker has no api tree (2026-11-18) | accepted |
-| [0220](0220-pod-to-pod-transport-encryption-is-the-platforms.md) | LH-580 | Pod-to-pod transport encryption is the platform's; rask serves no TLS between its own pods (2026-11-18) | accepted |
+| [0220](0220-pod-to-pod-transport-encryption-is-the-platforms.md) | LH-580 | Pod-to-pod transport encryption is the platform's; Sjöbod serves no TLS between its own pods (2026-11-18) | accepted |
 | [0221](0221-protection-guards-a-tables-drop-not-its-rows.md) | XC-219 | Protection guards a table's drop, not its rows: an overwrite, a delete and a merge ask nothing of it (2026-11-20) | accepted |
 | 0222 | XC-219 | Lineage verifies wherever it can: there is no unenforced deployment | deleted: superseded by 0231 (last in 00ac8e85f) |
 | [0223](0223-the-console-takes-its-design-system-from-the-ui-repository.md) | FE-022 | The console takes its design system from the ui repository (2026-11-20) | accepted |
@@ -235,9 +235,10 @@ history at `64ef118a9`, the last commit that holds every client.
 | [0232](0232-a-request-no-door-can-read-is-400-at-every-door.md) | owner | A request no door can read is 400 at every door (2026-12-06) | accepted |
 | [0233](0233-the-commit-feed-is-the-integration-contract-and-the-bus-stays-internal.md) | owner | The commit feed is the integration contract, and the bus stays internal (2026-12-07) | accepted |
 | [0234](0234-a-warehouses-byte-quota-is-the-platform-stores-and-a-full-store-is-answered-507.md) | owner | A warehouse's byte quota is the platform store's, and a full store is answered 507 (2026-12-07) | accepted |
-| [0235](0235-the-rask-operator-declares-projects-warehouses-roles-and-grants-as-kubernetes-resources.md) | owner | The rask operator declares projects, warehouses, roles and grants as Kubernetes resources (2026-12-07) | accepted |
+| [0235](0235-the-sjobod-operator-declares-projects-warehouses-roles-and-grants-as-kubernetes-resources.md) | owner | The Sjöbod operator declares projects, warehouses, roles and grants as Kubernetes resources (2026-12-07) | accepted |
 | [0236](0236-the-console-lives-inside-a-project.md) | owner | The console lives inside a project (2026-12-10) | accepted |
 | [0237](0237-the-root-listing-narrows-its-warehouses-by-openfgas-whole-list.md) | owner | What a caller sees is read from what they hold, and a listing judges a bounded number (2026-12-20, widened 2026-12-26) | accepted |
 | [0238](0238-each-tables-orphan-check-deletes-the-residue-above-its-listing-floor.md) | LH-642 | Each table's orphan check deletes the residue above its listing floor (2026-12-20) | accepted |
 | [0239](0239-the-doors-that-read-or-rewrite-rows-run-in-pods-of-their-own.md) | LH-648 | The doors that read or rewrite rows run in pods of their own (2026-12-25) | accepted |
 | [0240](0240-a-grant-shows-its-holder-the-project-around-it-and-who-wrote-its-tables.md) | owner | A grant shows its holder the project around it, and who wrote its tables (2026-12-26) | accepted |
+| [0241](0241-the-product-is-called-sjobod.md) | owner | The product is called Sjöbod (2026-12-26) | accepted |

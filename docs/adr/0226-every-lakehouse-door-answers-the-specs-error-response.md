@@ -15,7 +15,7 @@ spec requires `code` (`lance_docs/ns_catalog/spec.yaml`). Owner: "every failure 
 
 1. **The `lance_namespace` hierarchy is the one exception family at every door**, with one set of handlers
    (`install_problem_handlers`) and one body (`envelope.problem_body`).
-2. **A rask error that needs a name of its own subclasses the spec class whose code it answers.** The issuer mirror therefore answers
+2. **A Sjöbod error that needs a name of its own subclasses the spec class whose code it answers.** The issuer mirror therefore answers
    503 and not 502: the spec's error table has no 502, and one code rides one status. The mirror logs the issuer's URL and answer
    before it raises.
 3. **The lineage service's relay of the catalog's refusals** is gone with that service.
@@ -30,5 +30,5 @@ spec requires `code` (`lance_docs/ns_catalog/spec.yaml`). Owner: "every failure 
 
 ## Consequences
 
-- A client dispatches on one field at every door, the spec's and rask's own.
+- A client dispatches on one field at every door, the spec's and Sjöbod's own.
 - A 5xx tells its caller nothing about the cause. The log does.

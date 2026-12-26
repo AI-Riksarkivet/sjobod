@@ -10,7 +10,7 @@ from typing import Any, Protocol, runtime_checkable
 from lakehouse.events.control_events import CatalogControlEvent
 
 
-#: Signs one control event as the emitting service: takes the event's JSON and returns a copy carrying `rask_signature`.
+#: Signs one control event as the emitting service: takes the event's JSON and returns a copy carrying `sjobod_signature`.
 #: Raises `SigningKeyUnavailableError` while the service's key is unresolved.
 type ControlSign = Callable[[dict[str, Any]], dict[str, Any]]
 

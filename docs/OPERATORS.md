@@ -1,23 +1,23 @@
-# Operators: what the platform runs, and what rask's own would reconcile
+# Operators: what the platform runs, and what Sjöbod's own would reconcile
 
-Which Kubernetes operators sit around rask, who installs them, and the operational procedures rask itself owns
+Which Kubernetes operators sit around Sjöbod, who installs them, and the operational procedures Sjöbod itself owns
 (secrets, signing keys, NATS users, credentials, the catalog's database, § 5 onward).
 
 ## 1 · Prerequisites are the platform's
 
-The product chart installs rask and nothing else ([ADR 0153](adr/0153-the-app-chart-is-the-product.md)). Every
-operator and control plane rask relies on is a prerequisite the platform runs, named by reference; development
-installs each from `deploy/fixtures`, its own Helm release, before rask's (`make k3s-up`;
+The product chart installs Sjöbod and nothing else ([ADR 0153](adr/0153-the-app-chart-is-the-product.md)). Every
+operator and control plane Sjöbod relies on is a prerequisite the platform runs, named by reference; development
+installs each from `deploy/fixtures`, its own Helm release, before Sjöbod's (`make k3s-up`;
 [architecture/deployment.md](architecture/deployment.md)):
 
-| Prerequisite | What rask renders against it |
+| Prerequisite | What Sjöbod renders against it |
 |---|---|
 | **External Secrets Operator** | the ExternalSecrets and SecretStore behind every credential a pod takes as a Kubernetes Secret (§ 8) |
-| **NATS JetStream** | the stream Job that declares rask's streams and durable consumers, and one bus user per app (§ 7) |
+| **NATS JetStream** | the stream Job that declares Sjöbod's streams and durable consumers, and one bus user per app (§ 7) |
 | **Postgres** | the catalog's own database, always (§ 9: its migration Job, issued its credential by the store, and the catalog's and maintenance's pods with their credential files), and OpenFGA's config file (`<release>-infra-credentials`) while the chart runs OpenFGA: `postgres.externalHost` with `postgres.egress`, or in development the `postgres` fixture (`postgres.enabled`) |
 | **The OTLP gateway** | `observability.export.endpoint` and `observability.identity.audience`: each service exports to the gateway as itself with its ServiceAccount token ([ADR 0215](adr/0215-each-service-exports-its-telemetry-to-the-platforms-gateway-as-itself.md)); the gateway, store, dashboards and alerting are the platform's |
 
-**Four things the platform owes the lakehouse**, since rask runs no gateway, no telemetry store, no object store and,
+**Four things the platform owes the lakehouse**, since Sjöbod runs no gateway, no telemetry store, no object store and,
 in production, no OpenFGA:
 
 - **An OpenFGA sized for every door's checks at once, with its ListObjects deadline named.** Every governed door asks
@@ -39,7 +39,7 @@ in production, no OpenFGA:
   request rate (the catalog sheds only concurrent writes). The door to limit first is the catalog's decision door,
   `POST /management/v1/decisions/check` under the catalog's public prefix: one question names up to 1,000 objects and
   costs about 40 OpenFGA batch requests, and any signed-in caller may ask. A per-client limit of a few requests a
-  second there, and a looser one on the rest of `/api/*`, is the platform's to set and tune; rask has measured none. No
+  second there, and a looser one on the rest of `/api/*`, is the platform's to set and tune; Sjöbod has measured none. No
   lakehouse service compresses an answer either, so compression, where it is wanted, is this Gateway's as well.
 - **A count of the audit records the OTLP gateway admits**, as the metric `audit.records.admitted`
   ([architecture/deployment.md](architecture/deployment.md), "The trail's records are counted"). The rules in
@@ -165,10 +165,10 @@ door. Argo CD applies both: the lakehouse's chart and the tenant resources.
 
 **The estate, in the chart.** The chart renders the estate's own grants into the ConfigMap
 `<release>-catalog-declaration` (key `declaration.json`), which the catalog mounts as a volume at
-`/etc/rask/declaration` (`LANCE_DECLARATION_FILE`), so a change reaches a running pod with no roll ([[XC-011]]):
-`admins`, from `auth.bootstrapAdmin` (`admin` on `estate:rask` and `owner` of the estate's own warehouse,
+`/etc/sjobod/declaration` (`LANCE_DECLARATION_FILE`), so a change reaches a running pod with no roll ([[XC-011]]):
+`admins`, from `auth.bootstrapAdmin` (`admin` on `estate:sjobod` and `owner` of the estate's own warehouse,
 `warehouse:lance_catalog`), and `roles`, the machine roles the release's services hold on the estate root
-(`lance.fgaEstateRoles`), the rask operator's `operator` among them where `operator.enabled` names its ServiceAccount.
+(`lance.fgaEstateRoles`), the Sjöbod operator's `operator` among them where `operator.enabled` names its ServiceAccount.
 Changing `auth.bootstrapAdmin` moves both tuples to the new principal at the next tick, and the audit trail names each
 revoke and grant (`access_tuple_delete`, `access_tuple_write`, subject `system:declaration`). No hook writes OpenFGA.
 
@@ -176,15 +176,15 @@ revoke and grant (`access_tuple_delete`, `access_tuple_write`, subject `system:d
 every 60 s by default) runs in every replica and one replica claims each window on the catalog's database
 (`catalog.services.timer_windows`); that replica reads the mounted file and writes the grants it asks for, and takes
 from the release's own accounts each machine role on the root git stopped declaring
-(`catalog/api/declaration_converge.py`). A grant it writes is recorded as a row of `rask.declared_grants`
+(`catalog/api/declaration_converge.py`). A grant it writes is recorded as a row of `sjobod.declared_grants`
 (`source = 'converge'`) before its tuple, and only a recorded tuple is revoked once git stops declaring it, so a grant
 made at a door is never taken. The estate's administrator moves only once the successor holds both rungs. A file that
 cannot be read as a declaration converges nothing and releases nothing.
 
 **The tenants, as resources.** Projects, warehouses, a project's roles and grants on a project, warehouse or namespace
-are lakehouse resources (`rask.dev/v1alpha1`: `LakehouseProject`, `LakehouseWarehouse`, `LakehouseRole`,
-`LakehouseGrant`), applied to the namespaces the rask operator watches. The operator is its own release
-(`operator/charts/rask-operator-crds`, then `operator/charts/rask-operator`, ADR 0235) and reaches the catalog only
+are lakehouse resources (`sjobod.dev/v1alpha1`: `LakehouseProject`, `LakehouseWarehouse`, `LakehouseRole`,
+`LakehouseGrant`), applied to the namespaces the Sjöbod operator watches. The operator is its own release
+(`operator/charts/sjobod-operator-crds`, then `operator/charts/sjobod-operator`, ADR 0235) and reaches the catalog only
 through its doors, as the declaring identity (below); each resource reads `Ready` once the catalog holds what it
 declares. A lakehouse installed with no operator holds no tenant until a door makes one. Namespaces, tables and
 people's grants other than a project's admins stay with their doors.
@@ -193,7 +193,7 @@ A first tenant, a project administered by one person and its warehouse on a buck
 operator's release:
 
 ```yaml
-apiVersion: rask.dev/v1alpha1
+apiVersion: sjobod.dev/v1alpha1
 kind: LakehouseProject
 metadata: {name: research, namespace: <a namespace the operator watches>}
 spec:
@@ -201,7 +201,7 @@ spec:
   admins: ["<idp-id>~<user id>"]
   maintenancePolicy: {retentionDays: 30}
 ---
-apiVersion: rask.dev/v1alpha1
+apiVersion: sjobod.dev/v1alpha1
 kind: LakehouseWarehouse
 metadata: {name: research, namespace: <the same namespace>}
 spec:
@@ -237,18 +237,18 @@ door asked to change what git declares of it answers 403 code 15 naming the decl
 `protection`, `managed-access/set`, `DELETE` and `release`; for a project, a plain re-`POST /management/v1/projects` of its id, `protection`, `policy/set`, `policy/delete`, `DELETE` and `release`. The lock is asked after the door's own
 authorization, so only a caller who could otherwise make the change learns that git owns it, and it holds on a stack
 that authenticates nobody. A project's and a warehouse's doors admit one caller past the lock: the account holding
-`operator` on the estate root (the rask operator's ServiceAccount, declared with the chart's `operator.enabled`, ADR
+`operator` on the estate root (the Sjöbod operator's ServiceAccount, declared with the chart's `operator.enabled`, ADR
 0235), which also makes a project or a warehouse as git's (`POST /management/v1/projects` or `/management/v1/warehouses`
 with `managed_by: "git"`; `adopt: true` to take over one that stands, which is otherwise refused 409 and left as it
 stood), reads one git declares, and releases one (`POST /management/v1/projects/{id}/release`,
-`/management/v1/warehouses/{id}/release`). A warehouse's bucket carries its mark, the bucket tag `rask.warehouse=<id>`
+`/management/v1/warehouses/{id}/release`). A warehouse's bucket carries its mark, the bucket tag `sjobod.warehouse=<id>`
 the catalog writes on a bucket it makes, and a create over a bucket that already stands is admitted only on that mark:
 a bucket made outside the catalog (one the platform provisioned ahead, say) is taken over only by a create that adds
 `adopt_bucket: true`, which asks `can_adopt_bucket` on the estate root and writes the mark, and a bucket marked for
 another warehouse is refused 409 whatever the create says. A create the storage probe refuses takes its mark off the
 bucket it adopted and keeps the bucket's other tags; where the store does not take that, the catalog logs
-`warehouse_bucket_not_given_back` and the tag is yours to remove. The rask operator's resource carries no such field: a bucket
-a declared warehouse names is made by the catalog, or stands already with the tag `rask.warehouse=<warehouse id>`, which
+`warehouse_bucket_not_given_back` and the tag is yours to remove. The Sjöbod operator's resource carries no such field: a bucket
+a declared warehouse names is made by the catalog, or stands already with the tag `sjobod.warehouse=<warehouse id>`, which
 the catalog takes with no step by hand. A platform that makes its own buckets sets that tag when it makes one. Only a
 bucket without the tag needs the estate's administrator, who adopts it once before git declares the warehouse.
 The catalog's canned policy grants `s3:GetBucketTagging` and `s3:PutBucketTagging` for this; a platform store
@@ -283,10 +283,10 @@ estate declaration names no declaring identity (`operator.enabled: false`), noth
 identity marked, so the catalog's tick releases every marked project, warehouse and role to its doors.
 
 **Taking an estate down.** Delete the tenant resources first and wait until none is left (`kubectl delete -f <tenant
-files>` returns then), next `helm uninstall rask-operator`, then the lakehouse (`helm uninstall rask`), and last the four
-`rask.dev` resource definitions, which `helm uninstall rask-operator-crds` keeps: `kubectl delete crd` removes them with
+files>` returns then), next `helm uninstall sjobod-operator`, then the lakehouse (`helm uninstall sjobod`), and last the four
+`sjobod.dev` resource definitions, which `helm uninstall sjobod-operator-crds` keeps: `kubectl delete crd` removes them with
 any resource of theirs still standing. With the operator gone first, a deleted resource and its namespace stay
-`Terminating` on a `rask.dev/...` finalizer and nothing reports why. With the lakehouse gone first they stay so too,
+`Terminating` on a `sjobod.dev/...` finalizer and nothing reports why. With the lakehouse gone first they stay so too,
 while the operator asks a catalog that does not answer: a deleted resource reads `Ready=False` reason
 `CatalogUnreachable`. One that is not deleted keeps the `Ready` the catalog last answered, and its `CatalogAnswered`
 condition reads `False`. Installing the missing part again lets both finish, within one `recheckSeconds`. A deleted project waits for the
@@ -294,8 +294,8 @@ warehouse, role and grant resources that name it, and a deleted warehouse or rol
 reads `Ready=False` reason `DependentsRemain`, naming them.
 
 **Deleting one tenant's namespace.** The operator holds its rights in a watched namespace through a Role and RoleBinding
-its chart renders there (`rask-operator`), and no right across the cluster. Deleting the namespace deletes those two with
-everything else, in no set order, so a tenant resource may be left on its `rask.dev/...` finalizer with an operator that
+its chart renders there (`sjobod-operator`), and no right across the cluster. Deleting the namespace deletes those two with
+everything else, in no set order, so a tenant resource may be left on its `sjobod.dev/...` finalizer with an operator that
 may no longer read it. Take the tenant down in this order:
 
 1. Delete the resources and wait until none is left:
@@ -310,12 +310,12 @@ create in a namespace being deleted. Give the operator the same rights across th
 Role of a namespace it still watches (its release's own, say), then take them back:
 
 ```sh
-kubectl -n <release namespace> get role rask-operator -o json \
-  | jq '{apiVersion, kind: "ClusterRole", metadata: {name: "rask-operator-finishing"}, rules}' | kubectl apply -f -
-kubectl create clusterrolebinding rask-operator-finishing --clusterrole=rask-operator-finishing \
-  --serviceaccount=<release namespace>:rask-operator
+kubectl -n <release namespace> get role sjobod-operator -o json \
+  | jq '{apiVersion, kind: "ClusterRole", metadata: {name: "sjobod-operator-finishing"}, rules}' | kubectl apply -f -
+kubectl create clusterrolebinding sjobod-operator-finishing --clusterrole=sjobod-operator-finishing \
+  --serviceaccount=<release namespace>:sjobod-operator
 kubectl wait --for=delete namespace/<namespace> --timeout=15m
-kubectl delete clusterrolebinding,clusterrole rask-operator-finishing
+kubectl delete clusterrolebinding,clusterrole sjobod-operator-finishing
 ```
 
 The operator tries each resource again within its `recheckSeconds`, so nothing is restarted. Do not remove the finalizers
@@ -325,7 +325,7 @@ with no resource left to release it, so its doors refuse everyone until a resour
 **Grants the declaring identity makes.** The identity hands out a rung on a project, a warehouse or a namespace at the
 object's own grant door (`POST .../access/grant` and `.../access/revoke`, and a project's `PUT`/`DELETE .../members`),
 admitted on `can_declare_grants` on the estate root in place of the object's own grant rung; a table's rungs and the estate's own warehouse, with every name in it, are not its to hand out on, and it may not name itself (403 code 15). Every rung it asks for is recorded in
-`rask.declared_grants` under `source = 'identity'`, so `access/declared` lists it and the identity stops asking for it:
+`sjobod.declared_grants` under `source = 'identity'`, so `access/declared` lists it and the identity stops asking for it:
 one the store lacked with `written = true`, before its tuple is written, and one somebody already held, granted at a
 door, with `written = false`, left as it stands. Its revoke removes a tuple it wrote; of a rung it found it drops the
 record and leaves the tuple, and it answers 200 for either and for a rung it never asked for, changing nothing, so a
@@ -361,7 +361,7 @@ to write or delete one:
 
 ```sh
 curl -sS -H "Authorization: Bearer $TOKEN" \
-  "$EDGE/api/catalog/management/v1/access/tuples?object=estate:rask"
+  "$EDGE/api/catalog/management/v1/access/tuples?object=estate:sjobod"
 ```
 
 where each migration the store has run is a `tuple_migration:<id>` user on the relation `tuple_migration`. A migration
@@ -434,11 +434,11 @@ then `kubectl describe` the one that is not Ready). Its `CatalogAnswered` condit
 the operator last asked: while it is `False`, `Ready` is what the catalog said before. A resource that failed is tried
 again after a wait that grows to `recheckSeconds` (300 by default) and no further. From outside:
 
-- the operator's gauge `rask.operator.resources` counts the resources by `rask.operator.kind` and `rask.operator.ready`,
+- the operator's gauge `sjobod.operator.resources` counts the resources by `sjobod.operator.kind` and `sjobod.operator.ready`,
   and the alert `LakehouseResourcesNotReady` fires on a kind that has held one not Ready for 15 minutes. The replica holding
   the lease reports it, so with no operator running there is no series and no alert;
 - each reconcile is one trace of the operator's: the span `reconcile <Kind>`, with the resource in `k8s.namespace.name` and
-  `rask.operator.resource.name`, and beneath it the catalog calls it made. One that failed has the status `ERROR` and names
+  `sjobod.operator.resource.name`, and beneath it the catalog calls it made. One that failed has the status `ERROR` and names
   what failed in `error.type` (`CatalogUnavailable`, `Conflict`, …);
 - Argo CD calls a resource of a kind it does not know Healthy. `deploy/argocd/lakehouse-health.yaml` teaches it the four
   kinds, and the platform merges it into its `argocd-cm`
@@ -469,7 +469,7 @@ credential, the bus account's signing key and write access to the secret store, 
 The NATS operator's declarative `Stream` and `Consumer` CRDs could replace the stream Job that declares every stream and
 durable consumer (§ 7; no service creates one). The Job converges each
 object to its declared config on every reconcile and retires the consumers git no longer declares; NACK would remove a
-boot-ordering foot-gun, nothing more, and it would be the platform's operator, not rask's. NACK deletes a stream when its
+boot-ordering foot-gun, nothing more, and it would be the platform's operator, not Sjöbod's. NACK deletes a stream when its
 resource is deleted, unless the resource sets `preventDelete`, so each of these would have to set it.
 
 ## 4 · Does Lance need an operator story?
@@ -535,8 +535,8 @@ with it remains to verify). On the dev OpenBao, with its pod Ready (2/2) and not
 replacement carries a pair over only from an outgoing pod that is serving a seeded store (LH-347):
 
 ```
-kubectl exec deploy/rask-openbao -c seed -- bao kv metadata delete secret/signing-key-<key>
-kubectl rollout restart deploy/rask-openbao
+kubectl exec deploy/sjobod-openbao -c seed -- bao kv metadata delete secret/signing-key-<key>
+kubectl rollout restart deploy/sjobod-openbao
 ```
 
 The seed in the replacement pod finds the list without its key, mints, prepends the new public key and keeps one
@@ -565,7 +565,7 @@ read that reaches the store (a holder reading its key again, as the signing key'
 refused and logged `secret_store_read_failed`, and readiness reports `secret-store: unavailable` as `degraded`, which
 keeps the pod in rotation (`lakehouse.governed.secrets`; held offline by
 `packages/lakehouse/tests/test_a_process_reads_its_secrets_from_the_store_as_itself.py`). Measured 2026-11-14 on helm
-rev 8 (openbao/openbao:2.2.0; `kubectl rollout restart deploy/rask-openbao` at 10:33:00 UTC): the
+rev 8 (openbao/openbao:2.2.0; `kubectl rollout restart deploy/sjobod-openbao` at 10:33:00 UTC): the
 replacement was Ready 21 s later with every signing pair and bus user carried (18 of the store's 20 secrets
 byte-identical, the other two the seed's own marker and the re-packed archive of the same bus root), each of the six
 lakehouse pods logged `secret_store_token_dropped` and `secret_store_logged_in` on its first pass after that (1 to 6 s
@@ -582,15 +582,15 @@ meet this case: the outgoing pod left the Service as the replacement joined it, 
 replacement that mints a new bus root still needs the NATS pods restarted and the stream Job run again (§ 7).
 
 **Reading it back.** Logged in to the store as an app's own account and role (a token from
-`kubectl create token <release>-sa-<app> --audience rask-openbao`, presented at `auth/kubernetes/login` as
+`kubectl create token <release>-sa-<app> --audience sjobod-openbao`, presented at `auth/kubernetes/login` as
 `<release>-<app>`), `signing-key-<its key>` reads with a `seed` field, every other identity's key is refused 403, and
 `signing-public-<key>` reads for that signer and for every verifier.
 `tests/e2e-py/test_each_app_reads_only_its_own_secrets.py` asks exactly this of a deployed estate.
 
 ## 7 · Bus users: a session per pod, no stored credential (XC-078, XC-199)
 
-The NATS bus is a prerequisite rask never installs (ADR 0153, XC-129); development runs it from `deploy/fixtures/nats`
-(release `nats`, Service `rask-nats`). It runs in operator mode, and each connection may publish and subscribe only what
+The NATS bus is a prerequisite Sjöbod never installs (ADR 0153, XC-129); development runs it from `deploy/fixtures/nats`
+(release `nats`, Service `sjobod-nats`). It runs in operator mode, and each connection may publish and subscribe only what
 its user's row of `nats.auth.users` (values.yaml) grants. There is one user per connection a service opens: `catalog` publishes and takes its deliveries on a
 connection of its own as that user (`lakehouse.events.bus`), whose
 replies arrive under `_INBOX_<user>`, a prefix the table grants to that user alone; `maintenance-worker` works the queue
@@ -604,15 +604,15 @@ and is issued only while that flag is on.
 theirs from the chart (`catalog` -> `<release>-sa-catalog`,
 `maintenance-worker` -> `<release>-sa-maintenance`, `admin` -> `<release>-sa-jobs`), and a row supplied by values names
 its own with `serviceAccount` (a ServiceAccount of the release's namespace, never one the lakehouse renders or
-`default`). Its pod projects the ServiceAccount token for the audience `nats.auth.audience` (default `rask-bus`, 600 s,
-at `/var/run/secrets/rask/identity/<audience>/token`, `lance.busIdentity`) and presents it as the connection's token,
+`default`). Its pod projects the ServiceAccount token for the audience `nats.auth.audience` (default `sjobod-bus`, 600 s,
+at `/var/run/secrets/sjobod/identity/<audience>/token`, `lance.busIdentity`) and presents it as the connection's token,
 under the user's name, over TLS. The bus hands the connection to its signer, which checks the token with a TokenReview
 for that audience and answers with a session as that user that ends within `nats.auth.sessionSeconds` (default 300,
 at least 60 and below 600), signed by that user's scoped signing key; the bus enforces the key's scope, which is the
 user's row. The client asks for a new session shortly before the old one ends, on the same connection (`lakehouse.events.bus`;
 the maintenance worker's queue does the same in `maintenance.services.queue`). No `nats-user-<user>` secret exists for a
-session user: none is minted, read, mounted or attested. The pod is given `RASK_BUS_URL`, `RASK_BUS_USER`,
-`RASK_BUS_TOKEN_FILE`, `RASK_BUS_SESSION_SECONDS` and, with `nats.ca.configMap`, `RASK_BUS_CA_FILE` (`lance.busEnv`).
+session user: none is minted, read, mounted or attested. The pod is given `SJOBOD_BUS_URL`, `SJOBOD_BUS_USER`,
+`SJOBOD_BUS_TOKEN_FILE`, `SJOBOD_BUS_SESSION_SECONDS` and, with `nats.ca.configMap`, `SJOBOD_BUS_CA_FILE` (`lance.busEnv`).
 The stream Job runs `nats` with `NATS_TOKEN` read from the projected token file on every call and
 `--connection-name admin`.
 
@@ -648,7 +648,7 @@ crosses unencrypted, where anyone on the path can write it. Against a server tha
 token is sent (`packages/lakehouse/tests/test_a_process_publishes_to_the_bus_as_itself.py`, on nats-py 2.17.0): the pods
 stay unconnected, and the catalog says `bus_not_connected`.
 
-**Production (owner ruling R1): the platform runs NATS, its TLS, its signer and its store; rask owns no trust root.**
+**Production (owner ruling R1): the platform runs NATS, its TLS, its signer and its store; Sjöbod owns no trust root.**
 Name the bus in `nats.url` (`tls://`), its CA in `nats.ca`, and have the signer read ConfigMap
 `<release>-nats-permissions`: for every session user it admits a token of that ServiceAccount for the audience, only
 under that user's name, with a session of at most `sessionSeconds` signed by a signing key scoped to the user's row; a
@@ -659,14 +659,14 @@ and route credential are the platform's.
 
 **The dev OpenBao mints the fixture bus's trust root.** It writes `nats-server` (operator, system account,
 `resolver_preload`, the `default_sentinel`), `nats-route` and `nats-callout`, which the fixture's ExternalSecrets read into
-the server's config and the stand-in signer through rask's SecretStore. The trust root `nats-root` holds the operator, the
+the server's config and the stand-in signer through Sjöbod's SecretStore. The trust root `nats-root` holds the operator, the
 SYS, APP and AUTH accounts and their keys. In APP the seed converges one scoped signing key per session user (role: the
 user's name; scope: its row), re-scoping the same key when a row changes and removing the key of a user that is no
 session user, which closes that user's sessions. In AUTH it keeps the signer's user `callout`, a bearer `sentinel` denied
 every subject (the server's `default_sentinel`, so a pod presents no NATS JWT), one signing key for the signer's answers,
 and the callout naming `callout` and APP. It issues each static user's JWT and seed as `nats-user-<user>`, keeping a
 user's key and credential while its grants match (issuing a changed grant under the same key and revoking the old
-credential, and a new pair for a user whose stored seed is unreadable), revokes every static user rask stops issuing, and
+credential, and a new pair for a user whose stored seed is unreadable), revokes every static user Sjöbod stops issuing, and
 writes the bundle before its readiness key. A replacement with no outgoing pod mints a new root: a server in operator
 mode then refuses every client until the NATS pods restart onto the new `nats-server`, and that restart starts an empty
 JetStream. After any non-surge OpenBao replacement, restart the NATS pods (the signer reads its keys from `nats-callout`
@@ -674,26 +674,26 @@ through its own ExternalSecret) and rerun the stream Job; each service's own con
 
 **The dev estate runs the bus like a platform's.** `make k3s-up` installs the NATS fixture with `nats.auth.server=true`
 (`k3s-fixtures` in the Makefile): operator mode, TLS on the client port from a CA and certificate the fixture makes once
-and keeps (Secret `rask-nats-tls`; the CA alone in ConfigMap `rask-nats-ca`, which `deploy/values-local.yaml` names in
-`nats.ca.configMap` beside `nats.url: tls://rask-nats:4222`), and the stand-in signer `rask-nats-signer`
+and keeps (Secret `sjobod-nats-tls`; the CA alone in ConfigMap `sjobod-nats-ca`, which `deploy/values-local.yaml` names in
+`nats.ca.configMap` beside `nats.url: tls://sjobod-nats:4222`), and the stand-in signer `sjobod-nats-signer`
 (`deploy/fixtures/nats/callout`, two replicas, bound to `system:auth-delegator` for the TokenReview). The development
 object store publishes its events over the same CA (`events.busCa`, `deploy/fixtures/rustfs`) as the static user
 `object-store`. The stand-in logs one line per decision (user, ServiceAccount, granted or the reason it refused) and never
-a token. On an empty cluster the fixture's servers and signer start once rask's release has seeded the dev store, so its
+a token. On an empty cluster the fixture's servers and signer start once Sjöbod's release has seeded the dev store, so its
 install does not wait for them (`WAIT=false`) and `make k3s-up` waits for them at its end.
 
 **Switching operator mode on (or after a trust-root change)** takes the bus down for a few minutes, because a reload
 cannot change the operator or the system account and a pod restarted alone into operator mode cannot join the others:
-quiesce (`catalog_events_owed_owed` at 0); `kubectl scale statefulset/rask-nats --replicas=0` and wait until no NATS pod exists; run
+quiesce (`catalog_events_owed_owed` at 0); `kubectl scale statefulset/sjobod-nats --replicas=0` and wait until no NATS pod exists; run
 `make k3s-up`, whose `k3s-fixtures` installs the fixture with `nats.auth.server=true` and restores the three replicas
-together (each waits for ESO's `rask-nats-auth`) and whose stream Job runs as `admin` and recreates the streams and
+together (each waits for ESO's `sjobod-nats-auth`) and whose stream Job runs as `admin` and recreates the streams and
 their durable consumers empty; each service's own connection opens again by itself, and its consumer is pulled again once
 the stream Job has declared it. ON AN ESTATE WHOSE STORE HOLDS NO SIGNER YET (the first switch), the fixture's servers
-and signer wait for secrets that rask's own seed mints, so the order is: scale the bus to 0; install the fixture in
+and signer wait for secrets that Sjöbod's own seed mints, so the order is: scale the bus to 0; install the fixture in
 operator mode without waiting on it (`scripts/fixtures.sh nats -- --set nats.auth.server=true`, which makes the CA and
-the TLS Secret at once and leaves the pods waiting for `rask-nats-auth`); upgrade rask, whose seed mints AUTH, the
+the TLS Secret at once and leaves the pods waiting for `sjobod-nats-auth`); upgrade Sjöbod, whose seed mints AUTH, the
 sentinel, the signer's user and each session user's key in place; then have ESO read them
-(`kubectl annotate externalsecret rask-nats-auth rask-nats-signer rask-nats-signer-keys force-sync=$(date +%s) --overwrite`),
+(`kubectl annotate externalsecret sjobod-nats-auth sjobod-nats-signer sjobod-nats-signer-keys force-sync=$(date +%s) --overwrite`),
 after which the three servers and the signer start and the stream Job declares the streams.
 Measured on the dev estate, 2026-11-15, helm revisions 13 and 14: the bus was away 23 minutes, most of it a signer that
 could not read its own credential (497acf5d1); no service pod restarted, and each connected within a minute of the
@@ -707,7 +707,7 @@ the servers), the server asks its signer about each open connection again, witho
 the signer refuses (`no token presented`) and the server closes the connection. A service opens a new one in-process the
 same second (`bus_connection_ended`, then `bus_connected`); a maintenance worker ends its process and starts again (ADR
 0198). Measured on the dev estate, 2026-11-15 10:30:59 and 10:31:06 UTC, nats-server 2.15.2: every session user refused
-once per reload and connected again inside the second. ESO refreshes the fixture's Secrets every minute (`rask.refreshInterval` in
+once per reload and connected again inside the second. ESO refreshes the fixture's Secrets every minute (`sjobod.refreshInterval` in
 `deploy/fixtures/nats/chart/values.yaml`), so a changed row reaches the bus and the signer within about two minutes, or
 at once with the `force-sync` annotation above.
 
@@ -722,15 +722,15 @@ Ask the bus for a session as `admin` the way the stream Job does, with a token f
 it:
 
 ```
-kubectl get configmap rask-nats-ca -o jsonpath='{.data.ca\.crt}' | kubectl exec -i deploy/rask-nats-box -- sh -c 'umask 077; cat > /tmp/ca.crt'
-kubectl create token <release>-sa-jobs --audience rask-bus --duration 10m \
-  | kubectl exec -i deploy/rask-nats-box -- sh -c 'NATS_TOKEN=$(cat) nats --no-context --server tls://rask-nats:4222 --connection-name admin --tlsfirst --tlsca /tmp/ca.crt consumer rm <STREAM> <consumer> -f'
-kubectl exec deploy/rask-nats-box -- rm -f /tmp/ca.crt
+kubectl get configmap sjobod-nats-ca -o jsonpath='{.data.ca\.crt}' | kubectl exec -i deploy/sjobod-nats-box -- sh -c 'umask 077; cat > /tmp/ca.crt'
+kubectl create token <release>-sa-jobs --audience sjobod-bus --duration 10m \
+  | kubectl exec -i deploy/sjobod-nats-box -- sh -c 'NATS_TOKEN=$(cat) nats --no-context --server tls://sjobod-nats:4222 --connection-name admin --tlsfirst --tlsca /tmp/ca.crt consumer rm <STREAM> <consumer> -f'
+kubectl exec deploy/sjobod-nats-box -- rm -f /tmp/ca.crt
 ```
 
 **Reading it back.** On each node's monitoring port, `/connz?auth=true` lists every client connection with an
 authorized user and none anonymous; `/connz?state=closed&auth=true` keeps short-lived ones; each connection's `name` is
-its bus user. The signer's log (`kubectl logs deploy/rask-nats-signer`) names each decision: the user, its ServiceAccount
+its bus user. The signer's log (`kubectl logs deploy/sjobod-nats-signer`) names each decision: the user, its ServiceAccount
 and granted, or the reason it refused. A connection with no token, or whose name matches no session user of the token's
 ServiceAccount, is refused and leaves the stream's last sequence unchanged; a publish on a subject outside the user's row
 is refused ("Permissions Violation") and the connection is kept.
@@ -775,7 +775,7 @@ configuration (XC-025); the dev OpenBao's administrator token is generated in-cl
   by its operator; the chart generates nothing.
 - **Never delete the OpenBao pod to make it re-seed.** A replacement with no outgoing pod re-mints every signing
   pair (§ 6) and the NATS root (§ 7, an empty JetStream). The seed's loop is the re-seed path; a rollout restart
-  (`kubectl rollout restart deploy/rask-openbao`, a surge) is the only safe replacement.
+  (`kubectl rollout restart deploy/sjobod-openbao`, a surge) is the only safe replacement.
 - **Rotating,** one class at a time, so a server learns a value only after the store and every ExternalSecret
   hold it and its consumers restart right after:
   1. Change the key of the credential's Secret, `<release>-dev-credential-<key>` (a real deployment: the field in the store), with a value
@@ -784,9 +784,9 @@ configuration (XC-025); the dev OpenBao's administrator token is generated in-cl
      with the `force-sync`
      annotation, and wait for Ready. Their refresh is otherwise `externalSecrets.refreshInterval`, and a pod
      restarted before it takes the old value.
-  3. Tell the server, when one holds the credential: `ALTER ROLE` inside the development Postgres (`rask-postgres`) from stdin for
+  3. Tell the server, when one holds the credential: `ALTER ROLE` inside the development Postgres (`sjobod-postgres`) from stdin for
      `postgres-password`;
-     restart `rask-rustfs` for `object-store-secret-key`. RustFS signs every STS session token with the root secret, so
+     restart `sjobod-rustfs` for `object-store-secret-key`. RustFS signs every STS session token with the root secret, so
      rotating root invalidates every outstanding session at once: every workload's own and every vended one. Clients
      re-vend, and a long write in flight fails.
   4. Restart the consumers at once: OpenFGA reads its mounted config file at start, so nothing rolls on its own. Postgres: OpenFGA (its migrate Job reads it at its next run).
@@ -812,11 +812,11 @@ The catalog keeps its governance records in a Postgres database of its own on th
 database when the chart runs OpenFGA, each with roles of its own. The records move into it kind by kind
 ([ADR 0230](adr/0230-the-catalogs-governance-records-live-in-postgres.md)): the principals the estate admin offboarded,
 the projects' roles, the tables' data contracts, the maintenance policies, the projects, the warehouses and the grants
-git declares are its tables (`rask.principals`, `rask.roles`, `rask.contracts`, `rask.maintenance_policies`,
-`rask.projects`, `rask.warehouses`, `rask.declared_grants`), and so is every control event the catalog owes the bus,
-written with the change it announces and kept until the bus takes it (`rask.events_owed`). The chart creates no database, no role and no grant on a server: the release
+git declares are its tables (`sjobod.principals`, `sjobod.roles`, `sjobod.contracts`, `sjobod.maintenance_policies`,
+`sjobod.projects`, `sjobod.warehouses`, `sjobod.declared_grants`), and so is every control event the catalog owes the bus,
+written with the change it announces and kept until the bus takes it (`sjobod.events_owed`). The chart creates no database, no role and no grant on a server: the release
 applies the schema, and the platform's DBA creates the database and its roles once. In development the `postgres`
-fixture's provisioning Job (`rask-postgres-provision-r<n>`) runs the same statements on every install of the fixture,
+fixture's provisioning Job (`sjobod-postgres-provision-r<n>`) runs the same statements on every install of the fixture,
 from `deploy/fixtures/postgres/chart/files/provision.sql`, which a DBA can run as it is (`psql -v migrator=... -v
 catalog=... -v maintenance=... -v issuer=... -v ender=... -v database=... -v issuer_password_file=<the issuer's password
 file> -f provision.sql`).
@@ -840,31 +840,31 @@ issuer, the one role with a password, which only the store holds.
 (`postgres.catalog.database`, `postgres.catalog.roles`) and the issuer's password the one the store's engine holds:
 
 ```sql
-CREATE ROLE rask_migrator    NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD NULL;
-CREATE ROLE rask_catalog     NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD NULL;
-CREATE ROLE rask_maintenance NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD NULL;
-CREATE ROLE rask_issuer      LOGIN NOSUPERUSER NOCREATEDB CREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '<the engine connection's password>';
-GRANT rask_migrator, rask_catalog, rask_maintenance TO rask_issuer WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
-CREATE ROLE rask_session_ender NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD NULL;
-GRANT pg_signal_backend TO rask_session_ender;
-CREATE DATABASE catalog OWNER rask_migrator;  -- any collation: every key column of the schema compares by code point (revision 0006, and each key a later revision makes)
+CREATE ROLE sjobod_migrator    NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD NULL;
+CREATE ROLE sjobod_catalog     NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD NULL;
+CREATE ROLE sjobod_maintenance NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD NULL;
+CREATE ROLE sjobod_issuer      LOGIN NOSUPERUSER NOCREATEDB CREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '<the engine connection's password>';
+GRANT sjobod_migrator, sjobod_catalog, sjobod_maintenance TO sjobod_issuer WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
+CREATE ROLE sjobod_session_ender NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD NULL;
+GRANT pg_signal_backend TO sjobod_session_ender;
+CREATE DATABASE catalog OWNER sjobod_migrator;  -- any collation: every key column of the schema compares by code point (revision 0006, and each key a later revision makes)
 REVOKE ALL ON DATABASE catalog FROM PUBLIC;
-GRANT CONNECT ON DATABASE catalog TO rask_catalog, rask_maintenance, rask_issuer;
+GRANT CONNECT ON DATABASE catalog TO sjobod_catalog, sjobod_maintenance, sjobod_issuer;
 -- for each other database on the server, unless a role of another tenant relies on PUBLIC's CONNECT there:
 REVOKE CONNECT ON DATABASE postgres FROM PUBLIC;
 -- connected to the catalog's database (\connect catalog):
-CREATE SCHEMA rask_revocation AUTHORIZATION rask_session_ender;
-REVOKE ALL ON SCHEMA rask_revocation FROM PUBLIC;
-GRANT USAGE ON SCHEMA rask_revocation TO rask_issuer;
--- then rask_revocation.end_sessions_of_dropped_roles(), exactly as provision.sql defines it: owned by
--- rask_session_ender, SECURITY DEFINER with search_path pinned, EXECUTE revoked from PUBLIC and granted to rask_issuer.
+CREATE SCHEMA sjobod_revocation AUTHORIZATION sjobod_session_ender;
+REVOKE ALL ON SCHEMA sjobod_revocation FROM PUBLIC;
+GRANT USAGE ON SCHEMA sjobod_revocation TO sjobod_issuer;
+-- then sjobod_revocation.end_sessions_of_dropped_roles(), exactly as provision.sql defines it: owned by
+-- sjobod_session_ender, SECURITY DEFINER with search_path pinned, EXECUTE revoked from PUBLIC and granted to sjobod_issuer.
 ```
 
 The issuer may grant the base roles (`ADMIN`) but neither acts as one (`SET FALSE`) nor holds what one may do (`INHERIT
 FALSE`), and it is a member of no role it creates (leave `createrole_self_grant` unset for it), so its own login is
-refused schema `rask`. The issuer holds no right to signal a session. At every revocation and every issue the engine drops
-the credential's role (at a revocation) and then calls `rask_revocation.end_sessions_of_dropped_roles()`, the one function
-the issuer may call: owned by `rask_session_ender`, a role nobody logs in as and the one holder of `pg_signal_backend`, it
+refused schema `sjobod`. The issuer holds no right to signal a session. At every revocation and every issue the engine drops
+the credential's role (at a revocation) and then calls `sjobod_revocation.end_sessions_of_dropped_roles()`, the one function
+the issuer may call: owned by `sjobod_session_ender`, a role nobody logs in as and the one holder of `pg_signal_backend`, it
 ends the sessions on the catalog's database whose login role no longer exists and takes no argument, so the issuer names
 no session it ends and reaches no other tenant's. The engine runs each statement set in one transaction, and a drop
 refuses no login until it commits (Postgres takes no lock on a role at login), so a session that logs in while its
@@ -876,12 +876,12 @@ CONNECT ... FROM PUBLIC` keeps a credential inside the catalog's database: PUBLI
 default, and an issued role reached `postgres` through it in the same measurement. On a server whose other databases
 other tenants' roles reach through PUBLIC, grant those roles `CONNECT` by name before revoking it from PUBLIC.
 
-That is all the DBA grants. The migrator owns the database, creates schema `rask` and owns every object in it; every
+That is all the DBA grants. The migrator owns the database, creates schema `sjobod` and owns every object in it; every
 other grant is made by the revision that creates the table, so least privilege is reviewed in git with the table
 (`services/catalog/src/catalog/migrations/versions/`). The catalog's role writes the governance records, the provenance and
 the events owed; maintenance's reads what it judges a table by, writes its own rows (its due list, its cadence stamps, each
 pass's outcome) and the holds both services take, deletes the records of a commit's files once it has checked them, and owes
-the bus its events in the same table as the catalog. `\dp rask.*`
+the bus its events in the same table as the catalog. `\dp sjobod.*`
 on the server lists what stands.
 
 A door that announces a change made in OpenFGA or the object store writes its events
@@ -907,7 +907,7 @@ and write each engine role the release renders, from the ConfigMap `<release>-se
 bao secrets enable -path=database database
 bao write database/config/<release>-catalog plugin_name=postgresql-database-plugin \
   connection_url='postgresql://{{username}}:{{password}}@<postgres.externalHost>:5432/catalog?sslmode=verify-full' \
-  username=rask_issuer password=@<the issuer's password file> \
+  username=sjobod_issuer password=@<the issuer's password file> \
   allowed_roles=<release>-catalog,<release>-migrator,<release>-maintenance password_authentication=scram-sha-256
 bao write database/roles/<release>-catalog @database-role-<release>-catalog.json      # and -migrator, -maintenance
 bao write -f database/rotate-root/<release>-catalog                                    # then only the store knows the issuer's password
@@ -936,7 +936,7 @@ store revokes a lease when the token that read it expires, so a token shorter th
 `<release>-database-maintenance` log in to the store AS the consumer (Kubernetes auth with a token for that consumer's own
 ServiceAccount and `openbao.identity.audience`) and read its `creds` path, and the ExternalSecrets of the same names write
 the answer's `username` and `password` into Secrets the catalog's pods and maintenance's mount as files at
-`/var/run/secrets/rask/database`, never as environment. The migration Job logs in as `<release>-sa-catalog-migrate`, is
+`/var/run/secrets/sjobod/database`, never as environment. The migration Job logs in as `<release>-sa-catalog-migrate`, is
 issued a credential that lives the Job's deadline, holds it in memory, and revokes its own login when it ends. No
 migrator credential exists between releases and none is in a Secret. A run stopped by SIGTERM (the Job's deadline, an
 eviction, a drain) revokes it as a failed run does; only one killed outright (SIGKILL, a lost node) leaves its credential
@@ -954,7 +954,7 @@ the engine drops each role when its lease ends (measured 2026-11-29 on revision 
 pairs and the one its release's changed ExternalSecret issued, nine). ESO stamps each credential with the time it
 issued it (the file `issued_at`, the ExternalSecret's template), and each pool exports that time
 (`database.credential.issued`) beside the refresh git declares (`database.credential.refresh`, given to the pod as
-`RASK_DATABASE_CREDENTIALS_REFRESH_SECONDS`). `DatabaseCredentialNotRenewed` pages when the oldest replica's credential
+`SJOBOD_DATABASE_CREDENTIALS_REFRESH_SECONDS`). `DatabaseCredentialNotRenewed` pages when the oldest replica's credential
 is older than two refreshes for 5 minutes, about twenty-five minutes before its lease ends at the chart's defaults, and
 `DatabaseCredentialUndated` warns when a pool exports no stamp at all. The stamp travels with the credential, so a pod
 started during a stall reports the age the credential really has. The
@@ -962,13 +962,13 @@ kubelet updates the mounted files, and a catalog pod reads both from one snapsho
 and replaces a pooled connection after `postgres.catalog.pool.recycleSeconds` (900 s), so each connection is used inside
 its credential's life with no restart; the render refuses `recycleSeconds + refreshSeconds + 120 +
 catalog.requestDeadlineSeconds >= ttlSeconds`. Every connection acts as its base role
-(`-c role=`, `RASK_DATABASE_ROLE`), so what the migrator creates belongs to `rask_migrator` and a dropped credential owns
+(`-c role=`, `SJOBOD_DATABASE_ROLE`), so what the migrator creates belongs to `sjobod_migrator` and a dropped credential owns
 nothing. Every connection requires SCRAM (`require_auth=scram-sha-256`): the server must authenticate the issued roles with
 `scram-sha-256`, as the engine's `password_authentication=scram-sha-256` stores their verifiers, and the client refuses a
 server that asks for the password in clear or admits a login with none. Every pod dials the platform's Postgres over TLS
-it verifies (`sslmode=verify-full`, `RASK_DATABASE_SSLMODE`): the server must present a certificate valid for
+it verifies (`sslmode=verify-full`, `SJOBOD_DATABASE_SSLMODE`): the server must present a certificate valid for
 `postgres.externalHost`, signed by a root in the image's trust store or by the CA the ConfigMap `postgres.tls.ca.configMap`
-holds (key `postgres.tls.ca.key`), which each pod that dials it mounts (`RASK_DATABASE_SSLROOTCERT`); a server that
+holds (key `postgres.tls.ca.key`), which each pod that dials it mounts (`SJOBOD_DATABASE_SSLROOTCERT`); a server that
 offers no TLS, or one whose certificate that root does not sign for the host, is refused before any credential is shown.
 The image's trust store is its own `ca-certificates` bundle (`SSL_CERT_FILE`), which the OpenSSL psycopg-binary bundles
 reads for `system`. An object store under a private CA replaces it in the catalog and worker containers with the bundle the
@@ -1017,7 +1017,7 @@ deadline. It retries a server that refuses its connection for 600 s. Its log end
   engine connection or roles, or the network path (`postgres.egress`) is not in place.
 
 There are no down migrations. **A rollback** is a git revert of the release's image to an image whose head is at or
-above the schema's floor (`SELECT serves_from FROM rask.schema_floor`): its Job applies nothing and its pods start
+above the schema's floor (`SELECT serves_from FROM sjobod.schema_floor`): its Job applies nothing and its pods start
 against the newer schema. An image below the floor, or one built before revision `0033` (which has no floor code and
 refuses every schema ahead of it), refuses to start, as below, until a release at least as new as the floor is applied.
 
@@ -1136,7 +1136,7 @@ clients:
 
 The issuer's password is the store's, so in development the client's own provisioning reads it from
 `clients/<id>/kv/<conn>-issuer` (as a role whose policy grants that read) and creates the issuer with it, as the
-lakehouse's own fixture creates `rask_issuer` with the password its seed holds (§ 9). A connection is written with
+lakehouse's own fixture creates `sjobod_issuer` with the password its seed holds (§ 9). A connection is written with
 `verify_connection=false`, so the store takes it before the issuer exists and the first issue connects. Pinned by
 `tests/chart/test_the_dev_store_converges_what_a_clients_values_declare.py`, which converges a client's file against a
 real store and Postgres and removes it again.
@@ -1148,7 +1148,7 @@ and `target_session_attrs`, each once, with no `%`, `#` or second `?` (a percent
 file the server opens, measured), and a connection with `caFrom` gets `sslrootcert=<clientCasPath>/<id>.<conn>.pem`
 appended, a file ESO copies from the client's own namespace. A namespace is one client's: two entries naming it are
 refused. Per client that declares a CA, the fixture renders its own ServiceAccount, SecretStore, ExternalSecret and
-Secret, each `rask-openbao-client-cas-<id>`: the SecretStore reads the client's namespace (Kubernetes provider, the API
+Secret, each `sjobod-openbao-client-cas-<id>`: the SecretStore reads the client's namespace (Kubernetes provider, the API
 server verified against `kube-root-ca.crt`) as that ServiceAccount, which holds no other grant, and the store's server
 and its seed mount every client's Secret as one optional source of a projected volume, so a client whose copy has not
 arrived holds up no other. A copy that holds a private key is refused. **The client's own repository grants that read**
@@ -1157,16 +1157,16 @@ to its own reader, on its one CA Secret and nothing else:
 ```yaml
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
-metadata: {name: rask-openbao-reads-the-postgres-ca, namespace: acme}
+metadata: {name: sjobod-openbao-reads-the-postgres-ca, namespace: acme}
 rules:
   - {apiGroups: [""], resources: [secrets], resourceNames: [acme-postgres-ca], verbs: [get]}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
-metadata: {name: rask-openbao-reads-the-postgres-ca, namespace: acme}
-roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: rask-openbao-reads-the-postgres-ca}
+metadata: {name: sjobod-openbao-reads-the-postgres-ca, namespace: acme}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: sjobod-openbao-reads-the-postgres-ca}
 subjects:
-  - {kind: ServiceAccount, name: rask-openbao-client-cas-acme, namespace: default}
+  - {kind: ServiceAccount, name: sjobod-openbao-client-cas-acme, namespace: default}
 ```
 
 Until the copy arrives, the connection is written and issues nothing (the engine cannot verify the server), and the

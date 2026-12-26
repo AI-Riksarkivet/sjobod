@@ -109,7 +109,7 @@ def test_a_table_lives_its_whole_lifecycle_under_any_name(tenant: Tenant, name: 
     rows, _ = follow(admin, since=since, table=CATALOG_DELIMITER.join(renamed), until=lambda rows: {1, 2, 3} <= {v for _, v in scenario.writes(rows)})
     written = {int(lance_facet(row)["version"]): lineage_event(row)["outputs"] for row in rows if "version" in lance_facet(row)}
     named = {
-        version: ([output["name"] for output in outputs], [output["facets"]["rask_lance"]["tableUuid"] for output in outputs])
+        version: ([output["name"] for output in outputs], [output["facets"]["sjobod_lance"]["tableUuid"] for output in outputs])
         for version, outputs in written.items()
     }
     assert {version: named[version] for version in (1, 2, 3)} == {

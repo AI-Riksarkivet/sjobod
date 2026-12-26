@@ -1,4 +1,4 @@
-"""The process's logs: one level, from `RASK_LOG_LEVEL`, and one handler that writes every record to stdout.
+"""The process's logs: one level, from `SJOBOD_LOG_LEVEL`, and one handler that writes every record to stdout.
 
 Call `setup_logging` before anything else in a process.
 """
@@ -15,7 +15,7 @@ from lakehouse.process.correlation import CorrelationFilter
 
 #: The packages whose loggers follow the level. Never add a client's.
 _LAKEHOUSE_LOGGERS: Final = ("catalog", "maintenance", "lakehouse")
-_HANDLER_NAME: Final = "rask-stdout"
+_HANDLER_NAME: Final = "sjobod-stdout"
 _FORMAT: Final = "%(asctime)s %(levelname)-7s %(name)s [%(trace_id)s] — %(message)s"
 
 # The fields a record carries that its caller did not pass: the ones the standard library sets, read off a real record; the
@@ -37,7 +37,7 @@ class LogSettings(BaseSettings):
 
     model_config = SettingsConfigDict(extra="ignore", frozen=True)
 
-    level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = Field(default="INFO", alias="RASK_LOG_LEVEL")
+    level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = Field(default="INFO", alias="SJOBOD_LOG_LEVEL")
 
     @field_validator("level", mode="before")
     @classmethod
@@ -67,7 +67,7 @@ def setup_logging() -> None:
     repeat, so it never goes below WARNING.
 
     Raises:
-        pydantic.ValidationError: `RASK_LOG_LEVEL` names no level.
+        pydantic.ValidationError: `SJOBOD_LOG_LEVEL` names no level.
     """
     level = logging.getLevelNamesMapping()[LogSettings().level]
     for name in _LAKEHOUSE_LOGGERS:

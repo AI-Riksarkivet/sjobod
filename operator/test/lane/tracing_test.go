@@ -11,8 +11,8 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
-	raskv1alpha1 "rask.dev/operator/api/v1alpha1"
-	"rask.dev/operator/internal/controller"
+	sjobodv1alpha1 "sjobod.dev/operator/api/v1alpha1"
+	"sjobod.dev/operator/internal/controller"
 )
 
 // tracedKinds are the kinds of which a resource called name was reconciled in a trace of its own that holds a catalog
@@ -48,7 +48,7 @@ func TestEachReconcileIsOneTraceThatHoldsItsCatalogCalls(t *testing.T) {
 	declareProject(t, namespace, resource, "lane-traced")
 	warehouseReady(t, applyWarehouse(t, namespace, resource, ofProject(resource, "lane-traced-wh")))
 	roleReady(t, applyRole(t, namespace, resource, inProject(resource, "readers")))
-	grantReady(t, applyGrant(t, namespace, resource, raskv1alpha1.LakehouseGrantSpec{
+	grantReady(t, applyGrant(t, namespace, resource, sjobodv1alpha1.LakehouseGrantSpec{
 		Target: onProject(resource), Relation: "member", Principal: bob,
 	}))
 

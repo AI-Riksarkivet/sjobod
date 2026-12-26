@@ -14,5 +14,5 @@ together, and the module must compile and list its functions at the new version 
   `dagger.lock` with `scripts/dagger.sh lock update`, and re-runs `make dagger-engine` on each host.
 - `dagger.lock` pins, by digest, every image and git ref the module's lanes resolve from a tag, so a lane runs what git
   names and not what a tag points at that day. Dagger adds an entry for a lookup it has none for.
-- The engine is named `rask-dagger-engine`, outside the `dagger-engine-*` prefix every Dagger CLI on a host clears when it
+- The engine is named `sjobod-dagger-engine`, outside the `dagger-engine-*` prefix every Dagger CLI on a host clears when it
   starts an engine of its own (measured on 0.21.8 and 1.0.0), and other repositories on the host keep theirs.

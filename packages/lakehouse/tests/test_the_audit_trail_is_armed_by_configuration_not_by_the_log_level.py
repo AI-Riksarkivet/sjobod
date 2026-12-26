@@ -1,6 +1,6 @@
-"""`RASK_AUDIT_ENABLED` alone decides whether a service writes its audit trail.
+"""`SJOBOD_AUDIT_ENABLED` alone decides whether a service writes its audit trail.
 
-The trail is a logger, and one whose level is not set takes the root's, which `RASK_LOG_LEVEL` sets.
+The trail is a logger, and one whose level is not set takes the root's, which `SJOBOD_LOG_LEVEL` sets.
 """
 
 import logging
@@ -56,9 +56,9 @@ def test_the_flag_can_turn_the_trail_off_even_at_info() -> None:
 
 
 def test_the_trail_survives_a_quieter_app_log_level() -> None:
-    """An operator who sets `RASK_LOG_LEVEL=WARNING` wants fewer log lines, and must not lose the audit evidence."""
+    """An operator who sets `SJOBOD_LOG_LEVEL=WARNING` wants fewer log lines, and must not lose the audit evidence."""
     _lakehouse_app(audit_enabled=True)
     logging.getLogger().setLevel(logging.WARNING)
     assert logging.getLogger(AUDIT_LOGGER).isEnabledFor(logging.INFO), (
-        "RASK_LOG_LEVEL=WARNING silenced the audit stream, so raising the app's log level deletes the compliance trail"
+        "SJOBOD_LOG_LEVEL=WARNING silenced the audit stream, so raising the app's log level deletes the compliance trail"
     )

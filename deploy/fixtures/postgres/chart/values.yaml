@@ -1,31 +1,31 @@
 # NOT FOR PRODUCTION (deploy/fixtures/README.md).
 
-# -- The Service and StatefulSet name: `<rask release>-postgres`, which rask's chart dials under `postgres.enabled`.
-name: rask-postgres
+# -- The Service and StatefulSet name: `<Sjöbod release>-postgres`, which Sjöbod's chart dials under `postgres.enabled`.
+name: sjobod-postgres
 image: postgres:19.0@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
-# -- The Service's port: rask's `postgres.port`.
+# -- The Service's port: Sjöbod's `postgres.port`.
 port: 5432
-# -- The role OpenFGA connects as: rask's `postgres.user`.
+# -- The role OpenFGA connects as: Sjöbod's `postgres.user`.
 user: lance
-# -- The one database the server is initialised with, OpenFGA's: rask's `postgres.database`.
+# -- The one database the server is initialised with, OpenFGA's: Sjöbod's `postgres.database`.
 database: openfga
-# Must equal rask's `postgres.catalog`. The provisioning Job converges them on every install (files/provision.sql).
+# Must equal Sjöbod's `postgres.catalog`. The provisioning Job converges them on every install (files/provision.sql).
 catalog:
-  # -- The catalog's database, owned by the migrator role: rask's `postgres.catalog.database`.
+  # -- The catalog's database, owned by the migrator role: Sjöbod's `postgres.catalog.database`.
   database: catalog
-  # -- The base roles, which cannot log in, and the issuer the store's database engine logs in as: rask's `postgres.catalog.roles`.
-  roles: { migrator: rask_migrator, catalog: rask_catalog, maintenance: rask_maintenance, issuer: rask_issuer, ender: rask_session_ender }
+  # -- The base roles, which cannot log in, and the issuer the store's database engine logs in as: Sjöbod's `postgres.catalog.roles`.
+  roles: { migrator: sjobod_migrator, catalog: sjobod_catalog, maintenance: sjobod_maintenance, issuer: sjobod_issuer, ender: sjobod_session_ender }
   issuer:
-    # -- The store secret holding the issuer's password (field `password`): rask's `postgres.catalog.issuer.secret`.
+    # -- The store secret holding the issuer's password (field `password`): Sjöbod's `postgres.catalog.issuer.secret`.
     secret: database-issuer
 # -- Size of the database's volume, which cannot change after install.
 storage: 1Gi
-rask:
-  # -- The rask release whose SecretStore (`<release>-vault`) holds the passwords.
-  release: rask
+sjobod:
+  # -- The Sjöbod release whose SecretStore (`<release>-vault`) holds the passwords.
+  release: sjobod
   # -- Refresh interval of the ExternalSecrets that deliver the passwords.
   refreshInterval: "1h"
-# -- The server's resources. The memory limit must hold rask's `postgres.maxConnections` under load: about 100 busy connections use more than 512Mi.
+# -- The server's resources. The memory limit must hold Sjöbod's `postgres.maxConnections` under load: about 100 busy connections use more than 512Mi.
 resources:
   requests: { cpu: 50m, memory: 128Mi }
   limits: { cpu: "1", memory: 1Gi }

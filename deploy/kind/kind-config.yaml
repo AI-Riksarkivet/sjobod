@@ -1,7 +1,7 @@
 # The throwaway cluster of `make kind-up`. It maps no host ports: reach services with `kubectl port-forward`.
 kind: Cluster
 apiVersion: kind.x-k8s.io/v1alpha4
-name: rask
+name: sjobod
 nodes:
   - role: control-plane
     # Where containerd looks for a registry's mirrors. kind resolves the path from the directory it runs in.

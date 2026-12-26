@@ -10,7 +10,7 @@ Use the OpenFGA CLI to validate and test your models.
 
 Use the OpenFGA CLI to validate and test your models.
 
-**Installation (rask):** `make bootstrap` pins the `fga` CLI into `.localbin/fga` (the Makefile's `FGA_V`), and
+**Installation (Sjöbod):** `make bootstrap` pins the `fga` CLI into `.localbin/fga` (the Makefile's `FGA_V`), and
 `make fga-test` runs the model's own suite with it. The OpenFGA server the offline suite starts is exported from its
 pinned image through Dagger by `make openfga` (`.localbin/openfga`). Never run either through docker (CLAUDE.md
 toolchain rule).

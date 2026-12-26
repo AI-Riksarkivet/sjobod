@@ -15,7 +15,7 @@ of `warehouse:acme-wh#owner` and be unable to say who granted any of them.
 
 ## The sanctioned method: join on the grant's own identity
 
-rask records provenance at the door, so **no timestamp correlation against the OpenFGA changelog is
+Sjöbod records provenance at the door, so **no timestamp correlation against the OpenFGA changelog is
 needed** — the audit row carries all four coordinates of the grant, and a review joins on those.
 
 `POST /management/v1/{type}/{id}/access/grant` (`catalog/api/v1/endpoints/access.py`) emits:
@@ -27,7 +27,7 @@ needed** — the audit row carries all four coordinates of the grant, and a revi
 | `audit.subject` | **the GRANTOR** — the verified OIDC principal that made the call |
 | `audit.grantee` | who received it (`user:bob`, or a userset like `team:x#member`) |
 | `audit.relation` | which rung (`owner` / `writer` / `reader` / …) |
-| `audit.resource` | the object as OpenFGA holds it (`table:<uuid>`: the uuid `db1$users` resolves to, its `rask.uuid` in DescribeTable — ADR 0173 §8) |
+| `audit.resource` | the object as OpenFGA holds it (`table:<uuid>`: the uuid `db1$users` resolves to, its `sjobod.uuid` in DescribeTable — ADR 0173 §8) |
 
 So the review query is a direct filter, not a correlation:
 
@@ -56,7 +56,7 @@ field set above is a test, not a convention.
   `scripts/seed_estate.py` write tuples through `fga_writes.write_tuples`, which stamps a `TupleOrigin`
   (`grant_api`, `seed`, …) but is a different row shape from the `access_grant` verb above. Read the
   origin when a grant has no `access_grant` row: it usually means the grant was *implied by creating
-  the object*, and a project's creator is then its row's `created_by` (`rask.projects`).
+  the object*, and a project's creator is then its row's `created_by` (`sjobod.projects`).
 - **Tuples written by hand** (the estate-admin editor, `fga` CLI) have no audit row by construction.
   That is the residual, and it is bounded: it requires direct store access, which is itself the
   privileged act a review should be asking about.

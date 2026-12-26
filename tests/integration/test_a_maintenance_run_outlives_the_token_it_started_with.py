@@ -41,15 +41,15 @@ def test_a_token_replaced_after_the_list_is_read_signs_the_jobs(
     tokens = {name: dex_issuer.mint(name, connector="local", audience="lance-catalog") for name in ("alice", "lister", "runner")}
     env = {
         "LANCE_CONTROL_EMIT_ENABLED": "false",
-        "RASK_OIDC_ENABLED": "true",
-        "RASK_OIDC_ISSUER": dex_issuer.issuer,
-        "RASK_OIDC_AUDIENCE": "lance-catalog",
-        "RASK_OIDC_ALLOW_INSECURE": "true",
-        "RASK_OIDC_IDP_ID": "dex",
-        "RASK_OIDC_CONNECTORS": json.dumps({"local": "dex"}),
-        "RASK_FGA_ENABLED": "true",
-        "RASK_FGA_API_URL": openfga_store.url,
-        "RASK_FGA_STORE_ID": openfga_store.store_id,
+        "SJOBOD_OIDC_ENABLED": "true",
+        "SJOBOD_OIDC_ISSUER": dex_issuer.issuer,
+        "SJOBOD_OIDC_AUDIENCE": "lance-catalog",
+        "SJOBOD_OIDC_ALLOW_INSECURE": "true",
+        "SJOBOD_OIDC_IDP_ID": "dex",
+        "SJOBOD_OIDC_CONNECTORS": json.dumps({"local": "dex"}),
+        "SJOBOD_FGA_ENABLED": "true",
+        "SJOBOD_FGA_API_URL": openfga_store.url,
+        "SJOBOD_FGA_STORE_ID": openfga_store.store_id,
     }
     openfga_store.write(("user:dex~alice", "writer", "warehouse:lance_catalog"))
     token_file = tmp_path / "token"

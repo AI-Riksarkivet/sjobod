@@ -28,8 +28,8 @@ const DESCRIBE = {
 	// One property of the table's own, and the catalog's reserved keys, which a save must not send back.
 	metadata: {
 		owner: 'data-eng',
-		'rask.data_storage_version': '2.2',
-		'rask.stable_row_ids': 'true',
+		'sjobod.data_storage_version': '2.2',
+		'sjobod.stable_row_ids': 'true',
 	},
 };
 
@@ -2038,7 +2038,7 @@ test('a classified column is marked in the schema, and Connect says so and reads
 		nullable: true,
 		metadata,
 	});
-	const ssn = field('ssn', { type: 'utf8' }, { 'rask.classification': 'pii' });
+	const ssn = field('ssn', { type: 'utf8' }, { 'sjobod.classification': 'pii' });
 	const fields = [
 		field('id', { type: 'int64' }),
 		field('person', { type: 'struct', fields: [ssn] }),
@@ -2070,7 +2070,7 @@ test('Connect copies the reader’s own token, says what it carries and when it 
 	const connect = page.getByTestId('connect');
 	await expect(connect.getByTestId('token-terms')).toHaveText(
 		// The year stands there in the last hour of one.
-		/It carries all your rights in rask and works until \d{1,2} [A-Z][a-z]{2}( \d{4})?, \d{2}:\d{2}, for whoever/,
+		/It carries all your rights in Sjöbod and works until \d{1,2} [A-Z][a-z]{2}( \d{4})?, \d{2}:\d{2}, for\s+whoever/,
 	);
 	await connect.getByRole('button', { name: 'Copy token' }).click();
 	await expect(connect.getByRole('status')).toContainText('Token copied.');

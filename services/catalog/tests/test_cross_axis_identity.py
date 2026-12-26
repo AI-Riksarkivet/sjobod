@@ -30,7 +30,7 @@ from tests.unit.named_resolver import NamedResolver
 from tests.unit.no_uuids import NO_OBJECT_UUIDS
 
 
-_DATASETS = "lance-namespace://rask.example.org/api/catalog"
+_DATASETS = "lance-namespace://sjobod.example.org/api/catalog"
 
 
 def _settings() -> Settings:
@@ -38,7 +38,7 @@ def _settings() -> Settings:
     return catalog_settings(
         root="",
         lineage_emit_enabled=True,
-        bus={"RASK_BUS_URL": "nats://bus.test:4222", "RASK_BUS_USER": "catalog", "RASK_BUS_TOKEN_FILE": "/var/run/unread"},
+        bus={"SJOBOD_BUS_URL": "nats://bus.test:4222", "SJOBOD_BUS_USER": "catalog", "SJOBOD_BUS_TOKEN_FILE": "/var/run/unread"},
         lineage_dataset_namespace=_DATASETS,
     )
 

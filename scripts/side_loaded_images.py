@@ -3,8 +3,8 @@
 
     helm template ... | uv run python scripts/side_loaded_images.py --tag dev
 
-With `image.localImages` the chart names rask's images without a registry, so one missing from the node is looked up on
-Docker Hub and its pod never starts. Upstream images such as `busybox:1.36` have no registry either, so rask's are told
+With `image.localImages` the chart names Sjöbod's images without a registry, so one missing from the node is looked up on
+Docker Hub and its pod never starts. Upstream images such as `busybox:1.36` have no registry either, so Sjöbod's are told
 apart by `--tag`, the value the render had for `image.tag`.
 """
 

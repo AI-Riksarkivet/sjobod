@@ -1,4 +1,4 @@
-module dagger/rask
+module dagger/sjobod
 
 go 1.27
 

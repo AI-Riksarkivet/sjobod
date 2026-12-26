@@ -19,7 +19,7 @@ put an in-place replace at their writer tier and keep the drop tier for a replac
 
 **What a create Overwrite may change.** Every column is the payload's to add, drop or re-type, except the table's primary
 key and the ancestors of a nested key. The payload must carry those at the table's type, or it is refused 400. Schema
-metadata under `lineage.*` and `rask.*` stays the table's. The schema it replaces is the one the request read: one another
+metadata under `lineage.*` and `sjobod.*` stays the table's. The schema it replaces is the one the request read: one another
 writer changed meanwhile answers 409 code 14, since Lance would commit the Overwrite over the change with nobody told
 (`lance_docs/lance/format/table/transaction.md` § Overwrite Compatibility), and the caller describes the table and sends it again.
 

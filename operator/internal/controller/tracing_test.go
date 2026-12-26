@@ -18,7 +18,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	"rask.dev/operator/internal/catalog"
+	"sjobod.dev/operator/internal/catalog"
 )
 
 func TestTheSpanOfAReconcileNamesItsFailureAndQuotesNothingOfIt(t *testing.T) {

@@ -42,18 +42,18 @@ def armed(catalog_database: PostgresDatabase) -> PostgresDatabase:
 
 def _armed_now(database: PostgresDatabase) -> set[str]:
     with psycopg.connect(database.url, autocommit=True) as superuser:
-        return {str(object_uuid) for (object_uuid,) in superuser.execute("SELECT object_uuid FROM rask.governed_objects WHERE protected")}
+        return {str(object_uuid) for (object_uuid,) in superuser.execute("SELECT object_uuid FROM sjobod.governed_objects WHERE protected")}
 
 
 def test_a_subtree_past_the_parameter_ceiling_is_read_in_one_statement(armed: PostgresDatabase) -> None:
-    with statements_naming("rask.governed_objects") as ran:
+    with statements_naming("sjobod.governed_objects") as ran:
         answer = asyncio.run(_read(SUBTREE))
 
     assert (answer, _armed_now(armed), len(ran)) == (ARMED, ARMED, 1)
 
 
 def test_a_subtree_past_the_parameter_ceiling_is_cleared_in_one_statement(armed: PostgresDatabase) -> None:
-    with statements_naming("rask.governed_objects") as ran:
+    with statements_naming("sjobod.governed_objects") as ran:
         asyncio.run(_clear(SUBTREE))
 
     assert (_armed_now(armed), len(ran)) == (set(), 1)

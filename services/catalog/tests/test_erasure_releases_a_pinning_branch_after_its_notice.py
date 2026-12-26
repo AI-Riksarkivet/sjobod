@@ -240,7 +240,7 @@ def _stopped(*_args: object, **_kwargs: object) -> None:
 def _owed(database: PostgresDatabase, action: str) -> list[dict[str, Any]]:
     """The `extra` of each event of `action` the catalog owes the bus."""
     with psycopg.connect(database.url, autocommit=True) as superuser:
-        rows = superuser.execute("SELECT body FROM rask.events_owed WHERE state = 'owed'").fetchall()
+        rows = superuser.execute("SELECT body FROM sjobod.events_owed WHERE state = 'owed'").fetchall()
     events = [json.loads(body) if isinstance(body, str) else body for (body,) in rows]
     return [event["extra"] for event in events if event.get("action") == action]
 
@@ -400,7 +400,7 @@ def test_a_release_the_database_refuses_leaves_the_obligation_open_and_nobody_to
         obligation = _record(client)
         erasure_job(open_by_name(ns, StorageOptions(), _TABLE_ID).uri, PREDICATE).run()
         with psycopg.connect(catalog_database.url, autocommit=True) as superuser:
-            superuser.execute("REVOKE INSERT ON rask.erasure_releases FROM rask_catalog")
+            superuser.execute("REVOKE INSERT ON sjobod.erasure_releases FROM sjobod_catalog")
 
         refused = client.post(f"/management/v1/table/db$subjects/erasure/{obligation}/verify", json={"predicate": PREDICATE})
 

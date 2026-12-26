@@ -1,4 +1,4 @@
-"""The rows of deleted branches that can still be restored (`rask.hidden_branches`).
+"""The rows of deleted branches that can still be restored (`sjobod.hidden_branches`).
 
 Deleting a Lance branch destroys every commit made on it. Within a grace period the catalog hides the branch instead: it
 removes the reference file (`_refs/branches/<name>.json`), after which Lance lists and opens the branch no more, and

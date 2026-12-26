@@ -8,13 +8,13 @@ import (
 	"slices"
 	"strings"
 
-	"dagger/rask/internal/dagger"
+	"dagger/sjobod/internal/dagger"
 )
 
 // upgradeFromPin is the committed pin naming the previous release's commit.
 const upgradeFromPin = "deploy/upgrade-from.yaml"
 
-// floorRevision is the revision that made the schema record its floor (`rask.schema_floor`): an image whose chain lacks
+// floorRevision is the revision that made the schema record its floor (`sjobod.schema_floor`): an image whose chain lacks
 // it has no floor code and refuses every schema ahead of it.
 const floorRevision = "0033"
 
@@ -34,7 +34,7 @@ print(" ".join(script.revision for script in ScriptDirectory.from_config(config)
 //
 // The lifecycle e2e covers namespace and table create, insert, read, update, tag and drop, with authentication off.
 // UpgradeFromPrevious covers the other records and the maintenance image.
-func (m *Rask) SchemaCompat(
+func (m *Sjobod) SchemaCompat(
 	ctx context.Context,
 	// +ignore=["**/.venv", ".git", "**/node_modules", "**/.svelte-kit", "**/.turbo",
 	//          ".localbin", ".playwright-cli", "**/test-results", "**/playwright-report",
@@ -63,7 +63,7 @@ func (m *Rask) SchemaCompat(
 	run := runToken()
 
 	identity := m.laneIdentity(src)
-	rustfs := laneRustfs(identity, "rask-schema-compat-rustfs-"+run)
+	rustfs := laneRustfs(identity, "sjobod-schema-compat-rustfs-"+run)
 	if err := m.provisionLaneStore(ctx, src, rustfs, "rustfs"); err != nil {
 		return "", err
 	}
@@ -80,7 +80,7 @@ func (m *Rask) SchemaCompat(
 	}
 
 	serving, err := onLaneRustfs(db.attach(beforeImage), rustfs, identity).
-		WithEnvVariable("RASK_LANE_INSTANCE", "serving-"+run).
+		WithEnvVariable("SJOBOD_LANE_INSTANCE", "serving-"+run).
 		AsService().
 		Start(ctx)
 	if err != nil {
@@ -127,7 +127,7 @@ func (m *Rask) SchemaCompat(
 	}
 	if restarted.starts {
 		again := onLaneRustfs(db.attach(beforeImage), rustfs, identity).
-			WithEnvVariable("RASK_LANE_INSTANCE", "restarted-"+run).
+			WithEnvVariable("SJOBOD_LANE_INSTANCE", "restarted-"+run).
 			AsService()
 		if _, err := m.previousLifecycle(ctx, before, again); err != nil {
 			return "", fmt.Errorf("the previous release's lifecycle through its restarted catalog: %w", err)
@@ -167,7 +167,7 @@ func revisionChain(ctx context.Context, image *dagger.Container) ([]string, erro
 }
 
 // previousLifecycle runs the previous release's own lifecycle e2e module, from its tree, through `catalog`.
-func (m *Rask) previousLifecycle(ctx context.Context, before *dagger.Directory, catalog *dagger.Service) (string, error) {
+func (m *Sjobod) previousLifecycle(ctx context.Context, before *dagger.Directory, catalog *dagger.Service) (string, error) {
 	return m.base(before).
 		WithServiceBinding("catalog", catalog).
 		WithEnvVariable("LANCE_REST_E2E_URL", "http://catalog:2333").
@@ -184,7 +184,7 @@ type schemaHeld struct {
 
 // schemaState reads the revision and the floor as the catalog's base role, as a pod's init step reads them.
 func (db *catalogDatabase) schemaState(ctx context.Context) (schemaHeld, error) {
-	const query = "SELECT version_num, coalesce((SELECT serves_from FROM rask.schema_floor), 'none') FROM rask.alembic_version"
+	const query = "SELECT version_num, coalesce((SELECT serves_from FROM sjobod.schema_floor), 'none') FROM sjobod.alembic_version"
 	out, err := psqlOn(db.image, db.server, db.catalog.username, db.catalog.password, db.run).
 		WithExec([]string{"sh", "-c", pgpassThen + `psql -X -q -A -t -F ' ' -v ON_ERROR_STOP=1 -c "SET ROLE $1" -c "$2"`,
 			"read", db.catalog.base, query}).
@@ -232,8 +232,8 @@ func restartVerdict(chain []string, held schemaHeld) verdict {
 // base role, and reads whether it starts: exit 0, or exit 1 on the line it refused with.
 func restartPrevious(ctx context.Context, db *catalogDatabase, image *dagger.Container, run string) (verdict, error) {
 	wait := onDatabase(image, db.server, db.catalog).
-		WithEnvVariable("RASK_DATABASE_SCHEMA_WAIT_SECONDS", "30").
-		WithEnvVariable("RASK_LANE_INSTANCE", "restart-"+run).
+		WithEnvVariable("SJOBOD_DATABASE_SCHEMA_WAIT_SECONDS", "30").
+		WithEnvVariable("SJOBOD_LANE_INSTANCE", "restart-"+run).
 		WithExec([]string{"python", "-m", "catalog.schema", "wait"}, dagger.ContainerWithExecOpts{Expect: dagger.ReturnTypeAny})
 	code, err := wait.ExitCode(ctx)
 	if err != nil {

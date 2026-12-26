@@ -72,10 +72,10 @@
 				{classified.length} of its columns are classified.
 			{/if}
 			It reads the rows itself and sends them to whoever may read the table. Set
-			<code class="font-mono">RASK_TOKEN</code> to your bearer and run this.
+			<code class="font-mono">SJOBOD_TOKEN</code> to your bearer and run this.
 		{:else}
 			Any engine reaches this {kind} through the catalog's Lance REST namespace, signed in as you. Set
-			<code class="font-mono">RASK_TOKEN</code> to your bearer and run one of these.
+			<code class="font-mono">SJOBOD_TOKEN</code> to your bearer and run one of these.
 		{/if}
 	</p>
 	{#if auth.session}
@@ -85,8 +85,8 @@
 					<KeyRound aria-hidden="true" /> Copy token
 				</Button>
 				<p class="text-muted-foreground max-w-[78ch] text-sm" data-testid="token-terms">
-					It carries all your rights in rask and works {ending(auth.session.expiresAt)}, for whoever
-					holds it.
+					It carries all your rights in Sjöbod and works {ending(auth.session.expiresAt)}, for
+					whoever holds it.
 				</p>
 			</div>
 			{#if copied}

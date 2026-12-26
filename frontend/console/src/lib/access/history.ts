@@ -5,7 +5,7 @@
 import * as v from 'valibot';
 import { questionIn, questionQuery, type Question } from './question.ts';
 
-const KEY = 'rask.access.history.v1';
+const KEY = 'sjobod.access.history.v1';
 const MAX = 12;
 /** What is kept: the query of each question. Anything else under the key reads as nothing asked. */
 const KeptSchema = v.fallback(

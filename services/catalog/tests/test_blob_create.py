@@ -89,7 +89,7 @@ def test_overwrite_replaces_existing_blob_table(tmp_path: Path, catalog_pool: Da
         table=_blob_table([b"z"]),
         mode="overwrite",
         overwriting=door_table(ns, control, ["db", "o1"], database=catalog_pool),
-        transaction_properties={"rask.author": "alice", "rask.operation": "overwrite_table"},
+        transaction_properties={"sjobod.author": "alice", "sjobod.operation": "overwrite_table"},
     )
 
     dataset = _open(ns, ["db", "o1"])
@@ -114,7 +114,7 @@ def test_a_blob_overwrite_of_a_table_at_an_older_file_version_is_the_callers_mis
         create,
         mode="overwrite",
         overwriting=door_table(ns, control, ["db", "o1"], database=catalog_pool),
-        transaction_properties={"rask.author": "alice", "rask.operation": "overwrite_table"},
+        transaction_properties={"sjobod.author": "alice", "sjobod.operation": "overwrite_table"},
     )
 
     with pytest.raises(InvalidInputError, match=r"needs data files at version 2\.2"):

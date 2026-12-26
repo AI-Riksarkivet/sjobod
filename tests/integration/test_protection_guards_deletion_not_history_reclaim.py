@@ -126,7 +126,7 @@ def test_force_ends_a_protected_object_and_the_ending_deletes_its_row(
     assert answer.status_code == 200, answer.text
     assert _standing(estate, kind, name) is None, f"{door} left the {kind} standing"
     with psycopg.connect(catalog_database.url, autocommit=True) as superuser:
-        left = superuser.execute("SELECT protected, residue FROM rask.governed_objects WHERE kind = %s", (kind,)).fetchall()
+        left = superuser.execute("SELECT protected, residue FROM sjobod.governed_objects WHERE kind = %s", (kind,)).fetchall()
     assert left == ([(False, True)] if kind == "table" else []), "the ending left the object's row, or its protection"
 
 
@@ -190,7 +190,7 @@ def test_a_protected_table_serves_the_door_that_reclaims_its_history(
 def recoverable(monkeypatch: pytest.MonkeyPatch) -> None:
     """Dropped tables can be undropped for a week, and the catalog has two database connections, for two requests at once."""
     monkeypatch.setenv("LANCE_TRASH_GRACE_DAYS", "7")
-    monkeypatch.setenv("RASK_DATABASE_POOL_SIZE", "2")
+    monkeypatch.setenv("SJOBOD_DATABASE_POOL_SIZE", "2")
     get_settings.cache_clear()
 
 
@@ -229,7 +229,7 @@ def test_a_protection_racing_a_step_that_takes_a_tables_name_away_never_leaves_a
         "protection": lambda: estate.post(f"/management/v1/table/{TABLE}/protection", json={"protected": True}),
     }
     with psycopg.connect(catalog_database.url) as holder, ThreadPoolExecutor(max_workers=2) as pool:
-        holder.execute("SELECT 1 FROM rask.governed_objects WHERE object_uuid = %s FOR UPDATE", (uuid,))
+        holder.execute("SELECT 1 FROM sjobod.governed_objects WHERE object_uuid = %s FOR UPDATE", (uuid,))
         asked: dict[str, Any] = {first: pool.submit(doors[first])}
         until_waiting_on_a_lock(catalog_database, 1, unless=asked[first].done)
         asked[second] = pool.submit(doors[second])
@@ -241,6 +241,6 @@ def test_a_protection_racing_a_step_that_takes_a_tables_name_away_never_leaves_a
         door: answer.text for door, answer in answered.items()
     }
     with psycopg.connect(catalog_database.url) as connection:
-        row = connection.execute("SELECT protected, dropped_at IS NOT NULL FROM rask.governed_objects WHERE object_uuid = %s", (uuid,)).fetchone()
+        row = connection.execute("SELECT protected, dropped_at IS NOT NULL FROM sjobod.governed_objects WHERE object_uuid = %s", (uuid,)).fetchone()
     standing = "stands" if _standing(estate, "table", TABLE) == uuid else None
     assert (standing, *(row or ())) == left

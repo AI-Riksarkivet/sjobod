@@ -1,6 +1,6 @@
-"""The code names no reference product: fail when a code file names a product rask's design research reads.
+"""The code names no reference product: fail when a code file names a product Sjöbod's design research reads.
 
-A comment gives rask's own reason. The comparison with another product belongs in `docs/`, which this does not judge.
+A comment gives Sjöbod's own reason. The comparison with another product belongs in `docs/`, which this does not judge.
 """
 
 import argparse

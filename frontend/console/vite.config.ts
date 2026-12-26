@@ -73,7 +73,7 @@ function consoleConfig(): Plugin {
 
 // The Gateway that `/api/*` is forwarded to. `make dev-k3s` port-forwards the cluster's to :8080, where it
 // also serves the dev issuer at `/dex`.
-const EDGE = process.env.RASK_EDGE_URL ?? 'http://localhost:8080';
+const EDGE = process.env.SJOBOD_EDGE_URL ?? 'http://localhost:8080';
 const proxy: Record<string, ProxyOptions> = { '/api': { target: EDGE, changeOrigin: true } };
 
 export default defineConfig({

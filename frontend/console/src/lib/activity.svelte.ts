@@ -14,7 +14,7 @@ import { auth } from './auth.svelte.ts';
 export const MAX_ENTRIES = 100;
 export const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
-const KEY_PREFIX = 'rask.activity:';
+const KEY_PREFIX = 'sjobod.activity:';
 /** The one log of a stack that signs nobody in. */
 const ANONYMOUS = '';
 /** The log of a page whose sign-in is still completing; never written to storage. */

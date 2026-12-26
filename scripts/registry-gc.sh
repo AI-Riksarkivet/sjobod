@@ -6,13 +6,13 @@
 # the rest in each repository.
 set -euo pipefail
 
-REG="${RASK_REGISTRY:-localhost:5000}"
-KEEP="${RASK_REGISTRY_KEEP:-2}"
-REGISTRY_NAMESPACE="${RASK_REGISTRY_NAMESPACE:-dev-registry}"
-PINS="${RASK_REGISTRY_PINS:-deploy/values-live-pins.yaml}"
+REG="${SJOBOD_REGISTRY:-localhost:5000}"
+KEEP="${SJOBOD_REGISTRY_KEEP:-2}"
+REGISTRY_NAMESPACE="${SJOBOD_REGISTRY_NAMESPACE:-dev-registry}"
+PINS="${SJOBOD_REGISTRY_PINS:-deploy/values-live-pins.yaml}"
 KUBECONFIG_PATH="${KUBECONFIG:-$HOME/.kube/k3s.yaml}"
 # Another cluster's kubeconfig would protect that cluster's images and delete the ones in use here.
-EXPECT_CONTEXT="${RASK_EXPECT_CONTEXT:-default}"
+EXPECT_CONTEXT="${SJOBOD_EXPECT_CONTEXT:-default}"
 
 actual="$(KUBECONFIG="$KUBECONFIG_PATH" kubectl config current-context 2>/dev/null || echo '<none>')"
 if [[ "$actual" != "$EXPECT_CONTEXT" ]]; then
@@ -28,10 +28,10 @@ in_use=$(KUBECONFIG="$KUBECONFIG_PATH" kubectl get pods,deployments,statefulsets
 
 # A dry run prints what it would keep and delete.
 dry_run=()
-[[ -z "${RASK_REGISTRY_DRY_RUN:-}" ]] || dry_run=(--dry-run)
+[[ -z "${SJOBOD_REGISTRY_DRY_RUN:-}" ]] || dry_run=(--dry-run)
 uv run --no-sync python scripts/registry_gc_plan.py --registry "$REG" --keep "$KEEP" --pins "$PINS" "${dry_run[@]}" <<<"$in_use"
 [[ ${#dry_run[@]} -eq 0 ]] || exit 0
 
 echo ">> sweeping blobs"
-KUBECONFIG="$KUBECONFIG_PATH" kubectl -n "$REGISTRY_NAMESPACE" exec deploy/rask-registry -- registry garbage-collect --delete-untagged /etc/docker/registry/config.yml 2>&1 | tail -3
-echo ">> registry now $(KUBECONFIG="$KUBECONFIG_PATH" kubectl -n "$REGISTRY_NAMESPACE" exec deploy/rask-registry -- du -sh /var/lib/registry 2>/dev/null | cut -f1)"
+KUBECONFIG="$KUBECONFIG_PATH" kubectl -n "$REGISTRY_NAMESPACE" exec deploy/sjobod-registry -- registry garbage-collect --delete-untagged /etc/docker/registry/config.yml 2>&1 | tail -3
+echo ">> registry now $(KUBECONFIG="$KUBECONFIG_PATH" kubectl -n "$REGISTRY_NAMESPACE" exec deploy/sjobod-registry -- du -sh /var/lib/registry 2>/dev/null | cut -f1)"

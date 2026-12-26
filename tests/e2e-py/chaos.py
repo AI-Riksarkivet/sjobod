@@ -36,7 +36,7 @@ from catalog.core.config import CatalogReadBounds
 from lakehouse.governed.signing_key import MAX_REFRESH_SECONDS
 
 
-RELEASE = os.environ.get("LANCE_E2E_RELEASE", "rask")
+RELEASE = os.environ.get("LANCE_E2E_RELEASE", "sjobod")
 #: The Kubernetes namespace the release runs in; empty means the current context's.
 KUBE_NAMESPACE = os.environ.get("LANCE_E2E_RELEASE_NAMESPACE", "")
 #: How long a pod may take to go, or a workload to roll back out, before the drill gives up.
@@ -54,10 +54,10 @@ OPENFGA = f"{RELEASE}-openfga"
 BUS_CLIENTS = (CATALOG, CATALOG_ROWS)
 #: The dev fixtures standing in for the platform's dependencies.
 #: The object store's StatefulSet (`deploy/fixtures/rustfs`), which the store drill scales to zero.
-STORE = os.environ.get("LANCE_E2E_STORE_WORKLOAD", "rask-rustfs")
-BUS = os.environ.get("LANCE_E2E_BUS_WORKLOAD", "rask-nats")
-ISSUER = os.environ.get("LANCE_E2E_ISSUER_SERVICE", "rask-dex")
-SECRET_STORE = os.environ.get("LANCE_E2E_SECRET_STORE_WORKLOAD", "rask-openbao")
+STORE = os.environ.get("LANCE_E2E_STORE_WORKLOAD", "sjobod-rustfs")
+BUS = os.environ.get("LANCE_E2E_BUS_WORKLOAD", "sjobod-nats")
+ISSUER = os.environ.get("LANCE_E2E_ISSUER_SERVICE", "sjobod-dex")
+SECRET_STORE = os.environ.get("LANCE_E2E_SECRET_STORE_WORKLOAD", "sjobod-openbao")
 
 CATALOG_URL = os.environ.get("LANCE_E2E_CATALOG_URL", "").rstrip("/")
 STORE_URL = os.environ.get("LANCE_E2E_S3", "").rstrip("/")
@@ -140,7 +140,7 @@ def endpoints(service: str) -> list[str]:
 
 
 #: The label a cut Service's selector asks for, which no pod carries.
-CUT_LABEL = "rask.dev/chaos-cut"
+CUT_LABEL = "sjobod.dev/chaos-cut"
 
 
 @contextmanager
@@ -356,7 +356,7 @@ def store_answers() -> bool:
     """Whether the object store is ready to serve S3 at the address the suites reach it at.
 
     Readiness, not liveness: RustFS answers `/health/live` 200 while its S3 API still answers 503 during start-up
-    (`.claude/skills/rask-rustfs/references/operations.md`), so a liveness reading calls the store back before a
+    (`.claude/skills/sjobod-rustfs/references/operations.md`), so a liveness reading calls the store back before a
     request against it can succeed.
     """
     try:

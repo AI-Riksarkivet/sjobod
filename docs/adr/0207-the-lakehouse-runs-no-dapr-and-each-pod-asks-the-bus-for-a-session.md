@@ -17,7 +17,7 @@ A sidecar gave the lakehouse three things: a bus client, secret reads and fixed 
 ## Decision
 
 1. **No lakehouse pod runs a sidecar**, the chart renders no `dapr.io` object, and no lakehouse package imports `dapr`. The
-   `rask-dapr` skill says where each need is met instead.
+   `sjobod-dapr` skill says where each need is met instead.
 2. **The bus is each process's own connection** (`lakehouse.events.bus`). Each event goes out under its own message id inside a
    CloudEvent the lakehouse builds. Deliveries are pulled from durable consumers the chart's stream Job declares. Each catalog
    replica follows the control topic by reading the stream by sequence, with no consumer on the bus.

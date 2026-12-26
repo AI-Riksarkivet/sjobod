@@ -1,7 +1,7 @@
 # 0229. A deleted branch is hidden whole until its deadline (2026-11-24)
 
 **Status:** accepted, amended by [ADR 0230](0230-the-catalogs-governance-records-live-in-postgres.md): the record of a hidden branch
-is a row of the catalog's database, `rask.hidden_branches`.
+is a row of the catalog's database, `sjobod.hidden_branches`.
 
 ## Context
 

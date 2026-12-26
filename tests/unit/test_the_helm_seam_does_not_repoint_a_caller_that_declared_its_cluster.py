@@ -1,6 +1,6 @@
 """`scripts/helm.sh` falls back to the kubeconfig of k3s only for a caller who means that cluster.
 
-A caller names the cluster it means in `RASK_EXPECT_CONTEXT`. Without the check, the script that deploys to a throwaway
+A caller names the cluster it means in `SJOBOD_EXPECT_CONTEXT`. Without the check, the script that deploys to a throwaway
 kind cluster could upgrade the development release instead. `kubectl` and `helm` are stubs, and HOME is the test's own.
 """
 
@@ -55,7 +55,7 @@ def _run(tmp_path: Path, *args: str, env_extra: dict[str, str]) -> tuple[subproc
         path.chmod(0o755)
     seen = tmp_path / "kubeconfig-seen"
     env = {
-        **{k: v for k, v in os.environ.items() if k not in ("KUBECONFIG", "RASK_EXPECT_CONTEXT")},
+        **{k: v for k, v in os.environ.items() if k not in ("KUBECONFIG", "SJOBOD_EXPECT_CONTEXT")},
         "HOME": str(_home(tmp_path)),
         "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
         "STUB_KUBECONFIG_SEEN": str(seen),
@@ -73,9 +73,9 @@ def test_a_declared_caller_keeps_its_own_kubeconfig(tmp_path: Path) -> None:
         tmp_path,
         "upgrade",
         "--install",
-        "rask",
+        "sjobod",
         "./chart",
-        env_extra={"RASK_EXPECT_CONTEXT": "kind-rask", "STUB_CONTEXT": "kind-rask", "KUBECONFIG": str(kube)},
+        env_extra={"SJOBOD_EXPECT_CONTEXT": "kind-sjobod", "STUB_CONTEXT": "kind-sjobod", "KUBECONFIG": str(kube)},
     )
 
     assert done.returncode == 0, f"a correctly declared caller was refused:\n{done.stderr}"
@@ -85,7 +85,7 @@ def test_a_declared_caller_keeps_its_own_kubeconfig(tmp_path: Path) -> None:
 def test_a_declared_caller_with_no_kubeconfig_is_not_handed_the_live_estates(tmp_path: Path) -> None:
     """It is left to the default of `kubectl`."""
     _k3s_kubeconfig(tmp_path)
-    done, seen = _run(tmp_path, "upgrade", "rask", "./chart", env_extra={"RASK_EXPECT_CONTEXT": "kind-rask", "STUB_CONTEXT": "kind-rask"})
+    done, seen = _run(tmp_path, "upgrade", "sjobod", "./chart", env_extra={"SJOBOD_EXPECT_CONTEXT": "kind-sjobod", "STUB_CONTEXT": "kind-sjobod"})
 
     assert (done.returncode, seen) == (0, "<unset>"), f"a declared caller was handed the live estate's kubeconfig: {seen!r}\n{done.stderr}"
 
@@ -97,13 +97,13 @@ def test_a_genuine_context_mismatch_is_still_refused(tmp_path: Path) -> None:
     done, _ = _run(
         tmp_path,
         "upgrade",
-        "rask",
+        "sjobod",
         "./chart",
-        env_extra={"RASK_EXPECT_CONTEXT": "kind-rask", "STUB_CONTEXT": "k3s-live", "KUBECONFIG": str(kube)},
+        env_extra={"SJOBOD_EXPECT_CONTEXT": "kind-sjobod", "STUB_CONTEXT": "k3s-live", "KUBECONFIG": str(kube)},
     )
 
     assert done.returncode != 0, "a declared caller was allowed to mutate the wrong cluster"
-    assert "kind-rask" in done.stderr and "k3s-live" in done.stderr, done.stderr
+    assert "kind-sjobod" in done.stderr and "k3s-live" in done.stderr, done.stderr
 
 
 def test_an_unreadable_kubeconfig_says_so_instead_of_blaming_the_context(tmp_path: Path) -> None:
@@ -111,9 +111,9 @@ def test_an_unreadable_kubeconfig_says_so_instead_of_blaming_the_context(tmp_pat
     done, _ = _run(
         tmp_path,
         "upgrade",
-        "rask",
+        "sjobod",
         "./chart",
-        env_extra={"RASK_EXPECT_CONTEXT": "kind-rask", "KUBECONFIG": str(tmp_path / "does-not-exist")},
+        env_extra={"SJOBOD_EXPECT_CONTEXT": "kind-sjobod", "KUBECONFIG": str(tmp_path / "does-not-exist")},
     )
 
     assert done.returncode != 0
@@ -129,11 +129,11 @@ def test_a_read_only_subcommand_still_bypasses_everything(tmp_path: Path, subcom
 
 
 def test_a_caller_declaring_the_context_the_default_serves_still_gets_it(tmp_path: Path) -> None:
-    """Scripts that mean the k3s cluster say `RASK_EXPECT_CONTEXT=default` and set no KUBECONFIG."""
+    """Scripts that mean the k3s cluster say `SJOBOD_EXPECT_CONTEXT=default` and set no KUBECONFIG."""
     k3s = _k3s_kubeconfig(tmp_path)
 
     done, seen = _run(
-        tmp_path, "upgrade", "rask", "./chart", env_extra={"RASK_EXPECT_CONTEXT": "default", "STUB_CONTEXT": "default", "STUB_K3S_CONTEXT": "default"}
+        tmp_path, "upgrade", "sjobod", "./chart", env_extra={"SJOBOD_EXPECT_CONTEXT": "default", "STUB_CONTEXT": "default", "STUB_K3S_CONTEXT": "default"}
     )
 
     assert (done.returncode, seen) == (0, str(k3s)), f"a caller declaring the context the default serves was not given it: {seen!r}\n{done.stderr}"
@@ -147,9 +147,9 @@ def test_a_caller_that_set_a_kubeconfig_keeps_it_even_when_the_default_would_ser
     done, seen = _run(
         tmp_path,
         "upgrade",
-        "rask",
+        "sjobod",
         "./chart",
-        env_extra={"RASK_EXPECT_CONTEXT": "default", "STUB_CONTEXT": "default", "STUB_K3S_CONTEXT": "default", "KUBECONFIG": str(kube)},
+        env_extra={"SJOBOD_EXPECT_CONTEXT": "default", "STUB_CONTEXT": "default", "STUB_K3S_CONTEXT": "default", "KUBECONFIG": str(kube)},
     )
 
     assert done.returncode == 0, done.stderr

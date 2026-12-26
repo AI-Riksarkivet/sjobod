@@ -11,7 +11,7 @@ prefix except that column". The spec's data operations are the server-mediated a
 
 ## Decision
 
-- `can_read_data` reads every column. A column carrying `rask.classification` decides only how bytes leave the store:
+- `can_read_data` reads every column. A column carrying `sjobod.classification` decides only how bytes leave the store:
   through the catalog's data operations, never by a vended credential. The vend answers `server_mediated`.
 - Refusing to vend for a classified table when the caller sets `vend_credentials=true` deviates from the spec's SHOULD.
   The deviation is deliberate, and the refusal states it. The answer names the store without a key.

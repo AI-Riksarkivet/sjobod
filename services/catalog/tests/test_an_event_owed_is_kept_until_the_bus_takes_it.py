@@ -87,12 +87,12 @@ def _estate(  # noqa: PLR0913 — the root conftest's fixtures and the relay's p
         database_url=catalog_database.url,
         LANCE_S3_ENDPOINT=moto_url,
         LANCE_CONTROL_EMIT_ENABLED="true",
-        RASK_BUS_URL="nats://bus.test:4222",
-        RASK_BUS_USER="catalog",
+        SJOBOD_BUS_URL="nats://bus.test:4222",
+        SJOBOD_BUS_USER="catalog",
         LANCE_EVENTS_RELAY_PERIOD_SECONDS=relay_period,
         **env,
     ) as catalog:
-        catalog.store.write((catalog.person("root"), "admin", "estate:rask"))
+        catalog.store.write((catalog.person("root"), "admin", "estate:sjobod"))
         yield _Estate(catalog, bus, catalog_database)
 
 
@@ -126,7 +126,7 @@ def test_a_change_that_rolled_back_produces_no_event(estate: _Estate) -> None:
     catalog = estate.catalog
     assert catalog.create_in_the_estate("root", "db").status_code == 200
     with psycopg.connect(estate.database.url, autocommit=True) as superuser:
-        superuser.execute("REVOKE INSERT, UPDATE ON rask.maintenance_policies FROM rask_catalog")
+        superuser.execute("REVOKE INSERT, UPDATE ON sjobod.maintenance_policies FROM sjobod_catalog")
 
     refused = catalog.client.post("/management/v1/namespace/lance_catalog$db/policy/set", json={"retain_versions": 3}, headers=catalog.bearer("root"))
     estate.relay()
@@ -225,7 +225,7 @@ def test_a_refused_event_is_listed_at_its_door_and_sent_once_asked_for_again_or_
     gone_again = catalog.client.delete(f"/management/v1/events-owed/{ended['event_id']}", headers=root)
     estate.relay()
 
-    assert [(event["type"], event["refusal"].split(":")[0]) for event in (kept, ended)] == [("rask.catalog.control.namespace_created.v1", reason)] * 2
+    assert [(event["type"], event["refusal"].split(":")[0]) for event in (kept, ended)] == [("sjobod.catalog.control.namespace_created.v1", reason)] * 2
     assert (retried.status_code, retried.json()) == (200, {"event_id": kept["event_id"], "state": "owed"})
     assert ((gone.status_code, gone.json()), gone_again.status_code) == ((200, {"event_id": ended["event_id"], "state": "ended"}), 404)
     assert estate.on_the_bus() == [("namespace_created", kept["event_id"])]
@@ -258,7 +258,7 @@ def test_an_event_that_did_not_reach_the_bus_is_counted_by_why_and_whether_a_row
     at_start = undelivered_counts(reader, service="catalog", lane="control")
     estate.bus.failing = TimeoutError("the bus did not answer")
     if case == "no-row-holds-it":
-        estate.revoke("REVOKE INSERT, UPDATE ON rask.events_owed FROM rask_catalog")
+        estate.revoke("REVOKE INSERT, UPDATE ON sjobod.events_owed FROM sjobod_catalog")
 
     estate.call(emitter.emit, CatalogControlEvent(action="table_tag_updated", object_type="table", object_id="table:acme$t", actor=None))
 
@@ -339,7 +339,7 @@ def test_a_commits_announcement_is_published_held_and_counted_by_what_the_databa
         assert catalog.create_in_the_estate("root", "db").status_code == 200
         catalog.create_table("root", "lance_catalog$db$t")
         if case.row_refused:
-            estate.revoke("REVOKE INSERT, UPDATE ON rask.events_owed FROM rask_catalog")
+            estate.revoke("REVOKE INSERT, UPDATE ON sjobod.events_owed FROM sjobod_catalog")
         if case.envelope_fails:
             from catalog.services import owed_lineage
 
@@ -357,10 +357,10 @@ def test_a_commits_announcement_is_published_held_and_counted_by_what_the_databa
         inserts = [
             sent.event
             for sent in estate.bus.sent
-            if sent.topic == "lineage.events.v1" and "run" in sent.event and sent.event["run"]["facets"]["rask_lance"]["operation"] == "insert"
+            if sent.topic == "lineage.events.v1" and "run" in sent.event and sent.event["run"]["facets"]["sjobod_lance"]["operation"] == "insert"
         ]
         with psycopg.connect(estate.database.url, autocommit=True) as superuser:
-            rows = superuser.execute("SELECT count(*) FROM rask.events_owed WHERE topic = 'lineage' AND body LIKE '%insert.lance_catalog$db$t%'").fetchone()
+            rows = superuser.execute("SELECT count(*) FROM sjobod.events_owed WHERE topic = 'lineage' AND body LIKE '%insert.lance_catalog$db$t%'").fetchone()
         counts = undelivered_counts(reader, service="catalog", lane="lineage")
         dataset_namespace = get_settings().lineage_dataset_namespace
 
@@ -370,7 +370,7 @@ def test_a_commits_announcement_is_published_held_and_counted_by_what_the_databa
             event["outputs"][0]["namespace"],
             event["outputs"][0]["name"],
             event["outputs"][0]["facets"]["version"]["datasetVersion"],
-            event["run"]["facets"]["rask_author"]["sub"],
+            event["run"]["facets"]["sjobod_author"]["sub"],
         )
         for event in inserts
     ] == [(dataset_namespace, "lance_catalog$db$t", "2", "dex~root")] * case.on_the_bus
@@ -397,7 +397,7 @@ def test_a_filed_marker_the_bus_did_not_take_is_held_and_counted_as_one_a_row_ho
         dropped = catalog.client.post("/v1/table/lance_catalog$db$t/drop", json={}, headers=catalog.bearer("root"))
 
         with psycopg.connect(estate.database.url, autocommit=True) as superuser:
-            held = superuser.execute("SELECT state FROM rask.events_owed WHERE topic = 'lineage' AND body LIKE '%drop_table%'").fetchall()
+            held = superuser.execute("SELECT state FROM sjobod.events_owed WHERE topic = 'lineage' AND body LIKE '%drop_table%'").fetchall()
         counts = undelivered_counts(reader, service="catalog", lane="lineage")
 
     assert (dropped.status_code, held, counts) == (200, [("owed",)], _NOTHING | {("publish", "true"): 1}), dropped.text
@@ -424,7 +424,7 @@ def test_one_lanes_outage_holds_back_nothing_of_the_others(  # noqa: PLR0913 —
 
         bus.failing_on = lineage_topic
         with psycopg.connect(catalog_database.url, autocommit=True) as superuser:
-            rows = superuser.execute("SELECT event_id FROM rask.events_owed WHERE state = 'owed' AND topic = 'control' ORDER BY seq").fetchall()
+            rows = superuser.execute("SELECT event_id FROM sjobod.events_owed WHERE state = 'owed' AND topic = 'control' ORDER BY seq").fetchall()
         control_owed = [event_id for (event_id,) in rows]
         passes = [estate.relay() for _ in control_owed]
         control_sent = [sent.message_id for sent in bus.sent if sent.topic == CONTROL_TOPIC]

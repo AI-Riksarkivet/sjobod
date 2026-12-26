@@ -1,6 +1,6 @@
 """The trash: what a drop keeps of a table or a namespace so that an undrop can restore it.
 
-A recoverable drop leaves the table's bytes in place and marks its row in `rask.governed_objects` with a deadline. Past
+A recoverable drop leaves the table's bytes in place and marks its row in `sjobod.governed_objects` with a deadline. Past
 the deadline the object is released (its grants revoked) and then purged (its bytes deleted). A dropped object's name is
 free at once, so several trashed objects may have held the same name.
 
@@ -66,7 +66,7 @@ class TrashRecord(BaseModel):
     dropped_at: datetime
     #: Until when an undrop restores the object.
     deadline: datetime
-    #: A namespace's properties, their only copy. They include `rask.requires_run`, which only an admin may set: an undrop
+    #: A namespace's properties, their only copy. They include `sjobod.requires_run`, which only an admin may set: an undrop
     #: that lost them would let the namespace's owner shed the run rule.
     properties: dict[str, str] | None = None
     #: The uuid of the namespace the object was dropped from.

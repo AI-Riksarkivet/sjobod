@@ -55,7 +55,7 @@ __all__ = [
 ]
 
 #: A label's name: up to four parts joined by `.`, such as `pii.contact`. Lower case only, so that a name has one spelling.
-#: It ends in `\Z` because `$` also matches before a final newline, and `rask\n` would not read as the reserved name.
+#: It ends in `\Z` because `$` also matches before a final newline, and `sjobod\n` would not read as the reserved name.
 NAME_RE: Final = re.compile(r"^[a-z0-9][a-z0-9_-]{0,62}(\.[a-z0-9][a-z0-9_-]{0,62}){0,3}\Z")
 #: The most characters of a label's value.
 VALUE_MAX: Final = 256
@@ -93,12 +93,12 @@ def require_name(name: str) -> str:
     """Answer `name` if it can name a label.
 
     Raises:
-        InvalidInputError: It does not match `NAME_RE`, or it is `rask` or a name under it, which the platform keeps.
+        InvalidInputError: It does not match `NAME_RE`, or it is `sjobod` or a name under it, which the platform keeps.
     """
     if not NAME_RE.match(name):
         raise InvalidInputError(f"label name {name!r} must match {NAME_RE.pattern}")
     if f"{name}.".startswith(PLATFORM_PREFIX):
-        raise InvalidInputError(f"label name {name!r} is the platform's: names under rask are reserved")
+        raise InvalidInputError(f"label name {name!r} is the platform's: names under sjobod are reserved")
     return name
 
 

@@ -1,4 +1,4 @@
-"""The rows of the catalog's own database, schema `rask` (ADR 0230).
+"""The rows of the catalog's own database, schema `sjobod` (ADR 0230).
 
 A model does not create its table: each must match what the revisions in `catalog.migrations` create.
 """

@@ -1,27 +1,29 @@
-<h1 align="center">LA<img src="docs/assets/lagom-peepo.png" alt="" height="42" align="absmiddle">GOM</h1>
+<h1 align="center">Sjöbod</h1>
 
-<p align="center"><strong>rask</strong> — an agnostic multimodal lakehouse: Lance tables governed by a catalog, with lineage and authorization.</p>
+<p align="center"><img src="docs/assets/sjobod-picture.svg" alt="A red boathouse on a jetty by the sea, a rowing boat in front of it, and a child fishing for crabs" width="420"></p>
+
+<p align="center">An agnostic multimodal lakehouse: Lance tables governed by a catalog, with lineage and authorization.</p>
 
 > ⚠️ **Work in progress — don't use.**
 
 <!-- --8<-- [start:what] -->
-rask keeps tables of any kind of data: text, pictures, sound, video, vectors. The tables are files in your own object
+Sjöbod keeps tables of any kind of data: text, pictures, sound, video, vectors. The tables are files in your own object
 store, in the open [Lance](https://lance.org) format. People and programs reach them through one catalog. It decides who
 may read and write what, keeps older versions so that you can go back, and remembers what each table was made from.
 
-rask runs no jobs. Your pipelines run on your own compute, with the tools you like, and write through the catalog as any
+Sjöbod runs no jobs. Your pipelines run on your own compute, with the tools you like, and write through the catalog as any
 other client does.
 <!-- --8<-- [end:what] -->
 
 ![The console, showing which tables a table was made from and by which jobs](docs/assets/console/lineage.webp)
 
-*Lagom* is the Swedish word for "just the right amount". It is the design rule here: every write is governed, and nothing
-is built that is not needed.
+*Sjöbod* is the Swedish word for a boathouse: the shed by the water where fishing boats, nets and gear are kept. The
+design rule here is as plain as the building: every write is governed, and nothing is built that is not needed.
 
 <!-- --8<-- [start:parts] -->
 ## What each part does
 
-rask has four parts of its own:
+Sjöbod has four parts of its own:
 
 | Part | What it does |
 | --- | --- |
@@ -32,7 +34,7 @@ rask has four parts of its own:
 
 It stands on services your platform already runs:
 
-| Service | What rask uses it for |
+| Service | What Sjöbod uses it for |
 | --- | --- |
 | Object store (S3) | The tables' files |
 | Postgres | The catalog's records: projects, warehouses, contracts, the trash, where data came from. OpenFGA's permissions, in a database of their own. |
@@ -69,7 +71,7 @@ You need a Linux machine, [uv](https://docs.astral.sh/uv/) and [Bun](https://bun
 make install                     # the tools and every dependency
 make k3s-install                 # once: a one-machine Kubernetes (sudo)
 make dev-registry dagger-engine  # once: where images are built and kept (sudo)
-make k3s-build k3s-up            # build the images, install the stand-ins and rask
+make k3s-build k3s-up            # build the images, install the stand-ins and Sjöbod
 make k3s-operator k3s-tenants    # the operator, and the projects git declares
 ```
 
@@ -80,7 +82,7 @@ make k3s-operator k3s-tenants    # the operator, and the projects git declares
 | You want to | Read |
 | --- | --- |
 | see what the console offers | [The console](docs/getting-started/console.md) |
-| read and write tables from Python | [Use rask from Python](docs/getting-started/python.md) |
+| read and write tables from Python | [Use Sjöbod from Python](docs/getting-started/python.md) |
 | know what a write must fulfil | [Write governance](docs/WRITE-GOVERNANCE.md) and [the data contract](docs/DATA-CONTRACT.md) |
 | follow commits, or tell people about them | [Commit events](docs/COMMIT-EVENTS.md) |
 | install and run it | [Deployment](docs/architecture/deployment.md), [Operators](docs/OPERATORS.md) and [the on-call runbook](docs/runbooks/RUNBOOK-oncall.md) |

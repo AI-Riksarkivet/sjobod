@@ -47,7 +47,7 @@ BRANCH_CONTAINER: Final = "tree"
 #: The prefix of the tags that keep the versions that hidden branches start from (ADR 0229). A caller cannot write or
 #: delete one. A branch delete that can be undone writes the tag before it removes the branch's reference file, and the
 #: tag stays until the branch is listed again or its files are gone.
-HIDDEN_BRANCH_TAG_PREFIX: Final = "rask.trash."
+HIDDEN_BRANCH_TAG_PREFIX: Final = "sjobod.trash."
 
 
 def hides_a_branch(tags: Iterable[str]) -> bool:

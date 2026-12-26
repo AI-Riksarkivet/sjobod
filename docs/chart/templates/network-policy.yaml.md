@@ -45,7 +45,7 @@ their component out.
 
 ## `name: {{ include "lance.fullname" $ }}-edge-{{ $row.component }}`
 
-One policy for each service `route.yaml` publishes, from the same `rask.apiRoutes` list, open on the app port alone.
+One policy for each service `route.yaml` publishes, from the same `sjobod.apiRoutes` list, open on the app port alone.
 
 ## `values: {{- toYaml $busPeers | nindent 18 }}`
 

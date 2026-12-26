@@ -28,27 +28,27 @@ catalog understands the format. None of these does.
 
 ## Decision
 
-Keep rask's catalog, and keep it Lance-aware.
+Keep Sjöbod's catalog, and keep it Lance-aware.
 
 - The public surface is the Lance Namespace REST spec, with managed versioning and governance on `CreateTableVersion`.
-  Everything rask adds sits under `/management`.
+  Everything Sjöbod adds sits under `/management`.
 - Lakekeeper is a design reference, not a substrate. Gravitino is a conformance check for the operations it serves.
 - Versioning belongs to the format and is governed by the catalog: branches and tags are exposed under authorization, and
   no catalog-level versioning (Nessie, lakeFS) is added.
 
 The decision is conditional. A catalog of our own that serves only the registry floor is worse than Lakekeeper, which does
-the floor better. rask earns it with governance no other catalog has: governed commits on the spec's path, credentials
+the floor better. Sjöbod earns it with governance no other catalog has: governed commits on the spec's path, credentials
 scoped per base, holds for clones and branches when versions are reclaimed, rules for blobs per base, and lineage that
 carries branches and clones.
 
 ## Consequences
 
-- Putting Lakekeeper under rask means two hierarchies, one a drifting cache of the other, and two authorization models or
-  the loss of rask's (time-boxed grants, notification rights, and rights on branches, tags and restore have no place in
+- Putting Lakekeeper under Sjöbod means two hierarchies, one a drifting cache of the other, and two authorization models or
+  the loss of Sjöbod's (time-boxed grants, notification rights, and rights on branches, tags and restore have no place in
   Lakekeeper's). It also means a Rust codebase to extend, and Lance reached only through a wrapper table.
 - The risk of building is capacity, not architecture: the format-aware work is large and the spec moves. If it cannot be
-  committed to, the coherent alternative is Lakekeeper for the registry beside a thin rask service for commits and blobs,
+  committed to, the coherent alternative is Lakekeeper for the registry beside a thin Sjöbod service for commits and blobs,
   at the price of two catalogs.
-- Lineage stays rask's under every option, since none of the candidates is a lineage store.
+- Lineage stays Sjöbod's under every option, since none of the candidates is a lineage store.
 - Owning the catalog means owing what Lakekeeper ships: conditional writes, task records, storage profiles, a proven
   purge.

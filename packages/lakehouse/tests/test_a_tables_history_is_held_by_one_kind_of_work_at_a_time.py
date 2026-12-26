@@ -1,6 +1,6 @@
 """Work on a table's history, such as writing a tag or reclaiming old versions, holds it against work that would conflict.
 
-A hold is a row of `rask.history_holds`, taken by the catalog and by maintenance, each on its own pool and role.
+A hold is a row of `sjobod.history_holds`, taken by the catalog and by maintenance, each on its own pool and role.
 """
 
 import threading
@@ -73,7 +73,7 @@ def test_two_takes_at_once_that_exclude_each_other_admit_one(
 
     takers = [threading.Thread(target=take, args=pair) for pair in ((catalog_pool, HistoryWork.REFS), (maintenance_database, HistoryWork.RECLAIM))]
     with psycopg.connect(postgres_database.url) as holder:
-        holder.execute("SELECT 1 FROM rask.governed_objects WHERE object_uuid = %s FOR UPDATE", (table,))
+        holder.execute("SELECT 1 FROM sjobod.governed_objects WHERE object_uuid = %s FOR UPDATE", (table,))
         for taker in takers:
             taker.start()
         _until_waiting_on_a_lock(postgres_database, 2, unless=lambda: len(answers) == len(takers))
@@ -105,7 +105,7 @@ def test_a_holder_that_stopped_renewing_fences_the_table_for_one_hold_at_most_on
     held = seeding.history_holds(postgres_database.url, table)
     with psycopg.connect(postgres_database.url, autocommit=True) as connection:
         # Moving the take's stamps one hold back stands for one hold of time passing.
-        connection.execute("UPDATE rask.history_holds SET taken_at = taken_at - %s, expires_at = expires_at - %s WHERE table_uuid = %s", (HOLD, HOLD, table))
+        connection.execute("UPDATE sjobod.history_holds SET taken_at = taken_at - %s, expires_at = expires_at - %s WHERE table_uuid = %s", (HOLD, HOLD, table))
 
     TableHistory(database=catalog_pool, table_uuid=table).take(HistoryWork.REFS)
 

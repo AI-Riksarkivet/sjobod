@@ -12,7 +12,7 @@ is scoped but not short-lived, and it is held because a Secret was delivered.
 
 1. **One secret per reader set.** Each value is its own secret, read by exactly its readers. Two readers of one value read
    one secret, never a copy, so a rotation writes one place. `docs/architecture/deployment.md` lists them.
-2. **A service reads under its own login.** Its pod projects a ServiceAccount token for `rask-openbao`, and the service
+2. **A service reads under its own login.** Its pod projects a ServiceAccount token for `sjobod-openbao`, and the service
    presents it at the store's Kubernetes auth method as the role `<release>-<app id>`, bound to that ServiceAccount and
    audience. The role holds one policy naming exactly what the app reads. No store token exists to deliver, mount or
    rotate (`lakehouse.governed.secrets`).

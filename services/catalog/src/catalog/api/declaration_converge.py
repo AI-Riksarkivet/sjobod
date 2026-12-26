@@ -1,7 +1,7 @@
 """Brings the grants on the estate's own objects in line with the declaration file rendered from git.
 
 The file names the estate's administrators and the roles the release's services hold. Each tick grants what it asks for
-and revokes what git stopped declaring. The catalog does this itself (ADR 0235), because the rask operator, which declares
+and revokes what git stopped declaring. The catalog does this itself (ADR 0235), because the Sjöbod operator, which declares
 the tenants, must not be able to grant itself the role it does so with.
 
 A tick may be repeated, or overlap another. A grant that fails is left to the next one.

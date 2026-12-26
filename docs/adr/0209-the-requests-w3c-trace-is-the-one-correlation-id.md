@@ -4,7 +4,7 @@
 
 ## Context
 
-A correlation id of rask's own, taken from a client's header, lets text a client chose reach the audit trail unchecked, and runs
+A correlation id of Sjöbod's own, taken from a client's header, lets text a client chose reach the audit trail unchecked, and runs
 beside the trace id that every telemetry tool already reads. W3C Trace Context defines `traceparent` and `tracestate` as the
 carrier of a trace across HTTP, and CloudEvents' distributed tracing extension carries the same two on an event's envelope.
 
@@ -17,7 +17,7 @@ carrier of a trace across HTTP, and CloudEvents' distributed tracing extension c
    none is set, so a process that exports nothing still mints trace ids.
 3. **An event carries its trace on its envelope, never in its signed data.** A relay's copy runs in the trace of the request that
    caused the event rather than starting one.
-4. **A commit a catalog door makes records `rask.traceparent`** beside its other `rask.*` properties, so a commit announced late is
+4. **A commit a catalog door makes records `sjobod.traceparent`** beside its other `sjobod.*` properties, so a commit announced late is
    announced in its request's trace. A stock client's commit carries none, and a late announcement of it runs in the reconciler's
    own trace.
 

@@ -1,5 +1,5 @@
 {
 	"issuer": "/oidc",
-	"clientId": "rask-console",
+	"clientId": "sjobod-console",
 	"scopes": ["openid", "profile", "email", "offline_access", "federated:id"]
 }

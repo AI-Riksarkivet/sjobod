@@ -12,7 +12,7 @@ __all__ = ["DATABASE", "catalog_settings", "governed_settings"]
 
 #: Required by the class; no door reads it, since an app's database is the one its lifespan opened.
 DATABASE: Final[frozendict[str, Any]] = frozendict(
-    {"database_host": "unused", "database_name": "unused", "database_credentials_dir": "unused", "database_role": "rask_catalog"}
+    {"database_host": "unused", "database_name": "unused", "database_credentials_dir": "unused", "database_role": "sjobod_catalog"}
 )
 
 #: Required by the class; the local-directory backend ignores the key pair.

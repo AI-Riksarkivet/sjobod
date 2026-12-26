@@ -45,10 +45,10 @@ from tests.traces import trace_id_of
 
 
 #: The principal of the catalog's service account, which it signs as.
-CATALOG_ACCOUNT = "system:serviceaccount:default:rask-sa-catalog"
+CATALOG_ACCOUNT = "system:serviceaccount:default:sjobod-sa-catalog"
 CATALOG = f"kubernetes~{CATALOG_ACCOUNT}"
 #: That principal as an OpenFGA user, which a control event names as its actor. A user id holds one `:` only.
-CATALOG_USER = "user:kubernetes~system%3Aserviceaccount%3Adefault%3Arask-sa-catalog"
+CATALOG_USER = "user:kubernetes~system%3Aserviceaccount%3Adefault%3Asjobod-sa-catalog"
 #: The principal of a person who signed in with a password.
 PERSON = "dex~08a8684b-db88-4b73-90a9-3cd1661f5466"
 #: That person as an OpenFGA user.
@@ -112,19 +112,19 @@ def boot(  # noqa: PLR0913 — the fixtures a booted, signing catalog stands on
     `keys` is None where the catalog never reads a published list, because the store does not serve its seed. `token` is
     the caller, or None for a write nobody authenticated. The relay publishes what is owed at once.
     """
-    projected = tmp_path / "projected-rask-object-store-token"
-    projected.write_text("projected-for-rask-object-store")
+    projected = tmp_path / "projected-sjobod-object-store-token"
+    projected.write_text("projected-for-sjobod-object-store")
     env = {
         "LANCE_REST_IMPL": "dir",
         "LANCE_REST_ROOT": str(tmp_path / "warehouse"),
         "LANCE_S3_WEB_IDENTITY_TOKEN_FILE": str(projected),
         "LANCE_S3_STS_ENDPOINT": two_stores.url,
         "LANCE_S3_ASSUME_ROLE_ARN": two_stores.role_on(two_stores.estate_bucket),
-        "RASK_SIGNING_IDENTITY": CATALOG,
+        "SJOBOD_SIGNING_IDENTITY": CATALOG,
         "LANCE_LINEAGE_EMIT_ENABLED": "true",
         "LANCE_CONTROL_EMIT_ENABLED": "true",
-        "RASK_BUS_URL": "nats://bus.test:4222",
-        "RASK_BUS_USER": "catalog",
+        "SJOBOD_BUS_URL": "nats://bus.test:4222",
+        "SJOBOD_BUS_USER": "catalog",
     }
     for name, value in env.items():
         monkeypatch.setenv(name, value)
@@ -208,7 +208,7 @@ def test_a_write_nobody_authenticated_is_announced_unsigned_and_its_control_even
     pair = event_signer(CATALOG)
     client = boot(SecretStoreDouble.held({"seed": pair.seed}), SecretStoreDouble.held({"keys": pair.public}), None)
     with psycopg.connect(catalog_database.url, autocommit=True) as superuser:
-        superuser.execute("REVOKE INSERT ON rask.provenance FROM rask_catalog")
+        superuser.execute("REVOKE INSERT ON sjobod.provenance FROM sjobod_catalog")
 
     _write_a_table_and_a_row(client)
     assert client.post("/v1/table/lance_catalog$db$t/drop", json={}).status_code == 200
@@ -217,9 +217,9 @@ def test_a_write_nobody_authenticated_is_announced_unsigned_and_its_control_even
     unsigned = [event for event in lineage if SIGNATURE_FACET not in (event.get("run") or event["dataset"])["facets"]]
     assert lineage, "nothing was announced"
     assert unsigned == lineage, "an event with no author was signed, and a signature on it could never verify"
-    assert any(event["dataset"]["facets"]["rask_lance"]["operation"] == "drop_table" for event in lineage if "dataset" in event), "the drop was not announced"
+    assert any(event["dataset"]["facets"]["sjobod_lance"]["operation"] == "drop_table" for event in lineage if "dataset" in event), "the drop was not announced"
     with psycopg.connect(catalog_database.url, autocommit=True) as superuser:
-        filed = superuser.execute("SELECT count(*) FROM rask.events_owed WHERE topic = 'lineage'").fetchone()
+        filed = superuser.execute("SELECT count(*) FROM sjobod.events_owed WHERE topic = 'lineage'").fetchone()
     assert filed == (0,), "an unsigned marker was filed as a row the relay could never verify"
     # The create's and the insert's. A drop has no version to record.
     assert exported.points("catalog.provenance.unrecorded") == [({}, 2)]
@@ -235,10 +235,10 @@ def test_a_control_event_the_catalog_announced_reaches_the_feed_of_the_replica_f
 ) -> None:
     """The replica reads the event off the topic's stream and serves it only once its signature verifies."""
     for name, value in {
-        "RASK_SIGNATURE_DOORS": "enforce",
-        "RASK_EVENT_SIGNERS": [CATALOG],
-        "RASK_EVENT_DELEGATORS": [CATALOG],
-        "RASK_CONTROL_SIGNER_ROLES": {"catalog": [CATALOG]},
+        "SJOBOD_SIGNATURE_DOORS": "enforce",
+        "SJOBOD_EVENT_SIGNERS": [CATALOG],
+        "SJOBOD_EVENT_DELEGATORS": [CATALOG],
+        "SJOBOD_CONTROL_SIGNER_ROLES": {"catalog": [CATALOG]},
     }.items():
         monkeypatch.setenv(name, value if isinstance(value, str) else json.dumps(value))
     pair = event_signer(CATALOG)
@@ -257,7 +257,7 @@ def test_a_control_event_the_catalog_announced_reaches_the_feed_of_the_replica_f
 def test_every_event_and_commit_a_write_causes_carries_the_trace_of_the_request_that_caused_it(
     boot: Boot, bus: BusDouble, event_signer: Any, tmp_path: Path
 ) -> None:
-    """The trace is the one id that joins a request to what it caused. A commit records it as `rask.traceparent`, so that an
+    """The trace is the one id that joins a request to what it caused. A commit records it as `sjobod.traceparent`, so that an
     announcement that was lost can be made again under it.
     """
     pair = event_signer(CATALOG)
@@ -272,7 +272,7 @@ def test_every_event_and_commit_a_write_causes_carries_the_trace_of_the_request_
     )
     dataset = lance.dataset(str(table.location))
     transactions = {version: dataset.read_transaction(version) for version in (1, 2)}
-    commits = {version: (t.transaction_properties or {}).get("rask.traceparent") if t is not None else None for version, t in transactions.items()}
+    commits = {version: (t.transaction_properties or {}).get("sjobod.traceparent") if t is not None else None for version, t in transactions.items()}
     assert {(sent.topic, trace_id_of(sent.envelope["traceparent"])) for sent in bus.sent} == {(LINEAGE_TOPIC, _TRACE), (CONTROL_TOPIC, _TRACE)}
     assert {version: trace_id_of(traceparent) if traceparent else None for version, traceparent in commits.items()} == {1: _TRACE, 2: _TRACE}
 
@@ -311,7 +311,7 @@ def test_a_change_whose_event_the_bus_did_not_take_reaches_it_as_the_catalog_sig
     ]
     announced = _on(bus, LINEAGE_TOPIC)
     verified = [verify_signature(event, source=_Published(pair.public), signers=frozenset({CATALOG}), delegators=frozenset({CATALOG})) for event in announced]
-    assert [(event["run"]["facets"]["rask_lance"]["operation"], v.identity, v.on_behalf_of) for event, v in zip(announced, verified, strict=True)] == [
+    assert [(event["run"]["facets"]["sjobod_lance"]["operation"], v.identity, v.on_behalf_of) for event, v in zip(announced, verified, strict=True)] == [
         ("create_table", CATALOG, PERSON)
     ]
     assert [sent.message_id for sent in bus.sent] == [sent.envelope["id"] for sent in bus.sent]
@@ -321,7 +321,7 @@ def test_a_change_whose_event_the_bus_did_not_take_reaches_it_as_the_catalog_sig
 
 
 #: Another identity the estate lists as a signer, which may not sign for the catalog.
-MAINTENANCE = "kubernetes~system:serviceaccount:default:rask-sa-maintenance"
+MAINTENANCE = "kubernetes~system:serviceaccount:default:sjobod-sa-maintenance"
 
 
 def _arranged_row(database_url: str, event: dict[str, Any], *, under: str | None = None) -> str:
@@ -333,7 +333,7 @@ def _arranged_row(database_url: str, event: dict[str, Any], *, under: str | None
     envelope = lineage_envelope(event) if topic == "lineage" else control_envelope(event)
     with psycopg.connect(database_url, autocommit=True) as superuser:
         superuser.execute(
-            "INSERT INTO rask.events_owed (event_id, topic, body, state) VALUES (%s, %s, %s, 'owed')", (under or envelope.id, topic, owed_body(envelope))
+            "INSERT INTO sjobod.events_owed (event_id, topic, body, state) VALUES (%s, %s, %s, 'owed')", (under or envelope.id, topic, owed_body(envelope))
         )
     return str(under or envelope.id)
 
@@ -543,7 +543,7 @@ def test_the_relay_publishes_a_row_maintenance_signed_only_for_what_its_role_may
     published: bool,
 ) -> None:
     """Maintenance writes the events it signed as rows, and the catalog's relay sends them for it."""
-    monkeypatch.setenv("RASK_CONTROL_SIGNER_ROLES", json.dumps({"catalog": [CATALOG], "maintenance": [MAINTENANCE]}))
+    monkeypatch.setenv("SJOBOD_CONTROL_SIGNER_ROLES", json.dumps({"catalog": [CATALOG], "maintenance": [MAINTENANCE]}))
     pair, maintenance = event_signer(CATALOG), event_signer(MAINTENANCE)
     if published:  # a refused signer is refused by its role, before its keys are read
         secret_store.hold(f"signing-public-{signing_key_name(MAINTENANCE)}", SecretStoreDouble.held({"keys": maintenance.public}))

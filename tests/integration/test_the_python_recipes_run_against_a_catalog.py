@@ -35,9 +35,9 @@ def test_the_python_recipes_run_as_published(
     sign_in()
     root = tmp_path / "root"
     with governed_app(openfga_store, dex_issuer, root, monkeypatch) as app, serve(app) as url:
-        monkeypatch.setenv("RASK_CATALOG_URL", url)
-        monkeypatch.setenv("RASK_TOKEN_FILE", str(token_file))
-        monkeypatch.setenv("RASK_WAREHOUSE", GovernedCatalog.ESTATE.removeprefix("warehouse:"))
+        monkeypatch.setenv("SJOBOD_CATALOG_URL", url)
+        monkeypatch.setenv("SJOBOD_TOKEN_FILE", str(token_file))
+        monkeypatch.setenv("SJOBOD_WAREHOUSE", GovernedCatalog.ESTATE.removeprefix("warehouse:"))
         page: dict[str, Any] = {"__name__": "recipes"}
         for block in re.findall(r"^```python\n(.*?)^```$", _PAGE.read_text(), re.DOTALL | re.MULTILINE):
             exec(compile(block, str(_PAGE), "exec"), page)  # noqa: S102 — the repository's own page
@@ -48,7 +48,7 @@ def test_the_python_recipes_run_as_published(
         table = lance.dataset(namespace_client=catalog, table_id=totals)
         transactions = [table.read_transaction(version["version"]) for version in table.versions()]
         runs = [transaction.transaction_properties or {} for transaction in transactions if transaction is not None]
-        assert [(run["rask.job"], json.loads(run["rask.inputs"])) for run in runs] == [("daily-totals", [{"table": orders, "version": 1}])] * 3
+        assert [(run["sjobod.job"], json.loads(run["sjobod.inputs"])) for run in runs] == [("daily-totals", [{"table": orders, "version": 1}])] * 3
         assert (page["inserted"].version, page["resent"].version, page["version"]) == (2, 2, 3)
 
         # The answer to a commit that landed was lost, and the writer sends it again.
@@ -57,8 +57,8 @@ def test_the_python_recipes_run_as_published(
             lance.fragment.write_fragments(pa.table({"day": [4], "total": [1]}), table, mode="append", return_transaction=True),
             transaction_properties={
                 **page["run"],
-                "rask.run_id": str(uuid.uuid4()),
-                "rask.inputs": json.dumps([{"table": [*orders[:2], "absent"], "version": 1}]),
+                "sjobod.run_id": str(uuid.uuid4()),
+                "sjobod.inputs": json.dumps([{"table": [*orders[:2], "absent"], "version": 1}]),
             },
         )
         with pytest.raises(OSError, match="may or may not have been applied"):

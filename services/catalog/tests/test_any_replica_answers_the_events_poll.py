@@ -23,7 +23,7 @@ from tests.catalog_settings import catalog_settings
 from tests.secret_store_double import SecretStoreDouble
 
 
-CATALOG = "kubernetes~system:serviceaccount:default:rask-sa-catalog"
+CATALOG = "kubernetes~system:serviceaccount:default:sjobod-sa-catalog"
 
 
 def _event(n: int) -> dict[str, Any]:
@@ -68,16 +68,16 @@ def estate(
 ) -> Iterator[_Estate]:
     monkeypatch.setenv("LANCE_S3_ACCESS_KEY_ID", "k")
     monkeypatch.setenv("LANCE_S3_SECRET_ACCESS_KEY", "s")
-    monkeypatch.setenv("RASK_BUS_URL", "nats://bus.test:4222")
-    monkeypatch.setenv("RASK_BUS_USER", "catalog")
+    monkeypatch.setenv("SJOBOD_BUS_URL", "nats://bus.test:4222")
+    monkeypatch.setenv("SJOBOD_BUS_USER", "catalog")
     get_settings.cache_clear()
     signer = event_signer(CATALOG)
     settings = catalog_settings(
         LANCE_CONTROL_EMIT_ENABLED="true",
-        RASK_SIGNATURE_DOORS="enforce",
-        RASK_EVENT_SIGNERS=[CATALOG],
-        RASK_EVENT_DELEGATORS=[CATALOG],
-        RASK_CONTROL_SIGNER_ROLES={"catalog": [CATALOG]},
+        SJOBOD_SIGNATURE_DOORS="enforce",
+        SJOBOD_EVENT_SIGNERS=[CATALOG],
+        SJOBOD_EVENT_DELEGATORS=[CATALOG],
+        SJOBOD_CONTROL_SIGNER_ROLES={"catalog": [CATALOG]},
     )
     secret_store.hold(signing_public_secret(signer.identity), {"keys": signer.public})
     from catalog.api.v1.endpoints import events
@@ -146,4 +146,4 @@ def test_only_a_poll_that_delivers_or_resets_is_audited(estate: _Estate, monkeyp
     estate.bus.expire_through(3)
     estate.poll(0, cursor)
 
-    assert [(fields["delivered"], fields["reset"], fields["resource"]) for fields in audited] == [(2, False, "estate:rask"), (1, True, "estate:rask")]
+    assert [(fields["delivered"], fields["reset"], fields["resource"]) for fields in audited] == [(2, False, "estate:sjobod"), (1, True, "estate:sjobod")]

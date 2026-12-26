@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"dagger/rask/internal/dagger"
+	"dagger/sjobod/internal/dagger"
 )
 
 // The git tag `lakehouse-vX.Y.Z` releases the catalog, console and operator images, each as one amd64 and arm64 index,
@@ -30,9 +30,9 @@ const (
 
 // The charts a release publishes, each as `oci://<registry>/charts/<name>`.
 const (
-	productChart      = "rask"
-	operatorCRDsChart = "rask-operator-crds"
-	operatorChart     = "rask-operator"
+	productChart      = "sjobod"
+	operatorCRDsChart = "sjobod-operator-crds"
+	operatorChart     = "sjobod-operator"
 )
 
 // releaseImage is an image a release publishes: the dockerfile stem it is built from (images.go), its name, and the
@@ -60,8 +60,8 @@ type releaseChart struct {
 // releaseCharts are the charts of a release, in the order they are published.
 var releaseCharts = []releaseChart{
 	{name: productChart, dir: "chart", pin: pinProductChart},
-	{name: operatorCRDsChart, dir: "operator/charts/rask-operator-crds", pin: pinChartVersion},
-	{name: operatorChart, dir: "operator/charts/rask-operator", pin: pinOperatorChart},
+	{name: operatorCRDsChart, dir: "operator/charts/sjobod-operator-crds", pin: pinChartVersion},
+	{name: operatorChart, dir: "operator/charts/sjobod-operator", pin: pinOperatorChart},
 }
 
 // releaseChartNamed is the release chart called `name`.
@@ -123,7 +123,7 @@ type releaseBuild struct {
 // and Publish joins the results.
 //
 // +cache="never"
-func (m *Rask) PublishImage(
+func (m *Sjobod) PublishImage(
 	ctx context.Context,
 	// +ignore=["**/.venv", ".git", "**/node_modules", "**/.svelte-kit", "**/.turbo",
 	//          ".localbin", ".playwright-cli", "**/e2e", "**/test-results", "**/playwright-report", "**/*.spec.ts",
@@ -173,7 +173,7 @@ func (m *Rask) PublishImage(
 }
 
 // scannedImage builds `image` as `build` says and fails where trivy reports a fixable finding of releaseScanSeverity.
-func (m *Rask) scannedImage(ctx context.Context, build releaseBuild, image releaseImage) (*dagger.Container, error) {
+func (m *Sjobod) scannedImage(ctx context.Context, build releaseBuild, image releaseImage) (*dagger.Container, error) {
 	container := m.Image(build.src, image.stem, build.built, build.vcsRef, build.version, nil, build.platform)
 	if _, err := m.scanContainer(ctx, container, releaseScanSeverity, true); err != nil {
 		return nil, fmt.Errorf("the scan gate refused %s: %w", image.name, err)
@@ -191,7 +191,7 @@ func (m *Rask) scannedImage(ctx context.Context, build releaseBuild, image relea
 // it is made, an image's before any chart is pushed.
 //
 // +cache="never"
-func (m *Rask) Publish(
+func (m *Sjobod) Publish(
 	ctx context.Context,
 	// +ignore=["**/.venv", ".git", "**/node_modules", "**/.svelte-kit", "**/.turbo",
 	//          ".localbin", ".playwright-cli", "**/e2e", "**/test-results", "**/playwright-report", "**/*.spec.ts",
@@ -506,7 +506,7 @@ func pinOperatorChart(ctx context.Context, c *dagger.Container, chart releaseCha
 	// The chart requires catalog.url; any address renders the image line.
 	want := fmt.Sprintf(`          image: "%s/%s@%s"`, registry, operatorImageName, digest)
 	return pinned.WithExec([]string{"bash", "-c", `set -euo pipefail
-held="$(helm template rask-operator "$0" --set-string catalog.url=http://rask-catalog:2333 | grep -E '^ +image: ')"
+held="$(helm template sjobod-operator "$0" --set-string catalog.url=http://sjobod-catalog:2333 | grep -E '^ +image: ')"
 [ "$held" = "$1" ] || { printf 'the pinned operator chart renders %s, not %s\n' "$held" "$1" >&2; exit 1; }`, chart.dir, want}), nil
 }
 
@@ -667,14 +667,14 @@ func (s releaseSigner) indexChildren(ctx context.Context, ref string) (map[dagge
 }
 
 // dryRunRegistry is the registry path a dry run publishes under, in the session's own registry.
-const dryRunRegistry = "rask-registry:5000/rask"
+const dryRunRegistry = "sjobod-registry:5000/sjobod"
 
 // ReleaseDryRun runs a release of `version` and publishes nothing: it builds, scans, signs, attests and verifies the
 // images for the engine's own platform, and the charts, in a registry that lives only in this session. It signs with a
 // key pair made for the run and uploads nothing to a transparency log. It returns each artifact by digest.
 //
 // +cache="never"
-func (m *Rask) ReleaseDryRun(
+func (m *Sjobod) ReleaseDryRun(
 	ctx context.Context,
 	// +ignore=["**/.venv", ".git", "**/node_modules", "**/.svelte-kit", "**/.turbo",
 	//          ".localbin", ".playwright-cli", "**/e2e", "**/test-results", "**/playwright-report", "**/*.spec.ts",
@@ -726,7 +726,7 @@ func (m *Rask) ReleaseDryRun(
 		fmt.Fprintf(&report, "image  %s  passed the scan gate (no fixable %s), signed and its SBOM attested, both verified\n", ref, releaseScanSeverity)
 	}
 
-	charts, err := signer.publishCharts(ctx, withRenderableChart(m.base(src)).WithServiceBinding("rask-registry", registry), dryRunRegistry, version, digests, "--plain-http")
+	charts, err := signer.publishCharts(ctx, withRenderableChart(m.base(src)).WithServiceBinding("sjobod-registry", registry), dryRunRegistry, version, digests, "--plain-http")
 	if err != nil {
 		return "", err
 	}
@@ -757,12 +757,12 @@ func sessionSigner(ctx context.Context, registry *dagger.Service, keys string) (
 	}
 	return releaseSigner{
 		cosign: cosign(credential).
-			WithServiceBinding("rask-registry", registry).
+			WithServiceBinding("sjobod-registry", registry).
 			WithMountedDirectory("/keys", dryRunKeys(keys, keyPassword)).
 			WithSecretVariable("COSIGN_PASSWORD", keyPassword),
 		sign:   []string{"--key", "/keys/cosign.key", "--signing-config", "/keys/signing-config.json", "--allow-http-registry", "--allow-insecure-registry"},
 		verify: []string{"--key", "/keys/cosign.pub", "--insecure-ignore-tlog=true", "--allow-http-registry", "--allow-insecure-registry"},
-		crane:  crane(credential).WithServiceBinding("rask-registry", registry),
+		crane:  crane(credential).WithServiceBinding("sjobod-registry", registry),
 		read:   []string{"--insecure"},
 	}, nil
 }
@@ -774,7 +774,7 @@ func sessionSigner(ctx context.Context, registry *dagger.Service, keys string) (
 // stand-ins, so any runner makes them for every platform.
 //
 // +cache="never"
-func (m *Rask) ReleaseHandoff(
+func (m *Sjobod) ReleaseHandoff(
 	ctx context.Context,
 	// +ignore=["**/.venv", ".git", "**/node_modules", "**/.svelte-kit", "**/.turbo",
 	//          ".localbin", ".playwright-cli", "**/e2e", "**/test-results", "**/playwright-report", "**/*.spec.ts",
@@ -798,7 +798,7 @@ func (m *Rask) ReleaseHandoff(
 	if err != nil {
 		return "", err
 	}
-	fetcher := withCrane(withRenderableChart(m.base(src))).WithServiceBinding("rask-registry", registry)
+	fetcher := withCrane(withRenderableChart(m.base(src))).WithServiceBinding("sjobod-registry", registry)
 
 	var report strings.Builder
 	pushed := make([]string, 0, len(releaseImages)*len(releasePlatforms))
@@ -942,7 +942,7 @@ roleRef:
   name: cluster-admin
 subjects:
   - kind: ServiceAccount
-    name: rask-sa-catalog
+    name: sjobod-sa-catalog
     namespace: default
 `
 
@@ -1118,7 +1118,7 @@ func registryHost(registry string) string {
 // The cluster lives as long as the session, so the result is cached no longer than that.
 //
 // +cache="session"
-func (m *Rask) Lakehouse(
+func (m *Sjobod) Lakehouse(
 	ctx context.Context,
 	// +ignore=["**/.venv", ".git", "**/node_modules", "**/.svelte-kit", "**/.turbo",
 	//          ".localbin", ".playwright-cli", "**/e2e", "**/test-results", "**/playwright-report", "**/*.spec.ts",
@@ -1128,7 +1128,7 @@ func (m *Rask) Lakehouse(
 	src *dagger.Directory,
 	// The release's version, semver without the tag's `lakehouse-v` prefix.
 	version string,
-	// The release's chart, `oci://<registry>/charts/rask`.
+	// The release's chart, `oci://<registry>/charts/sjobod`.
 	chart string,
 	// The repository whose release workflow signed the release, `<owner>/<name>`.
 	repository string,
@@ -1191,13 +1191,13 @@ func (m *Rask) Lakehouse(
 	if err != nil {
 		return nil, err
 	}
-	if _, err := dag.Container().From(craneImage).WithServiceBinding("rask-registry", registry).
-		WithExec([]string{"copy", "--insecure", image, "rask-registry:5000/library/" + catalogImageName + ":dev"}, dagger.ContainerWithExecOpts{UseEntrypoint: true}).
+	if _, err := dag.Container().From(craneImage).WithServiceBinding("sjobod-registry", registry).
+		WithExec([]string{"copy", "--insecure", image, "sjobod-registry:5000/library/" + catalogImageName + ":dev"}, dagger.ContainerWithExecOpts{UseEntrypoint: true}).
 		Sync(ctx); err != nil {
 		return nil, fmt.Errorf("copying %s into the session registry: %w", image, err)
 	}
 
-	kubeconfig := dag.CacheVolume("rask-lakehouse-kubeconfig-" + run)
+	kubeconfig := dag.CacheVolume("sjobod-lakehouse-kubeconfig-" + run)
 	k3s, err := emptyCluster(registry, kubeconfig, run, withoutMetrics).Start(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("starting the cluster: %w", err)
@@ -1227,9 +1227,9 @@ func (m *Rask) Lakehouse(
 		WithExposedPort(5556).
 		WithExposedPort(9000).
 		AsService(dagger.ContainerAsServiceOpts{Args: []string{"bash", "-c", clusterReady +
-			"kubectl port-forward --address 0.0.0.0 svc/rask-catalog 2333:2333 & " +
-			"kubectl port-forward --address 0.0.0.0 svc/rask-dex 5556:5556 & " +
-			"kubectl port-forward --address 0.0.0.0 svc/rask-rustfs 9000:9000 & wait -n; exit 1"}}).
+			"kubectl port-forward --address 0.0.0.0 svc/sjobod-catalog 2333:2333 & " +
+			"kubectl port-forward --address 0.0.0.0 svc/sjobod-dex 5556:5556 & " +
+			"kubectl port-forward --address 0.0.0.0 svc/sjobod-rustfs 9000:9000 & wait -n; exit 1"}}).
 		Start(ctx)
 	if err != nil {
 		return nil, err
@@ -1260,19 +1260,19 @@ func (s releaseSigner) verifyOperator(ctx context.Context, fetcher *dagger.Conta
 var (
 	dexClientID  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 	k8sAccount   = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]*[a-z0-9])?):([a-z0-9]([a-z0-9.-]*[a-z0-9])?)$`)
-	doorAudience = map[string]bool{"rask-catalog": true}
+	doorAudience = map[string]bool{"sjobod-catalog": true}
 )
 
 // lakehouseChart is where Lakehouse mounts the release's verified chart archive.
-const lakehouseChart = "/release/rask.tgz"
+const lakehouseChart = "/release/sjobod.tgz"
 
 // clientAccountLabel marks a ServiceAccount that ServiceAccountToken created, the only kind it mints a token for.
-const clientAccountLabel = "rask.dev/client-account"
+const clientAccountLabel = "sjobod.dev/client-account"
 
 // Lakehouse is a published release the Lakehouse function stood up, for the life of the session.
 type Lakehouse struct {
 	// The lakehouse as one service: the catalog on 2333, Dex on 5556 and the object store on 9000. Bind it as
-	// `rask-catalog`, `rask-dex` and `rask-rustfs`, the names a token's issuer (http://rask-dex:5556/dex) and a vended
+	// `sjobod-catalog`, `sjobod-dex` and `sjobod-rustfs`, the names a token's issuer (http://sjobod-dex:5556/dex) and a vended
 	// endpoint carry. The estate admin is alice@example.com, password `password`.
 	Service *dagger.Service
 	// The installer bound to the session's cluster, which ServiceAccountToken asks.
@@ -1281,7 +1281,7 @@ type Lakehouse struct {
 }
 
 // ServiceAccountToken is a token for the ServiceAccount `account` (`<namespace>:<name>`), for a client running outside the
-// cluster. The only `audience` is `rask-catalog`. The account is created if absent and holds only what the catalog's
+// cluster. The only `audience` is `sjobod-catalog`. The account is created if absent and holds only what the catalog's
 // access doors grant it. An account of the release or a fixture is refused, so a client cannot act as a lakehouse
 // service. `duration` is from 10m, the API server's minimum, to 1h, the longest the catalog accepts.
 //
@@ -1299,7 +1299,7 @@ func (l *Lakehouse) ServiceAccountToken(
 		return nil, fmt.Errorf("account %q is not <namespace>:<serviceaccount>", account)
 	}
 	if !doorAudience[audience] {
-		return nil, fmt.Errorf("audience %q is not a lakehouse door's (rask-catalog)", audience)
+		return nil, fmt.Errorf("audience %q is not a lakehouse door's (sjobod-catalog)", audience)
 	}
 	lifetime, err := time.ParseDuration(duration)
 	if err != nil {

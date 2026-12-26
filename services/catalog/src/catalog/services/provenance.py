@@ -104,9 +104,9 @@ async def _see(session: AsyncSession, tables: Sequence[SeenTable]) -> None:
 
 
 _DECLARE: Final = text(
-    "INSERT INTO rask.provenance_declared (out_table, in_table) "
+    "INSERT INTO sjobod.provenance_declared (out_table, in_table) "
     "SELECT :out_table, given.in_table FROM unnest(CAST(:inputs AS uuid[])) AS given(in_table) "
-    "WHERE NOT EXISTS (SELECT 1 FROM rask.provenance_links l WHERE l.out_table = :out_table AND l.in_table = given.in_table) "
+    "WHERE NOT EXISTS (SELECT 1 FROM sjobod.provenance_links l WHERE l.out_table = :out_table AND l.in_table = given.in_table) "
     "ON CONFLICT DO NOTHING"
 )
 
@@ -120,9 +120,9 @@ async def declare(session: AsyncSession, *, output: SeenTable, inputs: Sequence[
 
 
 _LINK: Final = text(
-    "INSERT INTO rask.provenance_links AS l "
+    "INSERT INTO sjobod.provenance_links AS l "
     "(out_table, in_table, first_declared_at, last_ref, last_incarnation, last_version, last_committed_at) "
-    "SELECT :out_table, :in_table, COALESCE((SELECT min(d.declared_at) FROM rask.provenance_declared d "
+    "SELECT :out_table, :in_table, COALESCE((SELECT min(d.declared_at) FROM sjobod.provenance_declared d "
     "WHERE d.out_table = :out_table AND d.in_table = :in_table), :committed_at), :ref, :incarnation, :version, :committed_at "
     "ON CONFLICT (out_table, in_table) DO UPDATE SET last_ref = EXCLUDED.last_ref, last_incarnation = EXCLUDED.last_incarnation, "
     "last_version = EXCLUDED.last_version, last_committed_at = EXCLUDED.last_committed_at "
@@ -130,7 +130,7 @@ _LINK: Final = text(
 )
 
 _CLONE_LINK: Final = text(
-    "INSERT INTO rask.provenance_links (out_table, in_table, first_declared_at) "
+    "INSERT INTO sjobod.provenance_links (out_table, in_table, first_declared_at) "
     "SELECT :out_table, source, now() FROM unnest(CAST(:sources AS uuid[])) AS source ON CONFLICT DO NOTHING"
 )
 
@@ -253,11 +253,11 @@ class Walk(BaseModel):
 
 
 _UPSTREAM_STEP: Final = text(
-    "SELECT DISTINCT in_table AS tbl FROM rask.provenance_links WHERE out_table = ANY(CAST(:frontier AS uuid[])) "
+    "SELECT DISTINCT in_table AS tbl FROM sjobod.provenance_links WHERE out_table = ANY(CAST(:frontier AS uuid[])) "
     "AND NOT in_table = ANY(CAST(:met AS uuid[])) ORDER BY tbl LIMIT :limit"
 )
 _DOWNSTREAM_STEP: Final = text(
-    "SELECT DISTINCT out_table AS tbl FROM rask.provenance_links WHERE in_table = ANY(CAST(:frontier AS uuid[])) "
+    "SELECT DISTINCT out_table AS tbl FROM sjobod.provenance_links WHERE in_table = ANY(CAST(:frontier AS uuid[])) "
     "AND NOT out_table = ANY(CAST(:met AS uuid[])) ORDER BY tbl LIMIT :limit"
 )
 
@@ -271,8 +271,8 @@ async def _step(session: AsyncSession, direction: Direction, *, frontier: Sequen
 #: One step of an erasure's walk. It counts a declared pair whose commit is not confirmed, since the table may already hold the
 #: data to erase.
 _DERIVED_STEP: Final = text(
-    "SELECT out_table AS tbl FROM rask.provenance_links WHERE in_table = ANY(CAST(:frontier AS uuid[])) "
-    "UNION SELECT out_table FROM rask.provenance_declared WHERE in_table = ANY(CAST(:frontier AS uuid[]))"
+    "SELECT out_table AS tbl FROM sjobod.provenance_links WHERE in_table = ANY(CAST(:frontier AS uuid[])) "
+    "UNION SELECT out_table FROM sjobod.provenance_declared WHERE in_table = ANY(CAST(:frontier AS uuid[]))"
 )
 
 
@@ -294,9 +294,9 @@ async def derived_to_the_last(session: AsyncSession, start: UUID) -> list[Walked
 
 _FIRST_DECLARED: Final = text(
     "SELECT declared.out_table, min(declared.at) AS at FROM ("
-    "SELECT out_table, first_declared_at AS at FROM rask.provenance_links "
+    "SELECT out_table, first_declared_at AS at FROM sjobod.provenance_links "
     "WHERE out_table = ANY(CAST(:tables AS uuid[])) AND in_table = ANY(CAST(:inputs AS uuid[])) "
-    "UNION ALL SELECT out_table, declared_at FROM rask.provenance_declared "
+    "UNION ALL SELECT out_table, declared_at FROM sjobod.provenance_declared "
     "WHERE out_table = ANY(CAST(:tables AS uuid[])) AND in_table = ANY(CAST(:inputs AS uuid[]))"
     ") AS declared GROUP BY declared.out_table"
 )
@@ -351,7 +351,7 @@ class FoundLink(BaseModel):
 _LINKS_AMONG: Final = text(
     "SELECT l.out_table, l.in_table, l.first_declared_at, l.last_ref, l.last_version, l.last_committed_at, "
     "p.operation, p.author, p.run_id, p.job_namespace, p.job, p.inputs "
-    "FROM rask.provenance_links l LEFT JOIN rask.provenance p ON p.table_uuid = l.out_table AND p.ref = l.last_ref "
+    "FROM sjobod.provenance_links l LEFT JOIN sjobod.provenance p ON p.table_uuid = l.out_table AND p.ref = l.last_ref "
     "AND p.incarnation = l.last_incarnation AND p.version = l.last_version "
     "WHERE l.out_table = ANY(CAST(:tables AS uuid[])) AND l.in_table = ANY(CAST(:tables AS uuid[])) ORDER BY l.out_table, l.in_table"
 )
@@ -443,13 +443,13 @@ async def last_write(session: AsyncSession, table: UUID, *, ref: str | None, inc
 
 
 #: Answered from the index on `(table_uuid, recorded_at)` alone, which carries these three columns.
-_RECORDED_SINCE: Final = text("SELECT ref, incarnation, version FROM rask.provenance WHERE table_uuid = :table AND recorded_at >= :since")
+_RECORDED_SINCE: Final = text("SELECT ref, incarnation, version FROM sjobod.provenance WHERE table_uuid = :table AND recorded_at >= :since")
 
 #: The `LIMIT` in the lateral subquery holds Postgres to one primary key lookup for each version asked. With
 #: `version = ANY(:versions)` the generic plan of a prepared statement reads the table's whole history (Postgres 19.0).
 _RECORDED_AMONG: Final = text(
     "SELECT asked.version FROM unnest(CAST(:versions AS bigint[])) AS asked(version) CROSS JOIN LATERAL"
-    " (SELECT 1 FROM rask.provenance AS p WHERE p.table_uuid = :table AND p.ref = :ref AND p.incarnation = :incarnation"
+    " (SELECT 1 FROM sjobod.provenance AS p WHERE p.table_uuid = :table AND p.ref = :ref AND p.incarnation = :incarnation"
     " AND p.version = asked.version LIMIT 1) AS hit"
 )
 
@@ -475,7 +475,7 @@ class RecordedCommit(CommitWho):
 _COMMITS_AMONG: Final = text(
     "SELECT asked.version, hit.operation, hit.author, hit.run_id, hit.job_namespace, hit.job"
     " FROM unnest(CAST(:versions AS bigint[])) AS asked(version)"
-    " CROSS JOIN LATERAL (SELECT p.operation, p.author, p.run_id, p.job_namespace, p.job FROM rask.provenance AS p WHERE p.table_uuid = :table"
+    " CROSS JOIN LATERAL (SELECT p.operation, p.author, p.run_id, p.job_namespace, p.job FROM sjobod.provenance AS p WHERE p.table_uuid = :table"
     " AND p.ref = :ref AND p.incarnation = :incarnation AND p.version = asked.version LIMIT 1) AS hit"
 )
 
@@ -532,22 +532,22 @@ def _commits_of_a_project(after_a_key: str) -> str:
     """The statement of `project_commits`, its rows bounded by `after_a_key`.
 
     A table belongs to the project of the warehouse its name starts with, and no rename moves it to another warehouse. Its
-    provenance outlives its row in `rask.governed_objects`, and once that row is gone the name says nothing: another project
+    provenance outlives its row in `sjobod.governed_objects`, and once that row is gone the name says nothing: another project
     may hold a warehouse of the same id. A released drop holds no grant, so nobody could see its
     commits, yet its row stays until its bytes are purged: it is left out here. The tables with the newest commits are found
     first, so a project of many tables costs one index probe a table and reads whole commits of at most `:limit` tables.
     """
     return (
-        "WITH of_project AS (SELECT t.table_uuid, t.name, t.location FROM rask.provenance_tables t"  # noqa: S608 — `after_a_key` is a constant of this module
-        " JOIN rask.warehouses w ON w.id = split_part(t.name, '$', 1) COLLATE \"C\""
-        " JOIN rask.governed_objects o ON o.object_uuid = t.table_uuid AND o.released_at IS NULL WHERE w.project = :project"
+        "WITH of_project AS (SELECT t.table_uuid, t.name, t.location FROM sjobod.provenance_tables t"  # noqa: S608 — `after_a_key` is a constant of this module
+        " JOIN sjobod.warehouses w ON w.id = split_part(t.name, '$', 1) COLLATE \"C\""
+        " JOIN sjobod.governed_objects o ON o.object_uuid = t.table_uuid AND o.released_at IS NULL WHERE w.project = :project"
         " AND (CAST(:among AS uuid[]) IS NULL OR t.table_uuid = ANY(CAST(:among AS uuid[])))"
         " AND (CAST(:outside AS uuid[]) IS NULL OR t.table_uuid <> ALL(CAST(:outside AS uuid[])))),"
-        " newest AS (SELECT t.* FROM of_project t CROSS JOIN LATERAL (SELECT p.recorded_at FROM rask.provenance p"
+        " newest AS (SELECT t.* FROM of_project t CROSS JOIN LATERAL (SELECT p.recorded_at FROM sjobod.provenance p"
         f" WHERE p.table_uuid = t.table_uuid{after_a_key} ORDER BY p.recorded_at DESC LIMIT 1) h"
         " ORDER BY h.recorded_at DESC, t.table_uuid DESC LIMIT :limit)"
         " SELECT t.name, t.location, p.* FROM newest t CROSS JOIN LATERAL (SELECT p.recorded_at, p.table_uuid, p.ref, p.incarnation, p.version,"
-        " p.operation, p.author, p.run_id, p.job_namespace, p.job, p.committed_at FROM rask.provenance p"
+        " p.operation, p.author, p.run_id, p.job_namespace, p.job, p.committed_at FROM sjobod.provenance p"
         f" WHERE p.table_uuid = t.table_uuid{after_a_key} ORDER BY {_NEWEST_FIRST} LIMIT :limit) p"
         f" ORDER BY {_NEWEST_FIRST} LIMIT :limit"
     )
@@ -617,13 +617,13 @@ async def recorded_among(session: AsyncSession, table: UUID, *, branch: str | No
 
 _AUTHORS_AMONG: Final = text(
     "SELECT asked.author FROM unnest(CAST(:authors AS text[])) AS asked(author)"
-    " WHERE EXISTS (SELECT 1 FROM rask.provenance p WHERE p.author = asked.author AND p.table_uuid = ANY(CAST(:tables AS uuid[])))"
+    " WHERE EXISTS (SELECT 1 FROM sjobod.provenance p WHERE p.author = asked.author AND p.table_uuid = ANY(CAST(:tables AS uuid[])))"
 )
 
 _TABLES_BY_AUTHOR: Final = text(
     "SELECT asked.author, hit.table_uuid FROM unnest(CAST(:authors AS text[])) AS asked(author) CROSS JOIN LATERAL"
-    " (SELECT DISTINCT p.table_uuid FROM rask.provenance p WHERE p.author = asked.author"
-    " AND EXISTS (SELECT 1 FROM rask.governed_objects o WHERE o.object_uuid = p.table_uuid) ORDER BY p.table_uuid LIMIT :most) AS hit"
+    " (SELECT DISTINCT p.table_uuid FROM sjobod.provenance p WHERE p.author = asked.author"
+    " AND EXISTS (SELECT 1 FROM sjobod.governed_objects o WHERE o.object_uuid = p.table_uuid) ORDER BY p.table_uuid LIMIT :most) AS hit"
 )
 
 

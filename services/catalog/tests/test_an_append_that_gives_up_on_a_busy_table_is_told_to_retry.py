@@ -57,7 +57,7 @@ def test_an_append_lance_gives_up_on_is_answered_as_a_conflict_to_retry(tmp_path
             InsertIntoTableRequest(id=TABLE_ID, mode="append"),
             data=encode_arrow_stream(pa.table({"id": pa.array([2], pa.int64())})),
             max_bytes=1 << 20,
-            transaction_properties={"rask.operation": "insert"},
+            transaction_properties={"sjobod.operation": "insert"},
         )
 
     assert open_by_name(namespace, StorageOptions(), TABLE_ID).to_table().to_pydict() == {"id": [1]}

@@ -15,8 +15,8 @@ import (
 	"k8s.io/utils/ptr"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	raskv1alpha1 "rask.dev/operator/api/v1alpha1"
-	"rask.dev/operator/internal/controller"
+	sjobodv1alpha1 "sjobod.dev/operator/api/v1alpha1"
+	"sjobod.dev/operator/internal/controller"
 )
 
 // warehouse is the catalog's record of a warehouse.
@@ -65,14 +65,14 @@ func warehouseOf(t *testing.T, id string) *warehouse {
 func declareProject(t *testing.T, ns, name, id string) {
 	t.Helper()
 
-	key := apply(t, ns, name, raskv1alpha1.LakehouseProjectSpec{ID: id, Admins: []string{alice}})
-	conditionOf[raskv1alpha1.LakehouseProject](t, key, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
+	key := apply(t, ns, name, sjobodv1alpha1.LakehouseProjectSpec{ID: id, Admins: []string{alice}})
+	conditionOf[sjobodv1alpha1.LakehouseProject](t, key, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
 }
 
-func applyWarehouse(t *testing.T, ns, name string, spec raskv1alpha1.LakehouseWarehouseSpec) client.ObjectKey {
+func applyWarehouse(t *testing.T, ns, name string, spec sjobodv1alpha1.LakehouseWarehouseSpec) client.ObjectKey {
 	t.Helper()
 
-	resource := &raskv1alpha1.LakehouseWarehouse{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}, Spec: spec}
+	resource := &sjobodv1alpha1.LakehouseWarehouse{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}, Spec: spec}
 	if err := admin.Create(t.Context(), resource); err != nil {
 		t.Fatalf("applying %s/%s: %v", ns, name, err)
 	}
@@ -80,7 +80,7 @@ func applyWarehouse(t *testing.T, ns, name string, spec raskv1alpha1.LakehouseWa
 	return client.ObjectKeyFromObject(resource)
 }
 
-func editWarehouse(t *testing.T, key client.ObjectKey, change func(*raskv1alpha1.LakehouseWarehouseSpec)) {
+func editWarehouse(t *testing.T, key client.ObjectKey, change func(*sjobodv1alpha1.LakehouseWarehouseSpec)) {
 	t.Helper()
 
 	if err := tryEditWarehouse(t, key, change); err != nil {
@@ -89,12 +89,12 @@ func editWarehouse(t *testing.T, key client.ObjectKey, change func(*raskv1alpha1
 }
 
 // tryEditWarehouse is editWarehouse answering the API server's refusal of the edit.
-func tryEditWarehouse(t *testing.T, key client.ObjectKey, change func(*raskv1alpha1.LakehouseWarehouseSpec)) error {
+func tryEditWarehouse(t *testing.T, key client.ObjectKey, change func(*sjobodv1alpha1.LakehouseWarehouseSpec)) error {
 	t.Helper()
 
 	// The operator writes the resource's status meanwhile, which refuses an edit of the copy read before.
 	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
-		var resource raskv1alpha1.LakehouseWarehouse
+		var resource sjobodv1alpha1.LakehouseWarehouse
 		if err := admin.Get(t.Context(), key, &resource); err != nil {
 			return err
 		}
@@ -108,12 +108,12 @@ func tryEditWarehouse(t *testing.T, key client.ObjectKey, change func(*raskv1alp
 // warehouseReady waits until the warehouse resource reports Ready for its generation.
 func warehouseReady(t *testing.T, key client.ObjectKey) {
 	t.Helper()
-	conditionOf[raskv1alpha1.LakehouseWarehouse](t, key, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
+	conditionOf[sjobodv1alpha1.LakehouseWarehouse](t, key, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
 }
 
 // ofProject is a warehouse resource's spec in the project resource named project, on a bucket of its own.
-func ofProject(project, id string) raskv1alpha1.LakehouseWarehouseSpec {
-	return raskv1alpha1.LakehouseWarehouseSpec{ProjectRef: raskv1alpha1.ProjectReference{Name: project}, ID: id, Bucket: id, Active: true}
+func ofProject(project, id string) sjobodv1alpha1.LakehouseWarehouseSpec {
+	return sjobodv1alpha1.LakehouseWarehouseSpec{ProjectRef: sjobodv1alpha1.ProjectReference{Name: project}, ID: id, Bucket: id, Active: true}
 }
 
 func TestADeclaredWarehouseIsMadeWithItsSettingsAndReady(t *testing.T) {
@@ -124,7 +124,7 @@ func TestADeclaredWarehouseIsMadeWithItsSettingsAndReady(t *testing.T) {
 	spec.Bucket = "lane-wh-made-bucket"
 	spec.Active = false
 	spec.Protected = true
-	spec.DeleteProfile = &raskv1alpha1.DeleteProfile{Mode: raskv1alpha1.DeleteModeSoft, GraceDays: ptr.To[int32](2)}
+	spec.DeleteProfile = &sjobodv1alpha1.DeleteProfile{Mode: sjobodv1alpha1.DeleteModeSoft, GraceDays: ptr.To[int32](2)}
 	warehouseReady(t, applyWarehouse(t, namespace, "made", spec))
 
 	held := warehouseOf(t, "lane-wh-made")
@@ -174,11 +174,11 @@ func TestManagedAccessAndAProjectsMaintenancePolicyAreGitsToSetAndToTakeAway(t *
 
 	const id = "lane-wh-governed"
 
-	home := apply(t, namespace, "governed-home", raskv1alpha1.LakehouseProjectSpec{
+	home := apply(t, namespace, "governed-home", sjobodv1alpha1.LakehouseProjectSpec{
 		ID: id, Admins: []string{alice, bob},
-		MaintenancePolicy: &raskv1alpha1.MaintenancePolicy{RetentionDays: ptr.To[int32](30), CompactEnabled: true, OptimizeIndicesEnabled: true},
+		MaintenancePolicy: &sjobodv1alpha1.MaintenancePolicy{RetentionDays: ptr.To[int32](30), CompactEnabled: true, OptimizeIndicesEnabled: true},
 	})
-	conditionOf[raskv1alpha1.LakehouseProject](t, home, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
+	conditionOf[sjobodv1alpha1.LakehouseProject](t, home, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
 
 	// Ready means governed: the project holds its policy before a warehouse stands in it.
 	var policy maintained
@@ -211,8 +211,8 @@ func TestManagedAccessAndAProjectsMaintenancePolicyAreGitsToSetAndToTakeAway(t *
 
 	governedAs(t, id, "both as declared again", declared)
 
-	edit(t, home, func(spec *raskv1alpha1.LakehouseProjectSpec) { spec.MaintenancePolicy = nil })
-	editWarehouse(t, key, func(spec *raskv1alpha1.LakehouseWarehouseSpec) { spec.ManagedAccess = false })
+	edit(t, home, func(spec *sjobodv1alpha1.LakehouseProjectSpec) { spec.MaintenancePolicy = nil })
+	editWarehouse(t, key, func(spec *sjobodv1alpha1.LakehouseWarehouseSpec) { spec.ManagedAccess = false })
 	governedAs(t, id, "neither", func(policy maintained, managed bool) bool { return !policy.Set && !managed })
 }
 
@@ -263,18 +263,18 @@ func TestAWarehouseWaitsForAReadyProjectDeclaredInItsOwnNamespace(t *testing.T) 
 	declareProject(t, neighbour, "waited-home", "lane-wh-neighbours")
 
 	waiting := applyWarehouse(t, namespace, "waiting", ofProject("waited-home", "lane-wh-waiting"))
-	_, missing := conditionOf[raskv1alpha1.LakehouseWarehouse](t, waiting, controller.ConditionWaiting, metav1.ConditionTrue, controller.ReasonProjectMissing)
-	conditionOf[raskv1alpha1.LakehouseWarehouse](t, waiting, controller.ConditionReady, metav1.ConditionFalse, controller.ReasonWaiting)
+	_, missing := conditionOf[sjobodv1alpha1.LakehouseWarehouse](t, waiting, controller.ConditionWaiting, metav1.ConditionTrue, controller.ReasonProjectMissing)
+	conditionOf[sjobodv1alpha1.LakehouseWarehouse](t, waiting, controller.ConditionReady, metav1.ConditionFalse, controller.ReasonWaiting)
 
 	if !strings.Contains(missing.Message, "waited-home") {
 		t.Errorf("Waiting says %q, which does not name the project resource it waits for", missing.Message)
 	}
 
-	refusedHome := apply(t, namespace, "refused-home", raskv1alpha1.LakehouseProjectSpec{ID: "Lane_Refused_Home!"})
-	conditionOf[raskv1alpha1.LakehouseProject](t, refusedHome, controller.ConditionReady, metav1.ConditionFalse, controller.ReasonRefused)
+	refusedHome := apply(t, namespace, "refused-home", sjobodv1alpha1.LakehouseProjectSpec{ID: "Lane_Refused_Home!"})
+	conditionOf[sjobodv1alpha1.LakehouseProject](t, refusedHome, controller.ConditionReady, metav1.ConditionFalse, controller.ReasonRefused)
 
 	notReady := applyWarehouse(t, namespace, "not-ready", ofProject("refused-home", "lane-wh-not-ready"))
-	conditionOf[raskv1alpha1.LakehouseWarehouse](t, notReady, controller.ConditionWaiting, metav1.ConditionTrue, controller.ReasonProjectNotReady)
+	conditionOf[sjobodv1alpha1.LakehouseWarehouse](t, notReady, controller.ConditionWaiting, metav1.ConditionTrue, controller.ReasonProjectNotReady)
 
 	for _, id := range []string{"lane-wh-waiting", "lane-wh-not-ready"} {
 		if held := warehouseOf(t, id); held != nil {
@@ -284,7 +284,7 @@ func TestAWarehouseWaitsForAReadyProjectDeclaredInItsOwnNamespace(t *testing.T) 
 
 	declareProject(t, namespace, "waited-home", "lane-wh-own")
 	warehouseReady(t, waiting)
-	conditionOf[raskv1alpha1.LakehouseWarehouse](t, waiting, controller.ConditionWaiting, metav1.ConditionFalse, controller.ReasonProjectReady)
+	conditionOf[sjobodv1alpha1.LakehouseWarehouse](t, waiting, controller.ConditionWaiting, metav1.ConditionFalse, controller.ReasonProjectReady)
 
 	if held := warehouseOf(t, "lane-wh-waiting"); held == nil || held.Project != "lane-wh-own" {
 		t.Errorf("the catalog holds %+v, want lane-wh-waiting in lane-wh-own, the project its own namespace declares", held)
@@ -298,10 +298,10 @@ func TestAWarehouseChangesWithItsResourceAndAChangeBehindItIsCorrected(t *testin
 	key := applyWarehouse(t, namespace, "changing", ofProject("changing-home", "lane-wh-changing"))
 	warehouseReady(t, key)
 
-	editWarehouse(t, key, func(spec *raskv1alpha1.LakehouseWarehouseSpec) {
+	editWarehouse(t, key, func(spec *sjobodv1alpha1.LakehouseWarehouseSpec) {
 		spec.Active = false
 		spec.Protected = true
-		spec.DeleteProfile = &raskv1alpha1.DeleteProfile{Mode: raskv1alpha1.DeleteModeHard}
+		spec.DeleteProfile = &sjobodv1alpha1.DeleteProfile{Mode: sjobodv1alpha1.DeleteModeHard}
 	})
 
 	warehouseReady(t, key)
@@ -331,7 +331,7 @@ func activationCorrected(t *testing.T, key client.ObjectKey, id string) {
 				t.Errorf("the drift recorded %q, which does not name the warehouse's active state", note)
 			}
 
-			_, drifted := conditionOf[raskv1alpha1.LakehouseWarehouse](t, key, controller.ConditionDrifted, metav1.ConditionFalse, controller.ReasonCorrected)
+			_, drifted := conditionOf[sjobodv1alpha1.LakehouseWarehouse](t, key, controller.ConditionDrifted, metav1.ConditionFalse, controller.ReasonCorrected)
 			if !strings.Contains(drifted.Message, "active") {
 				t.Errorf("Drifted says %q, which does not name the warehouse's active state", drifted.Message)
 			}
@@ -362,17 +362,17 @@ func TestAnExistingWarehouseIsAdoptedOnlyIntoItsOwnProject(t *testing.T) {
 		}
 	}
 
-	home := apply(t, namespace, "door-home", raskv1alpha1.LakehouseProjectSpec{ID: doorProject, Admins: []string{alice}, Adopt: true})
-	conditionOf[raskv1alpha1.LakehouseProject](t, home, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
+	home := apply(t, namespace, "door-home", sjobodv1alpha1.LakehouseProjectSpec{ID: doorProject, Admins: []string{alice}, Adopt: true})
+	conditionOf[sjobodv1alpha1.LakehouseProject](t, home, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
 
 	key := applyWarehouse(t, namespace, "door", ofProject("door-home", "lane-wh-door"))
-	conditionOf[raskv1alpha1.LakehouseWarehouse](t, key, controller.ConditionConflict, metav1.ConditionTrue, controller.ReasonNotDeclaredByGit)
+	conditionOf[sjobodv1alpha1.LakehouseWarehouse](t, key, controller.ConditionConflict, metav1.ConditionTrue, controller.ReasonNotDeclaredByGit)
 
 	if held := warehouseOf(t, "lane-wh-door"); held == nil || held.ManagedBy != byDoors {
 		t.Fatalf("the catalog holds %+v, want lane-wh-door still its doors'", held)
 	}
 
-	editWarehouse(t, key, func(spec *raskv1alpha1.LakehouseWarehouseSpec) { spec.Adopt = true })
+	editWarehouse(t, key, func(spec *sjobodv1alpha1.LakehouseWarehouseSpec) { spec.Adopt = true })
 
 	warehouseReady(t, key)
 
@@ -387,7 +387,7 @@ func TestAnExistingWarehouseIsAdoptedOnlyIntoItsOwnProject(t *testing.T) {
 	adopting.Adopt = true
 	moving := applyWarehouse(t, namespace, "moving", adopting)
 
-	_, ready := conditionOf[raskv1alpha1.LakehouseWarehouse](t, moving, controller.ConditionReady, metav1.ConditionFalse, controller.ReasonRefused)
+	_, ready := conditionOf[sjobodv1alpha1.LakehouseWarehouse](t, moving, controller.ConditionReady, metav1.ConditionFalse, controller.ReasonRefused)
 	if !strings.Contains(ready.Message, "problems/") || !strings.Contains(ready.Message, "another project") {
 		t.Errorf("Ready message %q is not the catalog's refusal of a warehouse of another project", ready.Message)
 	}
@@ -401,10 +401,10 @@ func TestAWarehousesIdProjectAndBucketAreFixedAfterCreation(t *testing.T) {
 	t.Parallel()
 	key := applyWarehouse(t, elsewhere, "fixed-warehouse", ofProject("fixed-home", "lane-wh-fixed"))
 
-	for field, change := range map[string]func(*raskv1alpha1.LakehouseWarehouseSpec){
-		"id":         func(spec *raskv1alpha1.LakehouseWarehouseSpec) { spec.ID = "lane-wh-moved" },
-		"projectRef": func(spec *raskv1alpha1.LakehouseWarehouseSpec) { spec.ProjectRef.Name = "another-home" },
-		"bucket":     func(spec *raskv1alpha1.LakehouseWarehouseSpec) { spec.Bucket = "lane-wh-moved" },
+	for field, change := range map[string]func(*sjobodv1alpha1.LakehouseWarehouseSpec){
+		"id":         func(spec *sjobodv1alpha1.LakehouseWarehouseSpec) { spec.ID = "lane-wh-moved" },
+		"projectRef": func(spec *sjobodv1alpha1.LakehouseWarehouseSpec) { spec.ProjectRef.Name = "another-home" },
+		"bucket":     func(spec *sjobodv1alpha1.LakehouseWarehouseSpec) { spec.Bucket = "lane-wh-moved" },
 	} {
 		err := tryEditWarehouse(t, key, change)
 		if !apierrors.IsInvalid(err) || !strings.Contains(err.Error(), field+" is fixed after creation") {
@@ -420,19 +420,19 @@ func TestDeletingAWarehouseResourceRetainsItOrDeletesOnlyAnEmptyUnprotectedWareh
 	retained := applyWarehouse(t, namespace, "retained-warehouse", ofProject("ending-home", "lane-wh-retained"))
 	deleting := ofProject("ending-home", "lane-wh-deleted")
 	deleting.Protected = true
-	deleting.DeletionPolicy = raskv1alpha1.DeletionPolicyDelete
+	deleting.DeletionPolicy = sjobodv1alpha1.DeletionPolicyDelete
 	deleted := applyWarehouse(t, namespace, "deleted-warehouse", deleting)
 	warehouseReady(t, retained)
 	warehouseReady(t, deleted)
 
 	// The project resource is deleted first, and waits for the warehouse and role resources that name it.
 	home := client.ObjectKey{Namespace: namespace, Name: "ending-home"}
-	remove[raskv1alpha1.LakehouseProject](t, home)
-	conditionOf[raskv1alpha1.LakehouseProject](t, home, controller.ConditionReady, metav1.ConditionFalse, controller.ReasonDependentsRemain)
+	remove[sjobodv1alpha1.LakehouseProject](t, home)
+	conditionOf[sjobodv1alpha1.LakehouseProject](t, home, controller.ConditionReady, metav1.ConditionFalse, controller.ReasonDependentsRemain)
 
 	retainedEndsReleasedWithWhatItHolds(t, retained)
 	deletedOnlyOnceEmptyAndUnprotected(t, deleted)
-	gone[raskv1alpha1.LakehouseProject](t, home)
+	gone[sjobodv1alpha1.LakehouseProject](t, home)
 }
 
 // retainedEndsReleasedWithWhatItHolds deletes the Retain resource of lane-wh-retained, which holds a namespace, while
@@ -448,16 +448,16 @@ func retainedEndsReleasedWithWhatItHolds(t *testing.T, retained client.ObjectKey
 	declareProject(t, neighbour, "intruding-home", "lane-wh-intruding")
 
 	intruding := ofProject("intruding-home", "lane-wh-retained")
-	intruding.DeletionPolicy = raskv1alpha1.DeletionPolicyDelete
+	intruding.DeletionPolicy = sjobodv1alpha1.DeletionPolicyDelete
 	intruder := applyWarehouse(t, neighbour, "intruder", intruding)
-	conditionOf[raskv1alpha1.LakehouseWarehouse](t, intruder, controller.ConditionConflict, metav1.ConditionTrue, controller.ReasonDeclaredElsewhere)
+	conditionOf[sjobodv1alpha1.LakehouseWarehouse](t, intruder, controller.ConditionConflict, metav1.ConditionTrue, controller.ReasonDeclaredElsewhere)
 
-	remove[raskv1alpha1.LakehouseWarehouse](t, retained)
-	gone[raskv1alpha1.LakehouseWarehouse](t, retained)
+	remove[sjobodv1alpha1.LakehouseWarehouse](t, retained)
+	gone[sjobodv1alpha1.LakehouseWarehouse](t, retained)
 	stillTheTeams(t)
 
-	remove[raskv1alpha1.LakehouseWarehouse](t, intruder)
-	gone[raskv1alpha1.LakehouseWarehouse](t, intruder)
+	remove[sjobodv1alpha1.LakehouseWarehouse](t, intruder)
+	gone[sjobodv1alpha1.LakehouseWarehouse](t, intruder)
 	stillTheTeams(t)
 }
 
@@ -484,10 +484,10 @@ func deletedOnlyOnceEmptyAndUnprotected(t *testing.T, deleted client.ObjectKey) 
 		t.Fatalf("creating a namespace in lane-wh-deleted answered %d", status)
 	}
 
-	remove[raskv1alpha1.LakehouseWarehouse](t, deleted)
+	remove[sjobodv1alpha1.LakehouseWarehouse](t, deleted)
 	refusedAs(t, deleted, "protectedcontainererror")
 
-	editWarehouse(t, deleted, func(spec *raskv1alpha1.LakehouseWarehouseSpec) { spec.Protected = false })
+	editWarehouse(t, deleted, func(spec *sjobodv1alpha1.LakehouseWarehouseSpec) { spec.Protected = false })
 	refusedAs(t, deleted, "containerholdserror")
 
 	if held := warehouseOf(t, "lane-wh-deleted"); held == nil || held.ManagedBy != byGit || held.Protected {
@@ -498,7 +498,7 @@ func deletedOnlyOnceEmptyAndUnprotected(t *testing.T, deleted client.ObjectKey) 
 		t.Fatalf("dropping the namespace in lane-wh-deleted answered %d", status)
 	}
 
-	gone[raskv1alpha1.LakehouseWarehouse](t, deleted)
+	gone[sjobodv1alpha1.LakehouseWarehouse](t, deleted)
 
 	if held := warehouseOf(t, "lane-wh-deleted"); held != nil {
 		t.Errorf("the catalog still holds %+v after its resource was deleted with Delete", held)
@@ -512,7 +512,7 @@ func refusedAs(t *testing.T, key client.ObjectKey, problem string) {
 
 	deadline := time.Now().Add(settle)
 
-	var last raskv1alpha1.LakehouseWarehouse
+	var last sjobodv1alpha1.LakehouseWarehouse
 	for time.Now().Before(deadline) {
 		if err := admin.Get(t.Context(), key, &last); err != nil {
 			t.Fatalf("reading %s: %v", key, err)
@@ -542,7 +542,7 @@ func TestABucketAnotherWarehouseHoldsIsRefusedWithTheCatalogsReason(t *testing.T
 	second.Bucket = "lane-wh-shared"
 	key := applyWarehouse(t, namespace, "second-on-bucket", second)
 
-	_, ready := conditionOf[raskv1alpha1.LakehouseWarehouse](t, key, controller.ConditionReady, metav1.ConditionFalse, controller.ReasonRefused)
+	_, ready := conditionOf[sjobodv1alpha1.LakehouseWarehouse](t, key, controller.ConditionReady, metav1.ConditionFalse, controller.ReasonRefused)
 	if !strings.Contains(ready.Message, "problems/") || !strings.Contains(ready.Message, "lane-wh-shared") {
 		t.Errorf("Ready message %q is not the catalog's refusal naming the bucket", ready.Message)
 	}

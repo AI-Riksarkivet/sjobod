@@ -12,7 +12,7 @@ test('signed-out: a page visit goes to the issuer with PKCE, and back to the con
 	const authorize = new URL(page.url());
 	expect(authorize.pathname).toBe('/oidc/auth');
 	expect(authorize.searchParams.get('response_type')).toBe('code');
-	expect(authorize.searchParams.get('client_id')).toBe('rask-console');
+	expect(authorize.searchParams.get('client_id')).toBe('sjobod-console');
 	expect(authorize.searchParams.get('code_challenge_method')).toBe('S256');
 	expect(authorize.searchParams.get('code_challenge')).toBeTruthy();
 	expect(authorize.searchParams.get('redirect_uri')).toBe(`${baseURL}/auth/callback`);

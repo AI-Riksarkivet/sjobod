@@ -24,7 +24,7 @@ from tests.door_tables import door_table, judged
 
 TABLE_ID = ["db", "rows"]
 #: The stamp a door commits with.
-STAMP = {"rask.author": "alice", "rask.operation": "update"}
+STAMP = {"sjobod.author": "alice", "sjobod.operation": "update"}
 SCHEMA = pa.schema([pa.field("id", pa.int64()), pa.field("v", pa.int64())])
 
 
@@ -59,7 +59,7 @@ def test_a_delete_planned_on_a_version_another_writer_passed_plans_again_and_lan
     committed = commit_stamped(
         table,
         StorageOptions(),
-        {**STAMP, "rask.operation": "delete"},
+        {**STAMP, "sjobod.operation": "delete"},
         plan=captured(table, StorageOptions(), lambda handle: handle.delete("id = 1"), branch=None),
         opened=opened,
     )

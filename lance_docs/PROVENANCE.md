@@ -28,7 +28,7 @@ installed package (pylance's own docstrings, measured behaviour), or to lance-ra
 ## These docs run ahead of the installed pylance
 
 `lance/` is `main`, and the lock holds pylance 15.0.0. The docs therefore describe behaviour the installed package does
-not have, and a claim taken from them is settled on pylance 15.0.0 before rask relies on it (CLAUDE.md: "or by
+not have, and a claim taken from them is settled on pylance 15.0.0 before Sjöbod relies on it (CLAUDE.md: "or by
 measuring on the installed pylance"). Measured examples of the gap:
 
 - **The feature-flag table allocates twenty-seven flags** (`lance/format/table/versioning.md` § Current Feature Flags,
@@ -42,7 +42,7 @@ measuring on the installed pylance"). Measured examples of the gap:
   for the pylance 16 upgrade (LH-640, #913).
 - **A fragment may name its deletion file by path** (`lance/format/table/index.md` § Deletion Files,
   `FLAG_DELETION_FILE_PATHS`). pylance 15.0.0 writes none by default (a one-row delete writes `_deletions/*.arrow` under
-  flags `(3, 3)`, measured 2026-12-03); the vend's `_deletions/*` glob covers such a file, and where rask derives a
+  flags `(3, 3)`, measured 2026-12-03); the vend's `_deletions/*` glob covers such a file, and where Sjöbod derives a
   deletion file's path from its fragment id it reads the form 15.0.0 writes.
 - **The scan read-ahead is sized from the cgroup memory limit** (`lance/guide/performance.md:304-308`). pylance 15.0.0's
   default is a fixed 2 GiB (`rust/lance-table-runtime/src/fragment/read_defaults.rs:70` at v15.0.0); the catalog sets
@@ -65,7 +65,7 @@ measuring on the installed pylance"). Measured examples of the gap:
 - **A new Blob v2 table is Managed by default** (`lance/format/table/blob.md` § Capability and compatibility,
   `lance/guide/blob.md`; in v16.0.0-rc.2): a create whose schema holds a Blob v2 field at file version 2.2 or 2.3 records
   `lance.blob.managed = "true"` and sets `2^14` unless the creator writes `"false"`. pylance 15.0.0 makes a table
-  Managed only on request (measured 2026-11-17, above). rask refuses the key and the flag, so on pylance 16 a blob table
+  Managed only on request (measured 2026-11-17, above). Sjöbod refuses the key and the flag, so on pylance 16 a blob table
   is refused at create until LH-640 (#913) decides.
 - **A single-PUT data file is written create-only on S3** (`lance/guide/object_store.md:368-371`, in v16.0.0-rc.2):
   `If-None-Match: *` on an ordinary V2 data file under a generated name. Multipart uploads, blob, deletion and index
@@ -78,7 +78,7 @@ measuring on the installed pylance"). Measured examples of the gap:
 - **Opening a finalized manifest checks the file sizes it registers** (lance #11356, on `main` on 2026-12-03, after
   v15.0.0). The catalog rewrites a staged manifest when it finalizes it (`catalog.core.manifest_bytes`), so the upgrade
   measures that.
-- **File format 2.3 is stable** (`lance/format/file/versioning.md`, in v16.0.0-rc.2). rask creates at 2.2
+- **File format 2.3 is stable** (`lance/format/file/versioning.md`, in v16.0.0-rc.2). Sjöbod creates at 2.2
   (`lakehouse.lancekit.features.CREATE_FILE_VERSION`).
 - **The functions a caller's SQL may call change with each release.** The catalog bounds what an expression builds by a
   rule per function (`catalog.core.expression_bounds`); one with no rule is taken to answer no more than its arguments
@@ -89,13 +89,13 @@ measuring on the installed pylance"). Measured examples of the gap:
   name `filter_elements` and `transform_elements`, which 15.0.0 lacks and the rules cover, and slices (`items[2:4]`,
   `lance/guide/read_and_write.md`), which 15.0.0 refuses and the catalog refuses too (measured 2026-12-23).
 - **SSE-C is a documented algorithm** (`lance/guide/object_store.md:361`, `:364`). pylance 15.0.0 already accepts it
-  with a key and refuses an algorithm outside the four when the store client is built (measured 2026-12-19); rask
+  with a key and refuses an algorithm outside the four when the store client is built (measured 2026-12-19); Sjöbod
   offers the other three (`lakehouse.storage.objectfs`).
 
 ### Pages that the installed pylance contradicts
 
 Measured 2026-11-12 on pylance 13.0.0 and lance-namespace 0.11.1, on local datasets. Each is a page to read with its
-correction, and the correction is what rask relies on. Re-measured on pylance 14.0.3 and lance-namespace 0.13.0,
+correction, and the correction is what Sjöbod relies on. Re-measured on pylance 14.0.3 and lance-namespace 0.13.0,
 2026-11-17: the shallow clone's base paths, a branch's own data files, the error codes, the missing `.proto`, the
 branch ref file's `version_mapping`, cleanup's refusal of a tagged version, the `compaction_mode` spellings,
 `LANCE_FTS_TARGET_SIZE` and the percent-encoded ref file name hold as written. The copied dataset and the absent
@@ -123,7 +123,7 @@ fragment tree were not re-measured.
   measured on 13.0.0 (never) and not since.
 - **Tagged versions and cleanup** (`lance/guide/read_and_write.md`: tagged versions are exempt). `cleanup_old_versions`
   refuses the whole call when an old version is tagged unless `error_if_tagged_old_versions=False`; with it, it cleans
-  the untagged versions and keeps the tagged one. Every age-bounded reclaim rask runs passes it (maintenance's expiry,
+  the untagged versions and keeps the tagged one. Every age-bounded reclaim Sjöbod runs passes it (maintenance's expiry,
   `maintenance/run`, the erasure's, the namespace index's); `version/delete` names its versions and passes `True`, so a
   tagged one refuses the range whole.
 - **`lance.compaction.compaction_mode`** (`lance/format/table/table_config.md`) takes `reencode`, `try_binary_copy` and
@@ -144,7 +144,7 @@ fragment tree were not re-measured.
 
 ### Measured on pylance 15.0.0 and lance-namespace 0.13.0
 
-For LH-631 (#885), on local datasets, 2026-12-02 and 2026-12-03. What changed from 14.0.3, and what rask does about it:
+For LH-631 (#885), on local datasets, 2026-12-02 and 2026-12-03. What changed from 14.0.3, and what Sjöbod does about it:
 
 - **A scalar index on a stable-row-id table sets writer flag `2^18`** (`FLAG_ROW_ADDR_INDICES`), which compaction keeps:
   flags `(3, 262147)` after `create_scalar_index`, `(2, 262146)` after a compaction. Compaction, cleanup, the orphan
@@ -188,11 +188,11 @@ For LH-631 (#885), on local datasets, 2026-12-02 and 2026-12-03. What changed fr
   `lakehouse.storage.options.StorageOptions` does, are not moved by it
   (`packages/lakehouse/tests/test_explicit_credentials_beat_the_ambient_environment.py`).
 - `lance.dataset.Index` moved to `lance.Index`; `versions()` entries carry `manifest_size`; `Transaction` carries
-  `tag` and `DataReplacement` `data_change`; `list_indices()` is still deprecated, and rask reads `describe_indices()`.
+  `tag` and `DataReplacement` `data_change`; `list_indices()` is still deprecated, and Sjöbod reads `describe_indices()`.
 
 ### Measured on pylance 14.0.3 and lance-namespace 0.13.0
 
-For LH-595 (#831), on local datasets, 2026-11-15 and 2026-11-17. What changed from 13.0.0, and what rask does about it:
+For LH-595 (#831), on local datasets, 2026-11-15 and 2026-11-17. What changed from 13.0.0, and what Sjöbod does about it:
 
 - **A compaction of a stable-row-id table rewrites a BTREE index** under a new uuid (BITMAP, LABEL_LIST and INVERTED
   are not rewritten). A materialising compaction leaves a deleted row's key out of the rewritten BTREE; a BITMAP
@@ -295,7 +295,7 @@ ids:
   and on a table that already carries the flag it does not clear it.
 - From pylance 13.0.0, `update()`, `merge_insert().data_storage_version()` and `compact_files()` also take a
   `data_storage_version`, which can stamp the flag: measured 2026-10-12 (only `update` was run),
-  `update(data_storage_version="2.1")` on a 2.2 table leaves flags `(258, 258)`. No rask code passes it, and a stock
+  `update(data_storage_version="2.1")` on a 2.2 table leaves flags `(258, 258)`. No Sjöbod code passes it, and a stock
   client's `update` is judged at `version/create`, which refuses the files that would set it.
 
 `lakehouse.lancekit.features.describe_foreign_data_file_versions` names the files that would set it.

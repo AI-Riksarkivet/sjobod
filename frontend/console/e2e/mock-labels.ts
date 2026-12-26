@@ -117,7 +117,7 @@ async function body(req: Request): Promise<Record<string, unknown>> {
 function define(world: World, project: string, b: Record<string, unknown>): Response {
 	const name = typeof b.name === 'string' ? b.name : '';
 	if (!NAME.test(name)) return problem(400, 13, `label name '${name}' is not a label name`);
-	if (name === 'rask' || name.startsWith('rask.'))
+	if (name === 'sjobod' || name.startsWith('sjobod.'))
 		return problem(400, 13, `label name '${name}' is reserved`);
 	const scope = (Array.isArray(b.scope) ? b.scope : []) as Scope[];
 	if (scope.length === 0)

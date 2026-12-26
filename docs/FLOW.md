@@ -26,7 +26,7 @@ Data enters only through the catalog's Lance Namespace doors (`CreateTable`, `In
 writer is a client: the deployer's ingest job on its own compute (a bring-your-own client job), or a user's
 pipeline moving data between tables, as the live lane `tests/e2e-py/test_a_bring_your_own_pipeline_runs_end_to_end.py`
 does with stock clients: pylance seeds a namespace named `bronze` and the lance-namespace client derives one named `silver`, which
-declares the run rule (`rask.requires_run`). Each door authorizes the caller on OpenFGA, and the write judge applies the
+declares the run rule (`sjobod.requires_run`). Each door authorizes the caller on OpenFGA, and the write judge applies the
 run rule, before it commits.
 
 → [`WRITE-GOVERNANCE.md`](WRITE-GOVERNANCE.md) · code: `services/catalog`
@@ -39,13 +39,13 @@ every other change of a table's definition (a create without rows, a drop, a reg
 as a `DatasetEvent`. The event names the table, the Lance version the write produced, the branch it
 landed on, the project and the verified author, and it is signed with the catalog's key.
 
-→ [`LINEAGE.md`](LINEAGE.md#signed-events-the-rask_signature-facet) · code: `services/catalog/src/catalog/core/lineage_emit.py`
+→ [`LINEAGE.md`](LINEAGE.md#signed-events-the-sjobod_signature-facet) · code: `services/catalog/src/catalog/core/lineage_emit.py`
 
 ## 3. The catalog keeps its provenance
 
 With the event each commit owes, in the same transaction, the catalog writes the commit's run, job, author, table,
-ref and version, and each input table at its version, as rows of its own database (`rask.provenance`,
-`rask.provenance_links`); the inputs a door declared before the commit are kept for good (`rask.provenance_declared`).
+ref and version, and each input table at its version, as rows of its own database (`sjobod.provenance`,
+`sjobod.provenance_links`); the inputs a door declared before the commit are kept for good (`sjobod.provenance_declared`).
 A table's upstream and downstream (`GET /management/v1/table/{id}/upstream`, `/downstream`) and the run behind one
 version (`/provenance`) are answered from those rows, each table judged on `can_get_metadata`
 ([ADR 0231](adr/0231-the-catalog-keeps-provenance-and-the-lakehouse-runs-no-lineage-service.md)). A full lineage graph
@@ -61,7 +61,7 @@ The user's pipeline reads a table, transforms on its own compute, writes the nex
 write by following the catalog's commit feed (`GET /management/v1/commit-events`) forward with its own token; the NATS
 topics are internal. Under
 the run rule the write itself carries the run and its inputs (the spec `Context` headers, stamped by the catalog as
-`rask.*` transaction properties: ADR 0156 C2, LH-225, #180).
+`sjobod.*` transaction properties: ADR 0156 C2, LH-225, #180).
 
 → [`COMMIT-EVENTS.md`](COMMIT-EVENTS.md)
 

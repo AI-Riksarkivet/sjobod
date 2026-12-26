@@ -12,7 +12,7 @@ answered.
 
 1. **The spec's query door takes no inline-bytes option.** `QueryTable` answers a blob column as Lance does, with a descriptor. A
    caller reads the bytes through `GET /management/v1/table/{id}/blobs` or with the credential the catalog vends. The spec names no
-   blob field, so a parameter of rask's own would sit on a spec route no stock client could use.
+   blob field, so a parameter of Sjöbod's own would sit on a spec route no stock client could use.
 2. **A tag move is last-writer-wins.** Lance's `tags.update` takes no expected prior reference and the spec's `UpdateTableTag` lists
    no 409, so two moves both answer 200 and the tag names whichever landed second. Arbitrating one would make the catalog a second
    writer of a file Lance owns. A pipeline that needs one mover grants `tagger` to one identity.

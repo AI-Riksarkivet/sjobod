@@ -113,11 +113,11 @@ def catalog_database(
     tmp_path_factory: pytest.TempPathFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> PostgresDatabase:
-    """This test's database, with the `RASK_DATABASE_*` environment of a catalog app built after this fixture set to it.
+    """This test's database, with the `SJOBOD_DATABASE_*` environment of a catalog app built after this fixture set to it.
 
     The app acts as the catalog's base role, so a missing GRANT fails the test. Its pool has one connection, so a request
     path that takes a second one inside a transaction fails too; a test that sends two requests at once raises
-    `RASK_DATABASE_POOL_SIZE`.
+    `SJOBOD_DATABASE_POOL_SIZE`.
 
     The timers that relay owed events, settle owed steps and expire idempotency keys do not run, because a tick would
     take the only connection or change rows the test reads. A test ticks them itself, or takes `relay_on_its_timer`.
@@ -235,7 +235,7 @@ def maintenance_worker_database(
     tmp_path_factory: pytest.TempPathFactory,
     monkeypatch: pytest.MonkeyPatch,
 ) -> PostgresDatabase:
-    """This test's database, with the `RASK_DATABASE_*` environment a maintenance worker's start reads set to it, acting as
+    """This test's database, with the `SJOBOD_DATABASE_*` environment a maintenance worker's start reads set to it, acting as
     maintenance's base role."""
     _point_a_service_at(postgres, postgres_database, issue_credential(ROLES.maintenance), tmp_path_factory, monkeypatch, role=ROLES.maintenance)
     return postgres_database
@@ -285,18 +285,18 @@ def _point_a_service_at(
     *,
     role: str = ROLES.catalog,
 ) -> None:
-    """Set the `RASK_DATABASE_*` environment a service's start reads to `database`, acting as `role`, with a pool of one."""
+    """Set the `SJOBOD_DATABASE_*` environment a service's start reads to `database`, acting as `role`, with a pool of one."""
     credentials = tmp_path_factory.mktemp(f"{role}-credential")
     database_credentials.render(credentials, credential)
     for name, value in {
-        "RASK_DATABASE_HOST": "127.0.0.1",
-        "RASK_DATABASE_PORT": str(server.port),
-        "RASK_DATABASE_NAME": database.name,
-        "RASK_DATABASE_CREDENTIALS_DIR": str(credentials),
-        "RASK_DATABASE_ROLE": role,
-        "RASK_DATABASE_SSLMODE": "verify-full",
-        "RASK_DATABASE_SSLROOTCERT": str(server.ca_file),
-        "RASK_DATABASE_POOL_SIZE": "1",
-        "RASK_DATABASE_ACQUIRE_TIMEOUT_SECONDS": str(_ACQUIRE_TIMEOUT_SECONDS),
+        "SJOBOD_DATABASE_HOST": "127.0.0.1",
+        "SJOBOD_DATABASE_PORT": str(server.port),
+        "SJOBOD_DATABASE_NAME": database.name,
+        "SJOBOD_DATABASE_CREDENTIALS_DIR": str(credentials),
+        "SJOBOD_DATABASE_ROLE": role,
+        "SJOBOD_DATABASE_SSLMODE": "verify-full",
+        "SJOBOD_DATABASE_SSLROOTCERT": str(server.ca_file),
+        "SJOBOD_DATABASE_POOL_SIZE": "1",
+        "SJOBOD_DATABASE_ACQUIRE_TIMEOUT_SECONDS": str(_ACQUIRE_TIMEOUT_SECONDS),
     }.items():
         monkeypatch.setenv(name, value)

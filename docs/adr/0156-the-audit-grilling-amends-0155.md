@@ -19,7 +19,7 @@ commit validation. Every option was judged by zero trust, cloud native and Lance
 ## Decision
 
 - **C2, provenance travels in the spec `Context`** (`header.*` request headers) on every governed write door: the run id,
-  the job, and the inputs, each a table, ref and version. The catalog alone stamps them as reserved `rask.*` transaction
+  the job, and the inputs, each a table, ref and version. The catalog alone stamps them as reserved `sjobod.*` transaction
   properties, requires `can_read_data` on each named input, and records the link. There is no other channel. Where the
   run rule holds, an operation that cannot carry them is refused unless a catalog door builds the transaction itself.
 - **C3, bring-your-own commits go through `CreateTableVersion`.** The spec doors vend the tier the caller's grants
@@ -33,4 +33,4 @@ commit validation. Every option was judged by zero trust, cloud native and Lance
 - **C9, no required column.** A governed row needs no column of the platform's.
 - **The edge is the platform's**, routing each `/api/*` prefix straight to its service, which authenticates every request
   itself ([ADR 0165](0165-the-edge-is-the-platforms-gateway-api.md)).
-- **`/v1` holds only the spec's operations.** rask's own routes are under `/management/v1`.
+- **`/v1` holds only the spec's operations.** Sjöbod's own routes are under `/management/v1`.

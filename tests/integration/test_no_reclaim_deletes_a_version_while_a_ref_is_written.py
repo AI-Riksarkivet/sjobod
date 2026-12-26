@@ -161,7 +161,7 @@ def test_no_reclaim_deletes_a_version_while_a_ref_write_holds_the_tables_history
 def _past_the_holds_first_take(estate: _Estate, database_url: str) -> None:
     """Waits until the hold as first taken has run out by the database's clock, which is the clock that judges it."""
     with psycopg.connect(database_url, autocommit=True) as connection:
-        taken = connection.execute("SELECT taken_at FROM rask.history_holds WHERE table_uuid = %s AND work = 'reclaim'", (estate.table_uuid,)).fetchone()
+        taken = connection.execute("SELECT taken_at FROM sjobod.history_holds WHERE table_uuid = %s AND work = 'reclaim'", (estate.table_uuid,)).fetchone()
         assert taken is not None, "precondition: the reclaim holds the table's history"
         deadline = time.monotonic() + 30
         while (passed := connection.execute("SELECT clock_timestamp() > %s", (taken[0] + history_holds.HOLD,)).fetchone()) is None or not passed[0]:
@@ -200,7 +200,7 @@ def test_a_reclaim_that_outlasts_one_hold_refuses_a_tag_on_a_version_it_deletes(
 
 def _renewals(spans: list[ReadableSpan]) -> list[ReadableSpan]:
     """The spans of the statements that renewed a hold."""
-    return [span for span in spans if str((span.attributes or {}).get("db.statement")).startswith("UPDATE rask.history_holds")]
+    return [span for span in spans if str((span.attributes or {}).get("db.statement")).startswith("UPDATE sjobod.history_holds")]
 
 
 @pytest.mark.parametrize("kept_by", [{"cleanup_enabled": False}, {"retention_days": 30}], ids=["a-hold", "a-longer-retention"])

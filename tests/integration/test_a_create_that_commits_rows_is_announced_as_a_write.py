@@ -72,7 +72,7 @@ def _feed(catalog_url: str) -> list[dict[str, Any]]:
 
 
 def _facets(event: dict[str, Any]) -> dict[str, Any]:
-    """The facets holding `rask_lance` and `rask_author`: the run's, or the dataset's in a dataset change."""
+    """The facets holding `sjobod_lance` and `sjobod_author`: the run's, or the dataset's in a dataset change."""
     return event["run"]["facets"] if "run" in event else event["dataset"]["facets"]
 
 
@@ -83,11 +83,11 @@ def test_a_create_that_commits_rows_is_announced_as_a_write(tmp_path: Path, monk
     with live_catalog(tmp_path / "catalog", monkeypatch) as catalog_url, _signed_in("alice"):
         assert httpx.post(f"{catalog_url}/v1/namespace/{_NAMESPACE}/create", json={}, timeout=60).status_code == 200
         DOORS[door](catalog_url, _rows(count))
-        creates = [event for event in _feed(catalog_url) if _facets(event)["rask_lance"]["operation"] == "create_table"]
+        creates = [event for event in _feed(catalog_url) if _facets(event)["sjobod_lance"]["operation"] == "create_table"]
 
     assert len(creates) == 1, f"{door}: the create must appear once in the feed, got {creates}"
     (event,) = creates
-    assert _facets(event)["rask_author"]["sub"] == "dex~alice", f"{door}: the create is not the verified caller's: {_facets(event)}"
+    assert _facets(event)["sjobod_author"]["sub"] == "dex~alice", f"{door}: the create is not the verified caller's: {_facets(event)}"
     if count == 0:
         assert "job" not in event and "run" not in event, f"{door}: a create that committed no rows ran no job: {event}"
         return

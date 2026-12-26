@@ -14,10 +14,10 @@ from tests.chart.served_routes import served
 
 #: Each public prefix and the (Service, port) it reaches; the API docs are off, as by default.
 _PRODUCT_ROUTES = {
-    "/api/catalog/v1": ("rask-catalog", 2333),
-    "/api/catalog/management/v1": ("rask-catalog", 2333),
-    "/dex": ("rask-dex", 5556),
-    "/": ("rask-console", 3100),
+    "/api/catalog/v1": ("sjobod-catalog", 2333),
+    "/api/catalog/management/v1": ("sjobod-catalog", 2333),
+    "/dex": ("sjobod-dex", 5556),
+    "/": ("sjobod-console", 3100),
 }
 
 #: A console port other than the image's own 3000, so a server left on the image's port answers nothing the render names.
@@ -42,7 +42,7 @@ def test_each_public_prefix_reaches_its_service_through_the_cluster_route_and_no
     product = render(*DEFAULT_ARGS, "--set", f"console.port={_CONSOLE_PORT}")
 
     assert _route_rows(product) == _PRODUCT_ROUTES
-    [service] = [d for d in product if d.get("kind") == "Service" and d["metadata"]["name"] == "rask-console"]
+    [service] = [d for d in product if d.get("kind") == "Service" and d["metadata"]["name"] == "sjobod-console"]
     [(port, target)] = [(p["port"], p["targetPort"]) for p in service["spec"]["ports"]]
     pods = [
         d["spec"]["template"]["spec"]
@@ -59,7 +59,7 @@ def test_each_public_prefix_reaches_its_service_through_the_cluster_route_and_no
     assert (port, served) == (_CONSOLE_PORT, [("web-console:dev", _CONSOLE_PORT, str(_CONSOLE_PORT))]), (
         "the console's Service reaches no console server listening on the port its route names"
     )
-    catalog = next(d for d in product if d.get("kind") == "Deployment" and d["metadata"]["name"] == "rask-catalog")
+    catalog = next(d for d in product if d.get("kind") == "Deployment" and d["metadata"]["name"] == "sjobod-catalog")
     env = {e["name"]: e.get("value") for e in catalog["spec"]["template"]["spec"]["containers"][0]["env"]}
     assert env["LANCE_PUBLIC_PATH_PREFIX"] == "/api/catalog", "the catalog strips another prefix than the one its route forwards"
     leftovers = [f"{d['kind']}/{d['metadata']['name']}" for d in product if d.get("kind") == "Ingress" or "gateway" in d.get("metadata", {}).get("name", "")]
@@ -75,7 +75,7 @@ def _reaches(prefix: str, path: str) -> bool:
     return path == prefix or path.startswith(prefix.rstrip("/") + "/")
 
 
-@pytest.mark.parametrize(("deployment", "module"), [pytest.param("rask-catalog", "catalog.main", id="catalog")])
+@pytest.mark.parametrize(("deployment", "module"), [pytest.param("sjobod-catalog", "catalog.main", id="catalog")])
 def test_the_route_publishes_each_door_the_service_mounts_and_nothing_only_its_pod_answers(deployment: str, module: str) -> None:
     # The routes an app mounts follow its environment, so it is asked under the one its pod is rendered with.
     product = render(*DEFAULT_ARGS, "--set", "docs.enabled=true")
@@ -108,4 +108,4 @@ def test_a_real_deployment_that_names_no_hostname_is_refused() -> None:
 def test_each_route_of_a_real_deployment_carries_the_hostnames_it_names() -> None:
     routes = {doc["metadata"]["name"]: doc["spec"].get("hostnames") for doc in render(*PROD_ARGS) if doc.get("kind") == "HTTPRoute"}
 
-    assert routes == {"rask-api": ["lance.example.com"], "rask-console": ["lance.example.com"]}
+    assert routes == {"sjobod-api": ["lance.example.com"], "sjobod-console": ["lance.example.com"]}

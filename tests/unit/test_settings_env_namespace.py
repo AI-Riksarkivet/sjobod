@@ -32,10 +32,10 @@ _REQUIRED: Final[frozendict[str, str]] = frozendict(
     {
         "LANCE_S3_ACCESS_KEY_ID": "x",
         "LANCE_S3_SECRET_ACCESS_KEY": "x",
-        "RASK_DATABASE_HOST": "x",
-        "RASK_DATABASE_NAME": "x",
-        "RASK_DATABASE_CREDENTIALS_DIR": "x",
-        "RASK_DATABASE_ROLE": "rask_catalog",
+        "SJOBOD_DATABASE_HOST": "x",
+        "SJOBOD_DATABASE_NAME": "x",
+        "SJOBOD_DATABASE_CREDENTIALS_DIR": "x",
+        "SJOBOD_DATABASE_ROLE": "sjobod_catalog",
     }
 )
 

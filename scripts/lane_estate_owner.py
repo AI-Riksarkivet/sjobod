@@ -6,7 +6,7 @@ Usage: `lane_estate_owner.py <principal>`, after the lane's catalog has made its
 
 Environment:
     LANCE_E2E_FGA        OpenFGA's address
-    RASK_FGA_TOKEN_FILE  the token it admits, unset when it admits anyone
+    SJOBOD_FGA_TOKEN_FILE  the token it admits, unset when it admits anyone
 """
 
 import os
@@ -22,7 +22,7 @@ from lakehouse.governed.settings import FgaSettings
 
 def main(principal: str) -> int:
     api = os.environ["LANCE_E2E_FGA"].rstrip("/")
-    headers = fga_headers(os.environ.get("RASK_FGA_TOKEN_FILE", ""))
+    headers = fga_headers(os.environ.get("SJOBOD_FGA_TOKEN_FILE", ""))
     warehouse = FgaSettings.fga_default_warehouse_object
     stores = httpx.get(f"{api}/stores", params={"name": STORE_NAME}, headers=headers, timeout=10).raise_for_status().json().get("stores", [])
     store = newest_store(stores, STORE_NAME)

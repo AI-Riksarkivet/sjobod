@@ -10,10 +10,10 @@ import requests
 
 
 #: The client a suite signs in as: the development Dex's sign-in client, the dex fixture's `clientId`.
-DEX_CLIENT = os.environ.get("LANCE_E2E_OIDC_CLIENT_ID", "rask-web")
+DEX_CLIENT = os.environ.get("LANCE_E2E_OIDC_CLIENT_ID", "sjobod-web")
 
 #: The lakehouse's audience, which every governed door requires in a token.
-DEX_AUDIENCE = os.environ.get("LANCE_E2E_OIDC_AUDIENCE", "rask-lakehouse")
+DEX_AUDIENCE = os.environ.get("LANCE_E2E_OIDC_AUDIENCE", "sjobod-lakehouse")
 
 #: The scope a suite's password grant asks Dex for. `federated:id` makes Dex report the connector and the user id, and
 #: the last one puts the lakehouse's audience in the token, which Dex does only for a client the audience client trusts.

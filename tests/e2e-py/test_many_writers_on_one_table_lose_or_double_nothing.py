@@ -2,7 +2,7 @@
 
 A writer that loses a commit's race tries again on the version that won, and Lance gives up after its retry budget. That
 is a refusal of load, so the test asks only that some append landed. Run only with `--load`;
-`RASK_LOAD_CONTENTION_SECONDS` sets the length.
+`SJOBOD_LOAD_CONTENTION_SECONDS` sets the length.
 """
 
 import os
@@ -20,8 +20,8 @@ from scratch_tenant import Tenant, provisioned
 
 pytestmark = [pytest.mark.e2e, pytest.mark.load, pytest.mark.skipif(not scenario.LIVE, reason=scenario.REQUIRES)]
 
-SECONDS = float(os.environ.get("RASK_LOAD_CONTENTION_SECONDS", "180"))
-WORKERS = int(os.environ.get("RASK_LOAD_WORKERS", "16"))
+SECONDS = float(os.environ.get("SJOBOD_LOAD_CONTENTION_SECONDS", "180"))
+WORKERS = int(os.environ.get("SJOBOD_LOAD_WORKERS", "16"))
 #: The catalog's replicas during the test: its autoscaler's floor, held so no scaling moves the numbers.
 REPLICAS = 2
 
@@ -29,7 +29,7 @@ REPLICAS = 2
 @pytest.fixture(scope="module")
 def tenant() -> Iterator[Tenant]:
     if not EDGE:
-        pytest.skip("RASK_E2E_EDGE_URL names no Gateway: the load is driven through the edge, as every client reaches it")
+        pytest.skip("SJOBOD_E2E_EDGE_URL names no Gateway: the load is driven through the edge, as every client reaches it")
     yield from provisioned("load", grants=("writer",))
 
 

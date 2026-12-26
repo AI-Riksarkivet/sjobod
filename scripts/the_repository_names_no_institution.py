@@ -1,6 +1,6 @@
 """The repository names no institution: fail when a file names one outside an address.
 
-rask belongs to no institution. The name may stand only where an address needs it: a GitHub repository, its Pages site
+Sjöbod belongs to no institution. The name may stand only where an address needs it: a GitHub repository, its Pages site
 and the image registry.
 """
 
@@ -25,7 +25,7 @@ REGISTRY = "ghcr.io/ai-"
 ADDRESS_TAIL = re.compile(r"/|\.github\.io|-[a-z0-9_.-]+-[0-9a-f]{7}\b", re.IGNORECASE)
 #: Vendored files, this script, and its test.
 EXCLUDED = (
-    "/charts/",
+    "/chart/charts/",
     "lance_docs/",
     "scripts/the_repository_names_no_institution.py",
     "tests/unit/test_the_repository_names_no_institution.py",
@@ -60,7 +60,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     for hit in hits:
         print(hit)
     if hits:
-        print(f"{len(hits)} place(s) where a file names an institution outside an address; describe rask by what it is", file=sys.stderr)
+        print(f"{len(hits)} place(s) where a file names an institution outside an address; describe Sjöbod by what it is", file=sys.stderr)
         return 1
     return 0
 

@@ -154,8 +154,8 @@ def test_a_move_answers_a_missing_destination_and_one_the_mover_holds_nothing_on
     nor which rule it declares."""
     _create_table(estate, "lance_catalog$open$t", caller="bob")
     assert estate.create_in_the_estate("alice", "plain").status_code == 200
-    with estate.holding((estate.person("alice"), "writer", estate.ESTATE), (estate.person("alice"), "admin", "estate:rask")):
-        estate.ok("/v1/namespace/lance_catalog$hidden/create", "alice", json={"properties": {"rask.requires_run": "true"}})
+    with estate.holding((estate.person("alice"), "writer", estate.ESTATE), (estate.person("alice"), "admin", "estate:sjobod")):
+        estate.ok("/v1/namespace/lance_catalog$hidden/create", "alice", json={"properties": {"sjobod.requires_run": "true"}})
 
     refused = {namespace: _move(estate, "lance_catalog$open$t", f"lance_catalog${namespace}", caller="bob") for namespace in ("missing", "plain", "hidden")}
 
@@ -904,7 +904,7 @@ def test_a_cascade_removes_each_listed_table_under_its_fence_and_none_that_left(
 @pytest.fixture
 def two_connections(catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch) -> PostgresDatabase:
     """The catalog's pool at two connections, for a cascade held on the database and a create served beside it."""
-    monkeypatch.setenv("RASK_DATABASE_POOL_SIZE", "2")
+    monkeypatch.setenv("SJOBOD_DATABASE_POOL_SIZE", "2")
     monkeypatch.setenv("LANCE_TRASH_GRACE_DAYS", "7")
     return catalog_database
 
@@ -985,11 +985,11 @@ def test_a_cascade_fences_its_namespace_before_it_lists_and_a_refused_cascade_lo
     }
     with psycopg.connect(two_connections.url) as holder, ThreadPoolExecutor(max_workers=1) as pool:
         # Held on the listed table's row, so the cascade stops at its mark, past its fence and its listing.
-        holder.execute("SELECT 1 FROM rask.governed_objects WHERE object_uuid = %s FOR UPDATE", (listed,))
+        holder.execute("SELECT 1 FROM sjobod.governed_objects WHERE object_uuid = %s FOR UPDATE", (listed,))
         dropping = pool.submit(_post, estate, "/v1/namespace/lance_catalog$open/drop", "alice", json={"behavior": "Cascade"})
         until_waiting_on_a_lock(two_connections, 1)
         fenced = {kind: (answer.status_code, answer.json().get("code")) for kind, create in late.items() for answer in [create()]}
-        holder.execute("UPDATE rask.governed_objects SET protected = true, protected_by = 'user:dex~alice' WHERE object_uuid = %s", (listed,))
+        holder.execute("UPDATE sjobod.governed_objects SET protected = true, protected_by = 'user:dex~alice' WHERE object_uuid = %s", (listed,))
         holder.commit()
         dropped = dropping.result()
     client = estate.client
@@ -1090,11 +1090,11 @@ def test_a_destroying_cascade_renews_its_fence_as_each_table_goes(two_connection
         # Each table's row held on a connection of its own, so the cascade stops at the step of whichever goes first.
         holders = {}
         for holder, name in ((first, "a"), (second, "t")):
-            holder.execute("SELECT 1 FROM rask.governed_objects WHERE object_uuid = %s FOR UPDATE", (rows[name],))
+            holder.execute("SELECT 1 FROM sjobod.governed_objects WHERE object_uuid = %s FOR UPDATE", (rows[name],))
             holders[holder.info.backend_pid] = holder
         dropping = pool.submit(_post, estate, "/v1/namespace/lance_catalog$open/drop", "alice", json={"behavior": "Cascade"})
         reached = until_blocked_by(two_connections, set(holders))
-        superuser.execute("UPDATE rask.governed_objects SET cascade_fenced_at = cascade_fenced_at - interval '1 hour' WHERE cascade_fence IS NOT NULL")
+        superuser.execute("UPDATE sjobod.governed_objects SET cascade_fenced_at = cascade_fenced_at - interval '1 hour' WHERE cascade_fence IS NOT NULL")
         holders.pop(reached).commit()
         # Its first table gone, the cascade waits on the second one's row.
         until_blocked_by(two_connections, set(holders))
@@ -1149,7 +1149,7 @@ def test_a_namespace_undrop_is_refused_by_a_fence_raised_above_it_while_it_regis
     refused = _post(estate, "/management/v1/namespace/lance_catalog$open$was/undrop", "alice", headers=keyed)
     owed = {row["owed_step"] for row in seeding.trashed(two_connections.url)}
     with psycopg.connect(two_connections.url, autocommit=True) as superuser:
-        superuser.execute("UPDATE rask.governed_objects SET cascade_fence = NULL, cascade_fenced_at = NULL WHERE cascade_fence IS NOT NULL")
+        superuser.execute("UPDATE sjobod.governed_objects SET cascade_fence = NULL, cascade_fenced_at = NULL WHERE cascade_fence IS NOT NULL")
     undrop = partial(_post, estate, "/management/v1/namespace/lance_catalog$open$was/undrop", "alice", headers=keyed)
     if detach_unanswered:
         assert undrop().status_code == 409, "a resend was told of an undrop the catalog may still take back"

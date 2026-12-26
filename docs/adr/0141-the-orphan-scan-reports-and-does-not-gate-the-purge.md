@@ -1,7 +1,7 @@
 # 0141. An orphan file does not gate the trash purge (2026-10-10)
 
 **Status:** accepted, amended by [ADR 0238](0238-each-tables-orphan-check-deletes-the-residue-above-its-listing-floor.md):
-the clause that rask deletes no file Lance's cleanup will not reclaim is withdrawn, and a table's orphan check deletes
+the clause that Sjöbod deletes no file Lance's cleanup will not reclaim is withdrawn, and a table's orphan check deletes
 the transaction and deletion files a losing commit stranded.
 
 ## Context

@@ -64,7 +64,7 @@ log = logging.getLogger(__name__)
 
 
 def _classifies_only(body: object) -> bool:
-    """Whether an `update_field_metadata` body changes governance keys (`rask.*`) and nothing else.
+    """Whether an `update_field_metadata` body changes governance keys (`sjobod.*`) and nothing else.
 
     A `replace` never does, since it drops every key it does not name. False for a malformed body, which the endpoint
     refuses.
@@ -81,7 +81,7 @@ def _classifies_only(body: object) -> bool:
 
 
 def _names_only_governance_keys(metadata: object) -> bool:
-    """Whether `metadata` is a map naming at least one key, every one of them a governance key (`rask.*`)."""
+    """Whether `metadata` is a map naming at least one key, every one of them a governance key (`sjobod.*`)."""
     return isinstance(metadata, dict) and bool(metadata) and all(isinstance(key, str) and key.startswith(PLATFORM_PREFIX) for key in metadata)
 
 

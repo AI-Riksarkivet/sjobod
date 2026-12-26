@@ -20,8 +20,8 @@ fi
 [ -n "$PY_BIN" ] || { echo "!! k3s-pins needs a python interpreter (tried python3, python, uv run python)" >&2; exit 1; }
 
 # The deployed estate, unless the caller names another context.
-: "${RASK_EXPECT_CONTEXT:=default}"
-export RASK_EXPECT_CONTEXT
+: "${SJOBOD_EXPECT_CONTEXT:=default}"
+export SJOBOD_EXPECT_CONTEXT
 
 KUBECONFIG="${KUBECONFIG:-$HOME/.kube/k3s.yaml}"
 CHECK_ONLY=""
@@ -89,7 +89,7 @@ import json, sys
 running = {}
 for item in json.load(sys.stdin)["items"]:
     # A fixture in this namespace (the NATS bus) belongs to its own release, and so does its image tag.
-    if (item["metadata"].get("annotations") or {}).get("meta.helm.sh/release-name", "rask") != "rask":
+    if (item["metadata"].get("annotations") or {}).get("meta.helm.sh/release-name", "sjobod") != "sjobod":
         continue
     for container in item["spec"]["template"]["spec"].get("containers", []):
         image = container["image"]

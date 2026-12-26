@@ -55,7 +55,7 @@ log = logging.getLogger(__name__)
 
 REPO = Path(__file__).resolve().parents[2]
 #: The test's own user for arranging and reading the bus, so that its calls are not counted as those of a chart user.
-RIG = "rask-test-rig"
+RIG = "sjobod-test-rig"
 OWN_CONNECTION_TOPICS = ("lineage.events.v1", "catalog.control.v1")
 #: The topic that announces commits, and the topic of the catalog's control events.
 LINEAGE_TOPIC, CONTROL_TOPIC = OWN_CONNECTION_TOPICS
@@ -69,7 +69,7 @@ _REPLICA_CAUGHT_UP_WITHIN = 5.0
 _RETENTION_SECONDS = 3
 #: A user of the test's own that may first listen only on the shared inbox, so the acknowledgements sent to its own inbox
 #: would never reach it.
-UNHEARD = "rask-test-unheard"
+UNHEARD = "sjobod-test-unheard"
 #: Longer than the test runs, so that a client keeps its first session to the end.
 _LONG_SESSION = 3600
 #: The shortest session `BusSettings` accepts. A client renews it 5 s before its end.
@@ -88,7 +88,7 @@ _PAUSE_SECONDS = (0.5, 1.0)
 #: Chart values under which one consumer, `maintenance-arrival`, is no longer declared.
 _ARRIVAL_RETIRED = ("--set", "maintenance.arrivalEnabled=false")
 #: The metadata key under which the stream Job writes its release on each consumer it declares.
-_MARK = "rask.dev/release"
+_MARK = "sjobod.dev/release"
 #: How many events the commit topic's stream holds before the stream Job first runs.
 _HELD_BEFORE = 5
 #: How many control events a burst carries, and the bytes of padding in each.
@@ -187,12 +187,12 @@ def _data_grants_beyond_the_publishers(table: dict[str, Permissions]) -> list[st
 
 def _services(docs: tuple[dict, ...]) -> list[str]:
     """The bus users that the rendered chart's containers publish events as. `OTHER_CLIENTS` publish none."""
-    return sorted({env["RASK_BUS_USER"] for _, _, container in containers(docs) if "RASK_BUS_USER" in (env := env_of(container))} - OTHER_CLIENTS)
+    return sorted({env["SJOBOD_BUS_USER"] for _, _, container in containers(docs) if "SJOBOD_BUS_USER" in (env := env_of(container))} - OTHER_CLIENTS)
 
 
 def _lane_event(**data: str) -> CloudEvent:
     """An event with an id of its own."""
-    return CloudEvent(id=f"lane-{secrets.token_hex(12)}", source="rask/lane", type="rask.test.lane.v1", data=data)
+    return CloudEvent(id=f"lane-{secrets.token_hex(12)}", source="sjobod/lane", type="sjobod.test.lane.v1", data=data)
 
 
 async def _until(holds: Callable[[], bool], within: float) -> bool:
@@ -289,7 +289,7 @@ async def _an_id_another_message_holds_is_not_delivered(session: Bus, user: str,
     The stream drops it as a duplicate but still acknowledges it, so without a check the event would be lost.
     """
     event = _lane_event(probe=user)
-    other = {"specversion": "1.0", "id": event.id, "source": "rask/lane", "type": "rask.test.lane.v1", "data": {"probe": "another publisher"}}
+    other = {"specversion": "1.0", "id": event.id, "source": "sjobod/lane", "type": "sjobod.test.lane.v1", "data": {"probe": "another publisher"}}
     await squatter.publish(topic, json.dumps(other).encode(), timeout=5, headers={"Nats-Msg-Id": event.id})
     try:
         await publish_event(session, event, topic=topic, timeout_seconds=5)

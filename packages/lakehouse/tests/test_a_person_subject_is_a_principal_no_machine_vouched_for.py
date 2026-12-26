@@ -12,8 +12,8 @@ from lakehouse.governed.subjects import is_person_subject
 # A name no identity provider vouches for, a service account, a Dex client, and an FGA user id in place of a subject.
 _NOT_ADDRESSES = [
     "data_eng",
-    "kubernetes~system:serviceaccount:default:rask-sa-catalog",
-    "dex-client~rask-pipeline",
+    "kubernetes~system:serviceaccount:default:sjobod-sa-catalog",
+    "dex-client~sjobod-pipeline",
     "user:dex~alice",
 ]
 _ADDRESSES = ["dex~alice"]

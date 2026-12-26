@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"regexp"
 
-	"dagger/rask/internal/dagger"
+	"dagger/sjobod/internal/dagger"
 )
 
 // openbaoValues is where the secret store fixture pins its image, which the chart suite's `bao` is read from too.

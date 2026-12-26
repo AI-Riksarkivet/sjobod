@@ -20,11 +20,11 @@ _ISSUER: Final = "https://idp.example.com/dex"
 @pytest.mark.parametrize(
     ("naming", "federated", "person_env"),
     [
-        pytest.param((), ["federated:id"], {"RASK_OIDC_IDP_ID": "dex", "RASK_OIDC_CONNECTORS": '{"local":"dex"}'}, id="a-dex-named-connector-by-connector"),
+        pytest.param((), ["federated:id"], {"SJOBOD_OIDC_IDP_ID": "dex", "SJOBOD_OIDC_CONNECTORS": '{"local":"dex"}'}, id="a-dex-named-connector-by-connector"),
         pytest.param(
             ("--set-string", "auth.oidc.idpId=corp", "--set-json", 'auth.oidc.subjectClaims=["sub"]'),
             [],
-            {"RASK_OIDC_IDP_ID": "corp", "RASK_OIDC_SUBJECT_CLAIMS": '["sub"]'},
+            {"SJOBOD_OIDC_IDP_ID": "corp", "SJOBOD_OIDC_SUBJECT_CLAIMS": '["sub"]'},
             id="any-openid-provider-read-by-subject",
         ),
         pytest.param(
@@ -40,10 +40,10 @@ _ISSUER: Final = "https://idp.example.com/dex"
             ),
             [],
             {
-                "RASK_OIDC_IDP_ID": "corp",
-                "RASK_OIDC_SUBJECT_CLAIMS": '["sub"]',
-                "RASK_OIDC_CLIENT_MARKER": '{"claim":"idtyp","value":"app"}',
-                "RASK_OIDC_PROVIDERS": '[{"client_marker":{"claim":"client_id"},"idp_id":"partner","issuer":"https://partner.example.com"}]',
+                "SJOBOD_OIDC_IDP_ID": "corp",
+                "SJOBOD_OIDC_SUBJECT_CLAIMS": '["sub"]',
+                "SJOBOD_OIDC_CLIENT_MARKER": '{"claim":"idtyp","value":"app"}',
+                "SJOBOD_OIDC_PROVIDERS": '[{"client_marker":{"claim":"client_id"},"idp_id":"partner","issuer":"https://partner.example.com"}]',
             },
             id="further-issuers-and-a-client-marker",
         ),
@@ -58,20 +58,20 @@ def test_the_console_config_names_the_issuer_a_public_client_and_the_scopes_the_
     dex = render_fixture("dex")
 
     [config] = [
-        json.loads(doc["data"]["config.json"]) for doc in lakehouse if doc.get("kind") == "ConfigMap" and doc["metadata"]["name"] == "rask-console-config"
+        json.loads(doc["data"]["config.json"]) for doc in lakehouse if doc.get("kind") == "ConfigMap" and doc["metadata"]["name"] == "sjobod-console-config"
     ]
-    [catalog_env] = [env_of(container) for workload, name, container in containers(lakehouse) if workload == "Deployment/rask-catalog" and name == "catalog"]
-    audience = catalog_env["RASK_OIDC_AUDIENCE"]
+    [catalog_env] = [env_of(container) for workload, name, container in containers(lakehouse) if workload == "Deployment/sjobod-catalog" and name == "catalog"]
+    audience = catalog_env["SJOBOD_OIDC_AUDIENCE"]
     naming_env = {
         key: value
         for key, value in catalog_env.items()
-        if key.startswith("RASK_OIDC_")
-        and key not in {"RASK_OIDC_ENABLED", "RASK_OIDC_ISSUER", "RASK_OIDC_AUDIENCE", "RASK_OIDC_ALLOW_INSECURE", "RASK_OIDC_DISCOVERY_URL"}
+        if key.startswith("SJOBOD_OIDC_")
+        and key not in {"SJOBOD_OIDC_ENABLED", "SJOBOD_OIDC_ISSUER", "SJOBOD_OIDC_AUDIENCE", "SJOBOD_OIDC_ALLOW_INSECURE", "SJOBOD_OIDC_DISCOVERY_URL"}
     }
     [dex_config] = [yaml.safe_load(doc["data"]["config.yaml"]) for doc in dex if doc.get("kind") == "ConfigMap"]
     declared = {client["id"]: client for client in dex_config["staticClients"]}
 
-    assert (config["issuer"], config["clientId"]) == (_ISSUER, "rask-console")
+    assert (config["issuer"], config["clientId"]) == (_ISSUER, "sjobod-console")
     assert (config["scopes"], naming_env) == (["openid", *federated, f"audience:server:client_id:{audience}"], person_env)
     assert (declared[config["clientId"]].get("public"), "secret" in declared[config["clientId"]]) == (True, False)
     assert dex_config["web"].get("allowedOrigins") == ["http://localhost:5173"]

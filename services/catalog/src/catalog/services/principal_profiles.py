@@ -43,7 +43,7 @@ __all__ = [
 ]
 
 #: Keeps the profile lock's keys apart from the database's other lock keys.
-_PROFILE_LOCK: Final = "rask.principal-profile:"
+_PROFILE_LOCK: Final = "sjobod.principal-profile:"
 #: The shortest time between two writes of one profile, but for one that fills an empty field. The console calls `/me` on every page load.
 SIGHTING_EVERY: Final = timedelta(minutes=15)
 #: The longest display name kept, in characters.

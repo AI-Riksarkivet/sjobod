@@ -12,6 +12,6 @@ _BASE = ("--set", "image.localImages=true")
 def test_the_render_tells_the_catalog_whether_a_branch_delete_hides(extra: tuple[str, ...], told: str) -> None:
     docs = render(*_BASE, *extra)
 
-    (catalog,) = [container for name, process, container in containers(docs) if f"{name}/{process}" == "Deployment/rask-catalog/catalog"]
+    (catalog,) = [container for name, process, container in containers(docs) if f"{name}/{process}" == "Deployment/sjobod-catalog/catalog"]
 
     assert env_of(catalog)["LANCE_BRANCH_TRASH_ENABLED"] == told

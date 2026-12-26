@@ -1,15 +1,15 @@
 # 0206. The tenant stays above the warehouse, names belong to the warehouse, and the catalog converges the estate's grants (2026-11-13)
 
 **Status:** accepted, amended by
-[ADR 0235](0235-the-rask-operator-declares-projects-warehouses-roles-and-grants-as-kubernetes-resources.md): projects,
-warehouses, roles and tenant grants are declared as resources the rask operator reconciles. The catalog converges the estate's own
+[ADR 0235](0235-the-sjobod-operator-declares-projects-warehouses-roles-and-grants-as-kubernetes-resources.md): projects,
+warehouses, roles and tenant grants are declared as resources the Sjöbod operator reconciles. The catalog converges the estate's own
 grants alone.
 
 ## Context
 
 Lance decides nothing above a namespace. A directory catalog has one root and a table's location is relative to it
 (`lance_docs/ns_catalog/catalog/dir/index.md`), and Lance's own docs map another catalog to the first namespace segment
-(`lance_docs/ns_catalog/namespace/index.md`). So the levels above, and who owns a name, are rask's to decide.
+(`lance_docs/ns_catalog/namespace/index.md`). So the levels above, and who owns a name, are Sjöbod's to decide.
 
 Where a top-level name is global to the install, a caller asking for one another warehouse holds is refused and learns that it
 exists.

@@ -1,4 +1,4 @@
-"""The events that wait to be published, as rows of `rask.events_owed` in the catalog's database.
+"""The events that wait to be published, as rows of `sjobod.events_owed` in the catalog's database.
 
 The catalog publishes every row. Maintenance's database role may only insert here. The catalog checks the signature of
 each event before it sends it, so inserting a row does not make an event genuine.

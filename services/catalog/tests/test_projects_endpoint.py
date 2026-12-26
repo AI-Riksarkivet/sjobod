@@ -107,7 +107,7 @@ def _an_estate_observer(monkeypatch: pytest.MonkeyPatch) -> None:
     """Answer checks as if bob held `can_list_all_projects` on the estate and nothing else."""
 
     async def _observes(_client: OpenFgaClient, *, user: str, relation: str, obj: str, **_kw: Any) -> bool:
-        return (user, relation, obj) == ("dex~bob", "can_list_all_projects", "estate:rask")
+        return (user, relation, obj) == ("dex~bob", "can_list_all_projects", "estate:sjobod")
 
     monkeypatch.setattr(ep.fga_reads, "check", _observes)
 
@@ -129,7 +129,7 @@ def test_admins_are_the_projects_effective_administrators(
 
     A list cut at the deadline may lack some of them, so it reads as unanswered."""
     openfga_store.write(
-        ("user:dex~bob", "owner", "estate:rask"),
+        ("user:dex~bob", "owner", "estate:sjobod"),
         ("user:dex~alice", "admin", "project:acme"),
         ("role:leads#assignee", "admin", "project:acme"),
         ("user:dex~carol", "assignee", "role:leads"),

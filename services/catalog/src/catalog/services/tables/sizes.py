@@ -1,7 +1,7 @@
 """How many bytes a table's latest version takes, off its manifest and the files the catalog recorded at each commit.
 
 Lance's own statistics leave blob bytes out, and the manifest names no blob file. The catalog recorded the size of every
-file a commit added (`rask.committed_files`), so the store is never listed.
+file a commit added (`sjobod.committed_files`), so the store is never listed.
 """
 
 from typing import Final, cast
@@ -70,7 +70,7 @@ def latest_files(table: DoorTable, so: StorageOptions) -> LatestFiles:
 #: as a restore does, and the first one's record is the file as it was committed.
 _RECORDED: Final = text(
     'WITH named AS (SELECT unnest(CAST(:paths AS text[])) COLLATE "C" AS path),'
-    " kept AS (SELECT DISTINCT ON (f.path) f.path, f.size, n.path AS data_file FROM rask.committed_files f"
+    " kept AS (SELECT DISTINCT ON (f.path) f.path, f.size, n.path AS data_file FROM sjobod.committed_files f"
     " JOIN named n ON n.path = CASE WHEN f.path LIKE 'data/%.blob' THEN 'data/' || split_part(f.path, '/', 2) || '.lance' ELSE f.path END"
     " WHERE f.table_uuid = :table ORDER BY f.path, f.recorded_at)"
     " SELECT CAST(coalesce(sum(size) FILTER (WHERE path = data_file), 0) AS bigint) AS data_bytes,"

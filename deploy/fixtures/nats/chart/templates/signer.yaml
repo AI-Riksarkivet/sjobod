@@ -72,6 +72,6 @@ spec:
       volumes:
         - { name: signer, secret: { secretName: {{ $signer }}, defaultMode: 0440 } }
         - { name: keys, secret: { secretName: {{ $signer }}-keys, defaultMode: 0440 } }
-        - { name: table, configMap: { name: {{ .Values.rask.release }}-nats-permissions } }
+        - { name: table, configMap: { name: {{ .Values.sjobod.release }}-nats-permissions } }
         - { name: ca, configMap: { name: {{ $name }}-ca } }
 {{- end }}

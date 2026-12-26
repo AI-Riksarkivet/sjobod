@@ -1,6 +1,6 @@
 # The development estate's project, applied by `make k3s-tenants`. Its admin is alice, by the userID
 # deploy/fixtures/dex/chart/values.yaml gives her.
-apiVersion: rask.dev/v1alpha1
+apiVersion: sjobod.dev/v1alpha1
 kind: LakehouseProject
 metadata:
   name: default

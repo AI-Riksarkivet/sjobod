@@ -1,4 +1,4 @@
-"""The warehouses, as rows of `rask.warehouses` in the catalog's database. Only the catalog writes them.
+"""The warehouses, as rows of `sjobod.warehouses` in the catalog's database. Only the catalog writes them.
 
 A warehouse is one bucket of one project, and its id is the first segment of every name in it.
 

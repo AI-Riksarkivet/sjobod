@@ -52,7 +52,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(hit)
     if hits:
         print(
-            f"{len(hits)} place(s) where code names Dapr: the lakehouse runs none (ADR 0207, the rask-dapr skill names where each need is met)",
+            f"{len(hits)} place(s) where code names Dapr: the lakehouse runs none (ADR 0207, the sjobod-dapr skill names where each need is met)",
             file=sys.stderr,
         )
         return 1

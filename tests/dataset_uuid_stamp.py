@@ -7,7 +7,7 @@ from lakehouse.events.openlineage import dataset_lance_facet, wire
 
 
 def with_dataset_uuids(dataset: dict[str, Any], uuids: DatasetUuids, *, producer: str) -> dict[str, Any]:
-    """A copy of `dataset` with the `rask_lance` facet an emitter builds for `uuids`."""
+    """A copy of `dataset` with the `sjobod_lance` facet an emitter builds for `uuids`."""
     facet = dataset_lance_facet(producer, uuids)
     if facet is None:
         return dataset

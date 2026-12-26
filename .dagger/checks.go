@@ -3,13 +3,13 @@ package main
 import (
 	"context"
 
-	"dagger/rask/internal/dagger"
+	"dagger/sjobod/internal/dagger"
 )
 
 // Lint runs what `make lint` runs: ruff over the whole tree, the repository's own gates, yamllint and shellcheck.
 //
 // `uv run`, not `uvx`, which resolves the newest ruff instead of the locked one.
-func (m *Rask) Lint(
+func (m *Sjobod) Lint(
 	ctx context.Context,
 	// +defaultPath="/"
 	// +optional
@@ -21,6 +21,7 @@ func (m *Rask) Lint(
 		WithExec([]string{"uv", "run", "--no-sync", "python", "scripts/lakehouse_names_no_client.py"}).
 		WithExec([]string{"uv", "run", "--no-sync", "python", "scripts/code_names_no_reference_product.py"}).
 		WithExec([]string{"uv", "run", "--no-sync", "python", "scripts/the_repository_names_no_institution.py"}).
+		WithExec([]string{"uv", "run", "--no-sync", "python", "scripts/the_former_name_is_gone.py"}).
 		WithExec([]string{"uv", "run", "--no-sync", "python", "scripts/the_lakehouse_runs_no_dapr.py"}).
 		WithExec([]string{"uv", "run", "--no-sync", "python", "scripts/one_audit_writer.py"}).
 		WithExec([]string{"uv", "run", "--no-sync", "yamllint", "--strict", "chart", "deploy", "operator/charts"}).
@@ -36,7 +37,7 @@ const shellcheckImage = "koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484eb
 
 // CommentGate checks the comments on the lines a change adds (scripts/comment_history_gate.py). The caller makes the
 // diff, because a tree handed to a Dagger function carries no `.git`.
-func (m *Rask) CommentGate(
+func (m *Sjobod) CommentGate(
 	ctx context.Context,
 	// The change set: `git diff --unified=0 --no-color --no-ext-diff --src-prefix=a/ --dst-prefix=b/ <base>`.
 	changes *dagger.File,
@@ -51,7 +52,7 @@ func (m *Rask) CommentGate(
 }
 
 // Typecheck runs the ty type-checker at the version uv.lock pins.
-func (m *Rask) Typecheck(
+func (m *Sjobod) Typecheck(
 	ctx context.Context,
 	// +defaultPath="/"
 	// +optional
@@ -64,7 +65,7 @@ func (m *Rask) Typecheck(
 const goImage = "golang:1.26.12-trixie@sha256:b2c8c53becd3d01a624909c470eb30447fd04bbdd6785b24dfc6ec9842f73045"
 
 // GoFmt fails where a file of `.dagger` is not gofmt-formatted; GoFmtFixed formats them.
-func (m *Rask) GoFmt(
+func (m *Sjobod) GoFmt(
 	ctx context.Context,
 	// +defaultPath="/.dagger"
 	// +optional
@@ -80,7 +81,7 @@ func (m *Rask) GoFmt(
 }
 
 // GoFmtFixed returns the `.dagger` tree with gofmt applied: `dagger call go-fmt-fixed export --path=.dagger`.
-func (m *Rask) GoFmtFixed(
+func (m *Sjobod) GoFmtFixed(
 	// +defaultPath="/.dagger"
 	// +optional
 	src *dagger.Directory,

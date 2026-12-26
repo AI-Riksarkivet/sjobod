@@ -34,6 +34,6 @@ def test_the_catalog_is_told_its_thread_pool_and_the_largest_write_cap_below_it(
 
     rendered = render(*_BASE, "--set", "services.catalog.requestThreads=30", "--set", f"catalog.maxConcurrentWrites={largest}")
 
-    (catalog,) = [container for name, process, container in containers(rendered) if f"{name}/{process}" == "Deployment/rask-catalog/catalog"]
+    (catalog,) = [container for name, process, container in containers(rendered) if f"{name}/{process}" == "Deployment/sjobod-catalog/catalog"]
     told = env_of(catalog)
     assert (told["LANCE_REQUEST_THREADS"], told["LANCE_MAX_CONCURRENT_WRITES"]) == ("30", largest)

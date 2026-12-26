@@ -191,22 +191,22 @@ class BusSettings(BaseSettings):
     model_config = SettingsConfigDict(extra="ignore")
 
     #: One NATS URL, or several separated by commas. Empty for a stack with no bus.
-    url: str = Field(default="", alias="RASK_BUS_URL")
+    url: str = Field(default="", alias="SJOBOD_BUS_URL")
     #: The bus user, one subject token, which also ends its inbox prefix.
-    user: str = Field(default="", alias="RASK_BUS_USER", pattern=r"^([a-z0-9][a-z0-9-]{0,242})?$")
+    user: str = Field(default="", alias="SJOBOD_BUS_USER", pattern=r"^([a-z0-9][a-z0-9-]{0,242})?$")
     #: The file holding this pod's ServiceAccount token for the bus's audience.
-    token_file: str = Field(default="", alias="RASK_BUS_TOKEN_FILE")
+    token_file: str = Field(default="", alias="SJOBOD_BUS_TOKEN_FILE")
     #: The CA bundle the bus's certificate chains to; empty for the system's trust store.
-    ca_file: str = Field(default="", alias="RASK_BUS_CA_FILE")
+    ca_file: str = Field(default="", alias="SJOBOD_BUS_CA_FILE")
     #: How long a session lasts before the bus ends it. It must equal the signer's own setting.
-    session_seconds: int = Field(default=300, ge=20, alias="RASK_BUS_SESSION_SECONDS")
+    session_seconds: int = Field(default=300, ge=20, alias="SJOBOD_BUS_SESSION_SECONDS")
 
     @model_validator(mode="after")
     def _a_bus_names_who_connects(self) -> Self:
         if self.url and not self.user:
-            raise ValueError("RASK_BUS_URL names a bus and RASK_BUS_USER names no user to connect to it as")
+            raise ValueError("SJOBOD_BUS_URL names a bus and SJOBOD_BUS_USER names no user to connect to it as")
         if self.url and not self.token_file:
-            raise ValueError("RASK_BUS_URL names a bus and RASK_BUS_TOKEN_FILE names no token to present to it")
+            raise ValueError("SJOBOD_BUS_URL names a bus and SJOBOD_BUS_TOKEN_FILE names no token to present to it")
         return self
 
     @property

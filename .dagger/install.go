@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"dagger/rask/internal/dagger"
+	"dagger/sjobod/internal/dagger"
 )
 
 const (
@@ -36,22 +36,22 @@ exec "$@"
 
 // k3sRegistries sends pulls from Docker Hub and ECR Public through the session's registry first. A Docker Hub image it
 // lacks comes from Google's public cache, because Docker Hub refuses anonymous pulls past a limit per address (429) and a
-// CI runner shares its address; any other comes from its own registry. rask's images render as a bare `<component>:<tag>`
+// CI runner shares its address; any other comes from its own registry. Sjöbod's images render as a bare `<component>:<tag>`
 // (image.localImages), which containerd reads as docker.io/library/<component>, so the lanes push them under library/.
 const k3sRegistries = `mirrors:
   docker.io:
     endpoint:
-      - "http://rask-registry:5000"
+      - "http://sjobod-registry:5000"
       - "https://mirror.gcr.io"
   public.ecr.aws:
     endpoint:
-      - "http://rask-registry:5000"
+      - "http://sjobod-registry:5000"
 `
 
-// InstallFromEmpty installs rask on an empty k3s: the prerequisites from deploy/fixtures, then the product chart, until
+// InstallFromEmpty installs Sjöbod on an empty k3s: the prerequisites from deploy/fixtures, then the product chart, until
 // every workload is Ready (scripts/install_from_empty.sh). The bus runs in operator mode with its signer, as `make k3s-up`
 // installs it. The images are built from this source. A failed install returns its diagnostics in the error.
-func (m *Rask) InstallFromEmpty(
+func (m *Sjobod) InstallFromEmpty(
 	ctx context.Context,
 	// +ignore=["**/.venv", ".git", "**/node_modules", "**/.svelte-kit", "**/.turbo",
 	//          ".localbin", ".playwright-cli", "**/e2e", "**/test-results", "**/playwright-report", "**/*.spec.ts",
@@ -75,17 +75,17 @@ func (m *Rask) InstallFromEmpty(
 		return "", err
 	}
 
-	kubeconfig := dag.CacheVolume("rask-install-from-empty-kubeconfig-" + run)
+	kubeconfig := dag.CacheVolume("sjobod-install-from-empty-kubeconfig-" + run)
 	cluster := installer(tool, emptyCluster(registry, kubeconfig, run, withoutMetrics), kubeconfig, run).
 		WithEnvVariable("BUS_SIGNER", signer.ref)
-	return runInstall(ctx, cluster, "rask from empty")
+	return runInstall(ctx, cluster, "Sjöbod from empty")
 }
 
 // pushSourceImages builds every image the governed stack's render names (scripts/stack_values.sh) from `src` and pushes
 // each to `registry` under library/<image>, where a cluster from emptyCluster pulls it with the render unchanged. `tool`
 // is a container that can render the chart (withRenderableChart).
-func (m *Rask) pushSourceImages(ctx context.Context, src *dagger.Directory, tool *dagger.Container, registry *dagger.Service) error {
-	images, err := tool.WithExec([]string{"bash", "-c", "RELEASE=rask . scripts/stack_values.sh && helm template rask ./chart \"${HELM_SET[@]}\"" +
+func (m *Sjobod) pushSourceImages(ctx context.Context, src *dagger.Directory, tool *dagger.Container, registry *dagger.Service) error {
+	images, err := tool.WithExec([]string{"bash", "-c", "RELEASE=sjobod . scripts/stack_values.sh && helm template sjobod ./chart \"${HELM_SET[@]}\"" +
 		" --api-versions external-secrets.io/v1/ExternalSecret --api-versions generators.external-secrets.io/v1alpha1/Password" +
 		" --api-versions generators.external-secrets.io/v1alpha1/VaultDynamicSecret" +
 		" | uv run python scripts/side_loaded_images.py --tag dev"}).Stdout(ctx)
@@ -113,12 +113,12 @@ type sessionImage struct {
 // reference a render names.
 func pushImages(ctx context.Context, registry *dagger.Service, images []sessionImage) error {
 	// crane's image runs as a non-root user, and a mounted archive is root's.
-	pusher := dag.Container().From(craneImage).WithUser("0").WithServiceBinding("rask-registry", registry)
+	pusher := dag.Container().From(craneImage).WithUser("0").WithServiceBinding("sjobod-registry", registry)
 	for i, pushed := range images {
 		archive := fmt.Sprintf("/images/%d.tar", i)
 		pusher = pusher.
 			WithMountedFile(archive, pushed.image).
-			WithExec([]string{"push", "--insecure", archive, "rask-registry:5000/library/" + pushed.ref}, dagger.ContainerWithExecOpts{UseEntrypoint: true})
+			WithExec([]string{"push", "--insecure", archive, "sjobod-registry:5000/library/" + pushed.ref}, dagger.ContainerWithExecOpts{UseEntrypoint: true})
 	}
 	if _, err := pusher.Sync(ctx); err != nil {
 		return fmt.Errorf("pushing the images to the session registry: %w", err)
@@ -159,7 +159,7 @@ func emptyCluster(registry *dagger.Service, kubeconfig *dagger.CacheVolume, run 
 	return dag.Container().From(k3sImage).
 		WithNewFile("/usr/bin/entrypoint.sh", k3sEntrypoint, dagger.ContainerWithNewFileOpts{Permissions: 0o755}).
 		WithNewFile("/etc/rancher/k3s/registries.yaml", k3sRegistries).
-		WithServiceBinding("rask-registry", registry).
+		WithServiceBinding("sjobod-registry", registry).
 		WithMountedCache("/kc", kubeconfig).
 		WithMountedTemp("/var/lib/kubelet").
 		WithMountedTemp("/var/lib/rancher").
@@ -170,17 +170,17 @@ func emptyCluster(registry *dagger.Service, kubeconfig *dagger.CacheVolume, run 
 		WithExposedPort(6443).
 		AsService(dagger.ContainerAsServiceOpts{
 			Args: []string{"entrypoint.sh", "sh", "-c", "exec k3s server --bind-address $(ip route | grep src | awk '{print $NF}')" +
-				" --tls-san rask-k3s --disable " + disabled + " --egress-selector-mode=disabled" +
+				" --tls-san sjobod-k3s --disable " + disabled + " --egress-selector-mode=disabled" +
 				" --write-kubeconfig /kc/k3s.yaml --write-kubeconfig-mode 644"},
 			InsecureRootCapabilities: true,
 		})
 }
 
-// installer is `tool` with kubectl, bound to `k3s` as rask-k3s; a command it runs starts with clusterReady.
+// installer is `tool` with kubectl, bound to `k3s` as sjobod-k3s; a command it runs starts with clusterReady.
 func installer(tool *dagger.Container, k3s *dagger.Service, kubeconfig *dagger.CacheVolume, run string) *dagger.Container {
 	return tool.
 		WithFile("/usr/local/bin/kubectl", kubectlBinary(), dagger.ContainerWithFileOpts{Permissions: 0o755}).
-		WithServiceBinding("rask-k3s", k3s).
+		WithServiceBinding("sjobod-k3s", k3s).
 		WithMountedCache("/kc", kubeconfig).
 		WithEnvVariable("RUN", run).
 		WithEnvVariable("KUBECONFIG", "/tmp/kubeconfig")
@@ -190,7 +190,7 @@ func installer(tool *dagger.Container, k3s *dagger.Service, kubeconfig *dagger.C
 // its node to be Ready. A command run in installer's container starts with it.
 const clusterReady = "set -euo pipefail\nexec 2>&1\nset -x\n" +
 	"until [ -s /kc/k3s.yaml ]; do sleep 2; done\n" +
-	"sed -E 's#https://[^:/]+:6443#https://rask-k3s:6443#' /kc/k3s.yaml > /tmp/kubeconfig\n" +
+	"sed -E 's#https://[^:/]+:6443#https://sjobod-k3s:6443#' /kc/k3s.yaml > /tmp/kubeconfig\n" +
 	"until [ -n \"$(kubectl get nodes -o name 2>/dev/null)\" ]; do sleep 2; done\n" +
 	"kubectl wait --for=condition=Ready node --all --timeout=180s\nset +x\n"
 

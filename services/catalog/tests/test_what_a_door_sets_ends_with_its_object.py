@@ -36,9 +36,9 @@ _CONTRACT = {
     "schema": [{"name": "t", "properties": [{"name": "id", "physicalType": "int64"}]}],
 }
 _LEFT = """
-SELECT (SELECT count(*) FROM rask.contracts WHERE table_uuid = %(uuid)s::uuid)
-     + (SELECT count(*) FROM rask.maintenance_policies WHERE key = %(uuid)s::text)
-     + (SELECT count(*) FROM rask.governed_objects WHERE object_uuid = %(uuid)s::uuid)
+SELECT (SELECT count(*) FROM sjobod.contracts WHERE table_uuid = %(uuid)s::uuid)
+     + (SELECT count(*) FROM sjobod.maintenance_policies WHERE key = %(uuid)s::text)
+     + (SELECT count(*) FROM sjobod.governed_objects WHERE object_uuid = %(uuid)s::uuid)
 """
 
 

@@ -34,7 +34,7 @@ from tests.ended_traces import ended_traces
 from tests.secret_store_double import SecretStoreDouble
 
 
-SECRET = "signing-public-rask-sa-catalog"
+SECRET = "signing-public-sjobod-sa-catalog"
 FIELDS = {"keys": "UA1,UA2"}
 
 
@@ -48,7 +48,7 @@ class _Clock:
 
 def _projected_token() -> Path:
     """The file the kubelet projects this pod's store token into, as the root conftest writes it."""
-    return Path(os.environ["RASK_SECRET_STORE_TOKEN_FILE"])
+    return Path(os.environ["SJOBOD_SECRET_STORE_TOKEN_FILE"])
 
 
 @pytest.fixture
@@ -606,13 +606,13 @@ async def test_a_service_cancelled_while_its_session_closes_ends_cancelled(secre
     assert running.cancelled()
 
 
-@pytest.mark.parametrize("unnamed", ["RASK_SECRET_STORE_ROLE", "RASK_SECRET_STORE_TOKEN_FILE"])
+@pytest.mark.parametrize("unnamed", ["SJOBOD_SECRET_STORE_ROLE", "SJOBOD_SECRET_STORE_TOKEN_FILE"])
 def test_a_store_address_without_the_role_and_the_token_to_log_in_with_is_refused(monkeypatch: pytest.MonkeyPatch, unnamed: str) -> None:
-    monkeypatch.setenv("RASK_SECRET_STORE_ADDR", SecretStoreDouble.ADDRESS)
-    monkeypatch.setenv("RASK_SECRET_STORE_ROLE", SecretStoreDouble.ROLE)
+    monkeypatch.setenv("SJOBOD_SECRET_STORE_ADDR", SecretStoreDouble.ADDRESS)
+    monkeypatch.setenv("SJOBOD_SECRET_STORE_ROLE", SecretStoreDouble.ROLE)
     monkeypatch.delenv(unnamed)
 
-    with pytest.raises(ValidationError, match="RASK_SECRET_STORE_ROLE to its role there and RASK_SECRET_STORE_TOKEN_FILE"):
+    with pytest.raises(ValidationError, match="SJOBOD_SECRET_STORE_ROLE to its role there and SJOBOD_SECRET_STORE_TOKEN_FILE"):
         SecretStoreSettings()
 
 
@@ -694,7 +694,7 @@ def tls_store(tmp_path: Path) -> Iterator[tuple[str, Path]]:
 @pytest.mark.parametrize(
     ("names_the_ca", "fields"),
     [
-        pytest.param("RASK_SECRET_STORE_CA_FILE", FIELDS, id="the-ca-the-deployment-names-is-trusted"),
+        pytest.param("SJOBOD_SECRET_STORE_CA_FILE", FIELDS, id="the-ca-the-deployment-names-is-trusted"),
         pytest.param("SSL_CERT_FILE", {}, id="a-ca-the-environment-names-is-not"),
     ],
 )
@@ -703,8 +703,8 @@ def test_a_platform_stores_certificate_is_checked_against_the_ca_the_deployment_
 ) -> None:
     """A login carries the pod's identity token, so an ambient `SSL_CERT_FILE` must not decide whom it is sent to."""
     address, ca_file = tls_store
-    monkeypatch.setenv("RASK_SECRET_STORE_ADDR", address)
-    monkeypatch.setenv("RASK_SECRET_STORE_ROLE", "rask-test")
+    monkeypatch.setenv("SJOBOD_SECRET_STORE_ADDR", address)
+    monkeypatch.setenv("SJOBOD_SECRET_STORE_ROLE", "sjobod-test")
     monkeypatch.setenv(names_the_ca, str(ca_file))
     with closing(SecretStore(SecretStoreSettings())) as store:
         assert store.read(SECRET, retries=1, timeout=5.0) == fields

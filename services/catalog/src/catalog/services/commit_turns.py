@@ -4,7 +4,7 @@ Each commit must follow the version it was planned on, so a slow writer can lose
 A commit that loses takes the turn of its ref, or is handed it, and the other writers wait. A writer that waits
 `HOLD` in all goes on without a turn, and a turn lapses after `HOLD`, so a holder that died stalls the ref no longer.
 
-A turn is a row of `rask.commit_turns`, judged on the database's clock. All waiters of a ref in one process share one
+A turn is a row of `sjobod.commit_turns`, judged on the database's clock. All waiters of a ref in one process share one
 reader of its row, because a reader each took the whole CPU limit at some fifty waiters.
 """
 

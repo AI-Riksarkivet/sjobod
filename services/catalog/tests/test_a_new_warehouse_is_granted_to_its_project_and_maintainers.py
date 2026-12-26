@@ -20,13 +20,13 @@ from tests.governed_catalog import GovernedCatalog
 def test_a_repair_converges_a_warehouse_to_the_grants_the_release_declares(openfga_store: Any) -> None:  # noqa: ANN401 — the root conftest's OpenFgaStore
     """The repair takes the maintainer's rung back from an account the release has stopped declaring, and leaves that account's
     other grants and a client's own rung alone. It grants its caller nothing: whoever runs it must not become an owner."""
-    declared = fga_ids.user_object("kubernetes~system:serviceaccount:rask:rask-sa-maintenance")
-    dropped = fga_ids.user_object("kubernetes~system:serviceaccount:rask:rask-sa-lineage")
-    client = fga_ids.user_object("kubernetes~system:serviceaccount:rask:rask-sa-a-tenant-service")
+    declared = fga_ids.user_object("kubernetes~system:serviceaccount:sjobod:sjobod-sa-maintenance")
+    dropped = fga_ids.user_object("kubernetes~system:serviceaccount:sjobod:sjobod-sa-lineage")
+    client = fga_ids.user_object("kubernetes~system:serviceaccount:sjobod:sjobod-sa-a-tenant-service")
     openfga_store.write((dropped, "maintenance", "warehouse:wh1"), (dropped, "reader", "warehouse:wh1"), (client, "maintenance", "warehouse:wh1"))
     settings = governed_settings(
-        LANCE_FGA_MAINTAINERS=["kubernetes~system:serviceaccount:rask:rask-sa-maintenance"],
-        LANCE_OWN_ACCOUNTS=["kubernetes~system:serviceaccount:rask:rask-sa-maintenance", "kubernetes~system:serviceaccount:rask:rask-sa-lineage"],
+        LANCE_FGA_MAINTAINERS=["kubernetes~system:serviceaccount:sjobod:sjobod-sa-maintenance"],
+        LANCE_OWN_ACCOUNTS=["kubernetes~system:serviceaccount:sjobod:sjobod-sa-maintenance", "kubernetes~system:serviceaccount:sjobod:sjobod-sa-lineage"],
     )
 
     async def _repair() -> None:
@@ -65,7 +65,7 @@ def test_creating_a_warehouse_grants_it(
     A machine that creates a warehouse holds nothing on it: its project's admins own it through the project edge. Nobody is
     made an admin of the project by creating a warehouse in it.
     """
-    settings = governed_settings(LANCE_FGA_MAINTAINERS=["kubernetes~system:serviceaccount:rask:rask-sa-maintenance"])
+    settings = governed_settings(LANCE_FGA_MAINTAINERS=["kubernetes~system:serviceaccount:sjobod:sjobod-sa-maintenance"])
 
     async def _create() -> None:
         async with fga_provision.make_client(openfga_store.url, openfga_store.store_id, openfga_store.model_id, token_file=None) as store:
@@ -76,7 +76,7 @@ def test_creating_a_warehouse_grants_it(
     assert openfga_store.tuples() == owners | {
         ("project:acme", "project", "warehouse:wh1"),
         ("warehouse:wh1", "child", "project:acme"),
-        ("user:kubernetes~system%3Aserviceaccount%3Arask%3Arask-sa-maintenance", "maintenance", "warehouse:wh1"),
+        ("user:kubernetes~system%3Aserviceaccount%3Asjobod%3Asjobod-sa-maintenance", "maintenance", "warehouse:wh1"),
     }
 
 

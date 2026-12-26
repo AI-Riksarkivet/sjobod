@@ -30,13 +30,13 @@ def test_the_rows_pods_are_the_catalog_with_memory_of_their_own_and_no_backgroun
     before = render(*DEFAULT_ARGS, *OBSERVABILITY_ARGS)
     # The least the render takes: 768 MiB and four times the 512 MiB of writes a rows pod admits at once.
     after = render(*DEFAULT_ARGS, *OBSERVABILITY_ARGS, "--set", "resources.catalogRows.limits.memory=2816Mi")
-    front, rows = _pod(after, "rask-catalog"), _pod(after, "rask-catalog-rows")
+    front, rows = _pod(after, "sjobod-catalog"), _pod(after, "sjobod-catalog-rows")
     [front_container], [rows_container] = front["spec"]["containers"], rows["spec"]["containers"]
     told, rows_told = env_of(front_container), env_of(rows_container)
 
     assert (rows_container["resources"]["limits"]["memory"], rows_told["LANCE_MAX_CONCURRENT_WRITE_BYTES"]) == ("2816Mi", str(512 << 20))
     # A changed limit restarts only the pods it belongs to.
-    assert front == _pod(before, "rask-catalog")
+    assert front == _pod(before, "sjobod-catalog")
 
     differing = {name: (told.get(name), rows_told.get(name)) for name in told.keys() | rows_told.keys() if told.get(name) != rows_told.get(name)}
     [rows_address] = _addresses(after, rows)
@@ -44,7 +44,7 @@ def test_the_rows_pods_are_the_catalog_with_memory_of_their_own_and_no_backgroun
         "LANCE_ROWS_ADDRESS": (rows_address, None),
         "LANCE_BACKGROUND_WORK": (None, "false"),
         "OTEL_SERVICE_NAME": ("catalog", "catalog-rows"),
-        "RASK_DATABASE_POOL_SIZE": ("6", "5"),
+        "SJOBOD_DATABASE_POOL_SIZE": ("6", "5"),
     }
     assert {**front_container, "env": None, "resources": None} == {**rows_container, "env": None, "resources": None}
     identity = ("serviceAccountName", "automountServiceAccountToken", "securityContext", "volumes")
@@ -81,7 +81,7 @@ def test_rows_pods_that_could_not_hold_the_writes_they_admit_fail_the_render(val
 def test_the_rows_pods_admit_only_the_catalog_and_reach_what_the_catalog_reaches() -> None:
     docs = render(*PROD_ARGS)
     policies = [doc for doc in docs if doc.get("kind") == "NetworkPolicy"]
-    front, rows = (_pod(docs, name)["metadata"]["labels"] for name in ("rask-catalog", "rask-catalog-rows"))
+    front, rows = (_pod(docs, name)["metadata"]["labels"] for name in ("sjobod-catalog", "sjobod-catalog-rows"))
     others = [t["metadata"]["labels"] for doc in docs if (t := pod_template(doc)) and t["metadata"]["labels"] not in (front, rows)]
 
     admitting = [

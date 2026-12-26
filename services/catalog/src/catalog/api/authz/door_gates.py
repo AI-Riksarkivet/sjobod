@@ -291,7 +291,7 @@ async def require_classifier_to_set_labels(
     label: str,
     labels: Mapping[str, Mapping[str, str]],
 ) -> None:
-    """Refuse `rask.*` field metadata unless the caller holds `can_classify` on `obj` and `can_apply` on each value.
+    """Refuse `sjobod.*` field metadata unless the caller holds `can_classify` on `obj` and `can_apply` on each value.
 
     A label decides how a table's bytes may leave the store, so a create asks what setting the label later would ask.
     `obj` is the table, or the namespace of a table not made yet.
@@ -311,7 +311,7 @@ async def require_classifier_to_set_labels(
 
 
 async def require_run_rule_authority(context: AuthzContext, *, project: str | None) -> None:
-    """Refuse unless the caller may set or remove a namespace's `rask.requires_run`.
+    """Refuse unless the caller may set or remove a namespace's `sjobod.requires_run`.
 
     An admin of the namespace's project may, and the estate admin where no project owns the namespace.
 

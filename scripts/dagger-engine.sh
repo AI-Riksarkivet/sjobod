@@ -10,7 +10,7 @@
 # The name must not start with `dagger-engine-`: any Dagger CLI that starts an engine of its own removes those.
 set -euo pipefail
 
-NAME="${DAGGER_ENGINE_NAME:-rask-dagger-engine}"
+NAME="${DAGGER_ENGINE_NAME:-sjobod-dagger-engine}"
 STATE="${DAGGER_ENGINE_STATE:-$NAME-state}"
 REGISTRY_HOST="${DAGGER_REGISTRY_HOST:-172.17.0.1:5000}"
 

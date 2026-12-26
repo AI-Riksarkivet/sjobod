@@ -179,7 +179,7 @@ class CadenceStampRow(SQLModel, table=True):
     """When a pass last maintained one dataset of a table, and the policy it ran under.
 
     Each branch is a dataset with its own stamp: with a shared one, a pass of one branch would hold back the others until
-    the interval elapsed. The stamps go with the table's row in `rask.governed_objects`.
+    the interval elapsed. The stamps go with the table's row in `sjobod.governed_objects`.
     """
 
     __tablename__ = "cadence_stamps"

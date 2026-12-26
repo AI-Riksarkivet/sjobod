@@ -1,4 +1,4 @@
-"""The warehouse registry, as rows of `rask.warehouses`, and the warehouses' buckets.
+"""The warehouse registry, as rows of `sjobod.warehouses`, and the warehouses' buckets.
 
 A warehouse is one bucket owned by one project, and its id is the first segment of every name beneath it (ADR 0206). A
 delete that keeps the bytes keeps the row, marked `deleted_at`, so that no other project can register a bucket that still
@@ -562,7 +562,7 @@ async def release_marked(session: AsyncSession) -> list[str]:
 
 #: The bucket tag that holds the id of the warehouse a bucket belongs to. Writing it takes `s3:PutBucketTagging`, which no
 #: credential the catalog hands out has.
-BUCKET_MARK: Final = "rask.warehouse"
+BUCKET_MARK: Final = "sjobod.warehouse"
 
 
 class BucketClaim(StrEnum):

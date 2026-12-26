@@ -1,4 +1,4 @@
-module rask.dev/callout
+module sjobod.dev/callout
 
 go 1.27.1
 

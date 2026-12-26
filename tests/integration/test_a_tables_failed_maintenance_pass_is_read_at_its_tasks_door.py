@@ -98,7 +98,7 @@ class _Estate:
                 "s3_bucket": bucket,
                 "control_root": f"s3://{bucket}",
                 "catalog_url": CATALOG_URL,
-                "bus": {"RASK_BUS_URL": "nats://bus.test:4222", "RASK_BUS_USER": "maintenance-worker"},
+                "bus": {"SJOBOD_BUS_URL": "nats://bus.test:4222", "SJOBOD_BUS_USER": "maintenance-worker"},
                 "min_versions_to_expire": 1,
             }
         )
@@ -187,7 +187,7 @@ def test_a_failed_pass_is_read_at_the_tables_tasks_door_until_a_pass_succeeds(es
     estate.passed(table_uuid, location)
     with psycopg.connect(postgres_database.url, autocommit=True) as superuser:
         # A reason left in the row by an earlier pass must not be shown beside a failure.
-        superuser.execute("UPDATE rask.maintenance_outcomes SET declined_by = 'vend_denied'")
+        superuser.execute("UPDATE sjobod.maintenance_outcomes SET declined_by = 'vend_denied'")
 
     assert estate.last_pass("outcome", "declined_by", "failed_at", "summary", "consecutive_failures") == {
         "outcome": "failed",
@@ -211,11 +211,11 @@ def test_a_failed_pass_is_read_at_the_tables_tasks_door_until_a_pass_succeeds(es
     }
 
     with psycopg.connect(postgres_database.url, autocommit=True) as superuser:
-        superuser.execute(sql.SQL("REVOKE SELECT ON rask.maintenance_policies FROM {}").format(sql.Identifier(ROLES.maintenance)))
+        superuser.execute(sql.SQL("REVOKE SELECT ON sjobod.maintenance_policies FROM {}").format(sql.Identifier(ROLES.maintenance)))
         try:
             estate.passed(table_uuid, location, datasets=False)
         finally:
-            superuser.execute(sql.SQL("GRANT SELECT ON rask.maintenance_policies TO {}").format(sql.Identifier(ROLES.maintenance)))
+            superuser.execute(sql.SQL("GRANT SELECT ON sjobod.maintenance_policies TO {}").format(sql.Identifier(ROLES.maintenance)))
     assert estate.last_pass("outcome", "failed_at", "error_class", "summary", "consecutive_failures") == {
         "outcome": "failed",
         "failed_at": "pass",

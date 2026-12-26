@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The steps of `dagger call backup-restore`, on the cluster KUBECONFIG names with this tree installed. `rask-dex` and
-# `rask-rustfs` must resolve to the fixtures' Dex and store. WORK is the directory the steps share.
+# The steps of `dagger call backup-restore`, on the cluster KUBECONFIG names with this tree installed. `sjobod-dex` and
+# `sjobod-rustfs` must resolve to the fixtures' Dex and store. WORK is the directory the steps share.
 #
 #   seed     make an estate through the catalog's doors, and keep the maintenance audit that follows
 #   backup   open the read-only window, back the estate up, probe a restore over a kept bucket, close the window
@@ -14,11 +14,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-RELEASE="${RELEASE:-rask}"
+RELEASE="${RELEASE:-sjobod}"
 WORK="${WORK:?name the directory the steps share}"
 SEED=(uv run --no-sync python tests/e2e-py/upgrade_from_previous.py)
 CLIENT=(uv run --no-sync python tests/e2e-py/backup_restore.py)
-DEX=http://rask-dex:5556/dex
+DEX=http://sjobod-dex:5556/dex
 CATALOG_COMPONENT=app.kubernetes.io/component=catalog
 ROWS_COMPONENT=app.kubernetes.io/component=catalog-rows
 MAINTENANCE_COMPONENT=app.kubernetes.io/component=maintenance-worker
@@ -141,7 +141,7 @@ destroy() {
   kubectl rollout status "statefulset/$RELEASE-rustfs" --timeout=600s
   kubectl wait --for=condition=Complete job -l app.kubernetes.io/component=postgres-provision --timeout=600s
   local tables buckets bucket objects=0 held
-  tables="$(kubectl exec "$RELEASE-postgres-0" -- psql --username lance --dbname catalog -Atc "SELECT count(*) FROM pg_tables WHERE schemaname = 'rask'")"
+  tables="$(kubectl exec "$RELEASE-postgres-0" -- psql --username lance --dbname catalog -Atc "SELECT count(*) FROM pg_tables WHERE schemaname = 'sjobod'")"
   # The running estate may have made a bucket again on the new store, so objects are counted, not buckets.
   buckets="$(scripts/estate_backup.sh buckets)"
   for bucket in $buckets; do
@@ -150,8 +150,8 @@ destroy() {
     objects=$((objects + held))
   done
   [ "$tables" -eq 0 ] && [ "$objects" -eq 0 ] ||
-    { echo "!! the replaced stores are not empty: $tables tables in schema rask, $objects objects in buckets: $buckets" >&2; return 1; }
-  echo "==> the Postgres server and the object store replaced, empty (no table in schema rask, no object; buckets: ${buckets:-none}), in $(since "$t0") s"
+    { echo "!! the replaced stores are not empty: $tables tables in schema sjobod, $objects objects in buckets: $buckets" >&2; return 1; }
+  echo "==> the Postgres server and the object store replaced, empty (no table in schema sjobod, no object; buckets: ${buckets:-none}), in $(since "$t0") s"
 }
 
 restore() {

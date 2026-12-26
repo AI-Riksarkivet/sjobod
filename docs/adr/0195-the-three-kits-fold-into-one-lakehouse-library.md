@@ -13,7 +13,7 @@ each installs all of it.
 
 1. **One package, `packages/lakehouse`, import name `lakehouse`**, with no extras.
 2. **A client imports nothing of the lakehouse's.** It reaches the lakehouse through the published doors
-   (`docs/*-openapi.json`) and events (`docs/COMMIT-EVENTS.md`, the facet schemas under `spec/facets/rask/`).
+   (`docs/*-openapi.json`) and events (`docs/COMMIT-EVENTS.md`, the facet schemas under `spec/facets/sjobod/`).
 3. **The library's test seams are the repository's**, fixtures of the root `conftest.py`, and no plugin ships for a client's
    suite.
 4. **The image gates the library itself**, since the chart runs modules of it directly.

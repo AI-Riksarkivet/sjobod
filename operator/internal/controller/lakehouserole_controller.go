@@ -19,13 +19,13 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	raskv1alpha1 "rask.dev/operator/api/v1alpha1"
-	"rask.dev/operator/internal/catalog"
-	"rask.dev/operator/internal/catalog/doors"
+	sjobodv1alpha1 "sjobod.dev/operator/api/v1alpha1"
+	"sjobod.dev/operator/internal/catalog"
+	"sjobod.dev/operator/internal/catalog/doors"
 )
 
 // RoleFinalizer holds a resource until the operator has released or deleted the role it declares.
-const RoleFinalizer = "rask.dev/role"
+const RoleFinalizer = "sjobod.dev/role"
 
 // RoleCatalog is the part of the catalog a role's reconcile calls.
 type RoleCatalog interface {
@@ -50,14 +50,14 @@ type LakehouseRoleReconciler struct {
 	Scope Scope
 }
 
-// +kubebuilder:rbac:groups=rask.dev,resources=lakehouseroles,verbs=get;list;watch;update;patch
-// +kubebuilder:rbac:groups=rask.dev,resources=lakehouseroles/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=rask.dev,resources=lakehouseroles/finalizers,verbs=update
+// +kubebuilder:rbac:groups=sjobod.dev,resources=lakehouseroles,verbs=get;list;watch;update;patch
+// +kubebuilder:rbac:groups=sjobod.dev,resources=lakehouseroles/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=sjobod.dev,resources=lakehouseroles/finalizers,verbs=update
 
 // Reconcile makes the catalog hold the resource's role as declared once its project's resource is Ready, or, once the
 // resource is deleted, releases or deletes the role as its deletion policy says.
 func (r *LakehouseRoleReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	var role raskv1alpha1.LakehouseRole
+	var role sjobodv1alpha1.LakehouseRole
 	if err := r.Get(ctx, req.NamespacedName, &role); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -102,14 +102,14 @@ func (r *LakehouseRoleReconciler) declarations() declarations {
 }
 
 // roleObject names the role a resource declares in a status message.
-func roleObject(spec raskv1alpha1.LakehouseRoleSpec) string {
+func roleObject(spec sjobodv1alpha1.LakehouseRoleSpec) string {
 	return fmt.Sprintf("role %q of project resource %q", spec.Name, spec.ProjectRef.Name)
 }
 
 // declaring are the resources in namespace that declare the role spec declares. A resource elsewhere names another
 // project resource, so it declares another role.
-func (r *LakehouseRoleReconciler) declaring(ctx context.Context, namespace string, spec raskv1alpha1.LakehouseRoleSpec) ([]client.Object, error) {
-	var listed raskv1alpha1.LakehouseRoleList
+func (r *LakehouseRoleReconciler) declaring(ctx context.Context, namespace string, spec sjobodv1alpha1.LakehouseRoleSpec) ([]client.Object, error) {
+	var listed sjobodv1alpha1.LakehouseRoleList
 	if err := r.List(ctx, &listed, client.InNamespace(namespace), client.MatchingFields{roleField: roleKey(spec)}); err != nil {
 		return nil, fmt.Errorf("listing the resources that declare %s: %w", roleObject(spec), err)
 	}
@@ -117,12 +117,12 @@ func (r *LakehouseRoleReconciler) declaring(ctx context.Context, namespace strin
 	return objects(listed.Items), nil
 }
 
-func wantedRole(spec raskv1alpha1.LakehouseRoleSpec, project string, adopt bool) catalog.Role {
+func wantedRole(spec sjobodv1alpha1.LakehouseRoleSpec, project string, adopt bool) catalog.Role {
 	return catalog.Role{Project: project, Name: spec.Name, Description: spec.Description, Adopt: adopt}
 }
 
 // converge makes the catalog hold the role as declared, reporting drift before it corrects it.
-func (r *LakehouseRoleReconciler) converge(ctx context.Context, role *raskv1alpha1.LakehouseRole, project string) (ctrl.Result, error) {
+func (r *LakehouseRoleReconciler) converge(ctx context.Context, role *sjobodv1alpha1.LakehouseRole, project string) (ctrl.Result, error) {
 	object := roleObject(role.Spec)
 
 	declared, err := r.declared(ctx, role, project)
@@ -156,7 +156,7 @@ func (r *LakehouseRoleReconciler) converge(ctx context.Context, role *raskv1alph
 
 // declared is the role as the catalog holds it. The declared create answers it, but the catalog audits that as a write,
 // so a resource that was Ready reads the role first and creates only where it is gone or other than declared.
-func (r *LakehouseRoleReconciler) declared(ctx context.Context, role *raskv1alpha1.LakehouseRole, project string) (catalog.DeclaredRole, error) {
+func (r *LakehouseRoleReconciler) declared(ctx context.Context, role *sjobodv1alpha1.LakehouseRole, project string) (catalog.DeclaredRole, error) {
 	if id, err := uuid.Parse(role.Status.ID); err == nil && wasReady(role) {
 		record, err := r.Catalog.ReadRole(ctx, project, id)
 		if err != nil && !errors.Is(err, catalog.ErrNotFound) {
@@ -173,7 +173,7 @@ func (r *LakehouseRoleReconciler) declared(ctx context.Context, role *raskv1alph
 
 // asDeclared says whether record is git's role of the declared name and description, in project; members are not
 // compared.
-func asDeclared(record *doors.Role, spec raskv1alpha1.LakehouseRoleSpec, project string) bool {
+func asDeclared(record *doors.Role, spec sjobodv1alpha1.LakehouseRoleSpec, project string) bool {
 	return record.Project == project && record.Name == spec.Name &&
 		record.ManagedBy != nil && *record.ManagedBy == doors.RoleManagedByGit &&
 		ptr.Equal(record.Description, spec.Description)
@@ -198,7 +198,7 @@ func (r *LakehouseRoleReconciler) correct(ctx context.Context, project string, i
 
 // ending ends the role endedRole finds. A role that finding it made is deleted whatever the policy, since there was
 // nothing to keep.
-func (r *LakehouseRoleReconciler) ending(role *raskv1alpha1.LakehouseRole) ending {
+func (r *LakehouseRoleReconciler) ending(role *sjobodv1alpha1.LakehouseRole) ending {
 	var (
 		project string
 		id      openapi_types.UUID
@@ -208,7 +208,7 @@ func (r *LakehouseRoleReconciler) ending(role *raskv1alpha1.LakehouseRole) endin
 	return ending{
 		object:    roleObject(role.Spec),
 		finalizer: RoleFinalizer,
-		deleting:  role.Spec.DeletionPolicy == raskv1alpha1.DeletionPolicyDelete,
+		deleting:  role.Spec.DeletionPolicy == sjobodv1alpha1.DeletionPolicyDelete,
 		held: func(ctx context.Context) (bool, error) {
 			held, err := r.declarations().heldProject(ctx, role.Namespace, role.Spec.ProjectRef)
 			if err != nil {
@@ -238,7 +238,7 @@ func (r *LakehouseRoleReconciler) ending(role *raskv1alpha1.LakehouseRole) endin
 // id the status reports, or, where the status reports none because the create's answer was never written, by the
 // declared create without adoption. It is errNotHeld where the role that stands is not the one the resource declares,
 // and ErrNotFound where none stands that is git's.
-func (r *LakehouseRoleReconciler) endedRole(ctx context.Context, role *raskv1alpha1.LakehouseRole, project string) (openapi_types.UUID, bool, error) {
+func (r *LakehouseRoleReconciler) endedRole(ctx context.Context, role *sjobodv1alpha1.LakehouseRole, project string) (openapi_types.UUID, bool, error) {
 	if role.Status.ID == "" {
 		declared, err := r.Catalog.DeclareRole(ctx, wantedRole(role.Spec, project, false))
 		if catalog.NotDeclaredByGit(err) {
@@ -324,9 +324,9 @@ func (d memberDifference) String() string {
 
 // SetupWithManager registers the reconciler for LakehouseRole.
 func (r *LakehouseRoleReconciler) SetupWithManager(mgr ctrl.Manager) error {
-	if err := namingAProject(mgr, &raskv1alpha1.LakehouseRole{}, r.sameRole, r.ofProject).
+	if err := namingAProject(mgr, &sjobodv1alpha1.LakehouseRole{}, r.sameRole, r.ofProject).
 		WithOptions(retrying(r.Recheck)).
-		Watches(&raskv1alpha1.LakehouseGrant{}, handler.EnqueueRequestsFromMapFunc(roleGranted), builder.WithPredicates(gone())).
+		Watches(&sjobodv1alpha1.LakehouseGrant{}, handler.EnqueueRequestsFromMapFunc(roleGranted), builder.WithPredicates(gone())).
 		Complete(traced("LakehouseRole", r)); err != nil {
 		return fmt.Errorf("registering the lakehouserole controller: %w", err)
 	}
@@ -336,7 +336,7 @@ func (r *LakehouseRoleReconciler) SetupWithManager(mgr ctrl.Manager) error {
 
 // roleGranted is the role resource the grant resource o names, in its namespace: none for a grant to a principal.
 func roleGranted(_ context.Context, o client.Object) []reconcile.Request {
-	grant, ok := o.(*raskv1alpha1.LakehouseGrant)
+	grant, ok := o.(*sjobodv1alpha1.LakehouseGrant)
 	if !ok || grant.Spec.RoleRef == nil {
 		return nil
 	}
@@ -346,7 +346,7 @@ func roleGranted(_ context.Context, o client.Object) []reconcile.Request {
 
 // sameRole are the other resources that declare the role o declares.
 func (r *LakehouseRoleReconciler) sameRole(ctx context.Context, o client.Object) []reconcile.Request {
-	role, ok := o.(*raskv1alpha1.LakehouseRole)
+	role, ok := o.(*sjobodv1alpha1.LakehouseRole)
 	if !ok {
 		return nil
 	}
@@ -364,7 +364,7 @@ func (r *LakehouseRoleReconciler) sameRole(ctx context.Context, o client.Object)
 
 // ofProject are the role resources that name the project resource o, in its namespace.
 func (r *LakehouseRoleReconciler) ofProject(ctx context.Context, o client.Object) []reconcile.Request {
-	var listed raskv1alpha1.LakehouseRoleList
+	var listed sjobodv1alpha1.LakehouseRoleList
 	if err := r.List(ctx, &listed, client.InNamespace(o.GetNamespace()), client.MatchingFields{projectRefField: o.GetName()}); err != nil {
 		// A map function has no error to return: the roles are reconciled again on their recheck.
 		logf.FromContext(ctx).Error(err, "the roles naming a project resource could not be listed", "project", o.GetName())

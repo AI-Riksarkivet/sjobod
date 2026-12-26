@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"rask.dev/operator/internal/catalog/doors"
-	"rask.dev/operator/internal/identity"
+	"sjobod.dev/operator/internal/catalog/doors"
+	"sjobod.dev/operator/internal/identity"
 )
 
 // ProblemError is a refusal the catalog answered, read from its RFC 9457 problem body.

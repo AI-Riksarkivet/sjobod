@@ -55,9 +55,9 @@ async def _require_classifier_for_governance_keys(
     table: ResolvedTable,
     updates: list[dict[str, Any]],
 ) -> None:
-    """Refuse a change of a `rask.*` key unless the caller holds `can_classify` on the table, and `can_apply` on each value.
+    """Refuse a change of a `sjobod.*` key unless the caller holds `can_classify` on the table, and `can_apply` on each value.
 
-    `rask.classification` decides whether a table's bytes may be vended raw, so a writer must not be able to clear it
+    `sjobod.classification` decides whether a table's bytes may be vended raw, so a writer must not be able to clear it
     (ADR 0225). `replace: true` counts as such a change whatever keys the body holds, since it drops every key the body
     does not name.
     """
@@ -213,8 +213,8 @@ async def update_field_metadata(
 ) -> UpdateFieldMetadataResponse:
     """Merge or replace the metadata of the named fields, as one new version of the table. A null value deletes its key.
 
-    A body that changes only `rask.*` keys needs `can_classify` on the table. Any other change needs `can_write_data`, and
-    `can_classify` too when the body also changes a `rask.*` key or sets `replace`. Each `rask.*` value set needs
+    A body that changes only `sjobod.*` keys needs `can_classify` on the table. Any other change needs `can_write_data`, and
+    `can_classify` too when the body also changes a `sjobod.*` key or sets `replace`. Each `sjobod.*` value set needs
     `can_apply` on that classification. A field the table does not have is refused with 404. A key that changes how Lance
     reads a column, such as `lance-encoding:packed`, is refused with 400 once the table holds rows.
     """
@@ -268,7 +268,7 @@ async def update_table_schema_metadata(
     The body is the map itself, or `{"metadata": {...}}` with an optional `id` and `branch` beside it. A key left out is
     kept, and a key set to null is deleted. The change is one new version of the table.
 
-    A body branch that differs from the query's is refused with 400. So is a key under `lineage.*` or `rask.*`, set or
+    A body branch that differs from the query's is refused with 400. So is a key under `lineage.*` or `sjobod.*`, set or
     null, and a key that turns on a Lance feature the catalog does not serve.
     """
     segments = parse_identifier(id)

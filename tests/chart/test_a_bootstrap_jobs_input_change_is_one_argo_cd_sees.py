@@ -8,7 +8,7 @@ from tests.chart.chart_render import DEFAULT_ARGS, by_source
 
 
 def _inputs(*extra: str) -> dict[str, str]:
-    [inputs] = [doc for _, doc in by_source(*DEFAULT_ARGS, *extra) if doc["kind"] == "ConfigMap" and doc["metadata"]["name"] == "rask-bootstrap-inputs"]
+    [inputs] = [doc for _, doc in by_source(*DEFAULT_ARGS, *extra) if doc["kind"] == "ConfigMap" and doc["metadata"]["name"] == "sjobod-bootstrap-inputs"]
     return inputs["data"]
 
 

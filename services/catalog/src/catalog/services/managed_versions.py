@@ -504,7 +504,7 @@ def _refuse_changed_invariants(proposed: lance.LanceDataset, current: lance.Lanc
 
 
 def _refuse_changed_schema_governance(proposed: lance.LanceDataset, current: lance.LanceDataset | None, *, operation: str) -> None:
-    """Reserved schema metadata, provenance and key columns, and `rask.*` field metadata stay as they were.
+    """Reserved schema metadata, provenance and key columns, and `sjobod.*` field metadata stay as they were.
 
     Each is changed through an endpoint that asks for its own permission, which a commit would get around.
 
@@ -519,7 +519,7 @@ def _refuse_changed_schema_governance(proposed: lance.LanceDataset, current: lan
     before = current.schema
     reserved_before = {key: value for key, value in (before.metadata or {}).items() if provenance_guard.is_reserved_key(key)}
     if reserved_after != reserved_before:
-        raise InvalidInputError("commit refused: reserved schema metadata (lineage.*, rask.*) is changed only through schema_metadata/update")
+        raise InvalidInputError("commit refused: reserved schema metadata (lineage.*, sjobod.*) is changed only through schema_metadata/update")
     for path in provenance_guard.protected_paths(before):
         kept, was = _field_at(after, path), _field_at(before, path)
         if kept is None or was is None or not kept.equals(was, check_metadata=True):
@@ -529,7 +529,7 @@ def _refuse_changed_schema_governance(proposed: lance.LanceDataset, current: lan
     else:
         relabelled = _labels_by_field_id(proposed) != _labels_by_field_id(current)
     if relabelled:
-        raise InvalidInputError("commit refused: field metadata under rask.* is changed only through update_field_metadata")
+        raise InvalidInputError("commit refused: field metadata under sjobod.* is changed only through update_field_metadata")
 
 
 def _labels_by_field_id(dataset: lance.LanceDataset) -> dict[int, dict[str, str]]:
@@ -549,7 +549,7 @@ def _field_at(schema: pa.Schema, path: str) -> pa.Field | None:
 
 
 def _refuse_config(proposed: lance.LanceDataset, current: lance.LanceDataset | None) -> None:
-    """Refuse config that sets a feature flag, turns on auto-cleanup, steers compaction or changes a `rask.*` key."""
+    """Refuse config that sets a feature flag, turns on auto-cleanup, steers compaction or changes a `sjobod.*` key."""
     after = dict(proposed.config())
     formats.refuse_flag_locking_keys([*after, *(proposed.schema.metadata or {})], door="commit refused")
     # With auto-cleanup on, Lance deletes old versions inside the next commit.
@@ -562,7 +562,7 @@ def _refuse_config(proposed: lance.LanceDataset, current: lance.LanceDataset | N
         )
     before = dict(current.config()) if current is not None else {}
     if {k: v for k, v in after.items() if k.startswith(PLATFORM_PREFIX)} != {k: v for k, v in before.items() if k.startswith(PLATFORM_PREFIX)}:
-        raise InvalidInputError("commit refused: rask.* table config is the catalog's own and is not changed by a commit")
+        raise InvalidInputError("commit refused: sjobod.* table config is the catalog's own and is not changed by a commit")
 
 
 def _bases_by_id(dataset: lance.LanceDataset) -> dict[int, tuple[str, bool, str | None]]:
@@ -1509,7 +1509,7 @@ LINEAGE_OPERATION: Final[frozendict[str, str]] = frozendict(
 
 
 def staged_field_labels(staged: StagedVersion, so: StorageOptions) -> dict[str, dict[str, str]]:
-    """The `rask.*` metadata of the staged version's fields, by the field's dotted path. Call it before `discard`."""
+    """The `sjobod.*` metadata of the staged version's fields, by the field's dotted path. Call it before `discard`."""
     return provenance_guard.field_labels(_open(staged, so).schema)
 
 

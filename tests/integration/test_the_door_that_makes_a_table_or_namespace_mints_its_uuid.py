@@ -1,4 +1,4 @@
-"""Every table and namespace gets a uuid from the catalog when it is made, and describe answers it as `rask.uuid`.
+"""Every table and namespace gets a uuid from the catalog when it is made, and describe answers it as `sjobod.uuid`.
 
 Two describes must answer the same one, so it cannot be made up for the answer. A table's uuid is kept in the catalog's
 database, because Lance's `register_table` keeps no properties. A namespace's is a property of the namespace.
@@ -120,7 +120,7 @@ def test_the_door_that_makes_a_table_or_namespace_mints_its_uuid(estate: Estate,
 
     assert [answer.status_code for answer in answers] == [200, 200], [answer.text for answer in answers]
     first, second = [(answer.json().get("properties") or {}).get(UUID_PROPERTY) for answer in answers]
-    assert first is not None, f"{describe} answers no rask.uuid: {answers[0].json()}"
+    assert first is not None, f"{describe} answers no sjobod.uuid: {answers[0].json()}"
     minted = uuid.UUID(first)
     assert (str(minted), minted.version) == (first, 4), f"{first!r} is not a canonical random uuid"
     assert second == first, "a second describe answered another uuid"

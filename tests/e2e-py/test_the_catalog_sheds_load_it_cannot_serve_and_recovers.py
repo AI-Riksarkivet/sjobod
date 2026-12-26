@@ -35,8 +35,8 @@ from scratch_tenant import Tenant, provisioned
 pytestmark = [pytest.mark.e2e, pytest.mark.load, pytest.mark.skipif(not scenario.LIVE, reason=scenario.REQUIRES)]
 
 #: Workers at each step. One pod reaches its 1-CPU limit at about 8.
-STEPS = [int(n) for n in os.environ.get("RASK_LOAD_SATURATION_STEPS", "8,16,32,64").split(",")]
-STEP_SECONDS = float(os.environ.get("RASK_LOAD_STEP_SECONDS", "60"))
+STEPS = [int(n) for n in os.environ.get("SJOBOD_LOAD_SATURATION_STEPS", "8,16,32,64").split(",")]
+STEP_SECONDS = float(os.environ.get("SJOBOD_LOAD_STEP_SECONDS", "60"))
 SEED_TABLES = 32
 #: Seconds after the load ends within which the pod must serve again.
 RECOVERS_WITHIN = 60.0
@@ -47,7 +47,7 @@ IN_A_ROW = 5
 @pytest.fixture(scope="module")
 def tenant() -> Iterator[Tenant]:
     if not EDGE:
-        pytest.skip("RASK_E2E_EDGE_URL names no Gateway: the load is driven through the edge, as every client reaches it")
+        pytest.skip("SJOBOD_E2E_EDGE_URL names no Gateway: the load is driven through the edge, as every client reaches it")
     yield from provisioned("load", grants=("writer",))
 
 

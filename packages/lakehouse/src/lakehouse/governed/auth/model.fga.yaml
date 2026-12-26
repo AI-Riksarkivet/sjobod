@@ -97,7 +97,7 @@ tuples:
 
   # root_admin: owns the estate, and the estate's own warehouse.
   - { user: user:root_admin, relation: owner, object: warehouse:lance_catalog }
-  - { user: user:root_admin, relation: owner, object: estate:rask }
+  - { user: user:root_admin, relation: owner, object: estate:sjobod }
 
   # gina and rita: plain members of acme.
   - { user: user:gina, relation: member, object: project:acme }
@@ -737,13 +737,13 @@ tests:
   - name: only an ESTATE admin can observe the estate-wide control-plane event feed
     check:
       - user: user:root_admin
-        object: estate:rask
+        object: estate:sjobod
         assertions: { can_observe_events: true }
       - user: user:alice # a project's admin
-        object: estate:rask
+        object: estate:sjobod
         assertions: { can_observe_events: false }
       - user: user:dave
-        object: estate:rask
+        object: estate:sjobod
         assertions: { can_observe_events: false }
   - name: arming deletion protection is its own ACTION at the drop's tier, on both types
     # Whoever may destroy the object may arm its protection, and nobody else. Whoever sees the object reads it.
@@ -1872,74 +1872,74 @@ tests:
     tuples:
       - user: user:root_admin
         relation: admin
-        object: estate:rask
+        object: estate:sjobod
       # provisioner: the identity that declares what git holds.
       - user: user:provisioner
         relation: operator
-        object: estate:rask
+        object: estate:sjobod
       # a-notifier: reads the commit feed, asks the decision door and lists members. a-check-only-service only asks.
       - user: user:a-notifier
         relation: event_reader
-        object: estate:rask
+        object: estate:sjobod
       - user: user:a-notifier
         relation: decider
-        object: estate:rask
+        object: estate:sjobod
       - user: user:a-notifier
         relation: member_expander
-        object: estate:rask
+        object: estate:sjobod
       - user: user:a-check-only-service
         relation: decider
-        object: estate:rask
+        object: estate:sjobod
       - user: user:maintenance
         relation: reclaimer
-        object: estate:rask
+        object: estate:sjobod
       - user: user:maintenance
         relation: reconciler
-        object: estate:rask
+        object: estate:sjobod
     check:
       # Each service role opens its own verb and no other's.
       - user: user:maintenance
-        object: estate:rask
+        object: estate:sjobod
         assertions:
           can_reclaim_trash: true
           can_reconcile_grants: true
           can_decide_access: false
           can_observe_events: false
       - user: user:a-check-only-service
-        object: estate:rask
+        object: estate:sjobod
         assertions:
           can_reclaim_trash: false
           can_reconcile_grants: false
       - user: user:a-check-only-service
-        object: estate:rask
+        object: estate:sjobod
         assertions:
           can_decide_access: true
           can_expand_members: false
           can_observe_events: false
           can_read_event_feed: false
       - user: user:a-notifier
-        object: estate:rask
+        object: estate:sjobod
         assertions:
           can_decide_access: true
           can_expand_members: true
           can_observe_events: false
       # And neither the estate's admin nor its operator holds one of them.
       - user: user:root_admin
-        object: estate:rask
+        object: estate:sjobod
         assertions:
           can_decide_access: false
           can_expand_members: false
           can_reclaim_trash: false
           can_reconcile_grants: false
       - user: user:provisioner
-        object: estate:rask
+        object: estate:sjobod
         assertions:
           can_decide_access: false
           can_expand_members: false
           can_reclaim_trash: false
           can_reconcile_grants: false
       - user: user:unknown
-        object: estate:rask
+        object: estate:sjobod
         assertions:
           can_decide_access: false
           can_expand_members: false
@@ -1947,7 +1947,7 @@ tests:
           can_reconcile_grants: false
       # The declaring verbs pass the lock on what git declares, so the operator alone holds them.
       - user: user:provisioner
-        object: estate:rask
+        object: estate:sjobod
         assertions:
           can_declare_projects: true
           can_declare_warehouses: true
@@ -1956,7 +1956,7 @@ tests:
           can_create_project: false
           can_observe_events: false
       - user: user:root_admin
-        object: estate:rask
+        object: estate:sjobod
         assertions:
           can_create_project: true
           can_observe_events: true
@@ -1965,7 +1965,7 @@ tests:
           can_declare_roles: false
           can_declare_grants: false
       - user: user:a-notifier
-        object: estate:rask
+        object: estate:sjobod
         assertions:
           can_read_event_feed: true
           can_observe_events: false
@@ -1973,7 +1973,7 @@ tests:
           can_administer_authz: false
       # The administrator's verbs, which no service, operator or project admin holds.
       - user: user:root_admin
-        object: estate:rask
+        object: estate:sjobod
         assertions:
           can_list_all_projects: true
           can_finish_project_delete: true
@@ -1984,7 +1984,7 @@ tests:
           can_replay_parked_events: true
           can_administer_estate: true
       - user: user:provisioner
-        object: estate:rask
+        object: estate:sjobod
         assertions: &no_estate_admin_verb
           can_list_all_projects: false
           can_finish_project_delete: false
@@ -1995,17 +1995,17 @@ tests:
           can_replay_parked_events: false
           can_administer_estate: false
       - user: user:a-notifier
-        object: estate:rask
+        object: estate:sjobod
         assertions: *no_estate_admin_verb
       - user: user:alice
-        object: estate:rask
+        object: estate:sjobod
         assertions: *no_estate_admin_verb
       - user: user:root_admin
-        object: estate:rask
+        object: estate:sjobod
         assertions:
           can_read_event_feed: true
       - user: user:provisioner
-        object: estate:rask
+        object: estate:sjobod
         assertions:
           can_read_event_feed: false
       # The operator holds nothing beneath the root.
@@ -2035,13 +2035,13 @@ tests:
           can_write_data: false
           can_maintain: false
       - user: user:nobody
-        object: estate:rask
+        object: estate:sjobod
         assertions:
           can_create_project: false
           can_observe_events: false
           can_read_event_feed: false
       - user: user:alice # owns a warehouse, which reaches nothing on the estate
-        object: estate:rask
+        object: estate:sjobod
         assertions:
           can_create_project: false
           can_observe_events: false
@@ -2073,7 +2073,7 @@ tests:
         object: table:research_raw_scans
         assertions: { can_decide_access: false }
       - user: user:svc-acme
-        object: estate:rask
+        object: estate:sjobod
         assertions: { can_decide_access: false }
       - user: user:svc-research-bucket
         object: table:research_raw_scans
@@ -2126,9 +2126,9 @@ tests:
 
   - name: a tag is estate vocabulary, so a tenant owner cannot mint or delegate one
     tuples:
-      - { user: estate:rask, relation: parent, object: classification:pii }
-      - { user: estate:rask, relation: parent, object: classification:restricted }
-      - { user: user:platform_admin, relation: admin, object: estate:rask }
+      - { user: estate:sjobod, relation: parent, object: classification:pii }
+      - { user: estate:sjobod, relation: parent, object: classification:restricted }
+      - { user: user:platform_admin, relation: admin, object: estate:sjobod }
     check:
       - user: user:alice
         object: classification:pii
@@ -2155,14 +2155,14 @@ tests:
 
   - name: a tuple migration's record on the estate root is bookkeeping and grants nothing
     tuples:
-      - { user: tuple_migration:lineage-account-leaves, relation: tuple_migration, object: estate:rask }
+      - { user: tuple_migration:lineage-account-leaves, relation: tuple_migration, object: estate:sjobod }
     check:
       - user: tuple_migration:lineage-account-leaves
-        object: estate:rask
+        object: estate:sjobod
         assertions:
           { tuple_migration: true, admin: false, owner: false, operator: false, can_administer_authz: false, can_declare_grants: false, can_read_event_feed: false }
       - user: user:root_admin
-        object: estate:rask
+        object: estate:sjobod
         assertions: { tuple_migration: false, can_administer_authz: true }
 
   - name: a describer sees a table it cannot read, and a modifier runs its lifecycle and hands out nothing

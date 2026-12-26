@@ -42,9 +42,9 @@ itself. The frontend never decides authorization: it decides **disclosure**.
 The console is a single-page app with no backend of its own, as Lakekeeper's console is:
 
 - **One credential, the person's own.** The browser signs in to the platform's issuer (Dex in development) with
-  OIDC and PKCE on the lakehouse's own public client (`console.oidc.clientId`, `rask-console` by default; the
+  OIDC and PKCE on the lakehouse's own public client (`console.oidc.clientId`, `sjobod-console` by default; the
   development Dex declares it under its `console` value, `deploy/fixtures/dex/chart/values.yaml`) and attaches that person's access token to every call. The development Dex binds every authorization code to an S256
-  challenge (`oauth2.pkce.enforce`), and its own sign-in client `rask-web` is confidential, with no redirect, so no
+  challenge (`oauth2.pkce.enforce`), and its own sign-in client `sjobod-web` is confidential, with no redirect, so no
   browser signs in through it. There is no service credential anywhere in the console, so no anonymous or signed-out
   read reaches a door with anyone's authority.
 - **Sign-out ends the issuer's session where the issuer offers it.** When discovery advertises an
@@ -57,7 +57,7 @@ The console is a single-page app with no backend of its own, as Lakekeeper's con
   the sign-in redirect. A reload signs in again through the issuer, at once where it keeps a session, as the dev Dex
   does. A strict Content Security Policy, set by the console's own server, limits where the page may load code from and
   connect to.
-- **Same origin, no CORS.** The product chart's HTTPRoute `rask-console` sends `/` to the console's server on the
+- **Same origin, no CORS.** The product chart's HTTPRoute `sjobod-console` sends `/` to the console's server on the
   platform's Gateway, beside the lakehouse's `/api/*` routes, so the page and the APIs share one origin.
 - **The bell holds only the person's own writes.** Each write the console sends records its success or failure in an
   activity log kept in the tab's `sessionStorage` under the signed-in principal, at most 100 entries and none older than

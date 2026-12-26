@@ -7,7 +7,7 @@
 `a/_versions` is branch `a`'s own version directory. Lance treats whatever lies under a branch's directory as that
 branch's: a reclaim of `a` deletes manifests of `a/_versions`, and deleting `a/_versions` deletes `a`'s whole history.
 
-**Decision.** That a branch's directory holds only its own files is rask's rule, kept in
+**Decision.** That a branch's directory holds only its own files is Sjöbod's rule, kept in
 `lakehouse.lancekit.branch_layout`.
 
 - Create refuses 400 a segment that is a layout name (`_versions`, `data`, `tree` and the rest). It refuses 409 a name that

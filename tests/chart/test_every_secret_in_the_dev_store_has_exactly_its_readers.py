@@ -35,57 +35,57 @@ DEV_ESTATE: Final = (
 
 #: The External Secrets Operator's own account, by namespace and name.
 ESO: Final = ("external-secrets", "external-secrets")
-STORE_POD: Final = "Deployment/rask-openbao"
+STORE_POD: Final = "Deployment/sjobod-openbao"
 #: The KV v2 data path a policy grants a secret by.
 _DATA_PATH: Final = re.compile(r"^secret/data/([^/*]+)$")
 #: The path a policy grants a database credential by.
 _CREDS_PATH: Final = re.compile(r"^database/creds/[^/*]+$")
 
 #: The development Postgres's own provisioning Job.
-_PROVISION: Final = "Job/rask-postgres-provision-r1"
-_POSTGRES_CLIENTS: Final = frozenset({"StatefulSet/rask-postgres", "Deployment/rask-openfga", "Job/rask-openfga-migrate-<digest>", _PROVISION})
+_PROVISION: Final = "Job/sjobod-postgres-provision-r1"
+_POSTGRES_CLIENTS: Final = frozenset({"StatefulSet/sjobod-postgres", "Deployment/sjobod-openfga", "Job/sjobod-openfga-migrate-<digest>", _PROVISION})
 _CATALOG_VERIFIERS: Final = frozenset({"catalog", "maintenance"})
 _MAINTENANCE_VERIFIERS: Final = frozenset({"catalog", "maintenance"})
 
 #: secret -> {"store": identities whose login reads it, "pods": workloads given it by ESO}.
 EXPECTED: Final[dict[str, dict[str, frozenset[str]]]] = {
-    "signing-key-rask-sa-catalog": {"store": frozenset({"catalog"})},
+    "signing-key-sjobod-sa-catalog": {"store": frozenset({"catalog"})},
     # The key the catalog derives every announcement's run id under.
     "commit-id-key": {"store": frozenset({"catalog"})},
-    "signing-key-rask-sa-maintenance": {"store": frozenset({"maintenance"})},
-    "signing-public-rask-sa-catalog": {"store": _CATALOG_VERIFIERS},
-    "signing-public-rask-sa-maintenance": {"store": _MAINTENANCE_VERIFIERS},
-    "nats-user-monitor": {"store": frozenset({"eso"}), "pods": frozenset({"Deployment/rask-nats-box"})},
+    "signing-key-sjobod-sa-maintenance": {"store": frozenset({"maintenance"})},
+    "signing-public-sjobod-sa-catalog": {"store": _CATALOG_VERIFIERS},
+    "signing-public-sjobod-sa-maintenance": {"store": _MAINTENANCE_VERIFIERS},
+    "nats-user-monitor": {"store": frozenset({"eso"}), "pods": frozenset({"Deployment/sjobod-nats-box"})},
     # The object store's own bus user: it publishes each write and delete of a bucket.
-    "nats-user-object-store": {"store": frozenset({"eso"}), "pods": frozenset({"StatefulSet/rask-rustfs"})},
-    "nats-server": {"store": frozenset({"eso"}), "pods": frozenset({"StatefulSet/rask-nats"})},
-    "nats-route": {"store": frozenset({"eso"}), "pods": frozenset({"StatefulSet/rask-nats"})},
+    "nats-user-object-store": {"store": frozenset({"eso"}), "pods": frozenset({"StatefulSet/sjobod-rustfs"})},
+    "nats-server": {"store": frozenset({"eso"}), "pods": frozenset({"StatefulSet/sjobod-nats"})},
+    "nats-route": {"store": frozenset({"eso"}), "pods": frozenset({"StatefulSet/sjobod-nats"})},
     # The keys the stand-in signer opens sessions with. A lakehouse pod presents its ServiceAccount token to the bus and
     # reads no bus credential.
-    "nats-callout": {"store": frozenset({"eso"}), "pods": frozenset({"Deployment/rask-nats-signer"})},
+    "nats-callout": {"store": frozenset({"eso"}), "pods": frozenset({"Deployment/sjobod-nats-signer"})},
     "postgres": {"store": frozenset({"eso"}), "pods": _POSTGRES_CLIENTS},
     # The password the store's engine connects to the database with, which the provisioning Job sets.
     "database-issuer": {"store": frozenset({"eso"}), "pods": frozenset({_PROVISION})},
     # Each database credential is issued under its consumer's own identity. The migration Job reads its own from the store,
     # and no Kubernetes Secret holds it.
-    "database/creds/rask-catalog": {
-        "store": frozenset({"catalog", "ESO as rask-sa-catalog"}),
-        "pods": frozenset({"Deployment/rask-catalog", "Deployment/rask-catalog-rows"}),
+    "database/creds/sjobod-catalog": {
+        "store": frozenset({"catalog", "ESO as sjobod-sa-catalog"}),
+        "pods": frozenset({"Deployment/sjobod-catalog", "Deployment/sjobod-catalog-rows"}),
     },
-    "database/creds/rask-migrator": {"store": frozenset({"database-migrator"})},
-    "database/creds/rask-maintenance": {
-        "store": frozenset({"maintenance", "ESO as rask-sa-maintenance"}),
-        "pods": frozenset({"Deployment/rask-maintenance-worker"}),
+    "database/creds/sjobod-migrator": {"store": frozenset({"database-migrator"})},
+    "database/creds/sjobod-maintenance": {
+        "store": frozenset({"maintenance", "ESO as sjobod-sa-maintenance"}),
+        "pods": frozenset({"Deployment/sjobod-maintenance-worker"}),
     },
     "object-store-root": {
         "store": frozenset({"eso"}),
         # The store itself, the provisioning hook, and the fixture's CronJob that turns on each bucket's change events.
         "pods": frozenset(
             {
-                "StatefulSet/rask-rustfs",
-                "CronJob/rask-rustfs-bucket-events",
-                "Job/rask-object-store-provisioning-r1",
-                "Job/rask-object-store-provisioning-prune-r1",
+                "StatefulSet/sjobod-rustfs",
+                "CronJob/sjobod-rustfs-bucket-events",
+                "Job/sjobod-object-store-provisioning-r1",
+                "Job/sjobod-object-store-provisioning-prune-r1",
             }
         ),
     },
@@ -159,13 +159,13 @@ def _audiences(pod: dict) -> dict[str, str]:
 def _told(pod: dict) -> dict[str, str]:
     """What a pod's own container is told of the secret store, by its environment; empty for one told nothing."""
     [own] = pod["containers"][:1]
-    return {row["name"]: row["value"] for row in own.get("env") or [] if row["name"].startswith("RASK_SECRET_STORE_") and "value" in row}
+    return {row["name"]: row["value"] for row in own.get("env") or [] if row["name"].startswith("SJOBOD_SECRET_STORE_") and "value" in row}
 
 
 def _app(pod: dict) -> str | None:
     """The app a pod's own container logs in to the store as: the role it is told, less the release's prefix."""
-    role = _told(pod).get("RASK_SECRET_STORE_ROLE")
-    return role.removeprefix("rask-") if role else None
+    role = _told(pod).get("SJOBOD_SECRET_STORE_ROLE")
+    return role.removeprefix("sjobod-") if role else None
 
 
 def _store_readers(estate: tuple[dict, ...], chart: tuple[dict, ...], namespace: str) -> tuple[dict[str, set[str]], list[str]]:
@@ -187,7 +187,7 @@ def _store_readers(estate: tuple[dict, ...], chart: tuple[dict, ...], namespace:
             problems.append(f"role {name} takes a token of any audience, so any token its accounts hold logs in")
         granted: set[str] = set()
         for policy in role.get("token_policies") or []:
-            assert policy in policies, f"role {name} grants policy {policy}, which rask does not render"
+            assert policy in policies, f"role {name} grants policy {policy}, which Sjöbod does not render"
             granted |= policies[policy]
             for secret in policies[policy]:
                 readers[secret] |= holders
@@ -217,7 +217,7 @@ def _logins(chart: tuple[dict, ...], estate: tuple[dict, ...]) -> list[str]:
     [served] = [
         f"http://{doc['metadata']['name']}:{doc['spec']['ports'][0]['port']}"
         for doc in estate
-        if doc.get("kind") == "Service" and doc["metadata"]["name"] == "rask-openbao"
+        if doc.get("kind") == "Service" and doc["metadata"]["name"] == "sjobod-openbao"
     ]
     roles = _documents(chart, "role-")
     problems: list[str] = []
@@ -225,13 +225,13 @@ def _logins(chart: tuple[dict, ...], estate: tuple[dict, ...]) -> list[str]:
         app = _app(pod)
         if app is None:
             continue
-        role_name = f"rask-{app}"
+        role_name = f"sjobod-{app}"
         role = roles.get(role_name)
         if role is None or pod.get("serviceAccountName") not in (role.get("bound_service_account_names") or []):
-            problems.append(f"{workload} logs in as a role rask does not bind to its account {pod.get('serviceAccountName')}")
+            problems.append(f"{workload} logs in as a role Sjöbod does not bind to its account {pod.get('serviceAccountName')}")
             continue
         volumes = {name for name, audience in _audiences(pod).items() if audience == role.get("audience")}
-        token_file = _told(pod).get("RASK_SECRET_STORE_TOKEN_FILE", "")
+        token_file = _told(pod).get("SJOBOD_SECRET_STORE_TOKEN_FILE", "")
         token_dir = token_file.rsplit("/", 1)[0]
         [own] = pod["containers"]
         held = {
@@ -243,10 +243,10 @@ def _logins(chart: tuple[dict, ...], estate: tuple[dict, ...]) -> list[str]:
         if held != {own["name"]: token_dir}:
             problems.append(f"{workload} mounts its store token into {held}, not its own container alone at {token_dir}")
         told = {
-            "RASK_SECRET_STORE_ADDR": served,
-            "RASK_SECRET_STORE_ROLE": role_name,
-            "RASK_SECRET_STORE_AUTH_MOUNT": eso["auth"]["kubernetes"]["mountPath"],
-            "RASK_SECRET_STORE_KV_MOUNT": eso["path"],
+            "SJOBOD_SECRET_STORE_ADDR": served,
+            "SJOBOD_SECRET_STORE_ROLE": role_name,
+            "SJOBOD_SECRET_STORE_AUTH_MOUNT": eso["auth"]["kubernetes"]["mountPath"],
+            "SJOBOD_SECRET_STORE_KV_MOUNT": eso["path"],
         }
         if (given := {name: _told(pod).get(name) for name in told}) != told:
             problems.append(f"{workload}'s own container is told {given}, where the store and ESO's SecretStore name {told}")
@@ -398,8 +398,8 @@ def test_every_secret_in_the_dev_store_has_exactly_its_readers_and_no_published_
     assert not (published := _published_tokens(estate)), f"a store token is a literal of the render: {published}"
     assert presenters == {
         f"{STORE_POD}/seed",
-        "Job/rask-object-store-provisioning-r1/provision",
-        "Job/rask-object-store-provisioning-prune-r1/provision",
+        "Job/sjobod-object-store-provisioning-r1/provision",
+        "Job/sjobod-object-store-provisioning-prune-r1/provision",
     }, sorted(presenters)
 
 
@@ -408,7 +408,7 @@ def test_each_services_store_token_may_ask_the_store_about_itself() -> None:
     question, and the roles leave it out, so each service's own policy must."""
     chart = render(*DEFAULT_ARGS)
 
-    services = ("rask-catalog", "rask-maintenance")
+    services = ("sjobod-catalog", "sjobod-maintenance")
     policies, roles = _documents(chart, "policy-"), _documents(chart, "role-")
     about_itself = {name: {path: grant for path, grant in policies[name]["path"].items() if path.startswith("auth/")} for name in services}
     # A service logs in again when its token ends, so its policy grants no renewal.
@@ -426,15 +426,19 @@ def test_a_private_ca_named_for_the_platform_store_reaches_every_reader_of_it() 
     for workload, _metadata, pod in _pods(chart):
         [own] = pod["containers"][:1]
         env = {row["name"]: row.get("value") for row in own.get("env") or []}
-        if "RASK_SECRET_STORE_ADDR" in env:
+        if "SJOBOD_SECRET_STORE_ADDR" in env:
             readers[workload] = (
-                env.get("RASK_SECRET_STORE_CA_FILE"),
+                env.get("SJOBOD_SECRET_STORE_CA_FILE"),
                 [mount["mountPath"] for mount in own.get("volumeMounts") or [] if mount["name"] == "secret-store-ca"],
                 [volume.get("configMap") for volume in pod.get("volumes") or [] if volume["name"] == "secret-store-ca"],
             )
-    mounted = ("/etc/rask/secret-store-ca/ca.crt", ["/etc/rask/secret-store-ca"], [{"name": "platform-ca", "items": [{"key": "bundle.pem", "path": "ca.crt"}]}])
+    mounted = (
+        "/etc/sjobod/secret-store-ca/ca.crt",
+        ["/etc/sjobod/secret-store-ca"],
+        [{"name": "platform-ca", "items": [{"key": "bundle.pem", "path": "ca.crt"}]}],
+    )
 
-    reading = ("Deployment/rask-catalog", "Deployment/rask-catalog-rows", "Deployment/rask-maintenance-worker", "Job/rask-catalog-migrate-r1")
+    reading = ("Deployment/sjobod-catalog", "Deployment/sjobod-catalog-rows", "Deployment/sjobod-maintenance-worker", "Job/sjobod-catalog-migrate-r1")
     assert readers == dict.fromkeys(reading, mounted)
     assert secret_store["spec"]["provider"]["vault"].get("caProvider") == {"type": "ConfigMap", "name": "platform-ca", "key": "bundle.pem"}
 
@@ -486,38 +490,40 @@ def test_a_store_token_lifetime_a_service_would_refuse_fails_the_render(value: s
 
 #: A client's store reader with the three kinds of secret one may hold: its bus user, a secret under its own name, and a
 #: signer's public key.
-_CLIENT_READER: Final = '{"client":{"serviceAccount":"rask-sa-client","secrets":["nats-user-client","client-token","signing-public-rask-sa-catalog"]}}'
+_CLIENT_READER: Final = '{"client":{"serviceAccount":"sjobod-sa-client","secrets":["nats-user-client","client-token","signing-public-sjobod-sa-catalog"]}}'
 
 
 @pytest.mark.parametrize(
     ("app", "service_account", "secrets", "refusal"),
     [
-        pytest.param("Client_1", "rask-sa-client", '["client-x"]', '"Client_1" is no app id', id="no-app-id"),
-        pytest.param("client", "rask-sa-client", '["*"]', '"*" is no secret name', id="a-wildcard"),
-        pytest.param("client", "rask-sa-client", '["a/b"]', '"a/b" is no secret name', id="a-path"),
-        pytest.param("client", "rask-sa-client", '["nats-root"]', '"nats-root" is not the reader\'s own', id="the-bus-trust-root"),
+        pytest.param("Client_1", "sjobod-sa-client", '["client-x"]', '"Client_1" is no app id', id="no-app-id"),
+        pytest.param("client", "sjobod-sa-client", '["*"]', '"*" is no secret name', id="a-wildcard"),
+        pytest.param("client", "sjobod-sa-client", '["a/b"]', '"a/b" is no secret name', id="a-path"),
+        pytest.param("client", "sjobod-sa-client", '["nats-root"]', '"nats-root" is not the reader\'s own', id="the-bus-trust-root"),
         pytest.param(
-            "client", "rask-sa-client", '["signing-key-rask-sa-catalog"]', '"signing-key-rask-sa-catalog" is not the reader\'s own', id="a-signer-key"
+            "client", "sjobod-sa-client", '["signing-key-sjobod-sa-catalog"]', '"signing-key-sjobod-sa-catalog" is not the reader\'s own', id="a-signer-key"
         ),
         pytest.param(
             "openbao",
-            "rask-sa-client",
+            "sjobod-sa-client",
             '["openbao-seeded"]',
             '"openbao" is a reserved app id: its own names would cover openbao-seeded',
             id="an-app-id-covering-a-seeded-name",
         ),
         pytest.param(
             "nats-user-foo",
-            "rask-sa-client",
+            "sjobod-sa-client",
             '["nats-user-foo-bar"]',
             '"nats-user-foo" is a reserved app id: its own names (nats-user-foo-<name>) would cover the store\'s nats-user-<name> secrets',
             id="an-app-id-covering-another-bus-user",
         ),
-        pytest.param("catalog", "rask-sa-client", '["catalog-x"]', '"catalog" is the lakehouse\'s own app', id="a-lakehouse-app-id"),
-        pytest.param("client", "Rask_SA", '["client-x"]', "client.serviceAccount names no ServiceAccount", id="a-bad-service-account"),
+        pytest.param("catalog", "sjobod-sa-client", '["catalog-x"]', '"catalog" is the lakehouse\'s own app', id="a-lakehouse-app-id"),
+        pytest.param("client", "Sjobod_SA", '["client-x"]', "client.serviceAccount names no ServiceAccount", id="a-bad-service-account"),
         pytest.param("client", "default", '["client-x"]', 'client.serviceAccount: "default" is the lakehouse\'s own', id="the-shared-default-account"),
-        pytest.param("client", "rask-sa-catalog", '["client-x"]', 'client.serviceAccount: "rask-sa-catalog" is the lakehouse\'s own', id="a-lakehouse-account"),
-        pytest.param("client", "rask-sa-client", "[]", "client.secrets names no secret", id="no-secret"),
+        pytest.param(
+            "client", "sjobod-sa-catalog", '["client-x"]', 'client.serviceAccount: "sjobod-sa-catalog" is the lakehouse\'s own', id="a-lakehouse-account"
+        ),
+        pytest.param("client", "sjobod-sa-client", "[]", "client.secrets names no secret", id="no-secret"),
         pytest.param(
             "session",
             "sa-session",
@@ -549,8 +555,8 @@ def test_a_client_store_reader_is_refused_any_read_that_is_not_its_own(app: str,
         ),
         pytest.param(
             {"client": ["client-x"]},
-            ("--set", "externalSecrets.role=rask-client"),
-            '"client" would log in as rask-client, the External Secrets Operator\'s own role',
+            ("--set", "externalSecrets.role=sjobod-client"),
+            '"client" would log in as sjobod-client, the External Secrets Operator\'s own role',
             id="the-operators-role",
         ),
     ],
@@ -568,5 +574,5 @@ def test_a_client_store_reader_is_granted_exactly_what_its_values_name() -> None
     policies = _documents(chart, "policy-")
     roles = _documents(chart, "role-")
 
-    assert _granted(policies["rask-client"]) == {"nats-user-client", "client-token", "signing-public-rask-sa-catalog"}
-    assert roles["rask-client"]["bound_service_account_names"] == ["rask-sa-client"]
+    assert _granted(policies["sjobod-client"]) == {"nats-user-client", "client-token", "signing-public-sjobod-sa-catalog"}
+    assert roles["sjobod-client"]["bound_service_account_names"] == ["sjobod-sa-client"]

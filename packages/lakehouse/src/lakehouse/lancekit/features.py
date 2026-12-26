@@ -233,10 +233,10 @@ class BasePathRef(BaseModel):
     name: str | None = None
 
 
-#: The keys DescribeTable answers a table's file format under. No caller may write a `rask.*` key, so they cannot be
+#: The keys DescribeTable answers a table's file format under. No caller may write a `sjobod.*` key, so they cannot be
 #: confused with the table's own metadata.
-DATA_STORAGE_VERSION_KEY: Final = "rask.data_storage_version"
-STABLE_ROW_IDS_KEY: Final = "rask.stable_row_ids"
+DATA_STORAGE_VERSION_KEY: Final = "sjobod.data_storage_version"
+STABLE_ROW_IDS_KEY: Final = "sjobod.stable_row_ids"
 
 
 class FormattedDataset(Protocol):

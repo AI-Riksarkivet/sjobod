@@ -20,7 +20,7 @@ _START_SECONDS = 150
 def catalog_process(log: Path, env: Mapping[str, str], *, cpus: set[int] | None = None) -> Generator[tuple[str, int]]:
     """Run the catalog on `env` alone, writing its output to `log`; yields its `host:port` and its process id once it listens.
 
-    The parser and header limit are the ones the chart starts it with (`rask.headerLimitArgs`). With `cpus` given it is
+    The parser and header limit are the ones the chart starts it with (`sjobod.headerLimitArgs`). With `cpus` given it is
     held to them before it imports Lance, so that every thread Lance starts is held to them too.
     """
     (port,) = free_ports(1)

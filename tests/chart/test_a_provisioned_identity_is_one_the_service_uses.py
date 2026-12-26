@@ -20,9 +20,9 @@ REPO = Path(__file__).resolve().parents[2]
 
 #: Every lakehouse workload that reaches the object store: its container, and the prefix of that container's settings.
 STORE_CLIENTS = {
-    "Deployment/rask-catalog": ("catalog", "LANCE"),
-    "Deployment/rask-catalog-rows": ("catalog", "LANCE"),
-    "Deployment/rask-maintenance-worker": ("worker", "MAINTENANCE"),
+    "Deployment/sjobod-catalog": ("catalog", "LANCE"),
+    "Deployment/sjobod-catalog-rows": ("catalog", "LANCE"),
+    "Deployment/sjobod-maintenance-worker": ("worker", "MAINTENANCE"),
 }
 
 
@@ -46,13 +46,13 @@ def test_the_store_grants_a_token_only_the_policy_its_subject_names() -> None:
     the issuer mirror serves."""
     chart = _estate()
     server = _store_server()
-    [mirror] = [doc for doc in chart if doc.get("kind") == "Service" and doc["metadata"]["name"] == "rask-issuer-mirror"]
+    [mirror] = [doc for doc in chart if doc.get("kind") == "Service" and doc["metadata"]["name"] == "sjobod-issuer-mirror"]
     origin = f"http://{mirror['metadata']['name']}:{mirror['spec']['ports'][0]['port']}"
-    [catalog] = [env_of(container) for workload, name, container in containers(chart) if workload == "Deployment/rask-catalog" and name == "catalog"]
+    [catalog] = [env_of(container) for workload, name, container in containers(chart) if workload == "Deployment/sjobod-catalog" and name == "catalog"]
 
     assert (server["RUSTFS_IDENTITY_OPENID_CLAIM_NAME"], "RUSTFS_IDENTITY_OPENID_ROLE_POLICY" in server) == ("sub", False)
     assert (server["RUSTFS_IDENTITY_OPENID_CONFIG_URL"], server["RUSTFS_OUTBOUND_ALLOW_ORIGINS"]) == (f"{origin}/.well-known/openid-configuration", origin)
-    assert server["RUSTFS_IDENTITY_OPENID_ISSUER"] == catalog["RASK_SA_ISSUER"]
+    assert server["RUSTFS_IDENTITY_OPENID_ISSUER"] == catalog["SJOBOD_SA_ISSUER"]
 
 
 @pytest.mark.parametrize("workload", sorted(STORE_CLIENTS))
@@ -73,9 +73,9 @@ def test_each_workload_presents_the_store_identity_the_chart_provisions_for_its_
     ]
     account = pod["serviceAccountName"]
     [hook] = [
-        container for workload_, name, container in containers(chart) if workload_.startswith("Job/rask-object-store-provisioning-r") and name == "provision"
+        container for workload_, name, container in containers(chart) if workload_.startswith("Job/sjobod-object-store-provisioning-r") and name == "provision"
     ]
-    [identities] = [doc["data"] for doc in chart if doc.get("kind") == "ConfigMap" and doc["metadata"]["name"] == "rask-object-store-identities"]
+    [identities] = [doc["data"] for doc in chart if doc.get("kind") == "ConfigMap" and doc["metadata"]["name"] == "sjobod-object-store-identities"]
     held = sorted(name for name in env if name.endswith(("_ACCESS_KEY_ID", "_SECRET_ACCESS_KEY")))
 
     written = {arg.split("=", 1)[0]: json.loads(arg.split("=", 1)[1]) for flag, arg in zip(hook["args"], hook["args"][1:], strict=False) if flag == "--policy"}
@@ -86,14 +86,14 @@ def test_each_workload_presents_the_store_identity_the_chart_provisions_for_its_
 
 
 #: The lakehouse services whose doors verify a person's token.
-_LAKEHOUSE_DOORS = ("rask-catalog",)
+_LAKEHOUSE_DOORS = ("sjobod-catalog",)
 
 
 def test_the_lakehouse_doors_check_the_audience_the_idp_issues_to_the_clients_it_trusts(tmp_path: Path) -> None:
     """Dex puts an audience in a client's token only when the audience's own client lists that client in `trustedPeers`.
 
     The audience client is confidential, since anyone could sign in as a public one and skip that trust. A browser app
-    holds no secret, so its code is bound to an S256 challenge, which Dex enforces for every client. `rask-web` registers
+    holds no secret, so its code is bound to an S256 challenge, which Dex enforces for every client. `sjobod-web` registers
     no redirect, so no browser signs in through it.
     """
     chart = render("--set", "image.localImages=true", "-f", str(REPO / "deploy/values-local.yaml"))
@@ -121,7 +121,7 @@ def test_the_lakehouse_doors_check_the_audience_the_idp_issues_to_the_clients_it
     [config] = [yaml.safe_load(doc["data"]["config.yaml"]) for doc in fixture if doc.get("kind") == "ConfigMap"]
     clients = {client["id"]: client for client in config["staticClients"]}
     doors = {
-        doc["metadata"]["name"]: env_of(container).get("RASK_OIDC_AUDIENCE")
+        doc["metadata"]["name"]: env_of(container).get("SJOBOD_OIDC_AUDIENCE")
         for doc in chart
         if doc.get("kind") == "Deployment" and doc["metadata"]["name"] in _LAKEHOUSE_DOORS
         for container in doc["spec"]["template"]["spec"]["containers"][:1]
@@ -139,7 +139,7 @@ def test_the_lakehouse_doors_check_the_audience_the_idp_issues_to_the_clients_it
         "trustedPeers": ["a-client"],
     }
     assert config["web"]["allowedOrigins"] == ["http://localhost:5173", "http://localhost:9999"]
-    assert (sorted(clients["rask-web"]), config["oauth2"]["pkce"]) == (["id", "name", "secret"], {"enforce": True, "codeChallengeMethodsSupported": ["S256"]})
+    assert (sorted(clients["sjobod-web"]), config["oauth2"]["pkce"]) == (["id", "name", "secret"], {"enforce": True, "codeChallengeMethodsSupported": ["S256"]})
 
 
 @pytest.mark.parametrize(
@@ -193,9 +193,9 @@ def test_a_clients_declared_bucket_and_policy_are_what_the_hook_converges_on() -
     hooks = {
         workload: container["args"]
         for workload, name, container in containers(docs)
-        if workload.startswith("Job/rask-object-store-provisioning-") and name == "provision"
+        if workload.startswith("Job/sjobod-object-store-provisioning-") and name == "provision"
     }
-    assert sorted(hooks) == ["Job/rask-object-store-provisioning-prune-r1", "Job/rask-object-store-provisioning-r1"]
+    assert sorted(hooks) == ["Job/sjobod-object-store-provisioning-prune-r1", "Job/sjobod-object-store-provisioning-r1"]
     for args in hooks.values():
         pairs = list(itertools.pairwise(args))
         assert [arg for flag, arg in pairs if flag == "--client-bucket"] == ["client-exports=client"]
@@ -219,7 +219,7 @@ def test_a_clients_declared_bucket_and_policy_are_what_the_hook_converges_on() -
                 },
             ],
         }
-    catalog = next(container for workload, name, container in containers(docs) if workload == "Deployment/rask-catalog" and name == "catalog")
+    catalog = next(container for workload, name, container in containers(docs) if workload == "Deployment/sjobod-catalog" and name == "catalog")
     assert env_of(catalog)["LANCE_RESERVED_BUCKETS"] == "client-exports"
 
 
@@ -231,9 +231,9 @@ def _client(**changes: object) -> dict[str, object]:
     ("clients", "values", "refusal"),
     [
         pytest.param(
-            _client(subject="system:serviceaccount:default:rask-sa-catalog"),
+            _client(subject="system:serviceaccount:default:sjobod-sa-catalog"),
             (),
-            'subject "system:serviceaccount:default:rask-sa-catalog" is in the release\'s namespace',
+            'subject "system:serviceaccount:default:sjobod-sa-catalog" is in the release\'s namespace',
             id="the-lakehouses-own-account",
         ),
         pytest.param({"client": {**_CLIENT, "buckets": ["lance-catalog"]}}, (), 'bucket "lance-catalog" is the lakehouse\'s', id="the-lakehouses-root-bucket"),

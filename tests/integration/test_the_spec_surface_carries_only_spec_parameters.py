@@ -17,7 +17,7 @@ from tests.app_state import app_of
 _SPEC = Path(__file__).resolve().parents[2] / "lance_docs" / "ns_catalog" / "spec.yaml"
 _METHODS = frozenset({"get", "put", "post", "delete", "patch"})
 #: The headers that name the run a write belongs to.
-_RUN_HEADERS = frozenset({("header", name) for name in ("x-rask-run-id", "x-rask-job-namespace", "x-rask-job", "x-rask-inputs")})
+_RUN_HEADERS = frozenset({("header", name) for name in ("x-sjobod-run-id", "x-sjobod-job-namespace", "x-sjobod-job", "x-sjobod-inputs")})
 #: Headers of the catalog's own that the document does list (ADR 0067).
 _KEPT_HEADERS = frozenset({("header", "x-lance-originator"), ("header", "Idempotency-Key")}) | _RUN_HEADERS
 

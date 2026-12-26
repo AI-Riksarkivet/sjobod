@@ -1,4 +1,4 @@
-"""Every Lance Namespace operation and rask's own admin operations, called on the deployed catalog by six kinds of user.
+"""Every Lance Namespace operation and Sjöbod's own admin operations, called on the deployed catalog by six kinds of user.
 
 Each call must do what it asked, be declined with the spec's code 0, or be refused without changing or revealing
 anything. The access each operation needs is written here by hand and never read from `model.fga`, so that a rule loosened
@@ -1100,7 +1100,7 @@ SPEC_DOORS: tuple[Door, ...] = (
     ),
 )
 
-#: rask's own operations beside the spec's. A refused delete of a warehouse or project answers 404, so that it does not tell
+#: Sjöbod's own operations beside the spec's. A refused delete of a warehouse or project answers 404, so that it does not tell
 #: whether the thing exists. Those deletes do not ask for a cascade, so one that is wrongly allowed fails on what is inside.
 MANAGEMENT_DOORS: tuple[Door, ...] = (
     Door(
@@ -1290,7 +1290,7 @@ class Rule(BaseModel):
 def _unapproved_blob_base(scene: Scene) -> requests.Response:
     """Create a table whose blobs may live in a bucket that nobody approved.
 
-    `external_blob_base` is rask's own parameter and not in the Lance client's request, so the call is plain HTTP.
+    `external_blob_base` is Sjöbod's own parameter and not in the Lance client's request, so the call is plain HTTP.
     """
     rows = pa.table({"id": pa.array([0], pa.int64()), "image": lance.blob_array([b"bytes"])})
     return scene.http(Role.OWNER).post(
@@ -1319,7 +1319,7 @@ RULES: dict[str, Rule] = {
         code=NAMESPACE_NOT_EMPTY,
         watch=lambda s: s.tables(),
     ),
-    # The spec lets `Overwrite` replace a namespace. rask allows that only for an empty one.
+    # The spec lets `Overwrite` replace a namespace. Sjöbod allows that only for an empty one.
     "LH-037-overwrite-of-a-populated-namespace": Rule(
         send=lambda s: s.owner.create_namespace(ln.CreateNamespaceRequest(id=s.full, mode="Overwrite")),
         code=NAMESPACE_NOT_EMPTY,
@@ -1361,7 +1361,9 @@ RULES: dict[str, Rule] = {
         watch=lambda s: s.warehouses_of(s.tenant_b),
     ),
     "LH-208-a-writer-setting-a-provenance-key": Rule(
-        send=lambda s: s.clients[Role.WRITER].update_table_schema_metadata(ln.UpdateTableSchemaMetadataRequest(id=s.table, metadata={"rask.run_id": "forged"})),
+        send=lambda s: s.clients[Role.WRITER].update_table_schema_metadata(
+            ln.UpdateTableSchemaMetadataRequest(id=s.table, metadata={"sjobod.run_id": "forged"})
+        ),
         code=INVALID_INPUT,
         watch=lambda s: s.latest(s.table),
     ),
@@ -1375,7 +1377,7 @@ RULES: dict[str, Rule] = {
 
 @pytest.mark.parametrize("case", list(RULES))
 def test_a_governance_rule_answers_a_caller_who_clears_the_gate(scene: Scene, case: str) -> None:
-    """Having enough access does not get a request past rask's own rules. A refusal carries the spec's code."""
+    """Having enough access does not get a request past Sjöbod's own rules. A refusal carries the spec's code."""
     rule = RULES[case]
     before = rule.watch(scene)
 

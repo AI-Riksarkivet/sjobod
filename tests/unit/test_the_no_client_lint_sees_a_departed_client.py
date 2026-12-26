@@ -12,15 +12,15 @@ from tests.script_module import script
 
 
 _SUITE = """\
-ACCOUNT = "rask-sa-flows"
+ACCOUNT = "sjobod-sa-flows"
 IMAGE = "flows:dev"
-OBJECT = "rask-ray-compute"
+OBJECT = "sjobod-ray-compute"
 # The job door lives in compute.py, and viewer/api/security.py publishes its deps.
 # runners/dummy and frontend/microfrontends/home/src/lib/x.ts are gone, and so is the annotator.
 # Data flows through the catalog, and a job's own compute writes it.
-INBOX = "rask-sa-notifications"
-RELAY = "rask-mailpit"
-# The console signs in as `console`'s client rask-console, and a notification rule names no client.
+INBOX = "sjobod-sa-notifications"
+RELAY = "sjobod-mailpit"
+# The console signs in as `console`'s client sjobod-console, and a notification rule names no client.
 """
 
 
@@ -46,14 +46,14 @@ def test_the_lint_reports_each_place_a_lakehouse_file_names_a_departed_client(ga
         "conftest.py:1: 'annotator'",
         "deploy/values-e2e-suites.yaml:1: 'annotator'",
         "frontend/console/inbox.ts:1: 'services/notifications'",
-        "tests/integration/test_names.py:1: 'rask-sa-flows'",
+        "tests/integration/test_names.py:1: 'sjobod-sa-flows'",
         "tests/integration/test_names.py:2: 'flows:dev'",
-        "tests/integration/test_names.py:3: 'rask-ray-compute'",
+        "tests/integration/test_names.py:3: 'sjobod-ray-compute'",
         "tests/integration/test_names.py:4: 'compute.py'",
         "tests/integration/test_names.py:4: 'viewer/api/'",
         "tests/integration/test_names.py:5: 'runners/dummy'",
         "tests/integration/test_names.py:5: 'microfrontends/home'",
         "tests/integration/test_names.py:5: 'annotator'",
-        "tests/integration/test_names.py:7: 'rask-sa-notifications'",
+        "tests/integration/test_names.py:7: 'sjobod-sa-notifications'",
         "tests/integration/test_names.py:8: 'mailpit'",
     ]

@@ -313,11 +313,11 @@ def _run_hook(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fake: _OpenFga, i
     token = tmp_path / "token"
     token.write_text("the-jobs-projected-token\n")
     monkeypatch.setenv("FGA_API_URL", "http://fga:8080")
-    monkeypatch.setenv("RASK_FGA_TOKEN_FILE", str(token))
+    monkeypatch.setenv("SJOBOD_FGA_TOKEN_FILE", str(token))
     if pinned is None:
-        monkeypatch.delenv("RASK_FGA_STORE_ID", raising=False)
+        monkeypatch.delenv("SJOBOD_FGA_STORE_ID", raising=False)
     else:
-        monkeypatch.setenv("RASK_FGA_STORE_ID", pinned)
+        monkeypatch.setenv("SJOBOD_FGA_STORE_ID", pinned)
     monkeypatch.setattr(write_model, "OpenFgaClient", _client_class(fake))
     monkeypatch.setattr(write_model, "model_document", lambda: json.loads(json.dumps(image_model)))
     monkeypatch.setattr(write_model, "_ATTEMPT_SECONDS", 0)

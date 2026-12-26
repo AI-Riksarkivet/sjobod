@@ -49,7 +49,7 @@
 
 	const TABS = ['overview', 'preview', 'versions', 'lineage', 'connect', 'access'] as const;
 	/** The catalog answers these metadata keys and refuses to have one written. */
-	const RESERVED_PREFIX = 'rask.';
+	const RESERVED_PREFIX = 'sjobod.';
 	/** Those of a table that has no version yet. */
 	const DECLARED_TABS = ['overview', 'connect', 'access'] as const;
 	const address = addressTab(TABS);

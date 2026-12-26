@@ -17,10 +17,10 @@ from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE, encode_arrow_stream
 
 
 #: The Gateway every leg drives through, as every client reaches the catalog.
-EDGE = os.environ.get("RASK_E2E_EDGE_URL", "").rstrip("/")
+EDGE = os.environ.get("SJOBOD_E2E_EDGE_URL", "").rstrip("/")
 GREPTIME = os.environ.get("LANCE_E2E_GREPTIME_URL", "").rstrip("/")
 #: The file each leg's numbers are appended to, for `docs/load/`.
-REPORT = os.environ.get("RASK_LOAD_REPORT")
+REPORT = os.environ.get("SJOBOD_LOAD_REPORT")
 #: Each door's p99 ceiling, in milliseconds, under 16 workers. Each is about one and a half times the worse p99 in
 #: `docs/load/2026-12-19-mixed.md`, which leaves room for the spread between runs. The append's stays under the 30 s for
 #: which Lance retries a contended commit. The warehouse listing takes the other reads' ceiling.

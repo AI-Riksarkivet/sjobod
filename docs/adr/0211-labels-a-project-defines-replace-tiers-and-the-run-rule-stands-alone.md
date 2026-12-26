@@ -12,14 +12,14 @@ that a write into derived data names its run and its inputs. Neither Lance nor l
 
 ## Decision
 
-1. **The platform has no tier.** A namespace create naming `rask.tier` is refused 400, and nothing reads a tier from a property or
+1. **The platform has no tier.** A namespace create naming `sjobod.tier` is refused 400, and nothing reads a tier from a property or
    a name.
-2. **The run rule is an opt-in namespace property**, `rask.requires_run`, whose only value is `"true"`.
+2. **The run rule is an opt-in namespace property**, `sjobod.requires_run`, whose only value is `"true"`.
    - The namespace's project admin declares it at create, or the estate admin where no project owns the namespace. Taking it back
      asks the same admin.
    - It binds every namespace beneath the one that declares it.
    - Under it, a write that adds data names its run and its inputs: in the spec's Context headers at a catalog door, in the
-     `rask.*` transaction properties at `version/create`. `update`, `add_columns` and `register` are refused 406, and so is a
+     `sjobod.*` transaction properties at `version/create`. `update`, `add_columns` and `register` are refused 406, and so is a
      rename in from a namespace that is not under the rule.
 3. **A project defines its labels.**
    - A **definition** is its project admin's. It has a name, a scope (`namespace`, `table`), a kind (a marker, free text, or

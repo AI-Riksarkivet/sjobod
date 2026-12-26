@@ -1,7 +1,7 @@
 # 0184. A committed file overwritten in place is found by maintenance (2026-10-30)
 
 **Status:** accepted, amended by
-[ADR 0230](0230-the-catalogs-governance-records-live-in-postgres.md) (a commit's files are rows of `rask.committed_files`) and by
+[ADR 0230](0230-the-catalogs-governance-records-live-in-postgres.md) (a commit's files are rows of `sjobod.committed_files`) and by
 [ADR 0198](0198-maintenance-is-driven-by-commits-and-a-clone-keeps-its-source-by-a-tag.md) (a table's own pass re-reads them,
 rather than a sweep of the estate).
 
@@ -30,7 +30,7 @@ silently.
 3. **A record is forgotten only once no retained version names its files and the store holds none of them.** Absence alone
    forgets nothing, since a file deleted and put again would read as reclaimed and then as new.
 4. **No vend reaches a record.** The catalog alone writes them. Maintenance's database role may delete one and insert none.
-5. **The platform store keeps object versions,** with a noncurrent-version expiry longer than it takes to answer the page. rask
+5. **The platform store keeps object versions,** with a noncurrent-version expiry longer than it takes to answer the page. Sjöbod
    names the requirement and checks no store for it.
 6. **Prevention is upstream's.** Once Lance writes every file with `If-None-Match: *`, a store policy requiring the header makes
    the overwrite impossible, and this check proves that it is.

@@ -9,7 +9,7 @@
 	const project = $derived(page.params.project ?? '');
 </script>
 
-<svelte:head><title>{PROJECT_PAGE_NAMES.members} · {project} · rask</title></svelte:head>
+<svelte:head><title>{PROJECT_PAGE_NAMES.members} · {project} · Sjöbod</title></svelte:head>
 
 <div class="flex w-full flex-col gap-4 px-6 py-6">
 	<PageHead icon={UserRound} name={PROJECT_PAGE_NAMES.members}>

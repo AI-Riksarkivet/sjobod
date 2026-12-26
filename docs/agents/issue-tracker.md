@@ -2,7 +2,7 @@
 
 Issues and specs for this repo live as GitHub issues of this repository. Use the `gh` CLI for all operations, from a checkout, where it reads the repository from the git remote.
 
-## rask rules (these override the generic conventions below)
+## Sjöbod rules (these override the generic conventions below)
 
 - **One issue is one register row.** The title starts with its row id (`LH-243: …`); ids keep their
   prefixes (`LH` lakehouse, `XC` cross-cutting, `CP` controlplane, `CTL` control lane, `FE` frontend,

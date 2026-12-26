@@ -47,7 +47,7 @@ def shape(model: dict[str, Any]) -> dict[str, list[str]]:
 
 
 def fga_headers(token_file: str | None) -> dict[str, str]:
-    """The `Authorization` header carrying this pod's `rask-openfga` token, read now; none without a file."""
+    """The `Authorization` header carrying this pod's `sjobod-openfga` token, read now; none without a file."""
     return identity_bearer(token_file) if token_file else {}
 
 
@@ -57,8 +57,8 @@ class ModelHookSettings(BaseSettings):
     model_config = SettingsConfigDict(frozen=True)
 
     api_url: str = Field(alias="FGA_API_URL")
-    token_file: str = Field(alias="RASK_FGA_TOKEN_FILE")
-    store_id: str = Field(default="", alias="RASK_FGA_STORE_ID")
+    token_file: str = Field(alias="SJOBOD_FGA_TOKEN_FILE")
+    store_id: str = Field(default="", alias="SJOBOD_FGA_STORE_ID")
 
 
 #: What a request to an OpenFGA still coming up ends in.

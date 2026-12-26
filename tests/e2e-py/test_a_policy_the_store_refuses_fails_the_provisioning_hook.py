@@ -68,10 +68,10 @@ def test_a_policy_the_store_refuses_fails_the_run_and_leaves_the_stored_one(rust
     )
 
 
-def test_a_pruning_run_removes_every_user_and_every_rask_policy_it_does_not_create(rustfs_store: ThrowawayStore) -> None:
-    """No workload signs in as a store user, so any user but the root goes. A policy rask does not own stays."""
+def test_a_pruning_run_removes_every_user_and_every_sjobod_policy_it_does_not_create(rustfs_store: ThrowawayStore) -> None:
+    """No workload signs in as a store user, so any user but the root goes. A policy Sjöbod does not own stays."""
     suffix = uuid.uuid4().hex[:8]
-    held, dropped, foreign = f"system:serviceaccount:prune:held-{suffix}", f"rask-prune-dropped-{suffix}", f"ops-prune-{suffix}"
+    held, dropped, foreign = f"system:serviceaccount:prune:held-{suffix}", f"sjobod-prune-dropped-{suffix}", f"ops-prune-{suffix}"
     made = _provision(rustfs_store, policies={held: FINDS_THE_BUCKET, dropped: FINDS_THE_BUCKET, foreign: FINDS_THE_BUCKET})
     assert made.returncode == 0, made.stderr
     retired, retired_secret = f"prune-retired-{suffix}", secrets.token_hex(16)

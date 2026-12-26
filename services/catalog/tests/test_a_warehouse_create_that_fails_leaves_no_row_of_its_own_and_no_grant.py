@@ -21,10 +21,10 @@ from tests.postgres_server import PostgresDatabase
 
 #: A deferred check on the warehouses table that refuses every insert's transaction at its commit.
 _REFUSED_AT_THE_COMMIT: tuple[LiteralString, ...] = (
-    "CREATE FUNCTION rask.refused_at_the_commit() RETURNS trigger LANGUAGE plpgsql AS "
+    "CREATE FUNCTION sjobod.refused_at_the_commit() RETURNS trigger LANGUAGE plpgsql AS "
     "$$ BEGIN RAISE EXCEPTION 'refused at the commit' USING ERRCODE = 'check_violation'; END $$",
-    "CREATE CONSTRAINT TRIGGER refused_at_the_commit AFTER INSERT ON rask.warehouses DEFERRABLE INITIALLY DEFERRED "
-    "FOR EACH ROW EXECUTE FUNCTION rask.refused_at_the_commit()",
+    "CREATE CONSTRAINT TRIGGER refused_at_the_commit AFTER INSERT ON sjobod.warehouses DEFERRABLE INITIALLY DEFERRED "
+    "FOR EACH ROW EXECUTE FUNCTION sjobod.refused_at_the_commit()",
 )
 
 

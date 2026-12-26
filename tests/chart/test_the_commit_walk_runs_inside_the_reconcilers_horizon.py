@@ -20,7 +20,7 @@ def test_the_catalog_is_told_the_walks_period_the_chart_declares() -> None:
     (catalog,) = [
         container
         for name, process, container in containers(render(*_BASE, "--set", "catalog.commitReconcile.walkPeriodSeconds=1800"))
-        if f"{name}/{process}" == "Deployment/rask-catalog/catalog"
+        if f"{name}/{process}" == "Deployment/sjobod-catalog/catalog"
     ]
 
     assert env_of(catalog)["LANCE_COMMIT_WALK_PERIOD_SECONDS"] == "1800"

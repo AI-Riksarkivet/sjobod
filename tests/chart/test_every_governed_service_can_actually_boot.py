@@ -14,7 +14,7 @@ from test_invariants import _rendered_docs  # noqa: E402
 
 
 #: Either lets a governed service start.
-SATISFIES = ("RASK_OIDC_ENABLED", "RASK_INSECURE_ALLOW_UNAUTHENTICATED")
+SATISFIES = ("SJOBOD_OIDC_ENABLED", "SJOBOD_INSECURE_ALLOW_UNAUTHENTICATED")
 #: The services whose boot calls `assert_authentication_configured`; one wired to it joins the list.
 REFUSE_TO_BOOT_UNAUTHENTICATED = ("catalog",)
 

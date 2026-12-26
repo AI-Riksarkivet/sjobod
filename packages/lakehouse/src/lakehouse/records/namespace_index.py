@@ -1,7 +1,7 @@
 """The namespaces that exist, read from the `__manifest` index of each root.
 
 A namespace is one row of its root's index (`lance_docs/ns_catalog/catalog/dir/index.md`, Manifest Table Schema). Grants
-are held on the `rask.uuid` in the row's properties, so a grant on a uuid that no index records is on a namespace that
+are held on the `sjobod.uuid` in the row's properties, so a grant on a uuid that no index records is on a namespace that
 does not exist. A caller that revokes on that ground opens the index on a session of its own
 (`lance_session.fresh_session`), since a shared one can answer from an old copy. Every call here blocks.
 """

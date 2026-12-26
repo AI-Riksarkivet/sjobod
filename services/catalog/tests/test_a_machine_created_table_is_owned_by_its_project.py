@@ -14,7 +14,7 @@ from tests.catalog_settings import governed_settings
 
 def test_the_context_keeps_the_principal_the_authenticator_built_and_builds_none_itself() -> None:
     """A dict of a principal's fields is refused, since no verifier built it."""
-    service = ServicePrincipal.for_account("system:serviceaccount:default:rask-sa-pipeline")
+    service = ServicePrincipal.for_account("system:serviceaccount:default:sjobod-sa-pipeline")
     bob = person("bob")
 
     kept = [AuthzContext(client=None, settings=governed_settings(), token=caller).token for caller in (service, bob)]

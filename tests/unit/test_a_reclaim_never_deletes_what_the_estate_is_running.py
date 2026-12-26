@@ -126,10 +126,10 @@ def reclaim(registry: Registry, tmp_path: Path) -> subprocess.CompletedProcess[s
         **os.environ,
         "PATH": f"{kubectl.parent}:{os.environ['PATH']}",
         "KUBECONFIG": os.devnull,
-        "RASK_EXPECT_CONTEXT": "default",
-        "RASK_REGISTRY": f"127.0.0.1:{registry.server_port}",
-        "RASK_REGISTRY_KEEP": "1",
-        "RASK_REGISTRY_PINS": os.devnull,
+        "SJOBOD_EXPECT_CONTEXT": "default",
+        "SJOBOD_REGISTRY": f"127.0.0.1:{registry.server_port}",
+        "SJOBOD_REGISTRY_KEEP": "1",
+        "SJOBOD_REGISTRY_PINS": os.devnull,
     }
     return subprocess.run(["bash", str(SCRIPTS / "registry-gc.sh")], cwd=SCRIPTS.parent, env=env, capture_output=True, text=True, timeout=60, check=False)
 

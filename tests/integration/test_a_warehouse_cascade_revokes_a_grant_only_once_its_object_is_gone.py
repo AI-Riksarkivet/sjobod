@@ -241,15 +241,15 @@ def tenant(moto_url: str, monkeypatch: pytest.MonkeyPatch, openfga_store: Any, d
         "LANCE_S3_SECRET_ACCESS_KEY": "test",
         "LANCE_CONTROL_EMIT_ENABLED": "false",
         "LANCE_TRASH_GRACE_DAYS": "7",
-        "RASK_OIDC_ENABLED": "true",
-        "RASK_OIDC_ISSUER": dex_issuer.issuer,
-        "RASK_OIDC_AUDIENCE": "lance-catalog",
-        "RASK_OIDC_ALLOW_INSECURE": "true",
-        "RASK_OIDC_IDP_ID": GovernedCatalog.IDP,
-        "RASK_OIDC_CONNECTORS": json.dumps({GovernedCatalog.CONNECTOR: GovernedCatalog.IDP}),
-        "RASK_FGA_ENABLED": "true",
-        "RASK_FGA_API_URL": openfga_store.url,
-        "RASK_FGA_STORE_ID": openfga_store.store_id,
+        "SJOBOD_OIDC_ENABLED": "true",
+        "SJOBOD_OIDC_ISSUER": dex_issuer.issuer,
+        "SJOBOD_OIDC_AUDIENCE": "lance-catalog",
+        "SJOBOD_OIDC_ALLOW_INSECURE": "true",
+        "SJOBOD_OIDC_IDP_ID": GovernedCatalog.IDP,
+        "SJOBOD_OIDC_CONNECTORS": json.dumps({GovernedCatalog.CONNECTOR: GovernedCatalog.IDP}),
+        "SJOBOD_FGA_ENABLED": "true",
+        "SJOBOD_FGA_API_URL": openfga_store.url,
+        "SJOBOD_FGA_STORE_ID": openfga_store.store_id,
     }.items():
         monkeypatch.setenv(key, value)
     get_settings.cache_clear()
@@ -258,7 +258,7 @@ def tenant(moto_url: str, monkeypatch: pytest.MonkeyPatch, openfga_store: Any, d
     bus = BusDouble()
     # The doors that finish a clone's ending ask for the reclaimer.
     alice = f"user:{GovernedCatalog.IDP}~alice"
-    openfga_store.write((alice, "admin", "estate:rask"), (alice, "reclaimer", "estate:rask"))
+    openfga_store.write((alice, "admin", "estate:sjobod"), (alice, "reclaimer", "estate:sjobod"))
     bearer = {"Authorization": f"Bearer {dex_issuer.mint('alice', connector=GovernedCatalog.CONNECTOR, audience='lance-catalog')}"}
 
     with TestClient(app, headers=bearer) as client:
@@ -645,9 +645,9 @@ def test_a_cascade_refused_over_an_unfinished_rename_goes_through_once_the_catal
     assert (refused.status_code, refused.headers["content-type"], refused.json().get("code")) == (409, "application/problem+json", 14), refused.text
     assert tenant.present(["namespace:acme-wh$raw", "table:acme-wh$raw$b"]) == ["namespace:acme-wh$raw", "table:acme-wh$raw$b"]
     with psycopg.connect(tenant.database.url, autocommit=True) as connection:
-        connection.execute("UPDATE rask.warehouses SET deleting_by = 'user:another', deleting_attempt = 'another', deleting_since = now()")
+        connection.execute("UPDATE sjobod.warehouses SET deleting_by = 'user:another', deleting_attempt = 'another', deleting_since = now()")
         waited = _the_catalogs_timer_settles(tenant, table_uuid)
-        connection.execute("UPDATE rask.warehouses SET deleting_attempt = NULL, deleting_since = NULL")
+        connection.execute("UPDATE sjobod.warehouses SET deleting_attempt = NULL, deleting_since = NULL")
     assert waited.settled == 0, "the rename was finished in a warehouse while a request was deleting it"
     settled = _the_catalogs_timer_settles(tenant, table_uuid)
     row = seeding.read_table(tenant.database.url, table_uuid)
@@ -865,7 +865,7 @@ def test_a_refused_warehouse_delete_takes_back_only_the_mark_it_set(tenant: _Ten
     lance.dataset(f"{root}/__manifest", storage_options=get_settings().storage_options().in_clear()).delete("object_id = 'acme-wh$raw'")
     if started_before:
         with psycopg.connect(tenant.database.url, autocommit=True) as connection:
-            connection.execute("UPDATE rask.warehouses SET deleting_by = 'user:earlier' WHERE id = %s", (WAREHOUSE,))
+            connection.execute("UPDATE sjobod.warehouses SET deleting_by = 'user:earlier' WHERE id = %s", (WAREHOUSE,))
 
     refused = tenant.client.delete(f"/management/v1/warehouses/{WAREHOUSE}")
 
@@ -943,7 +943,7 @@ def test_nothing_goes_into_the_trash_out_of_a_namespace_another_request_is_dropp
 
 @pytest.fixture
 def _several_connections(catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("RASK_DATABASE_POOL_SIZE", "4")
+    monkeypatch.setenv("SJOBOD_DATABASE_POOL_SIZE", "4")
 
 
 @pytest.mark.usefixtures("_several_connections")
@@ -964,7 +964,7 @@ def test_a_namespace_is_not_dropped_while_something_beneath_it_is_going_into_the
     with psycopg.connect(tenant.database.url) as holder:
         # The table's row is the last one either drop marks, so its transaction stays open past its look at the fences.
         table_uuid = tenant.objects["table:acme-wh$p$c$t"].partition(":")[2]
-        holder.execute("SELECT 1 FROM rask.governed_objects WHERE object_uuid = %s FOR UPDATE", (table_uuid,))
+        holder.execute("SELECT 1 FROM sjobod.governed_objects WHERE object_uuid = %s FOR UPDATE", (table_uuid,))
         recoverable.start()
         until_waiting_on_a_lock(tenant.database, 1)
         plain.start()

@@ -1,4 +1,4 @@
-"""A warehouse takes a standing bucket only on that warehouse's mark, the bucket tag `rask.warehouse`.
+"""A warehouse takes a standing bucket only on that warehouse's mark, the bucket tag `sjobod.warehouse`.
 
 An unmarked bucket is taken over only by a create naming `adopt_bucket` from a holder of the estate's `can_adopt_bucket`.
 A bucket marked for another warehouse is refused even then.

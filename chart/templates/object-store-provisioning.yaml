@@ -5,7 +5,7 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: {{ include "rask.fullname" $ }}-object-store-provisioning-{{ if $prune }}prune-{{ end }}{{ include "rask.bootstrapRev" $ }}
+  name: {{ include "sjobod.fullname" $ }}-object-store-provisioning-{{ if $prune }}prune-{{ end }}{{ include "sjobod.bootstrapRev" $ }}
   labels: {{- include "lance.labels" $ | nindent 4 }}
   annotations:
     {{- if ne $phase "install" }}
@@ -21,7 +21,7 @@ spec:
   template:
     metadata:
       labels:
-        {{- include "rask.selectorLabels" $ | nindent 8 }}
+        {{- include "sjobod.selectorLabels" $ | nindent 8 }}
         app.kubernetes.io/component: object-store-provisioning
     spec:
       restartPolicy: OnFailure

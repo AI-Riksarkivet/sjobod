@@ -4,7 +4,7 @@ kind: Job
 metadata:
   name: {{ include "lance.fullname" . }}-openfga-model
   labels:
-    {{- include "rask.componentLabels" (list . "openfga-model") | nindent 4 }}
+    {{- include "sjobod.componentLabels" (list . "openfga-model") | nindent 4 }}
   annotations:
     "helm.sh/hook": post-install,pre-upgrade
     "helm.sh/hook-weight": "0"
@@ -17,7 +17,7 @@ spec:
   template:
     metadata:
       labels:
-        {{- include "rask.selectorLabels" . | nindent 8 }}
+        {{- include "sjobod.selectorLabels" . | nindent 8 }}
         app.kubernetes.io/component: openfga-model
     spec:
       restartPolicy: OnFailure
@@ -47,7 +47,7 @@ spec:
             - { name: FGA_API_URL, value: {{ include "lance.openfgaUrl" . | quote }} }
             {{- include "lance.fgaToken" (list "env") | nindent 12 }}
             {{- with .Values.auth.fgaStoreId }}
-            - { name: RASK_FGA_STORE_ID, value: {{ . | quote }} }
+            - { name: SJOBOD_FGA_STORE_ID, value: {{ . | quote }} }
             {{- end }}
           command: ["python", "-m", "lakehouse.governed.auth.write_model"]
 {{- end }}

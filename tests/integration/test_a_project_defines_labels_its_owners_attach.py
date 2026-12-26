@@ -104,7 +104,7 @@ NOTE = {"name": "note", "scope": ["table"], "kind": "free_text"}
 #: combining accent, which NFC writes as one character, and a zero-width space.
 UNSHOWABLE = ["ops\nfinance", "ops\u202eecnanif", "cafe\u0301", "ops\u200bfinance"]
 #: Every label an object carries, with who set it and when.
-_SET_LABELS = "SELECT definition, value, set_by, set_at FROM rask.labels ORDER BY definition"
+_SET_LABELS = "SELECT definition, value, set_by, set_at FROM sjobod.labels ORDER BY definition"
 
 
 def test_only_the_projects_admin_defines_a_label_and_a_definition_only_grows(estate: GovernedCatalog) -> None:
@@ -130,7 +130,7 @@ def test_only_the_projects_admin_defines_a_label_and_a_definition_only_grows(est
     assert _code(_define(client, {**DOMAIN, "allowed_values": ["finance"]})) == (400, 13)
     assert _code(_define(client, {**DOMAIN, "scope": ["table"], "allowed_values": ["finance", "ops", "hr"]})) == (400, 13)
     assert _code(_define(client, {**DOMAIN, "kind": "free_text", "allowed_values": None})) == (400, 13)
-    for name in ("rask.tier", "rask\n", "pii\n"):
+    for name in ("sjobod.tier", "sjobod\n", "pii\n"):
         assert _code(_define(client, {**PII, "name": name})) == (400, 13), repr(name)
     standing = {**DOMAIN, "scope": ["namespace", "table"], "allowed_values": ["finance", "ops", "hr"]}
     for text in UNSHOWABLE:

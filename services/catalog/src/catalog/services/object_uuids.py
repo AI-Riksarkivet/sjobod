@@ -1,4 +1,4 @@
-"""Reads the uuid of a table, from the row that holds its location, and of a namespace, from its `rask.uuid` property."""
+"""Reads the uuid of a table, from the row that holds its location, and of a namespace, from its `sjobod.uuid` property."""
 
 import logging
 from functools import partial
@@ -51,7 +51,7 @@ class UnidentifiedTableError(UnidentifiedObjectError):
 
 
 class UnidentifiedNamespaceError(UnidentifiedObjectError):
-    """A namespace with no `rask.uuid`: the spec's code 18, `Internal` (500), since every create stamps one."""
+    """A namespace with no `sjobod.uuid`: the spec's code 18, `Internal` (500), since every create stamps one."""
 
     code = ErrorCode.INTERNAL
     kind = "namespace"

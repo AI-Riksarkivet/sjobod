@@ -23,7 +23,7 @@ from maintenance.services.queue import QueueUnavailableError, TaskQueue
 
 
 #: The bus of a worker whose client is a double, so nothing dials it.
-_BUS = {"RASK_BUS_URL": "nats://bus:4222", "RASK_BUS_USER": "maintenance-worker"}
+_BUS = {"SJOBOD_BUS_URL": "nats://bus:4222", "SJOBOD_BUS_USER": "maintenance-worker"}
 
 
 @pytest.mark.parametrize(
@@ -45,7 +45,7 @@ async def test_a_readiness_read_waits_for_a_connection_that_is_reconnecting(
     ca_file.write_bytes(ca)
     async with loopback_bus(tls) as bus, Supervisor() as loops:
         settings = BusSettings.model_validate(
-            {"RASK_BUS_URL": bus.url, "RASK_BUS_USER": "maintenance-worker", "RASK_BUS_TOKEN_FILE": str(token), "RASK_BUS_CA_FILE": str(ca_file)}
+            {"SJOBOD_BUS_URL": bus.url, "SJOBOD_BUS_USER": "maintenance-worker", "SJOBOD_BUS_TOKEN_FILE": str(token), "SJOBOD_BUS_CA_FILE": str(ca_file)}
         )
         queue = await TaskQueue.connect(settings, loops=loops)
         try:

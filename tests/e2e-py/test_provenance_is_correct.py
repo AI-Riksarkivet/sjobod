@@ -1,7 +1,7 @@
 """The provenance of one pipeline run is correct: who wrote each version, under which run, from which inputs.
 
 Lance is held to what the pipeline did (`byo_scenario`), and the catalog's provenance door to Lance, whose commits carry the
-run and its inputs as `rask.*` transaction properties.
+run and its inputs as `sjobod.*` transaction properties.
 """
 
 from collections import Counter

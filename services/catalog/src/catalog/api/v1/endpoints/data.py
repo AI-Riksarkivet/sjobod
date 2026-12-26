@@ -49,8 +49,8 @@ from catalog.api.dependencies import (
     StorageOptionsDep,
 )
 from catalog.api.query_bodies import AnalyzeBody, CountBody, ExplainBody, QueryBody, columns_named
-from catalog.api.rask_params import RaskDataBase, RaskExternalBlobBase
 from catalog.api.security import Caller, CurrentToken
+from catalog.api.sjobod_params import SjobodDataBase, SjobodExternalBlobBase
 from catalog.core import encoding, expression_bounds, expression_reads, formats, lance_refusals, provenance_guard, query_bounds, version_retention
 from catalog.core.formats import reject_unsupported_properties
 from catalog.core.identifiers import parse_identifier, reconcile_body_id
@@ -117,8 +117,8 @@ async def create_table(
     mode: str | None = None,
     properties: str | None = None,
     storage_options: Annotated[str | None, Query(description="Not accepted: a request that sends it is refused with 400.")] = None,
-    data_base: RaskDataBase = [],  # noqa: B006 — FastAPI Query default, not mutated
-    external_blob_base: RaskExternalBlobBase = None,
+    data_base: SjobodDataBase = [],  # noqa: B006 — FastAPI Query default, not mutated
+    external_blob_base: SjobodExternalBlobBase = None,
 ) -> CreateTableResponse:
     """Create a table from the rows of an Arrow IPC stream.
 
@@ -130,7 +130,7 @@ async def create_table(
     `data_base`, which may be repeated, spreads the table's files over other buckets, and `external_blob_base` names one
     location its blob columns may point into. The catalog must have approved each.
 
-    The `x-rask-*` headers name the run that writes the table and the tables it read. A namespace may require them.
+    The `x-sjobod-*` headers name the run that writes the table and the tables it read. A namespace may require them.
 
     Send an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with
     the first response. The key is refused with 400 for any other request, and with 409 (code 14) when it is not known
@@ -213,7 +213,7 @@ async def insert_into_table(
     branch first and keeps the table's schema. A protected table can be overwritten, since protection only stops a drop.
     Columns are matched by name and cast to the table's types.
 
-    The commit records the caller and the run named by the `x-rask-*` headers.
+    The commit records the caller and the run named by the `x-sjobod-*` headers.
 
     Send an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with
     the first response and writes nothing. The key is refused with 400 for any other request.
@@ -347,7 +347,7 @@ async def merge_insert_into_table(
     request has and rows only the table has; each `_filt` is a SQL condition that narrows the one before it. No index is
     built.
 
-    The commit records the caller and the run named by the `x-rask-*` headers.
+    The commit records the caller and the run named by the `x-sjobod-*` headers.
 
     Send an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with
     the first response and writes nothing. The key is refused with 400 for any other request.

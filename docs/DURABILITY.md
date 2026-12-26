@@ -2,7 +2,7 @@
 
 This makes explicit what the chart only *implied*: which parts of the system are **ephemeral compute**,
 which are the **durable data** that must be backed up, and which should be **external / managed in
-production**. The product chart runs rask's own services; the object store, the secret store, Dex, NATS, the
+production**. The product chart runs Sjöbod's own services; the object store, the secret store, Dex, NATS, the
 Postgres behind OpenFGA and the observability store are prerequisites (ADR 0153), installed in development from `deploy/fixtures`.
 
 ## The three tiers
@@ -55,7 +55,7 @@ the apps at the external endpoint:
 |---------|----------------------|-----|
 | **S3 lakehouse** | the permanent system of record; you want a managed, replicated, lifecycle-policied object store (AWS S3 / a multi-node RustFS or Ceph cluster) | `objectStore.enabled=false` + `objectStore.externalEndpoint=…` → catalog/maintenance + vending connect there |
 | **Postgres** | a managed DB for backups, HA, PITR | the chart runs none and always names one, for the catalog's own database: `postgres.enabled=false` + `postgres.externalHost=…`, which the render refuses empty (+ `postgres.catalog.*`). With the chart's OpenFGA, its config file names the same server (`postgres.user`/`postgres.database`) |
-| **OpenBao / secrets — app tier** | a hardened external Vault / cloud KMS | `openbao.enabled=false` + `openbao.externalAddr=…` → each service logs in to the external Vault itself, as its own ServiceAccount, and reads its secrets there (`RASK_SECRET_STORE_ADDR`, `lakehouse.governed.secrets`), and there is **no** plaintext-env fallback; the chart renders no store in any mode, and `openbao.egress` admits only the store's readers to it |
+| **OpenBao / secrets — app tier** | a hardened external Vault / cloud KMS | `openbao.enabled=false` + `openbao.externalAddr=…` → each service logs in to the external Vault itself, as its own ServiceAccount, and reads its secrets there (`SJOBOD_SECRET_STORE_ADDR`, `lakehouse.governed.secrets`), and there is **no** plaintext-env fallback; the chart renders no store in any mode, and `openbao.egress` admits only the store's readers to it |
 | **infra-tier Secret** | the `infra-credentials` Secret (OpenFGA's config file, carrying the Postgres password OpenFGA and its migrate Job read; rendered only while the chart runs OpenFGA) and, on the dev store, `object-store-root` must come from the secret store, never from chart values | always synced from the store by the External Secrets Operator, a prerequisite (the render refuses a cluster without `external-secrets.io/v1`): `<release>-infra-credentials` from the store's `postgres` key (with `openfga.enabled`), with the OpenFGA DSN assembled from the fetched password; `<release>-object-store-root` with `objectStore.enabled` (`chart/templates/external-secrets.yaml`) |
 | **Observability** (each service → the platform's OTLP gateway → its store) | you don't want observability to die with the cluster it observes — run the store on a separate platform/cluster | the product chart renders no Collector (ADR 0215): with `observability.enabled` each lakehouse service exports OTLP/HTTP to **`observability.export.endpoint`**, the platform's gateway, presenting its pod's ServiceAccount token for `observability.identity.audience`. Tailing logs, scraping OpenFGA, routing the `lance.audit` scope to its own table and the store, dashboards and alerting are the platform's (ADR 0153; development: the `observability` fixture's Collector and GreptimeDB); the alert rules are `deploy/alerting/rules.yml`. In transit a record is durable only to the SDK's in-memory batch per pod, then to the gateway; the fixture's gateway queues on `file_storage` so its own restart loses nothing |
 
@@ -85,9 +85,9 @@ So: a long-lived lakehouse with provenance, and a version-expiry lifecycle that 
 - **Lakehouse (S3)** — the highest-value asset. In prod: an external object store with versioning +
   cross-region replication + lifecycle rules. The chart renders no backup of the
   store: a volume snapshot, like the store, is the platform's. Lance datasets are immutable-versioned on disk, so an object-store snapshot is consistent.
-- **The Postgres** (the catalog's database and OpenFGA's) — the platform's: its dumps, WAL archiving and PITR. rask
+- **The Postgres** (the catalog's database and OpenFGA's) — the platform's: its dumps, WAL archiving and PITR. Sjöbod
   ships no database backup, and the development `postgres` fixture has none. Every record the catalog keeps is a row there
-  (ADR 0230), so the databases and the object store are restored together. What rask gives is the restore point both
+  (ADR 0230), so the databases and the object store are restored together. What Sjöbod gives is the restore point both
   databases and the object store must make together, one point inside the read-only window, and its procedure, whose
   logical form `make backup-restore` proves ([RUNBOOK-restore.md](runbooks/RUNBOOK-restore.md)).
 - **The secret store** — the platform's own backup; secrets are also re-derivable from the source of truth the

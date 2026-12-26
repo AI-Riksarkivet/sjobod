@@ -36,8 +36,8 @@ def test_the_worker_runs_in_pods_of_its_own_with_a_grace_that_holds_its_drain(mo
         doc["metadata"]["name"]: doc["spec"]["template"] for doc in docs if doc.get("kind") == "Deployment" and "maintenance" in doc["metadata"]["name"]
     }
 
-    assert list(workloads) == ["rask-maintenance-worker"]
-    worker = workloads["rask-maintenance-worker"]
+    assert list(workloads) == ["sjobod-maintenance-worker"]
+    worker = workloads["sjobod-maintenance-worker"]
     process = worker["spec"]["containers"][0]
     env = {entry["name"]: entry.get("value") for entry in process["env"]}
     grace = worker["spec"]["terminationGracePeriodSeconds"]

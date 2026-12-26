@@ -1,29 +1,29 @@
 # Architecture Overview
 
-What each part of rask is for, in one table, stands on [the front page](../index.md#what-each-part-does). This page says
+What each part of Sjöbod is for, in one table, stands on [the front page](../index.md#what-each-part-does). This page says
 what runs, how the parts reach each other, and which rules hold everywhere.
 
 ## What runs in the cluster
 
-`kubectl get pods` on a development install shows these. Their names start with the release's name, `rask`. A stand-in is
+`kubectl get pods` on a development install shows these. Their names start with the release's name, `sjobod`. A stand-in is
 what development installs for a service that the platform runs in production.
 
 | Program | What it does | Whose |
 | --- | --- | --- |
-| `rask-catalog` | The catalog. Every request enters here. | rask |
-| `rask-catalog-rows` | The same program again, for the requests that read or rewrite rows. A large one can fill its memory without disturbing the others ([ADR 0239](../adr/0239-the-doors-that-read-or-rewrite-rows-run-in-pods-of-their-own.md)). | rask |
-| `rask-catalog-migrate-…` | Runs once per release and brings the catalog's database to the shape the release needs. | rask |
-| `rask-maintenance-worker` | Maintenance. It works through a list of tables, and checks the whole lakehouse every hour and every night. | rask |
-| `rask-console` | Hands the console's files to the browser. The browser asks the catalog, this program does not. | rask |
-| `rask-operator` | Creates the projects, warehouses, roles and grants git declares. A release of its own. | rask |
-| `rask-issuer-mirror` | Passes on the cluster's public keys, with which OpenFGA and the development store check who is calling. It runs only where the cluster does not publish them. | rask |
-| `rask-openfga` | OpenFGA, which answers who may do what. | the platform's, or the chart's own |
-| `rask-nats-…` | The bus: events, and maintenance's list of work. | stand-in |
-| `rask-nats-signer` | Gives each service a login to the bus that expires. | stand-in |
-| `rask-postgres-0` | The database server: the catalog's records, and OpenFGA's. | stand-in |
-| `rask-rustfs-0` | The object store with the tables' files. | stand-in |
-| `rask-dex` | The sign-in. | stand-in |
-| `rask-openbao` | The secret store: signing keys, and database logins that expire. | stand-in |
+| `sjobod-catalog` | The catalog. Every request enters here. | Sjöbod |
+| `sjobod-catalog-rows` | The same program again, for the requests that read or rewrite rows. A large one can fill its memory without disturbing the others ([ADR 0239](../adr/0239-the-doors-that-read-or-rewrite-rows-run-in-pods-of-their-own.md)). | Sjöbod |
+| `sjobod-catalog-migrate-…` | Runs once per release and brings the catalog's database to the shape the release needs. | Sjöbod |
+| `sjobod-maintenance-worker` | Maintenance. It works through a list of tables, and checks the whole lakehouse every hour and every night. | Sjöbod |
+| `sjobod-console` | Hands the console's files to the browser. The browser asks the catalog, this program does not. | Sjöbod |
+| `sjobod-operator` | Creates the projects, warehouses, roles and grants git declares. A release of its own. | Sjöbod |
+| `sjobod-issuer-mirror` | Passes on the cluster's public keys, with which OpenFGA and the development store check who is calling. It runs only where the cluster does not publish them. | Sjöbod |
+| `sjobod-openfga` | OpenFGA, which answers who may do what. | the platform's, or the chart's own |
+| `sjobod-nats-…` | The bus: events, and maintenance's list of work. | stand-in |
+| `sjobod-nats-signer` | Gives each service a login to the bus that expires. | stand-in |
+| `sjobod-postgres-0` | The database server: the catalog's records, and OpenFGA's. | stand-in |
+| `sjobod-rustfs-0` | The object store with the tables' files. | stand-in |
+| `sjobod-dex` | The sign-in. | stand-in |
+| `sjobod-openbao` | The secret store: signing keys, and database logins that expire. | stand-in |
 | `external-secrets-…` | Brings a secret from the store to the pod that needs it as a file. | stand-in |
 | `otel-collector`, `greptimedb`, `perses`, `vmalert`, `alertmanager` | Take the telemetry, keep it, draw it and raise the alarms. | stand-in |
 
@@ -54,11 +54,11 @@ what development installs for a service that the platform runs in production.
 ```mermaid
 flowchart TB
     browser["Browser · the console<br/><sub>frontend/console, static files</sub>"] -->|"/api/* with its bearer"| gw["Platform Gateway · HTTPRoutes<br/><sub>chart/templates/route.yaml</sub>"]
-    gw --> web["rask-console<br/><sub>the console's static files, at /</sub>"]
+    gw --> web["sjobod-console<br/><sub>the console's static files, at /</sub>"]
     gw --> door
     client["A user's pipeline<br/><sub>its own compute</sub>"] -->|"namespace doors"| door
-    op["rask operator<br/><sub>its own release</sub>"] -->|"tenant<br/>resources"| door
-    door["rask-catalog<br/><sub>write governance; every request enters here</sub>"] -->|"requests that read<br/>or rewrite rows"| rows["rask-catalog-rows<br/><sub>the same image, a memory limit of its own</sub>"]
+    op["Sjöbod operator<br/><sub>its own release</sub>"] -->|"tenant<br/>resources"| door
+    door["sjobod-catalog<br/><sub>write governance; every request enters here</sub>"] -->|"requests that read<br/>or rewrite rows"| rows["sjobod-catalog-rows<br/><sub>the same image, a memory limit of its own</sub>"]
     maint["maintenance"] -->|"its doors"| door
     door --> fga[("OpenFGA")]
     rows --> fga
@@ -87,7 +87,7 @@ flowchart TB
   outside this repository.
 - **State** is the Lance tables on S3 (RustFS in development), plus the platform's Postgres, which serves OpenFGA's
   database and the catalog's own, the provenance rows among them. The
-  Helm chart in `chart/` deploys rask's own services; NATS, the object store, the secret store and the
+  Helm chart in `chart/` deploys Sjöbod's own services; NATS, the object store, the secret store and the
   observability store are prerequisites the platform runs.
 
 ## In this section

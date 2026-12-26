@@ -18,19 +18,19 @@ ESTATE_WAREHOUSE: Final = "lance_catalog"
 class FgaSettings:
     """How to reach OpenFGA. Mix in alone for a service that authorizes only as itself."""
 
-    fga_enabled: bool = Field(default=False, alias="RASK_FGA_ENABLED")
-    fga_api_url: str = Field(default="http://openfga:8080", alias="RASK_FGA_API_URL")
-    fga_store_id: str | None = Field(default=None, alias="RASK_FGA_STORE_ID")
-    fga_timeout_seconds: float = Field(default=5.0, ge=0.1, alias="RASK_FGA_TIMEOUT_SECONDS")
+    fga_enabled: bool = Field(default=False, alias="SJOBOD_FGA_ENABLED")
+    fga_api_url: str = Field(default="http://openfga:8080", alias="SJOBOD_FGA_API_URL")
+    fga_store_id: str | None = Field(default=None, alias="SJOBOD_FGA_STORE_ID")
+    fga_timeout_seconds: float = Field(default=5.0, ge=0.1, alias="SJOBOD_FGA_TIMEOUT_SECONDS")
     #: The deadline OpenFGA runs ListObjects and ListUsers with (`OPENFGA_LIST_OBJECTS_DEADLINE`, `OPENFGA_LIST_USERS_DEADLINE`).
     #: Past it the server (v1.18.3) answers a partial list with no sign of it, so an answer that took this long is not
     #: trusted as a whole one.
-    fga_list_deadline_seconds: float = Field(default=DEFAULT_LIST_DEADLINE_SECONDS, gt=0, alias="RASK_FGA_LIST_DEADLINE_SECONDS")
+    fga_list_deadline_seconds: float = Field(default=DEFAULT_LIST_DEADLINE_SECONDS, gt=0, alias="SJOBOD_FGA_LIST_DEADLINE_SECONDS")
     #: This pod's projected token for OpenFGA, read on every request. Unset sends no credential.
-    fga_token_file: str | None = Field(default=None, alias="RASK_FGA_TOKEN_FILE")
+    fga_token_file: str | None = Field(default=None, alias="SJOBOD_FGA_TOKEN_FILE")
     #: The object an estate-wide privilege is checked on. Not a setting: every estate grant is held on it, so another name
     #: would leave the estate without its administrators.
-    fga_root_object: ClassVar[str] = "estate:rask"
+    fga_root_object: ClassVar[str] = "estate:sjobod"
     #: The id of the estate's own warehouse: the first segment of every name served from the estate's own root. Not a
     #: setting: every such table's name begins with it.
     estate_warehouse: ClassVar[str] = ESTATE_WAREHOUSE
@@ -106,51 +106,51 @@ class OidcProvider(BaseModel):
 class OidcSettings:
     """Which issuers' tokens a service accepts, and how each one names a caller."""
 
-    oidc_enabled: bool = Field(default=False, alias="RASK_OIDC_ENABLED")
-    oidc_issuer: str | None = Field(default=None, alias="RASK_OIDC_ISSUER")
-    oidc_audience: str | None = Field(default=None, alias="RASK_OIDC_AUDIENCE")
+    oidc_enabled: bool = Field(default=False, alias="SJOBOD_OIDC_ENABLED")
+    oidc_issuer: str | None = Field(default=None, alias="SJOBOD_OIDC_ISSUER")
+    oidc_audience: str | None = Field(default=None, alias="SJOBOD_OIDC_AUDIENCE")
     #: Where the issuer's documents are fetched from when the cluster cannot reach its public URL. Tokens are still judged
     #: against `oidc_issuer`.
-    oidc_discovery_url: str | None = Field(default=None, alias="RASK_OIDC_DISCOVERY_URL")
-    oidc_allow_insecure: bool = Field(default=False, alias="RASK_OIDC_ALLOW_INSECURE")
+    oidc_discovery_url: str | None = Field(default=None, alias="SJOBOD_OIDC_DISCOVERY_URL")
+    oidc_allow_insecure: bool = Field(default=False, alias="SJOBOD_OIDC_ALLOW_INSECURE")
     #: The idp id of the issuer's people and clients, required with OIDC: with `corp`, the person `s` is `corp~s` and the
     #: client `etl` signed in for itself is `corp-client~etl`. Beside `oidc_connectors` it names the clients alone.
-    oidc_idp_id: str | None = Field(default=None, alias="RASK_OIDC_IDP_ID")
+    oidc_idp_id: str | None = Field(default=None, alias="SJOBOD_OIDC_IDP_ID")
     #: The claims a person's subject is read from, the first the token carries winning; unset is `sub` alone. For a
     #: provider whose `sub` is not the id a grant needs, as with Entra's `oid`. Refused beside `oidc_connectors`.
-    oidc_subject_claims: list[str] | None = Field(default=None, alias="RASK_OIDC_SUBJECT_CLAIMS")
+    oidc_subject_claims: list[str] | None = Field(default=None, alias="SJOBOD_OIDC_SUBJECT_CLAIMS")
     #: For a Dex that brokers several providers, the idp id of each connector's users, by connector id: with
     #: `{"local": "dex"}`, user `u` of connector `local` is `dex~u`. A connector absent here authenticates nobody. For a
     #: renamed connector, add its new id under the same idp id, so its users keep their grants.
-    oidc_connectors: dict[str, str] = Field(default_factory=dict, alias="RASK_OIDC_CONNECTORS")
+    oidc_connectors: dict[str, str] = Field(default_factory=dict, alias="SJOBOD_OIDC_CONNECTORS")
     #: How the issuer marks a client's own token when its `sub` is not the client's id: `{"claim": "client_id"}` for
     #: Keycloak, `{"claim": "idtyp", "value": "app"}` for Entra. Unset, `sub` decides.
-    oidc_client_marker: ClientMarker | None = Field(default=None, alias="RASK_OIDC_CLIENT_MARKER")
+    oidc_client_marker: ClientMarker | None = Field(default=None, alias="SJOBOD_OIDC_CLIENT_MARKER")
     #: Further issuers beside `oidc_issuer`, each with idp ids of its own.
-    oidc_providers: list[OidcProvider] = Field(default_factory=list, alias="RASK_OIDC_PROVIDERS")
+    oidc_providers: list[OidcProvider] = Field(default_factory=list, alias="SJOBOD_OIDC_PROVIDERS")
     #: Declares that a service with OIDC off is meant to be open. It turns nothing off by itself; without it such a
     #: service refuses to start (`assert_authentication_configured`).
-    insecure_allow_unauthenticated: bool = Field(default=False, alias="RASK_INSECURE_ALLOW_UNAUTHENTICATED")
+    insecure_allow_unauthenticated: bool = Field(default=False, alias="SJOBOD_INSECURE_ALLOW_UNAUTHENTICATED")
     #: The cluster's ServiceAccount issuer. Unset, the door admits no service.
-    sa_issuer: str | None = Field(default=None, alias="RASK_SA_ISSUER")
-    sa_audience: str | None = Field(default=None, alias="RASK_SA_AUDIENCE")
+    sa_issuer: str | None = Field(default=None, alias="SJOBOD_SA_ISSUER")
+    sa_audience: str | None = Field(default=None, alias="SJOBOD_SA_AUDIENCE")
     #: The bearer and the CA for fetching that issuer's keys, where the API server demands them.
-    sa_fetch_token_file: str | None = Field(default=None, alias="RASK_SA_FETCH_TOKEN_FILE")
-    sa_ca_file: str | None = Field(default=None, alias="RASK_SA_CA_FILE")
+    sa_fetch_token_file: str | None = Field(default=None, alias="SJOBOD_SA_FETCH_TOKEN_FILE")
+    sa_ca_file: str | None = Field(default=None, alias="SJOBOD_SA_CA_FILE")
     #: The longest lifetime (`exp - iat`) a ServiceAccount token may have been minted with. A token verified offline stays
     #: good after its pod and account are deleted, and this bounds for how long.
-    sa_max_token_seconds: int = Field(default=3600, gt=0, alias="RASK_SA_MAX_TOKEN_SECONDS")
+    sa_max_token_seconds: int = Field(default=3600, gt=0, alias="SJOBOD_SA_MAX_TOKEN_SECONDS")
 
     @model_validator(mode="after")
     def _validate_service_accounts(self) -> Self:
         """A ServiceAccount issuer needs an audience, HTTPS, and an address no person's issuer shares."""
         if self.sa_issuer and not self.sa_audience:
-            raise ValueError("RASK_SA_AUDIENCE is required with RASK_SA_ISSUER")
+            raise ValueError("SJOBOD_SA_AUDIENCE is required with SJOBOD_SA_ISSUER")
         if self.sa_issuer and not self.sa_issuer.startswith("https://"):
-            raise ValueError("RASK_SA_ISSUER must use HTTPS")
+            raise ValueError("SJOBOD_SA_ISSUER must use HTTPS")
         # A door picks the verifier by the bearer's `iss`, this issuer first, so a shared one would take every person's.
         if self.sa_issuer and any(provider.issuer.rstrip("/") == self.sa_issuer.rstrip("/") for provider in self.oidc_person_providers):
-            raise ValueError("RASK_SA_ISSUER and a person's issuer name one issuer: its tokens would be routed as service accounts' and never as a person's")
+            raise ValueError("SJOBOD_SA_ISSUER and a person's issuer name one issuer: its tokens would be routed as service accounts' and never as a person's")
         return self
 
     @property
@@ -169,7 +169,7 @@ class OidcSettings:
             )
         except ValidationError as exc:
             refusals = "; ".join(str(error["msg"]).removeprefix("Value error, ") for error in exc.errors())
-            raise ValueError(f"RASK_OIDC_ISSUER's settings are refused: {refusals}") from None
+            raise ValueError(f"SJOBOD_OIDC_ISSUER's settings are refused: {refusals}") from None
         return [primary, *self.oidc_providers]
 
     @property
@@ -186,7 +186,7 @@ class OidcSettings:
         if not self.oidc_enabled:
             return self
         if not self.oidc_idp_id:
-            raise ValueError("RASK_OIDC_IDP_ID is required when OIDC is enabled: it names the issuer's people, or under RASK_OIDC_CONNECTORS its clients")
+            raise ValueError("SJOBOD_OIDC_IDP_ID is required when OIDC is enabled: it names the issuer's people, or under SJOBOD_OIDC_CONNECTORS its clients")
         claimed: dict[str, str] = {}
         issuers: set[str] = set()
         for provider in self.oidc_person_providers:
@@ -198,13 +198,13 @@ class OidcSettings:
                 if claimed.setdefault(idp_id, issuer) != issuer:
                     raise ValueError(f"the idp id {idp_id!r} is named by {claimed[idp_id]} and {issuer}: their people would share one namespace")
             if not self.oidc_allow_insecure and not issuer.startswith("https://"):
-                raise ValueError(f"the issuer {issuer} must use HTTPS (set RASK_OIDC_ALLOW_INSECURE=true for a dev IdP)")
+                raise ValueError(f"the issuer {issuer} must use HTTPS (set SJOBOD_OIDC_ALLOW_INSECURE=true for a dev IdP)")
         return self
 
     @model_validator(mode="after")
     def _validate_oidc(self) -> Self:
         if self.oidc_enabled and not (self.oidc_issuer and self.oidc_audience):
-            raise ValueError("RASK_OIDC_ISSUER and RASK_OIDC_AUDIENCE are required when OIDC is enabled")
+            raise ValueError("SJOBOD_OIDC_ISSUER and SJOBOD_OIDC_AUDIENCE are required when OIDC is enabled")
         return self
 
 
@@ -214,7 +214,7 @@ class GovernedAuthSettings(OidcSettings, FgaSettings):
     @model_validator(mode="after")
     def _authorization_requires_authentication(self) -> Self:
         if self.fga_enabled and not self.oidc_enabled:
-            raise ValueError("RASK_OIDC_ENABLED is required when RASK_FGA_ENABLED is set (authz needs a verified subject)")
+            raise ValueError("SJOBOD_OIDC_ENABLED is required when SJOBOD_FGA_ENABLED is set (authz needs a verified subject)")
         return self
 
 
@@ -229,10 +229,10 @@ def assert_authentication_configured(*, oidc_enabled: bool, insecure_allow_unaut
     if oidc_enabled or insecure_allow_unauthenticated:
         return
     raise RuntimeError(
-        "this service would start with NO authentication: RASK_OIDC_ENABLED is off and nothing "
+        "this service would start with NO authentication: SJOBOD_OIDC_ENABLED is off and nothing "
         "acknowledged it, so every route would serve any caller that can reach the port. Set "
-        "RASK_OIDC_ENABLED=true (with RASK_OIDC_ISSUER + RASK_OIDC_AUDIENCE), or set "
-        "RASK_INSECURE_ALLOW_UNAUTHENTICATED=true to declare that an open service is what you meant."
+        "SJOBOD_OIDC_ENABLED=true (with SJOBOD_OIDC_ISSUER + SJOBOD_OIDC_AUDIENCE), or set "
+        "SJOBOD_INSECURE_ALLOW_UNAUTHENTICATED=true to declare that an open service is what you meant."
     )
 
 

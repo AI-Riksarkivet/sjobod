@@ -43,7 +43,7 @@ SIGNERS = frozenset({STAGE, CATALOG, OTHER_DELEGATOR})
 DELEGATORS = frozenset({CATALOG, OTHER_DELEGATOR})
 
 _REPO = Path(__file__).resolve().parents[4]
-_FACET_SCHEMA = _REPO / "spec" / "facets" / "rask" / "RaskSignatureRunFacet.json"
+_FACET_SCHEMA = _REPO / "spec" / "facets" / "sjobod" / "SjobodSignatureRunFacet.json"
 _OPENLINEAGE_SCHEMA = _REPO / "spec" / "openlineage" / "openlineage.io" / "spec" / "2-0-2" / "OpenLineage.json"
 
 _BASE32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567"
@@ -51,14 +51,14 @@ _BASE64URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
 
 
 def _event(author: str = STAGE) -> dict[str, Any]:
-    """A pipeline's COMPLETE: its `rask_lance` facet carries a float that happens to be integral."""
+    """A pipeline's COMPLETE: its `sjobod_lance` facet carries a float that happens to be integral."""
     return {
         "eventType": "COMPLETE",
         "eventTime": "2026-10-02T12:00:00+00:00",
         "producer": "https://example.invalid/producer",
         "run": {
             "runId": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
-            "facets": {"rask_author": {"sub": author, "name": author}, "rask_lance": {"duration_seconds": 5.0, "rows": 12}},
+            "facets": {"sjobod_author": {"sub": author, "name": author}, "sjobod_lance": {"duration_seconds": 5.0, "rows": 12}},
         },
         "job": {"namespace": "lance", "name": "stage.silver"},
         "outputs": [{"namespace": "silver", "name": "acme-silver$events"}],
@@ -68,7 +68,11 @@ def _event(author: str = STAGE) -> dict[str, Any]:
 def _dataset_event(author: str) -> dict[str, Any]:
     return {
         "eventTime": "2026-10-02T12:00:00+00:00",
-        "dataset": {"namespace": "lance", "name": "acme-bronze$dropped", "facets": {"rask_lance": {"operation": "drop_table"}, "rask_author": {"sub": author}}},
+        "dataset": {
+            "namespace": "lance",
+            "name": "acme-bronze$dropped",
+            "facets": {"sjobod_lance": {"operation": "drop_table"}, "sjobod_author": {"sub": author}},
+        },
     }
 
 
@@ -86,19 +90,19 @@ def _control_event(actor: str | None = PERSON_ACTOR) -> dict[str, Any]:
 
 
 def _with_signature_members(signed: dict[str, Any], **members: Any) -> dict[str, Any]:
-    """The event with members of its `rask_signature` facet replaced and nothing else touched."""
+    """The event with members of its `sjobod_signature` facet replaced and nothing else touched."""
     bag = signed["run"]["facets"]
-    return {**signed, "run": {**signed["run"], "facets": {**bag, "rask_signature": {**bag["rask_signature"], **members}}}}
+    return {**signed, "run": {**signed["run"], "facets": {**bag, "sjobod_signature": {**bag["sjobod_signature"], **members}}}}
 
 
 def _with_control_signature_members(signed: dict[str, Any], **members: Any) -> dict[str, Any]:
-    """The control event with members of its top-level `rask_signature` replaced and nothing else touched."""
-    return {**signed, "rask_signature": {**signed["rask_signature"], **members}}
+    """The control event with members of its top-level `sjobod_signature` replaced and nothing else touched."""
+    return {**signed, "sjobod_signature": {**signed["sjobod_signature"], **members}}
 
 
 def _with_author(signed: dict[str, Any], sub: str) -> dict[str, Any]:
     bag = signed["run"]["facets"]
-    return {**signed, "run": {**signed["run"], "facets": {**bag, "rask_author": {**bag["rask_author"], "sub": sub}}}}
+    return {**signed, "run": {**signed["run"], "facets": {**bag, "sjobod_author": {**bag["sjobod_author"], "sub": sub}}}}
 
 
 def _nested(containers: int) -> list[Any]:
@@ -163,7 +167,7 @@ def test_a_signature_is_the_wire_format_the_contract_writes_and_verifies_against
     dataset = attach_signature(_dataset_event(PERSON), key=key, identity=CATALOG, on_behalf_of=PERSON)
     assert run == catalog.sign(_event(PERSON), on_behalf_of=PERSON)
     assert dataset == catalog.sign(_dataset_event(PERSON), on_behalf_of=PERSON)
-    assert _facet_schema_errors(run["run"]["facets"]) == [], "the facet is not what spec/facets/rask/RaskSignatureRunFacet.json describes"
+    assert _facet_schema_errors(run["run"]["facets"]) == [], "the facet is not what spec/facets/sjobod/SjobodSignatureRunFacet.json describes"
 
     expected = VerifiedSignature(identity=CATALOG, kid=catalog.kid, on_behalf_of=PERSON)
     source = _Source({CATALOG: [catalog.public]})
@@ -181,13 +185,13 @@ def test_a_signature_is_the_wire_format_the_contract_writes_and_verifies_against
     assert parse_published_keys(f" {catalog.public} ,, {rfc.public_nkey}\n") == [catalog.public, rfc.public_nkey]
 
     # The signed event is a copy: changing it leaves the event it was made from alone.
-    again["run"]["facets"]["rask_lance"]["rows"] = 99
+    again["run"]["facets"]["sjobod_lance"]["rows"] = 99
     assert original == _event(PERSON)
 
     # A control event has no facet bag, so the same facet rides as a top-level member.
     control = attach_control_signature(_control_event(), key=key, identity=CATALOG, on_behalf_of=PERSON_ACTOR)
     assert control == catalog.sign_control(_control_event(), on_behalf_of=PERSON_ACTOR)
-    assert _facet_schema_errors({"rask_signature": control["rask_signature"]}) == [], "the control facet is not what the facet schema describes"
+    assert _facet_schema_errors({"sjobod_signature": control["sjobod_signature"]}) == [], "the control facet is not what the facet schema describes"
     delegated = VerifiedSignature(identity=CATALOG, kid=catalog.kid, on_behalf_of=PERSON_ACTOR)
     assert verify_control_signature(control, source=source, signers=SIGNERS, delegators=DELEGATORS) == delegated
     assert attach_control_signature(control, key=key, identity=CATALOG, on_behalf_of=PERSON_ACTOR) == control, "a re-signed control event changed"
@@ -236,11 +240,11 @@ def test_the_verifier_accepts_what_a_published_key_signed_and_refuses_the_rest_r
     control_delegated = _signed_control(catalog, _control_event(), on_behalf_of=PERSON_ACTOR)
     corrupt = stage.public[:10] + ("A" if stage.public[10] != "A" else "B") + stage.public[11:]
     # The last base64url character of a signature carries bits no one checks, so it has a second spelling for the same 64 bytes.
-    value = self_signed["run"]["facets"]["rask_signature"]["signature"]
+    value = self_signed["run"]["facets"]["sjobod_signature"]["signature"]
     second_spelling = value[:-1] + _BASE64URL[_BASE64URL.index(value[-1]) ^ 1]
 
     def nested_600_deep() -> tuple[dict[str, Any], _Source]:
-        bomb = {**self_signed, "run": {**self_signed["run"], "facets": {**self_signed["run"]["facets"], "rask_lance": {"deep": _nested(600)}}}}
+        bomb = {**self_signed, "run": {**self_signed["run"], "facets": {**self_signed["run"]["facets"], "sjobod_lance": {"deep": _nested(600)}}}}
         return bomb, _Source(published)
 
     def a_fault_in_the_crypto_library() -> tuple[dict[str, Any], _Source]:
@@ -394,34 +398,38 @@ def test_canon_2_writes_rfc_8785s_own_vectors() -> None:
 #: Basic Multilingual Plane, which UTF-16 code units order apart from code points.
 _JS_CANONICAL = (
     '{"eventTime":"2026-12-13T09:00:00.000000+00:00","eventType":"COMPLETE","inputs":[],"job":{"name":"measure","namespace":"pipelines"},"outputs'
-    '":[{"name":"acme$silver$measures","namespace":"lance-namespace://rask.example.org/api/catalog"}],"producer":"https://example.invalid/a-pipel'
-    'ine-in-another-language","run":{"facets":{"example_measures":{"_producer":"https://example.invalid/a-pipeline-in-another-language","_schemaU'
-    'RL":"https://example.invalid/ExampleMeasures.json","one_millionth":0.000001,"sextillion":1e+21,"ten_millionth":1e-7,"third":333333333.333333'
-    '3,"\u20ac":"Euro Sign","\U0001f600":"Emoji: Grinning Face","\ufb33":"Hebrew Letter Dalet With Dagesh"},"rask_author":{"_producer":"https://example.invalid/a-pi'
-    'peline-in-another-language","_schemaURL":"urn:rask:facets:1.0.0:RaskAuthorFacet.json#/$defs/RaskAuthorFacet","name":"service-pipeline-a","su'
-    'b":"service-pipeline-a"},"rask_signature":{"_producer":"https://example.invalid/a-pipeline-in-another-language","_schemaURL":"urn:rask:facet'
-    's:2.0.0:RaskSignatureRunFacet.json","alg":"Ed25519","canon":2,"identity":"service-pipeline-a","kid":"21fe31dfa154a261"}},"runId":"0199a1b2-c'
-    '3d4-7e5f-8a9b-0c1d2e3f4a5b"},"schemaURL":"https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent"}'
+    '":[{"name":"acme$silver$measures","namespace":"lance-namespace://sjobod.example.org/api/catalog"}],"producer":"https://example.invalid/a-pip'
+    'eline-in-another-language","run":{"facets":{"example_measures":{"_producer":"https://example.invalid/a-pipeline-in-another-language","_schem'
+    'aURL":"https://example.invalid/ExampleMeasures.json","one_millionth":0.000001,"sextillion":1e+21,"ten_millionth":1e-7,"third":333333333.3333'
+    '333,"\u20ac":"Euro Sign","\U0001f600":"Emoji: Grinning Face","\ufb33":"Hebrew Letter Dalet With Dagesh"},"sjobod_author":{"_producer":"https'
+    '://example.invalid/a-pipeline-in-another-language","_schemaURL":"urn:sjobod:facets:1.0.0:SjobodAuthorFacet.json#/$defs/SjobodAuthorFacet","n'
+    'ame":"service-pipeline-a","sub":"service-pipeline-a"},"sjobod_signature":{"_producer":"https://example.invalid/a-pipeline-in-another-languag'
+    'e","_schemaURL":"urn:sjobod:facets:2.0.0:SjobodSignatureRunFacet.json","alg":"Ed25519","canon":2,"identity":"service-pipeline-a","kid":"21fe'
+    '31dfa154a261"}},"runId":"0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"},"schemaURL":"https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEv'
+    'ent"}'
 )
 
 _JS_SIGNED_EVENT = (
     '{"eventType":"COMPLETE","eventTime":"2026-12-13T09:00:00.000000+00:00","producer":"https://example.invalid/a-pipeline-in-another-language","'
     'schemaURL":"https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent","run":{"runId":"0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b","facet'
-    's":{"rask_author":{"_producer":"https://example.invalid/a-pipeline-in-another-language","_schemaURL":"urn:rask:facets:1.0.0:RaskAuthorFacet.'
-    'json#/$defs/RaskAuthorFacet","name":"service-pipeline-a","sub":"service-pipeline-a"},"example_measures":{"_producer":"https://example.invali'
-    'd/a-pipeline-in-another-language","_schemaURL":"https://example.invalid/ExampleMeasures.json","\u20ac":"Euro Sign","\ufb33":"Hebrew Letter Dalet With '
-    'Dagesh","\U0001f600":"Emoji: Grinning Face","one_millionth":0.000001,"ten_millionth":1e-7,"sextillion":1e+21,"third":333333333.3333333},"rask_signatu'
-    're":{"_producer":"https://example.invalid/a-pipeline-in-another-language","_schemaURL":"urn:rask:facets:2.0.0:RaskSignatureRunFacet.json","a'
-    'lg":"Ed25519","canon":2,"kid":"21fe31dfa154a261","identity":"service-pipeline-a","signature":"PreSE6Id1gLMV0LpyQjSdIio9UJE82T6Dbrln-Iv1o9qqF'
-    'ppMgtf_xknjjnwGraPU72DyoYkHGHvZhV9r9heDQ"}}},"job":{"namespace":"pipelines","name":"measure"},"inputs":[],"outputs":[{"namespace":"lance-nam'
-    'espace://rask.example.org/api/catalog","name":"acme$silver$measures"}]}'
+    's":{"sjobod_author":{"_producer":"https://example.invalid/a-pipeline-in-another-language","_schemaURL":"urn:sjobod:facets:1.0.0:SjobodAuthor'
+    'Facet.json#/$defs/SjobodAuthorFacet","name":"service-pipeline-a","sub":"service-pipeline-a"},"example_measures":{"_producer":"https://exampl'
+    'e.invalid/a-pipeline-in-another-language","_schemaURL":"https://example.invalid/ExampleMeasures.json","\u20ac":"Euro Sign","\ufb33":"Hebrew '
+    'Letter Dalet With Dagesh","\U0001f600":"Emoji: Grinning Face","one_millionth":0.000001,"ten_millionth":1e-7,"sextillion":1e+21,"third":33333'
+    '3333.3333333},"sjobod_signature":{"_producer":"https://example.invalid/a-pipeline-in-another-language","_schemaURL":"urn:sjobod:facets:2.0.0'
+    ':SjobodSignatureRunFacet.json","alg":"Ed25519","canon":2,"kid":"21fe31dfa154a261","identity":"service-pipeline-a","signature":"QE5z5zckOC20e'
+    '0rU9p-koOjBZvHhx1quj0KeFVHOuRMCKVOhNgbXcS1NoUwJjOJA-P-KEvZxrOspkvYoipolAw"}}},"job":{"namespace":"pipelines","name":"measure"},"inputs":[],"'
+    'outputs":[{"namespace":"lance-namespace://sjobod.example.org/api/catalog","name":"acme$silver$measures"}]}'
 )
 
 
 def test_an_event_canonicalized_and_signed_in_another_language_verifies() -> None:
     signed = json.loads(_JS_SIGNED_EVENT)
-    unsigned = {**signed, "run": {**signed["run"], "facets": {**signed["run"]["facets"], "rask_signature": dict(signed["run"]["facets"]["rask_signature"])}}}
-    del unsigned["run"]["facets"]["rask_signature"]["signature"]
+    unsigned = {
+        **signed,
+        "run": {**signed["run"], "facets": {**signed["run"]["facets"], "sjobod_signature": dict(signed["run"]["facets"]["sjobod_signature"])}},
+    }
+    del unsigned["run"]["facets"]["sjobod_signature"]["signature"]
     assert canon_2(unsigned) == _JS_CANONICAL.encode()
 
     rfc = SigningKey.from_seed("SUAJ2YNRTXX72WTAXKCEV5ES5QWMIRCJYVUXWMTJDFYDXLADDSXH6YALCA")

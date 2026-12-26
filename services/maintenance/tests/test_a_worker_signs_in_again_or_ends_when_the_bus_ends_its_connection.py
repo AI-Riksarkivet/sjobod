@@ -30,10 +30,10 @@ def _presenting(directory: Path, bus: LoopbackBus, ca: bytes) -> BusSettings:
     (directory / "ca.crt").write_bytes(ca)
     return BusSettings.model_validate(
         {
-            "RASK_BUS_URL": bus.url,
-            "RASK_BUS_USER": "maintenance-worker",
-            "RASK_BUS_TOKEN_FILE": str(directory / "token"),
-            "RASK_BUS_CA_FILE": str(directory / "ca.crt"),
+            "SJOBOD_BUS_URL": bus.url,
+            "SJOBOD_BUS_USER": "maintenance-worker",
+            "SJOBOD_BUS_TOKEN_FILE": str(directory / "token"),
+            "SJOBOD_BUS_CA_FILE": str(directory / "ca.crt"),
         }
     )
 

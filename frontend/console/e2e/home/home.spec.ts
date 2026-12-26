@@ -19,7 +19,7 @@ const commit = (seq: number, table: string, author: string, operation: string, a
 		time: at,
 		data: {
 			eventType: 'COMPLETE',
-			run: { facets: { rask_lance: { operation }, rask_author: { sub: author } } },
+			run: { facets: { sjobod_lance: { operation }, sjobod_author: { sub: author } } },
 			job: { namespace: 'pipelines', name: 'ingest' },
 			outputs: [{ name: table }],
 		},
@@ -177,7 +177,7 @@ test('Home says what needs attention with the way there, what each project holds
 	await page.setViewportSize({ width: 1280, height: 800 });
 	await page.goto('/');
 	const main = page.locator('#main-content');
-	await expect(main.getByText(/LA\s*GOM/).first()).toBeVisible();
+	await expect(main.getByText(/Sjö\s*bod/).first()).toBeVisible();
 
 	const attention = page.getByTestId('needs-attention');
 	await expect(attention.getByRole('listitem')).toHaveText([

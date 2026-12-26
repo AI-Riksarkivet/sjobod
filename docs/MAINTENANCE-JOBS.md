@@ -2,7 +2,7 @@
 
 The lakehouse compacts and indexes nothing itself (ADR 0155, ADR 0162). Maintenance measures each table after its
 commits and lists what is due on it. The work runs on the caller's own compute, a *backend*, and every commit the
-backend makes is judged by the catalog at `version/create`. This page is the contract such a backend follows. No rask
+backend makes is judged by the catalog at `version/create`. This page is the contract such a backend follows. No Sjöbod
 code is needed to read it.
 
 ## The call
@@ -87,7 +87,7 @@ leaves the list.
 - **A failure** leaves the table's record on the list. Maintenance measures the table again after any commit and at
   least every `maintenance.queue.recheckHours`, and the record then names the jobs still due.
 
-The rask repository ships one such backend for a development estate with none: `make maintain-due`
+The Sjöbod repository ships one such backend for a development estate with none: `make maintain-due`
 (`scripts/maintain_due_tables.py`), run by a person with their own bearer. A scheduled backend is a client's, built in
 its own repository.
 

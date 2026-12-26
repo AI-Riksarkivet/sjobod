@@ -28,6 +28,6 @@ export default defineConfig({
 		baseURL: ORIGIN,
 		screenshot: 'only-on-failure',
 		// The issuer's address is a name that only the cluster knows.
-		launchOptions: { args: ['--host-resolver-rules=MAP rask-dex 127.0.0.1'] },
+		launchOptions: { args: ['--host-resolver-rules=MAP sjobod-dex 127.0.0.1'] },
 	},
 });

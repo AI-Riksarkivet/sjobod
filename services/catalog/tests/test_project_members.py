@@ -12,7 +12,7 @@ MEMBERS = "/management/v1/projects/acme/members"
 def acme(governed_catalog: Any) -> Any:  # noqa: ANN401 — the conftest's GovernedCatalog
     """The project `acme`, created and so administered by root, the estate's admin."""
     catalog = governed_catalog
-    catalog.store.write((catalog.person("root"), "admin", "estate:rask"))
+    catalog.store.write((catalog.person("root"), "admin", "estate:sjobod"))
     assert catalog.client.post("/management/v1/projects", json={"id": "acme"}, headers=catalog.bearer("root")).status_code == 200
     return catalog
 

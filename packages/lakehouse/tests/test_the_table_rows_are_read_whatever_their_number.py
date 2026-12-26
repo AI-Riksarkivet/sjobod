@@ -32,7 +32,7 @@ def test_every_table_is_read_a_page_at_a_time(postgres_database: PostgresDatabas
     for n, table in enumerate(tables):
         seeding.put_table(postgres_database.url, table, name=f"acme$db$t{n}", location=f"s3://acme/t{n}")
 
-    with statements_naming("rask.governed_objects") as ran:
+    with statements_naming("sjobod.governed_objects") as ran:
         rows = catalog_pool.read_blocking(table_rows.every_table)
 
     assert ([row.uuid for row in rows], [statement.rows for statement in ran]) == (tables, [2, 2, 1])

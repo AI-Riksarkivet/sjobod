@@ -34,7 +34,7 @@ def estate(governed_catalog: Any) -> Any:  # noqa: ANN401 — the catalog confte
     bob is a member of acme, reads `lake`, writes the deeper table and reads a namespace outside acme. carol reads `t`.
     """
     catalog = governed_catalog
-    catalog.store.write((catalog.person("alice"), "admin", "estate:rask"))
+    catalog.store.write((catalog.person("alice"), "admin", "estate:sjobod"))
     catalog.ok("/management/v1/projects", "alice", json={"id": PROJECT})
     catalog.store.write((catalog.person("sam"), "security_admin", f"project:{PROJECT}"))
     catalog.serve_warehouse({"id": WAREHOUSE, "project": PROJECT})

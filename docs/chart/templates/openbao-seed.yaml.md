@@ -47,7 +47,7 @@ none: its pod presents its token, and the bus's signer signs a session with that
 
 ## `revoke_undeclared() {`
 
-A user's credential never expires, so a user that rask stops issuing must be revoked. The seed looks for stored users in
+A user's credential never expires, so a user that Sjöbod stops issuing must be revoked. The seed looks for stored users in
 its own store and in the outgoing one, revokes those not in the table, and deletes their secrets. It stops if it cannot
 list a store or if a secret does not name the key to revoke.
 

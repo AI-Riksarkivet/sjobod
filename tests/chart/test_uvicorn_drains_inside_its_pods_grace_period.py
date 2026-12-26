@@ -38,7 +38,7 @@ _FLAG = "--timeout-graceful-shutdown="
 #: Workloads whose app arms `lakehouse.process.draining.arm_drain_on_sigterm` (every service the app factory builds, and the
 #: issuer mirror in its own lifespan), so the drain hands SIGTERM to THIS uvicorn. A floor: a detection that stopped
 #: finding uvicorn must not pass by finding nothing.
-_DRAIN_ARMED = frozenset({"Deployment/rask-catalog", "Deployment/rask-catalog-rows", "Deployment/rask-issuer-mirror"})
+_DRAIN_ARMED = frozenset({"Deployment/sjobod-catalog", "Deployment/sjobod-catalog-rows", "Deployment/sjobod-issuer-mirror"})
 
 _DEFAULTS = yaml.safe_load((REPO / "chart" / "values.yaml").read_text(encoding="utf-8"))["lifecycle"]
 
@@ -100,7 +100,7 @@ def test_every_uvicorn_drains_inside_its_own_pods_grace_period(lifecycle: dict[s
 
 
 #: Each service whose doors answer at a deadline, and the variable that carries it (ADR 0203).
-_DEADLINES = dict.fromkeys(("Deployment/rask-catalog", "Deployment/rask-catalog-rows"), "LANCE_REQUEST_DEADLINE_SECONDS")
+_DEADLINES = dict.fromkeys(("Deployment/sjobod-catalog", "Deployment/sjobod-catalog-rows"), "LANCE_REQUEST_DEADLINE_SECONDS")
 
 
 @pytest.mark.parametrize("deadline", [None, 45], ids=["default-deadline", "deadline-moved"])
@@ -241,14 +241,14 @@ def test_every_uvicorn_refuses_a_header_past_64_kib_while_it_still_arrives(tmp_p
                 )
 
     refused_unfinished = (b"HTTP/1.1 200 OK", b"HTTP/1.1 400 Bad Request")
-    served = ("Deployment/rask-catalog/catalog", "Deployment/rask-catalog-rows/catalog", "Deployment/rask-issuer-mirror/mirror")
+    served = ("Deployment/sjobod-catalog/catalog", "Deployment/sjobod-catalog-rows/catalog", "Deployment/sjobod-issuer-mirror/mirror")
     assert answers == dict.fromkeys(served, refused_unfinished)
 
 
 def test_every_deployment_keeps_each_pod_serving_until_its_replacement_is_ready() -> None:
     """A rollout takes no serving pod away before the pod replacing it is Ready ([[LH-483]]). Kubernetes' default lets a
     quarter of a Deployment's replicas be down at once, which at one replica is nothing and at four is a pod's worth of
-    requests refused on every upgrade. Judged on every Deployment rask's own templates render."""
+    requests refused on every upgrade. Judged on every Deployment Sjöbod's own templates render."""
     own = [
         doc
         for doc in render(*DEFAULT_ARGS, *OBSERVABILITY_ARGS)
@@ -257,4 +257,4 @@ def test_every_deployment_keeps_each_pod_serving_until_its_replacement_is_ready(
 
     taken_away = {doc["metadata"]["name"]: (doc["spec"].get("strategy") or {}).get("rollingUpdate", {}).get("maxUnavailable") for doc in own}
 
-    assert taken_away == dict.fromkeys(("rask-catalog", "rask-catalog-rows", "rask-console", "rask-issuer-mirror", "rask-maintenance-worker"), 0)
+    assert taken_away == dict.fromkeys(("sjobod-catalog", "sjobod-catalog-rows", "sjobod-console", "sjobod-issuer-mirror", "sjobod-maintenance-worker"), 0)

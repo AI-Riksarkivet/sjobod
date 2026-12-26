@@ -12,9 +12,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	raskv1alpha1 "rask.dev/operator/api/v1alpha1"
-	"rask.dev/operator/internal/catalog"
-	"rask.dev/operator/internal/controller"
+	sjobodv1alpha1 "sjobod.dev/operator/api/v1alpha1"
+	"sjobod.dev/operator/internal/catalog"
+	"sjobod.dev/operator/internal/controller"
 )
 
 // pipeline is a machine identity, whose principal carries colons the catalog stores percent-encoded.
@@ -68,10 +68,10 @@ func roleOf(t *testing.T, project, id string) *role {
 	}
 }
 
-func applyRole(t *testing.T, ns, name string, spec raskv1alpha1.LakehouseRoleSpec) client.ObjectKey {
+func applyRole(t *testing.T, ns, name string, spec sjobodv1alpha1.LakehouseRoleSpec) client.ObjectKey {
 	t.Helper()
 
-	resource := &raskv1alpha1.LakehouseRole{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}, Spec: spec}
+	resource := &sjobodv1alpha1.LakehouseRole{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}, Spec: spec}
 	if err := admin.Create(t.Context(), resource); err != nil {
 		t.Fatalf("applying %s/%s: %v", ns, name, err)
 	}
@@ -79,10 +79,10 @@ func applyRole(t *testing.T, ns, name string, spec raskv1alpha1.LakehouseRoleSpe
 	return client.ObjectKeyFromObject(resource)
 }
 
-func editRole(t *testing.T, key client.ObjectKey, change func(*raskv1alpha1.LakehouseRoleSpec)) {
+func editRole(t *testing.T, key client.ObjectKey, change func(*sjobodv1alpha1.LakehouseRoleSpec)) {
 	t.Helper()
 
-	var resource raskv1alpha1.LakehouseRole
+	var resource sjobodv1alpha1.LakehouseRole
 	if err := admin.Get(t.Context(), key, &resource); err != nil {
 		t.Fatal(err)
 	}
@@ -98,13 +98,13 @@ func editRole(t *testing.T, key client.ObjectKey, change func(*raskv1alpha1.Lake
 func roleReady(t *testing.T, key client.ObjectKey) string {
 	t.Helper()
 
-	resource, _ := conditionOf[raskv1alpha1.LakehouseRole](t, key, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
+	resource, _ := conditionOf[sjobodv1alpha1.LakehouseRole](t, key, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
 
 	return resource.Status.ID
 }
 
-func inProject(project, name string, members ...string) raskv1alpha1.LakehouseRoleSpec {
-	return raskv1alpha1.LakehouseRoleSpec{ProjectRef: raskv1alpha1.ProjectReference{Name: project}, Name: name, Members: members}
+func inProject(project, name string, members ...string) sjobodv1alpha1.LakehouseRoleSpec {
+	return sjobodv1alpha1.LakehouseRoleSpec{ProjectRef: sjobodv1alpha1.ProjectReference{Name: project}, Name: name, Members: members}
 }
 
 // holds waits until the catalog holds role id of project as git's with exactly the principals named in it.
@@ -199,12 +199,12 @@ func TestAMemberChangeInTheResourceOrBehindItIsMadeOrCorrected(t *testing.T) {
 	id := roleReady(t, key)
 	holds(t, "lane-role-moving", id, bob)
 
-	editRole(t, key, func(spec *raskv1alpha1.LakehouseRoleSpec) { spec.Members = []string{pipeline} })
+	editRole(t, key, func(spec *sjobodv1alpha1.LakehouseRoleSpec) { spec.Members = []string{pipeline} })
 	holds(t, "lane-role-moving", id, pipeline)
 
 	assignBehind(t, catalog.UserOf(carol), "assignee", "role:"+id)
 
-	_, drifted := conditionOf[raskv1alpha1.LakehouseRole](t, key, controller.ConditionDrifted, metav1.ConditionFalse, controller.ReasonCorrected)
+	_, drifted := conditionOf[sjobodv1alpha1.LakehouseRole](t, key, controller.ConditionDrifted, metav1.ConditionFalse, controller.ReasonCorrected)
 	if !strings.Contains(drifted.Message, catalog.UserOf(carol)) {
 		t.Errorf("Drifted says %q, which does not name %s", drifted.Message, carol)
 	}
@@ -220,17 +220,17 @@ func TestARoleChangeThatWouldLeaveTheProjectWithNoAdministratorIsRefusedAndShown
 	t.Parallel()
 	// The project declares no administrator of its own, so the role below is what administers it; alice is only a
 	// member, who reads its roles.
-	home := apply(t, namespace, "role-admin-home", raskv1alpha1.LakehouseProjectSpec{ID: "lane-role-admin"})
-	conditionOf[raskv1alpha1.LakehouseProject](t, home, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
+	home := apply(t, namespace, "role-admin-home", sjobodv1alpha1.LakehouseProjectSpec{ID: "lane-role-admin"})
+	conditionOf[sjobodv1alpha1.LakehouseProject](t, home, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
 	assignBehind(t, catalog.UserOf(alice), "member", "project:lane-role-admin")
 
 	key := applyRole(t, namespace, "administrators", inProject("role-admin-home", "administrators", bob))
 	id := roleReady(t, key)
 	assignBehind(t, "role:"+id+"#assignee", "admin", "project:lane-role-admin")
 
-	editRole(t, key, func(spec *raskv1alpha1.LakehouseRoleSpec) { spec.Members = nil })
+	editRole(t, key, func(spec *sjobodv1alpha1.LakehouseRoleSpec) { spec.Members = nil })
 
-	_, ready := conditionOf[raskv1alpha1.LakehouseRole](t, key, controller.ConditionReady, metav1.ConditionFalse, controller.ReasonRefused)
+	_, ready := conditionOf[sjobodv1alpha1.LakehouseRole](t, key, controller.ConditionReady, metav1.ConditionFalse, controller.ReasonRefused)
 	if !strings.Contains(ready.Message, "concurrentmodificationerror") {
 		t.Errorf("Ready says %q, want the catalog's refusal to leave the project with no administrator", ready.Message)
 	}
@@ -247,9 +247,9 @@ func TestAnExistingRoleIsTakenOnlyWhenTheResourceAdoptsIt(t *testing.T) {
 	}
 
 	key := applyRole(t, namespace, "found", inProject("role-adopt-home", "found", bob))
-	conditionOf[raskv1alpha1.LakehouseRole](t, key, controller.ConditionConflict, metav1.ConditionTrue, controller.ReasonNotDeclaredByGit)
+	conditionOf[sjobodv1alpha1.LakehouseRole](t, key, controller.ConditionConflict, metav1.ConditionTrue, controller.ReasonNotDeclaredByGit)
 
-	editRole(t, key, func(spec *raskv1alpha1.LakehouseRoleSpec) { spec.Adopt = true })
+	editRole(t, key, func(spec *sjobodv1alpha1.LakehouseRoleSpec) { spec.Adopt = true })
 	id := roleReady(t, key)
 	holds(t, "lane-role-adopt", id, bob)
 }
@@ -260,7 +260,7 @@ func TestDeletingARoleResourceRetainsOrEndsItsRole(t *testing.T) {
 
 	retained := applyRole(t, namespace, "kept", inProject("role-ending-home", "kept", bob))
 	ending := inProject("role-ending-home", "ended", bob)
-	ending.DeletionPolicy = raskv1alpha1.DeletionPolicyDelete
+	ending.DeletionPolicy = sjobodv1alpha1.DeletionPolicyDelete
 	ended := applyRole(t, namespace, "ended", ending)
 	keptID, endedID := roleReady(t, retained), roleReady(t, ended)
 	grant := tuple{User: "role:" + keptID + "#assignee", Relation: "member", Object: "project:lane-role-ending"}
@@ -268,11 +268,11 @@ func TestDeletingARoleResourceRetainsOrEndsItsRole(t *testing.T) {
 
 	// The project resource is deleted first, and waits for the role resources that name it.
 	home := client.ObjectKey{Namespace: namespace, Name: "role-ending-home"}
-	remove[raskv1alpha1.LakehouseProject](t, home)
-	conditionOf[raskv1alpha1.LakehouseProject](t, home, controller.ConditionReady, metav1.ConditionFalse, controller.ReasonDependentsRemain)
+	remove[sjobodv1alpha1.LakehouseProject](t, home)
+	conditionOf[sjobodv1alpha1.LakehouseProject](t, home, controller.ConditionReady, metav1.ConditionFalse, controller.ReasonDependentsRemain)
 
-	remove[raskv1alpha1.LakehouseRole](t, retained)
-	gone[raskv1alpha1.LakehouseRole](t, retained)
+	remove[sjobodv1alpha1.LakehouseRole](t, retained)
+	gone[sjobodv1alpha1.LakehouseRole](t, retained)
 
 	if held := roleOf(t, "lane-role-ending", keptID); held == nil || held.ManagedBy != byDoors ||
 		!slices.Equal(held.users(), []string{catalog.UserOf(bob)}) {
@@ -283,12 +283,12 @@ func TestDeletingARoleResourceRetainsOrEndsItsRole(t *testing.T) {
 		t.Errorf("the grant %+v to the retained role is gone", grant)
 	}
 
-	remove[raskv1alpha1.LakehouseRole](t, ended)
-	gone[raskv1alpha1.LakehouseRole](t, ended)
+	remove[sjobodv1alpha1.LakehouseRole](t, ended)
+	gone[sjobodv1alpha1.LakehouseRole](t, ended)
 
 	if held := roleOf(t, "lane-role-ending", endedID); held != nil {
 		t.Errorf("the catalog still holds %+v after its resource was deleted with Delete", held)
 	}
 
-	gone[raskv1alpha1.LakehouseProject](t, home)
+	gone[sjobodv1alpha1.LakehouseProject](t, home)
 }

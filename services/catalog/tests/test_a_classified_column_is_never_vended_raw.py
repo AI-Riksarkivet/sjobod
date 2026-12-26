@@ -25,7 +25,7 @@ from tests.vendor_double import RecordingVendor
 #: The Lance Namespace spec's error codes a stock client reads (`spec.yaml`).
 INVALID_INPUT, PERMISSION_DENIED, INTERNAL = 13, 15, 18
 TABLE = "/v1/table/lance_catalog$db$t"
-PII = {"rask.classification": "pii"}
+PII = {"sjobod.classification": "pii"}
 
 
 @pytest.fixture
@@ -277,7 +277,7 @@ def test_the_maintenance_identity_is_vended_the_maintain_tier_of_a_classified_ta
 def test_a_writer_cannot_create_a_table_carrying_a_label(table: tuple[Any, RecordingVendor]) -> None:
     # Setting a label at create asks what setting one later asks.
     catalog, _ = table
-    field = pa.field("secret", pa.string(), metadata={b"rask.classification": b"pii"})
+    field = pa.field("secret", pa.string(), metadata={b"sjobod.classification": b"pii"})
     rows = encode_arrow_stream(pa.table({"secret": pa.array(["a"])}, schema=pa.schema([field])))
 
     created = catalog.client.post(
@@ -290,7 +290,7 @@ def test_a_writer_cannot_create_a_table_carrying_a_label(table: tuple[Any, Recor
 def test_a_label_openfga_cannot_name_is_refused_as_bad_input_at_create(table: tuple[Any, RecordingVendor]) -> None:
     # `classification:a#b` is no OpenFGA object, which the gate would read as an outage: 503 for a caller's bad input.
     catalog, _ = table
-    field = pa.field("secret", pa.string(), metadata={b"rask.classification": b"a#b"})
+    field = pa.field("secret", pa.string(), metadata={b"sjobod.classification": b"a#b"})
     rows = encode_arrow_stream(pa.table({"secret": pa.array(["a"])}, schema=pa.schema([field])))
 
     created = catalog.client.post(

@@ -1,6 +1,6 @@
 ---
 title: The console
-description: "What each page of rask's console shows and what you can do there, with a picture of each."
+description: "What each page of Sjöbod's console shows and what you can do there, with a picture of each."
 ---
 
 # The console
@@ -95,7 +95,7 @@ line in its list. A warehouse and a namespace name those people under **Access t
 ![The code that opens a table from Python](../assets/console/connect.webp)
 
 The code that opens this table with the normal Lance libraries, and a button that copies your token. The token carries all
-your rights until it expires, so treat it as a password. For a job, read [Use rask from Python](python.md).
+your rights until it expires, so treat it as a password. For a job, read [Use Sjöbod from Python](python.md).
 
 ## The workbench
 

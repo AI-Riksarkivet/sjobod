@@ -3,12 +3,12 @@ package main
 import (
 	"context"
 
-	"dagger/rask/internal/dagger"
+	"dagger/sjobod/internal/dagger"
 )
 
 // OpenapiGenerate regenerates the committed specs from the FastAPI apps and returns `docs/`, for a machine that cannot
 // install the Python workspace: `dagger call openapi-generate export --path=docs`.
-func (m *Rask) OpenapiGenerate(
+func (m *Sjobod) OpenapiGenerate(
 	// +defaultPath="/"
 	// +optional
 	src *dagger.Directory,
@@ -21,7 +21,7 @@ func (m *Rask) OpenapiGenerate(
 // Openapi fails where a published contract is stale: the committed spec against what the app serves, the console's
 // generated API types against the spec (`make openapi` refreshes both), or the audit record's schema against its models
 // (`make audit-schema`).
-func (m *Rask) Openapi(
+func (m *Sjobod) Openapi(
 	ctx context.Context,
 	// +defaultPath="/"
 	// +optional

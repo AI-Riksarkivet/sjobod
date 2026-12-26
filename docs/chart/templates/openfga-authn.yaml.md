@@ -1,6 +1,6 @@
 # chart/templates/openfga-authn.yaml
 
-The OpenFGA subchart takes several of rask's names as literals, because subchart values cannot be templates. This template
+The OpenFGA subchart takes several of Sjöbod's names as literals, because subchart values cannot be templates. This template
 compares each with what the release renders and stops the render when they differ. It also renders the list of accounts
 OpenFGA admits.
 
@@ -10,7 +10,7 @@ OpenFGA runs as the account `security-sa.yaml` renders for it, which mounts no A
 one and is granted a Role to read Jobs.
 
 A pod mounts its account's token when it starts, and a changed account alone changes no pod template. The pod annotation
-`rask.dev/openfga-account` names the account, so a change replaces the pod.
+`sjobod.dev/openfga-account` names the account, so a change replaces the pod.
 
 ## `{{- if ne $mounted $credentials }}`
 
@@ -19,7 +19,7 @@ Under any other Secret name OpenFGA would start with no database address and fai
 ## `{{- if ne $named (include "lance.openfgaClients" .) }}`
 
 OpenFGA reads its list of admitted accounts once, at start, and an edited ConfigMap restarts no pod. A running server would
-keep admitting an account the chart no longer lists. The pod annotation `rask.dev/openfga-clients` names the list, so a
+keep admitting an account the chart no longer lists. The pod annotation `sjobod.dev/openfga-clients` names the list, so a
 change replaces the pod. Turning `auth.enabled` on changes the list and not the annotation: nothing is admitted until the
 OpenFGA pod restarts.
 

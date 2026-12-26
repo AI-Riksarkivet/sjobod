@@ -98,7 +98,7 @@ data:
       case "$listed" in
         "{}"|*"connect: connection refused") listed=; return 0 ;;
       esac
-      echo "cannot list $* at $a, refusing to seed without knowing what rask no longer declares: $listed" >&2
+      echo "cannot list $* at $a, refusing to seed without knowing what Sjöbod no longer declares: $listed" >&2
       exit 1
     }
     {{- if or $signers $nats }}
@@ -201,7 +201,7 @@ data:
       (umask 077; printf '%s' "$s" > "$B/users/$1.seed")
       echo "NATS user $1: $made"
     }
-    # Revokes each user rask stopped issuing: a user JWT carries no expiry, so nothing else would end it. The server applies a
+    # Revokes each user Sjöbod stopped issuing: a user JWT carries no expiry, so nothing else would end it. The server applies a
     # revocation when it reloads its config.
     revoke_undeclared() {
       : > "$B/revoked"
@@ -215,7 +215,7 @@ data:
         pub_shaped "$key" || { echo "secret/$name holds no user JWT naming its key, so the seed cannot revoke it" >&2; exit 1; }
         err=$(nsc revocations add-user -a APP -u "$key" 2>&1) || { echo "nsc could not revoke NATS user $u: $err" >&2; exit 1; }
         printf '%s\n' "$u" >> "$B/revoked"
-        echo "revoked NATS user $u ($key), which rask does not issue"
+        echo "revoked NATS user $u ($key), which Sjöbod does not issue"
       done
     }
     # Revokes every JWT issued before the oldest one a static user holds: those an earlier seed replaced, which no store
@@ -368,7 +368,7 @@ data:
             || { echo "secret/nats-root behind the Service is malformed, refusing to replace the trust root the bus holds" >&2; exit 1; }
           how=carried
         else
-          err=$({ nsc add operator -n rask --sys && nsc add account -n APP && nsc delete user -a SYS -n sys \
+          err=$({ nsc add operator -n sjobod --sys && nsc add account -n APP && nsc delete user -a SYS -n sys \
             && nsc edit account -n APP --js-tier 0 --js-disk-storage -1 --js-mem-storage 0 --js-streams -1 --js-consumer -1; } 2>&1) \
             || { echo "nsc could not mint a NATS trust root, so this store stays not Ready: $err" >&2; exit 1; }
           how=minted
@@ -406,7 +406,7 @@ data:
         app_account=@"$K/app_account" auth_account=@"$K/auth_account"{{ range $natsSessions }} key-{{ . }}=@"$K/keys/{{ . }}"{{ end }} >/dev/null
       [ ! -f "$K/revoked" ] || while read -r u; do
         if bao kv get -field=jwt "secret/nats-user-$u" >/dev/null 2>&1; then
-          bao kv metadata delete "secret/nats-user-$u" >/dev/null; echo "deleted secret/nats-user-$u, which rask does not issue"
+          bao kv metadata delete "secret/nats-user-$u" >/dev/null; echo "deleted secret/nats-user-$u, which Sjöbod does not issue"
         fi
       done < "$K/revoked"
       for u in {{ join " " $natsUsers }}; do bao kv put "secret/nats-user-$u" jwt=@"$K/users/$u.jwt" seed=@"$K/users/$u.seed" >/dev/null; done
@@ -472,12 +472,12 @@ data:
     store_list "$BAO_ADDR" list -format=json auth/{{ $.Values.externalSecrets.kubernetesAuthPath }}/role; roles=$listed
     for r in $roles; do
       case "$roles_kept" in *" $r "*) continue ;; esac
-      bao delete "auth/{{ $.Values.externalSecrets.kubernetesAuthPath }}/role/$r" >/dev/null; echo "deleted the store role $r, which rask no longer renders"
+      bao delete "auth/{{ $.Values.externalSecrets.kubernetesAuthPath }}/role/$r" >/dev/null; echo "deleted the store role $r, which Sjöbod no longer renders"
     done
     store_list "$BAO_ADDR" policy list -format=json; policies=$listed
     for r in $policies; do
       case "$policies_kept" in *" $r "*) continue ;; esac
-      bao policy delete "$r" >/dev/null; echo "deleted the store policy $r, which rask no longer renders"
+      bao policy delete "$r" >/dev/null; echo "deleted the store policy $r, which Sjöbod no longer renders"
     done
     echo "provisioned the store's kubernetes auth: a role and a policy for each identity that reads it"
     {{- if $.Values.postgres.enabled }}
@@ -497,7 +497,7 @@ data:
     store_list "$BAO_ADDR" list -format=json {{ $mount }}/roles; engine_roles=$listed
     for r in $engine_roles; do
       case "$engine_kept" in *" $r "*) continue ;; esac
-      bao delete "{{ $mount }}/roles/$r" >/dev/null; echo "deleted the database role $r, which rask no longer renders"
+      bao delete "{{ $mount }}/roles/$r" >/dev/null; echo "deleted the database role $r, which Sjöbod no longer renders"
     done
     echo "provisioned the store's database engine: the catalog's connection and a role for each consumer"
     {{- end }}
@@ -526,9 +526,9 @@ data:
       if [ -f "$0" ] && [ "$(rendered)" != "$self" ]; then
         {{- if $nats }}
         # Without the root the Service serves, the seed would mint one the running bus refuses.
-        if ! svc_get nats-root nsc >/dev/null; then echo "rask's seed changed, and the Service serves no bus trust root yet; waiting" >&2; continue; fi
+        if ! svc_get nats-root nsc >/dev/null; then echo "Sjöbod's seed changed, and the Service serves no bus trust root yet; waiting" >&2; continue; fi
         {{- end }}
-        echo "rask's seed changed; minting a pair for any new signing identity and seeding again"
+        echo "Sjöbod's seed changed; minting a pair for any new signing identity and seeding again"
         rm -rf "$HOME/seed/nats"
         PATH="$NATS_TOOLS:$PATH" sh "$SEED_DIR/mint.sh" || true
         exec sh "$0"

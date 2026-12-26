@@ -109,7 +109,7 @@ def test_the_v1_surface_holds_only_spec_operations(client: TestClient) -> None:
     intruders = _on_the_spec_surface(served) - SPEC_ROUTES
 
     assert not intruders, (
-        f"{len(intruders)} rask-only operation(s) are served on the SPEC surface, where a spec client "
+        f"{len(intruders)} sjobod-only operation(s) are served on the SPEC surface, where a spec client "
         f"meets them:\n  " + "\n  ".join(f"{m} {p}" for m, p in sorted(intruders)) + "\n"
         "Mount them on the management prefix instead."
     )

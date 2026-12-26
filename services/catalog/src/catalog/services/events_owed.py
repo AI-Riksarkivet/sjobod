@@ -1,4 +1,4 @@
-"""Reads and writes the rows of `rask.events_owed`, the events the catalog has yet to publish on the bus.
+"""Reads and writes the rows of `sjobod.events_owed`, the events the catalog has yet to publish on the bus.
 
 A change recorded in the catalog's database writes its event in the same transaction, `owed` from the start. A change made
 in OpenFGA or the object store writes its event `intended` first and marks it `owed` once the change is made. An event ends

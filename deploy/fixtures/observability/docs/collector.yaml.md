@@ -5,15 +5,15 @@ line it explains.
 
 ## `{{- $c := .Values.collector }}`
 
-This Collector stands in for the platform's OTLP gateway in development (ADR 0215). rask's own chart renders none: the
+This Collector stands in for the platform's OTLP gateway in development (ADR 0215). Sjöbod's own chart renders none: the
 catalog and the maintenance worker export OTLP/HTTP straight to `observability.export.endpoint`, here
 `http://otel-collector.observability:4318`, with their pod's ServiceAccount token for `observability.identity.audience`
-(`rask-otlp`) as a bearer. This one:
+(`sjobod-otlp`) as a bearer. This one:
 
 - takes an export on OTLP/HTTP only with such a token (the `oidc` extension);
 - sends the `lance.audit` instrumentation scope to a GreptimeDB table of its own (`store.auditTable`, `lance_audit`) and
   every other signal to the shared tables;
-- reads every pod's stdout with the `file_log` receiver, and drops from rask's pods only the lines their SDK also exported;
+- reads every pod's stdout with the `file_log` receiver, and drops from Sjöbod's pods only the lines their SDK also exported;
 - scrapes OpenFGA's metrics port, found through Kubernetes service discovery;
 - takes OpenFGA's traces on an OTLP/gRPC receiver without authentication (`otlp/platform`, port 4317).
 
@@ -63,7 +63,7 @@ is the record's severity.
 
 ## `filter/drop_app_file_logs:`
 
-rask's pods export their logs over OTLP already, with the trace each belongs to, so the copy read from the file is dropped.
+Sjöbod's pods export their logs over OTLP already, with the trace each belongs to, so the copy read from the file is dropped.
 
 The pod's label alone cannot tell the two copies apart, because `k8sattributes` stamps `lance.dev/logs=otlp` on both. A
 filter on the label drops the original with its copy: every application log is lost while each pipeline reports healthy.
@@ -109,7 +109,7 @@ exporter.
 
 ## `traces:`
 
-There is no filter here. The kubelet's probe requests are the noise worth dropping, and rask's services leave them out
+There is no filter here. The kubelet's probe requests are the noise worth dropping, and Sjöbod's services leave them out
 themselves (`_trace_every_request` in `lakehouse.service_app.factory`).
 
 ## `logs/audit:`

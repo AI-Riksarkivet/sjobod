@@ -10,7 +10,7 @@ shape: old relations are deleted and new ones made.
 
 | Question | What the reference model does |
 | --- | --- |
-| an estate type, or a warehouse as root | a top type (`server`) above projects; rask's is `estate` |
+| an estate type, or a warehouse as root | a top type (`server`) above projects; Sjöbod's is `estate` |
 | a machine identity | a relation on the top type (`operator`), never a principal type; `type user` carries no relations |
 | security, data and role administration | separate relations on `project`, each `[user, role#assignee] or <stronger>` |
 | protection and drop | one tier for both |

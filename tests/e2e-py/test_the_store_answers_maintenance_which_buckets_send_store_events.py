@@ -37,9 +37,9 @@ def test_the_store_answers_maintenance_which_buckets_send_store_events(
     root.put_bucket_notification_configuration(Bucket=configured, NotificationConfiguration=_FIXTURE_CONFIGURATION)
     user, secret = f"maintenance-{suffix}", secrets.token_hex(16)
     store_admin = admin(rustfs_store)
-    store_admin.put("add-canned-policy", {"name": f"rask-test-maintenance-{suffix}"}, canned_policy("maintenance").encode())
+    store_admin.put("add-canned-policy", {"name": f"sjobod-test-maintenance-{suffix}"}, canned_policy("maintenance").encode())
     store_admin.put("add-user", {"accessKey": user}, json.dumps({"secretKey": secret, "status": "enabled"}).encode())
-    store_admin.put("set-user-or-group-policy", {"policyName": f"rask-test-maintenance-{suffix}", "userOrGroup": user, "isGroup": "false"}, b"")
+    store_admin.put("set-user-or-group-policy", {"policyName": f"sjobod-test-maintenance-{suffix}", "userOrGroup": user, "isGroup": "false"}, b"")
     seeding.put_warehouse(postgres_database.url, {"id": "w", "bucket": unconfigured, "project": "acme"})
     settings = MaintenanceSettings.model_validate(
         {

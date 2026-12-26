@@ -28,9 +28,9 @@ if TYPE_CHECKING:
 #: A table's rows as the create door takes them.
 ROWS = encode_arrow_stream(pa.table({"id": pa.array([1, 2], pa.int64())}))
 #: The catalog's own account as the chart spells it in `LANCE_OWN_ACCOUNTS`.
-CATALOG_ACCOUNT = "kubernetes~system:serviceaccount:rask:rask-sa-catalog"
+CATALOG_ACCOUNT = "kubernetes~system:serviceaccount:sjobod:sjobod-sa-catalog"
 #: The account the catalog's boot derives from `CATALOG_ACCOUNT` and migrates tuples away from.
-FORMER_LINEAGE_USER = fga_ids.user_object("kubernetes~system:serviceaccount:rask:rask-sa-lineage")
+FORMER_LINEAGE_USER = fga_ids.user_object("kubernetes~system:serviceaccount:sjobod:sjobod-sa-lineage")
 
 
 class GovernedCatalog:
@@ -87,7 +87,7 @@ class GovernedCatalog:
 
     def uuid(self, kind: str, name: str, user_id: str) -> str:
         """The uuid the catalog minted for the table or namespace `name`, read by `user_id`."""
-        return str(self.ok(f"/v1/{kind}/{name}/describe", user_id, json={})["properties"]["rask.uuid"])
+        return str(self.ok(f"/v1/{kind}/{name}/describe", user_id, json={})["properties"]["sjobod.uuid"])
 
     def create_in_the_estate(self, user_id: str, name: str) -> Response:
         """Create namespace `lance_catalog$<name>` as `user_id`, who holds `writer` on the estate's warehouse for that alone.
@@ -146,15 +146,15 @@ def governed_app(
         "LANCE_S3_ACCESS_KEY_ID": "test",
         "LANCE_S3_SECRET_ACCESS_KEY": "test",
         "LANCE_CONTROL_EMIT_ENABLED": "false",
-        "RASK_OIDC_ENABLED": "true",
-        "RASK_OIDC_ISSUER": dex_issuer.issuer,
-        "RASK_OIDC_AUDIENCE": "lance-catalog",
-        "RASK_OIDC_ALLOW_INSECURE": "true",
-        "RASK_OIDC_IDP_ID": GovernedCatalog.IDP,
-        "RASK_OIDC_CONNECTORS": json.dumps({GovernedCatalog.CONNECTOR: GovernedCatalog.IDP}),
-        "RASK_FGA_ENABLED": "true",
-        "RASK_FGA_API_URL": openfga_store.url,
-        "RASK_FGA_STORE_ID": openfga_store.store_id,
+        "SJOBOD_OIDC_ENABLED": "true",
+        "SJOBOD_OIDC_ISSUER": dex_issuer.issuer,
+        "SJOBOD_OIDC_AUDIENCE": "lance-catalog",
+        "SJOBOD_OIDC_ALLOW_INSECURE": "true",
+        "SJOBOD_OIDC_IDP_ID": GovernedCatalog.IDP,
+        "SJOBOD_OIDC_CONNECTORS": json.dumps({GovernedCatalog.CONNECTOR: GovernedCatalog.IDP}),
+        "SJOBOD_FGA_ENABLED": "true",
+        "SJOBOD_FGA_API_URL": openfga_store.url,
+        "SJOBOD_FGA_STORE_ID": openfga_store.store_id,
         "LANCE_OWN_ACCOUNTS": json.dumps([CATALOG_ACCOUNT]),
         **env,
     }.items():

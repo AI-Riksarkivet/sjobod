@@ -1,7 +1,7 @@
 """The decision every write door asks for before it writes: the caller's grant, then the namespace's run rule.
 
 The grant comes first, so a caller without it learns nothing about the namespace it named. A namespace may declare
-`rask.requires_run = "true"` at create, which binds every namespace beneath it (ADR 0211): a write that adds data there
+`sjobod.requires_run = "true"` at create, which binds every namespace beneath it (ADR 0211): a write that adds data there
 names the run that made it and the inputs it read, and a door that cannot carry a run is refused. Every named input must
 be a table the caller may read, under the rule or not, or naming it would put it in the derived table's lineage.
 """
@@ -21,7 +21,7 @@ from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
 log = logging.getLogger(__name__)
 
 #: The namespace property that declares the run rule: the one reserved key a namespace create may name.
-REQUIRES_RUN_PROPERTY: Final = "rask.requires_run"
+REQUIRES_RUN_PROPERTY: Final = "sjobod.requires_run"
 
 #: The one value the property takes.
 REQUIRED: Final = "true"

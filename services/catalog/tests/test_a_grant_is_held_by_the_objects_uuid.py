@@ -74,7 +74,7 @@ def test_every_tuple_a_create_writes_names_the_objects_uuid(estate: Any) -> None
         (f"namespace:{inner}", "parent", f"table:{declared}"),
         (f"table:{declared}", "child", f"namespace:{inner}"),
         # The catalog's boot records each tuple migration it ran on the store it found new.
-        *((f"tuple_migration:{m.id}", "tuple_migration", "estate:rask") for m in tuple_migrations.MIGRATIONS),
+        *((f"tuple_migration:{m.id}", "tuple_migration", "estate:sjobod") for m in tuple_migrations.MIGRATIONS),
     }
 
 

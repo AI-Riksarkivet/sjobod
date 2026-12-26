@@ -10,7 +10,7 @@
 # (the login a static role rotated is the client's, and stays). A client whose objects cannot be converged (a mount whose
 # leases cannot be revoked, a transit key declared with another type, a CA not yet copied, a static role whose login the
 # issuer cannot reach) is reported and left as it is, the others are converged, and the script exits non-zero so the
-# seed tries again. rask's seed runs it after its own identities, with the store's administrator token.
+# seed tries again. Sjöbod's seed runs it after its own identities, with the store's administrator token.
 #
 # STORE_CLIENTS        the directory of documents
 # STORE_CLIENT_CAS     the directory of the clients' database CAs, the same path the store's server reads them at

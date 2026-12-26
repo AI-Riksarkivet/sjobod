@@ -1,6 +1,6 @@
 ---
 title: Lakehouse Platform
-description: "Index of rask's lakehouse documentation: the catalog, write governance, lineage and authorization."
+description: "Index of Sjöbod's lakehouse documentation: the catalog, write governance, lineage and authorization."
 ---
 
 # Lakehouse platform
@@ -25,7 +25,7 @@ The load-bearing records, in reading order:
 - [Maintenance Jobs](../MAINTENANCE-JOBS.md) — what a bring-your-own compaction or index job runs, from the due list
 - [Authorization](../AUTHZ.md) — who can see and do what in the console
 - [DuckDB Access](../DUCKDB.md) — querying governed tables from DuckDB
-- [Operators](../OPERATORS.md) — what the platform runs, and rask's own procedures
+- [Operators](../OPERATORS.md) — what the platform runs, and Sjöbod's own procedures
 - [API Surface](../API.md) — the HTTP surface
 
 ## Operations

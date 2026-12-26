@@ -27,7 +27,7 @@ from maintenance.services.queue import TaskQueue
 
 
 #: The bus the deployed settings name, which nothing here answers.
-_BUS = {"RASK_BUS_URL": "nats://bus:4222", "RASK_BUS_USER": "maintenance-worker"}
+_BUS = {"SJOBOD_BUS_URL": "nats://bus:4222", "SJOBOD_BUS_USER": "maintenance-worker"}
 
 
 def _free_port() -> int:

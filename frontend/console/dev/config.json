@@ -1,6 +1,6 @@
 {
 	"issuer": "http://localhost:8080/dex",
-	"clientId": "rask-console",
+	"clientId": "sjobod-console",
 	"scopes": [
 		"openid",
 		"profile",
@@ -8,6 +8,6 @@
 		"groups",
 		"offline_access",
 		"federated:id",
-		"audience:server:client_id:rask-lakehouse"
+		"audience:server:client_id:sjobod-lakehouse"
 	]
 }

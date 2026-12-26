@@ -5,7 +5,7 @@ the rules mean; this tests only that the engine takes them.
 
 Usage:
     uv run python scripts/alert_rules_drill.py                # finds the k3s ClusterIP
-    RASK_GREPTIME_URL=http://host:4000 uv run python scripts/alert_rules_drill.py
+    SJOBOD_GREPTIME_URL=http://host:4000 uv run python scripts/alert_rules_drill.py
 
 Exits 0 when at least one rule evaluates and none is refused, 1 when a rule is refused or none evaluates, and 2 when no
 store is reachable. A rule over a metric the store has never seen is inconclusive: it is listed, and does not fail the run.
@@ -30,8 +30,8 @@ RULES = REPO / "deploy/alerting/rules.yml"
 
 
 def resolve_datasource() -> str | None:
-    """`RASK_GREPTIME_URL`, else the observability fixture's ClusterIP on k3s, else None."""
-    if url := os.environ.get("RASK_GREPTIME_URL"):
+    """`SJOBOD_GREPTIME_URL`, else the observability fixture's ClusterIP on k3s, else None."""
+    if url := os.environ.get("SJOBOD_GREPTIME_URL"):
         return url.rstrip("/")
     kubectl = shutil.which("kubectl")
     if not kubectl:
@@ -87,7 +87,7 @@ def evaluate(base: str, expr: str) -> tuple[bool, str]:
 def main() -> int:
     base = resolve_datasource()
     if not base:
-        print("alert-rules-drill: no reachable GreptimeDB (set RASK_GREPTIME_URL or start k3s) — SKIPPED")
+        print("alert-rules-drill: no reachable GreptimeDB (set SJOBOD_GREPTIME_URL or start k3s) — SKIPPED")
         return 2
 
     rules = alert_rules()

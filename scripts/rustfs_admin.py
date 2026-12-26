@@ -1,4 +1,4 @@
-"""Create rask's buckets and store policies on RustFS, as the store's root.
+"""Create Sjöbod's buckets and store policies on RustFS, as the store's root.
 
 The chart's `object-store-provisioning` hook runs this. Each policy is named after a ServiceAccount, and RustFS grants it
 to the token that account projects (ADR 0170), so no user is made. The policies come as arguments, because a mounted
@@ -7,14 +7,14 @@ ConfigMap would still hold the previous revision before an upgrade.
 A client's bucket carries a tag naming the client. One that already exists without that tag stops the run before any
 policy is written, or a client could be handed another's data.
 
-`--prune` removes every user but the root, every undeclared policy of rask's and the tag of every undeclared client
+`--prune` removes every user but the root, every undeclared policy of Sjöbod's and the tag of every undeclared client
 bucket, and keeps the buckets. Run it only after the pods are replaced: an old pod's session ends with its policy.
 
 The root secret is read from a file, since a pod spec or `ps` would show it in the environment or an argument.
 
-    python scripts/rustfs_admin.py --endpoint http://rask-rustfs:9000 --root-access-key rustfsadmin \\
+    python scripts/rustfs_admin.py --endpoint http://sjobod-rustfs:9000 --root-access-key rustfsadmin \\
         --root-secret-file /store-root/object-store-secret-key --bucket lance-catalog \\
-        --policy 'system:serviceaccount:default:rask-sa-catalog={"Version": "2012-10-17", "Statement": [...]}' --prune
+        --policy 'system:serviceaccount:default:sjobod-sa-catalog={"Version": "2012-10-17", "Statement": [...]}' --prune
 """
 
 import argparse
@@ -45,9 +45,9 @@ DELAY_SECONDS = 2.0
 #: RustFS can answer S3 before its IAM store has loaded, and answers admin calls 5xx until then.
 ADMIN_ATTEMPTS = 10
 #: Names the client a bucket belongs to. A client's identity may not tag a bucket, so only the root writes it.
-CLIENT_TAG = "rask.client"
+CLIENT_TAG = "sjobod.client"
 #: A prune removes only policies named so, and leaves RustFS's own and an operator's.
-OWNED_POLICY_PREFIXES = ("rask-", "system:serviceaccount:")
+OWNED_POLICY_PREFIXES = ("sjobod-", "system:serviceaccount:")
 
 
 class ProvisionError(RuntimeError):
@@ -275,7 +275,7 @@ def _unmark_undeclared(client: S3Client, declared: dict[str, str]) -> None:
 
 
 def prune(admin: AdminClient, plan: Plan) -> None:
-    """Remove every user but the root, then every policy of rask's that the plan does not name.
+    """Remove every user but the root, then every policy of Sjöbod's that the plan does not name.
 
     Users go first, because RustFS refuses to remove a policy a user is bound to.
     """
@@ -308,7 +308,7 @@ def provision(plan: Plan) -> None:
 
 def _plan(argv: Sequence[str]) -> Plan:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--endpoint", required=True, help="the store's S3 endpoint, e.g. http://rask-rustfs:9000")
+    parser.add_argument("--endpoint", required=True, help="the store's S3 endpoint, e.g. http://sjobod-rustfs:9000")
     parser.add_argument("--root-access-key", required=True, help="the root access key ID (an identifier, not a secret)")
     parser.add_argument("--root-secret-file", required=True, type=Path, help="file holding the root secret key")
     parser.add_argument("--bucket", action="append", default=[], help="a bucket to create if absent (repeatable)")
@@ -320,7 +320,7 @@ def _plan(argv: Sequence[str]) -> Plan:
         help="BUCKET=CLIENT: a client's bucket, made and marked if absent, refused if it stands unmarked (repeatable)",
     )
     parser.add_argument("--policy", action="append", default=[], type=lambda raw: _pair(raw, "--policy"), help="NAME=JSON: a policy, inline (repeatable)")
-    parser.add_argument("--prune", action="store_true", help="remove every user but the root, and every rask policy the run does not create")
+    parser.add_argument("--prune", action="store_true", help="remove every user but the root, and every Sjöbod policy the run does not create")
     args = parser.parse_args(argv)
     return Plan(
         endpoint=args.endpoint,

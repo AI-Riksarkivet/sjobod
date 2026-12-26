@@ -5,24 +5,24 @@
 # Safe to run again on an existing cluster. Env overrides: CLUSTER, RELEASE, KEEP_STACK=1.
 set -euo pipefail
 
-CLUSTER="${CLUSTER:-rask}"
-RELEASE="${RELEASE:-rask}"
+CLUSTER="${CLUSTER:-sjobod}"
+RELEASE="${RELEASE:-sjobod}"
 CATALOG_IMG="${CATALOG_IMG:-lance-rest-catalog:dev}"
 TAG="${CATALOG_IMG##*:}"
 # With PUBLISHED_VERSION (`0.6.0`) and PUBLISHED_CHARTS (`oci://<registry>/charts`) the lane installs that release and
 # builds nothing. Its images are still side-loaded, because the chart refuses a registry's images beside the development
-# fixtures (`rask.isRealDeployment`).
+# fixtures (`sjobod.isRealDeployment`).
 PUBLISHED_VERSION="${PUBLISHED_VERSION:-}"
 CHART=./chart
-OPERATOR_CRDS_CHART=./operator/charts/rask-operator-crds
-OPERATOR_CHART=./operator/charts/rask-operator
+OPERATOR_CRDS_CHART=./operator/charts/sjobod-operator-crds
+OPERATOR_CHART=./operator/charts/sjobod-operator
 OPERATOR_IMAGE=(--set-string image.repository=lance-operator --set-string image.tag="$TAG")
 CHART_VERSION=()
 if [ -n "$PUBLISHED_VERSION" ]; then
   [ -n "${PUBLISHED_CHARTS:-}" ] || { echo "!! PUBLISHED_VERSION needs PUBLISHED_CHARTS: oci://<registry>/charts" >&2; exit 2; }
-  CHART="$PUBLISHED_CHARTS/rask"
-  OPERATOR_CRDS_CHART="$PUBLISHED_CHARTS/rask-operator-crds"
-  OPERATOR_CHART="$PUBLISHED_CHARTS/rask-operator"
+  CHART="$PUBLISHED_CHARTS/sjobod"
+  OPERATOR_CRDS_CHART="$PUBLISHED_CHARTS/sjobod-operator-crds"
+  OPERATOR_CHART="$PUBLISHED_CHARTS/sjobod-operator"
   OPERATOR_IMAGE+=(--set-string image.digest=)
   CHART_VERSION=(--version "$PUBLISHED_VERSION")
 fi
@@ -173,12 +173,12 @@ PF_PIDS+=("$BUILD_PID")
 step "2/8 cluster + platform fixtures"
 kind get clusters 2>/dev/null | grep -qx "$CLUSTER" || kind create cluster --name "$CLUSTER" --config deploy/kind/kind-config.yaml --wait 180s
 # Without this, helm and kubectl act on whatever cluster the environment names, the live estate included.
-# RASK_EXPECT_CONTEXT makes scripts/helm.sh refuse any other context.
+# SJOBOD_EXPECT_CONTEXT makes scripts/helm.sh refuse any other context.
 kind export kubeconfig --name "$CLUSTER"
-export RASK_EXPECT_CONTEXT="kind-$CLUSTER"
-# The object store, the secret store and Postgres start only once rask is installed, because it renders their credentials
+export SJOBOD_EXPECT_CONTEXT="kind-$CLUSTER"
+# The object store, the secret store and Postgres start only once Sjöbod is installed, because it renders their credentials
 # and seed scripts, so fixtures.sh does not wait for them. Nor does it wait for the bus, which starts at once here: with
-# operator mode off it needs nothing of rask's, and does not check the credentials clients present.
+# operator mode off it needs nothing of Sjöbod's, and does not check the credentials clients present.
 "$(dirname "$0")/fixtures.sh" external-secrets nats dex openbao postgres observability
 
 step "3/8 side-load the images"
@@ -237,12 +237,12 @@ kubectl rollout status deploy/"$RELEASE"-catalog --timeout=300s
 kubectl rollout status deploy/"$RELEASE"-catalog-rows --timeout=300s
 kubectl rollout status deploy/"$RELEASE"-maintenance-worker --timeout=300s
 
-"$(dirname "$0")/helm.sh" upgrade --install rask-operator-crds "$OPERATOR_CRDS_CHART" "${CHART_VERSION[@]}" --reset-values --wait
-"$(dirname "$0")/helm.sh" upgrade --install rask-operator "$OPERATOR_CHART" "${CHART_VERSION[@]}" --reset-values --wait --timeout 300s \
+"$(dirname "$0")/helm.sh" upgrade --install sjobod-operator-crds "$OPERATOR_CRDS_CHART" "${CHART_VERSION[@]}" --reset-values --wait
+"$(dirname "$0")/helm.sh" upgrade --install sjobod-operator "$OPERATOR_CHART" "${CHART_VERSION[@]}" --reset-values --wait --timeout 300s \
   "${OPERATOR_IMAGE[@]}" \
   --set-string catalog.url="http://$RELEASE-catalog.default.svc:2333"
-kubectl delete pods -l "app.kubernetes.io/instance=rask-operator" --ignore-not-found >/dev/null 2>&1 || true
-kubectl rollout status deploy/rask-operator --timeout=300s
+kubectl delete pods -l "app.kubernetes.io/instance=sjobod-operator" --ignore-not-found >/dev/null 2>&1 || true
+kubectl rollout status deploy/sjobod-operator --timeout=300s
 kubectl apply -f deploy/tenants/local.yaml -f deploy/tenants/e2e-suites.yaml
 kubectl wait --for=condition=Ready --timeout=300s -f deploy/tenants/local.yaml -f deploy/tenants/e2e-suites.yaml
 
@@ -297,7 +297,7 @@ forward "$RELEASE-rustfs" 9900:9000 /tmp/pf-rfs.log
 forward "$RELEASE-dex" 5556:5556 /tmp/pf-dex.log
 forward "$RELEASE-openfga" 8081:8080 /tmp/pf-fga.log
 forward "$RELEASE-console" 3000:3000 /tmp/pf-console.log
-forward rask-nats 4222:4222 /tmp/pf-nats.log
+forward sjobod-nats 4222:4222 /tmp/pf-nats.log
 # No drill restarts the telemetry store, so a plain forward does.
 kubectl -n observability port-forward svc/greptimedb 24000:4000 >>/tmp/pf-greptime.log 2>&1 & PF_PIDS+=($!)
 for i in $(seq 1 40); do
@@ -311,11 +311,11 @@ echo "   catalog=$c dex=$d"
 
 step "6/8 mint the suites' own store identity"
 . "$(dirname "$0")/suites_store_token.sh"
-STORE_TOKEN="$(suites_store_token "$RELEASE")" || { echo "!! could not mint a store token for rask-e2e-suites"; exit 1; }
+STORE_TOKEN="$(suites_store_token "$RELEASE")" || { echo "!! could not mint a store token for sjobod-e2e-suites"; exit 1; }
 keep store-token "$STORE_TOKEN"
 
 step "7/8 mint Dex tokens + build the tenant through the catalog's doors"
-mint() { password_grant http://localhost:5556/dex/token rask-web lance-catalog-secret "openid email federated:id audience:server:client_id:rask-lakehouse" "$1" password; }
+mint() { password_grant http://localhost:5556/dex/token sjobod-web lance-catalog-secret "openid email federated:id audience:server:client_id:sjobod-lakehouse" "$1" password; }
 ALICE="$(mint alice@example.com)"
 [ -n "$ALICE" ] || { echo "!! Dex issued no token"; exit 1; }
 keep token "$ALICE"
@@ -348,8 +348,8 @@ door() {
 PROJECT=acme
 WAREHOUSE=e2e-acme
 door "$ALICE" POST /management/v1/projects "{\"id\":\"$PROJECT\"}" 200 201 409 || exit 1
-# OpenFGA admits only a `rask-openfga` token of two ServiceAccounts, of which this is one.
-FGA_TOKEN="$(kubectl create token "$RELEASE-sa-hooks" --audience rask-openfga --duration 2h)" || { echo "!! could not mint a rask-openfga token"; exit 1; }
+# OpenFGA admits only a `sjobod-openfga` token of two ServiceAccounts, of which this is one.
+FGA_TOKEN="$(kubectl create token "$RELEASE-sa-hooks" --audience sjobod-openfga --duration 2h)" || { echo "!! could not mint a sjobod-openfga token"; exit 1; }
 keep fga-token "$FGA_TOKEN"
 # The CLI reads the token from a config file, so it reaches no argv.
 keep fga.yaml "api-token: $FGA_TOKEN"
@@ -392,7 +392,7 @@ export LANCE_E2E_BASE_A="$BASE_A"
 export LANCE_E2E_BASE_B="$BASE_B"
 export LANCE_E2E_NATS_URL=nats://localhost:4222
 export LANCE_E2E_RELEASE="$RELEASE"
-SA_AUDIENCE="$(kubectl get deploy "$RELEASE-catalog" -o jsonpath='{.spec.template.spec.containers[?(@.name=="catalog")].env[?(@.name=="RASK_SA_AUDIENCE")].value}')"
+SA_AUDIENCE="$(kubectl get deploy "$RELEASE-catalog" -o jsonpath='{.spec.template.spec.containers[?(@.name=="catalog")].env[?(@.name=="SJOBOD_SA_AUDIENCE")].value}')"
 # mint_service_token: a token of the console's ServiceAccount, which holds no grant. The catalog refuses one minted for
 # longer than an hour (`auth.serviceAccountMaxTokenSeconds`), so each session that needs one mints its own.
 mint_service_token() {

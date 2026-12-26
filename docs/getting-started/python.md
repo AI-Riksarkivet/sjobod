@@ -1,12 +1,12 @@
 ---
-title: Use rask from Python
+title: Use Sjöbod from Python
 ---
 
-# Use rask from Python
+# Use Sjöbod from Python
 
-rask has no client library. It serves the [Lance Namespace](https://lance.org/format/namespace/) API, so `pylance` and
+Sjöbod has no client library. It serves the [Lance Namespace](https://lance.org/format/namespace/) API, so `pylance` and
 `lancedb` talk to it as published. This page holds the parts neither library's own documentation covers. Its code runs
-in rask's test suite against a real catalog, top to bottom, with pylance 15.0.0 and lancedb 0.42.1.
+in Sjöbod's test suite against a real catalog, top to bottom, with pylance 15.0.0 and lancedb 0.42.1.
 
 You need the catalog's address (`https://<host>/api/catalog`), a file holding an access token the catalog accepts, and a
 warehouse in which you may create a namespace.
@@ -23,9 +23,9 @@ from pathlib import Path
 
 from lance.namespace import DynamicContextProvider, RestNamespace
 
-CATALOG_URL = os.environ["RASK_CATALOG_URL"]
-TOKEN_FILE = Path(os.environ["RASK_TOKEN_FILE"])
-WAREHOUSE = os.environ["RASK_WAREHOUSE"]
+CATALOG_URL = os.environ["SJOBOD_CATALOG_URL"]
+TOKEN_FILE = Path(os.environ["SJOBOD_TOKEN_FILE"])
+WAREHOUSE = os.environ["SJOBOD_WAREHOUSE"]
 
 
 class TokenFromFile(DynamicContextProvider):
@@ -87,10 +87,10 @@ import uuid
 TOTALS = [WAREHOUSE, "sales", "totals"]
 
 run = {
-    "rask.run_id": str(uuid.uuid4()),
-    "rask.job_namespace": "sales-pipeline",
-    "rask.job": "daily-totals",
-    "rask.inputs": json.dumps([{"table": ORDERS, "version": orders.version}]),
+    "sjobod.run_id": str(uuid.uuid4()),
+    "sjobod.job_namespace": "sales-pipeline",
+    "sjobod.job": "daily-totals",
+    "sjobod.inputs": json.dumps([{"table": ORDERS, "version": orders.version}]),
 }
 totals = lance.write_dataset(
     pa.table({"day": [1], "total": [30]}),
@@ -105,7 +105,7 @@ totals = lance.write_dataset(
 
 A run id is a UUID, and an input must be a table you may read. pylance's `update`, `delete`, `add_columns` and
 `merge_insert` take no transaction properties. For a row write that must name its run, use the catalog's own doors, which
-take the same facts as `x-rask-*` headers. In a request's `context` a header is spelled `header.<name>`; a context
+take the same facts as `x-sjobod-*` headers. In a request's `context` a header is spelled `header.<name>`; a context
 provider spells it `headers.<name>`.
 
 ```python
@@ -121,10 +121,10 @@ request = InsertIntoTableRequest(
     id=TOTALS,
     mode="append",
     context={
-        "header.x-rask-run-id": str(uuid.uuid4()),
-        "header.x-rask-job-namespace": "sales-pipeline",
-        "header.x-rask-job": "daily-totals",
-        "header.x-rask-inputs": json.dumps([{"table": ORDERS, "version": orders.version}]),
+        "header.x-sjobod-run-id": str(uuid.uuid4()),
+        "header.x-sjobod-job-namespace": "sales-pipeline",
+        "header.x-sjobod-job": "daily-totals",
+        "header.x-sjobod-inputs": json.dumps([{"table": ORDERS, "version": orders.version}]),
         "header.Idempotency-Key": str(uuid.uuid4()),
     },
 )
@@ -134,7 +134,7 @@ inserted = catalog.insert_into_table(request, body)
 ## When you do not know whether a write landed
 
 **At a catalog door**, send the same request again with the same `Idempotency-Key`. For a day, a request the catalog
-already applied is answered with the first answer and applies nothing. The body and the `x-rask-*` headers must be the
+already applied is answered with the first answer and applies nothing. The body and the `x-sjobod-*` headers must be the
 same too. The doors that take the key are the ones [the OpenAPI document](../catalog-openapi.json)
 lists that header on, the four row writes among them.
 
@@ -175,7 +175,7 @@ def commit_once(transaction: lance.Transaction, table_id: list[str]) -> int:
 
 table = lance.dataset(namespace_client=catalog, table_id=TOTALS)
 staged = lance.fragment.write_fragments(pa.table({"day": [3], "total": [12]}), table, mode="append", return_transaction=True)
-staged = replace(staged, transaction_properties={**run, "rask.run_id": str(uuid.uuid4())})
+staged = replace(staged, transaction_properties={**run, "sjobod.run_id": str(uuid.uuid4())})
 version = commit_once(staged, TOTALS)
 ```
 

@@ -107,8 +107,8 @@ def sessions(store_clock: None, encryption: None, two_stores: Any, tmp_path: Pat
     monkeypatch.setattr(store_session, "SESSIONS", store_session.SessionCache(clock=clock))
     # The estate bucket, and every bucket the catalog provisions beside it.
     role_arn = two_stores.role_on(f"{two_stores.estate_bucket}*")
-    token = tmp_path / "projected-rask-object-store-token"
-    token.write_text("projected-for-rask-object-store")
+    token = tmp_path / "projected-sjobod-object-store-token"
+    token.write_text("projected-for-sjobod-object-store")
     for key, value in {
         "LANCE_REST_IMPL": "dir",
         "LANCE_REST_ROOT": f"s3://{two_stores.estate_bucket}",
@@ -120,8 +120,8 @@ def sessions(store_clock: None, encryption: None, two_stores: Any, tmp_path: Pat
         "LANCE_S3_SESSION_SECONDS": str(SESSION_SECONDS),
         "LANCE_VENDING_MODE": "web_identity",
         "LANCE_CONTROL_EMIT_ENABLED": "false",
-        "RASK_OIDC_ENABLED": "false",
-        "RASK_FGA_ENABLED": "false",
+        "SJOBOD_OIDC_ENABLED": "false",
+        "SJOBOD_FGA_ENABLED": "false",
     }.items():
         monkeypatch.setenv(key, value)
     monkeypatch.delenv("LANCE_S3_ACCESS_KEY_ID", raising=False)
@@ -188,7 +188,7 @@ def test_a_vend_is_a_session_of_its_own_named_for_the_caller(sessions: _Rig) -> 
     assert sessions.catalog.post(f"/v1/table/{table}/create", content=encode_arrow_stream(ROWS), headers=ARROW).status_code == 200
     from catalog.api.security import authenticate
 
-    app_of(sessions.catalog).dependency_overrides[authenticate] = lambda: ServicePrincipal.for_account("system:serviceaccount:rask:rask-sa-maintenance")
+    app_of(sessions.catalog).dependency_overrides[authenticate] = lambda: ServicePrincipal.for_account("system:serviceaccount:sjobod:sjobod-sa-maintenance")
 
     vended = sessions.catalog.post(f"/management/v1/table/{table}/credentials")
 
@@ -197,7 +197,7 @@ def test_a_vend_is_a_session_of_its_own_named_for_the_caller(sessions: _Rig) -> 
     options = body["credentials"]["storage_options"]
     session = next(role for role in sessions.sessions() if role.access_key_id == options["aws_access_key_id"])
     assert session.access_key_id != sessions.own().access_key_id, "a vend handed out the catalog's own session"
-    assert session.session_name == "kubernetes-system-serviceaccount-rask-rask-sa-maintenan-af1838a2"
+    assert session.session_name == "kubernetes-system-serviceaccount-sjobod-sjobod-sa-maint-424f80b8"
     assert options["aws_session_token"] == session.session_token
     # moto keeps a session's expiry as a naive UTC datetime.
     assert body["credentials"]["expires_at_millis"] == int(session.expiration.replace(tzinfo=UTC).timestamp() * 1000)

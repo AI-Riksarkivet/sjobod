@@ -251,8 +251,8 @@ def derived_estate(governed_catalog: Any) -> tuple[Any, str, str]:  # noqa: ANN4
     alice, client = governed_catalog.bearer("alice"), governed_catalog.client
     assert governed_catalog.create_in_the_estate("alice", "db").status_code == 200
     body = encode_arrow_stream(pa.table({"id": pa.array([1], pa.int64())}))
-    run = {"x-rask-run-id": str(uuid.uuid4()), "x-rask-job-namespace": "pipelines", "x-rask-job": "derive"}
-    declaring = {**run, "x-rask-inputs": json.dumps([{"table": ["lance_catalog", "db", "source"], "version": 1}])}
+    run = {"x-sjobod-run-id": str(uuid.uuid4()), "x-sjobod-job-namespace": "pipelines", "x-sjobod-job": "derive"}
+    declaring = {**run, "x-sjobod-inputs": json.dumps([{"table": ["lance_catalog", "db", "source"], "version": 1}])}
     for table, headers in (("source", {}), ("derived", declaring)):
         created = client.post(f"/v1/table/lance_catalog$db${table}/create", content=body, headers={**alice, "Content-Type": ARROW_STREAM_MEDIA_TYPE, **headers})
         assert created.status_code == 200, created.text

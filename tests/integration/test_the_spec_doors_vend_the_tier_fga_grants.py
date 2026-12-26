@@ -54,7 +54,7 @@ def vendor(client: TestClient, fake_ns: MagicMock, claim_described: Callable[[st
     app_of(client).state.fga = fga_client
     # A declare reads the table's namespace again after writing its row, so both must name the same one.
     fake_ns.describe_namespace.return_value = DescribeNamespaceResponse(
-        properties={"rask.requires_run": "true", UUID_PROPERTY: uuid_of("namespace", ["lance_catalog", "db"])}
+        properties={"sjobod.requires_run": "true", UUID_PROPERTY: uuid_of("namespace", ["lance_catalog", "db"])}
     )
     recorder = _recording_vendor()
     app_of(client).dependency_overrides[get_vendor] = lambda: recorder

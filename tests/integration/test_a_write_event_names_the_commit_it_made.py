@@ -68,9 +68,9 @@ def _dataset(event: dict[str, Any]) -> dict[str, Any]:
 
 
 def _lance(event: dict[str, Any]) -> dict[str, Any]:
-    """The `rask_lance` facet, from the run, or from the dataset of a `DatasetEvent`, which has no run."""
+    """The `sjobod_lance` facet, from the run, or from the dataset of a `DatasetEvent`, which has no run."""
     facets = event["run"]["facets"] if "run" in event else event["dataset"]["facets"]
-    return dict(facets["rask_lance"])
+    return dict(facets["sjobod_lance"])
 
 
 def _version(event: dict[str, Any]) -> int | None:
@@ -212,8 +212,8 @@ def test_every_branch_door_emits_its_branch_and_that_branchs_version(real_ns_cli
         if (named, _version(event), schema, source) != (expected_ref, head.version, head.schema.names, table_uri):
             wrong.append(f"{operation}: ref {named} v{_version(event)} {schema} at {source}, branch head v{head.version} {head.schema.names}")
         committed = head.read_transaction(head.version)
-        stamp = {key: value for key, value in (committed.transaction_properties or {}).items() if key != "rask.traceparent"} if committed is not None else {}
-        if stamp != {"rask.author": "dex~alice", "rask.operation": operation}:
+        stamp = {key: value for key, value in (committed.transaction_properties or {}).items() if key != "sjobod.traceparent"} if committed is not None else {}
+        if stamp != {"sjobod.author": "dex~alice", "sjobod.operation": operation}:
             wrong.append(f"{operation}: the branch head v{head.version} committed {stamp}")
     assert not wrong, "branch writes recorded as some other commit:\n" + "\n".join(wrong)
 
@@ -278,7 +278,7 @@ def test_every_event_names_the_table_and_its_namespace_by_their_uuids(real_ns_cl
     uuids = {"tableUuid": table_uuid, "namespaceUuid": namespace_uuid}
 
     def _named(dataset: dict[str, Any]) -> dict[str, Any]:
-        return {key: dataset.get("facets", {}).get("rask_lance", {}).get(key) for key in uuids}
+        return {key: dataset.get("facets", {}).get("sjobod_lance", {}).get(key) for key in uuids}
 
     announced = [(_lance(event)["operation"], _named(_dataset(event))) for event in bus.events]
     assert announced == [(operation, uuids) for operation in ("create_table", "insert", "rename_table", "insert", "add_columns", "drop_table")], announced
@@ -318,10 +318,10 @@ def test_an_input_whose_namespace_cannot_be_read_is_announced_without_its_namesp
     assert created.status_code == 200, created.text
     source_uuid = client.post("/v1/table/lance_catalog$feeds$src/describe", json={}).json()["properties"][UUID_PROPERTY]
     run = {
-        "x-rask-run-id": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a08",
-        "x-rask-job-namespace": "pipelines",
-        "x-rask-job": "nightly",
-        "x-rask-inputs": json.dumps([{"table": ["lance_catalog", "feeds", "src"], "version": 1}]),
+        "x-sjobod-run-id": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a08",
+        "x-sjobod-job-namespace": "pipelines",
+        "x-sjobod-job": "nightly",
+        "x-sjobod-inputs": json.dumps([{"table": ["lance_catalog", "feeds", "src"], "version": 1}]),
     }
     read = object_uuids.namespace_properties
 
@@ -340,7 +340,7 @@ def test_an_input_whose_namespace_cannot_be_read_is_announced_without_its_namesp
     assert answer.status_code == 200, answer.text
     (written,) = bus.events[before:]
     (source,) = written["inputs"]
-    named = {key: source.get("facets", {}).get("rask_lance", {}).get(key) for key in ("tableUuid", "namespaceUuid")}
+    named = {key: source.get("facets", {}).get("sjobod_lance", {}).get(key) for key in ("tableUuid", "namespaceUuid")}
     assert named == {"tableUuid": source_uuid, "namespaceUuid": None}, source
 
 
@@ -416,10 +416,10 @@ def test_an_edge_names_the_incarnation_of_each_branch_it_joins(real_ns_client: T
     for table, branch in (("lance_catalog$written$src", "feed"), (TABLE, BRANCH)):
         assert client.post(f"/v1/table/{table}/branches/create", json={"name": branch}).status_code == 200
     run = {
-        "x-rask-run-id": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a07",
-        "x-rask-job-namespace": "pipelines",
-        "x-rask-job": "nightly",
-        "x-rask-inputs": json.dumps([{"table": ["lance_catalog", "written", "src"], "version": 1, "branch": "feed"}]),
+        "x-sjobod-run-id": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a07",
+        "x-sjobod-job-namespace": "pipelines",
+        "x-sjobod-job": "nightly",
+        "x-sjobod-inputs": json.dumps([{"table": ["lance_catalog", "written", "src"], "version": 1, "branch": "feed"}]),
     }
     before = len(bus.events)
 
@@ -427,9 +427,9 @@ def test_an_edge_names_the_incarnation_of_each_branch_it_joins(real_ns_client: T
 
     assert answer.status_code == 200, answer.text
     (written,) = bus.events[before:]
-    read, wrote = written["inputs"][0]["facets"]["rask_lance"], written["run"]["facets"]["rask_lance"]
+    read, wrote = written["inputs"][0]["facets"]["sjobod_lance"], written["run"]["facets"]["sjobod_lance"]
     identifiers = [(read["ref"], read.get("branchIdentifier"), wrote["ref"], wrote.get("branchIdentifier"))]
     source, target = _incarnations(str(created.json()["location"])), _incarnations(location)
     assert identifiers == [("feed", source["feed"], BRANCH, target[BRANCH])], identifiers
     # Each commit is a run of its own, with the writer's run as its parent.
-    assert written["run"]["facets"]["parent"]["run"] == {"runId": run["x-rask-run-id"]}, written["run"]["facets"]
+    assert written["run"]["facets"]["parent"]["run"] == {"runId": run["x-sjobod-run-id"]}, written["run"]["facets"]

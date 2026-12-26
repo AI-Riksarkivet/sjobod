@@ -59,7 +59,7 @@ def test_a_create_registers_its_bases_and_writes_its_data_only_to_its_own_direct
     assert _bases_holding_data(created) == data_ids, "the fragments were not round-robined across the table's own directories"
     assert (created.data_storage_version, created.has_stable_row_ids) == ("2.2", True)
 
-    stamp = {"rask.author": "alice", "rask.operation": "overwrite_table"}
+    stamp = {"sjobod.author": "alice", "sjobod.operation": "overwrite_table"}
     create(table=_table(), mode="overwrite", overwriting=door_table(ns, control, ["db", "t"], database=catalog_pool), transaction_properties=stamp)
 
     overwritten = lance.dataset(location)

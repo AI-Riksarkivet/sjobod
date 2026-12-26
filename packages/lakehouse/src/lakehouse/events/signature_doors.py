@@ -15,8 +15,8 @@ class EventSignerSettings:
     person. A plain mixin, so it takes the host class's own `model_config`.
     """
 
-    event_signers: frozenset[str] = Field(default=frozenset(), alias="RASK_EVENT_SIGNERS")
-    event_delegators: frozenset[str] = Field(default=frozenset(), alias="RASK_EVENT_DELEGATORS")
+    event_signers: frozenset[str] = Field(default=frozenset(), alias="SJOBOD_EVENT_SIGNERS")
+    event_delegators: frozenset[str] = Field(default=frozenset(), alias="SJOBOD_EVENT_DELEGATORS")
 
 
 class SignatureDoorSettings(EventSignerSettings):
@@ -25,14 +25,14 @@ class SignatureDoorSettings(EventSignerSettings):
     An unknown role name fails at startup, since every event of that role would otherwise be refused.
     """
 
-    signature_doors: DoorMode = Field(default=DoorMode.OFF, alias="RASK_SIGNATURE_DOORS")
-    control_signer_roles: dict[ControlSigner, frozenset[str]] = Field(default_factory=dict, alias="RASK_CONTROL_SIGNER_ROLES")
+    signature_doors: DoorMode = Field(default=DoorMode.OFF, alias="SJOBOD_SIGNATURE_DOORS")
+    control_signer_roles: dict[ControlSigner, frozenset[str]] = Field(default_factory=dict, alias="SJOBOD_CONTROL_SIGNER_ROLES")
 
     @model_validator(mode="after")
     def _a_verifying_door_names_its_signers(self) -> Self:
         """Refuse a verifying door with no signers, which would refuse every honest event."""
         if self.signature_doors is not DoorMode.OFF and not self.event_signers:
-            raise ValueError(f"RASK_SIGNATURE_DOORS={self.signature_doors} needs RASK_EVENT_SIGNERS: a door would verify against no signer")
+            raise ValueError(f"SJOBOD_SIGNATURE_DOORS={self.signature_doors} needs SJOBOD_EVENT_SIGNERS: a door would verify against no signer")
         return self
 
 

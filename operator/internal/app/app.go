@@ -27,10 +27,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
-	raskv1alpha1 "rask.dev/operator/api/v1alpha1"
-	"rask.dev/operator/internal/catalog"
-	"rask.dev/operator/internal/controller"
-	"rask.dev/operator/internal/telemetry"
+	sjobodv1alpha1 "sjobod.dev/operator/api/v1alpha1"
+	"sjobod.dev/operator/internal/catalog"
+	"sjobod.dev/operator/internal/controller"
+	"sjobod.dev/operator/internal/telemetry"
 )
 
 // The leader-election lease in the operator's own namespace, and the events the election records.
@@ -39,7 +39,7 @@ import (
 // +kubebuilder:rbac:groups=events.k8s.io,resources=events,verbs=create;patch
 
 // leaseName names the leader-election lease, one per release namespace.
-const leaseName = "rask-operator.rask.dev"
+const leaseName = "sjobod-operator.sjobod.dev"
 
 // defaultRecheck is how often a resource is read against the catalog when nothing changed it. A few hundred resources
 // then ask the catalog a few times a second at most.
@@ -72,27 +72,27 @@ var ErrMissingSetting = errors.New("a required setting is unset")
 // ConfigFromEnv reads the configuration the chart renders.
 func ConfigFromEnv() (Config, error) {
 	cfg := Config{
-		CatalogURL:       os.Getenv("RASK_CATALOG_URL"),
-		CatalogTokenFile: os.Getenv("RASK_CATALOG_TOKEN_FILE"),
+		CatalogURL:       os.Getenv("SJOBOD_CATALOG_URL"),
+		CatalogTokenFile: os.Getenv("SJOBOD_CATALOG_TOKEN_FILE"),
 		Namespace:        os.Getenv("POD_NAMESPACE"),
 		Recheck:          defaultRecheck,
 		LeaderElection:   true,
 		HealthAddr:       ":8081",
 		Telemetry: telemetry.Config{
 			Endpoint:  os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"),
-			TokenFile: os.Getenv("RASK_OTLP_TOKEN_FILE"),
+			TokenFile: os.Getenv("SJOBOD_OTLP_TOKEN_FILE"),
 		},
 	}
-	if raw := os.Getenv("RASK_WATCH"); raw != "" {
+	if raw := os.Getenv("SJOBOD_WATCH"); raw != "" {
 		if err := json.Unmarshal([]byte(raw), &cfg.Watch); err != nil {
-			return Config{}, fmt.Errorf("RASK_WATCH must map each watched namespace to its projects and warehouses: %w", err)
+			return Config{}, fmt.Errorf("SJOBOD_WATCH must map each watched namespace to its projects and warehouses: %w", err)
 		}
 	}
 
-	if raw := os.Getenv("RASK_RECHECK_SECONDS"); raw != "" {
+	if raw := os.Getenv("SJOBOD_RECHECK_SECONDS"); raw != "" {
 		seconds, err := strconv.Atoi(raw)
 		if err != nil || seconds <= 0 {
-			return Config{}, fmt.Errorf("RASK_RECHECK_SECONDS must be a positive number of seconds, not %q", raw)
+			return Config{}, fmt.Errorf("SJOBOD_RECHECK_SECONDS must be a positive number of seconds, not %q", raw)
 		}
 
 		cfg.Recheck = time.Duration(seconds) * time.Second
@@ -101,9 +101,9 @@ func ConfigFromEnv() (Config, error) {
 	missing := []string{}
 
 	for name, value := range map[string]string{
-		"RASK_CATALOG_URL":        cfg.CatalogURL,
-		"RASK_CATALOG_TOKEN_FILE": cfg.CatalogTokenFile,
-		"POD_NAMESPACE":           cfg.Namespace,
+		"SJOBOD_CATALOG_URL":        cfg.CatalogURL,
+		"SJOBOD_CATALOG_TOKEN_FILE": cfg.CatalogTokenFile,
+		"POD_NAMESPACE":             cfg.Namespace,
 	} {
 		if value == "" {
 			missing = append(missing, name)
@@ -126,7 +126,7 @@ func Run(ctx context.Context, restConfig *rest.Config, cfg Config, log *slog.Log
 		return fmt.Errorf("registering the core kinds: %w", err)
 	}
 
-	if err := raskv1alpha1.AddToScheme(scheme); err != nil {
+	if err := sjobodv1alpha1.AddToScheme(scheme); err != nil {
 		return fmt.Errorf("registering the lakehouse kinds: %w", err)
 	}
 
@@ -176,7 +176,7 @@ func Run(ctx context.Context, restConfig *rest.Config, cfg Config, log *slog.Log
 		return err
 	}
 
-	if err := controller.ObserveReadiness(mgr, otel.Meter("rask.operator")); err != nil {
+	if err := controller.ObserveReadiness(mgr, otel.Meter("sjobod.operator")); err != nil {
 		return err
 	}
 
@@ -211,7 +211,7 @@ func scopeOf(cfg Config) controller.Scope {
 
 // register adds a reconciler of each lakehouse kind to the manager.
 func register(mgr ctrl.Manager, doors *catalog.Client, recheck time.Duration, scope controller.Scope) error {
-	events := mgr.GetEventRecorder("rask-operator")
+	events := mgr.GetEventRecorder("sjobod-operator")
 	reconcilers := []interface{ SetupWithManager(ctrl.Manager) error }{
 		&controller.LakehouseProjectReconciler{Client: mgr.GetClient(), Catalog: doors, Events: events, Recheck: recheck, Scope: scope},
 		&controller.LakehouseWarehouseReconciler{Client: mgr.GetClient(), Catalog: doors, Events: events, Recheck: recheck, Scope: scope},

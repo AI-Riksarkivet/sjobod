@@ -24,9 +24,9 @@ def test_a_split_stem_is_refused_with_both_tags_named(tmp_path: Path) -> None:
         "#!/usr/bin/env bash\n"
         "cat <<'JSON'\n"
         '{"items":[\n'
-        '{"metadata":{"name":"rask-catalog"},"spec":{"template":{"spec":{"containers":['
+        '{"metadata":{"name":"sjobod-catalog"},"spec":{"template":{"spec":{"containers":['
         '{"image":"localhost:5000/lance-rest-catalog:tag-new"}]}}}},\n'
-        '{"metadata":{"name":"rask-maintenance-worker"},"spec":{"template":{"spec":{"containers":['
+        '{"metadata":{"name":"sjobod-maintenance-worker"},"spec":{"template":{"spec":{"containers":['
         '{"image":"localhost:5000/lance-rest-catalog:tag-old"}]}}}}\n'
         "]}\nJSON\n",
         encoding="utf-8",
@@ -42,7 +42,7 @@ def test_a_split_stem_is_refused_with_both_tags_named(tmp_path: Path) -> None:
     )
 
     assert done.returncode == 1, f"a split stem was accepted (rc={done.returncode}); stdout={done.stdout!r} stderr={done.stderr!r}"
-    for expected in ("lance-rest-catalog", "tag-new", "tag-old", "rask-catalog", "rask-maintenance-worker"):
+    for expected in ("lance-rest-catalog", "tag-new", "tag-old", "sjobod-catalog", "sjobod-maintenance-worker"):
         assert expected in done.stderr, f"the refusal does not name {expected!r}, so it cannot be acted on: {done.stderr!r}"
 
 
@@ -56,11 +56,11 @@ def test_a_converged_estate_passes_and_says_so(tmp_path: Path) -> None:
         "#!/usr/bin/env bash\n"
         "cat <<'JSON'\n"
         '{"items":[\n'
-        '{"metadata":{"name":"rask-catalog"},"spec":{"template":{"spec":{"containers":['
+        '{"metadata":{"name":"sjobod-catalog"},"spec":{"template":{"spec":{"containers":['
         '{"image":"localhost:5000/lance-rest-catalog:tag-one"}]}}}},\n'
-        '{"metadata":{"name":"rask-maintenance-worker"},"spec":{"template":{"spec":{"containers":['
+        '{"metadata":{"name":"sjobod-maintenance-worker"},"spec":{"template":{"spec":{"containers":['
         '{"image":"localhost:5000/lance-rest-catalog:tag-one"}]}}}},\n'
-        '{"metadata":{"name":"rask-rustfs"},"spec":{"template":{"spec":{"containers":['
+        '{"metadata":{"name":"sjobod-rustfs"},"spec":{"template":{"spec":{"containers":['
         '{"image":"rustfs/rustfs:1.0.1"}]}}}},\n'
         '{"metadata":{"name":"upstream-store"},"spec":{"template":{"spec":{"containers":['
         '{"image":"rustfs/rustfs:1.0.0-alpha.60"}]}}}}\n'

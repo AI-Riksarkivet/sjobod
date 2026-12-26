@@ -47,11 +47,11 @@ _strip_harness_otlp()
 
 # A governed service refuses to boot with authentication off unless this acknowledges it, and most tests build an app with
 # it off. Set at import because some apps are built during collection; `setdefault` leaves a value the caller set.
-os.environ.setdefault("RASK_INSECURE_ALLOW_UNAUTHENTICATED", "true")
+os.environ.setdefault("SJOBOD_INSECURE_ALLOW_UNAUTHENTICATED", "true")
 
 # `require_env_pair` refuses to sign with a static key pair nobody acknowledged. The suites boot services on one against
 # moto or a local root; a test of the refusal deletes this variable.
-os.environ.setdefault("RASK_INSECURE_ALLOW_STATIC_STORE_KEY", "true")
+os.environ.setdefault("SJOBOD_INSECURE_ALLOW_STATIC_STORE_KEY", "true")
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -63,7 +63,7 @@ def _no_harness_telemetry() -> None:
     _strip_harness_otlp()
 
 
-#: The doors whose callers read a projected token file, `RASK_<DOOR>_IDENTITY_TOKEN_FILE`.
+#: The doors whose callers read a projected token file, `SJOBOD_<DOOR>_IDENTITY_TOKEN_FILE`.
 PROJECTED_TOKEN_DOORS: Final = ("catalog", "lineage")
 
 
@@ -151,15 +151,15 @@ def _projected_identity_tokens(tmp_path: pathlib.Path, monkeypatch: pytest.Monke
     A call whose file is absent is not sent. The contents are not tokens: a test with a real verifier writes a minted one.
     """
     for door in PROJECTED_TOKEN_DOORS:
-        path = tmp_path / f"projected-rask-{door}-token"
-        path.write_text(f"projected-for-rask-{door}")
-        monkeypatch.setenv(f"RASK_{door.upper()}_IDENTITY_TOKEN_FILE", str(path))
+        path = tmp_path / f"projected-sjobod-{door}-token"
+        path.write_text(f"projected-for-sjobod-{door}")
+        monkeypatch.setenv(f"SJOBOD_{door.upper()}_IDENTITY_TOKEN_FILE", str(path))
     store_token = tmp_path / "projected-secret-store-token"
     store_token.write_text("projected-for-the-secret-store")
-    monkeypatch.setenv("RASK_SECRET_STORE_TOKEN_FILE", str(store_token))
+    monkeypatch.setenv("SJOBOD_SECRET_STORE_TOKEN_FILE", str(store_token))
     bus_token = tmp_path / "projected-bus-token"
     bus_token.write_text("projected-for-the-bus")
-    monkeypatch.setenv("RASK_BUS_TOKEN_FILE", str(bus_token))
+    monkeypatch.setenv("SJOBOD_BUS_TOKEN_FILE", str(bus_token))
 
 
 @pytest.fixture
@@ -170,8 +170,8 @@ def secret_store(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
     service's token and a session. A secret the test stored and nothing read fails the test, unless it takes
     `respx_allows_unused_routes`.
     """
-    monkeypatch.setenv("RASK_SECRET_STORE_ADDR", SecretStoreDouble.ADDRESS)
-    monkeypatch.setenv("RASK_SECRET_STORE_ROLE", SecretStoreDouble.ROLE)
+    monkeypatch.setenv("SJOBOD_SECRET_STORE_ADDR", SecretStoreDouble.ADDRESS)
+    monkeypatch.setenv("SJOBOD_SECRET_STORE_ROLE", SecretStoreDouble.ROLE)
     double = SecretStoreDouble()
     with double.router:
         yield double
@@ -516,14 +516,14 @@ def _nkey(prefix: bytes, raw: bytes) -> str:
 
 
 #: The `_schemaURL` of the signature facet: the schema at this version names `canon` 2.
-_SIGNATURE_FACET_SCHEMA = "urn:rask:facets:2.0.0:RaskSignatureRunFacet.json"
+_SIGNATURE_FACET_SCHEMA = "urn:sjobod:facets:2.0.0:SjobodSignatureRunFacet.json"
 
 
 class EventSigner:
     """An Ed25519 identity that signs events, for tests of the doors that verify them.
 
     It is written from the wire format and imports nothing of `lakehouse.events.signing`, so a verifier that agrees only
-    with rask's own signer fails here. The signed bytes are the RFC 8785 form of the whole event with only the facet's
+    with Sjöbod's own signer fails here. The signed bytes are the RFC 8785 form of the whole event with only the facet's
     `signature` member left out, which is what `canon` 2 names.
     """
 
@@ -540,7 +540,7 @@ class EventSigner:
         self.kid = hashlib.sha256(raw_public).hexdigest()[:16]
 
     def sign(self, event: dict, *, on_behalf_of: str | None = None, identity: str | None = None) -> dict:
-        """The event with a `rask_signature` facet on its run facets (a RunEvent) or dataset facets (a DatasetEvent)."""
+        """The event with a `sjobod_signature` facet on its run facets (a RunEvent) or dataset facets (a DatasetEvent)."""
         import copy
 
         signed = copy.deepcopy(event)
@@ -548,7 +548,7 @@ class EventSigner:
         return self._attach(signed, bag.setdefault("facets", {}), on_behalf_of=on_behalf_of, identity=identity)
 
     def sign_control(self, envelope: dict, *, on_behalf_of: str | None = None, identity: str | None = None) -> dict:
-        """The control event with a top-level `rask_signature`, also for an actor rask's own signer refuses to sign for."""
+        """The control event with a top-level `sjobod_signature`, also for an actor Sjöbod's own signer refuses to sign for."""
         import copy
 
         signed = copy.deepcopy(envelope)
@@ -559,7 +559,7 @@ class EventSigner:
         import base64
 
         facet: dict[str, object] = {
-            "_producer": "urn:rask:lakehouse",
+            "_producer": "urn:sjobod:lakehouse",
             "_schemaURL": _SIGNATURE_FACET_SCHEMA,
             "alg": "Ed25519",
             "canon": 2,
@@ -568,7 +568,7 @@ class EventSigner:
         }
         if on_behalf_of is not None:
             facet["onBehalfOf"] = on_behalf_of
-        holder["rask_signature"] = facet
+        holder["sjobod_signature"] = facet
         import rfc8785
 
         facet["signature"] = base64.urlsafe_b64encode(self._key.sign(rfc8785.dumps(signed))).decode().rstrip("=")

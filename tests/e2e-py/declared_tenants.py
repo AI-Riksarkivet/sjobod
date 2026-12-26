@@ -1,4 +1,4 @@
-"""Load-test tenants declared to the rask operator, and how long it takes to converge them and to release them.
+"""Load-test tenants declared to the Sjöbod operator, and how long it takes to converge them and to release them.
 
 The operator admits only `load-*` ids in `NAMESPACE` (`deploy/operator/values-local.yaml`). The resources carry the
 deletion policy Retain, since the catalog refuses the operator's delete of a warehouse that still holds tables. Once
@@ -14,9 +14,9 @@ from chaos import kubectl
 from pydantic import BaseModel
 
 
-NAMESPACE = os.environ.get("RASK_LOAD_OPERATOR_NAMESPACE", "rask-load")
+NAMESPACE = os.environ.get("SJOBOD_LOAD_OPERATOR_NAMESPACE", "sjobod-load")
 #: Both kinds a tenant is declared as, in the form `kubectl get` takes.
-KINDS = "lakehouseprojects.rask.dev,lakehousewarehouses.rask.dev"
+KINDS = "lakehouseprojects.sjobod.dev,lakehousewarehouses.sjobod.dev"
 POLL_SECONDS = 2.0
 
 
@@ -31,13 +31,13 @@ def _tenant(project: str, admin: str) -> list[dict[str, object]]:
     meta = {"name": project, "namespace": NAMESPACE}
     return [
         {
-            "apiVersion": "rask.dev/v1alpha1",
+            "apiVersion": "sjobod.dev/v1alpha1",
             "kind": "LakehouseProject",
             "metadata": meta,
             "spec": {"id": project, "admins": [admin], "deletionPolicy": "Retain"},
         },
         {
-            "apiVersion": "rask.dev/v1alpha1",
+            "apiVersion": "sjobod.dev/v1alpha1",
             "kind": "LakehouseWarehouse",
             "metadata": meta,
             "spec": {"projectRef": {"name": project}, "id": project, "bucket": project, "active": True, "deletionPolicy": "Retain"},

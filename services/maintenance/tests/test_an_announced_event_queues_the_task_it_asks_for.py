@@ -37,12 +37,12 @@ TABLE_UUID = "6f1c2c1e-5b8a-4f3e-9b1d-2a7c0e9d4b11"
 
 def _event(operation: str, *, uri: str | None = URI, uuid: str | None = TABLE_UUID) -> dict[str, Any]:
     """A lineage event in the shape that `catalog.core.lineage_emit.build_write_event` gives it."""
-    output: dict[str, Any] = {"name": "db$t", "namespace": "rask", "facets": {}}
+    output: dict[str, Any] = {"name": "db$t", "namespace": "sjobod", "facets": {}}
     if uri is not None:
         output["facets"]["dataSource"] = {"name": uri, "uri": uri}
     if uuid is not None:
         output = with_dataset_uuids(output, DatasetUuids(table_uuid=uuid), producer="https://example.test/catalog")
-    return {"eventType": "COMPLETE", "run": {"runId": "r-1", "facets": {"rask_lance": {"operation": operation}}}, "outputs": [output]}
+    return {"eventType": "COMPLETE", "run": {"runId": "r-1", "facets": {"sjobod_lance": {"operation": operation}}}, "outputs": [output]}
 
 
 def _body(event: dict[str, Any]) -> bytes:
@@ -265,9 +265,9 @@ def commit_lane(
 
     def _lane(mode: str) -> tuple[Arrivals, _RecordingQueue]:
         for key, value in {
-            "RASK_SIGNATURE_DOORS": mode,
-            "RASK_EVENT_SIGNERS": json.dumps([SIGNER, "service-pipeline-a"]),
-            "RASK_EVENT_DELEGATORS": json.dumps([SIGNER]),
+            "SJOBOD_SIGNATURE_DOORS": mode,
+            "SJOBOD_EVENT_SIGNERS": json.dumps([SIGNER, "service-pipeline-a"]),
+            "SJOBOD_EVENT_DELEGATORS": json.dumps([SIGNER]),
         }.items():
             monkeypatch.setenv(key, value)
         get_settings.cache_clear()
@@ -280,7 +280,7 @@ def commit_lane(
 def _arrived_write() -> dict[str, Any]:
     """A catalog write, made for a person."""
     event = _event("insert")
-    event["run"]["facets"]["rask_author"] = {"name": AUTHOR, "sub": AUTHOR}
+    event["run"]["facets"]["sjobod_author"] = {"name": AUTHOR, "sub": AUTHOR}
     return event
 
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install development fixtures (deploy/fixtures/<name>), each as its own Helm release, before the rask chart.
+# Install development fixtures (deploy/fixtures/<name>), each as its own Helm release, before the Sjöbod chart.
 #
 #   scripts/fixtures.sh <name>... [-- <extra helm args for every fixture named>]
 #   scripts/fixtures.sh --vendor [<name>...]   vendor each local fixture chart's dependencies (all by default), no cluster
@@ -9,7 +9,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 HELM="$ROOT/scripts/helm.sh"
-MARK="rask.dev/fixture=not-for-production"
+MARK="sjobod.dev/fixture=not-for-production"
 
 fixture_names() { local d; for d in "$ROOT"/deploy/fixtures/*/; do d="${d%/}"; printf '%s\n' "${d##*/}"; done; }
 
@@ -22,12 +22,12 @@ fi
 # The kubectl calls below must reach the cluster scripts/helm.sh picks, so this repeats its choice.
 K3S="$HOME/.kube/k3s.yaml"
 if ! "$VENDOR_ONLY" && [ -z "${KUBECONFIG:-}" ] && [ -r "$K3S" ]; then
-  if [ -z "${RASK_EXPECT_CONTEXT:-}" ] || [ "$(KUBECONFIG="$K3S" kubectl config current-context 2>/dev/null || true)" = "$RASK_EXPECT_CONTEXT" ]; then
+  if [ -z "${SJOBOD_EXPECT_CONTEXT:-}" ] || [ "$(KUBECONFIG="$K3S" kubectl config current-context 2>/dev/null || true)" = "$SJOBOD_EXPECT_CONTEXT" ]; then
     export KUBECONFIG="$K3S"
   fi
 fi
-if ! "$VENDOR_ONLY" && [ -n "${RASK_EXPECT_CONTEXT:-}" ] && [ "$(kubectl config current-context)" != "$RASK_EXPECT_CONTEXT" ]; then
-  echo "kubectl's context is $(kubectl config current-context), not $RASK_EXPECT_CONTEXT" >&2; exit 2
+if ! "$VENDOR_ONLY" && [ -n "${SJOBOD_EXPECT_CONTEXT:-}" ] && [ "$(kubectl config current-context)" != "$SJOBOD_EXPECT_CONTEXT" ]; then
+  echo "kubectl's context is $(kubectl config current-context), not $SJOBOD_EXPECT_CONTEXT" >&2; exit 2
 fi
 
 NAMES=()
@@ -179,7 +179,7 @@ for item in items(sys.stdin.read()):
   fi
 
   echo ">> fixture $name: ${SOURCE[*]} as release $RELEASE in $NAMESPACE"
-  # WAIT=false is for a fixture whose pod needs something rask's own install creates, such as the object store's root
+  # WAIT=false is for a fixture whose pod needs something Sjöbod's own install creates, such as the object store's root
   # credential. --reset-values, so nothing an earlier install was given stays on. A failed install has still created the
   # workloads, and the old release's next upgrade would delete them, so they are marked keep below before its status is
   # returned.
@@ -188,7 +188,7 @@ for item in items(sys.stdin.read()):
   installed=0
   "$HELM" upgrade --install "$RELEASE" "${SOURCE[@]}" \
     --namespace "$NAMESPACE" --create-namespace --reset-values "${VALUES[@]}" "${OWN[@]}" "${EXTRA[@]}" \
-    --description "rask fixture: not for production" "${READY[@]}" || installed=$?
+    --description "Sjöbod fixture: not for production" "${READY[@]}" || installed=$?
   for entry in "${REPARENTED[@]}"; do
     IFS=/ read -r kind obj ns old <<<"$entry"
     NS=()
@@ -203,7 +203,7 @@ for item in items(sys.stdin.read()):
     fi
   done
   [ "$installed" -eq 0 ] || exit "$installed"
-  # The mark says everything in the namespace is throwaway, so a namespace shared with rask does not get it.
+  # The mark says everything in the namespace is throwaway, so a namespace shared with Sjöbod does not get it.
   if [ "$SHARED_NAMESPACE" != "true" ]; then
     kubectl label namespace "$NAMESPACE" "$MARK" --overwrite >/dev/null
   fi

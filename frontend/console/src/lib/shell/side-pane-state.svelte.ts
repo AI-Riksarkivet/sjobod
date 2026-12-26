@@ -1,6 +1,6 @@
 import * as v from 'valibot';
 
-const KEY = 'rask-console-side-pane';
+const KEY = 'sjobod-console-side-pane';
 
 export const DEFAULT_WIDTH = 280;
 export const LEAST_WIDTH = 200;

@@ -35,9 +35,9 @@ from maintenance.services.purge import ACTOR
 
 
 #: Maintenance's ServiceAccount: the author of its events, and the identity it signs as.
-IDENTITY = "kubernetes~system:serviceaccount:rask:rask-sa-maintenance"
+IDENTITY = "kubernetes~system:serviceaccount:sjobod:sjobod-sa-maintenance"
 #: The name its key pair is stored under.
-KEY_NAME = "rask-sa-maintenance"
+KEY_NAME = "sjobod-sa-maintenance"
 #: The uuids the catalog minted for `acme$events` and for `acme`.
 UUIDS = DatasetUuids(table_uuid="0d9c6f3e-7b2a-4c1e-9f5d-2a8b3c4d5e6f", namespace_uuid="3f2e1d0c-4b5a-4968-8776-a5b4c3d2e1f0")
 
@@ -68,12 +68,12 @@ def boot(  # noqa: PLR0913 — the fixtures a started, signing worker stands on
     tmp_path: Path,
 ) -> Iterator[Boot]:
     """`boot(seed, keys)` starts what the worker's process starts with, signing on, and answers a client for its probes."""
-    token = tmp_path / "projected-rask-object-store-token"
-    token.write_text("projected-for-rask-object-store")
+    token = tmp_path / "projected-sjobod-object-store-token"
+    token.write_text("projected-for-sjobod-object-store")
     env = {
         "MAINTENANCE_S3_WEB_IDENTITY_TOKEN_FILE": str(token),
         "MAINTENANCE_S3_STS_ENDPOINT": moto_url,
-        "RASK_SIGNING_IDENTITY": IDENTITY,
+        "SJOBOD_SIGNING_IDENTITY": IDENTITY,
         "MAINTENANCE_CATALOG_SERVICE_IDENTITY": IDENTITY,
         "MAINTENANCE_LINEAGE_EMIT_ENABLED": "true",
     }
@@ -144,7 +144,7 @@ def _purge_event(client: TestClient) -> dict[str, Any]:
 def _owed(database: PostgresDatabase) -> list[tuple[str, str, dict[str, Any]]]:
     """Every event waiting to be published, oldest first: its topic, its state and the event."""
     with psycopg.connect(database.url) as connection:
-        rows = connection.execute("SELECT topic, state, body FROM rask.events_owed ORDER BY seq").fetchall()
+        rows = connection.execute("SELECT topic, state, body FROM sjobod.events_owed ORDER BY seq").fetchall()
     return [(topic, state, CloudEvent.model_validate_json(body).data) for topic, state, body in rows]
 
 
@@ -155,7 +155,7 @@ def _signed(event: dict[str, Any], public: str) -> tuple[str, str, str, DatasetU
     try:
         if "run" in event:
             verified = verify_signature(event, source=source, signers=frozenset({IDENTITY}), delegators=frozenset())
-            return verified.identity, event["run"]["facets"]["rask_author"]["sub"], event["eventType"], dataset_uuids(event["outputs"][0])
+            return verified.identity, event["run"]["facets"]["sjobod_author"]["sub"], event["eventType"], dataset_uuids(event["outputs"][0])
         verified = verify_control_signature(event, source=source, signers=frozenset({IDENTITY}), delegators=frozenset())
     except SignatureError as exc:
         return exc.reason

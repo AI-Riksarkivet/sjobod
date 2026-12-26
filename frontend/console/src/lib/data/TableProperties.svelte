@@ -37,7 +37,7 @@
 	const DESCRIPTION = 'description';
 	/** How the column keys that classify data begin. Such a key decides whether the catalog vends the table's bytes, so a
 	 *  writer may not change it. */
-	const CLASSIFYING = 'rask.';
+	const CLASSIFYING = 'sjobod.';
 	const SUBHEAD = 'mt-4 mb-1 text-sm first:mt-0';
 	const FIELD = 'min-w-25 flex-[1_1_140px] font-mono';
 

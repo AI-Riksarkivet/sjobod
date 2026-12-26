@@ -40,7 +40,7 @@ from lakehouse.events.openlineage import (
     version_facet,
     wire,
 )
-from lakehouse.events.openlineage_models import BaseFacet, DatasetEvent, InputDataset, Job, OutputDataset, RaskLanceFacet, Run, RunEvent, StaticDataset
+from lakehouse.events.openlineage_models import BaseFacet, DatasetEvent, InputDataset, Job, OutputDataset, Run, RunEvent, SjobodLanceFacet, StaticDataset
 from lakehouse.events.undelivered import Undelivered
 from lakehouse.governed import fga_ids
 from lakehouse.governed.signing_key import SigningKeyUnavailableError
@@ -50,7 +50,7 @@ from lakehouse.naming import is_safe_project
 
 log = logging.getLogger(__name__)
 
-#: The operation names an event carries in its `rask_lance` facet. Consumers outside this repository match on them.
+#: The operation names an event carries in its `sjobod_lance` facet. Consumers outside this repository match on them.
 CREATE_TABLE = "create_table"
 INSERT = "insert"
 MERGE_INSERT = "merge_insert"
@@ -83,7 +83,7 @@ LIFECYCLE_MARKERS = frozenset({DROP_TABLE, DEREGISTER_TABLE, DECLARE_TABLE, REGI
 #: Operations that commit a version and change neither the table's rows nor its columns.
 NOT_WRITES: Final = frozenset({CREATE_INDEX, DROP_INDEX, COMPACT_TABLE, UPDATE_FIELD_METADATA, UPDATE_SCHEMA_METADATA})
 
-_PRODUCER = "urn:rask:catalog"
+_PRODUCER = "urn:sjobod:catalog"
 
 
 class UuidReader(Protocol):
@@ -163,7 +163,7 @@ def _is_ddl(operation: str) -> bool:
 def _as_dataset_event(write: _Write, *, event_time: str) -> DatasetEvent:
     """The write as a `DatasetEvent`, which has no run.
 
-    The author and `rask_lance` facets go on the dataset, because a notifier reads whom to tell from them.
+    The author and `sjobod_lance` facets go on the dataset, because a notifier reads whom to tell from them.
     """
     facets = {
         **_output_facets_of(write),
@@ -275,8 +275,8 @@ class _Write(BaseModel):
     renamed_from: str | None
 
 
-def _run_lance_of(write: _Write, *, uuids: DatasetUuids | None = None) -> RaskLanceFacet:
-    """The `rask_lance` facet of the write.
+def _run_lance_of(write: _Write, *, uuids: DatasetUuids | None = None) -> SjobodLanceFacet:
+    """The `sjobod_lance` facet of the write.
 
     `uuids` is given when the facet goes on a dataset. The project is what a notifier finds a project's watchers by. The
     originator is the person a service wrote for, and grants nothing.
@@ -307,7 +307,7 @@ def _run_facets_of(write: _Write) -> dict[str, BaseFacet | None]:
 
 
 def _output_facets_of(write: _Write) -> dict[str, BaseFacet | None]:
-    """The facets of the table written, without its `rask_lance` facet."""
+    """The facets of the table written, without its `sjobod_lance` facet."""
     namespace, version, operation, job_namespace = write.namespace, write.version, write.operation, write.job_namespace
     source_uri, schema_fields, catalog_impl, warehouse_uri = write.source_uri, write.schema_fields, write.catalog_impl, write.warehouse_uri
     renamed_from = write.renamed_from

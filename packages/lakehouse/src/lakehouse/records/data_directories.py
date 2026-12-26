@@ -3,7 +3,7 @@
 The order of a deletion is the directories, then the table's base record, then its row. The record names the directories,
 so bytes left there after it is gone are never found again.
 
-A directory is deleted only where its row in `rask.data_directories` holds the table's uuid. A name would not do, since a
+A directory is deleted only where its row in `sjobod.data_directories` holds the table's uuid. A name would not do, since a
 later table may have the name of a dropped one.
 """
 

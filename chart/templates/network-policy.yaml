@@ -186,7 +186,7 @@ spec:
 {{- end }}
 ---
 # The development object store. RustFS serves S3, its admin API and internode RPC on this one port, so only IAM guards the
-# admin API: grant no rask identity `admin:*`.
+# admin API: grant no Sjöbod identity `admin:*`.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -228,7 +228,7 @@ spec:
 ---
 # A published port accepts any source, because the Gateway's pods run in a namespace the chart does not know. The catalog
 # authenticates each request itself.
-{{- range $row := include "rask.apiRoutes" . | fromJsonArray }}
+{{- range $row := include "sjobod.apiRoutes" . | fromJsonArray }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:

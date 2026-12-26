@@ -51,8 +51,8 @@ def _rows() -> bytes:
 def _run(label: str, *inputs: str) -> dict[str, str]:
     """The headers that name a write's run, its UUID derived from `label`, and its `inputs`, each read at version 1."""
     named = [{"table": name.split("$"), "version": 1} for name in inputs]
-    run = {"x-rask-run-id": str(uuid.uuid5(uuid.NAMESPACE_URL, label)), "x-rask-job-namespace": "pipelines", "x-rask-job": "daily"}
-    return {**_ARROW, **run, **({"x-rask-inputs": json.dumps(named)} if named else {})}
+    run = {"x-sjobod-run-id": str(uuid.uuid5(uuid.NAMESPACE_URL, label)), "x-sjobod-job-namespace": "pipelines", "x-sjobod-job": "daily"}
+    return {**_ARROW, **run, **({"x-sjobod-inputs": json.dumps(named)} if named else {})}
 
 
 @pytest.fixture
@@ -217,10 +217,10 @@ def _cleaned_appended_by_a_stock_client(catalog: httpx.Client, url: str) -> None
         table_id=["lance_catalog", "acme", "cleaned"],
         mode="append",
         transaction_properties={
-            "rask.run_id": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a07",
-            "rask.job_namespace": "pipelines",
-            "rask.job": "daily",
-            "rask.inputs": json.dumps([{"table": ["lance_catalog", "acme", "raw"], "version": 1}]),
+            "sjobod.run_id": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a07",
+            "sjobod.job_namespace": "pipelines",
+            "sjobod.job": "daily",
+            "sjobod.inputs": json.dumps([{"table": ["lance_catalog", "acme", "raw"], "version": 1}]),
         },
     )
 
@@ -282,7 +282,7 @@ def test_a_table_whose_door_stopped_after_its_commit_holds_the_erasure(catalog: 
 @pytest.fixture
 def two_connections(monkeypatch: pytest.MonkeyPatch) -> None:
     """Two connections in the catalog's pool, for two requests at once. Ask for it before the catalog."""
-    monkeypatch.setenv("RASK_DATABASE_POOL_SIZE", "2")
+    monkeypatch.setenv("SJOBOD_DATABASE_POOL_SIZE", "2")
 
 
 class _Counter:
@@ -330,7 +330,7 @@ def test_a_table_declared_before_the_release_and_found_after_it_is_listed_late(
 
     with _doors_stop_after_their_commits(monkeypatch):
         with psycopg.connect(catalog_database.url) as holder:
-            holder.execute("LOCK TABLE rask.provenance_declared IN SHARE MODE")
+            holder.execute("LOCK TABLE sjobod.provenance_declared IN SHARE MODE")
             insert = threading.Thread(target=_insert)
             insert.start()
             until_waiting_on_a_lock(catalog_database, 1)
@@ -353,7 +353,7 @@ def test_a_table_declared_before_the_release_and_found_after_it_is_listed_late(
 def _aged_declarations(database_url: str) -> None:
     """Make every declaration older than a door's lease and the grace together."""
     with psycopg.connect(database_url, autocommit=True) as superuser:
-        superuser.execute("UPDATE rask.provenance_declared SET declared_at = declared_at - %s", (timedelta(hours=1),))
+        superuser.execute("UPDATE sjobod.provenance_declared SET declared_at = declared_at - %s", (timedelta(hours=1),))
 
 
 def test_a_commit_that_failed_after_declaring_confirms_no_link_and_holds_the_erasure_through_every_tick(

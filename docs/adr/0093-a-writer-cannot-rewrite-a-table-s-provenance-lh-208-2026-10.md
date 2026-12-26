@@ -9,7 +9,7 @@ table's provenance and its row identity rest on.
 
 **Decision.** `catalog.core.provenance_guard` reserves two things at every write door.
 
-- **Schema metadata under `lineage.*` and `rask.*` is the platform's.** Setting or deleting such a key is refused 400,
+- **Schema metadata under `lineage.*` and `sjobod.*` is the platform's.** Setting or deleting such a key is refused 400,
   whether it arrives as a metadata update, in a create's properties or in a payload's Arrow schema. An overwrite keeps the
   table's own schema metadata, because Lance takes an overwrite's schema from its payload and a bare payload would erase
   it.

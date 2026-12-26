@@ -84,8 +84,8 @@ async def _aged_past(made: datetime, seconds: float) -> None:
 
 def _settings(store: Store, tmp_path: Path) -> MaintenanceSettings:
     """Maintenance's settings on `store`, with a token file it exchanges for the role."""
-    token = tmp_path / "projected-rask-object-store-token"
-    token.write_text("projected-for-rask-object-store")
+    token = tmp_path / "projected-sjobod-object-store-token"
+    token.write_text("projected-for-sjobod-object-store")
     return MaintenanceSettings(
         s3_bucket=store.swept,
         s3_endpoint=store.url,

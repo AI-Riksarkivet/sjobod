@@ -17,9 +17,9 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	raskv1alpha1 "rask.dev/operator/api/v1alpha1"
-	"rask.dev/operator/internal/catalog"
-	"rask.dev/operator/internal/controller"
+	sjobodv1alpha1 "sjobod.dev/operator/api/v1alpha1"
+	"sjobod.dev/operator/internal/catalog"
+	"sjobod.dev/operator/internal/controller"
 )
 
 const (
@@ -28,10 +28,10 @@ const (
 	rungWriter    = "writer"
 )
 
-func applyGrant(t *testing.T, ns, name string, spec raskv1alpha1.LakehouseGrantSpec) client.ObjectKey {
+func applyGrant(t *testing.T, ns, name string, spec sjobodv1alpha1.LakehouseGrantSpec) client.ObjectKey {
 	t.Helper()
 
-	resource := &raskv1alpha1.LakehouseGrant{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}, Spec: spec}
+	resource := &sjobodv1alpha1.LakehouseGrant{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}, Spec: spec}
 	if err := admin.Create(t.Context(), resource); err != nil {
 		t.Fatalf("applying %s/%s: %v", ns, name, err)
 	}
@@ -40,10 +40,10 @@ func applyGrant(t *testing.T, ns, name string, spec raskv1alpha1.LakehouseGrantS
 }
 
 // grantReady waits until the grant resource reports Ready for its generation, and is the grant it reports made.
-func grantReady(t *testing.T, key client.ObjectKey) raskv1alpha1.GrantedObject {
+func grantReady(t *testing.T, key client.ObjectKey) sjobodv1alpha1.GrantedObject {
 	t.Helper()
 
-	resource, _ := conditionOf[raskv1alpha1.LakehouseGrant](t, key, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
+	resource, _ := conditionOf[sjobodv1alpha1.LakehouseGrant](t, key, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
 	if resource.Status.Granted == nil {
 		t.Fatalf("%s is Ready and reports no grant", key)
 	}
@@ -67,16 +67,16 @@ func changeNamespace(t *testing.T, id, action string) {
 	}
 }
 
-func onProject(name string) raskv1alpha1.GrantTarget {
-	return raskv1alpha1.GrantTarget{ProjectRef: &raskv1alpha1.ProjectReference{Name: name}}
+func onProject(name string) sjobodv1alpha1.GrantTarget {
+	return sjobodv1alpha1.GrantTarget{ProjectRef: &sjobodv1alpha1.ProjectReference{Name: name}}
 }
 
-func onWarehouse(name string) raskv1alpha1.GrantTarget {
-	return raskv1alpha1.GrantTarget{WarehouseRef: &raskv1alpha1.WarehouseReference{Name: name}}
+func onWarehouse(name string) sjobodv1alpha1.GrantTarget {
+	return sjobodv1alpha1.GrantTarget{WarehouseRef: &sjobodv1alpha1.WarehouseReference{Name: name}}
 }
 
-func onNamespace(warehouse string, path ...string) raskv1alpha1.GrantTarget {
-	return raskv1alpha1.GrantTarget{Namespace: &raskv1alpha1.NamespaceTarget{WarehouseRef: raskv1alpha1.WarehouseReference{Name: warehouse}, Path: path}}
+func onNamespace(warehouse string, path ...string) sjobodv1alpha1.GrantTarget {
+	return sjobodv1alpha1.GrantTarget{Namespace: &sjobodv1alpha1.NamespaceTarget{WarehouseRef: sjobodv1alpha1.WarehouseReference{Name: warehouse}, Path: path}}
 }
 
 // heldUntil waits until the catalog's holding of the tuple is as wanted.
@@ -102,7 +102,7 @@ func TestAGrantOnAProjectAWarehouseAndANamespaceGivesAPersonAMachineOrARoleItsRu
 	// action of the door the grant goes through.
 	cases := []struct {
 		name   string
-		spec   raskv1alpha1.LakehouseGrantSpec
+		spec   sjobodv1alpha1.LakehouseGrantSpec
 		user   string
 		holder string
 		kind   string
@@ -110,22 +110,22 @@ func TestAGrantOnAProjectAWarehouseAndANamespaceGivesAPersonAMachineOrARoleItsRu
 	}{
 		{
 			"member-bob",
-			raskv1alpha1.LakehouseGrantSpec{Target: onProject("grant-home"), Relation: "member", Principal: bob},
+			sjobodv1alpha1.LakehouseGrantSpec{Target: onProject("grant-home"), Relation: "member", Principal: bob},
 			catalog.UserOf(bob), catalog.UserOf(bob), "project:lane-grant", auditMemberGrant,
 		},
 		{
 			"describer-pipeline",
-			raskv1alpha1.LakehouseGrantSpec{Target: onProject("grant-home"), Relation: rungDescriber, Principal: pipeline},
+			sjobodv1alpha1.LakehouseGrantSpec{Target: onProject("grant-home"), Relation: rungDescriber, Principal: pipeline},
 			catalog.UserOf(pipeline), catalog.UserOf(pipeline), "project:lane-grant", auditAccessGrant,
 		},
 		{
 			"reader-pipeline",
-			raskv1alpha1.LakehouseGrantSpec{Target: onWarehouse("grant-home-wh"), Relation: rungReader, Principal: pipeline},
+			sjobodv1alpha1.LakehouseGrantSpec{Target: onWarehouse("grant-home-wh"), Relation: rungReader, Principal: pipeline},
 			catalog.UserOf(pipeline), catalog.UserOf(pipeline), "warehouse:", auditAccessGrant,
 		},
 		{
 			"writer-readers",
-			raskv1alpha1.LakehouseGrantSpec{Target: onNamespace("grant-home-wh", "raw"), Relation: rungWriter, RoleRef: &raskv1alpha1.RoleReference{Name: "grant-readers"}},
+			sjobodv1alpha1.LakehouseGrantSpec{Target: onNamespace("grant-home-wh", "raw"), Relation: rungWriter, RoleRef: &sjobodv1alpha1.RoleReference{Name: "grant-readers"}},
 			"role:" + roleID + "#assignee", catalog.UserOf(carol), "namespace:", auditAccessGrant,
 		},
 	}
@@ -221,11 +221,11 @@ func allowed(t *testing.T, user, relation, object string) bool {
 func TestAGrantOnANamespaceWaitsForItAndIsMadeAgainWhenItIsCreatedAgain(t *testing.T) {
 	t.Parallel()
 	declareWarehouse(t, "grant-later-home", "lane-grant-later")
-	key := applyGrant(t, namespace, "later-reader", raskv1alpha1.LakehouseGrantSpec{
+	key := applyGrant(t, namespace, "later-reader", sjobodv1alpha1.LakehouseGrantSpec{
 		Target: onNamespace("grant-later-home-wh", "later"), Relation: rungReader, Principal: bob,
 	})
 
-	conditionOf[raskv1alpha1.LakehouseGrant](t, key, controller.ConditionWaiting, metav1.ConditionTrue, controller.ReasonNamespaceMissing)
+	conditionOf[sjobodv1alpha1.LakehouseGrant](t, key, controller.ConditionWaiting, metav1.ConditionTrue, controller.ReasonNamespaceMissing)
 
 	changeNamespace(t, "lane-grant-later-wh$later", "create")
 	first := tuple{User: catalog.UserOf(bob), Relation: rungReader, Object: grantReady(t, key).Object}
@@ -236,7 +236,7 @@ func TestAGrantOnANamespaceWaitsForItAndIsMadeAgainWhenItIsCreatedAgain(t *testi
 	changeNamespace(t, "lane-grant-later-wh$later", "create")
 
 	for deadline := time.Now().Add(settle); time.Now().Before(deadline); time.Sleep(time.Second) {
-		var resource raskv1alpha1.LakehouseGrant
+		var resource sjobodv1alpha1.LakehouseGrant
 		if err := admin.Get(t.Context(), key, &resource); err != nil {
 			t.Fatal(err)
 		}
@@ -258,11 +258,11 @@ func TestARungTheModelDoesNotAdmitForThePrincipalIsRefusedShownAndItsResourceSti
 	roleID := roleReady(t, applyRole(t, namespace, "grant-deciders", inProject("grant-refused-home", "deciders", bob)))
 
 	// A decision rung names one account, never a role's members.
-	key := applyGrant(t, namespace, "decider-role", raskv1alpha1.LakehouseGrantSpec{
-		Target: onProject("grant-refused-home"), Relation: "decider", RoleRef: &raskv1alpha1.RoleReference{Name: "grant-deciders"},
+	key := applyGrant(t, namespace, "decider-role", sjobodv1alpha1.LakehouseGrantSpec{
+		Target: onProject("grant-refused-home"), Relation: "decider", RoleRef: &sjobodv1alpha1.RoleReference{Name: "grant-deciders"},
 	})
 
-	_, ready := conditionOf[raskv1alpha1.LakehouseGrant](t, key, controller.ConditionReady, metav1.ConditionFalse, controller.ReasonRefused)
+	_, ready := conditionOf[sjobodv1alpha1.LakehouseGrant](t, key, controller.ConditionReady, metav1.ConditionFalse, controller.ReasonRefused)
 	if !strings.Contains(ready.Message, "cannot name") {
 		t.Errorf("Ready says %q, want the catalog's refusal of the rung for a role", ready.Message)
 	}
@@ -273,14 +273,14 @@ func TestARungTheModelDoesNotAdmitForThePrincipalIsRefusedShownAndItsResourceSti
 	}
 
 	// The revoke is refused as the grant was, and a resource git removes still goes.
-	remove[raskv1alpha1.LakehouseGrant](t, key)
-	gone[raskv1alpha1.LakehouseGrant](t, key)
+	remove[sjobodv1alpha1.LakehouseGrant](t, key)
+	gone[sjobodv1alpha1.LakehouseGrant](t, key)
 }
 
 func TestAGrantRevokedBehindTheDeclarationIsReportedAndMadeAgain(t *testing.T) {
 	t.Parallel()
 	declareWarehouse(t, "grant-drift-home", "lane-grant-drift")
-	key := applyGrant(t, namespace, "drift-reader", raskv1alpha1.LakehouseGrantSpec{
+	key := applyGrant(t, namespace, "drift-reader", sjobodv1alpha1.LakehouseGrantSpec{
 		Target: onWarehouse("grant-drift-home-wh"), Relation: rungReader, Principal: bob,
 	})
 	want := tuple{User: catalog.UserOf(bob), Relation: rungReader, Object: grantReady(t, key).Object}
@@ -289,7 +289,7 @@ func TestAGrantRevokedBehindTheDeclarationIsReportedAndMadeAgain(t *testing.T) {
 		t.Fatalf("deleting %+v at the raw tuple door answered %d", want, status)
 	}
 
-	conditionOf[raskv1alpha1.LakehouseGrant](t, key, controller.ConditionDrifted, metav1.ConditionFalse, controller.ReasonCorrected)
+	conditionOf[sjobodv1alpha1.LakehouseGrant](t, key, controller.ConditionDrifted, metav1.ConditionFalse, controller.ReasonCorrected)
 
 	if note := driftRecorded(t, key); !strings.Contains(note, "revoked") {
 		t.Errorf("the Drifted event says %q, want it saying the grant had been revoked", note)
@@ -307,18 +307,18 @@ func TestDeletingAGrantResourceRevokesItsGrantAndLeavesTheSameGrantMadeAtADoor(t
 		t.Fatalf("granting %v at the warehouse's access door answered %d", door, status)
 	}
 
-	kept := applyGrant(t, namespace, "ending-writer", raskv1alpha1.LakehouseGrantSpec{
+	kept := applyGrant(t, namespace, "ending-writer", sjobodv1alpha1.LakehouseGrantSpec{
 		Target: onWarehouse("grant-ending-home-wh"), Relation: rungWriter, Principal: bob,
 	})
-	revoked := applyGrant(t, namespace, "ending-reader", raskv1alpha1.LakehouseGrantSpec{
+	revoked := applyGrant(t, namespace, "ending-reader", sjobodv1alpha1.LakehouseGrantSpec{
 		Target: onWarehouse("grant-ending-home-wh"), Relation: rungReader, Principal: pipeline,
 	})
 	object := grantReady(t, kept).Object
 	grantReady(t, revoked)
 
 	for _, key := range []client.ObjectKey{kept, revoked} {
-		remove[raskv1alpha1.LakehouseGrant](t, key)
-		gone[raskv1alpha1.LakehouseGrant](t, key)
+		remove[sjobodv1alpha1.LakehouseGrant](t, key)
+		gone[sjobodv1alpha1.LakehouseGrant](t, key)
 	}
 
 	heldUntil(t, tuple{User: catalog.UserOf(pipeline), Relation: rungReader, Object: object}, false)
@@ -337,35 +337,35 @@ func TestAGrantIsRevokedThoughEveryResourceItNamesIsDeletedBeforeIt(t *testing.T
 	warehouse := client.ObjectKey{Namespace: namespace, Name: "grant-first-home-wh"}
 	role := client.ObjectKey{Namespace: namespace, Name: "grant-first-role"}
 
-	onTheProject := applyGrant(t, namespace, "first-describer", raskv1alpha1.LakehouseGrantSpec{
+	onTheProject := applyGrant(t, namespace, "first-describer", sjobodv1alpha1.LakehouseGrantSpec{
 		Target: onProject(project.Name), Relation: rungDescriber, Principal: pipeline,
 	})
-	onTheWarehouse := applyGrant(t, namespace, "first-reader", raskv1alpha1.LakehouseGrantSpec{
+	onTheWarehouse := applyGrant(t, namespace, "first-reader", sjobodv1alpha1.LakehouseGrantSpec{
 		Target: onWarehouse(warehouse.Name), Relation: rungReader, Principal: pipeline,
 	})
-	toTheRole := applyGrant(t, namespace, "first-writer", raskv1alpha1.LakehouseGrantSpec{
-		Target: onWarehouse(warehouse.Name), Relation: rungWriter, RoleRef: &raskv1alpha1.RoleReference{Name: role.Name},
+	toTheRole := applyGrant(t, namespace, "first-writer", sjobodv1alpha1.LakehouseGrantSpec{
+		Target: onWarehouse(warehouse.Name), Relation: rungWriter, RoleRef: &sjobodv1alpha1.RoleReference{Name: role.Name},
 	})
 	described := tuple{User: catalog.UserOf(pipeline), Relation: rungDescriber, Object: grantReady(t, onTheProject).Object}
 	read := tuple{User: catalog.UserOf(pipeline), Relation: rungReader, Object: grantReady(t, onTheWarehouse).Object}
 	written := tuple{User: "role:" + roleID + "#assignee", Relation: rungWriter, Object: grantReady(t, toTheRole).Object}
 
-	remove[raskv1alpha1.LakehouseProject](t, project)
-	remove[raskv1alpha1.LakehouseWarehouse](t, warehouse)
-	remove[raskv1alpha1.LakehouseRole](t, role)
+	remove[sjobodv1alpha1.LakehouseProject](t, project)
+	remove[sjobodv1alpha1.LakehouseWarehouse](t, warehouse)
+	remove[sjobodv1alpha1.LakehouseRole](t, role)
 
-	waitsFor[raskv1alpha1.LakehouseRole](t, role, "grant first-writer")
-	waitsFor[raskv1alpha1.LakehouseWarehouse](t, warehouse, "grant first-reader, grant first-writer")
-	remove[raskv1alpha1.LakehouseGrant](t, onTheWarehouse)
+	waitsFor[sjobodv1alpha1.LakehouseRole](t, role, "grant first-writer")
+	waitsFor[sjobodv1alpha1.LakehouseWarehouse](t, warehouse, "grant first-reader, grant first-writer")
+	remove[sjobodv1alpha1.LakehouseGrant](t, onTheWarehouse)
 	unreported(t, toTheRole)
-	remove[raskv1alpha1.LakehouseGrant](t, toTheRole)
-	gone[raskv1alpha1.LakehouseWarehouse](t, warehouse)
-	gone[raskv1alpha1.LakehouseRole](t, role)
+	remove[sjobodv1alpha1.LakehouseGrant](t, toTheRole)
+	gone[sjobodv1alpha1.LakehouseWarehouse](t, warehouse)
+	gone[sjobodv1alpha1.LakehouseRole](t, role)
 
-	waitsFor[raskv1alpha1.LakehouseProject](t, project, "grant first-describer")
+	waitsFor[sjobodv1alpha1.LakehouseProject](t, project, "grant first-describer")
 	unreported(t, onTheProject)
-	remove[raskv1alpha1.LakehouseGrant](t, onTheProject)
-	gone[raskv1alpha1.LakehouseProject](t, project)
+	remove[sjobodv1alpha1.LakehouseGrant](t, onTheProject)
+	gone[sjobodv1alpha1.LakehouseProject](t, project)
 
 	for _, grant := range []tuple{described, read, written} {
 		if slices.Contains(tuplesOn(t, grant.Object), grant) {
@@ -380,18 +380,18 @@ func TestAGrantOnANamespaceOfADeactivatedWarehouseEndsWithBothResources(t *testi
 	changeNamespace(t, "lane-grant-inactive-wh$raw", "create")
 
 	warehouse := client.ObjectKey{Namespace: namespace, Name: "grant-inactive-home-wh"}
-	key := applyGrant(t, namespace, "inactive-reader", raskv1alpha1.LakehouseGrantSpec{
+	key := applyGrant(t, namespace, "inactive-reader", sjobodv1alpha1.LakehouseGrantSpec{
 		Target: onNamespace(warehouse.Name, "raw"), Relation: rungReader, Principal: pipeline,
 	})
 	read := tuple{User: catalog.UserOf(pipeline), Relation: rungReader, Object: grantReady(t, key).Object}
 
-	editWarehouse(t, warehouse, func(s *raskv1alpha1.LakehouseWarehouseSpec) { s.Active = false })
+	editWarehouse(t, warehouse, func(s *sjobodv1alpha1.LakehouseWarehouseSpec) { s.Active = false })
 	warehouseReady(t, warehouse)
 
-	remove[raskv1alpha1.LakehouseWarehouse](t, warehouse)
-	remove[raskv1alpha1.LakehouseGrant](t, key)
-	gone[raskv1alpha1.LakehouseGrant](t, key)
-	gone[raskv1alpha1.LakehouseWarehouse](t, warehouse)
+	remove[sjobodv1alpha1.LakehouseWarehouse](t, warehouse)
+	remove[sjobodv1alpha1.LakehouseGrant](t, key)
+	gone[sjobodv1alpha1.LakehouseGrant](t, key)
+	gone[sjobodv1alpha1.LakehouseWarehouse](t, warehouse)
 
 	if slices.Contains(tuplesOn(t, read.Object), read) {
 		t.Errorf("the catalog still holds %+v after the resource that declared it was deleted", read)
@@ -404,7 +404,7 @@ func TestAGrantOnANamespaceOfADeactivatedWarehouseEndsWithBothResources(t *testi
 func unreported(t *testing.T, key client.ObjectKey) {
 	t.Helper()
 
-	var grant raskv1alpha1.LakehouseGrant
+	var grant sjobodv1alpha1.LakehouseGrant
 	if err := admin.Get(t.Context(), key, &grant); err != nil {
 		t.Fatal(err)
 	}
@@ -443,22 +443,22 @@ func waitsFor[T any, P declaring[T]](t *testing.T, key client.ObjectKey, depende
 
 func TestAGrantsTargetRungAndPrincipalAreFixedAfterCreation(t *testing.T) {
 	t.Parallel()
-	key := applyGrant(t, elsewhere, "fixed-grant", raskv1alpha1.LakehouseGrantSpec{Target: onProject("anything"), Relation: rungDescriber, Principal: bob})
+	key := applyGrant(t, elsewhere, "fixed-grant", sjobodv1alpha1.LakehouseGrantSpec{Target: onProject("anything"), Relation: rungDescriber, Principal: bob})
 
 	edits := []struct {
 		name   string
-		change func(*raskv1alpha1.LakehouseGrantSpec)
+		change func(*sjobodv1alpha1.LakehouseGrantSpec)
 	}{
-		{"target", func(s *raskv1alpha1.LakehouseGrantSpec) { s.Target = onWarehouse("anything") }},
-		{"relation", func(s *raskv1alpha1.LakehouseGrantSpec) { s.Relation = "modifier" }},
-		{"principal", func(s *raskv1alpha1.LakehouseGrantSpec) { s.Principal = pipeline }},
+		{"target", func(s *sjobodv1alpha1.LakehouseGrantSpec) { s.Target = onWarehouse("anything") }},
+		{"relation", func(s *sjobodv1alpha1.LakehouseGrantSpec) { s.Relation = "modifier" }},
+		{"principal", func(s *sjobodv1alpha1.LakehouseGrantSpec) { s.Principal = pipeline }},
 	}
 
 	for _, edit := range edits {
 		t.Run(edit.name, func(t *testing.T) {
 			t.Parallel()
 
-			var resource raskv1alpha1.LakehouseGrant
+			var resource sjobodv1alpha1.LakehouseGrant
 			if err := admin.Get(t.Context(), key, &resource); err != nil {
 				t.Fatal(err)
 			}
@@ -519,14 +519,14 @@ func TestEachGrantAndRevokeIsAnnouncedAsADoorsGrantIs(t *testing.T) {
 	declareWarehouse(t, "grant-told-home", "lane-grant-told")
 
 	_, cursor := eventsAfter(t, 0)
-	key := applyGrant(t, namespace, "told-reader", raskv1alpha1.LakehouseGrantSpec{
+	key := applyGrant(t, namespace, "told-reader", sjobodv1alpha1.LakehouseGrantSpec{
 		Target: onWarehouse("grant-told-home-wh"), Relation: rungReader, Principal: bob,
 	})
 	object := grantReady(t, key).Object
 	announced(t, cursor, "grant_added", catalog.UserOf(bob), rungReader, object)
 
 	_, cursor = eventsAfter(t, cursor)
-	remove[raskv1alpha1.LakehouseGrant](t, key)
-	gone[raskv1alpha1.LakehouseGrant](t, key)
+	remove[sjobodv1alpha1.LakehouseGrant](t, key)
+	gone[sjobodv1alpha1.LakehouseGrant](t, key)
 	announced(t, cursor, "grant_revoked", catalog.UserOf(bob), rungReader, object)
 }

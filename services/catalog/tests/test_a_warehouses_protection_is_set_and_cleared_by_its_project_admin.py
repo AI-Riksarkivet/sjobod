@@ -20,7 +20,7 @@ NOT_FOUND = (404, "application/problem+json", 1)
 def estate(request: pytest.FixtureRequest) -> Any:
     """acme, made by alice, and its warehouse: dave a second admin of acme, bob the warehouse's owner, carol a member."""
     catalog = request.getfixturevalue("governed_catalog")
-    catalog.store.write((catalog.person(ADMIN), "admin", "estate:rask"))
+    catalog.store.write((catalog.person(ADMIN), "admin", "estate:sjobod"))
     made = catalog.client.post("/management/v1/projects", json={"id": PROJECT}, headers=catalog.bearer(ADMIN))
     assert made.status_code == 200, made.text
     catalog.serve_warehouse({"id": WAREHOUSE, "project": PROJECT})

@@ -162,7 +162,7 @@ export const TABLES: Readonly<Record<TableName, Table>> = {
 			file('sound', 'The recording as it was made'),
 			column('seconds', 'float64'),
 			column('sample_rate', 'int32'),
-			column('speaker', 'utf8', { nullable: true, metadata: { 'rask.classification': 'pii' } }),
+			column('speaker', 'utf8', { nullable: true, metadata: { 'sjobod.classification': 'pii' } }),
 		],
 		versions: [
 			{ at: at(14, '08:30'), operation: 'create_table', added: 420, author: INGEST, job: 'ingest' },

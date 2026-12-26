@@ -95,5 +95,5 @@ reported as drift in every audit, and the trash purge then never runs.
 
 ## `{{- include "lance.databaseEnv" (list $root "maintenance") | nindent 0 }}`
 
-Maintenance reads the catalog's database as `rask_maintenance` (ADR 0230 §8). A replica runs one task at a time, so its pool
+Maintenance reads the catalog's database as `sjobod_maintenance` (ADR 0230 §8). A replica runs one task at a time, so its pool
 is `postgres.catalog.pool.maintenanceSize` and needs one connection.

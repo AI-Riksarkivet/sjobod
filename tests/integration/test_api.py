@@ -419,10 +419,10 @@ def _read_from_a_branch(client: TestClient, monkeypatch: pytest.MonkeyPatch, roo
         )
     assert client.post("/v1/table/lance_catalog$db$src/branches/create", json={"name": "feed"}).status_code == 200
     run = {
-        "x-rask-run-id": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a07",
-        "x-rask-job-namespace": "pipelines",
-        "x-rask-job": "nightly",
-        "x-rask-inputs": json.dumps([{"table": ["lance_catalog", "db", "src"], "version": 1, "branch": "feed"}]),
+        "x-sjobod-run-id": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a07",
+        "x-sjobod-job-namespace": "pipelines",
+        "x-sjobod-job": "nightly",
+        "x-sjobod-inputs": json.dumps([{"table": ["lance_catalog", "db", "src"], "version": 1, "branch": "feed"}]),
     }
     monkeypatch.setattr("catalog.api.dependencies.table_claims", _InputResolvedOncePanics())
     return client.post(
@@ -606,7 +606,7 @@ def test_a_tables_policy_describe_says_what_governs_it_now(real_ns_client: TestC
 @pytest.fixture
 def pooling_two(catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch) -> PostgresDatabase:
     """The catalog's database with a pool of two, so that two requests can each hold a connection."""
-    monkeypatch.setenv("RASK_DATABASE_POOL_SIZE", "2")
+    monkeypatch.setenv("SJOBOD_DATABASE_POOL_SIZE", "2")
     return catalog_database
 
 
@@ -754,7 +754,7 @@ def test_project_policies_list_scopes_to_the_projects_own_buckets(client: TestCl
     seeding.put_policy(catalog_database.url, {"kind": "table", "id": "wh-a$db$t", "uuid": renamed, "location": location, "retention_days": 7})
     seeding.put_policy(catalog_database.url, {"kind": "table", "id": "wh-z$rival$t", "uuid": str(uuid4()), "retention_days": 1})
 
-    with statements_naming("rask.maintenance_policies") as ran:
+    with statements_naming("sjobod.maintenance_policies") as ran:
         body = _list_policies_for(client, "acme")
     assert [p["id"] for p in body["policies"]] == ["wh-a$db$u"]
     assert (body["buckets"], body["warehouses"]) == (["acme-wh"], ["wh-a"])

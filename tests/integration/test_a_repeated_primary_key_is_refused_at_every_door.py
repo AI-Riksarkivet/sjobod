@@ -90,7 +90,7 @@ def _two_inserts_of_one_new_key(client: TestClient, _location: str, context: dic
         # An insert that names a run is committed another way, which must check the key in a race too.
         pytest.param(
             lambda c, location: _two_inserts_of_one_new_key(
-                c, location, {"x-rask-run-id": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a07", "x-rask-job-namespace": "pipelines", "x-rask-job": "nightly"}
+                c, location, {"x-sjobod-run-id": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a07", "x-sjobod-job-namespace": "pipelines", "x-sjobod-job": "nightly"}
             ),
             True,
             [200, 400],

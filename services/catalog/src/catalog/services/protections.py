@@ -1,4 +1,4 @@
-"""Deletion protection of a table or a namespace, kept on the object's row (`rask.governed_objects`).
+"""Deletion protection of a table or a namespace, kept on the object's row (`sjobod.governed_objects`).
 
 A namespace with no row is not protected. Its row is written by the first change that needs one.
 """

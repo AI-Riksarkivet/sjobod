@@ -12,7 +12,7 @@ A policy naming a bucket that does not exist would be accepted and grant nothing
 
 There are two Jobs. The first provisions, before an upgrade's pods start, because a pod whose account names no policy
 cannot start. The second provisions again with `--prune`, after the pods are replaced. It removes every user but the root
-and every policy of rask's that git no longer declares. Pruning earlier would cut off the old pods, which still use those
+and every policy of Sjöbod's that git no longer declares. Pruning earlier would cut off the old pods, which still use those
 policies.
 
 On an install the first Job is a plain object, because it waits for a root credential that the release itself creates.
@@ -28,7 +28,7 @@ After `openfga-model`, whose weight is 0.
 
 ## `backoffLimit: 20`
 
-On an empty cluster the store starts after this Job's first pods, because its root credential exists only once rask is
+On an empty cluster the store starts after this Job's first pods, because its root credential exists only once Sjöbod is
 installed. Each pod's wait for the store is bounded, and twenty retries outlast that start.
 
 ## `ttlSecondsAfterFinished: 3600`

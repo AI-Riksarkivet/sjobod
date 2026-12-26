@@ -117,7 +117,9 @@ async def test_the_catalog_writes_the_planned_edges_and_the_pass_reports_what_it
     report = await _run(_settings())
 
     assert json.loads(asked.calls.last.request.content) == {"warehouses": ["acme-bucket"]}
-    assert [(t.user, t.relation, t.object, t.justified_by) for t in report.written] == [(*edge, "rask.warehouses/acme-bucket") for edge in _link("acme-bucket")]
+    assert [(t.user, t.relation, t.object, t.justified_by) for t in report.written] == [
+        (*edge, "sjobod.warehouses/acme-bucket") for edge in _link("acme-bucket")
+    ]
 
 
 @pytest.mark.asyncio

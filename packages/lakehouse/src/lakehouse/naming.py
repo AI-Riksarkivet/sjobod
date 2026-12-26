@@ -13,11 +13,11 @@ CATALOG_DELIMITER: Final = "$"
 
 #: The prefix of every key only the platform writes: in metadata, table config, namespace properties, commit properties and
 #: label names. Every door that takes a caller's keys must refuse it.
-PLATFORM_PREFIX: Final = "rask."
+PLATFORM_PREFIX: Final = "sjobod."
 
 
 #: The property DescribeTable and DescribeNamespace answer an object's uuid under. A caller cannot set it.
-UUID_PROPERTY: Final = "rask.uuid"
+UUID_PROPERTY: Final = "sjobod.uuid"
 
 
 def is_canonical_uuid(value: str) -> bool:

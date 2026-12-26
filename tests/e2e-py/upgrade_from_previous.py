@@ -58,12 +58,12 @@ SEE: Final = "can_get_metadata"
 #: The action an access question asks about, by the kind of its object.
 ASKED_ACTION: Final = frozendict(namespace=SEE, table=READ)
 #: The catalog's default names for the estate and the estate's own warehouse in the authorization store.
-ESTATE_ROOT, ESTATE_WAREHOUSE = "estate:rask", "warehouse:lance_catalog"
+ESTATE_ROOT, ESTATE_WAREHOUSE = "estate:sjobod", "warehouse:lance_catalog"
 #: The development Dex's user for each part. The analyst reads through a role and the reader through a direct grant, the
 #: grantee is granted during the rollout, and the stranger never.
 PEOPLE: Final = frozendict(
     admin="alice@example.com",
-    pipeline="publisher@rask.internal",
+    pipeline="publisher@sjobod.internal",
     analyst="dave@example.com",
     reader="erin@example.com",
     grantee="carol@example.com",
@@ -390,7 +390,7 @@ def seed(dex: str, catalog: str) -> Seeded:
     admin.call("POST", "/management/v1/projects", json={"id": PROJECT})
     admin.call("POST", "/management/v1/warehouses", json={"id": PROJECT, "project": PROJECT, "delete_profile": {"mode": "soft", "grace_days": GRACE_DAYS}})
     admin.call("POST", f"/v1/namespace/{path(RAW)}/create", json={"properties": {}})
-    admin.call("POST", f"/v1/namespace/{path(CURATED)}/create", json={"properties": {"rask.requires_run": "true"}})
+    admin.call("POST", f"/v1/namespace/{path(CURATED)}/create", json={"properties": {"sjobod.requires_run": "true"}})
     for name in NAMESPACES:
         admin.call("POST", f"/management/v1/namespace/{path(name)}/access/grant", json={"user": people["pipeline"], "relation": "writer"})
     role = str(admin.call("POST", f"/management/v1/projects/{PROJECT}/roles", json={"name": ROLE})["id"])

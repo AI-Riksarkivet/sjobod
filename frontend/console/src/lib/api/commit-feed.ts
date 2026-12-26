@@ -22,7 +22,7 @@ export type CommitPage = v.InferOutput<typeof CommitPageSchema>;
 export type CommitEntry = CommitPage['events'][number];
 
 const FacetsSchema = v.looseObject({
-	rask_lance: v.optional(
+	sjobod_lance: v.optional(
 		v.looseObject({
 			operation: v.optional(v.string()),
 			version: v.optional(v.number()),
@@ -30,7 +30,7 @@ const FacetsSchema = v.looseObject({
 			tableUuid: v.optional(v.string()),
 		}),
 	),
-	rask_author: v.optional(v.looseObject({ sub: v.optional(v.string()) })),
+	sjobod_author: v.optional(v.looseObject({ sub: v.optional(v.string()) })),
 	// A rename is a dataset change on the new name whose standard facet names the old one.
 	lifecycleStateChange: v.optional(
 		v.looseObject({
@@ -111,12 +111,12 @@ export function readCommit(entry: CommitEntry): Commit {
 		id,
 		at: time ?? data.eventTime ?? null,
 		failed: data.eventType === 'FAIL',
-		operation: facets?.rask_lance?.operation ?? data.eventType ?? 'event',
+		operation: facets?.sjobod_lance?.operation ?? data.eventType ?? 'event',
 		tables: data.outputs?.map((output) => output.name) ?? (data.dataset ? [data.dataset.name] : []),
-		uuid: written?.facets?.rask_lance?.tableUuid ?? null,
-		version: facets?.rask_lance?.version ?? null,
-		branch: facets?.rask_lance?.ref ?? null,
-		author: facets?.rask_author?.sub ?? null,
+		uuid: written?.facets?.sjobod_lance?.tableUuid ?? null,
+		version: facets?.sjobod_lance?.version ?? null,
+		branch: facets?.sjobod_lance?.ref ?? null,
+		author: facets?.sjobod_author?.sub ?? null,
 		renamedFrom:
 			facets?.lifecycleStateChange?.lifecycleStateChange === 'RENAME'
 				? (facets.lifecycleStateChange.previousIdentifier?.name ?? null)

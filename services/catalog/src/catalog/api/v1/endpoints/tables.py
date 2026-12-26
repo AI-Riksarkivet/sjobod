@@ -66,8 +66,8 @@ from catalog.api.dependencies import (
     governed_storage,
 )
 from catalog.api.pagination import ListingTokensDep, ListLimit
-from catalog.api.rask_params import RaskFlag
 from catalog.api.security import Caller, CurrentToken, actor_of, record_actor_of
+from catalog.api.sjobod_params import SjobodFlag
 from catalog.core import json_arrow, native, provenance_guard, table_objects
 from catalog.core.base_judge import BaseJudge
 from catalog.core.config import Settings
@@ -682,8 +682,8 @@ async def drop_table(
     resolver: ResolverDep,
     announcer: AnnouncerDep,
     so: StorageOptionsDep,
-    force: RaskFlag = False,
-    purge: RaskFlag = False,
+    force: SjobodFlag = False,
+    purge: SjobodFlag = False,
 ) -> DropTableResponse:
     """Drop a table.
 
@@ -775,7 +775,7 @@ async def deregister_table(
     control: ControlEmitterDep,
     announcer: AnnouncerDep,
     body: DeregisterTableRequest | None = None,
-    force: RaskFlag = False,
+    force: SjobodFlag = False,
 ) -> DeregisterTableResponse:
     """Take a table out of the catalog and leave its data where it is.
 
@@ -1481,7 +1481,7 @@ async def rename_table(
     announcer: AnnouncerDep,
     resolver: ResolverDep,
     root: NamespaceRootDep,
-    force: RaskFlag = False,
+    force: SjobodFlag = False,
 ) -> RenameTableResponse:
     """Rename a table, or move it to another namespace of its warehouse.
 

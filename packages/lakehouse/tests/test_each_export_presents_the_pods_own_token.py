@@ -17,8 +17,8 @@ def test_every_export_carries_the_token_the_pod_holds_when_it_is_sent(tmp_path: 
     token = tmp_path / "otlp-token"
     token.write_text("first-projected-token\n")
     monkeypatch.setenv("OTEL_EXPORTER_OTLP_TIMEOUT", "5")
-    monkeypatch.setenv("OTEL_PYTHON_EXPORTER_OTLP_HTTP_CREDENTIAL_PROVIDER", "rask_service_account")
-    monkeypatch.setenv("RASK_OTLP_TOKEN_FILE", str(token))
+    monkeypatch.setenv("OTEL_PYTHON_EXPORTER_OTLP_HTTP_CREDENTIAL_PROVIDER", "sjobod_service_account")
+    monkeypatch.setenv("SJOBOD_OTLP_TOKEN_FILE", str(token))
     with otlp_receiver() as gateway:
         monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", gateway.url)
         provider = TracerProvider()

@@ -14,7 +14,7 @@ from tests.chart.chart_render import DEFAULT_ARGS, PROD_ARGS, REPO, containers, 
 _PRIVATE_CA = ("--set-string", "postgres.tls.ca.configMap=platform-postgres-ca", "--set-string", "postgres.tls.ca.key=ca.pem")
 _CHARTS_OWN_OPENFGA = (
     *("--set", "openfga.enabled=true", "--set-string", "auth.fgaApiUrl="),
-    *("--set-string", "openfga.podAnnotations.rask\\.dev/openfga-datastore=pg.example.com:5432/openfga"),
+    *("--set-string", "openfga.podAnnotations.sjobod\\.dev/openfga-datastore=pg.example.com:5432/openfga"),
 )
 
 
@@ -24,12 +24,12 @@ def _dialling(*args: str) -> tuple[set[tuple[str | None, str | None, tuple[str, 
     chart = render(*args)
     held = {
         (
-            env_of(container).get("RASK_DATABASE_SSLMODE"),
-            env_of(container).get("RASK_DATABASE_SSLROOTCERT"),
+            env_of(container).get("SJOBOD_DATABASE_SSLMODE"),
+            env_of(container).get("SJOBOD_DATABASE_SSLROOTCERT"),
             tuple(mount["mountPath"] for mount in container.get("volumeMounts") or [] if mount["name"] == "postgres-ca"),
         )
         for _, _, container in containers(chart)
-        if "RASK_DATABASE_HOST" in env_of(container)
+        if "SJOBOD_DATABASE_HOST" in env_of(container)
     }
     volumes = {
         (volume["configMap"]["name"], item["key"])
@@ -50,7 +50,7 @@ def test_every_pod_verifies_the_platforms_postgres_and_dials_the_development_one
     assert (fixture, platform, private_ca) == (
         ({("disable", None, ())}, set()),
         ({("verify-full", "system", ())}, set()),
-        ({("verify-full", "/etc/rask/postgres-ca/ca.crt", ("/etc/rask/postgres-ca",))}, {("platform-postgres-ca", "ca.pem")}),
+        ({("verify-full", "/etc/sjobod/postgres-ca/ca.crt", ("/etc/sjobod/postgres-ca",))}, {("platform-postgres-ca", "ca.pem")}),
     )
 
 

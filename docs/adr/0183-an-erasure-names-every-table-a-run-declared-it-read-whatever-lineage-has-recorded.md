@@ -12,7 +12,7 @@ at the release escapes for good.
 
 - The catalog cannot see what a pipeline read, since a vended credential reads the store directly. It knows what the pipeline
   declares.
-- A commit's `rask.*` transaction properties name its inputs, but Lance documents a transaction only for commit retries and
+- A commit's `sjobod.*` transaction properties name its inputs, but Lance documents a transaction only for commit retries and
   conflict detection, and cleanup removes old version metadata, so the format promises no lasting record.
 - A declared input names a table by name. A name renamed or reused later names another table, or none.
 

@@ -412,7 +412,7 @@ test('Warehouses, Namespaces and Tables are pages of their own, each under its o
 	await page.getByRole('tab', { name: 'warehouses' }).focus();
 	for (const name of ['Warehouses', 'Namespaces', 'Tables']) {
 		await expect(page).toHaveURL(new RegExp(`/projects/acme/${name.toLowerCase()}$`));
-		await expect(page).toHaveTitle(`${name} · acme · rask`);
+		await expect(page).toHaveTitle(`${name} · acme · Sjöbod`);
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
 		await expect(page.locator('[data-slot="breadcrumb-page"]')).toHaveText(name);
 		await expect(row).toHaveAttribute('data-active', 'true');

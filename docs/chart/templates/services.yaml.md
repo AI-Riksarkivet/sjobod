@@ -31,10 +31,10 @@ Do not set `command:`. It would replace the image's ENTRYPOINT, which is tini, a
 signal PID 1 raises on itself, so uvicorn's closing SIGTERM is lost and a running request holds the pod past its grace
 period. It also drops a SIGKILL sent from inside the pod.
 
-`rask.shutdownArg` sizes uvicorn's graceful shutdown from the pod's termination grace, and `rask.headerLimitArgs` sets the
+`sjobod.shutdownArg` sizes uvicorn's graceful shutdown from the pod's termination grace, and `sjobod.headerLimitArgs` sets the
 largest request header it reads.
 
-`rask.proxyHeaderArgs` makes uvicorn trust the Gateway's `X-Forwarded-For`. Without it every request carries the Gateway's
+`sjobod.proxyHeaderArgs` makes uvicorn trust the Gateway's `X-Forwarded-For`. Without it every request carries the Gateway's
 address in the logs and the audit records.
 
 ## `args: ["python", "-m", "catalog.schema", "wait"]`
@@ -55,7 +55,7 @@ The catalog's database (ADR 0230) and its pool. `lance.databasePool` sizes it fo
 A connection must be replaced within the life of the credential it opened with, which `recycleSeconds` bounds. The
 credential is a mounted file, read again at each new connection.
 
-## `- { name: LANCE_PUBLIC_PATH_PREFIX, value: {{ include "rask.catalogPublicPrefix" . | quote }} }`
+## `- { name: LANCE_PUBLIC_PATH_PREFIX, value: {{ include "sjobod.catalogPublicPrefix" . | quote }} }`
 
 The route forwards the path unchanged and the catalog strips this prefix from it. The route takes the prefix from the same
 helper.
@@ -121,7 +121,7 @@ Each timer in this file runs once a period on one replica, however many there ar
 ## `{{- with include "lance.doorEnv" (list $root true (list "catalog" "maintenance")) }}{{ . | nindent 12 }}{{- end }}`
 
 The commit feed serves only announcements whose signature it can verify, so it needs the signers' names whether or not
-`controlEmit` is on. `RASK_CONTROL_SIGNER_ROLES` renders without auth too: the relay of owed events verifies in every mode, and
+`controlEmit` is on. `SJOBOD_CONTROL_SIGNER_ROLES` renders without auth too: the relay of owed events verifies in every mode, and
 refuses for good an event whose signer it was not told of.
 
 ## `- { name: LANCE_FGA_MAINTAINERS, value: {{ include "lance.fgaMaintainers" $root | quote }} }`

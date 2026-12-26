@@ -6,7 +6,7 @@ every file. What the run still prints is a list to judge, since most route handl
 
 # pydantic reads these on a model, or fills the member from the environment.
 model_config
-DISABLE  # lakehouse/database.py, from RASK_DATABASE_SSLMODE
+DISABLE  # lakehouse/database.py, from SJOBOD_DATABASE_SSLMODE
 _one_credential_source  # catalog/core/schema.py, a validator
 
 # Fields of an answer or an event, read when it is serialized.

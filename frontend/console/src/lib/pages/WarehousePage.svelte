@@ -106,7 +106,7 @@
 	</section>
 {/snippet}
 
-<svelte:head><title>{id} · warehouses · rask</title></svelte:head>
+<svelte:head><title>{id} · warehouses · Sjöbod</title></svelte:head>
 <ScopeCheck {scope} kind="warehouse" {id} />
 
 <div class="min-w-0 px-6 py-6">

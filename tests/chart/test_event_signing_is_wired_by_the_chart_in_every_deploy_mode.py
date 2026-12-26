@@ -42,7 +42,7 @@ _PLATFORM_STORE = (
     "--set-string",
     "postgres.externalHost=pg.example.com",
     "--set-string",
-    r"openfga.podAnnotations.rask\.dev/openfga-datastore=pg.example.com:5432/openfga",
+    r"openfga.podAnnotations.sjobod\.dev/openfga-datastore=pg.example.com:5432/openfga",
 )
 
 
@@ -50,9 +50,9 @@ def _signers(docs: tuple[dict, ...]) -> list[str]:
     """The identities the Deployments sign as, from the env the chart renders on them."""
     return sorted(
         {
-            env["RASK_SIGNING_IDENTITY"]
+            env["SJOBOD_SIGNING_IDENTITY"]
             for _, _, container in chart_render.containers(docs)
-            if "RASK_SIGNING_IDENTITY" in (env := chart_render.env_of(container))
+            if "SJOBOD_SIGNING_IDENTITY" in (env := chart_render.env_of(container))
         }
     )
 
@@ -61,9 +61,9 @@ def _signers(docs: tuple[dict, ...]) -> list[str]:
 _DOOR_APPS = {"maintenance.worker": False, "catalog.main:app": True}
 #: The env switch that turns an app's verifying lane on, where it has one.
 _DOOR_SWITCH = {"maintenance.worker": "MAINTENANCE_ARRIVAL_ENABLED"}
-_DOOR_ENV = ("RASK_SIGNATURE_DOORS", "RASK_EVENT_SIGNERS", "RASK_EVENT_DELEGATORS", "RASK_CONTROL_SIGNER_ROLES")
-_CONTROL_HOSTS = frozenset({"Deployment/rask-catalog", "Deployment/rask-catalog-rows"})
-_ALL_HOSTS = _CONTROL_HOSTS | {"Deployment/rask-maintenance-worker"}
+_DOOR_ENV = ("SJOBOD_SIGNATURE_DOORS", "SJOBOD_EVENT_SIGNERS", "SJOBOD_EVENT_DELEGATORS", "SJOBOD_CONTROL_SIGNER_ROLES")
+_CONTROL_HOSTS = frozenset({"Deployment/sjobod-catalog", "Deployment/sjobod-catalog-rows"})
+_ALL_HOSTS = _CONTROL_HOSTS | {"Deployment/sjobod-maintenance-worker"}
 
 
 def _app(container: dict) -> str:
@@ -89,7 +89,7 @@ def _door_env(docs: tuple[dict, ...]) -> dict[str, dict[str, object]]:
     carried: dict[str, dict[str, object]] = {}
     for workload, _, container in chart_render.containers(docs):
         env = chart_render.env_of(container)
-        if door := {name: env[name] if name == "RASK_SIGNATURE_DOORS" else json.loads(env[name]) for name in _DOOR_ENV if name in env}:
+        if door := {name: env[name] if name == "SJOBOD_SIGNATURE_DOORS" else json.loads(env[name]) for name in _DOOR_ENV if name in env}:
             carried[workload] = door
     return carried
 
@@ -98,9 +98,9 @@ def _identities_running(docs: tuple[dict, ...], app: str) -> list[str]:
     """The identities the pods running `app` sign as."""
     return sorted(
         {
-            env["RASK_SIGNING_IDENTITY"]
+            env["SJOBOD_SIGNING_IDENTITY"]
             for _, _, container in chart_render.containers(docs)
-            if _app(container) == app and "RASK_SIGNING_IDENTITY" in (env := chart_render.env_of(container))
+            if _app(container) == app and "SJOBOD_SIGNING_IDENTITY" in (env := chart_render.env_of(container))
         }
     )
 
@@ -172,13 +172,13 @@ def test_every_verifier_is_told_exactly_the_rendered_signers_and_the_catalog_rea
     assert roles["catalog"], f"a role no rendered pod signs as makes the role map's comparison vacuous: {roles}"
     # Only the catalog, which authenticated the person, may sign on a person's behalf.
     door: dict[str, object] = (
-        {} if doors is None else {"RASK_SIGNATURE_DOORS": doors, "RASK_EVENT_SIGNERS": _signers(docs), "RASK_EVENT_DELEGATORS": roles["catalog"]}
+        {} if doors is None else {"SJOBOD_SIGNATURE_DOORS": doors, "SJOBOD_EVENT_SIGNERS": _signers(docs), "SJOBOD_EVENT_DELEGATORS": roles["catalog"]}
     )
     # The catalog's relay verifies each event it publishes, whatever the doors do.
-    relay: dict[str, object] = {"RASK_CONTROL_SIGNER_ROLES": roles}
+    relay: dict[str, object] = {"SJOBOD_CONTROL_SIGNER_ROLES": roles}
     expected = {workload: settings for workload, app in hosts.items() if (settings := door | (relay if _DOOR_APPS[app] else {}))}
     assert _door_env(docs) == expected, "the verifier settings are not the sets the doors admit, in the asked mode, on exactly the pods that verify"
 
-    readable = json.loads(chart_render.store_identities(docs)["policy-rask-catalog.json"])["path"]
+    readable = json.loads(chart_render.store_identities(docs)["policy-sjobod-catalog.json"])["path"]
     unreadable = [identity for identity in _signers(docs) if f"secret/data/{signing_public_secret(identity)}" not in readable]
     assert not unreadable, f"the catalog may not read the public keys of {unreadable}, so its relay stops at the first event they sign"

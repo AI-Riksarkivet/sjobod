@@ -1,7 +1,7 @@
 """The catalog's public paths reach it through the cluster's Gateway, and the catalog itself refuses an unproven caller.
 
 An `unauthenticatederror` problem comes only from the catalog, so one refused request shows that the route reached it.
-Set `RASK_E2E_EDGE_URL` to the Gateway, `LANCE_E2E_DEX` to the Dex issuer and `LANCE_E2E_CATALOG_URL` to the catalog.
+Set `SJOBOD_E2E_EDGE_URL` to the Gateway, `LANCE_E2E_DEX` to the Dex issuer and `LANCE_E2E_CATALOG_URL` to the catalog.
 """
 
 import http.client
@@ -15,11 +15,11 @@ from credentials import Credential, credential
 from principals import DEX_CLIENT
 
 
-EDGE = os.environ.get("RASK_E2E_EDGE_URL", "").rstrip("/")
+EDGE = os.environ.get("SJOBOD_E2E_EDGE_URL", "").rstrip("/")
 DEX = os.environ.get("LANCE_E2E_DEX", "").rstrip("/")
 CATALOG = os.environ.get("LANCE_E2E_CATALOG_URL", "").rstrip("/")
 #: One second past the time the Gateway keeps an idle connection to the catalog: 90 s in Traefik (`idleConnTimeout`).
-GATEWAY_IDLE_SECONDS = float(os.environ.get("RASK_E2E_GATEWAY_IDLE_SECONDS", "91"))
+GATEWAY_IDLE_SECONDS = float(os.environ.get("SJOBOD_E2E_GATEWAY_IDLE_SECONDS", "91"))
 DEX_SECRET = credential(Credential.DEX_SECRET, "lance-catalog-secret")
 
 pytestmark = [pytest.mark.e2e, pytest.mark.edge]
@@ -54,7 +54,7 @@ def another_audience() -> str:
 @pytest.fixture(scope="module")
 def edge() -> str:
     if not EDGE:
-        pytest.skip("set RASK_E2E_EDGE_URL (see module docstring)")
+        pytest.skip("set SJOBOD_E2E_EDGE_URL (see module docstring)")
     return EDGE
 
 

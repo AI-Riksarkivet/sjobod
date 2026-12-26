@@ -75,8 +75,8 @@ _CONNECT_WAIT_SECONDS: Final = 600
 _LOCK_TIMEOUT_SECONDS: Final = 10
 #: The key of `MigrationRoles` in Alembic's `config.attributes`.
 MIGRATION_ROLES: Final = "roles"
-_MIGRATE_APPLICATION_NAME: Final = "rask-catalog-migrate"
-_WAIT_APPLICATION_NAME: Final = "rask-schema-wait"
+_MIGRATE_APPLICATION_NAME: Final = "sjobod-catalog-migrate"
+_WAIT_APPLICATION_NAME: Final = "sjobod-schema-wait"
 #: The module constant in which a revision declares the schema's new floor. Without it the floor stays where it was.
 SERVES_FROM: Final = "serves_from"
 #: The one-row table the floor is recorded in, and its column.
@@ -88,7 +88,7 @@ class SchemaSettings(DatabaseSettings):
     """The settings of `python -m catalog.schema wait`."""
 
     #: Seconds a pod waits for the migration before it fails. Keep it below the timeout of the Helm release.
-    database_schema_wait_seconds: float = Field(default=600, gt=0, alias="RASK_DATABASE_SCHEMA_WAIT_SECONDS")
+    database_schema_wait_seconds: float = Field(default=600, gt=0, alias="SJOBOD_DATABASE_SCHEMA_WAIT_SECONDS")
 
 
 class StoreIssue(BaseModel):
@@ -106,14 +106,14 @@ class MigrateSettings(DatabaseAddress):
     The credential comes either from the secret store, or from files where no secret store runs.
     """
 
-    database_catalog_role: str = Field(alias="RASK_DATABASE_CATALOG_ROLE")
-    database_maintenance_role: str = Field(alias="RASK_DATABASE_MAINTENANCE_ROLE")
+    database_catalog_role: str = Field(alias="SJOBOD_DATABASE_CATALOG_ROLE")
+    database_maintenance_role: str = Field(alias="SJOBOD_DATABASE_MAINTENANCE_ROLE")
     #: The directory with the credential in the files `username` and `password`.
-    database_credentials_dir: Path | None = Field(default=None, alias="RASK_DATABASE_CREDENTIALS_DIR")
+    database_credentials_dir: Path | None = Field(default=None, alias="SJOBOD_DATABASE_CREDENTIALS_DIR")
     #: The mount of the store's database engine, and the role there that issues the credential.
-    database_credentials_mount: str | None = Field(default=None, alias="RASK_DATABASE_CREDENTIALS_MOUNT", pattern=rf"^{STORE_PATH_SEGMENT}$")
-    database_engine_role: str | None = Field(default=None, alias="RASK_DATABASE_ENGINE_ROLE", pattern=rf"^{STORE_PATH_SEGMENT}$")
-    #: The secret store, from `RASK_SECRET_STORE_*`. Not used when the credential comes from files.
+    database_credentials_mount: str | None = Field(default=None, alias="SJOBOD_DATABASE_CREDENTIALS_MOUNT", pattern=rf"^{STORE_PATH_SEGMENT}$")
+    database_engine_role: str | None = Field(default=None, alias="SJOBOD_DATABASE_ENGINE_ROLE", pattern=rf"^{STORE_PATH_SEGMENT}$")
+    #: The secret store, from `SJOBOD_SECRET_STORE_*`. Not used when the credential comes from files.
     secret_store: SecretStoreSettings = Field(default_factory=SecretStoreSettings, exclude=True)
 
     @model_validator(mode="after")
@@ -133,8 +133,8 @@ class MigrateSettings(DatabaseAddress):
         if directory is None and mount is not None and role is not None:
             return StoreIssue(mount=mount, engine_role=role)
         raise ValueError(
-            "a migration takes its credential from one source: files (RASK_DATABASE_CREDENTIALS_DIR) or the store's database "
-            "engine (RASK_DATABASE_CREDENTIALS_MOUNT and RASK_DATABASE_ENGINE_ROLE)"
+            "a migration takes its credential from one source: files (SJOBOD_DATABASE_CREDENTIALS_DIR) or the store's database "
+            "engine (SJOBOD_DATABASE_CREDENTIALS_MOUNT and SJOBOD_DATABASE_ENGINE_ROLE)"
         )
 
 

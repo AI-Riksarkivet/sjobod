@@ -117,7 +117,7 @@ async def collaborators(
 ) -> AsyncGenerator[Collaborators]:
     """Build the signing key's holder and the two emitters, and attach the holder to `app` for the readiness probe.
 
-    The lineage emitter writes rows of `rask.events_owed` on `database`; the catalog's relay publishes them. A control
+    The lineage emitter writes rows of `sjobod.events_owed` on `database`; the catalog's relay publishes them. A control
     event is signed here and written by the catalog's door.
     """
     async with AsyncExitStack() as stack:

@@ -42,7 +42,7 @@ NOT_GITS = "https://lance.org/problems/notdeclaredbygiterror"
 def estate(administered: Any) -> Any:  # noqa: ANN401 — the conftest's GovernedCatalog and its control emitter double
     """An estate alice administers, with the operator on its root and a double that keeps what its doors announce."""
     catalog, _ = administered
-    catalog.store.write((catalog.person(ROOT), "admin", "estate:rask"), (catalog.person(OPERATOR), "operator", "estate:rask"))
+    catalog.store.write((catalog.person(ROOT), "admin", "estate:sjobod"), (catalog.person(OPERATOR), "operator", "estate:sjobod"))
     return catalog
 
 
@@ -130,7 +130,7 @@ def test_a_project_git_declares_refuses_every_caller_but_the_operator(estate: An
     estate.ok("/management/v1/projects", ROOT, json={"id": PROJECT})
     estate.ok("/management/v1/projects", OPERATOR, json={"id": PROJECT, "managed_by": "git", "adopt": True})
 
-    herself = {"user": f"user:dex~{ROOT}", "relation": "operator", "object": "estate:rask"}
+    herself = {"user": f"user:dex~{ROOT}", "relation": "operator", "object": "estate:sjobod"}
     promoted = estate.client.post("/management/v1/access/tuples", json=herself, headers=estate.bearer(ROOT))
     protection = estate.client.post(f"/management/v1/projects/{PROJECT}/protection", json={"protected": True}, headers=estate.bearer(ROOT))
     delete = estate.client.delete(f"/management/v1/projects/{PROJECT}", headers=estate.bearer(ROOT))
@@ -314,7 +314,7 @@ def test_a_create_that_read_a_warehouse_before_git_declared_it_changes_nothing(
     def provisioned_then_declared(*args: Any, **kwargs: Any) -> None:  # noqa: ANN401 — the provision's own arguments
         provision(*args, **kwargs)
         with psycopg.connect(catalog_database.url, autocommit=True) as rival:
-            rival.execute("UPDATE rask.warehouses SET managed_by = 'git' WHERE id = %s", (WAREHOUSE,))
+            rival.execute("UPDATE sjobod.warehouses SET managed_by = 'git' WHERE id = %s", (WAREHOUSE,))
 
     monkeypatch.setattr(warehouses, "provision_bucket", provisioned_then_declared)
 
@@ -346,7 +346,7 @@ def test_a_declared_warehouse_whose_delete_stopped_is_released_to_its_project(es
     estate.ok("/management/v1/warehouses", OPERATOR, json=tenant | {"managed_by": "git"})
     with psycopg.connect(catalog_database.url, autocommit=True) as stopped:
         stopped.execute(
-            "UPDATE rask.warehouses SET deleting_by = 'operator', deleting_attempt = 'stopped', deleting_since = now() - interval '1 day' WHERE id = %s",
+            "UPDATE sjobod.warehouses SET deleting_by = 'operator', deleting_attempt = 'stopped', deleting_since = now() - interval '1 day' WHERE id = %s",
             (WAREHOUSE,),
         )
 
@@ -408,10 +408,10 @@ def test_the_operator_makes_a_role_git_declares_and_fills_it_and_is_granted_noth
     again = estate.client.post(ROLES, json=declared | {"description": "reads the lake"}, headers=estate.bearer(OPERATOR))
     read = estate.client.get(f"{ROLES}/{role['id']}", headers=estate.bearer(OPERATOR))
 
-    assert _refusal(by_root) == (403, 15, "can_declare_roles on estate:rask is required to declare a role as git's")
+    assert _refusal(by_root) == (403, 15, "can_declare_roles on estate:sjobod is required to declare a role as git's")
     assert _refusal(by_nobody) == (404, 1, f"project not found: {PROJECT}")
     assert denied == [
-        (f"dex~{ROOT}", "can_declare_roles", "estate:rask", f"project:{PROJECT}"),
+        (f"dex~{ROOT}", "can_declare_roles", "estate:sjobod", f"project:{PROJECT}"),
         ("dex~mallory", "can_create_role", f"project:{PROJECT}", None),
     ]
     assert (plain.status_code, plain.json()["code"]) == (404, 1)
@@ -435,7 +435,7 @@ def test_the_operator_makes_a_role_git_declares_and_fills_it_and_is_granted_noth
             f"project:{PROJECT}",
             "can_declare_projects",
             404,
-            {"any_of": f"can_list_all_projects@estate:rask,member@project:{PROJECT},can_get_metadata@project:{PROJECT}"},
+            {"any_of": f"can_list_all_projects@estate:sjobod,member@project:{PROJECT},can_get_metadata@project:{PROJECT}"},
             id="the-project",
         ),
         pytest.param("POST", f"{POLICY}/describe", f"project:{PROJECT}", "can_declare_projects", 403, {"relation": "can_administer"}, id="its-policy"),
@@ -484,7 +484,7 @@ def test_a_read_of_what_git_declares_is_recorded_once_as_what_admitted_or_refuse
         named = ("outcome", "resource", "relation", "any_of")
         return answer.status_code, [{key: record[key] for key in named if key in record} for record in trail if record["action"] == "authz"]
 
-    assert read(OPERATOR) == (200, [{"outcome": "allow", "resource": "estate:rask", "relation": declares}])
+    assert read(OPERATOR) == (200, [{"outcome": "allow", "resource": "estate:sjobod", "relation": declares}])
     assert read("mallory") == (refused, [{"outcome": "deny", "resource": resource.replace("ROLE", role)} | asked])
 
 
@@ -637,7 +637,7 @@ def test_a_role_whose_create_is_refused_part_way_is_not_made(
 
     async def released_then_read(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — the read's own arguments and answer
         with psycopg.connect(catalog_database.url, autocommit=True) as rival:
-            rival.execute("UPDATE rask.projects SET managed_by = NULL WHERE id = %s", (PROJECT,))
+            rival.execute("UPDATE sjobod.projects SET managed_by = NULL WHERE id = %s", (PROJECT,))
         return await read_named(*args, **kwargs)
 
     monkeypatch.setattr(roles, "read_named", released_then_read)
@@ -665,7 +665,7 @@ def test_an_adopt_marks_only_the_role_it_judged(
 
     async def released_then_claimed(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — the claim's own arguments and answer
         with psycopg.connect(catalog_database.url, autocommit=True) as rival:
-            rival.execute("UPDATE rask.roles SET managed_by = NULL WHERE id = %s", (role,))
+            rival.execute("UPDATE sjobod.roles SET managed_by = NULL WHERE id = %s", (role,))
         return await claim_role(*args, **kwargs)
 
     monkeypatch.setattr(roles, "claim_role", released_then_claimed)
@@ -737,7 +737,7 @@ def test_the_operator_grants_and_revokes_a_rung_on_a_project_a_warehouse_and_a_n
     }
     refused = [(answer.status_code, answer.json()["code"]) for answer in (*itself, on_a_table, the_estates, absent)]
     assert refused == [(403, 15)] * 4 + [(404, 1)]
-    assert (_held_by(lake, "carol"), _held_by(lake, OPERATOR)) == (set(), {("operator", "estate:rask")})
+    assert (_held_by(lake, "carol"), _held_by(lake, OPERATOR)) == (set(), {("operator", "estate:sjobod")})
 
 
 @pytest.mark.parametrize("stands", [pytest.param(True, id="the-name-stands-again"), pytest.param(False, id="nothing-has-the-name")])

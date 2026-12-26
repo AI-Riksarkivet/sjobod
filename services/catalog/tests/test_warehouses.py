@@ -309,7 +309,7 @@ def test_a_machine_that_mints_a_project_names_its_person_admin_and_holds_nothing
     machine = ServicePrincipal.for_account("system:serviceaccount:ops:provisioner")
 
     # A service account is a machine whichever Kubernetes namespace it is in.
-    for unnamed in (None, "kubernetes~system:serviceaccount:rask:rask-sa-web", "kubernetes~system:serviceaccount:ops:provisioner"):
+    for unnamed in (None, "kubernetes~system:serviceaccount:sjobod:sjobod-sa-web", "kubernetes~system:serviceaccount:ops:provisioner"):
         with pytest.raises(InvalidInputError):
             _create_project_as(settings, machine, proj_ep.CreateProjectRequest(id="acme", admin=unnamed), openfga_store)
         assert seeding.read_project(catalog_database.url, "acme") is None, f"a refused create ({unnamed!r}) wrote the tenant anyway"

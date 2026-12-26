@@ -47,7 +47,7 @@ def test_two_requests_recording_one_transaction_for_two_authors_admit_one(
         psycopg.connect(catalog_database.url) as holder,
         ThreadPoolExecutor(max_workers=2) as requests,
     ):
-        holder.execute("LOCK TABLE rask.commit_authors IN SHARE MODE")
+        holder.execute("LOCK TABLE sjobod.commit_authors IN SHARE MODE")
         alice = requests.submit(recording, catalog_pool, "dex~alice")
         bob = requests.submit(recording, replica.database, "dex~bob")
         until_waiting_on_a_lock(catalog_database, 2)
@@ -73,7 +73,7 @@ def test_an_author_whose_twins_row_is_forgotten_under_it_is_recorded(
     async def forgotten_first(session: AsyncSession, table: uuid.UUID, *, transaction: uuid.UUID, version: int) -> commit_rows.CommitAuthorRow | None:
         monkeypatch.setattr(commit_rows, "_author_row", read)
         with psycopg.connect(catalog_database.url, autocommit=True) as twin:
-            twin.execute("DELETE FROM rask.commit_authors WHERE table_uuid = %s", (str(table),))
+            twin.execute("DELETE FROM sjobod.commit_authors WHERE table_uuid = %s", (str(table),))
         return await read(session, table, transaction=transaction, version=version)
 
     monkeypatch.setattr(commit_rows, "_author_row", forgotten_first)

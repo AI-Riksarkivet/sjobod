@@ -32,7 +32,7 @@ from tests.postgres_server import ROLES, PostgresDatabase, PostgresServer
 #: One more than the chart's production count.
 REPLICAS = 3
 #: The name the store's lock carries on the catalog's database, before the key it is entered with.
-_STORE_WORK_LOCK = "rask.openfga-store:"
+_STORE_WORK_LOCK = "sjobod.openfga-store:"
 
 
 @contextmanager

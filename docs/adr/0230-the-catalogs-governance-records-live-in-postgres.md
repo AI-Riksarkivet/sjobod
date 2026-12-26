@@ -24,10 +24,10 @@ database.
 
 ## Decision
 
-1. **Every governance record of the catalog is a row in a Postgres database**, in schema `rask`, and a request that changes several
+1. **Every governance record of the catalog is a row in a Postgres database**, in schema `sjobod`, and a request that changes several
    changes them in one transaction. No record of the catalog's own is on the object store.
 
-   A table's or a namespace's own row, in `rask.governed_objects`, holds its protection, its trash and the step it owes, and a
+   A table's or a namespace's own row, in `sjobod.governed_objects`, holds its protection, its trash and the step it owes, and a
    table's its location and name. What hangs from that row (a data directory, a hidden branch, a contract, a label, a commit's
    records, what maintenance last did) goes with it by cascade.
 
@@ -63,7 +63,7 @@ database.
      collation is.
 2. **The names of tables and namespaces stay in `__manifest`**, Lance's Directory Catalog. `lance_docs/` leaves a REST server's own
    store open ("The server is responsible for storing and organizing namespace metadata",
-   `ns_catalog/namespace/supported-catalogs/lance-rest.md`), and rask keeps Lance's for names.
+   `ns_catalog/namespace/supported-catalogs/lance-rest.md`), and Sjöbod keeps Lance's for names.
    - A create, a drop, an undrop and a rename therefore span the database and `__manifest`, and are finished from the step the row
      says is owed (§1).
    - The directory namespace has no rename, so a rename is a deregister and a register. Its step records the destination and where
@@ -98,7 +98,7 @@ database.
    - A project's or a warehouse's create takes its id's advisory lock first, so creates of one id are ordered, and no failed create
      takes back the grants of one that committed since.
    - A commit whose outcome is unknown is an error of its own, and nothing is cleaned up after one.
-7. **An event owed is a row of `rask.events_owed`**, holding the envelope as it was signed, relayed until the bus takes it and then
+7. **An event owed is a row of `sjobod.events_owed`**, holding the envelope as it was signed, relayed until the bus takes it and then
    marked sent. Events are not sent best effort after the commit, because maintenance is driven by them and Phase 1's fourth
    criterion is that they are correct. What a change is decides how its event gets there:
    - A change that is itself a row writes its event in the same transaction.
@@ -114,7 +114,7 @@ database.
    and the catalog's, each with roles of its own. The chart renders none and names it by host; development gets it from the `postgres`
    fixture. The server is Postgres 19, the only major tested. The hard floor is 16, where the grant options the issuer needs arrived.
    `docs/OPERATORS.md` § 9 holds the statements the platform's DBA runs.
-   - **Nobody logs in as a base role.** `rask_migrator`, `rask_catalog` and `rask_maintenance` hold the grants. The secret store's
+   - **Nobody logs in as a base role.** `sjobod_migrator`, `sjobod_catalog` and `sjobod_maintenance` hold the grants. The secret store's
      database engine issues each consumer a login role of its own, a member of one of them, which it drops when the lease ends. Every
      connection acts as its base role, so a dropped credential owns nothing. PUBLIC's `CONNECT` on the server's other databases is
      revoked, so a credential reaches the catalog's alone.
@@ -140,7 +140,7 @@ database.
    - It reads the policies, the registries, the objects' rows, the data directories and the base records.
    - It writes its own rows: the due list, the cadence stamps and each table's last pass. It takes and ends history holds, and
      deletes a commit's file records once it has checked them, but inserts none.
-   - It inserts the events it owes into `rask.events_owed`, its run reports and its purges, and can neither read nor settle one. The
+   - It inserts the events it owes into `sjobod.events_owed`, its run reports and its purges, and can neither read nor settle one. The
      catalog's relay verifies that maintenance signed each and publishes it, so maintenance holds no publish grant on the bus. A run
      report the database does not take is counted lost and fails no pass.
 10. **The stack is psycopg 3, SQLModel and Alembic.** Transactions run at the default isolation level. A race is closed by a unique
@@ -189,7 +189,7 @@ database.
     images. Neither sees a value a new pod holds only inside its own door, or one the converge or a timer writes. `docs/OPERATORS.md`
     § 9 says what each drives. A row reaches `main` without waiting for CI, so both report a break after the push.
 
-    **The schema floor.** The schema records the oldest image head still right for it (`rask.schema_floor.serves_from`). A revision
+    **The schema floor.** The schema records the oldest image head still right for it (`sjobod.schema_floor.serves_from`). A revision
     declares the floor the schema has once it is applied, as the module constant `serves_from = "<revision>"` in its own file, and the
     migration writes it in the transaction that applies the revision (`catalog.core.schema.record_floor`). A revision that declares
     none leaves it where it was, and a declaration below the recorded floor, or above the revision declaring it, fails the migration.
@@ -252,7 +252,7 @@ database.
 - **Move the registries into Lance tables.** Lance-shaped for creates and removes, but every writer contends on one manifest, the table
   needs compaction the lakehouse does not run, and upstream withdrew the same shape for records written on every commit.
 - **Put another catalog underneath.** Refused in ADR 0107.
-- **Send events best effort after the commit.** That fits events that are only notifications, and rask's drive maintenance.
+- **Send events best effort after the commit.** That fits events that are only notifications, and Sjöbod's drive maintenance.
 - **Catalog doors for everything maintenance reads.** A database role scoped to those tables is refused everything else by the
   database itself, and is far less to build.
 - **Move the names into Postgres.** Both shapes are Lance's own, the records do not depend on it, and the owner keeps the Directory

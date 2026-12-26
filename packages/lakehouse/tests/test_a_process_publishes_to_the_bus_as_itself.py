@@ -103,9 +103,9 @@ def as_catalog(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     """This process is the bus user `catalog`; yields the file its token for the bus is read from."""
     token = tmp_path / "bus-token"
     token.write_text("the-pods-token\n")
-    monkeypatch.setenv("RASK_BUS_URL", "nats://bus.test:4222")
-    monkeypatch.setenv("RASK_BUS_USER", "catalog")
-    monkeypatch.setenv("RASK_BUS_TOKEN_FILE", str(token))
+    monkeypatch.setenv("SJOBOD_BUS_URL", "nats://bus.test:4222")
+    monkeypatch.setenv("SJOBOD_BUS_USER", "catalog")
+    monkeypatch.setenv("SJOBOD_BUS_TOKEN_FILE", str(token))
     monkeypatch.setattr(bus, "_PAUSE_SECONDS", (0.0, 0.0))
     return token
 
@@ -163,7 +163,7 @@ def measured(monkeypatch: pytest.MonkeyPatch) -> Iterator[Points]:
 
 
 def _envelope(**data: Any) -> CloudEvent:
-    return CloudEvent(id="e1", source="rask/test", type="rask.test.v1", data=data)
+    return CloudEvent(id="e1", source="sjobod/test", type="sjobod.test.v1", data=data)
 
 
 def _envelope_of(size: int) -> CloudEvent:
@@ -488,7 +488,7 @@ async def test_a_bus_dialled_over_tls_is_sent_nothing_until_it_has_proved_itself
 
     monkeypatch.setattr(bus.BusSettings, "trust", trusted)
     async with loopback_bus(None) as server:
-        settings = bus.BusSettings.model_validate({"RASK_BUS_URL": server.url, "RASK_BUS_USER": "catalog", "RASK_BUS_TOKEN_FILE": str(as_catalog)})
+        settings = bus.BusSettings.model_validate({"SJOBOD_BUS_URL": server.url, "SJOBOD_BUS_USER": "catalog", "SJOBOD_BUS_TOKEN_FILE": str(as_catalog)})
         with pytest.raises(NoServersError):
             async with asyncio.timeout(20):
                 await bus._open(settings, bus._Session(), said=set(), threads=own_threads)
@@ -508,9 +508,9 @@ async def test_a_process_whose_client_gave_up_on_a_failed_handshake_connects_aga
     tls, ca = tls_of(tmp_path, "bus-ca")
     ca_file = tmp_path / "ca.crt"
     ca_file.write_bytes(ca)
-    monkeypatch.setenv("RASK_BUS_CA_FILE", str(ca_file))
+    monkeypatch.setenv("SJOBOD_BUS_CA_FILE", str(ca_file))
     async with loopback_bus(tls) as server:
-        monkeypatch.setenv("RASK_BUS_URL", server.url)
+        monkeypatch.setenv("SJOBOD_BUS_URL", server.url)
         async with Supervisor() as loops, bus.bus_session(loops) as session:
             assert session is not None
             await _until(lambda: session.connected)
@@ -541,7 +541,7 @@ async def test_a_process_that_cannot_read_its_token_as_it_reconnects_connects_on
     tls, ca = tls_of(tmp_path, "bus-ca")
     ca_file = tmp_path / "ca.crt"
     ca_file.write_bytes(ca)
-    monkeypatch.setenv("RASK_BUS_CA_FILE", str(ca_file))
+    monkeypatch.setenv("SJOBOD_BUS_CA_FILE", str(ca_file))
     refused: list[str] = []
 
     def unreadable(path: str) -> NoReturn:
@@ -549,7 +549,7 @@ async def test_a_process_that_cannot_read_its_token_as_it_reconnects_connects_on
         raise fault
 
     async with loopback_bus(tls) as server:
-        monkeypatch.setenv("RASK_BUS_URL", server.url)
+        monkeypatch.setenv("SJOBOD_BUS_URL", server.url)
         async with Supervisor() as loops, bus.bus_session(loops) as session:
             assert session is not None
             await _until(lambda: session.connected)
@@ -571,15 +571,15 @@ async def test_a_publish_and_a_readiness_read_wait_for_a_session_being_asked_for
 ) -> None:
     """The bus asks its signer before it answers a sign-in. Neither call that meets a renewal in that time may fail."""
     del as_catalog
-    monkeypatch.setenv("RASK_BUS_SESSION_SECONDS", "20")
+    monkeypatch.setenv("SJOBOD_BUS_SESSION_SECONDS", "20")
     monkeypatch.setattr(bus, "_RENEW_MARGIN_SECONDS", (19.9, 19.9))
     monkeypatch.setattr(bus, "_RECONNECT_WAIT_SECONDS", 0.05)
     tls, ca = tls_of(tmp_path, "bus-ca")
     ca_file = tmp_path / "ca.crt"
     ca_file.write_bytes(ca)
-    monkeypatch.setenv("RASK_BUS_CA_FILE", str(ca_file))
+    monkeypatch.setenv("SJOBOD_BUS_CA_FILE", str(ca_file))
     async with loopback_bus(tls) as server:
-        monkeypatch.setenv("RASK_BUS_URL", server.url)
+        monkeypatch.setenv("SJOBOD_BUS_URL", server.url)
         async with Supervisor() as loops, bus.bus_session(loops) as session:
             assert session is not None
             await _until(lambda: session.connected)
@@ -743,8 +743,8 @@ async def test_a_session_that_ends_while_it_connects_ends_whatever_releasing_the
 
 @pytest.mark.asyncio
 async def test_a_process_the_chart_names_no_bus_holds_no_session(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("RASK_BUS_URL", raising=False)
-    monkeypatch.delenv("RASK_BUS_USER", raising=False)
+    monkeypatch.delenv("SJOBOD_BUS_URL", raising=False)
+    monkeypatch.delenv("SJOBOD_BUS_USER", raising=False)
 
     async with Supervisor() as loops, bus.bus_session(loops) as session:
         held = session
@@ -755,16 +755,16 @@ async def test_a_process_the_chart_names_no_bus_holds_no_session(monkeypatch: py
 @pytest.mark.parametrize(
     ("user", "token_file", "names"),
     [
-        pytest.param("", "/var/run/token", "RASK_BUS_USER", id="no-user"),
-        pytest.param("Catalog_1", "/var/run/token", "RASK_BUS_USER", id="a-user-that-is-no-subject-token"),
-        pytest.param("catalog", "", "RASK_BUS_TOKEN_FILE", id="no-token-to-present"),
+        pytest.param("", "/var/run/token", "SJOBOD_BUS_USER", id="no-user"),
+        pytest.param("Catalog_1", "/var/run/token", "SJOBOD_BUS_USER", id="a-user-that-is-no-subject-token"),
+        pytest.param("catalog", "", "SJOBOD_BUS_TOKEN_FILE", id="no-token-to-present"),
     ],
 )
 def test_a_bus_named_without_who_connects_to_it_is_refused_at_start(monkeypatch: pytest.MonkeyPatch, user: str, token_file: str, names: str) -> None:
     """A half-configured bus must not read as a process that publishes nowhere, so the settings themselves refuse it."""
-    monkeypatch.setenv("RASK_BUS_URL", "nats://bus.test:4222")
-    monkeypatch.setenv("RASK_BUS_USER", user)
-    monkeypatch.setenv("RASK_BUS_TOKEN_FILE", token_file)
+    monkeypatch.setenv("SJOBOD_BUS_URL", "nats://bus.test:4222")
+    monkeypatch.setenv("SJOBOD_BUS_USER", user)
+    monkeypatch.setenv("SJOBOD_BUS_TOKEN_FILE", token_file)
 
     with pytest.raises(ValueError, match=names):
         bus.BusSettings()

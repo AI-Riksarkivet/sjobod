@@ -125,12 +125,12 @@ def test_a_store_client_signs_with_the_pair_it_is_given_and_no_other(
 
 @pytest.mark.parametrize(
     ("value", "expected"),
-    [pytest.param("http://rask", "http://rask", id="set"), pytest.param("", "https://s3.eu-north-1.amazonaws.com", id="empty-is-unset")],
+    [pytest.param("http://sjobod", "http://sjobod", id="set"), pytest.param("", "https://s3.eu-north-1.amazonaws.com", id="empty-is-unset")],
 )
 def test_a_client_given_no_endpoint_reads_the_deployments_one_name_and_takes_empty_as_unset(monkeypatch: pytest.MonkeyPatch, value: str, expected: str) -> None:
     from lakehouse.storage.client import s3_client
 
-    monkeypatch.setenv("RASK_S3_ENDPOINT_URL", value)
+    monkeypatch.setenv("SJOBOD_S3_ENDPOINT_URL", value)
 
     assert s3_client(key_pair=_PASSED, region="eu-north-1").meta.endpoint_url == expected
 

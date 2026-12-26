@@ -1,4 +1,4 @@
-"""The projects, as rows of `rask.projects` in the catalog's database. Only the catalog writes them."""
+"""The projects, as rows of `sjobod.projects` in the catalog's database. Only the catalog writes them."""
 
 from datetime import datetime
 

@@ -2,7 +2,7 @@
 
 Lance's `cleanup_old_versions` reads the tags and branches once, at its start. A tag or branch written while it runs can
 therefore point at a version that it then deletes. Whoever does either takes a hold first. A hold is a row in
-`rask.history_holds`, and `_EXCLUSIVE` says which kinds of work cannot hold one table at the same time.
+`sjobod.history_holds`, and `_EXCLUSIVE` says which kinds of work cannot hold one table at the same time.
 
 A hold lasts for `HOLD` and is renewed while its work runs, so a crashed holder blocks the table for `HOLD` at most. All
 times are the database's, so that the clocks of two pods need not agree.
@@ -59,7 +59,7 @@ _LOCK_WAIT: Final = text("SET LOCAL lock_timeout = '10s'")
 #: The lock under which holds on one table are taken. It is released when the transaction ends.
 _TABLE_LOCK: Final = text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))")
 #: Keeps this lock's keys apart from the other advisory locks in the database.
-_LOCK_KEY: Final = "rask.history:"
+_LOCK_KEY: Final = "sjobod.history:"
 #: Postgres's code for a lock timeout.
 _LOCK_NOT_AVAILABLE: Final = "55P03"
 #: Postgres's code for a foreign key violation: the table has no row.

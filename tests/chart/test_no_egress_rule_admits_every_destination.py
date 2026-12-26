@@ -28,7 +28,7 @@ _OVERLAYS: dict[str, tuple[str, ...]] = {
     "managed": (*chart_render.PROD_ARGS, *chart_render.PUBLIC_SA_ISSUER_ARGS),
 }  # fmt: skip
 
-_FIRST_PARTY_SOURCE = "rask/templates/"
+_FIRST_PARTY_SOURCE = "sjobod/templates/"
 
 #: Every list of egress rules the render takes from values, by the overlay that renders the policy reading it.
 _STATED_RULES: Final[frozendict[str, tuple[str, ...]]] = frozendict(
@@ -82,11 +82,11 @@ class _Endpoint(BaseModel):
 
 _ENDPOINTS: Final[frozendict[str, _Endpoint]] = frozendict(
     {
-        "api server": _Endpoint(cidr=chart_render.API_SERVER_CIDR, overlays=("default", "prod"), known_caller="Deployment/rask-catalog"),
-        "object store": _Endpoint(cidr=chart_render.OBJECT_STORE_CIDR, overlays=("prod",), known_caller="Deployment/rask-catalog"),
-        "bus": _Endpoint(cidr=chart_render.BUS_CIDR, overlays=("prod",), known_caller="Job/rask-nats-stream-r1"),
-        "issuer": _Endpoint(cidr=chart_render.ISSUER_CIDR, overlays=("prod",), known_caller="Deployment/rask-catalog"),
-        "service account issuer": _Endpoint(cidr=chart_render.PUBLIC_SA_ISSUER_CIDR, overlays=("managed",), known_caller="Deployment/rask-catalog"),
+        "api server": _Endpoint(cidr=chart_render.API_SERVER_CIDR, overlays=("default", "prod"), known_caller="Deployment/sjobod-catalog"),
+        "object store": _Endpoint(cidr=chart_render.OBJECT_STORE_CIDR, overlays=("prod",), known_caller="Deployment/sjobod-catalog"),
+        "bus": _Endpoint(cidr=chart_render.BUS_CIDR, overlays=("prod",), known_caller="Job/sjobod-nats-stream-r1"),
+        "issuer": _Endpoint(cidr=chart_render.ISSUER_CIDR, overlays=("prod",), known_caller="Deployment/sjobod-catalog"),
+        "service account issuer": _Endpoint(cidr=chart_render.PUBLIC_SA_ISSUER_CIDR, overlays=("managed",), known_caller="Deployment/sjobod-catalog"),
     }
 )
 
@@ -206,7 +206,9 @@ def test_only_a_pod_that_dials_a_platform_endpoint_may_reach_it(endpoint: str, o
 def test_the_console_pod_dials_nothing_and_is_admitted_on_its_port_from_anywhere(overlay: str) -> None:
     """The console is a static server, reached through the platform's Gateway, whose pods the chart cannot name."""
     docs = chart_render.render(*_OVERLAYS[overlay])
-    [labels] = [doc["spec"]["template"]["metadata"]["labels"] for doc in docs if doc.get("kind") == "Deployment" and doc["metadata"]["name"] == "rask-console"]
+    [labels] = [
+        doc["spec"]["template"]["metadata"]["labels"] for doc in docs if doc.get("kind") == "Deployment" and doc["metadata"]["name"] == "sjobod-console"
+    ]
     selecting = [doc for doc in docs if doc.get("kind") == "NetworkPolicy" and chart_render.selects(doc["spec"]["podSelector"], labels)]
 
     egress = {doc["metadata"]["name"]: doc["spec"]["egress"] for doc in selecting if doc["spec"].get("egress")}

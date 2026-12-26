@@ -15,10 +15,10 @@ from referencing.jsonschema import DRAFT202012
 from lakehouse.events.cloud_events import TRACE_ATTRIBUTES
 from lakehouse.events.control_events import control_signer_role
 from lakehouse.events.lineage_events import dataset_uuids, event_identity
-from tests.unit.rask_facets import rask_facet_errors
+from tests.unit.sjobod_facets import sjobod_facet_errors
 
 
-_RELEASE: Final = os.environ.get("LANCE_E2E_RELEASE", "rask")
+_RELEASE: Final = os.environ.get("LANCE_E2E_RELEASE", "sjobod")
 _SERVICE_ACCOUNT: Final = f"kubernetes~system:serviceaccount:{os.environ.get('LANCE_E2E_RELEASE_NAMESPACE', 'default')}:{_RELEASE}-sa"
 #: The identity each service signs as: its ServiceAccount, as the cluster's issuer names it.
 CATALOG_SIGNER: Final = f"{_SERVICE_ACCOUNT}-catalog"
@@ -26,7 +26,7 @@ MAINTENANCE_SIGNER: Final = f"{_SERVICE_ACCOUNT}-maintenance"
 
 _REPO: Final = Path(__file__).resolve().parents[2]
 _OPENLINEAGE: dict[str, Any] = json.loads((_REPO / "spec" / "openlineage" / "openlineage.io" / "spec" / "2-0-2" / "OpenLineage.json").read_text())
-_SIGNATURE_FACET: dict[str, Any] = json.loads((_REPO / "spec" / "facets" / "rask" / "RaskSignatureRunFacet.json").read_text())
+_SIGNATURE_FACET: dict[str, Any] = json.loads((_REPO / "spec" / "facets" / "sjobod" / "SjobodSignatureRunFacet.json").read_text())
 #: The facet schema refers to OpenLineage's `RunFacet` by its published URL, which this resolves to the copy in `spec/`.
 _REGISTRY: Registry[Any] = Registry().with_resource(_OPENLINEAGE["$id"], Resource.from_contents(_OPENLINEAGE, default_specification=DRAFT202012))
 
@@ -57,7 +57,7 @@ def commit_of(row: dict[str, Any]) -> tuple[str, str, int | None]:
 
 def stamp_of(event: dict[str, Any]) -> dict[str, str | None]:
     """Who a lineage event names: its author, the identity that signed it, and the person that identity signed for."""
-    signature = facets_of(event).get("rask_signature") or {}
+    signature = facets_of(event).get("sjobod_signature") or {}
     return {"author": author_sub(event), "signer": signature.get("identity"), "for": signature.get("onBehalfOf")}
 
 
@@ -69,12 +69,12 @@ def _openlineage_errors(event: dict[str, Any]) -> list[str]:
 
 def _signature_facet_errors(event: dict[str, Any]) -> list[str]:
     validator = Draft202012Validator(_SIGNATURE_FACET, registry=_REGISTRY, format_checker=FormatChecker())
-    return [f"rask_signature: {error.message}" for error in validator.iter_errors(facets_of(event))]
+    return [f"sjobod_signature: {error.message}" for error in validator.iter_errors(facets_of(event))]
 
 
 def lineage_errors(event: dict[str, Any]) -> list[str]:
     """How a lineage event breaks OpenLineage's schema or the lakehouse's own facets'. It checks no signature's bytes."""
-    return _openlineage_errors(event) + _signature_facet_errors(event) + rask_facet_errors(event)
+    return _openlineage_errors(event) + _signature_facet_errors(event) + sjobod_facet_errors(event)
 
 
 def _instant(text: object) -> datetime | None:
@@ -89,8 +89,8 @@ def _envelope_of(event: dict[str, Any]) -> dict[str, Any]:
     if "action" in event:
         return {
             "id": event["event_id"],
-            "source": f"rask/{control_signer_role(event['action'])}",
-            "type": f"rask.catalog.control.{event['action']}.v1",
+            "source": f"sjobod/{control_signer_role(event['action'])}",
+            "type": f"sjobod.catalog.control.{event['action']}.v1",
             "subject": event["object_id"] or None,
             "time": _instant(event["occurred_at"]),
         }
@@ -100,7 +100,7 @@ def _envelope_of(event: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": f"{event_identity(event)}@{state}",
         "source": event["producer"],
-        "type": f"rask.lineage.run.{state.lower()}.v1" if "run" in event else "rask.lineage.dataset.v1",
+        "type": f"sjobod.lineage.run.{state.lower()}.v1" if "run" in event else "sjobod.lineage.dataset.v1",
         "subject": f"table:{uuid}" if uuid else None,
         "time": _instant(event["eventTime"]),
         "dataschema": event["schemaURL"],

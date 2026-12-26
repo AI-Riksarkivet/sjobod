@@ -23,7 +23,7 @@ def _declaration(*extra: str) -> Declaration:
 
 
 def _account(component: str) -> str:
-    return f"kubernetes~system:serviceaccount:default:rask-sa-{component}"
+    return f"kubernetes~system:serviceaccount:default:sjobod-sa-{component}"
 
 
 def test_a_fresh_install_declares_the_bootstrap_admin_and_its_services_over_the_estate() -> None:
@@ -44,9 +44,9 @@ def test_a_fresh_install_declares_the_bootstrap_admin_and_its_services_over_the_
 
 def test_the_operators_account_holds_the_estate_role_only_where_the_release_declares_it() -> None:
     """The operator is a release of its own and cannot grant itself authority over the catalog."""
-    enabled = ("--set", "operator.enabled=true", "--set-string", "operator.serviceAccount.name=rask-operator")
-    elsewhere = _declaration(*enabled, "--set-string", "operator.serviceAccount.namespace=rask-system")
+    enabled = ("--set", "operator.enabled=true", "--set-string", "operator.serviceAccount.name=sjobod-operator")
+    elsewhere = _declaration(*enabled, "--set-string", "operator.serviceAccount.namespace=sjobod-system")
 
     held = {(role.relation, role.principal) for role in elsewhere.roles if role.relation == "operator"}
-    assert held == {("operator", "kubernetes~system:serviceaccount:rask-system:rask-operator")}
+    assert held == {("operator", "kubernetes~system:serviceaccount:sjobod-system:sjobod-operator")}
     assert [role for role in _declaration().roles if role.relation == "operator"] == []

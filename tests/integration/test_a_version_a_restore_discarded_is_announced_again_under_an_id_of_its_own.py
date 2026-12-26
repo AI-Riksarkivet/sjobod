@@ -21,7 +21,7 @@ from tests.postgres_server import PostgresDatabase
 
 _ARROW: Final = {"content-type": ARROW_STREAM_MEDIA_TYPE}
 _TABLE: Final = "lance_catalog$db$t"
-_SCHEMA: Final = "rask"
+_SCHEMA: Final = "sjobod"
 _KEPT: Final = "restore_point"
 _ENV: Final = {
     "LANCE_COMMIT_RECONCILE_GRACE_SECONDS": "0",
@@ -38,7 +38,7 @@ def _inserts(bus: CatalogBus) -> list[tuple[str, str]]:
     return [
         (sent.message_id, sent.event["run"]["runId"])
         for sent in bus.sent
-        if "run" in sent.event and sent.event["outputs"][0]["name"] == _TABLE and sent.event["run"]["facets"]["rask_lance"]["operation"] == "insert"
+        if "run" in sent.event and sent.event["outputs"][0]["name"] == _TABLE and sent.event["run"]["facets"]["sjobod_lance"]["operation"] == "insert"
     ]
 
 
@@ -115,8 +115,8 @@ def test_a_commit_at_a_version_a_restore_discarded_is_announced_under_an_id_of_i
 
         # The record of the second commit's announcement is lost, so the reconcile announces it again under the same id.
         with psycopg.connect(catalog_database.url, autocommit=True) as superuser:
-            superuser.execute("DELETE FROM rask.provenance WHERE event_id = %s", (second[0],))
-            superuser.execute("DELETE FROM rask.events_owed WHERE event_id = %s", (second[0],))
+            superuser.execute("DELETE FROM sjobod.provenance WHERE event_id = %s", (second[0],))
+            superuser.execute("DELETE FROM sjobod.events_owed WHERE event_id = %s", (second[0],))
         assert catalog_tick(catalog_url, commit_reconcile.tick).reannounced == 1
         catalog_tick(catalog_url, events_relay.tick)
         announced = _inserts(bus)
@@ -156,7 +156,7 @@ def test_a_restore_older_than_the_horizon_announces_no_recorded_commit_again(
     shutil.copytree(kept, root, copy_function=shutil.copy)
     _restore_the_database(catalog_database)
     with psycopg.connect(catalog_database.url, autocommit=True) as superuser:
-        superuser.execute("UPDATE rask.provenance SET recorded_at = recorded_at - interval '2 hours'")
+        superuser.execute("UPDATE sjobod.provenance SET recorded_at = recorded_at - interval '2 hours'")
     announced = len(bus.sent)
 
     with live_catalog(root, monkeypatch, **env) as catalog_url:

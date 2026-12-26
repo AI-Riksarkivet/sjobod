@@ -8,15 +8,15 @@ data:
   project.json: |
     {
       "kind": "Project",
-      "metadata": { "name": "rask" },
-      "spec": { "display": { "name": "rask" } }
+      "metadata": { "name": "sjobod" },
+      "spec": { "display": { "name": "Sjöbod" } }
     }
   fleet-red.json: |
     {
       "kind": "Dashboard",
-      "metadata": { "name": "fleet-red", "project": "rask" },
+      "metadata": { "name": "fleet-red", "project": "sjobod" },
       "spec": {
-        "display": { "name": "rask fleet: rate, errors, duration", "description": "Request rate, error rate, and duration per fleet service (OTLP http.server metrics)." },
+        "display": { "name": "Sjöbod fleet: rate, errors, duration", "description": "Request rate, error rate, and duration per fleet service (OTLP http.server metrics)." },
         "duration": "1h",
         "panels": {
           "requestRate": {
@@ -79,7 +79,7 @@ data:
   service-flow.json: |
     {
       "kind": "Dashboard",
-      "metadata": { "name": "service-flow", "project": "rask" },
+      "metadata": { "name": "service-flow", "project": "sjobod" },
       "spec": {
         "display": { "name": "Service Flow", "description": "How the event-driven services connect + move data: per-service activity, from GreptimeDB. (A node-topology graph would need the OTel Collector's servicegraph connector; this is the metrics view over the OTLP signals the Collector exports.)" },
         "duration": "30m",
@@ -179,7 +179,7 @@ data:
   maintenance.json: |
     {
       "kind": "Dashboard",
-      "metadata": { "name": "maintenance", "project": "rask" },
+      "metadata": { "name": "maintenance", "project": "sjobod" },
       "spec": {
         "display": { "name": "Table maintenance: the passes", "description": "What the worker's tasks did: the tasks it completed and ended, the datasets its passes covered and refused, and the versions and bytes they RECLAIMED." },
         "duration": "6h",
@@ -250,9 +250,9 @@ data:
   storage.json: |
     {
       "kind": "Dashboard",
-      "metadata": { "name": "storage", "project": "rask" },
+      "metadata": { "name": "storage", "project": "sjobod" },
       "spec": {
-        "display": { "name": "rask Storage \u2014 the object store under the lakehouse", "description": "What Lance asks of the object store. Every read and write of a table goes through here, so a slow store shows as slow writes." },
+        "display": { "name": "Sjöbod Storage \u2014 the object store under the lakehouse", "description": "What Lance asks of the object store. Every read and write of a table goes through here, so a slow store shows as slow writes." },
         "duration": "6h",
         "panels": {
           "requests": {
@@ -311,9 +311,9 @@ data:
   messaging.json: |
     {
       "kind": "Dashboard",
-      "metadata": { "name": "messaging", "project": "rask" },
+      "metadata": { "name": "messaging", "project": "sjobod" },
       "spec": {
-        "display": { "name": "rask Messaging \u2014 the bus and the timers", "description": "Publishes, deliveries and each fixed timer's turns." },
+        "display": { "name": "Sjöbod Messaging \u2014 the bus and the timers", "description": "Publishes, deliveries and each fixed timer's turns." },
         "duration": "6h",
         "panels": {
           "egress": {
@@ -362,9 +362,9 @@ data:
   processes.json: |
     {
       "kind": "Dashboard",
-      "metadata": { "name": "processes", "project": "rask" },
+      "metadata": { "name": "processes", "project": "sjobod" },
       "spec": {
-        "display": { "name": "rask Processes — what each service uses, and who does not answer it", "description": "One line for each pod: its memory, its processor time and how late its event loop runs. Below them, the dependencies that do not answer a pod, and the telemetry it lost." },
+        "display": { "name": "Sjöbod Processes — what each service uses, and who does not answer it", "description": "One line for each pod: its memory, its processor time and how late its event loop runs. Below them, the dependencies that do not answer a pod, and the telemetry it lost." },
         "duration": "6h",
         "panels": {
           "memory": {
@@ -453,9 +453,9 @@ data:
   commits.json: |
     {
       "kind": "Dashboard",
-      "metadata": { "name": "commits", "project": "rask" },
+      "metadata": { "name": "commits", "project": "sjobod" },
       "spec": {
-        "display": { "name": "rask Commits — what became of each, and what it waited for", "description": "The catalog's own commits and those of clients, why a door answered 409, the wait for a table's turn, and the database's share." },
+        "display": { "name": "Sjöbod Commits — what became of each, and what it waited for", "description": "The catalog's own commits and those of clients, why a door answered 409, the wait for a table's turn, and the database's share." },
         "duration": "6h",
         "panels": {
           "outcomes": {

@@ -1,5 +1,5 @@
 {
-	"name": "rask-frontend",
+	"name": "sjobod-frontend",
 	"private": true,
 	"license": "Apache-2.0",
 	"packageManager": "bun@1.4.4",

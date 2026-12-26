@@ -5,7 +5,7 @@
 
 ## Context
 
-Argo CD is the one GitOps reconciler rask targets (owner). It renders the chart with `helm template`, so every sync is an install
+Argo CD is the one GitOps reconciler Sjöbod targets (owner). It renders the chart with `helm template`, so every sync is an install
 at revision 1 and `lookup` answers nothing. Helm's `pre-upgrade` becomes PreSync, which runs before the sync applies anything, so
 a hook there that waits for an object of the same release never finishes. Argo CD leaves hooks out of the state it compares.
 
@@ -32,5 +32,5 @@ a hook there that waits for an object of the same release never finishes. Argo C
   lane installs Argo CD on an empty k3s and checks both.
 - Every sync runs every bootstrap Job again. Each is idempotent, so a sync of an unchanged estate changes nothing.
 - Production provisioning (the store's policies, the bus's permissions, the signing pairs) is applied by the platform's operator
-  and attested in values. No reconciler of rask's does it: one that did would hold the platform store's admin credential, the bus
+  and attested in values. No reconciler of Sjöbod's does it: one that did would hold the platform store's admin credential, the bus
   account's signing key and write access to the secret store.

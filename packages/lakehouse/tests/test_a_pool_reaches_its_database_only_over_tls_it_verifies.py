@@ -51,7 +51,7 @@ async def test_a_pool_refuses_a_server_it_cannot_verify(
                 "database_pool_size": 1,
             }
         ),
-        application_name="rask-test",
+        application_name="sjobod-test",
     )
     try:
         with pytest.raises(DatabaseUnansweredError) as refused:

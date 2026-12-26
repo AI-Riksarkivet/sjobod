@@ -74,18 +74,18 @@ def test_grant_on_create_skips_the_inverse_when_the_parent_type_declares_no_chil
             obj="classification:pii",
             actor="dex~alice",
             origin="create",
-            parent_object="estate:rask",
+            parent_object="estate:sjobod",
         )
     )
     assert _keys(fake.written) == {
         ("user:dex~alice", "owner", "classification:pii"),
-        ("estate:rask", "parent", "classification:pii"),
+        ("estate:sjobod", "parent", "classification:pii"),
     }
 
 
 def test_revoke_skips_the_inverse_edge_for_a_parent_type_that_declares_no_child() -> None:
     """A create and a drop must agree on which tuples there are, or the drop leaves some behind."""
-    fake = _ReadDeleteClient([_tuple("estate:rask", "parent", "classification:pii")])
+    fake = _ReadDeleteClient([_tuple("estate:sjobod", "parent", "classification:pii")])
     removed = asyncio.run(fga_writes.revoke_object_tuples(_client(fake), "classification:pii", actor="test", origin="create"))
     assert len(removed) == 1
-    assert _keys(fake.deleted) == {("estate:rask", "parent", "classification:pii")}
+    assert _keys(fake.deleted) == {("estate:sjobod", "parent", "classification:pii")}

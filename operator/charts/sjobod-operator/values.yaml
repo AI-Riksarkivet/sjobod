@@ -1,0 +1,51 @@
+image:
+  # -- The operator's image.
+  repository: lance-operator
+  # -- The image tag. Required unless `digest` is set. It is also the pods' `app.kubernetes.io/version` label.
+  tag: ""
+  # -- The image digest (sha256:...); wins over `tag`.
+  digest: ""
+  # -- The image pull policy.
+  pullPolicy: IfNotPresent
+
+# -- Replicas. One holds the leader-election lease and reconciles; the others wait to take over.
+replicas: 2
+
+serviceAccount:
+  # -- The operator's ServiceAccount. The lakehouse chart's `operator.serviceAccount.name` must name the same one, or the catalog grants the operator nothing.
+  name: sjobod-operator
+
+catalog:
+  # -- The catalog's address inside the cluster, e.g. http://sjobod-catalog.<namespace>.svc:2333. Required.
+  url: ""
+  # -- The audience the catalog verifies a ServiceAccount token for (its SJOBOD_SA_AUDIENCE).
+  audience: sjobod-catalog
+  # -- NetworkPolicy egress rules ({to, ports}) admitting the operator to the catalog's pods, e.g. [{to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: sjobod}}, podSelector: {matchLabels: {app.kubernetes.io/component: catalog}}}], ports: [{protocol: TCP, port: 2333}]}]. Required under networkPolicy.enabled.
+  egress: []
+
+# -- Namespaces the operator watches besides the release's own, each mapped to the ids its resources may declare: `<namespace>: {projects: [...], warehouses: [...]}`. An entry is an exact id or a prefix ending in `*` (`team-a-*`; `*` alone is every id). A resource naming any other id reports `Ready=False`, reason `Conflict`. A role or grant reaches only the projects and warehouses its own namespace declares. The release's own namespace may declare any id unless it is listed here. Several values files merge, and `false` drops a namespace an earlier file set.
+watchNamespaces: {}
+
+# -- Seconds before a reconciled resource is checked against the catalog again. Each check is delayed by up to a fifth more, at random. It is also the longest wait between two tries of a resource that failed.
+recheckSeconds: 300
+
+observability:
+  # -- The platform's OTLP/HTTP gateway. Empty exports nothing, and the operator logs to stdout only.
+  endpoint: ""
+  # -- The audience the gateway verifies the operator's token for.
+  audience: sjobod-otlp
+  # -- Value of the `deployment.environment.name` resource attribute. Empty: the release's namespace.
+  environment: ""
+  # -- NetworkPolicy egress rules ({to, ports}) admitting the operator to the gateway. Required under networkPolicy.enabled when `endpoint` is set.
+  egress: []
+
+networkPolicy:
+  # -- Render the operator's egress NetworkPolicy: DNS and the peers stated here. Set it where the operator's namespace denies egress by default. Needs a CNI that enforces NetworkPolicy.
+  enabled: false
+  # -- NetworkPolicy egress rules ({to, ports}) admitting the operator to the Kubernetes API's endpoints, at the endpoints' own port (6443 on k3s and kubeadm, 443 on most managed clusters), e.g. [{to: [{ipBlock: {cidr: 10.0.0.10/32}}], ports: [{protocol: TCP, port: 6443}]}]. Required under networkPolicy.enabled.
+  apiServerEgress: []
+
+# -- The operator container's resources.
+resources:
+  requests: { cpu: 20m, memory: 64Mi }
+  limits: { cpu: 500m, memory: 256Mi }

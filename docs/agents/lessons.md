@@ -1,6 +1,6 @@
 # Lessons the estate taught
 
-Traps that recurred on rask's live estate and in its tooling, each one measured at least once. They are working
+Traps that recurred on Sjöbod's live estate and in its tooling, each one measured at least once. They are working
 knowledge for any agent or person on this repo; the decisions themselves live in `docs/adr/` and the standing rules
 in `CLAUDE.md`. Add a line when a trap costs a session, and delete one when the code makes it impossible.
 
@@ -8,9 +8,9 @@ in `CLAUDE.md`. Add a line when a trap costs a session, and delete one when the 
 
 - **Two kubeconfigs, one is dead.** The live estate is `~/.kube/k3s.yaml`, the owner-only copy `make k3s-install` writes of
   k3s's root-only `/etc/rancher/k3s/k3s.yaml`; `~/.kube/config` is a stale kind cluster that still answers.
-- **The object store is RustFS** (ADR 0168). `rask-rustfs-0` in rask's namespace serves the lakehouse in development
+- **The object store is RustFS** (ADR 0168). `sjobod-rustfs-0` in Sjöbod's namespace serves the lakehouse in development
   and is the estate's only RustFS pod (measured 2026-11-06); every CI lane runs the same `rustfs/rustfs` tag. Measure store
-  behaviour (policy, CAS, STS) on rask's fixture or a Dagger lane, and see `rask-rustfs` before reading its docs.
+  behaviour (policy, CAS, STS) on Sjöbod's fixture or a Dagger lane, and see `sjobod-rustfs` before reading its docs.
 - **Current state is test data.** "Destructive on real data" is not a blocker before production; only owner-held facts
   and missing permissions are.
 - **The observability seam is each service's OTLP export to the platform's gateway** (ADR 0215). The gateway and the
@@ -36,7 +36,7 @@ in `CLAUDE.md`. Add a line when a trap costs a session, and delete one when the 
 - **Re-read the blockers you wrote.** verdicts I write get audited by nobody: blockers, measurements, and a "proved live" that was a warm local cache.
 - **A double must carry the whole signature.** a narrow stand-in cannot see the change it exists to catch; 3x in one day. Checked by ruff: `types.SimpleNamespace` is a `TID251` ban in every test tree (`tests/ruff.toml`).
 - **Prove it where it runs, not only in a test.** if the cluster cannot show the fix, it is half-finished.
-- **Credentials arrive through the lifespan.** exec'd python in a rask pod has no S3 secret; drive the HTTP door instead.
+- **Credentials arrive through the lifespan.** exec'd python in a Sjöbod pod has no S3 secret; drive the HTTP door instead.
 - **A prefix delete has no directories.** `rm --recursive a/b` also removes `a/b-other`; anchor with the trailing delimiter.
 - **A gate on the innermost call proves nothing.** gate every hop; a defaulted parameter makes an un-wired chain look clean.
 - **Fix the reading rule before the reading.** pre-register the threshold AND the precondition; a control baseline is what makes the second checkable.
@@ -53,7 +53,7 @@ in `CLAUDE.md`. Add a line when a trap costs a session, and delete one when the 
 - **A blocker marker rots in place.** 8 of 11 re-read against code were free; the workable count tallies my stopping points, not the work.
 - **The layers are not the suite.** `tests/unit tests/integration` is 2 of 6 `testpaths` entries, and the `packages/*/tests` and `services/*/tests` globs hold the rest; a shared-package change breaks its CONSUMERS' suites.
 - **Verify what answers before you measure it.** a failed port-forward leaves the port to a scratch container that answers valid JSON.
-- **The estate already has the tool.** twice in one day I rebuilt an instrument rask ships; its comment named the trap I then hit.
+- **The estate already has the tool.** twice in one day I rebuilt an instrument Sjöbod ships; its comment named the trap I then hit.
 - **Absence in a narrow search is not absence.** five wrong claims in a day from greps of the wrong place, form, region, query shape, or my own output; a one-overlay render is the same mistake.
 - **The environment is part of the measurement.** host-vs-container, default-vs-deployed, serial-vs-parallel, empty-vs-populated store; a check that reads a live system is data-dependent.
 - **An alert rule that passes promtool can still match nothing.** promtool judges series written by hand; read the expression back from a store that a real service exports to. GreptimeDB 1.1.1 drops a boolean metric attribute, so an attribute is text, `"true"` or `"false"`; met twice, on a purge counter and on the operator's gauge.
@@ -109,13 +109,13 @@ in `CLAUDE.md`. Add a line when a trap costs a session, and delete one when the 
   the bus also runs a lane of each kind before the push: `make gitops-from-empty` (`nats://`) and `make install-from-empty`
   (operator mode over TLS, as the estate) (measured 2026-12-25).
 - **A documented command no lane runs breaks unseen.** From 2026-11-15 to 2026-12-26 `make k3s-up` could not install onto
-  an empty cluster: the bus fixture waited for secrets that only rask's own release brings, and the lane that installs from
+  an empty cluster: the bus fixture waited for secrets that only Sjöbod's own release brings, and the lane that installs from
   empty ran the bus without them. That lane therefore runs the bus as `make k3s-up` installs it.
 - **A pinned pre-release store can refuse a valid request.** RustFS 1.0.0-alpha.60, the governed Dagger lanes' store,
   answered pyarrow 25's multipart `UploadPart` with `XAmzContentSHA256Mismatch`, so the catalog's boot write of a
   protection record failed, and `governance-chain` was red on every
-  push for two days. RustFS 1.0.1 and 1.0.3 take the same write: run rask's own writer against the pinned and a current
-  release before changing rask (XC-033, 2026-10-17; XC-163, 2026-10-18).
+  push for two days. RustFS 1.0.1 and 1.0.3 take the same write: run Sjöbod's own writer against the pinned and a current
+  release before changing Sjöbod (XC-033, 2026-10-17; XC-163, 2026-10-18).
 - **A dev-mode OpenBao prints its root token to its log.** `server -dev` writes `Root Token:` and `Unseal Key:` to stdout
   even with `-dev-root-token-id` (openbao 2.2.0 `command/server.go:2720,2732`), so any log reader holds the store; an
   in-memory server from a config file starts uninitialized and logs only that a root token was generated (XC-165,
@@ -133,6 +133,6 @@ in `CLAUDE.md`. Add a line when a trap costs a session, and delete one when the 
   its own token every 15 s and logs in again on the pass that finds it refused. The three minutes of refused reads
   measured on 2026-11-07 (XC-164) were on a reader that kept the old store's token until its pod restarted. A service's
   own recovery, measured 2026-11-14 on helm rev 8 with
-  `kubectl rollout restart deploy/rask-openbao`: all six pods logged `secret_store_token_dropped` and logged in again
+  `kubectl rollout restart deploy/sjobod-openbao`: all six pods logged `secret_store_token_dropped` and logged in again
   within 6 s of the replacement being Ready, and none restarted or left Ready. Restart the bus's clients only when the
   replacement minted a new bus root (docs/OPERATORS.md § 7).

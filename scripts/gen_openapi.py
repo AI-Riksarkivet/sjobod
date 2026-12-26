@@ -15,10 +15,10 @@ from typing import Any
 _ROOT = Path(__file__).resolve().parents[1]
 os.environ.setdefault("LANCE_S3_ACCESS_KEY_ID", "spec")
 os.environ.setdefault("LANCE_S3_SECRET_ACCESS_KEY", "spec")
-os.environ.setdefault("RASK_DATABASE_HOST", "spec")
-os.environ.setdefault("RASK_DATABASE_NAME", "spec")
-os.environ.setdefault("RASK_DATABASE_CREDENTIALS_DIR", "spec")
-os.environ.setdefault("RASK_DATABASE_ROLE", "rask_catalog")
+os.environ.setdefault("SJOBOD_DATABASE_HOST", "spec")
+os.environ.setdefault("SJOBOD_DATABASE_NAME", "spec")
+os.environ.setdefault("SJOBOD_DATABASE_CREDENTIALS_DIR", "spec")
+os.environ.setdefault("SJOBOD_DATABASE_ROLE", "sjobod_catalog")
 
 _DOCS = _ROOT / "docs"
 
@@ -32,7 +32,7 @@ def _dump(app: Any, path: Path) -> int:
     """Write the app's spec to `path` and return how many paths it holds. An interrupted run leaves the old file whole."""
     spec = app.openapi()
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=path.parent, prefix=f".{path.name}.", delete=False) as staged:
-        staged.write(json.dumps(spec, indent=2, sort_keys=True) + "\n")
+        staged.write(json.dumps(spec, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
     staged_path = Path(staged.name)
     staged_path.chmod(0o644)  # a temporary file is created 0600
     staged_path.replace(path)

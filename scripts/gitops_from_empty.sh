@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install rask with Argo CD onto the cluster KUBECONFIG names, which must be empty, from this tree's chart served inside
+# Install Sjöbod with Argo CD onto the cluster KUBECONFIG names, which must be empty, from this tree's chart served inside
 # the cluster as a Helm repository. Phase 1 passes when Argo CD reports the release Synced and Healthy and every workload
 # is Ready. Phase 2 changes the Application's values (CHANGE) and checks that automated sync alone brings the cluster to
 # them (CHECKS). The health Argo CD reads off the operator's resources (deploy/argocd/lakehouse-health.yaml) is checked on
@@ -14,12 +14,12 @@ cd "$(dirname "$0")/.."
 
 ARGOCD_MANIFEST="${ARGOCD_MANIFEST:?a file holding the core-install.yaml of the Argo CD release that .dagger/gitops.go pins}"
 
-RELEASE=rask
+RELEASE=sjobod
 TIMEOUT="${TIMEOUT:-900s}"
 SYNC_TIMEOUT="${SYNC_TIMEOUT:-1200}"
 CHECK_WINDOW="${CHECK_WINDOW:-180}"
 REPO_NAMESPACE=chart-repo
-REPO_URL="http://rask-charts.$REPO_NAMESPACE.svc.cluster.local"
+REPO_URL="http://sjobod-charts.$REPO_NAMESPACE.svc.cluster.local"
 
 # Phase 2's change, merged into the Application's values.
 CHANGE='
@@ -137,7 +137,7 @@ workloads_ready() {
 # The stream gives max_age in nanoseconds.
 check_lineage_max_age() {
   local info age
-  info="$(kubectl exec deploy/rask-nats-box -c nats-box -- nats --server nats://rask-nats:4222 stream info LINEAGE --json 2>&1)" || true
+  info="$(kubectl exec deploy/sjobod-nats-box -c nats-box -- nats --server nats://sjobod-nats:4222 stream info LINEAGE --json 2>&1)" || true
   age="$(jq -r '.config.max_age // "absent"' <<<"$info" 2>/dev/null || echo "unreadable: ${info:0:200}")"
   echo "LINEAGE config.max_age=$age (want 259200000000000, 72h)"
   [ "$age" = 259200000000000 ]
@@ -149,10 +149,10 @@ check_catalog_restarted() {
   pods="$(kubectl get pods -l app.kubernetes.io/component=catalog -o json)"
   jq -r --argjson t "$CHANGED_AT" '.items[]
     | "\(.metadata.name) created=\(.metadata.creationTimestamp) after_change=\((.metadata.creationTimestamp | fromdateiso8601) >= $t) terminating=\(.metadata.deletionTimestamp != null)"' <<<"$pods"
-  kubectl get deploy rask-catalog -o jsonpath='deploy/rask-catalog available={.status.conditions[?(@.type=="Available")].status}{"\n"}'
+  kubectl get deploy sjobod-catalog -o jsonpath='deploy/sjobod-catalog available={.status.conditions[?(@.type=="Available")].status}{"\n"}'
   jq -e --argjson t "$CHANGED_AT" '[.items[] | select(.metadata.deletionTimestamp == null)] as $live
     | ($live | length) > 0 and all($live[]; (.metadata.creationTimestamp | fromdateiso8601) >= $t)' <<<"$pods" >/dev/null &&
-    [ "$(kubectl get deploy rask-catalog -o jsonpath='{.status.conditions[?(@.type=="Available")].status}')" = True ]
+    [ "$(kubectl get deploy sjobod-catalog -o jsonpath='{.status.conditions[?(@.type=="Available")].status}')" = True ]
 }
 
 # OpenFGA's tuples are read from inside the catalog's container, which the NetworkPolicy lets reach OpenFGA, with the model
@@ -160,7 +160,7 @@ check_catalog_restarted() {
 FGA_STORE="lance-catalog"
 FGA_OBJECT="warehouse:lance_catalog"
 FGA_RELATION="maintenance"
-FGA_USER="user:kubernetes~system%3Aserviceaccount%3Adefault%3Arask-sa-maintenance"
+FGA_USER="user:kubernetes~system%3Aserviceaccount%3Adefault%3Asjobod-sa-maintenance"
 FGA_READ='import json, sys, urllib.request
 token = sys.stdin.read().strip()
 api, name, obj, relation, user = sys.argv[1:6]
@@ -180,8 +180,8 @@ for s in stores:
 # fga_tuple_count: prints `<store> <count>` per store named FGA_STORE, then `total=<n>`; fails when it cannot read.
 fga_tuple_count() {
   local out
-  out="$(kubectl create token rask-sa-hooks --audience rask-openfga --duration 10m |
-    kubectl exec -i deploy/rask-catalog -c catalog -- python -c "$FGA_READ" http://rask-openfga:8080 "$FGA_STORE" "$FGA_OBJECT" "$FGA_RELATION" "$FGA_USER" 2>&1)" ||
+  out="$(kubectl create token sjobod-sa-hooks --audience sjobod-openfga --duration 10m |
+    kubectl exec -i deploy/sjobod-catalog -c catalog -- python -c "$FGA_READ" http://sjobod-openfga:8080 "$FGA_STORE" "$FGA_OBJECT" "$FGA_RELATION" "$FGA_USER" 2>&1)" ||
     { echo "OpenFGA unreadable: $out"; return 1; }
   echo "$out"
   echo "total=$(awk '{n += $2} END {print n + 0}' <<<"$out")"
@@ -279,22 +279,22 @@ TENANT_CHART="$(mktemp -d)"
 mkdir "$TENANT_CHART/templates"
 printf 'apiVersion: v2\nname: %s\nversion: 0.0.0\n' "$TENANTS" >"$TENANT_CHART/Chart.yaml"
 cat >"$TENANT_CHART/templates/tenants.yaml" <<'EOF'
-apiVersion: rask.dev/v1alpha1
+apiVersion: sjobod.dev/v1alpha1
 kind: LakehouseProject
 metadata: { name: lakehouseprojects }
 spec: { id: health }
 ---
-apiVersion: rask.dev/v1alpha1
+apiVersion: sjobod.dev/v1alpha1
 kind: LakehouseWarehouse
 metadata: { name: lakehousewarehouses }
 spec: { projectRef: { name: lakehouseprojects }, id: health, bucket: health }
 ---
-apiVersion: rask.dev/v1alpha1
+apiVersion: sjobod.dev/v1alpha1
 kind: LakehouseRole
 metadata: { name: lakehouseroles }
 spec: { projectRef: { name: lakehouseprojects }, name: readers }
 ---
-apiVersion: rask.dev/v1alpha1
+apiVersion: sjobod.dev/v1alpha1
 kind: LakehouseGrant
 metadata: { name: lakehousegrants }
 spec: { target: { warehouseRef: { name: lakehousewarehouses } }, relation: reader, principal: "dex~somebody" }
@@ -307,15 +307,15 @@ size="$(du -cb "$PKG"/* | awk 'END {print $1}')"
 echo "repository files: $size bytes (a ConfigMap holds 1048576)"
 [ "$size" -lt 1000000 ] || { echo "!! the packaged chart does not fit in a ConfigMap; serve it another way"; exit 1; }
 kubectl create namespace "$REPO_NAMESPACE"
-kubectl -n "$REPO_NAMESPACE" create configmap rask-charts --from-file="$PKG"
+kubectl -n "$REPO_NAMESPACE" create configmap sjobod-charts --from-file="$PKG"
 kubectl -n "$REPO_NAMESPACE" apply -f - <<'EOF'
 apiVersion: apps/v1
 kind: Deployment
-metadata: { name: rask-charts }
+metadata: { name: sjobod-charts }
 spec:
-  selector: { matchLabels: { app: rask-charts } }
+  selector: { matchLabels: { app: sjobod-charts } }
   template:
-    metadata: { labels: { app: rask-charts } }
+    metadata: { labels: { app: sjobod-charts } }
     spec:
       automountServiceAccountToken: false
       securityContext: { runAsNonRoot: true, runAsUser: 65534, runAsGroup: 65534, seccompProfile: { type: RuntimeDefault } }
@@ -327,17 +327,17 @@ spec:
           readinessProbe: { tcpSocket: { port: 8080 } }
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
           volumeMounts: [{ name: charts, mountPath: /www, readOnly: true }]
-      volumes: [{ name: charts, configMap: { name: rask-charts } }]
+      volumes: [{ name: charts, configMap: { name: sjobod-charts } }]
 ---
 apiVersion: v1
 kind: Service
-metadata: { name: rask-charts }
+metadata: { name: sjobod-charts }
 spec:
-  selector: { app: rask-charts }
+  selector: { app: sjobod-charts }
   ports: [{ port: 80, targetPort: 8080 }]
 EOF
-kubectl -n "$REPO_NAMESPACE" rollout status deploy/rask-charts --timeout=300s
-kubectl get --raw "/api/v1/namespaces/$REPO_NAMESPACE/services/rask-charts:80/proxy/index.yaml" | grep -E '^\s+version:|^\s+- http'
+kubectl -n "$REPO_NAMESPACE" rollout status deploy/sjobod-charts --timeout=300s
+kubectl get --raw "/api/v1/namespaces/$REPO_NAMESPACE/services/sjobod-charts:80/proxy/index.yaml" | grep -E '^\s+version:|^\s+- http'
 
 echo "==> Argo CD"
 grep -E '^\s+image:' "$ARGOCD_MANIFEST" | sort -u || true
@@ -347,7 +347,7 @@ kubectl -n argocd apply --server-side --force-conflicts -f "$ARGOCD_MANIFEST" >/
 kubectl -n argocd patch configmap argocd-cm --type merge --patch-file deploy/argocd/lakehouse-health.yaml
 for w in $(kubectl -n argocd get deploy,statefulset -o name); do kubectl -n argocd rollout status "$w" --timeout=300s; done
 
-echo "==> rask, reconciled by Argo CD"
+echo "==> Sjöbod, reconciled by Argo CD"
 start_job_recorder "$JOB_LOGS"
 VALUES_JSON="$(values_json "${HELM_SET[@]}" --set console.enabled=true)"
 CHANGE_JSON="$(values_json -f <(printf '%s' "$CHANGE"))"
@@ -368,10 +368,10 @@ jq -n --argjson values "$VALUES_JSON" --arg repo "$REPO_URL" --arg version "$CHA
   spec: {
     project: "default",
     destination: {server: "https://kubernetes.default.svc", namespace: "default"},
-    source: {repoURL: $repo, chart: "rask", targetRevision: $version, helm: {releaseName: $release, valuesObject: $values}},
+    source: {repoURL: $repo, chart: "sjobod", targetRevision: $version, helm: {releaseName: $release, valuesObject: $values}},
     syncPolicy: {automated: {prune: true, selfHeal: true}}}}' | kubectl apply -f -
 
-kubectl apply --server-side -f operator/charts/rask-operator-crds/templates
+kubectl apply --server-side -f operator/charts/sjobod-operator-crds/templates
 kubectl create namespace "$TENANTS"
 jq -n --arg repo "$REPO_URL" --arg name "$TENANTS" '{
   apiVersion: "argoproj.io/v1alpha1", kind: "Application",

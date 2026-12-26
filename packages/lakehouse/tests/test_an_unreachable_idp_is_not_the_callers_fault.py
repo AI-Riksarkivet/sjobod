@@ -26,7 +26,7 @@ ISSUER = "https://idp.example.test"
 
 
 def _verifier(issuer: str | list[str] = ISSUER, *, allow_insecure: bool = False) -> oidc.OIDCVerifier:
-    return oidc.OIDCVerifier(issuer=issuer, audience="rask", cache_ttl=300, allow_insecure=allow_insecure)
+    return oidc.OIDCVerifier(issuer=issuer, audience="sjobod", cache_ttl=300, allow_insecure=allow_insecure)
 
 
 def _unverified_token() -> str:
@@ -38,7 +38,7 @@ def _unverified_token() -> str:
     import jwt
 
     return jwt.encode(
-        {"iss": ISSUER, "sub": "u1", "aud": "rask", "exp": 9999999999, "iat": 1}, "a-signing-key-the-unreachable-idp-never-checks", algorithm="HS256"
+        {"iss": ISSUER, "sub": "u1", "aud": "sjobod", "exp": 9999999999, "iat": 1}, "a-signing-key-the-unreachable-idp-never-checks", algorithm="HS256"
     )
 
 

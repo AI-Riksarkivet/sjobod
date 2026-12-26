@@ -2,7 +2,7 @@
 apiVersion: batch/v1
 kind: Job
 metadata:
-  name: {{ include "lance.fullname" . }}-catalog-migrate-{{ include "rask.bootstrapRev" . }}
+  name: {{ include "lance.fullname" . }}-catalog-migrate-{{ include "sjobod.bootstrapRev" . }}
   labels: {{- include "lance.labels" . | nindent 4 }}
   annotations:
     {{- include "lance.reconciledJob" "Sync" | nindent 4 }}
@@ -36,9 +36,9 @@ spec:
           env:
             {{- include "lance.databaseEnv" (list . "migrator") | nindent 12 }}
             {{- include "lance.secretStoreEnv" (list . "database-migrator") | nindent 12 }}
-            - { name: RASK_DATABASE_CATALOG_ROLE, value: {{ $c.roles.catalog | quote }} }
-            - { name: RASK_DATABASE_MAINTENANCE_ROLE, value: {{ $c.roles.maintenance | quote }} }
-            - { name: RASK_DATABASE_STATEMENT_TIMEOUT_SECONDS, value: {{ include "lance.bootstrapJobDeadlineSeconds" . | quote }} }
+            - { name: SJOBOD_DATABASE_CATALOG_ROLE, value: {{ $c.roles.catalog | quote }} }
+            - { name: SJOBOD_DATABASE_MAINTENANCE_ROLE, value: {{ $c.roles.maintenance | quote }} }
+            - { name: SJOBOD_DATABASE_STATEMENT_TIMEOUT_SECONDS, value: {{ include "lance.bootstrapJobDeadlineSeconds" . | quote }} }
           resources:
             requests: { cpu: "50m", memory: "128Mi" }
             limits: { cpu: "500m", memory: "512Mi" }

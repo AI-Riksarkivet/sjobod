@@ -192,7 +192,7 @@ def test_a_door_the_pool_gives_no_connection_in_time_answers_unavailable_and_the
     pool = f"{DATABASE_APPLICATION_NAME}@127.0.0.1:{postgres.port}/{catalog_database.name}"
     before = exported_pools(pool_metrics)[pool]
     with psycopg.connect(catalog_database.url) as holder, ThreadPoolExecutor(max_workers=1) as waiting:
-        holder.execute("LOCK TABLE rask.principals IN SHARE MODE")
+        holder.execute("LOCK TABLE sjobod.principals IN SHARE MODE")
         offboarding = waiting.submit(catalog.client.delete, f"{PRINCIPALS}/{DAVE}", headers=catalog.bearer("root"))
         until_waiting_on_a_lock(catalog_database, 1)
         held = exported_pools(pool_metrics)[pool]
@@ -285,14 +285,14 @@ def test_a_transaction_the_server_ends_for_another_is_a_conflict_the_caller_retr
     with psycopg.connect(catalog_database.url, autocommit=True) as owner:
         owner.execute(
             sql.SQL(
-                "CREATE FUNCTION rask.ended_for_another() RETURNS trigger LANGUAGE plpgsql AS"
+                "CREATE FUNCTION sjobod.ended_for_another() RETURNS trigger LANGUAGE plpgsql AS"
                 " $$ BEGIN RAISE EXCEPTION 'beside %', NEW.principal USING ERRCODE = {}; END $$"
             ).format(sql.Literal(sqlstate))
         )
         owner.execute(
             sql.SQL(
-                "CREATE CONSTRAINT TRIGGER ended_for_another AFTER INSERT ON rask.principals DEFERRABLE INITIALLY {}"
-                " FOR EACH ROW EXECUTE FUNCTION rask.ended_for_another()"
+                "CREATE CONSTRAINT TRIGGER ended_for_another AFTER INSERT ON sjobod.principals DEFERRABLE INITIALLY {}"
+                " FOR EACH ROW EXECUTE FUNCTION sjobod.ended_for_another()"
             ).format(sql.SQL(raised))
         )
 

@@ -26,7 +26,7 @@ _SHARED_KEY_LOCKS: Final = text("SELECT pg_advisory_xact_lock_shared(hashtextext
 _LOCK_NOT_AVAILABLE: Final = "55P03"
 #: Keeps the keys of the authorization store's work apart from the database's other lock keys. Changing it would let an old
 #: and a new replica work at once during a rollout.
-_STORE_WORK: Final = "rask.openfga-store:"
+_STORE_WORK: Final = "sjobod.openfga-store:"
 
 
 @asynccontextmanager
@@ -63,7 +63,7 @@ async def alone(database: Database, key: str) -> AsyncGenerator[None]:
     """Run the block while holding the lock named `key`, waiting at most 10 s to take it.
 
     The block keeps one pooled connection, whose transaction sits idle. Past the server's
-    `idle_in_transaction_session_timeout` (300 s by default, `RASK_DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_SECONDS`) the server
+    `idle_in_transaction_session_timeout` (300 s by default, `SJOBOD_DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_SECONDS`) the server
     ends that session and the lock is lost while the block still runs. The block must therefore be correct without the lock,
     which only spares a second process the same work.
 

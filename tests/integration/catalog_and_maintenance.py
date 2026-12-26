@@ -70,18 +70,18 @@ def catalog_and_maintenance(
     governed_env: dict[str, str] = {}
     if openfga_store is not None:
         governed_env = {
-            "RASK_OIDC_ENABLED": "true",
-            "RASK_OIDC_ISSUER": dex_issuer.issuer,
-            "RASK_OIDC_AUDIENCE": "lance-catalog",
-            "RASK_OIDC_ALLOW_INSECURE": "true",
-            "RASK_OIDC_IDP_ID": GovernedCatalog.IDP,
-            "RASK_OIDC_CONNECTORS": json.dumps({GovernedCatalog.CONNECTOR: GovernedCatalog.IDP}),
-            "RASK_FGA_ENABLED": "true",
-            "RASK_FGA_API_URL": openfga_store.url,
-            "RASK_FGA_STORE_ID": openfga_store.store_id,
+            "SJOBOD_OIDC_ENABLED": "true",
+            "SJOBOD_OIDC_ISSUER": dex_issuer.issuer,
+            "SJOBOD_OIDC_AUDIENCE": "lance-catalog",
+            "SJOBOD_OIDC_ALLOW_INSECURE": "true",
+            "SJOBOD_OIDC_IDP_ID": GovernedCatalog.IDP,
+            "SJOBOD_OIDC_CONNECTORS": json.dumps({GovernedCatalog.CONNECTOR: GovernedCatalog.IDP}),
+            "SJOBOD_FGA_ENABLED": "true",
+            "SJOBOD_FGA_API_URL": openfga_store.url,
+            "SJOBOD_FGA_STORE_ID": openfga_store.store_id,
         }
         alice = f"user:{GovernedCatalog.IDP}~alice"
-        openfga_store.write(*((alice, rung, "estate:rask") for rung in ("admin", "reclaimer", "reconciler")))
+        openfga_store.write(*((alice, rung, "estate:sjobod") for rung in ("admin", "reclaimer", "reconciler")))
     bucket = f"two-{uuid.uuid4().hex[:10]}"
     s3: S3Client = boto3.client("s3", endpoint_url=moto_url, aws_access_key_id="test", aws_secret_access_key="test", region_name="us-east-1")
     s3.create_bucket(Bucket=bucket)

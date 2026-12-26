@@ -42,8 +42,8 @@ function opening({ id, kind, signIn }: ConnectRequest): string {
 		const scope = signIn.scopes.find((s) => s.startsWith(AUDIENCE_SCOPE));
 		lines.push(
 			scope
-				? `# RASK_TOKEN is a bearer from ${signIn.issuer} for the audience ${scope.slice(AUDIENCE_SCOPE.length)}\n# (scope "${scope}").`
-				: `# RASK_TOKEN is a bearer from ${signIn.issuer} that the lakehouse accepts.`,
+				? `# SJOBOD_TOKEN is a bearer from ${signIn.issuer} for the audience ${scope.slice(AUDIENCE_SCOPE.length)}\n# (scope "${scope}").`
+				: `# SJOBOD_TOKEN is a bearer from ${signIn.issuer} that the lakehouse accepts.`,
 		);
 	}
 	return lines.join('\n');
@@ -58,7 +58,7 @@ function properties({ catalogUrl, signIn }: ConnectRequest): string {
 	const auth =
 		signIn === null
 			? ''
-			: `\n        "headers.Authorization": f"Bearer {os.environ['RASK_TOKEN']}",`;
+			: `\n        "headers.Authorization": f"Bearer {os.environ['SJOBOD_TOKEN']}",`;
 	return `{\n        "uri": ${JSON.stringify(catalogUrl)},${auth}\n    }`;
 }
 

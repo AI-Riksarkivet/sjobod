@@ -40,11 +40,11 @@ def test_every_service_identity_is_the_subject_of_its_own_pods_service_account()
             accounts[name] = spec["serviceAccountName"]
             for container in spec["containers"]:
                 env = env_of(container)
-                named += [(name, key, env[key]) for key in ("RASK_SIGNING_IDENTITY", "MAINTENANCE_CATALOG_SERVICE_IDENTITY") if key in env]
+                named += [(name, key, env[key]) for key in ("SJOBOD_SIGNING_IDENTITY", "MAINTENANCE_CATALOG_SERVICE_IDENTITY") if key in env]
                 maintainers = env.get("LANCE_FGA_MAINTAINERS", maintainers)
 
     wrong = {f"{pod} {key}": value for pod, key, value in named if value != _subject(accounts[pod])}
-    assert {key for _pod, key, _value in named} == {"RASK_SIGNING_IDENTITY", "MAINTENANCE_CATALOG_SERVICE_IDENTITY"}, f"the render names {named}"
+    assert {key for _pod, key, _value in named} == {"SJOBOD_SIGNING_IDENTITY", "MAINTENANCE_CATALOG_SERVICE_IDENTITY"}, f"the render names {named}"
     assert not wrong, f"identities that are not their pod's service-account subject: {wrong}"
 
-    assert json.loads(maintainers) == [_subject(accounts["rask-maintenance-worker"])], f"the catalog grants the maintainer rung to {maintainers}"
+    assert json.loads(maintainers) == [_subject(accounts["sjobod-maintenance-worker"])], f"the catalog grants the maintainer rung to {maintainers}"

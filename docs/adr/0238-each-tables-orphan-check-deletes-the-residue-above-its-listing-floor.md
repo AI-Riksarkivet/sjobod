@@ -13,7 +13,7 @@ never deleted by Lance. `data/` and `_indices/` are listed past the floor and ar
 
 Three things make a direct delete sound:
 
-- **The rule is Lance's, not rask's.** A file no version references is removed once it is 7 days old, "its age is the only evidence
+- **The rule is Lance's, not Sjöbod's.** A file no version references is removed once it is 7 days old, "its age is the only evidence
   that no operation still owns it" (`lance_docs/lance/guide/read_and_write.md`). The check applies that rule to the two directories
   Lance does not list.
 - **The age is the store's.** An object's stamp is read against the `Date` the store answered the listing with, so a pod whose clock

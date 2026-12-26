@@ -26,13 +26,13 @@ INVALID_INPUT, PERMISSION_DENIED = 13, 15
 def _profiles(database: PostgresDatabase) -> dict[str, tuple[str | None, str | None, str]]:
     """Every profile, by principal: its name, its email and its kind, read as the server's superuser."""
     with psycopg.connect(database.url) as connection:
-        rows = connection.execute("SELECT principal, display_name, email, kind FROM rask.principal_profiles").fetchall()
+        rows = connection.execute("SELECT principal, display_name, email, kind FROM sjobod.principal_profiles").fetchall()
     return {principal: (name, email, kind) for principal, name, email, kind in rows}
 
 
 def _seen(database: PostgresDatabase, principal: str) -> tuple[Any, Any]:
     with psycopg.connect(database.url) as connection:
-        row = connection.execute("SELECT first_seen, last_seen FROM rask.principal_profiles WHERE principal = %s", (principal,)).fetchone()
+        row = connection.execute("SELECT first_seen, last_seen FROM sjobod.principal_profiles WHERE principal = %s", (principal,)).fetchone()
     assert row is not None, principal
     return row[0], row[1]
 
@@ -41,7 +41,7 @@ def _seen_long_ago(database: PostgresDatabase, principal: str) -> None:
     """Move `principal`'s profile back past the interval a profile is written once in."""
     with psycopg.connect(database.url) as connection:
         connection.execute(
-            "UPDATE rask.principal_profiles SET first_seen = first_seen - interval '16 minutes', last_seen = last_seen - interval '16 minutes' WHERE principal = %s",
+            "UPDATE sjobod.principal_profiles SET first_seen = first_seen - interval '16 minutes', last_seen = last_seen - interval '16 minutes' WHERE principal = %s",
             (principal,),
         )
 
@@ -81,7 +81,7 @@ def test_a_profile_is_written_from_the_callers_own_verified_token_and_changed_at
     # As a sign-in that began after the next one, and committed while that one waited for the profile's lock, leaves the row.
     with psycopg.connect(catalog_database.url) as connection:
         connection.execute(
-            "UPDATE rask.principal_profiles SET first_seen = now() + interval '1 minute', last_seen = now() + interval '1 minute' WHERE principal = 'dex~frank'"
+            "UPDATE sjobod.principal_profiles SET first_seen = now() + interval '1 minute', last_seen = now() + interval '1 minute' WHERE principal = 'dex~frank'"
         )
     named = catalog.bearer("frank", name="Frank Falk", email="frank@new.example")
     assert catalog.client.get("/management/v1/me", headers=named).status_code == 200
@@ -183,17 +183,17 @@ def test_only_a_caller_who_may_grant_finds_a_principal_by_its_name_email_or_key(
     ]
 
     with psycopg.connect(catalog_database.url) as connection:
-        connection.execute("INSERT INTO rask.principals (principal, kind, deleted_by) VALUES ('dex~olle', 'person', 'dex~root')")
+        connection.execute("INSERT INTO sjobod.principals (principal, kind, deleted_by) VALUES ('dex~olle', 'person', 'dex~root')")
     assert search("root", search="Olle Ny").json()["principals"] == []
     assert search("root", search="dex~olle").json()["principals"] == [{"principal": "dex~olle", "kind": "person"}]
 
     with psycopg.connect(catalog_database.url, autocommit=True) as superuser:
-        superuser.execute(sql.SQL("REVOKE SELECT ON rask.principal_profiles FROM {}").format(sql.Identifier(ROLES.catalog)))
+        superuser.execute(sql.SQL("REVOKE SELECT ON sjobod.principal_profiles FROM {}").format(sql.Identifier(ROLES.catalog)))
         try:
             caplog.set_level(logging.ERROR)
             refused = search("root", search="Zebedee-the-searched")
         finally:
-            superuser.execute(sql.SQL("GRANT SELECT ON rask.principal_profiles TO {}").format(sql.Identifier(ROLES.catalog)))
+            superuser.execute(sql.SQL("GRANT SELECT ON sjobod.principal_profiles TO {}").format(sql.Identifier(ROLES.catalog)))
     assert (refused.status_code, refused.json()["code"]) == (500, 18)
     logged = [r.getMessage() + logging.Formatter().formatException(r.exc_info) if r.exc_info else r.getMessage() for r in caplog.records]
     assert any("permission denied for table principal_profiles" in line for line in logged), "the refusal is logged"
@@ -207,7 +207,7 @@ def test_only_a_caller_who_may_grant_finds_a_principal_by_its_name_email_or_key(
         denied = [r.__dict__ for r in caplog.records if r.name == AUDIT_LOGGER and r.__dict__["audit.outcome"] == "deny"]
         # The rungs are asked of any object of a kind, so the record names the kind.
         rungs = "can_revoke_grant@project,can_grant_describer@warehouse,can_grant_describer@namespace,can_grant_describer@table"
-        assert [(r["audit.resource"], r.get("audit.any_of")) for r in denied] == [("estate:rask", f"can_administer_authz@estate:rask,{rungs}")]
+        assert [(r["audit.resource"], r.get("audit.any_of")) for r in denied] == [("estate:sjobod", f"can_administer_authz@estate:sjobod,{rungs}")]
     # A list cut at the deadline may still name something tom may grant on. An empty one does not show that rita may grant nowhere.
     expect_list_deadline(app_of(catalog.client).state.fga, 1e-6)
     assert search("tom", search="alice").status_code == 200

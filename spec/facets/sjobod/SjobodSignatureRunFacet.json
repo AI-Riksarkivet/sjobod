@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:sjobod:facets:2.0.0:SjobodSignatureRunFacet.json",
+  "title": "SjobodSignatureRunFacet",
+  "description": "An Ed25519 signature over an OpenLineage event, made by the identity that produced it. It rides the run facets of a RunEvent and the dataset facets of a DatasetEvent. The signed bytes are the RFC 8785 (JSON Canonicalization Scheme) serialization of the whole event with exactly one member removed, <facets>.sjobod_signature.signature; an integer beyond 2^53-1, a non-finite number and a lone surrogate have no such serialization and are never signed. The signer is the event's author, or declares onBehalfOf equal to that author and is a delegator the verifier names.",
+  "$defs": {
+    "SjobodSignatureRunFacet": {
+      "allOf": [
+        {
+          "$ref": "https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunFacet"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "alg": {
+              "description": "The signature algorithm.",
+              "const": "Ed25519"
+            },
+            "canon": {
+              "description": "The canonicalization the signed bytes use: 2 is RFC 8785. A new canonicalization is a new number and a new schema.",
+              "const": 2
+            },
+            "kid": {
+              "description": "Names the signing key: the first 16 hex characters of the sha256 of the raw 32-byte public key. It is derived from the key, so a re-minted key has a new kid and a kid is never shared by two keys.",
+              "type": "string",
+              "pattern": "^[0-9a-f]{16}$"
+            },
+            "identity": {
+              "description": "The signing identity, which selects the public keys the verifier reads. It is the signer's own claim: a verifier checks it against the identities it lists before reading any key.",
+              "type": "string",
+              "minLength": 1
+            },
+            "onBehalfOf": {
+              "description": "The subject the signer acts for, declared by a service that authenticated a person and emits on their behalf. It has to equal the author the event stamps, and only a listed delegator may declare it.",
+              "type": "string",
+              "minLength": 1
+            },
+            "signature": {
+              "description": "The 64-byte Ed25519 signature, base64url without padding.",
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{86}$"
+            }
+          },
+          "required": ["alg", "canon", "kid", "identity", "signature"]
+        }
+      ],
+      "type": "object"
+    }
+  },
+  "type": "object",
+  "properties": {
+    "sjobod_signature": {
+      "$ref": "#/$defs/SjobodSignatureRunFacet"
+    }
+  }
+}

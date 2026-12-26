@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"dagger/rask/internal/dagger"
+	"dagger/sjobod/internal/dagger"
 )
 
 // The Argo CD release the lane installs, and the checksum of its core-install.yaml: the controllers without the API
@@ -23,10 +23,10 @@ const argoCDManifestPath = "/argocd/core-install.yaml"
 // ecrLibrary is ECR Public's copy of Docker Hub's official library, which Argo CD's manifest names its redis from.
 const ecrLibrary = "public.ecr.aws/docker/library/"
 
-// GitopsFromEmpty has Argo CD install rask on an empty k3s with the development fixtures, from this tree's packaged chart
+// GitopsFromEmpty has Argo CD install Sjöbod on an empty k3s with the development fixtures, from this tree's packaged chart
 // and images, until every workload is Ready. It then changes one input (scripts/gitops_from_empty.sh's CHANGE) and
 // checks that the next automated sync applies it. A failed lane returns its diagnostics in the error.
-func (m *Rask) GitopsFromEmpty(
+func (m *Sjobod) GitopsFromEmpty(
 	ctx context.Context,
 	// +ignore=["**/.venv", ".git", "**/node_modules", "**/.svelte-kit", "**/.turbo",
 	//          ".localbin", ".playwright-cli", "**/e2e", "**/test-results", "**/playwright-report", "**/*.spec.ts",
@@ -50,9 +50,9 @@ func (m *Rask) GitopsFromEmpty(
 		return "", err
 	}
 
-	kubeconfig := dag.CacheVolume("rask-gitops-from-empty-kubeconfig-" + run)
+	kubeconfig := dag.CacheVolume("sjobod-gitops-from-empty-kubeconfig-" + run)
 	cluster := installer(tool, emptyCluster(registry, kubeconfig, run, withMetrics), kubeconfig, run)
-	return runScript(ctx, cluster, "scripts/gitops_from_empty.sh", "rask from git under Argo CD")
+	return runScript(ctx, cluster, "scripts/gitops_from_empty.sh", "Sjöbod from git under Argo CD")
 }
 
 // withArgoCDManifest downloads Argo CD's manifest into tool, which has curl. It asks again for about a minute while GitHub
@@ -81,12 +81,12 @@ func mirrorArgoCDImages(ctx context.Context, registry *dagger.Service, coreInsta
 		return nil
 	}
 	// crane's image runs as a non-root user, and a mounted archive is root's.
-	pusher := dag.Container().From(craneImage).WithUser("0").WithServiceBinding("rask-registry", registry)
+	pusher := dag.Container().From(craneImage).WithUser("0").WithServiceBinding("sjobod-registry", registry)
 	for _, name := range names {
 		archive := "/images/" + strings.NewReplacer(":", "_", "/", "_").Replace(name) + ".tar"
 		pusher = pusher.
 			WithMountedFile(archive, dag.Container().From("docker.io/library/"+name).AsTarball()).
-			WithExec([]string{"push", "--insecure", archive, "rask-registry:5000/docker/library/" + name}, dagger.ContainerWithExecOpts{UseEntrypoint: true})
+			WithExec([]string{"push", "--insecure", archive, "sjobod-registry:5000/docker/library/" + name}, dagger.ContainerWithExecOpts{UseEntrypoint: true})
 	}
 	if _, err := pusher.Sync(ctx); err != nil {
 		return fmt.Errorf("copying Argo CD's images into the session registry: %w", err)

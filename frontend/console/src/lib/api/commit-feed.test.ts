@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 
 import { commitPulse, readCommit, type CommitEntry } from './commit-feed';
 
-const PRODUCER = 'urn:rask:catalog';
+const PRODUCER = 'urn:sjobod:catalog';
 const NAMESPACE = 'lance-namespace://lakehouse.example/api/catalog';
 
 const WRITE: CommitEntry = {
@@ -15,7 +15,7 @@ const WRITE: CommitEntry = {
 		datacontenttype: 'application/json',
 		id: '0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a10@COMPLETE',
 		source: PRODUCER,
-		type: 'rask.lineage.run.complete.v1',
+		type: 'sjobod.lineage.run.complete.v1',
 		subject: 'table:9e6d2c71-4f08-4b3a-a5e1-2d7c9b0f6e43',
 		time: '2026-11-30T09:14:02.511204Z',
 		dataschema: 'https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/RunEvent',
@@ -28,12 +28,12 @@ const WRITE: CommitEntry = {
 			run: {
 				runId: '0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a10',
 				facets: {
-					rask_lance: { operation: 'insert', version: 7, project: 'acme' },
+					sjobod_lance: { operation: 'insert', version: 7, project: 'acme' },
 					parent: {
 						run: { runId: '0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a07' },
 						job: { namespace: 'pipelines', name: 'nightly' },
 					},
-					rask_author: { name: 'dex~alice', sub: 'dex~alice' },
+					sjobod_author: { name: 'dex~alice', sub: 'dex~alice' },
 				},
 			},
 			job: { namespace: 'lance-catalog', name: 'insert.acme$silver$orders' },
@@ -43,7 +43,7 @@ const WRITE: CommitEntry = {
 					name: 'acme$bronze$orders',
 					facets: {
 						version: { datasetVersion: '12' },
-						rask_lance: {
+						sjobod_lance: {
 							tableUuid: '5b1f0c3e-2a44-4d6e-9f51-0c7a8e2d4b19',
 							namespaceUuid: 'a4c2e8f0-7b13-4e59-8d2a-6f1b3c9e0d57',
 						},
@@ -56,7 +56,7 @@ const WRITE: CommitEntry = {
 					name: 'acme$silver$orders',
 					facets: {
 						version: { datasetVersion: '7' },
-						rask_lance: {
+						sjobod_lance: {
 							tableUuid: '9e6d2c71-4f08-4b3a-a5e1-2d7c9b0f6e43',
 							namespaceUuid: 'c7e1a9d3-5b26-4f80-9c4e-1a8d6b2f0e75',
 						},
@@ -74,7 +74,7 @@ const RENAME: CommitEntry = {
 		datacontenttype: 'application/json',
 		id: 'cc84d2fc-9a11-517d-a972-6864f63b8e96@COMPLETE',
 		source: PRODUCER,
-		type: 'rask.lineage.dataset.v1',
+		type: 'sjobod.lineage.dataset.v1',
 		subject: 'table:9e6d2c71-4f08-4b3a-a5e1-2d7c9b0f6e43',
 		time: '2026-11-30T09:20:41.006118Z',
 		dataschema: 'https://openlineage.io/spec/2-0-2/OpenLineage.json#/$defs/DatasetEvent',
@@ -90,13 +90,13 @@ const RENAME: CommitEntry = {
 						lifecycleStateChange: 'RENAME',
 						previousIdentifier: { namespace: NAMESPACE, name: 'acme$silver$orders' },
 					},
-					rask_lance: {
+					sjobod_lance: {
 						tableUuid: '9e6d2c71-4f08-4b3a-a5e1-2d7c9b0f6e43',
 						namespaceUuid: 'c7e1a9d3-5b26-4f80-9c4e-1a8d6b2f0e75',
 						operation: 'rename_table',
 						project: 'acme',
 					},
-					rask_author: { name: 'dex~alice', sub: 'dex~alice' },
+					sjobod_author: { name: 'dex~alice', sub: 'dex~alice' },
 				},
 			},
 		},
@@ -137,7 +137,7 @@ describe('a commit read off the feed', () => {
 	});
 
 	it('lists a row that is no envelope by its position, naming nothing', () => {
-		expect(readCommit({ seq: 9, event: { type: 'rask.lineage.run.complete.v1' } })).toEqual({
+		expect(readCommit({ seq: 9, event: { type: 'sjobod.lineage.run.complete.v1' } })).toEqual({
 			seq: 9,
 			id: null,
 			at: null,

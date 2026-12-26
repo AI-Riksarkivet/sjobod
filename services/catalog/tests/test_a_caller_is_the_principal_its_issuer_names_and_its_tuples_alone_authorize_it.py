@@ -89,17 +89,17 @@ def _catalog(person_issuer: dict[str, str], sa_issuer: Any, store: Any, tmp_path
         "LANCE_S3_ACCESS_KEY_ID": "test",
         "LANCE_S3_SECRET_ACCESS_KEY": "test",
         "LANCE_CONTROL_EMIT_ENABLED": "false",
-        "RASK_OIDC_ENABLED": "true",
-        "RASK_OIDC_AUDIENCE": "lance-catalog",
-        "RASK_OIDC_ALLOW_INSECURE": "true",
+        "SJOBOD_OIDC_ENABLED": "true",
+        "SJOBOD_OIDC_AUDIENCE": "lance-catalog",
+        "SJOBOD_OIDC_ALLOW_INSECURE": "true",
         **person_issuer,
-        "RASK_SA_ISSUER": sa_issuer.issuer,
-        "RASK_SA_AUDIENCE": "rask-catalog",
-        "RASK_SA_FETCH_TOKEN_FILE": str(sa_issuer.fetch_token_file),
-        "RASK_SA_CA_FILE": str(sa_issuer.ca_file),
-        "RASK_FGA_ENABLED": "true",
-        "RASK_FGA_API_URL": store.url,
-        "RASK_FGA_STORE_ID": store.store_id,
+        "SJOBOD_SA_ISSUER": sa_issuer.issuer,
+        "SJOBOD_SA_AUDIENCE": "sjobod-catalog",
+        "SJOBOD_SA_FETCH_TOKEN_FILE": str(sa_issuer.fetch_token_file),
+        "SJOBOD_SA_CA_FILE": str(sa_issuer.ca_file),
+        "SJOBOD_FGA_ENABLED": "true",
+        "SJOBOD_FGA_API_URL": store.url,
+        "SJOBOD_FGA_STORE_ID": store.store_id,
     }
     for key, value in env.items():
         monkeypatch.setenv(key, value)
@@ -117,7 +117,7 @@ def _catalog(person_issuer: dict[str, str], sa_issuer: Any, store: Any, tmp_path
     # The access-admin door's gate checks the root object, so the person owns it.
     store.write(
         *((user, "reader", db) for user in _GRANTED),
-        (_PERSON_USER, "owner", "estate:rask"),
+        (_PERSON_USER, "owner", "estate:sjobod"),
     )
     with TestClient(app, raise_server_exceptions=False) as client:
         yield client, store
@@ -129,7 +129,7 @@ def _catalog(person_issuer: dict[str, str], sa_issuer: Any, store: Any, tmp_path
 def catalog(sa_issuer: Any, dex_issuer: Any, openfga_store: Any, tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, Any]]:
     """The catalog whose people sign in through a Dex that brokers upstream providers, mapped connector by connector."""
     with _catalog(
-        {"RASK_OIDC_ISSUER": dex_issuer.issuer, "RASK_OIDC_IDP_ID": "dex", "RASK_OIDC_CONNECTORS": json.dumps(_CONNECTORS)},
+        {"SJOBOD_OIDC_ISSUER": dex_issuer.issuer, "SJOBOD_OIDC_IDP_ID": "dex", "SJOBOD_OIDC_CONNECTORS": json.dumps(_CONNECTORS)},
         sa_issuer,
         openfga_store,
         tmp_path,
@@ -168,10 +168,10 @@ def oidc_catalog(
     token carries one and by `sub` otherwise; `partner`, whose client tokens carry `idtyp: app` as their mark; and `ops`,
     whose client tokens carry `client_id` as theirs, whatever its value."""
     person_issuer = {
-        "RASK_OIDC_ISSUER": oidc_issuer.issuer,
-        "RASK_OIDC_IDP_ID": "corp",
-        "RASK_OIDC_SUBJECT_CLAIMS": json.dumps(["oid", "sub"]),
-        "RASK_OIDC_PROVIDERS": json.dumps(
+        "SJOBOD_OIDC_ISSUER": oidc_issuer.issuer,
+        "SJOBOD_OIDC_IDP_ID": "corp",
+        "SJOBOD_OIDC_SUBJECT_CLAIMS": json.dumps(["oid", "sub"]),
+        "SJOBOD_OIDC_PROVIDERS": json.dumps(
             [
                 {"issuer": partner_issuer.issuer, "idp_id": "partner", "client_marker": {"claim": "idtyp", "value": "app"}},
                 {"issuer": ops_issuer.issuer, "idp_id": "ops", "client_marker": {"claim": "client_id"}},
@@ -188,7 +188,7 @@ def _signed_by_another_key(issuer: str, kid: str) -> str:
     claims = {
         "iss": issuer,
         "sub": f"system:serviceaccount:{_PIPELINE_NS}:{_PIPELINE_SA}",
-        "aud": ["rask-catalog"],
+        "aud": ["sjobod-catalog"],
         "iat": now,
         "nbf": now,
         "exp": now + 600,
@@ -201,7 +201,7 @@ def _another_clusters_token(issuer: Any, directory: Any) -> str:
     """The pipeline's account as another cluster's issuer signs it: an issuer of the same kind, just not this door's."""
     other = type(issuer)(directory)
     try:
-        return other.mint(_PIPELINE_SA, audience="rask-catalog", namespace=_PIPELINE_NS)
+        return other.mint(_PIPELINE_SA, audience="sjobod-catalog", namespace=_PIPELINE_NS)
     finally:
         other.close()
 
@@ -227,13 +227,13 @@ def test_a_service_account_token_is_its_subject_and_its_tuples_alone_authorize_i
 ) -> None:
     client, _ = catalog
     token = {
-        "granted-account": lambda: sa_issuer.mint(_PIPELINE_SA, audience="rask-catalog", namespace=_PIPELINE_NS),
-        "ungranted-account": lambda: sa_issuer.mint("other-job", audience="rask-catalog", namespace=_PIPELINE_NS),
-        "another-door": lambda: sa_issuer.mint(_PIPELINE_SA, audience="rask-lineage", namespace=_PIPELINE_NS),
+        "granted-account": lambda: sa_issuer.mint(_PIPELINE_SA, audience="sjobod-catalog", namespace=_PIPELINE_NS),
+        "ungranted-account": lambda: sa_issuer.mint("other-job", audience="sjobod-catalog", namespace=_PIPELINE_NS),
+        "another-door": lambda: sa_issuer.mint(_PIPELINE_SA, audience="sjobod-lineage", namespace=_PIPELINE_NS),
         "another-key": lambda: _signed_by_another_key(sa_issuer.issuer, sa_issuer.kid),
         "another-issuer": lambda: _another_clusters_token(sa_issuer, tmp_path),
-        "an-hour": lambda: sa_issuer.mint(_PIPELINE_SA, audience="rask-catalog", namespace=_PIPELINE_NS, ttl=3600),
-        "a-year": lambda: sa_issuer.mint(_PIPELINE_SA, audience="rask-catalog", namespace=_PIPELINE_NS, ttl=365 * 24 * 3600),
+        "an-hour": lambda: sa_issuer.mint(_PIPELINE_SA, audience="sjobod-catalog", namespace=_PIPELINE_NS, ttl=3600),
+        "a-year": lambda: sa_issuer.mint(_PIPELINE_SA, audience="sjobod-catalog", namespace=_PIPELINE_NS, ttl=365 * 24 * 3600),
     }[caller]()
 
     answered = _describe(client, token)
@@ -298,7 +298,7 @@ def test_a_dex_client_is_a_machine_so_what_it_creates_is_owned_by_its_project_no
     token = {
         "person": lambda: dex_issuer.mint(_PERSON_ID, connector="corp", audience="lance-catalog"),
         "client": lambda: dex_issuer.mint_client(_CLIENT_ID, audience="lance-catalog"),
-        "service-account": lambda: sa_issuer.mint(_PIPELINE_SA, audience="rask-catalog", namespace=_PIPELINE_NS),
+        "service-account": lambda: sa_issuer.mint(_PIPELINE_SA, audience="sjobod-catalog", namespace=_PIPELINE_NS),
     }[caller]()
     # The creator writes in the namespace it reads, the object its describe names.
     db = f"namespace:{_describe(client, token).json()['properties'][UUID_PROPERTY]}"
@@ -343,7 +343,7 @@ def test_the_actor_a_door_announces_is_the_one_user_its_callers_grants_name(cata
 
 
 #: The object a raw tuple names. The estate is one no request creates.
-_ESTATE = "estate:rask"
+_ESTATE = "estate:sjobod"
 
 #: The door's refusal of `alice`, bare or as the stored user id `user:alice`, which names the same string.
 _NOT_A_PRINCIPAL = "'alice' is not a principal: 'alice' names no identity provider: a principal is '<idp-id>~<subject>'"
@@ -412,7 +412,7 @@ def test_a_person_at_any_openid_provider_is_its_idp_id_and_their_subject_and_the
         "not-a-string-claim": lambda: oidc_issuer.mint(_OIDC_SUBJECT, audience="lance-catalog", oid=248289761001),
         "granted-client": lambda: oidc_issuer.mint_client(_CLIENT_ID, audience="lance-catalog"),
         "sub-equal-to-azp": lambda: oidc_issuer.mint(_CLIENT_ID, audience="lance-catalog", azp=_CLIENT_ID),
-        "partner-person": lambda: partner_issuer.mint(_PARTNER_SUBJECT, audience="lance-catalog", azp="rask-console", idtyp="user"),
+        "partner-person": lambda: partner_issuer.mint(_PARTNER_SUBJECT, audience="lance-catalog", azp="sjobod-console", idtyp="user"),
         "partner-marked-client": lambda: partner_issuer.mint("0c9b1e5a-service-principal-object", audience="lance-catalog", azp=_CLIENT_ID, idtyp="app"),
         "partner-marked-naming-no-client": lambda: partner_issuer.mint("0c9b1e5a-service-principal-object", audience="lance-catalog", idtyp="app"),
         "ops-marked-client": lambda: ops_issuer.mint("5d2f8a1b-service-account-user", audience="lance-catalog", azp=_CLIENT_ID, client_id=_CLIENT_ID),

@@ -1,7 +1,7 @@
 # NOT FOR PRODUCTION (deploy/fixtures/README.md).
 
-# -- The StatefulSet and Service name, which rask's `lance.objectStoreHost` dials for release `rask`. It names the volume too (`data-<name>-0`): a new name starts the store empty.
-name: rask-rustfs
+# -- The StatefulSet and Service name, which Sjöbod's `lance.objectStoreHost` dials for release `sjobod`. It names the volume too (`data-<name>-0`): a new name starts the store empty.
+name: sjobod-rustfs
 # Keep it at the tag and digest the Dagger lanes run (`.dagger/storage.go`).
 image:
   repository: rustfs/rustfs
@@ -9,31 +9,31 @@ image:
   digest: sha256:9ca9559533b537d10482fe923288b676ad08f92a7069d9a17327fbae3cab688b
   pullPolicy: IfNotPresent
 port: 9000
-# -- The node port the S3 API is also served on, so a client off the cluster reaches the address rask vends (`vending.endpoint`). Empty keeps the Service ClusterIP.
+# -- The node port the S3 API is also served on, so a client off the cluster reaches the address Sjöbod vends (`vending.endpoint`). Empty keeps the Service ClusterIP.
 nodePort: 30900
 storage: 60Gi
 # "" uses the cluster's default StorageClass.
 storageClass: ""
-# -- The Secret holding the root pair (`object-store-access-key`, `object-store-secret-key`), which ESO writes from rask's dev store. The root secret also signs every STS session token, so give it to no pod but this one and rask's provisioning hook.
-rootCredentials: rask-object-store-root
-# rask's clients sign with this region.
+# -- The Secret holding the root pair (`object-store-access-key`, `object-store-secret-key`), which ESO writes from Sjöbod's dev store. The root secret also signs every STS session token, so give it to no pod but this one and Sjöbod's provisioning hook.
+rootCredentials: sjobod-object-store-root
+# Sjöbod's clients sign with this region.
 region: us-east-1
-# -- The issuer the store trusts for web identity: the cluster's ServiceAccount issuer. A token gets the canned policy its `sub` names, and none where rask's provisioning hook made no such policy. Empty `configUrl` trusts no issuer.
+# -- The issuer the store trusts for web identity: the cluster's ServiceAccount issuer. A token gets the canned policy its `sub` names, and none where Sjöbod's provisioning hook made no such policy. Empty `configUrl` trusts no issuer.
 identityProvider:
-  # rask's issuer mirror, since k3s serves its discovery only to a bearer. Where rask's `auth.serviceAccountIssuerPublic` is
+  # Sjöbod's issuer mirror, since k3s serves its discovery only to a bearer. Where Sjöbod's `auth.serviceAccountIssuerPublic` is
   # set no mirror renders: name the issuer's own document. The store may dial no origin but this one.
-  configUrl: http://rask-issuer-mirror:8080/.well-known/openid-configuration
-  # rask's `auth.serviceAccountIssuer`.
+  configUrl: http://sjobod-issuer-mirror:8080/.well-known/openid-configuration
+  # Sjöbod's `auth.serviceAccountIssuer`.
   issuer: https://kubernetes.default.svc.cluster.local
-  # rask's `objectStore.identity.audience`.
-  clientId: rask-object-store
-# -- The store's change events, published on the bus for rask's maintenance (rask's `objectStore.events`). While the bus is down they queue in the pod and are lost with it; maintenance then finds the overwrite at the table's daily recheck. Empty `busAddress` publishes nothing.
+  # Sjöbod's `objectStore.identity.audience`.
+  clientId: sjobod-object-store
+# -- The store's change events, published on the bus for Sjöbod's maintenance (Sjöbod's `objectStore.events`). While the bus is down they queue in the pod and are lost with it; maintenance then finds the overwrite at the table's daily recheck. Empty `busAddress` publishes nothing.
 events:
   # -- The bus the server publishes on.
-  busAddress: rask-nats:4222
-  # -- The Secret holding the bus user `object-store`'s credential (`nats.creds`), which ESO writes from rask's dev store.
-  busCredentials: rask-object-store-bus-creds
-  # -- The ConfigMap (key `ca.crt`) with the bus's CA, `rask-nats-ca` for the NATS fixture in operator mode. Empty dials the bus in plaintext.
+  busAddress: sjobod-nats:4222
+  # -- The Secret holding the bus user `object-store`'s credential (`nats.creds`), which ESO writes from Sjöbod's dev store.
+  busCredentials: sjobod-object-store-bus-creds
+  # -- The ConfigMap (key `ca.crt`) with the bus's CA, `sjobod-nats-ca` for the NATS fixture in operator mode. Empty dials the bus in plaintext.
   busCa: ""
   # -- How often every bucket's event configuration is put again: the longest a new bucket's writes go unpublished.
   schedule: "*/5 * * * *"

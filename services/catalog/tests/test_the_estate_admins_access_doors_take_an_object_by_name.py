@@ -20,7 +20,7 @@ TABLE_NOT_FOUND, NAMESPACE_NOT_FOUND = 4, 1
 def estate(governed_catalog: Any) -> Any:
     """root administers the estate, alice owns `lance_catalog$db` and its table `t`, and bob is granted `reader` on `t`."""
     catalog = governed_catalog
-    catalog.store.write((fga_ids.user_object("dex~root"), "owner", "estate:rask"))
+    catalog.store.write((fga_ids.user_object("dex~root"), "owner", "estate:sjobod"))
     assert catalog.create_in_the_estate("alice", "db").status_code == 200
     catalog.create_table("alice", "lance_catalog$db$t")
     catalog.ok(f"{ACCESS}/tuples", "root", json={"user": catalog.person("bob"), "relation": "reader", "object": "table:lance_catalog$db$t"})
@@ -62,7 +62,7 @@ def test_a_door_answers_an_object_by_name_as_it_answers_it_by_uuid(estate: Any, 
     assert (refused.status_code, refused.json()["code"]) == (404, code)
     # alice owns the objects asked about and holds nothing on the estate.
     kept_out = estate.client.post(f"{ACCESS}/{door}", json=_asking(door, uuid_object, estate), headers=estate.bearer("alice"))
-    assert (kept_out.status_code, kept_out.json()["detail"]) == (403, "can_administer_authz required on estate:rask")
+    assert (kept_out.status_code, kept_out.json()["detail"]) == (403, "can_administer_authz required on estate:sjobod")
 
 
 def test_a_door_refuses_a_warehouse_named_as_a_namespace(estate: Any) -> None:

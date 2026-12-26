@@ -19,13 +19,13 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	raskv1alpha1 "rask.dev/operator/api/v1alpha1"
-	"rask.dev/operator/internal/catalog"
-	"rask.dev/operator/internal/catalog/doors"
+	sjobodv1alpha1 "sjobod.dev/operator/api/v1alpha1"
+	"sjobod.dev/operator/internal/catalog"
+	"sjobod.dev/operator/internal/catalog/doors"
 )
 
 // GrantFinalizer holds a resource until the operator has revoked the grant it made.
-const GrantFinalizer = "rask.dev/grant"
+const GrantFinalizer = "sjobod.dev/grant"
 
 // GrantCatalog is the part of the catalog a grant's reconcile calls. The members door alone grants a project's member
 // rung; the access doors grant every other.
@@ -51,13 +51,13 @@ type LakehouseGrantReconciler struct {
 	Scope Scope
 }
 
-// +kubebuilder:rbac:groups=rask.dev,resources=lakehousegrants,verbs=get;list;watch;update;patch
-// +kubebuilder:rbac:groups=rask.dev,resources=lakehousegrants/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=rask.dev,resources=lakehousegrants/finalizers,verbs=update
+// +kubebuilder:rbac:groups=sjobod.dev,resources=lakehousegrants,verbs=get;list;watch;update;patch
+// +kubebuilder:rbac:groups=sjobod.dev,resources=lakehousegrants/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=sjobod.dev,resources=lakehousegrants/finalizers,verbs=update
 
 // Reconcile makes the resource's grant once what it names is Ready, or revokes it once the resource is deleted.
 func (r *LakehouseGrantReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	var grant raskv1alpha1.LakehouseGrant
+	var grant sjobodv1alpha1.LakehouseGrant
 	if err := r.Get(ctx, req.NamespacedName, &grant); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -97,11 +97,11 @@ func (r *LakehouseGrantReconciler) declarations() declarations {
 }
 
 // grantObject names the grant a resource declares in a status message.
-func grantObject(spec raskv1alpha1.LakehouseGrantSpec) string {
+func grantObject(spec sjobodv1alpha1.LakehouseGrantSpec) string {
 	return fmt.Sprintf("the grant of %s to %s on %s", spec.Relation, grantee(spec), grantTarget(spec.Target, "."))
 }
 
-func grantee(spec raskv1alpha1.LakehouseGrantSpec) string {
+func grantee(spec sjobodv1alpha1.LakehouseGrantSpec) string {
 	if spec.RoleRef != nil {
 		return "the members of role resource " + spec.RoleRef.Name
 	}
@@ -110,7 +110,7 @@ func grantee(spec raskv1alpha1.LakehouseGrantSpec) string {
 }
 
 // grantTarget names what a grant is made on, a namespace's path joined by sep.
-func grantTarget(target raskv1alpha1.GrantTarget, sep string) string {
+func grantTarget(target sjobodv1alpha1.GrantTarget, sep string) string {
 	switch {
 	case target.ProjectRef != nil:
 		return "project resource " + target.ProjectRef.Name
@@ -123,13 +123,13 @@ func grantTarget(target raskv1alpha1.GrantTarget, sep string) string {
 
 // grantKey identifies the grant a resource declares. It joins a path by $, which no segment holds, so ["a.b"] and
 // ["a", "b"] are two namespaces.
-func grantKey(spec raskv1alpha1.LakehouseGrantSpec) string {
+func grantKey(spec sjobodv1alpha1.LakehouseGrantSpec) string {
 	return grantTarget(spec.Target, "$") + "|" + spec.Relation + "|" + grantee(spec)
 }
 
 // declaring are the resources in namespace that declare the grant spec declares.
-func (r *LakehouseGrantReconciler) declaring(ctx context.Context, namespace string, spec raskv1alpha1.LakehouseGrantSpec) ([]client.Object, error) {
-	var listed raskv1alpha1.LakehouseGrantList
+func (r *LakehouseGrantReconciler) declaring(ctx context.Context, namespace string, spec sjobodv1alpha1.LakehouseGrantSpec) ([]client.Object, error) {
+	var listed sjobodv1alpha1.LakehouseGrantList
 	if err := r.List(ctx, &listed, client.InNamespace(namespace), client.MatchingFields{grantField: grantKey(spec)}); err != nil {
 		return nil, fmt.Errorf("listing the resources that declare %s: %w", grantObject(spec), err)
 	}
@@ -148,13 +148,13 @@ type finding func(ctx context.Context, namespace, name string, of referent, name
 
 // resolve is the grant a resource declares, with the catalog ids find reads from the resources it names, or what the
 // grant waits for where find misses one of them.
-func (r *LakehouseGrantReconciler) resolve(ctx context.Context, grant *raskv1alpha1.LakehouseGrant, find finding) (resolvedGrant, wait, error) {
+func (r *LakehouseGrantReconciler) resolve(ctx context.Context, grant *sjobodv1alpha1.LakehouseGrant, find finding) (resolvedGrant, wait, error) {
 	resolved := resolvedGrant{access: catalog.Access{Relation: grant.Spec.Relation, User: grant.Spec.Principal}}
 	access := &resolved.access
 
 	switch target := grant.Spec.Target; {
 	case target.ProjectRef != nil:
-		var project raskv1alpha1.LakehouseProject
+		var project sjobodv1alpha1.LakehouseProject
 		if waiting, err := find(ctx, grant.Namespace, target.ProjectRef.Name, projectReferent, &project); err != nil || !waiting.none() {
 			return resolved, waiting, err
 		}
@@ -162,12 +162,12 @@ func (r *LakehouseGrantReconciler) resolve(ctx context.Context, grant *raskv1alp
 		access.Kind, access.ID = catalog.KindProject, project.Spec.ID
 		resolved.project = project.Spec.ID
 	default:
-		var warehouse raskv1alpha1.LakehouseWarehouse
+		var warehouse sjobodv1alpha1.LakehouseWarehouse
 		if waiting, err := find(ctx, grant.Namespace, warehouseNamed(target), warehouseReferent, &warehouse); err != nil || !waiting.none() {
 			return resolved, waiting, err
 		}
 
-		var project raskv1alpha1.LakehouseProject
+		var project sjobodv1alpha1.LakehouseProject
 		if waiting, err := find(ctx, grant.Namespace, warehouse.Spec.ProjectRef.Name, projectReferent, &project); err != nil || !waiting.none() {
 			return resolved, waiting, err
 		}
@@ -184,7 +184,7 @@ func (r *LakehouseGrantReconciler) resolve(ctx context.Context, grant *raskv1alp
 		return resolved, wait{}, nil
 	}
 
-	var role raskv1alpha1.LakehouseRole
+	var role sjobodv1alpha1.LakehouseRole
 	if waiting, err := find(ctx, grant.Namespace, grant.Spec.RoleRef.Name, roleReferent, &role); err != nil || !waiting.none() {
 		return resolved, waiting, err
 	}
@@ -195,7 +195,7 @@ func (r *LakehouseGrantReconciler) resolve(ctx context.Context, grant *raskv1alp
 }
 
 // warehouseNamed is the warehouse resource a grant on a warehouse, or on a namespace of one, names.
-func warehouseNamed(target raskv1alpha1.GrantTarget) string {
+func warehouseNamed(target sjobodv1alpha1.GrantTarget) string {
 	if target.WarehouseRef != nil {
 		return target.WarehouseRef.Name
 	}
@@ -209,7 +209,7 @@ func throughMembers(a catalog.Access) bool {
 }
 
 // converge makes the catalog hold the grant as git's, and reports one it had to make again as drift.
-func (r *LakehouseGrantReconciler) converge(ctx context.Context, grant *raskv1alpha1.LakehouseGrant, access catalog.Access) (ctrl.Result, error) {
+func (r *LakehouseGrantReconciler) converge(ctx context.Context, grant *sjobodv1alpha1.LakehouseGrant, access catalog.Access) (ctrl.Result, error) {
 	object := grantObject(grant.Spec)
 
 	outcome, err := r.grant(ctx, access, grant.Status.Granted)
@@ -236,13 +236,13 @@ func (r *LakehouseGrantReconciler) converge(ctx context.Context, grant *raskv1al
 	}
 
 	return r.declarations().answered(ctx, grant, object, nil, resolved, func() {
-		grant.Status.Granted = &raskv1alpha1.GrantedObject{Kind: access.Kind, ID: access.ID, User: outcome.User, Object: outcome.Object}
+		grant.Status.Granted = &sjobodv1alpha1.GrantedObject{Kind: access.Kind, ID: access.ID, User: outcome.User, Object: outcome.Object}
 	})
 }
 
 // grant makes the catalog hold the grant. It reads before it writes, because the catalog audits every write, a recheck
 // that changes nothing included.
-func (r *LakehouseGrantReconciler) grant(ctx context.Context, access catalog.Access, reported *raskv1alpha1.GrantedObject) (catalog.Outcome, error) {
+func (r *LakehouseGrantReconciler) grant(ctx context.Context, access catalog.Access, reported *sjobodv1alpha1.GrantedObject) (catalog.Outcome, error) {
 	if throughMembers(access) {
 		return r.grantMember(ctx, access)
 	}
@@ -253,7 +253,7 @@ func (r *LakehouseGrantReconciler) grant(ctx context.Context, access catalog.Acc
 // grantAccess asks the access door for the grant, unless the status already reports it and the catalog still holds it.
 // A grant the status does not report is always asked for, since only the door's answer names the object (a namespace's
 // is its uuid).
-func (r *LakehouseGrantReconciler) grantAccess(ctx context.Context, access catalog.Access, reported *raskv1alpha1.GrantedObject) (catalog.Outcome, error) {
+func (r *LakehouseGrantReconciler) grantAccess(ctx context.Context, access catalog.Access, reported *sjobodv1alpha1.GrantedObject) (catalog.Outcome, error) {
 	user := subjectOf(access.User)
 	if reported == nil || reported.Kind != access.Kind || reported.ID != access.ID || reported.User != user {
 		return r.Catalog.GrantAccess(ctx, access)
@@ -302,7 +302,7 @@ func subjectOf(user string) string {
 }
 
 // ending revokes the grant the resource made, as revoked finds it.
-func (r *LakehouseGrantReconciler) ending(grant *raskv1alpha1.LakehouseGrant) ending {
+func (r *LakehouseGrantReconciler) ending(grant *sjobodv1alpha1.LakehouseGrant) ending {
 	var made resolvedGrant
 
 	revoke := func(ctx context.Context) error {
@@ -351,7 +351,7 @@ func (r *LakehouseGrantReconciler) ending(grant *raskv1alpha1.LakehouseGrant) en
 // A status that reports no grant may miss one the operator made just before it stopped, so the grant is then read from
 // the resources it names even while they are being deleted. A reported grant is not: a role made again since has
 // another id, and the grant to the ended one would read as another's.
-func (r *LakehouseGrantReconciler) revoked(ctx context.Context, grant *raskv1alpha1.LakehouseGrant) (resolvedGrant, error) {
+func (r *LakehouseGrantReconciler) revoked(ctx context.Context, grant *sjobodv1alpha1.LakehouseGrant) (resolvedGrant, error) {
 	status := grant.Status.Granted
 
 	find := r.declarations().readiness
@@ -392,9 +392,9 @@ func (r *LakehouseGrantReconciler) revoked(ctx context.Context, grant *raskv1alp
 
 // declaredHere is the project the object of granted stands in, or errNotHeld where no resource of namespace declares
 // that object, or the warehouse of it, within what the namespace may declare.
-func (r *LakehouseGrantReconciler) declaredHere(ctx context.Context, namespace string, granted *raskv1alpha1.GrantedObject) (string, error) {
+func (r *LakehouseGrantReconciler) declaredHere(ctx context.Context, namespace string, granted *sjobodv1alpha1.GrantedObject) (string, error) {
 	if granted.Kind == catalog.KindProject {
-		var projects raskv1alpha1.LakehouseProjectList
+		var projects sjobodv1alpha1.LakehouseProjectList
 		if err := r.List(ctx, &projects, client.InNamespace(namespace), client.MatchingFields{idField: granted.ID}); err != nil {
 			return "", fmt.Errorf("listing the project resources of %s that declare %q: %w", namespace, granted.ID, err)
 		}
@@ -408,7 +408,7 @@ func (r *LakehouseGrantReconciler) declaredHere(ctx context.Context, namespace s
 
 	id, _, _ := strings.Cut(granted.ID, "$")
 
-	var warehouses raskv1alpha1.LakehouseWarehouseList
+	var warehouses sjobodv1alpha1.LakehouseWarehouseList
 	if err := r.List(ctx, &warehouses, client.InNamespace(namespace), client.MatchingFields{idField: id}); err != nil {
 		return "", fmt.Errorf("listing the warehouse resources of %s that declare %q: %w", namespace, id, err)
 	}
@@ -417,7 +417,7 @@ func (r *LakehouseGrantReconciler) declaredHere(ctx context.Context, namespace s
 		return "", errNotHeld
 	}
 
-	var project raskv1alpha1.LakehouseProject
+	var project sjobodv1alpha1.LakehouseProject
 
 	key := client.ObjectKey{Namespace: namespace, Name: warehouses.Items[0].Spec.ProjectRef.Name}
 	if err := r.Get(ctx, key, &project); err != nil {
@@ -436,11 +436,11 @@ func (r *LakehouseGrantReconciler) SetupWithManager(mgr ctrl.Manager) error {
 	naming := handler.EnqueueRequestsFromMapFunc(r.naming)
 
 	if err := ctrl.NewControllerManagedBy(mgr).
-		For(&raskv1alpha1.LakehouseGrant{}, builder.WithPredicates(predicate.Or[client.Object](predicate.GenerationChangedPredicate{}, deletionStarted()))).
-		Watches(&raskv1alpha1.LakehouseGrant{}, handler.EnqueueRequestsFromMapFunc(r.sameGrant), builder.WithPredicates(arrivedOrGone())).
-		Watches(&raskv1alpha1.LakehouseProject{}, naming, builder.WithPredicates(readinessChanged())).
-		Watches(&raskv1alpha1.LakehouseWarehouse{}, naming, builder.WithPredicates(readinessChanged())).
-		Watches(&raskv1alpha1.LakehouseRole{}, naming, builder.WithPredicates(readinessChanged())).
+		For(&sjobodv1alpha1.LakehouseGrant{}, builder.WithPredicates(predicate.Or[client.Object](predicate.GenerationChangedPredicate{}, deletionStarted()))).
+		Watches(&sjobodv1alpha1.LakehouseGrant{}, handler.EnqueueRequestsFromMapFunc(r.sameGrant), builder.WithPredicates(arrivedOrGone())).
+		Watches(&sjobodv1alpha1.LakehouseProject{}, naming, builder.WithPredicates(readinessChanged())).
+		Watches(&sjobodv1alpha1.LakehouseWarehouse{}, naming, builder.WithPredicates(readinessChanged())).
+		Watches(&sjobodv1alpha1.LakehouseRole{}, naming, builder.WithPredicates(readinessChanged())).
 		Named("lakehousegrant").
 		WithOptions(retrying(r.Recheck)).
 		Complete(traced("LakehouseGrant", r)); err != nil {
@@ -452,7 +452,7 @@ func (r *LakehouseGrantReconciler) SetupWithManager(mgr ctrl.Manager) error {
 
 // sameGrant are the other resources that declare the grant o declares.
 func (r *LakehouseGrantReconciler) sameGrant(ctx context.Context, o client.Object) []reconcile.Request {
-	grant, ok := o.(*raskv1alpha1.LakehouseGrant)
+	grant, ok := o.(*sjobodv1alpha1.LakehouseGrant)
 	if !ok {
 		return nil
 	}
@@ -482,28 +482,28 @@ func (r *LakehouseGrantReconciler) naming(ctx context.Context, o client.Object) 
 
 // grantsNaming are the grant resources in o's namespace that name o: a project, warehouse or role resource.
 func (d declarations) grantsNaming(ctx context.Context, o client.Object) ([]client.Object, error) {
-	var listed raskv1alpha1.LakehouseGrantList
+	var listed sjobodv1alpha1.LakehouseGrantList
 	if err := d.client.List(ctx, &listed, client.InNamespace(o.GetNamespace())); err != nil {
 		return nil, fmt.Errorf("listing the grant resources that name %s/%s: %w", o.GetNamespace(), o.GetName(), err)
 	}
 
 	return slices.DeleteFunc(objects(listed.Items), func(g client.Object) bool {
-		grant, ok := g.(*raskv1alpha1.LakehouseGrant)
+		grant, ok := g.(*sjobodv1alpha1.LakehouseGrant)
 
 		return !ok || !slices.Contains(namedBy(grant.Spec, o), o.GetName())
 	}), nil
 }
 
 // namedBy are the names of the resources of o's kind a grant's spec names.
-func namedBy(spec raskv1alpha1.LakehouseGrantSpec, o client.Object) []string {
+func namedBy(spec sjobodv1alpha1.LakehouseGrantSpec, o client.Object) []string {
 	var names []string
 
 	switch o.(type) {
-	case *raskv1alpha1.LakehouseProject:
+	case *sjobodv1alpha1.LakehouseProject:
 		if spec.Target.ProjectRef != nil {
 			names = append(names, spec.Target.ProjectRef.Name)
 		}
-	case *raskv1alpha1.LakehouseWarehouse:
+	case *sjobodv1alpha1.LakehouseWarehouse:
 		if spec.Target.WarehouseRef != nil {
 			names = append(names, spec.Target.WarehouseRef.Name)
 		}
@@ -511,7 +511,7 @@ func namedBy(spec raskv1alpha1.LakehouseGrantSpec, o client.Object) []string {
 		if spec.Target.Namespace != nil {
 			names = append(names, spec.Target.Namespace.WarehouseRef.Name)
 		}
-	case *raskv1alpha1.LakehouseRole:
+	case *sjobodv1alpha1.LakehouseRole:
 		if spec.RoleRef != nil {
 			names = append(names, spec.RoleRef.Name)
 		}

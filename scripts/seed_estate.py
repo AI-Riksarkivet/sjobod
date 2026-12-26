@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Seed the demo estate through the catalog's API, and read back that every object is there.
 
-    kubectl port-forward svc/rask-catalog 2333:2333
+    kubectl port-forward svc/sjobod-catalog 2333:2333
     uv run python scripts/seed_estate.py --dry-run
     uv run python scripts/seed_estate.py --token-file <a file holding the Dex id_token, readable by you alone>
     uv run python scripts/seed_estate.py --map alice=<principal> --map bob=<principal>
@@ -475,9 +475,9 @@ def _governed_body(http: httpx.Client, step: Step) -> tuple[dict[str, object] | 
     if not response.is_success:
         return None, f"could not resolve {obj} to its uuid: HTTP {response.status_code} {problem(response)}"
     properties = _as_record(_as_record(response.json()).get("properties"))
-    uuid = properties.get("rask.uuid")
+    uuid = properties.get("sjobod.uuid")
     if not isinstance(uuid, str) or not uuid:
-        return None, f"{obj} answers no rask.uuid, so no grant can name it"
+        return None, f"{obj} answers no sjobod.uuid, so no grant can name it"
     return {**step.body, "object": f"{kind}:{uuid}"}, ""
 
 

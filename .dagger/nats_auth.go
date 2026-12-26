@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"dagger/rask/internal/dagger"
+	"dagger/sjobod/internal/dagger"
 )
 
 // natsBoxImage is the nats-box of the NATS fixture and the openbao fixture's `mintImage`; the lane mints keys with its nsc.
@@ -25,7 +25,7 @@ const busSignerDockerfile = ".docker/bus-signer.dockerfile"
 // The binaries run as processes beside pytest, because the test writes the broker's config, reads its log, and stops and
 // starts the signers, which a Dagger service binding does not allow. They are static builds, so they run in the uv image.
 // `images.json` names where each came from, and the test refuses an image the chart and the fixture do not deploy.
-func (m *Rask) NatsAuth(
+func (m *Sjobod) NatsAuth(
 	ctx context.Context,
 	// +defaultPath="/"
 	// +optional
@@ -64,8 +64,8 @@ func (m *Rask) NatsAuth(
 		WithDirectory("/src/.localbin/postgres", postgres).
 		WithDirectory("/opt/nats-auth", tools).
 		WithFile("/opt/nats-auth/values.yaml", values).
-		WithEnvVariable("RASK_NATS_AUTH_TOOLS", "/opt/nats-auth").
-		WithEnvVariable("RASK_NATS_AUTH_VALUES", "/opt/nats-auth/values.yaml").
+		WithEnvVariable("SJOBOD_NATS_AUTH_TOOLS", "/opt/nats-auth").
+		WithEnvVariable("SJOBOD_NATS_AUTH_VALUES", "/opt/nats-auth/values.yaml").
 		// `--timeout` finds a hang, as in pytestArgv. `--require-live` fails the lane on a skipped test.
 		WithExec([]string{
 			"uv", "run", "--no-sync", "pytest", "tests/e2e-py/test_nats_admits_each_client_only_to_its_own_subjects.py",

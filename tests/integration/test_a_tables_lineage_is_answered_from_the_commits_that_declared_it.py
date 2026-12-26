@@ -40,8 +40,8 @@ def _rows(*ids: int) -> bytes:
 def _run(label: str, *inputs: str, version: int = 1) -> dict[str, str]:
     """The headers that name a write's run, its id derived from `label`, and its `inputs`, each read at `version`."""
     named = [{"table": name.split("$"), "version": version} for name in inputs]
-    run = {"x-rask-run-id": str(uuid.uuid5(uuid.NAMESPACE_URL, label)), "x-rask-job-namespace": "pipelines", "x-rask-job": label}
-    return {**_ARROW, **run, **({"x-rask-inputs": json.dumps(named)} if named else {})}
+    run = {"x-sjobod-run-id": str(uuid.uuid5(uuid.NAMESPACE_URL, label)), "x-sjobod-job-namespace": "pipelines", "x-sjobod-job": label}
+    return {**_ARROW, **run, **({"x-sjobod-inputs": json.dumps(named)} if named else {})}
 
 
 @pytest.fixture
@@ -377,7 +377,7 @@ def test_a_projects_commits_are_its_own_newest_first_without_those_of_a_hidden_t
     catalog.serve_warehouse({"id": "busy-wh", "project": "quiet"})
     after_reuse = _pages_of_one(catalog, door, "bob")
     # The release revokes every grant on `gone`, and its row stays until its bytes are purged.
-    catalog.store.write((catalog.person("alice"), "reclaimer", "estate:rask"))
+    catalog.store.write((catalog.person("alice"), "reclaimer", "estate:sjobod"))
     released = catalog.ok(f"/management/v1/trash/table/{uuids[gone]}/release", "alice")
     after_release = _pages_of_one(catalog, door, "bob")
 
@@ -428,10 +428,10 @@ def test_an_input_renamed_after_its_door_judged_it_is_still_the_input_its_commit
     inserted = catalog.ok(f"/v1/table/{_DERIVED}/insert", "alice", content=_rows(3), headers=_run("append", _RAW))
 
     version = _get(catalog, f"/management/v1/table/{_DERIVED}/provenance?version={inserted['version']}")
-    [announced] = [event for event in bus.events if "run" in event and event["run"]["facets"]["rask_lance"]["operation"] == "insert"]
+    [announced] = [event for event in bus.events if "run" in event and event["run"]["facets"]["sjobod_lance"]["operation"] == "insert"]
 
     assert [(entry["uuid"], entry["name"]) for entry in version["inputs"]] == [(raw, "lance_catalog$db$renamed")]
-    assert [dataset["facets"]["rask_lance"]["tableUuid"] for dataset in announced["inputs"]] == [raw]
+    assert [dataset["facets"]["sjobod_lance"]["tableUuid"] for dataset in announced["inputs"]] == [raw]
 
 
 def test_a_commit_whose_door_stopped_before_announcing_it_is_recorded_by_the_reconcile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

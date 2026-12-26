@@ -22,7 +22,7 @@ async def _catalog(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 async def _worker(_monkeypatch: pytest.MonkeyPatch) -> None:
-    bus = {"RASK_BUS_URL": "nats://bus:4222", "RASK_BUS_USER": "maintenance-worker"}
+    bus = {"SJOBOD_BUS_URL": "nats://bus:4222", "SJOBOD_BUS_USER": "maintenance-worker"}
     await worker.run(MaintenanceSettings.model_validate({"s3_bucket": "b", "bus": bus}), asyncio.Event())
 
 
@@ -43,5 +43,5 @@ def test_a_process_the_store_never_admits_ends_its_start_on_the_login_naming_its
     with pytest.raises(RuntimeError, match=f"gave this process no usable login as its role '{secret_store.ROLE}'"):
         asyncio.run(asyncio.wait_for(start(monkeypatch), timeout=60))
 
-    monkeypatch.delenv("RASK_SECRET_STORE_ADDR")
+    monkeypatch.delenv("SJOBOD_SECRET_STORE_ADDR")
     assert (secret_store.login.call_count > 1, secrets.secret_store_configured()) == (True, False)

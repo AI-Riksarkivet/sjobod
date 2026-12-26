@@ -211,7 +211,7 @@ class _TableWrite(NamedTuple):
 
 
 #: The run an insert is made in. The same rows under another run are another request.
-_RUN = {"x-rask-run-id": "6a1c9d5e-0f3b-4c2a-8e7d-1b2c3d4e5f70", "x-rask-job-namespace": "pipelines", "x-rask-job": "nightly"}
+_RUN = {"x-sjobod-run-id": "6a1c9d5e-0f3b-4c2a-8e7d-1b2c3d4e5f70", "x-sjobod-job-namespace": "pipelines", "x-sjobod-job": "nightly"}
 
 _MERGE = "merge_insert?on=id&when_matched_update_all=true&when_not_matched_by_source_delete=true"
 

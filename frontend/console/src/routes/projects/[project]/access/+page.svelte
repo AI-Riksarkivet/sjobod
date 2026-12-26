@@ -9,7 +9,7 @@
 	const project = $derived(page.params.project ?? '');
 </script>
 
-<svelte:head><title>{PROJECT_PAGE_NAMES.access} · {project} · rask</title></svelte:head>
+<svelte:head><title>{PROJECT_PAGE_NAMES.access} · {project} · Sjöbod</title></svelte:head>
 
 <div class="flex w-full flex-col gap-4 px-6 py-6">
 	<PageHead icon={ShieldCheck} name={PROJECT_PAGE_NAMES.access}>

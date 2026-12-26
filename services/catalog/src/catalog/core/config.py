@@ -1,6 +1,6 @@
 """The catalog's settings, read from the environment, and the options it opens the object store and Lance with.
 
-The catalog's own variables start with `LANCE_`, and those it shares with other services with `RASK_`. A combination that
+The catalog's own variables start with `LANCE_`, and those it shares with other services with `SJOBOD_`. A combination that
 could not work is refused when the settings are read.
 """
 
@@ -33,7 +33,7 @@ if TYPE_CHECKING:
 _STORAGE_PREFIX = "storage."
 
 #: The name the catalog's database sessions carry, which tells them apart from other services' sessions.
-DATABASE_APPLICATION_NAME: Final = "rask-catalog"
+DATABASE_APPLICATION_NAME: Final = "sjobod-catalog"
 
 #: Threads of one process that may wait for a commit turn at once; more are refused. A waiter holds a request thread, so
 #: these and the writes admitted at once must stay below `request_threads`, or reads would wait behind them.
@@ -69,7 +69,7 @@ class CatalogStorageSettings(StoreIdentitySettings):
     """The object store this catalog reads and writes through."""
 
     #: Its scheme alone decides whether plain HTTP is allowed, so that a TLS endpoint can never fall back to it.
-    s3_endpoint: str = Field(default="http://rask-rustfs:9000", alias="LANCE_S3_ENDPOINT")
+    s3_endpoint: str = Field(default="http://sjobod-rustfs:9000", alias="LANCE_S3_ENDPOINT")
     #: Address a bucket as a host name (`bucket.host`) and not as a path (`host/bucket`).
     s3_virtual_hosted: bool = Field(default=False, alias="LANCE_S3_VIRTUAL_HOSTED")
     #: Encryption at rest, passed on with every vended credential, because a client that has one writes to the store
@@ -201,7 +201,7 @@ class CatalogLineageSettings(BaseSettings):
     #: Whether each write to a table is announced as an OpenLineage event.
     lineage_emit_enabled: bool = Field(default=False, alias="LANCE_LINEAGE_EMIT_ENABLED")
     #: The topic of those events. A breaking change of their schema needs a new `.vN`.
-    lineage_topic: str = Field(default="lineage.events.v1", alias="RASK_LINEAGE_TOPIC")
+    lineage_topic: str = Field(default="lineage.events.v1", alias="SJOBOD_LINEAGE_TOPIC")
     #: The OpenLineage namespace of every table, `lance-namespace://<host><prefix>` with this catalog's public address. Two
     #: catalogs with the same value would have their tables taken for one another by whoever reads the events of both.
     lineage_dataset_namespace: Annotated[str, AfterValidator(require_dataset_namespace)] = Field(
@@ -292,8 +292,8 @@ class CatalogAuthzSettings(BaseSettings):
     """The identity the catalog signs its events as, and the identities that may maintain tables."""
 
     #: The subject the catalog signs its events as, its own service account's. Its private key is read from the secret store
-    #: that `RASK_SECRET_STORE_ADDR` names. Empty, events are sent unsigned.
-    signing_identity: str = Field(default="", alias="RASK_SIGNING_IDENTITY")
+    #: that `SJOBOD_SECRET_STORE_ADDR` names. Empty, events are sent unsigned.
+    signing_identity: str = Field(default="", alias="SJOBOD_SIGNING_IDENTITY")
     #: The principals that may compact, index and clean up tables, without a right to write data. Each gets `maintenance` on
     #: every warehouse, which reaches all tables in it. A bare name is refused.
     fga_maintainers: list[PrincipalKey] = Field(default_factory=list, alias="LANCE_FGA_MAINTAINERS")
@@ -328,7 +328,7 @@ class Settings(
     #: unchanged: one that rewrites paths decodes them first (Traefik 3.7.8), and a name with `%2F` would arrive as two.
     public_path_prefix: str = Field(default="", pattern=r"^(/[^/]+)*$", alias="LANCE_PUBLIC_PATH_PREFIX")
     #: The version the image was built as, which the image sets itself. Empty in one built without a version.
-    image_version: str = Field(default="", alias="RASK_IMAGE_VERSION")
+    image_version: str = Field(default="", alias="SJOBOD_IMAGE_VERSION")
     #: Whether `/docs` and the OpenAPI schema are served. They need no authentication.
     docs_enabled: bool = Field(default=False, alias="LANCE_REST_DOCS")
     #: The places outside the catalog's storage that blob columns may point to, each a base URI with the warehouses that may
@@ -391,7 +391,7 @@ class Settings(
         return frozenset(named)
 
     #: Whether sign-ins, allowed and denied requests and vended credentials are written to the audit log.
-    audit_enabled: bool = Field(default=True, alias="RASK_AUDIT_ENABLED")
+    audit_enabled: bool = Field(default=True, alias="SJOBOD_AUDIT_ENABLED")
 
     #: Bytes of the largest Arrow write; more is answered 413. The whole body is held in memory.
     max_body_bytes: int = Field(default=256 * 1024 * 1024, ge=1, alias="LANCE_MAX_BODY_BYTES")
@@ -464,7 +464,7 @@ class Settings(
             if on
         ]
         if on_the_bus and not self.bus.url:
-            raise ValueError(f"RASK_BUS_URL is required for what {' and '.join(on_the_bus)} publish: this process is named no bus")
+            raise ValueError(f"SJOBOD_BUS_URL is required for what {' and '.join(on_the_bus)} publish: this process is named no bus")
         return self
 
     @model_validator(mode="after")

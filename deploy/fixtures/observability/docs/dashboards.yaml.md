@@ -10,9 +10,9 @@ perses.config.provisioning.folders (see values.yaml); Perses loads the Project +
 on startup and reconciles them every provisioning interval. Queries target the default
 `greptimedb` Prometheus datasource.
 
-ONE project ("rask"), seven dashboards — the estate is one platform under one release, so one
+ONE project ("sjobod"), seven dashboards — the estate is one platform under one release, so one
 project holds them all:
-  fleet-red    — rask's fleet RED view (OTLP http.server metrics from `opentelemetry-instrument`)
+  fleet-red    — Sjöbod's fleet RED view (OTLP http.server metrics from `opentelemetry-instrument`)
   service-flow — per-service activity, the events the catalog owes the bus, and the events that did not reach it
   processes    — what each service's process uses, the dependencies that do not answer it, and the telemetry it lost
   commits      — the catalog's commits, its conflicts, the wait for a table's turn, and the database's time

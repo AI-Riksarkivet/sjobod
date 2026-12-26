@@ -229,7 +229,7 @@ def test_a_listing_reads_its_warehouse_row_once(routing: Routing) -> None:
 
 
 def test_a_create_names_the_project_of_its_warehouse_at_any_depth_from_the_row_that_routed_it(routing: Routing, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The people who watch a project are found through the event's `rask_lance.project` alone."""
+    """The people who watch a project are found through the event's `sjobod_lance.project` alone."""
     client, state, bus, read_again = routing.client, app_of(routing.client).state, BusDouble(), []
 
     async def project_of(warehouse_id: str) -> str | None:
@@ -245,7 +245,7 @@ def test_a_create_names_the_project_of_its_warehouse_at_any_depth_from_the_row_t
     created = client.post("/v1/table/wh-a$raw$deep$t/create", content=encode_arrow_stream(pa.table({"id": [1]})), headers=ARROW_STREAM)
 
     assert created.status_code == 200, created.text
-    named = [event["run"]["facets"]["rask_lance"].get("project") for event in bus.events]
+    named = [event["run"]["facets"]["sjobod_lance"].get("project") for event in bus.events]
     assert (named, read_again) == (["acme"], [])
 
 

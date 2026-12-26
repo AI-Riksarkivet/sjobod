@@ -33,8 +33,8 @@ unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_PROFILE AWS_
 export AWS_EC2_METADATA_DISABLED=true
 
 : "${KUBECONFIG:?name the cluster: this script defaults to none}"
-RELEASE="${RELEASE:-rask}"
-STORE_ENDPOINT="${STORE_ENDPOINT:?name the object store (e.g. http://rask-rustfs:9000)}"
+RELEASE="${RELEASE:-sjobod}"
+STORE_ENDPOINT="${STORE_ENDPOINT:?name the object store (e.g. http://sjobod-rustfs:9000)}"
 POSTGRES_POD="${POSTGRES_POD:-$RELEASE-postgres-0}"
 POSTGRES_SUPERUSER="${POSTGRES_SUPERUSER:-lance}"
 DATABASES=("${OPENFGA_DATABASE:-openfga}" "${CATALOG_DATABASE:-catalog}")

@@ -17,7 +17,7 @@
 		});
 </script>
 
-<svelte:head><title>Users &amp; roles · rask</title></svelte:head>
+<svelte:head><title>Users &amp; roles · Sjöbod</title></svelte:head>
 
 <div class="flex w-full flex-col gap-3 px-6 py-6">
 	<PageHead icon={Users} name="Users & roles">

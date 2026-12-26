@@ -1,4 +1,4 @@
-"""Which tables need compacting or reindexing, the work list a user's own job reads (`rask.maintenance_due`).
+"""Which tables need compacting or reindexing, the work list a user's own job reads (`sjobod.maintenance_due`).
 
 Maintenance measures each table and writes its row when work is due, with the jobs that do it, and deletes the row once
 nothing is due. It runs none of those jobs itself (ADR 0155). A job has the shape of Lance's own maintenance jobs,

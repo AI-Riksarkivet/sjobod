@@ -12,16 +12,16 @@ real export. A wrong series name leaves every rule over it silent.
 
 ## Decision
 
-1. **The e2e lane installs the observability fixture and renders rask exporting to it.** The empty-cluster install keeps the chain
+1. **The e2e lane installs the observability fixture and renders Sjöbod exporting to it.** The empty-cluster install keeps the chain
    off.
-2. **The lane runs the `observability` suite.** The suite's claims stay about rask's own signals, and the store is where they are
+2. **The lane runs the `observability` suite.** The suite's claims stay about Sjöbod's own signals, and the store is where they are
    read.
 
 ## Consequences
 
 - The lane runs four more pods.
 - A change to a metric's name, unit or label that the suite reads fails on push.
-- A platform on another store changes the fixture and the suite's reads together. rask's services name no store.
+- A platform on another store changes the fixture and the suite's reads together. Sjöbod's services name no store.
 
 ## Considered options
 

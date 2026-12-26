@@ -21,7 +21,7 @@ _START_SECONDS = 150
 def serve(app: FastAPI) -> Generator[str]:
     """Serve `app` on a thread with its lifespan run; yields its base URL once it accepts connections.
 
-    The parser and header limit are the ones the chart starts a service with (`rask.headerLimitArgs`).
+    The parser and header limit are the ones the chart starts a service with (`sjobod.headerLimitArgs`).
     """
     config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning", lifespan="on", http="h11", h11_max_incomplete_event_size=65536)
     server = uvicorn.Server(config)

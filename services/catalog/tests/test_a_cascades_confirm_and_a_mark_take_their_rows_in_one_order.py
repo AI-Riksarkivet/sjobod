@@ -44,7 +44,7 @@ def test_a_confirm_beside_a_mark_of_the_same_namespaces_lands_and_so_does_the_ma
         ThreadPoolExecutor(2) as threads,
     ):
         # The mark waits for the lower row first in line, and the confirm behind it, holding whatever it took before.
-        holder.execute("SELECT 1 FROM rask.governed_objects WHERE object_uuid = %s FOR UPDATE", (low,))
+        holder.execute("SELECT 1 FROM sjobod.governed_objects WHERE object_uuid = %s FOR UPDATE", (low,))
         marking = threads.submit(pool.database.write_blocking, marks)
         until_waiting_on_a_lock(postgres_database, 1)
         confirming = threads.submit(pool.database.write_blocking, confirms)

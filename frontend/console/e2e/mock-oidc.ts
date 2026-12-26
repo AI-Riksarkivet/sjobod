@@ -21,7 +21,7 @@ export interface MockIdentity {
 const COOKIE = 'mock_oidc_identity';
 /** With it the discovery document has no `end_session_endpoint`, like Dex without its sessions. */
 const NO_END_SESSION_COOKIE = 'mock_oidc_no_end_session';
-const CLIENT_ID = 'rask-console';
+const CLIENT_ID = 'sjobod-console';
 
 /** The content of an authorization code. */
 interface Grant {

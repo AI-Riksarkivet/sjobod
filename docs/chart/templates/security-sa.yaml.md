@@ -3,7 +3,7 @@
 ## `{{- range $c := include "lance.saComponents" . | fromJsonArray }}`
 
 One ServiceAccount for each component the chart runs, with no API token mounted. A pod must name its account with the
-prefix `lance.fullname`, as here. `rask.fullname` differs from it under another release name, and the pod would then be
+prefix `lance.fullname`, as here. `sjobod.fullname` differs from it under another release name, and the pod would then be
 refused.
 
 `catalog-migrate` has an account of its own because the secret store issues the migrator's database credential to it.

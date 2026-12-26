@@ -17,8 +17,8 @@ from tests.chart.chart_yaml import FAST_LOADER
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 
-#: Documents from `rask/templates/...`; a subchart renders under `rask/charts/...`.
-_OWN_SOURCE = re.compile(r"^# Source: rask/templates/(\S+)", re.MULTILINE)
+#: Documents from `sjobod/templates/...`; a subchart renders under `sjobod/charts/...`.
+_OWN_SOURCE = re.compile(r"^# Source: sjobod/templates/(\S+)", re.MULTILINE)
 
 #: The scripts whose helm flags CI deploys with.
 _STACK_SCRIPTS = ("stack_values.sh",)

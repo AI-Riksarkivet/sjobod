@@ -384,11 +384,11 @@ def _covered(table_location: str, base: str, sanctioned_bases: Sequence[str]) ->
 
 #: The key in a Lance field's metadata that marks the column as classified. No credential is given out for a table that
 #: has such a column.
-CLASSIFICATION_KEY: Final = "rask.classification"
+CLASSIFICATION_KEY: Final = "sjobod.classification"
 
 
 def labelled_fields(dataset: lance.LanceDataset) -> dict[int, tuple[str, dict[str, str]]]:
-    """The path and the `rask.*` metadata of each field that has any, by its Lance field id, nested fields included.
+    """The path and the `sjobod.*` metadata of each field that has any, by its Lance field id, nested fields included.
 
     A rename keeps a field's id and metadata. A change of its type gives it a new id and no metadata (pylance 13.0.0).
 

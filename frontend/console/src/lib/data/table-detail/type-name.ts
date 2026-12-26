@@ -33,7 +33,7 @@ export const isBlobColumn = (field: SchemaField): boolean =>
 
 /** What the column itself is classified as, such as `pii`. */
 export const classificationOf = (field: SchemaField): string | undefined =>
-	field.metadata?.['rask.classification'];
+	field.metadata?.['sjobod.classification'];
 
 /** The paths of the classified columns, those inside another included. */
 export function classifiedColumns(fields: readonly SchemaField[], above = ''): string[] {

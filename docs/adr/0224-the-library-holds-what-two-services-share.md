@@ -6,13 +6,13 @@ subpackages in one linear order).
 ## Context
 
 `packages/lakehouse` is the one library the lakehouse's services are built from. Ten subpackages named after another catalog's
-directories, in one linear order, do not fit rask's import graph: many imports have to be cut first, most of them because one group
+directories, in one linear order, do not fit Sjöbod's import graph: many imports have to be cut first, most of them because one group
 would hold primitives that everything below it imports. The library's graph has no cycle, and every service reaches every heavy
 dependency through it, so a split decides where code is read and which way it may import, and nothing about what a service loads.
 
 ## Decision
 
-1. **The split follows rask's own import graph**, not another product's directory names.
+1. **The split follows Sjöbod's own import graph**, not another product's directory names.
 2. **A module one service alone uses lives in that service.** One that a single service imports stays in the library only where it is
    shared by design: a vocabulary every plane reads, or a module path a published contract names.
 3. **Two rules that answer differently are two modules.** Maintenance's reading of a failed pass and the library's reading of a

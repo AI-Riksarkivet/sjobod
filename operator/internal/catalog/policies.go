@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"rask.dev/operator/internal/catalog/doors"
+	"sjobod.dev/operator/internal/catalog/doors"
 )
 
 // ReadPolicy is the settings of project id's own maintenance policy, or nil where it has none.

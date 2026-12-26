@@ -1,7 +1,7 @@
 // Package v1alpha1 defines the resources a team declares its projects, warehouses, roles and grants with.
 //
 // +kubebuilder:object:generate=true
-// +groupName=rask.dev
+// +groupName=sjobod.dev
 package v1alpha1
 
 import (
@@ -11,7 +11,7 @@ import (
 )
 
 // GroupVersion is the group and version every resource of this package is served under.
-var GroupVersion = schema.GroupVersion{Group: "rask.dev", Version: "v1alpha1"}
+var GroupVersion = schema.GroupVersion{Group: "sjobod.dev", Version: "v1alpha1"}
 
 var (
 	schemeBuilder = runtime.NewSchemeBuilder(addKnownTypes)

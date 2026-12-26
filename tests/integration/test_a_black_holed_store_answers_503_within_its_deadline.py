@@ -111,8 +111,8 @@ def client(proxy: _BlackHoleProxy, monkeypatch: pytest.MonkeyPatch) -> Iterator[
         "LANCE_S3_ENDPOINT": f"http://127.0.0.1:{proxy.port}",
         "LANCE_S3_ACCESS_KEY_ID": "test",
         "LANCE_S3_SECRET_ACCESS_KEY": "test",
-        "RASK_OIDC_ENABLED": "false",
-        "RASK_FGA_ENABLED": "false",
+        "SJOBOD_OIDC_ENABLED": "false",
+        "SJOBOD_FGA_ENABLED": "false",
         "LANCE_STORE_CONNECT_TIMEOUT_S": str(_CONNECT_S),
         "LANCE_STORE_REQUEST_TIMEOUT_S": str(_REQUEST_S),
     }.items():

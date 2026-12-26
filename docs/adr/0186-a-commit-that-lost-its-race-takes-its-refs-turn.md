@@ -1,7 +1,7 @@
 # 0186. A commit that lost its race takes its ref's turn (2026-10-31)
 
 **Status:** accepted, amended by
-[ADR 0230](0230-the-catalogs-governance-records-live-in-postgres.md): a turn is a row of `rask.commit_turns`, timed on the
+[ADR 0230](0230-the-catalogs-governance-records-live-in-postgres.md): a turn is a row of `sjobod.commit_turns`, timed on the
 database's clock.
 
 ## Context

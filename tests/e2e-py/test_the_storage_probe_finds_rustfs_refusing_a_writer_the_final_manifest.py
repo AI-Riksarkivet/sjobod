@@ -66,7 +66,7 @@ class _StsVendor:
 
 def test_the_probe_finds_rustfs_refusing_a_writer_the_final_manifest_and_every_ref(rustfs_store: ThrowawayStore) -> None:
     suffix = uuid.uuid4().hex[:8]
-    bucket, parent, secret, policy = f"wh-{suffix}", f"catalog{suffix}", uuid.uuid4().hex, f"rask-probe-parent-{suffix}"
+    bucket, parent, secret, policy = f"wh-{suffix}", f"catalog{suffix}", uuid.uuid4().hex, f"sjobod-probe-parent-{suffix}"
     s3_client(rustfs_store, rustfs_store.root_access_key, rustfs_store.root_secret()).create_bucket(Bucket=bucket)
     store_admin = admin(rustfs_store)
     store_admin.put("add-canned-policy", {"name": policy}, canned_policy("catalog").encode())

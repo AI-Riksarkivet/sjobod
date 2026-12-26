@@ -30,7 +30,7 @@ ACME, BETA = "acme", "beta"
 _TENANTS: Final = frozendict({ACME: ("wh-acme", "wh-acme$lake"), BETA: ("wh-beta", "wh-beta$far")})
 LAKE, FAR = "wh-acme$lake$t", "wh-beta$far$t"
 #: The accounts that ask: a service of every project's, one of acme's, and a notifier.
-ESTATE_SERVICE, ACME_SERVICE, NOTIFIER = "rask-sa-an-estate-service", "rask-sa-acme-service", "rask-sa-a-notifier"
+ESTATE_SERVICE, ACME_SERVICE, NOTIFIER = "sjobod-sa-an-estate-service", "sjobod-sa-acme-service", "sjobod-sa-a-notifier"
 
 
 def _account(sa: str) -> str:
@@ -83,7 +83,7 @@ def _arrange(url: str, store: Any, dex_issuer: Any, database_url: str) -> dict[s
     """
     from catalog.core.config import get_settings
 
-    store.write((user_object("dex~root"), "admin", "estate:rask"))
+    store.write((user_object("dex~root"), "admin", "estate:sjobod"))
     settings = get_settings()
     root = {"Authorization": f"Bearer {dex_issuer.mint('root', connector='local', audience='lance-catalog')}"}
     uuids: dict[str, tuple[str, str]] = {}
@@ -100,8 +100,12 @@ def _arrange(url: str, store: Any, dex_issuer: Any, database_url: str) -> dict[s
             enclosing = _ok(client.post(f"/v1/namespace/{namespace}/describe", json={})).json()["properties"]
             uuids[table] = (described[UUID_PROPERTY], enclosing[UUID_PROPERTY])
         _ok(client.put(f"/management/v1/projects/{ACME}/members", json={"user": "dex~bob", "relation": "member"}))
-        _ok(client.post("/management/v1/access/tuples", json={"user": user_object(_account(ESTATE_SERVICE)), "relation": "decider", "object": "estate:rask"}))
-        _ok(client.post("/management/v1/access/tuples", json={"user": user_object(_account(NOTIFIER)), "relation": "member_expander", "object": "estate:rask"}))
+        _ok(client.post("/management/v1/access/tuples", json={"user": user_object(_account(ESTATE_SERVICE)), "relation": "decider", "object": "estate:sjobod"}))
+        _ok(
+            client.post(
+                "/management/v1/access/tuples", json={"user": user_object(_account(NOTIFIER)), "relation": "member_expander", "object": "estate:sjobod"}
+            )
+        )
         _ok(client.post(f"/management/v1/projects/{ACME}/access/grant", json={"user": _account(ACME_SERVICE), "relation": "decider"}))
     return uuids
 
@@ -124,19 +128,19 @@ def estate(  # noqa: PLR0913 — the root conftest's fixtures
         "LANCE_S3_ACCESS_KEY_ID": "test",
         "LANCE_S3_SECRET_ACCESS_KEY": "test",
         "LANCE_CONTROL_EMIT_ENABLED": "false",
-        "RASK_OIDC_ENABLED": "true",
-        "RASK_OIDC_ISSUER": dex_issuer.issuer,
-        "RASK_OIDC_AUDIENCE": "lance-catalog",
-        "RASK_OIDC_ALLOW_INSECURE": "true",
-        "RASK_OIDC_IDP_ID": "dex",
-        "RASK_OIDC_CONNECTORS": '{"local": "dex"}',
-        "RASK_SA_ISSUER": sa_issuer.issuer,
-        "RASK_SA_AUDIENCE": "rask-catalog",
-        "RASK_SA_FETCH_TOKEN_FILE": str(sa_issuer.fetch_token_file),
-        "RASK_SA_CA_FILE": str(sa_issuer.ca_file),
-        "RASK_FGA_ENABLED": "true",
-        "RASK_FGA_API_URL": openfga_store.url,
-        "RASK_FGA_STORE_ID": openfga_store.store_id,
+        "SJOBOD_OIDC_ENABLED": "true",
+        "SJOBOD_OIDC_ISSUER": dex_issuer.issuer,
+        "SJOBOD_OIDC_AUDIENCE": "lance-catalog",
+        "SJOBOD_OIDC_ALLOW_INSECURE": "true",
+        "SJOBOD_OIDC_IDP_ID": "dex",
+        "SJOBOD_OIDC_CONNECTORS": '{"local": "dex"}',
+        "SJOBOD_SA_ISSUER": sa_issuer.issuer,
+        "SJOBOD_SA_AUDIENCE": "sjobod-catalog",
+        "SJOBOD_SA_FETCH_TOKEN_FILE": str(sa_issuer.fetch_token_file),
+        "SJOBOD_SA_CA_FILE": str(sa_issuer.ca_file),
+        "SJOBOD_FGA_ENABLED": "true",
+        "SJOBOD_FGA_API_URL": openfga_store.url,
+        "SJOBOD_FGA_STORE_ID": openfga_store.store_id,
     }.items():
         monkeypatch.setenv(key, value)
     from catalog.core.config import get_settings
@@ -166,7 +170,7 @@ _CASES = [
         id="a-membership-is-a-question",
     ),
     pytest.param(ESTATE_SERVICE, ("objects", "writer", [LAKE]), _MALFORMED, id="a-role-is-not-a-question"),
-    pytest.param(ESTATE_SERVICE, ("objects", "can_decide_access", ["estate:rask"]), _MALFORMED, id="the-decision-rungs-are-not-a-question"),
+    pytest.param(ESTATE_SERVICE, ("objects", "can_decide_access", ["estate:sjobod"]), _MALFORMED, id="the-decision-rungs-are-not-a-question"),
 ]
 
 
@@ -178,7 +182,7 @@ def test_a_check_only_service_is_answered_only_inside_its_scope(
     question: tuple[Any, ...],
     answer: dict[str, bool] | list[str] | Refused,
 ) -> None:
-    token = sa_issuer.mint(account, audience="rask-catalog")
+    token = sa_issuer.mint(account, audience="sjobod-catalog")
     route, relation, asked = question
     if route == "list-users":
         path, body = "/list-users", {"relation": relation, "object": asked}
@@ -219,7 +223,7 @@ def test_a_name_is_decided_on_the_table_that_holds_it_now(
         now = _ok(client.post(f"/v1/table/{remade}/describe", json={})).json()["properties"][UUID_PROPERTY]
         _ok(client.post(f"/v1/table/{dropped}/drop", json={}))
         _ok(client.post(f"/management/v1/warehouses/{_TENANTS[BETA][0]}/deactivate"))
-        client.headers["Authorization"] = f"Bearer {sa_issuer.mint(ESTATE_SERVICE, audience='rask-catalog')}"
+        client.headers["Authorization"] = f"Bearer {sa_issuer.mint(ESTATE_SERVICE, audience='sjobod-catalog')}"
 
         answered = client.post(
             f"{DECISIONS_PREFIX}/check", json={"user": "dex~bob", "relation": "can_read_data", "tables": [dropped, FAR, free, warehouse, remade]}
@@ -238,7 +242,7 @@ def test_a_name_is_decided_on_the_table_that_holds_it_now(
 @pytest.fixture
 def a_passed_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
     """A deadline below any real answer's time, so the catalog reads each listing as one OpenFGA cut."""
-    monkeypatch.setenv("RASK_FGA_LIST_DEADLINE_SECONDS", "0.000001")
+    monkeypatch.setenv("SJOBOD_FGA_LIST_DEADLINE_SECONDS", "0.000001")
 
 
 def test_a_membership_openfga_may_have_cut_is_answered_truncated(
@@ -246,7 +250,7 @@ def test_a_membership_openfga_may_have_cut_is_answered_truncated(
     estate: Estate,
     sa_issuer: Any,  # noqa: ANN401 — the root conftest's issuer
 ) -> None:
-    headers = {"Authorization": f"Bearer {sa_issuer.mint(NOTIFIER, audience='rask-catalog')}"}
+    headers = {"Authorization": f"Bearer {sa_issuer.mint(NOTIFIER, audience='sjobod-catalog')}"}
 
     answered = httpx.post(f"{estate.url}{DECISIONS_PREFIX}/list-users", json={"relation": "member", "object": f"project:{ACME}"}, headers=headers, timeout=30)
 
@@ -274,7 +278,7 @@ def test_a_question_openfga_could_not_be_asked_is_refused(  # noqa: PLR0913 — 
     status: int,
     recorded: list[tuple[str, str | None, str]],
 ) -> None:
-    token = sa_issuer.mint(ESTATE_SERVICE, audience="rask-catalog")
+    token = sa_issuer.mint(ESTATE_SERVICE, audience="sjobod-catalog")
     question = {"user": "dex~bob", "relation": "can_read_data", "objects": ["table:absent"]}
     with (
         caplog.at_level(logging.INFO, logger="lance.audit"),
@@ -300,7 +304,7 @@ def test_an_outage_inside_a_decision_is_one_failure_on_the_record_and_no_partial
         raise ServiceUnavailableError("OpenFGA did not answer")
 
     monkeypatch.setattr(fga_reads, "batch_check", unanswered)
-    headers = {"Authorization": f"Bearer {sa_issuer.mint(ESTATE_SERVICE, audience='rask-catalog')}"}
+    headers = {"Authorization": f"Bearer {sa_issuer.mint(ESTATE_SERVICE, audience='sjobod-catalog')}"}
     question = {"user": "dex~bob", "relation": "can_read_data", "tables": [LAKE, FAR]}
 
     with caplog.at_level(logging.INFO, logger="lance.audit"):

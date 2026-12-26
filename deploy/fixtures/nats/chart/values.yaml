@@ -2,30 +2,30 @@
 # `nats.auth.server` puts it in operator mode.
 
 # The release whose SecretStore (`<release>-vault`) holds the bus's keys in operator mode.
-rask:
-  release: rask
-  # A bus grant a rask release adds takes effect only at this refresh. Until then the bus refuses it, and the commit feed,
+sjobod:
+  release: sjobod
+  # A bus grant a Sjöbod release adds takes effect only at this refresh. Until then the bus refuses it, and the commit feed,
   # for one, answers 503.
   refreshInterval: "1m"
 
 # The development stand-in for the platform's signer, in operator mode only. It answers the bus's auth callout: it checks a
 # connection's ServiceAccount token with a TokenReview and signs a short session for the user the table
-# `<rask>-nats-permissions` binds to that account. It holds every signing seed in its pod.
+# `<sjobod>-nats-permissions` binds to that account. It holds every signing seed in its pod.
 signer:
   image: localhost:5000/bus-signer:d2aea683c
   replicas: 2
 
 nats:
-  # Names the Service rask's `nats.url` dials, and the JetStream volumes: a new name starts the bus empty.
-  fullnameOverride: rask-nats
-  # Operator mode: every connection needs a credential rask's `nats.auth.users` declares. Its config comes from rask's dev
-  # OpenBao, so the pods start once rask's release has seeded it. Off, the server admits anyone. A reload cannot switch
+  # Names the Service Sjöbod's `nats.url` dials, and the JetStream volumes: a new name starts the bus empty.
+  fullnameOverride: sjobod-nats
+  # Operator mode: every connection needs a credential Sjöbod's `nats.auth.users` declares. Its config comes from Sjöbod's dev
+  # OpenBao, so the pods start once Sjöbod's release has seeded it. Off, the server admits anyone. A reload cannot switch
   # modes, a pod restarted alone into operator mode cannot join the other two, and a new system account starts an empty
   # JetStream (docs/OPERATORS.md § 7).
   auth:
     server: false
   # In operator mode the client port serves TLS, since each pod presents its ServiceAccount token in CONNECT. The CA is
-  # templates/tls.yaml's, and rask's `nats.ca.configMap` names it.
+  # templates/tls.yaml's, and Sjöbod's `nats.ca.configMap` names it.
   tlsCA:
     enabled:
       $tplYaml: |
@@ -42,7 +42,7 @@ nats:
         secretName:
           $tplYaml: |
             {{- if .Values.auth.server }}{{ include "nats.fullname" . }}-tls{{ end }}
-        # rask's clients open with the TLS handshake: one that waits for the server's greeting would send its token in the
+        # Sjöbod's clients open with the TLS handshake: one that waits for the server's greeting would send its token in the
         # clear to whoever answers without TLS. `auto` also serves the development object store's client, which waits.
         merge:
           handshake_first: auto
@@ -52,7 +52,7 @@ nats:
       fileStore:
         pvc:
           size: 1Gi
-    # rask's `nats.streamReplicas` must not exceed this.
+    # Sjöbod's `nats.streamReplicas` must not exceed this.
     cluster:
       enabled: true
       replicas: 3

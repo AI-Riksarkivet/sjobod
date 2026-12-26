@@ -130,7 +130,7 @@ export const dropNamespace = command(
 );
 
 /** The property that holds a namespace's uuid. */
-const UUID = 'rask.uuid';
+const UUID = 'sjobod.uuid';
 
 /** Tells whether the namespace exists for this caller, and which one has the name now. */
 export const describeNamespace = query(

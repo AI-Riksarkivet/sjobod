@@ -19,7 +19,7 @@ from lakehouse.governed.fga_provision import MODEL_MAX_PAGES, MODEL_PAGE_SIZE, M
 
 
 class StoreListing(BaseModel):
-    """The catalog's `RASK_FGA_STORE_ID`, and OpenFGA's `GET /stores`."""
+    """The catalog's `SJOBOD_FGA_STORE_ID`, and OpenFGA's `GET /stores`."""
 
     pinned: str = ""
     stores: list[dict[str, Any]] | None = None
@@ -35,7 +35,7 @@ def plan(listing: StoreListing) -> int:
     """Print the store the estate uses, and how many pages of what size to read of its history."""
     named = newest_store(listing.stores or [], STORE_NAME)
     if listing.pinned:
-        store, how = listing.pinned, "pinned by the catalog's RASK_FGA_STORE_ID"
+        store, how = listing.pinned, "pinned by the catalog's SJOBOD_FGA_STORE_ID"
     elif named is not None:
         store, how = str(named["id"]), f"the newest store named {STORE_NAME!r} ({len(listing.stores or [])} listed)"
     else:

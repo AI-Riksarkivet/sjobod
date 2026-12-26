@@ -65,10 +65,10 @@ def test_the_sts_of_a_store_under_a_private_ca_is_trusted_as_the_store_is(privat
     from lakehouse.storage.sts import sts_client
 
     endpoint, ca_file = private_sts
-    monkeypatch.setenv("RASK_S3_CA_BUNDLE", str(ca_file))
+    monkeypatch.setenv("SJOBOD_S3_CA_BUNDLE", str(ca_file))
 
     issued = sts_client(region="us-east-1", endpoint=endpoint).assume_role_with_web_identity(
-        RoleArn="arn:aws:iam::000000000000:role/rask", RoleSessionName="vend", WebIdentityToken="token"
+        RoleArn="arn:aws:iam::000000000000:role/sjobod", RoleSessionName="vend", WebIdentityToken="token"
     )
 
     assert issued["Credentials"]["AccessKeyId"] == "vended"
@@ -89,7 +89,7 @@ def identity_at(tmp_path: Path) -> Iterator[Callable[[int, bytes], WebIdentity]]
             threading.Thread(target=server.serve_forever, daemon=True).start()
             servers.callback(server.shutdown)
             endpoint = f"http://127.0.0.1:{server.server_address[1]}"
-            return WebIdentity(token_file=token, endpoint=endpoint, region="us-east-1", role_arn="arn:aws:iam::000000000000:role/rask")
+            return WebIdentity(token_file=token, endpoint=endpoint, region="us-east-1", role_arn="arn:aws:iam::000000000000:role/sjobod")
 
         yield start
 

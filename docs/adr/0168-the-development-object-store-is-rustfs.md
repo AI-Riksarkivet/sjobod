@@ -9,10 +9,10 @@ Owner: "migrate completely to RustFS and remove all MinIO stuff everywhere".
 
 ## Context
 
-- **MinIO's community edition is archived** and ships as source only, with no 2026 security fixes. The version rask ran
+- **MinIO's community edition is archived** and ships as source only, with no 2026 security fixes. The version Sjöbod ran
   carries GHSA-jjjj-jwhf-8rgr, which lets a session with a restricted policy mint a service account holding its parent's
-  full privileges. rask hands session credentials to any authenticated client, which is the advisory's shape.
-- **RustFS is GA** and enforces what rask needs, measured on 1.0.3: a session cannot read outside its prefix, write on a
+  full privileges. Sjöbod hands session credentials to any authenticated client, which is the advisory's shape.
+- **RustFS is GA** and enforces what Sjöbod needs, measured on 1.0.3: a session cannot read outside its prefix, write on a
   read session or widen its parent; `If-None-Match: *` and `If-Match` answer 412 with one winner among racing writers; and
   Lance creates and appends through a vended session (`docs/audits/2026-10-18/rustfs-zero-trust.md`).
 
@@ -22,7 +22,7 @@ Owner: "migrate completely to RustFS and remove all MinIO stuff everywhere".
    image, pinned by digest, exposing S3 only. The root pair reaches the server as files, never through the environment.
 2. **The product chart's store block is vendor-neutral.** `objectStore.*` names whatever S3 the deployment uses: the
    fixture in development, the platform's store in production.
-3. **One hook drives RustFS's admin API from rask's own image** (`object-store-provisioning`). It makes the platform
+3. **One hook drives RustFS's admin API from Sjöbod's own image** (`object-store-provisioning`). It makes the platform
    buckets and writes the policy each ServiceAccount's token is granted, removes what git no longer declares, and exits
    non-zero on a policy the store refuses.
 4. **Every CI lane runs RustFS.**
@@ -40,8 +40,8 @@ Owner: "migrate completely to RustFS and remove all MinIO stuff everywhere".
   outstanding credential. It reaches the store, the development secret store that seeds it and the provisioning hook,
   never a service.
 - **Production names the platform's S3.** A real deployment refuses the development store and an empty
-  `objectStore.externalEndpoint`. rask provisions nothing there; its operator creates rask's buckets and policies against
-  the requirements in the audit above and in `.claude/skills/rask-rustfs`.
+  `objectStore.externalEndpoint`. Sjöbod provisions nothing there; its operator creates Sjöbod's buckets and policies against
+  the requirements in the audit above and in `.claude/skills/sjobod-rustfs`.
 - **A policy cannot require a conditional write.** RustFS refuses one naming `s3:if-none-match`, so a write credential can
   overwrite an object in place
   ([ADR 0184](0184-a-committed-file-overwritten-in-place-is-found-by-the-sweep.md)).

@@ -47,7 +47,7 @@ __all__ = [
 ]
 
 #: Keeps the claim's lock keys apart from the other advisory locks taken on this database.
-_LOCK_DOMAIN: Final = b"rask.location-claim\x00"
+_LOCK_DOMAIN: Final = b"sjobod.location-claim\x00"
 #: Takes the locks in key order: Postgres evaluates a volatile select list after the sort of its ORDER BY.
 _TAKE_LOCKS: Final = text(
     "SELECT CASE WHEN exclusive THEN pg_advisory_xact_lock(key) ELSE pg_advisory_xact_lock_shared(key) END"

@@ -147,7 +147,7 @@ formatters:
       extra-rules: true
     goimports:
       local-prefixes:
-        - rask.dev/operator
+        - sjobod.dev/operator
   exclusions:
     generated: lax
     paths:

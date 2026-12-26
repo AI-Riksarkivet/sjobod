@@ -163,7 +163,7 @@ sign() {
 }
 drop() { grep -vxF "$2" "$1" > "$1.new" 2>/dev/null; mv "$1.new" "$1"; }
 case "$*" in
-  "add operator -n rask --sys") jwt "{\\"operator\\":\\"$(key O 55)\\"}" > "$d/operator"
+  "add operator -n sjobod --sys") jwt "{\\"operator\\":\\"$(key O 55)\\"}" > "$d/operator"
     key A 55 > "$d/SYS.pub"; sign SYS ;;
   "add account -n APP"|"add account -n AUTH") [ ! -f "$d/$4.pub" ] || { echo "Error: account $4 exists" >&2; exit 1; }; key A 55 > "$d/$4.pub"; sign "$4" ;;
   "edit account -n APP --js-tier 0 --js-disk-storage -1 --js-mem-storage 0 --js-streams -1 --js-consumer -1") account APP ;;

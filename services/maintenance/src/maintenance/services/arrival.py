@@ -7,7 +7,7 @@
 * Every other operation is acknowledged and queues nothing.
 
 The bus says who may publish, not who wrote an event. So the signature of every event the lane would act on is checked
-first, as `RASK_SIGNATURE_DOORS` says.
+first, as `SJOBOD_SIGNATURE_DOORS` says.
 """
 
 import logging

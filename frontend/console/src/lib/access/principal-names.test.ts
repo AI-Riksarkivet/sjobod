@@ -50,7 +50,7 @@ describe('createNameBatcher', () => {
 
 describe('machineOf', () => {
 	it.each([
-		['kubernetes~system:serviceaccount:default:rask-sa-maintenance', 'rask-sa-maintenance'],
+		['kubernetes~system:serviceaccount:default:sjobod-sa-maintenance', 'sjobod-sa-maintenance'],
 		['corp-client~etl', 'etl'],
 		['dex~08a8684b', null],
 		['kubernetes~system:node:n1', null],

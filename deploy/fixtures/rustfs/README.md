@@ -1,10 +1,10 @@
 # The rustfs fixture
 
-Not for production. This is the development object store's server (ADR 0168). rask's chart renders no object store: it
+Not for production. This is the development object store's server (ADR 0168). Sjöbod's chart renders no object store: it
 reaches this one at `<release>-rustfs:9000`, and on a platform it names the platform's S3 in
 `objectStore.externalEndpoint`. The sections below say why `chart/templates/rustfs.yaml` is written as it is, each headed
-by the template line it explains. How rask uses RustFS, its trust model and its traps are in the skill
-`.claude/skills/rask-rustfs`.
+by the template line it explains. How Sjöbod uses RustFS, its trust model and its traps are in the skill
+`.claude/skills/sjobod-rustfs`.
 
 ## `required "rootCredentials ...`
 
@@ -14,7 +14,7 @@ store that anyone can administer.
 
 ## `$labels`
 
-Keep these labels. rask's NetworkPolicy admits the data plane to pods that carry
+Keep these labels. Sjöbod's NetworkPolicy admits the data plane to pods that carry
 `app.kubernetes.io/component: rustfs`, so another component name cuts it off.
 
 ## `kind: Service`
@@ -22,7 +22,7 @@ Keep these labels. rask's NetworkPolicy admits the data plane to pods that carry
 The S3 endpoint every consumer resolves (`lance.objectStoreHost`). It publishes S3 only: the console is off and has no
 port. The NodePort lets a client outside the cluster reach the store at the address the catalog hands out. RustFS serves
 S3, its admin API and its internal calls on this one port, so no NetworkPolicy can separate them. What protects the admin
-API is IAM alone, and no rask identity holds an `admin:*` action.
+API is IAM alone, and no Sjöbod identity holds an `admin:*` action.
 
 ## `clusterIP: None`
 
@@ -52,10 +52,10 @@ version, run the lanes that write to it: 1.0.0-alpha.60 refused a multipart uplo
 
 ## `RUSTFS_ACCESS_KEY_FILE`
 
-The root pair is mounted as files from the Secret `rask-object-store-root`, which ESO writes from rask's development
+The root pair is mounted as files from the Secret `sjobod-object-store-root`, which ESO writes from Sjöbod's development
 secret store. In the environment it would be readable in `kubectl get statefulset -o yaml` and `helm get manifest`. The
 image's entrypoint reads the first line of each file and refuses an empty one. The root secret also signs every session
-token of the store, so only this pod and rask's provisioning hook read it.
+token of the store, so only this pod and Sjöbod's provisioning hook read it.
 
 ## `RUSTFS_CONSOLE_ENABLE`
 
@@ -67,18 +67,18 @@ and the Collector read them; by default the image writes them to `/logs`. Profil
 
 The store's one identity provider is the cluster's ServiceAccount issuer (ADR 0170). The catalog holds no store key: it
 exchanges its projected token for a session at the store (`AssumeRoleWithWebIdentity`). k3s serves its discovery document
-and keys only to a caller with a token, so the store reads them from rask's issuer mirror
+and keys only to a caller with a token, so the store reads them from Sjöbod's issuer mirror
 (`<release>-issuer-mirror:8080`), named as `configUrl` beside the cluster's real issuer, which RustFS requires the document
 to name. `HIDE_FROM_UI` makes it a provider for workloads, with no browser login. The mirror has a private address, so its
 origin is the one outbound address the store may call (`RUSTFS_OUTBOUND_ALLOW_ORIGINS`).
 
 The token's subject chooses the policy. With `CLAIM_NAME=sub` and no `ROLE_POLICY`, a verified token gets the policy its
-subject names, and a token whose subject names none is refused, so only an account rask's provisioning hook wrote a policy
+subject names, and a token whose subject names none is refused, so only an account Sjöbod's provisioning hook wrote a policy
 for is let in. A `ROLE_POLICY` would be granted to every token the issuer signs for the audience, and any pod of the
 cluster can ask for one. `scripts/rustfs_web_identity_measure.py` measures this against a stand-in issuer.
 
 When the issuer's document cannot be read at start, RustFS tries again in the background, so the store starts before
-rask's mirror does.
+Sjöbod's mirror does.
 
 ## `livenessProbe:`
 

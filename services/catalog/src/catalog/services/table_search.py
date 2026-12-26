@@ -1,4 +1,4 @@
-"""Finds the tables in `rask.governed_objects` by name, uuid, place and label, and counts them beneath a warehouse.
+"""Finds the tables in `sjobod.governed_objects` by name, uuid, place and label, and counts them beneath a warehouse.
 
 A search finds every row that is not dropped. A row owing a create, a register or a deregister may be of a table that opens,
 or of one that never comes to be, which only its name's lookup in the store tells: such a row is found as not `settled`, for
@@ -203,7 +203,7 @@ class Beneath(BaseModel):
 #: The tables beneath a name whose row owes no step but a rename, by the namespace directly in it; `child` is NULL for the tables directly in it.
 _COUNT_BENEATH: Final = text(
     "SELECT CASE WHEN strpos(rest, :delimiter) > 0 THEN split_part(rest, :delimiter, 1) END AS child, count(*) AS tables "
-    "FROM (SELECT substr(name, :start) AS rest FROM rask.governed_objects "
+    "FROM (SELECT substr(name, :start) AS rest FROM sjobod.governed_objects "
     "WHERE kind = 'table' AND dropped_at IS NULL AND (owed_step IS NULL OR owed_step = 'rename') "
     "AND name >= :low AND name < :high) AS beneath GROUP BY 1"
 )

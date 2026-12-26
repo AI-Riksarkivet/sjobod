@@ -63,7 +63,7 @@ def test_rows_that_waited_past_a_type_change_are_cast_to_the_new_type(real_ns_cl
         # The change waits for a turn of its own.
         monkeypatch.setattr(DoorTable, "wait_for_turn", wait)
         request = AlterTableAlterColumnsRequest(alterations=[AlterColumnsEntry(path="id", data_type={"type": "int64"})])
-        alter_columns(door, StorageOptions(), request, transaction_properties={"rask.operation": "alter_columns"})
+        alter_columns(door, StorageOptions(), request, transaction_properties={"sjobod.operation": "alter_columns"})
         wait(door, ref, mine=mine)
 
     monkeypatch.setattr(DoorTable, "wait_for_turn", widened_meanwhile)

@@ -1,7 +1,7 @@
 """An `http://` issuer must fail at STARTUP, not as a 401 on every request.
 
-`_require_https` refuses at VERIFY time, so with it alone an operator who ships `RASK_OIDC_ISSUER=http://…` without
-`RASK_OIDC_ALLOW_INSECURE` gets a pod that reports healthy and then refuses every bearer, valid or not, from the first
+`_require_https` refuses at VERIFY time, so with it alone an operator who ships `SJOBOD_OIDC_ISSUER=http://…` without
+`SJOBOD_OIDC_ALLOW_INSECURE` gets a pod that reports healthy and then refuses every bearer, valid or not, from the first
 request on. `GovernedAuthSettings` knows the scheme when it is built, so its validators refuse it there.
 
 `_require_https` is the runtime backstop: `jwks_uri` comes from discovery, so the settings cannot see it, and that path
@@ -30,42 +30,50 @@ class _Governed(BaseSettings, GovernedAuthSettings):
 
 def _settings(**over: object) -> _Governed:
     base = {
-        "RASK_OIDC_ENABLED": True,
-        "RASK_OIDC_ISSUER": "https://issuer.test",
-        "RASK_OIDC_AUDIENCE": "rask",
-        "RASK_OIDC_IDP_ID": "dex",
-        "RASK_OIDC_CONNECTORS": {"local": "dex"},
+        "SJOBOD_OIDC_ENABLED": True,
+        "SJOBOD_OIDC_ISSUER": "https://issuer.test",
+        "SJOBOD_OIDC_AUDIENCE": "sjobod",
+        "SJOBOD_OIDC_IDP_ID": "dex",
+        "SJOBOD_OIDC_CONNECTORS": {"local": "dex"},
     }
     return _Governed.model_validate({**base, **over})
 
 
 def test_the_check_is_skipped_when_oidc_is_off() -> None:
     """An issuer nobody verifies against is not a misconfiguration."""
-    assert _Governed.model_validate({"RASK_OIDC_ENABLED": False, "RASK_OIDC_ISSUER": "http://x"}) is not None
+    assert _Governed.model_validate({"SJOBOD_OIDC_ENABLED": False, "SJOBOD_OIDC_ISSUER": "http://x"}) is not None
 
 
 @pytest.mark.parametrize(
     ("over", "refusal"),
     [
-        pytest.param({"RASK_OIDC_IDP_ID": None}, "RASK_OIDC_IDP_ID is required", id="no-idp-id-names-anyone"),
-        pytest.param({"RASK_OIDC_CONNECTORS": {}, "RASK_OIDC_IDP_ID": "kubernetes"}, "a machine identity's idp id", id="the-issuer-claims-the-clusters-idp-id"),
-        pytest.param({"RASK_OIDC_CONNECTORS": {}, "RASK_OIDC_IDP_ID": "corp-client"}, "a machine identity's idp id", id="the-issuer-claims-a-clients-idp-id"),
-        pytest.param({"RASK_OIDC_SUBJECT_CLAIMS": ["oid"]}, "never read beside a Dex connector map", id="subject-claims-a-dex-connector-map-never-reads"),
-        pytest.param({"RASK_OIDC_CONNECTORS": {}, "RASK_OIDC_SUBJECT_CLAIMS": []}, "name no claim", id="subject-claims-naming-none"),
-        pytest.param({"RASK_OIDC_CONNECTORS": {}, "RASK_OIDC_SUBJECT_CLAIMS": ["  "]}, "name no claim", id="a-subject-claim-of-spaces"),
-        pytest.param({"RASK_OIDC_CONNECTORS": {"local": "kubernetes"}}, "a machine identity's idp id", id="a-connector-claims-the-clusters-idp-id"),
-        pytest.param({"RASK_OIDC_CONNECTORS": {"local": "Corp~1"}}, "no principal can carry", id="an-idp-id-outside-the-grammar"),
-        pytest.param({"RASK_OIDC_PROVIDERS": [{"issuer": "https://issuer.test/", "idp_id": "corp"}]}, "named as an issuer twice", id="one-issuer-named-twice"),
+        pytest.param({"SJOBOD_OIDC_IDP_ID": None}, "SJOBOD_OIDC_IDP_ID is required", id="no-idp-id-names-anyone"),
         pytest.param(
-            {"RASK_OIDC_PROVIDERS": [{"issuer": "https://partner.test", "idp_id": "corp", "connectors": {"ldap": "dex"}}]},
+            {"SJOBOD_OIDC_CONNECTORS": {}, "SJOBOD_OIDC_IDP_ID": "kubernetes"}, "a machine identity's idp id", id="the-issuer-claims-the-clusters-idp-id"
+        ),
+        pytest.param(
+            {"SJOBOD_OIDC_CONNECTORS": {}, "SJOBOD_OIDC_IDP_ID": "corp-client"}, "a machine identity's idp id", id="the-issuer-claims-a-clients-idp-id"
+        ),
+        pytest.param({"SJOBOD_OIDC_SUBJECT_CLAIMS": ["oid"]}, "never read beside a Dex connector map", id="subject-claims-a-dex-connector-map-never-reads"),
+        pytest.param({"SJOBOD_OIDC_CONNECTORS": {}, "SJOBOD_OIDC_SUBJECT_CLAIMS": []}, "name no claim", id="subject-claims-naming-none"),
+        pytest.param({"SJOBOD_OIDC_CONNECTORS": {}, "SJOBOD_OIDC_SUBJECT_CLAIMS": ["  "]}, "name no claim", id="a-subject-claim-of-spaces"),
+        pytest.param({"SJOBOD_OIDC_CONNECTORS": {"local": "kubernetes"}}, "a machine identity's idp id", id="a-connector-claims-the-clusters-idp-id"),
+        pytest.param({"SJOBOD_OIDC_CONNECTORS": {"local": "Corp~1"}}, "no principal can carry", id="an-idp-id-outside-the-grammar"),
+        pytest.param(
+            {"SJOBOD_OIDC_PROVIDERS": [{"issuer": "https://issuer.test/", "idp_id": "corp"}]}, "named as an issuer twice", id="one-issuer-named-twice"
+        ),
+        pytest.param(
+            {"SJOBOD_OIDC_PROVIDERS": [{"issuer": "https://partner.test", "idp_id": "corp", "connectors": {"ldap": "dex"}}]},
             "named by https://issuer.test and https://partner.test",
             id="two-issuers-name-one-idp-id",
         ),
-        pytest.param({"RASK_OIDC_ISSUER": "http://issuer.test"}, "must use HTTPS", id="the-issuer-over-http"),
-        pytest.param({"RASK_OIDC_PROVIDERS": [{"issuer": "http://partner.test", "idp_id": "corp"}]}, "must use HTTPS", id="a-further-issuer-over-http"),
-        pytest.param({"RASK_OIDC_CLIENT_MARKER": {"claim": "sub"}}, "a claim every token carries", id="a-client-marker-every-token-carries"),
+        pytest.param({"SJOBOD_OIDC_ISSUER": "http://issuer.test"}, "must use HTTPS", id="the-issuer-over-http"),
+        pytest.param({"SJOBOD_OIDC_PROVIDERS": [{"issuer": "http://partner.test", "idp_id": "corp"}]}, "must use HTTPS", id="a-further-issuer-over-http"),
+        pytest.param({"SJOBOD_OIDC_CLIENT_MARKER": {"claim": "sub"}}, "a claim every token carries", id="a-client-marker-every-token-carries"),
         pytest.param(
-            {"RASK_SA_ISSUER": "https://issuer.test/", "RASK_SA_AUDIENCE": "rask-catalog"}, "name one issuer", id="the-cluster-and-the-idp-named-as-one-issuer"
+            {"SJOBOD_SA_ISSUER": "https://issuer.test/", "SJOBOD_SA_AUDIENCE": "sjobod-catalog"},
+            "name one issuer",
+            id="the-cluster-and-the-idp-named-as-one-issuer",
         ),
     ],
 )

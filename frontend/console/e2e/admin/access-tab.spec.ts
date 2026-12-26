@@ -25,7 +25,7 @@ const ALICE = 'user:dex~alice';
 const CAROL = 'user:dex~carol';
 const DANA = 'user:dex~dana';
 const WENDY = 'user:dex~wendy';
-const MAINTENANCE_KEY = 'kubernetes~system:serviceaccount:default:rask-sa-maintenance';
+const MAINTENANCE_KEY = 'kubernetes~system:serviceaccount:default:sjobod-sa-maintenance';
 /** The same as the store holds it, with the `:` of a key percent-encoded. */
 const MAINTENANCE = `user:${encodeURIComponent(MAINTENANCE_KEY)}`;
 
@@ -227,7 +227,7 @@ test('a table lists who can do what and through what, and an open row says why a
 		through: 'Grant manager of warehouse acme-wh',
 	});
 	await expectPerson(people, MAINTENANCE_KEY, {
-		name: 'rask-sa-maintenance service account',
+		name: 'sjobod-sa-maintenance service account',
 		can: ['Maintain'],
 		through: 'Maintenance account of warehouse acme-wh',
 	});
@@ -366,7 +366,7 @@ test('the grants as they are stored and the catalog’s own action names stand b
 		'/projects/acme/access',
 	);
 	await expect(
-		heldBy('rask-sa-maintenance').getByRole('button', { name: `Copy ${MAINTENANCE_KEY}` }),
+		heldBy('sjobod-sa-maintenance').getByRole('button', { name: `Copy ${MAINTENANCE_KEY}` }),
 	).toBeVisible();
 	// These tuples are not grants.
 	for (const structural of ['parent', 'child', 'admin_revision', 'namespace:5e1f0c2a']) {

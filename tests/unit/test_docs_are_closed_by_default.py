@@ -45,18 +45,18 @@ def _docs(module: str, expr: str, flags: dict[str, str]) -> dict[str, dict[str, 
         k: v
         for k, v in os.environ.items()
         # A developer may have docs turned on in their shell.
-        if not (k.endswith("_DOCS") or k == "RASK_DOCS")
+        if not (k.endswith("_DOCS") or k == "SJOBOD_DOCS")
     }
     # The catalog cannot be imported without these settings. Nothing connects to them.
     env |= flags | {
         "LANCE_S3_ACCESS_KEY_ID": "gate",
         "LANCE_S3_SECRET_ACCESS_KEY": "gate",
-        "RASK_S3_ACCESS_KEY_ID": "gate",
-        "RASK_S3_SECRET_ACCESS_KEY": "gate",
-        "RASK_DATABASE_HOST": "gate",
-        "RASK_DATABASE_NAME": "gate",
-        "RASK_DATABASE_CREDENTIALS_DIR": "gate",
-        "RASK_DATABASE_ROLE": "rask_catalog",
+        "SJOBOD_S3_ACCESS_KEY_ID": "gate",
+        "SJOBOD_S3_SECRET_ACCESS_KEY": "gate",
+        "SJOBOD_DATABASE_HOST": "gate",
+        "SJOBOD_DATABASE_NAME": "gate",
+        "SJOBOD_DATABASE_CREDENTIALS_DIR": "gate",
+        "SJOBOD_DATABASE_ROLE": "sjobod_catalog",
     }
     proc = subprocess.run(
         [sys.executable, "-c", _PROBE.format(module=module, expr=expr)],

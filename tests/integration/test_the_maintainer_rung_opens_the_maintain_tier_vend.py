@@ -15,7 +15,7 @@ from tests.vendor_double import RecordingVendor
 
 
 #: The maintenance service, which is the caller in every case.
-_MAINTENANCE = ServicePrincipal.for_account("system:serviceaccount:rask:maintenance")
+_MAINTENANCE = ServicePrincipal.for_account("system:serviceaccount:sjobod:maintenance")
 TABLE = "lance_catalog$db$t"
 
 

@@ -5,7 +5,7 @@
 	import RefusedEvents from '#lib/admin/RefusedEvents.svelte';
 </script>
 
-<svelte:head><title>Events · rask</title></svelte:head>
+<svelte:head><title>Events · Sjöbod</title></svelte:head>
 
 <div class="flex w-full flex-col gap-6 px-6 py-6">
 	<PageHead icon={Radio} name="Events">

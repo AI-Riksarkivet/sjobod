@@ -27,7 +27,7 @@ def test_the_chart_probes_readiness_at_readyz_not_the_static_badge() -> None:
             if path:
                 probed[f"{name}/{container['name']}"] = path
 
-    assert {"rask-catalog/catalog", "rask-console/console", "rask-issuer-mirror/mirror"} <= set(probed), (
+    assert {"sjobod-catalog/catalog", "sjobod-console/console", "sjobod-issuer-mirror/mirror"} <= set(probed), (
         f"the walk found no probe on the lakehouse's services: {sorted(probed)}"
     )
     wrong = {workload: path for workload, path in probed.items() if path != "/readyz"}
@@ -40,8 +40,8 @@ def test_the_chart_probes_readiness_at_readyz_not_the_static_badge() -> None:
 @pytest.mark.parametrize(
     ("workload", "told_by"),
     [
-        pytest.param("Deployment/rask-catalog/catalog", "LANCE_PROBES_PORT", id="catalog"),
-        pytest.param("Deployment/rask-maintenance-worker/worker", "MAINTENANCE_WORKER_PORT", id="maintenance-worker"),
+        pytest.param("Deployment/sjobod-catalog/catalog", "LANCE_PROBES_PORT", id="catalog"),
+        pytest.param("Deployment/sjobod-maintenance-worker/worker", "MAINTENANCE_WORKER_PORT", id="maintenance-worker"),
     ],
 )
 def test_a_lakehouse_service_is_probed_on_the_port_its_process_serves_its_probes_on(workload: str, told_by: str) -> None:

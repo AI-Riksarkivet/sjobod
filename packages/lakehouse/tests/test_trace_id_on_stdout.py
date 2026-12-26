@@ -11,13 +11,13 @@ from lakehouse.process.log_handler import setup_logging
 
 @pytest.fixture
 def stdout_lines() -> Iterator[io.StringIO]:
-    """What the real `rask-stdout` handler writes. A record can carry a field that its line does not print."""
+    """What the real `sjobod-stdout` handler writes. A record can carry a field that its line does not print."""
     root = logging.getLogger()
     previous = list(root.handlers)
     for handler in previous:
         root.removeHandler(handler)
     setup_logging()
-    handler = next(h for h in root.handlers if h.get_name() == "rask-stdout")
+    handler = next(h for h in root.handlers if h.get_name() == "sjobod-stdout")
     assert isinstance(handler, logging.StreamHandler)
     buffer = io.StringIO()
     original_stream = handler.stream

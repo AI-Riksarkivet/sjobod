@@ -1,6 +1,6 @@
 # NOT FOR PRODUCTION (deploy/fixtures/README.md).
 
-# The OTLP gateway rask's `observability.export.endpoint` names (docs/collector.yaml.md).
+# The OTLP gateway Sjöbod's `observability.export.endpoint` names (docs/collector.yaml.md).
 collector:
   # -- Render the Collector (Service `otel-collector`): OTLP/HTTP on 4318 for tokens of `identity.audience`, and OTLP/gRPC on 4317, unauthenticated, for OpenFGA's traces.
   enabled: true
@@ -11,10 +11,10 @@ collector:
   identity:
     # -- The cluster's ServiceAccount issuer (`kubectl get --raw /.well-known/openid-configuration`): every export's token must name it.
     issuer: https://kubernetes.default.svc.cluster.local
-    # -- The audience every export's token must carry (rask `observability.identity.audience`).
-    audience: rask-otlp
+    # -- The audience every export's token must carry (Sjöbod `observability.identity.audience`).
+    audience: sjobod-otlp
     # -- Regular expression of the token subjects whose `lance.audit` records reach the audit table. Any ServiceAccount can ask for a token of the audience, so the audience alone must not admit one.
-    auditSubjects: "^system:serviceaccount:default:rask-sa-(catalog|maintenance)$"
+    auditSubjects: "^system:serviceaccount:default:sjobod-sa-(catalog|maintenance)$"
   # -- CPU and memory for the Collector; the memory limit sits above its 400 MiB memory_limiter.
   resources:
     requests: { cpu: 300m, memory: 512Mi }

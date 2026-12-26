@@ -108,7 +108,7 @@ def test_a_refusal_before_the_body_is_read_reaches_a_caller_still_sending(tmp_pa
     head = f"POST /v1/table/{_TABLE}/insert HTTP/1.1\r\nhost: x\r\ncontent-type: {ARROW_STREAM_MEDIA_TYPE}\r\ncontent-length: 33554432\r\n".encode()
     # Only the rows process holds a body to 1 MiB. Its process takes the settings of the test's own beside that.
     with (
-        _rows_process(tmp_path / "rows.log", **root, RASK_OIDC_ENABLED="false", RASK_FGA_ENABLED="false", LANCE_MAX_BODY_BYTES="1048576") as rows,
+        _rows_process(tmp_path / "rows.log", **root, SJOBOD_OIDC_ENABLED="false", SJOBOD_FGA_ENABLED="false", LANCE_MAX_BODY_BYTES="1048576") as rows,
         live_catalog(tmp_path, monkeypatch, LANCE_ROWS_ADDRESS=rows) as url,
         socket.create_connection(("127.0.0.1", int(url.rsplit(":", 1)[1])), timeout=2) as caller,
     ):

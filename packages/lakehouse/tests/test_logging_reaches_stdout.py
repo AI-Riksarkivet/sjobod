@@ -44,7 +44,7 @@ def _stdout_after(record: tuple[str, int], *, monkeypatch: pytest.MonkeyPatch) -
 
 
 def test_a_service_module_record_reaches_stdout_at_the_default_level(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("RASK_LOG_LEVEL", raising=False)
+    monkeypatch.delenv("SJOBOD_LOG_LEVEL", raising=False)
 
     assert _stdout_after(("catalog.api.events_relay", logging.INFO), monkeypatch=monkeypatch) == ["INFO catalog.api.events_relay [-] — canary"]
 
@@ -63,7 +63,7 @@ def test_the_lakehouse_loggers_follow_the_level_whatever_an_import_left(
 ) -> None:
     """A library stays at INFO under `DEBUG`, because botocore's DEBUG writes each request's headers, a session token among
     them."""
-    monkeypatch.setenv("RASK_LOG_LEVEL", setting)
+    monkeypatch.setenv("SJOBOD_LOG_LEVEL", setting)
     for name in ("catalog", "maintenance", "lakehouse"):
         logging.getLogger(name).setLevel(logging.INFO)
 
@@ -71,9 +71,9 @@ def test_the_lakehouse_loggers_follow_the_level_whatever_an_import_left(
 
 
 def test_a_level_that_names_no_level_stops_the_process(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("RASK_LOG_LEVEL", "VERBOSE")
+    monkeypatch.setenv("SJOBOD_LOG_LEVEL", "VERBOSE")
 
-    with pytest.raises(ValueError, match=r"RASK_LOG_LEVEL\n  Input should be 'DEBUG', 'INFO', 'WARNING', 'ERROR' or 'CRITICAL'"):
+    with pytest.raises(ValueError, match=r"SJOBOD_LOG_LEVEL\n  Input should be 'DEBUG', 'INFO', 'WARNING', 'ERROR' or 'CRITICAL'"):
         setup_logging()
 
 

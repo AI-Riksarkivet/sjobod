@@ -28,6 +28,6 @@ it lands on, and it queues the audit trail on a volume a reschedule loses. It al
 
 ## Considered options
 
-- **Pull** (JSON logs on stdout, a scrape port): declined by the owner; rask pushes OTLP.
+- **Pull** (JSON logs on stdout, a scrape port): declined by the owner; Sjöbod pushes OTLP.
 - **Push with no credential**, the gateway admitting by network position: a sender trusted by where it stands.
-- **A highly available Collector of rask's own:** rask would run a platform service.
+- **A highly available Collector of Sjöbod's own:** Sjöbod would run a platform service.

@@ -10,15 +10,15 @@ import json
 from tests.chart.chart_render import DEFAULT_ARGS, env_of, render, store_identities
 
 
-_CREDENTIAL_DIR = "/var/run/secrets/rask/database"
+_CREDENTIAL_DIR = "/var/run/secrets/sjobod/database"
 #: `USER 10001` in .docker/rest-catalog.dockerfile.
 _IMAGE_USER = 10001
 #: Where the migration takes its credential from: the store's login and engine, and no directory of files.
 _MIGRATORS_SOURCE = {
-    "RASK_SECRET_STORE_ROLE": "rask-database-migrator",
-    "RASK_DATABASE_CREDENTIALS_MOUNT": "database",
-    "RASK_DATABASE_ENGINE_ROLE": "rask-migrator",
-    "RASK_DATABASE_CREDENTIALS_DIR": None,
+    "SJOBOD_SECRET_STORE_ROLE": "sjobod-database-migrator",
+    "SJOBOD_DATABASE_CREDENTIALS_MOUNT": "database",
+    "SJOBOD_DATABASE_ENGINE_ROLE": "sjobod-migrator",
+    "SJOBOD_DATABASE_CREDENTIALS_DIR": None,
 }
 
 
@@ -43,7 +43,7 @@ def _secret_env(docs: tuple[dict, ...]) -> list[str]:
     """Every env entry of the catalog's pods, maintenance's and the migration Job that takes its value from a Secret."""
     found = []
     for doc in docs:
-        if doc.get("kind") not in {"Deployment", "Job"} or not doc["metadata"]["name"].startswith(("rask-catalog", "rask-maintenance-worker")):
+        if doc.get("kind") not in {"Deployment", "Job"} or not doc["metadata"]["name"].startswith(("sjobod-catalog", "sjobod-maintenance-worker")):
             continue
         pod = doc["spec"]["template"]["spec"]
         for container in [*(pod.get("initContainers") or []), *pod["containers"]]:
@@ -55,9 +55,9 @@ def _secret_env(docs: tuple[dict, ...]) -> list[str]:
 def test_the_release_migrates_the_catalogs_schema_and_each_pod_reading_it_waits_for_it() -> None:
     docs = render(*DEFAULT_ARGS)
 
-    job = _workload(docs, "Job", "rask-catalog-migrate-r1")
-    catalog = _workload(docs, "Deployment", "rask-catalog")
-    maintenance = _workload(docs, "Deployment", "rask-maintenance-worker")
+    job = _workload(docs, "Job", "sjobod-catalog-migrate-r1")
+    catalog = _workload(docs, "Deployment", "sjobod-catalog")
+    maintenance = _workload(docs, "Deployment", "sjobod-maintenance-worker")
     job_pod, catalog_pod, maintenance_pod = (workload["spec"]["template"]["spec"] for workload in (job, catalog, maintenance))
     [migrate] = job_pod["containers"]
     assert [init["name"] for init in catalog_pod.get("initContainers") or []] == ["schema"]
@@ -75,10 +75,10 @@ def test_the_release_migrates_the_catalogs_schema_and_each_pod_reading_it_waits_
     assert _credential(job_pod, migrate) == (None, None, _IMAGE_USER, [])
     assert {name: told.get(name) for name in _MIGRATORS_SOURCE} == _MIGRATORS_SOURCE
     assert "openbao-identity" in [mount["name"] for mount in migrate["volumeMounts"]]
-    assert [doc["kind"] for doc in docs if doc["metadata"]["name"] == "rask-database-migrator"] == []
+    assert [doc["kind"] for doc in docs if doc["metadata"]["name"] == "sjobod-database-migrator"] == []
     identities, deadline = store_identities(docs), job["spec"]["activeDeadlineSeconds"]
-    engine, login = json.loads(identities["database-role-rask-migrator.json"]), json.loads(identities["role-rask-database-migrator.json"])
-    assert (engine["default_ttl"], engine["max_ttl"], login["token_ttl"], login["token_max_ttl"], told["RASK_DATABASE_STATEMENT_TIMEOUT_SECONDS"]) == (
+    engine, login = json.loads(identities["database-role-sjobod-migrator.json"]), json.loads(identities["role-sjobod-database-migrator.json"])
+    assert (engine["default_ttl"], engine["max_ttl"], login["token_ttl"], login["token_max_ttl"], told["SJOBOD_DATABASE_STATEMENT_TIMEOUT_SECONDS"]) == (
         deadline,
         deadline,
         f"{deadline}s",
@@ -86,19 +86,19 @@ def test_the_release_migrates_the_catalogs_schema_and_each_pod_reading_it_waits_
         str(deadline),
     )
     # A token that ends itself ends the credential it issued.
-    assert json.loads(identities["policy-rask-database-migrator.json"]) == {
+    assert json.loads(identities["policy-sjobod-database-migrator.json"]) == {
         "path": {
-            "database/creds/rask-migrator": {"capabilities": ["read"]},
+            "database/creds/sjobod-migrator": {"capabilities": ["read"]},
             "auth/token/lookup-self": {"capabilities": ["read"]},
             "auth/token/revoke-self": {"capabilities": ["update"]},
         }
     }
     assert (schema["image"], schema["args"]) == (server["image"], ["python", "-m", "catalog.schema", "wait"])
     assert schema["securityContext"] == server["securityContext"]
-    assert _credential(catalog_pod, schema) == ("rask-database-catalog", 0o440, _IMAGE_USER, [_CREDENTIAL_DIR])
-    assert _credential(catalog_pod, server) == ("rask-database-catalog", 0o440, _IMAGE_USER, [_CREDENTIAL_DIR])
+    assert _credential(catalog_pod, schema) == ("sjobod-database-catalog", 0o440, _IMAGE_USER, [_CREDENTIAL_DIR])
+    assert _credential(catalog_pod, server) == ("sjobod-database-catalog", 0o440, _IMAGE_USER, [_CREDENTIAL_DIR])
     assert (maintenance_schema["image"], maintenance_schema["args"]) == (server["image"], ["python", "-m", "catalog.schema", "wait"])
     assert maintenance_schema["securityContext"] == worker["securityContext"]
-    assert _credential(maintenance_pod, maintenance_schema) == ("rask-database-maintenance", 0o440, _IMAGE_USER, [_CREDENTIAL_DIR])
-    assert _credential(maintenance_pod, worker) == ("rask-database-maintenance", 0o440, _IMAGE_USER, [_CREDENTIAL_DIR])
+    assert _credential(maintenance_pod, maintenance_schema) == ("sjobod-database-maintenance", 0o440, _IMAGE_USER, [_CREDENTIAL_DIR])
+    assert _credential(maintenance_pod, worker) == ("sjobod-database-maintenance", 0o440, _IMAGE_USER, [_CREDENTIAL_DIR])
     assert _secret_env(docs) == []

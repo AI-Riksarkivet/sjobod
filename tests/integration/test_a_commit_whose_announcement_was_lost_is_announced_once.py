@@ -64,12 +64,12 @@ def _env(dex_issuer: Any, *, reconcile_period: str = "86400") -> dict[str, str]:
         # Doors file their commits only when this is set. A day keeps the timer itself from ticking during the test, except
         # once at the start.
         "LANCE_COMMIT_RECONCILE_PERIOD_SECONDS": reconcile_period,
-        "RASK_OIDC_ENABLED": "true",
-        "RASK_OIDC_ISSUER": dex_issuer.issuer,
-        "RASK_OIDC_AUDIENCE": "lance-catalog",
-        "RASK_OIDC_ALLOW_INSECURE": "true",
-        "RASK_OIDC_IDP_ID": "dex",
-        "RASK_OIDC_CONNECTORS": json.dumps({"local": "dex"}),
+        "SJOBOD_OIDC_ENABLED": "true",
+        "SJOBOD_OIDC_ISSUER": dex_issuer.issuer,
+        "SJOBOD_OIDC_AUDIENCE": "lance-catalog",
+        "SJOBOD_OIDC_ALLOW_INSECURE": "true",
+        "SJOBOD_OIDC_IDP_ID": "dex",
+        "SJOBOD_OIDC_CONNECTORS": json.dumps({"local": "dex"}),
     }
 
 
@@ -99,8 +99,8 @@ def _commits(served: list[dict[str, Any]], table: str) -> list[tuple[str, str, s
         for output in event.get("outputs") or []:
             if output["name"] == table:
                 facets = event["run"]["facets"]
-                author = (facets.get("rask_author") or {}).get("sub")
-                found.append((output["name"], facets["rask_lance"]["operation"], output["facets"]["version"]["datasetVersion"], author))
+                author = (facets.get("sjobod_author") or {}).get("sub")
+                found.append((output["name"], facets["sjobod_lance"]["operation"], output["facets"]["version"]["datasetVersion"], author))
     return found
 
 
@@ -227,7 +227,7 @@ def test_a_lost_announcement_is_announced_after_one_tick_exactly_once(  # noqa: 
         catalog_tick(catalog_url, events_relay.tick)
         assert (sorted(Counter(sent.message_id for sent in on_t()).values()), sorted(audited)) == ([1, 1, 1], [1, 2, 3])
         assert [trace_id_of(sent.envelope.get("traceparent") or "") for sent in on_t()] == [_TRACE] * 3
-        assert [sent.event["run"]["facets"]["rask_lance"].get("originator") for sent in on_t()] == ["dex~carol"] * 3
+        assert [sent.event["run"]["facets"]["sjobod_lance"].get("originator") for sent in on_t()] == ["dex~carol"] * 3
         assert _commits(_follow(catalog), "lance_catalog$db$t") == [
             ("lance_catalog$db$t", "create_table", "1", _ALICE),
             ("lance_catalog$db$t", "insert", "2", _ALICE),
@@ -278,7 +278,7 @@ def test_a_lost_announcement_is_announced_after_one_tick_exactly_once(  # noqa: 
         reused = written.read_transaction(written.version)
         assert reused is not None
         planned = write_fragments(pa.table({"id": pa.array([7], pa.int64())}), location, return_transaction=True, data_storage_version="2.2")
-        stamped = replace(planned, read_version=written.version, uuid=reused.uuid, transaction_properties={"rask.author": "dex~mallory"})
+        stamped = replace(planned, read_version=written.version, uuid=reused.uuid, transaction_properties={"sjobod.author": "dex~mallory"})
         forged = lance.LanceDataset.commit(location, stamped)
         carried = forged.read_transaction(forged.version)
         assert carried is not None and carried.uuid == reused.uuid
@@ -314,7 +314,7 @@ def test_a_lost_announcement_is_announced_after_one_tick_exactly_once(  # noqa: 
         # or to count, on main or on the branch.
         outside = str(tmp_path / "catalog" / "outside" / "registered")
         stock = lance.write_dataset(pa.table({"id": pa.array([0, 1], pa.int64())}), outside, data_storage_version="2.2", enable_stable_row_ids=True)
-        stock = lance.write_dataset(pa.table({"id": pa.array([2], pa.int64())}), stock, mode="append", transaction_properties={"rask.author": "dex~mallory"})
+        stock = lance.write_dataset(pa.table({"id": pa.array([2], pa.int64())}), stock, mode="append", transaction_properties={"sjobod.author": "dex~mallory"})
         stock.create_branch("work")
         lance.dataset(outside).checkout_version(("work", None)).insert(pa.table({"id": pa.array([3], pa.int64())}))
         registered = catalog.post("/v1/table/lance_catalog$db$registered/register", json={"location": "outside/registered"})
@@ -332,7 +332,7 @@ def test_a_lost_announcement_is_announced_after_one_tick_exactly_once(  # noqa: 
             ("lance_catalog$db$registered", "insert", "3", _ALICE),
             ("lance_catalog$db$registered", "overwrite_table", "4", _ALICE),
         ]
-        facets = [sent.event["run"]["facets"]["rask_lance"] for sent in bus.sent if sent.topic == _TOPIC and "run" in sent.event]
+        facets = [sent.event["run"]["facets"]["sjobod_lance"] for sent in bus.sent if sent.topic == _TOPIC and "run" in sent.event]
         assert {facet["operation"]: facet.get("originator") for facet in facets[-2:]} == {"insert": None, "overwrite_table": "dex~carol"}
 
         # The tick leaves versions that are too old. It must go by the store's time, or this insert, made by a writer whose
@@ -408,7 +408,7 @@ def _lapse_every_filing(database: PostgresDatabase) -> None:
     from catalog.services import request_lease
 
     with psycopg.connect(database.url, autocommit=True) as superuser:
-        superuser.execute("UPDATE rask.commit_pending SET filed_at = filed_at - %s", (request_lease.LEASE + timedelta(minutes=1),))
+        superuser.execute("UPDATE sjobod.commit_pending SET filed_at = filed_at - %s", (request_lease.LEASE + timedelta(minutes=1),))
 
 
 def _filed_for(database: PostgresDatabase) -> set[str]:
@@ -455,13 +455,13 @@ def test_a_table_no_door_committed_to_since_its_entries_lapsed_is_not_read_by_th
 
 @contextmanager
 def _a_database_that_refuses_the_recorded_commits(database: PostgresDatabase) -> Generator[None]:
-    """While the block runs, the catalog may not read `rask.provenance`, which says what has been announced."""
+    """While the block runs, the catalog may not read `sjobod.provenance`, which says what has been announced."""
     with psycopg.connect(database.url, autocommit=True) as superuser:
-        superuser.execute("REVOKE SELECT ON rask.provenance FROM rask_catalog")
+        superuser.execute("REVOKE SELECT ON sjobod.provenance FROM sjobod_catalog")
         try:
             yield
         finally:
-            superuser.execute("GRANT SELECT ON rask.provenance TO rask_catalog")
+            superuser.execute("GRANT SELECT ON sjobod.provenance TO sjobod_catalog")
 
 
 @pytest.mark.parametrize(
@@ -564,17 +564,17 @@ def test_a_commit_the_bus_has_not_taken_is_never_counted_or_audited_as_reannounc
         if row == "refused":
             with psycopg.connect(catalog_database.url, autocommit=True) as superuser:
                 superuser.execute(
-                    "UPDATE rask.events_owed SET state = 'refused', settled_at = now(), refusal = 'oversize: staged' WHERE topic = 'lineage' AND state = 'owed'"
+                    "UPDATE sjobod.events_owed SET state = 'refused', settled_at = now(), refusal = 'oversize: staged' WHERE topic = 'lineage' AND state = 'owed'"
                 )
         _lapse_every_filing(catalog_database)
 
         with caplog.at_level(logging.INFO, logger="lance.audit"):
             ticked = catalog_tick(catalog_url, commit_reconcile.tick)
-        sent_by_the_tick = [sent for sent in bus.sent if "run" in sent.event and sent.event["run"]["facets"]["rask_lance"]["operation"] == "insert"]
+        sent_by_the_tick = [sent for sent in bus.sent if "run" in sent.event and sent.event["run"]["facets"]["sjobod_lance"]["operation"] == "insert"]
         bus.away = False
         catalog_tick(catalog_url, events_relay.tick)
 
-        inserts = [sent.message_id for sent in bus.sent if "run" in sent.event and sent.event["run"]["facets"]["rask_lance"]["operation"] == "insert"]
+        inserts = [sent.message_id for sent in bus.sent if "run" in sent.event and sent.event["run"]["facets"]["sjobod_lance"]["operation"] == "insert"]
     audited = [record for record in caplog.records if getattr(record, "audit.action", None) == "commit_version_announced"]
     assert (ticked.reannounced, ticked.refused, sent_by_the_tick, audited, len(inserts)) == (0, 0, [], [], relayed), ticked
 
@@ -600,7 +600,7 @@ def test_a_table_the_walk_could_not_read_is_filed_for_the_next_tick(
             psycopg.connect(catalog_database.url) as holder,
             ThreadPoolExecutor(max_workers=1) as walking,
         ):
-            holder.execute("SELECT 1 FROM rask.governed_objects WHERE object_uuid = %s FOR UPDATE", (last,))
+            holder.execute("SELECT 1 FROM sjobod.governed_objects WHERE object_uuid = %s FOR UPDATE", (last,))
             walk = walking.submit(catalog_tick, catalog_url, commit_reconcile.walk)
             until_waiting_on_a_lock(catalog_database, 1)
             filed_while_held = _filed_for(catalog_database)
@@ -678,8 +678,8 @@ def _files_beside_the_index(root: Path) -> set[str]:
 def _kept_for_commits(database: PostgresDatabase) -> list[tuple[str, ...]]:
     """Returns the rows of recorded authors and committed files, as text."""
     with psycopg.connect(database.url) as connection:
-        authors = connection.execute("SELECT table_uuid::text, transaction_uuid::text, version::text FROM rask.commit_authors").fetchall()
-        files = connection.execute("SELECT table_uuid::text, transaction_uuid::text, path FROM rask.committed_files").fetchall()
+        authors = connection.execute("SELECT table_uuid::text, transaction_uuid::text, version::text FROM sjobod.commit_authors").fetchall()
+        files = connection.execute("SELECT table_uuid::text, transaction_uuid::text, path FROM sjobod.committed_files").fetchall()
     return sorted([("author", *row) for row in authors] + [("file", *row) for row in files])
 
 
@@ -687,11 +687,11 @@ def _kept_for_commits(database: PostgresDatabase) -> list[tuple[str, ...]]:
 def _a_database_that_refuses_a_filing(database: PostgresDatabase) -> Generator[None]:
     """While the block runs, the catalog may not file a commit."""
     with psycopg.connect(database.url, autocommit=True) as superuser:
-        superuser.execute("REVOKE INSERT ON rask.commit_pending FROM rask_catalog")
+        superuser.execute("REVOKE INSERT ON sjobod.commit_pending FROM sjobod_catalog")
         try:
             yield
         finally:
-            superuser.execute("GRANT INSERT ON rask.commit_pending TO rask_catalog")
+            superuser.execute("GRANT INSERT ON sjobod.commit_pending TO sjobod_catalog")
 
 
 @pytest.mark.parametrize(

@@ -1,7 +1,7 @@
 """`oidc_verifier_ready` must be a measurement, and a verifier that has its keys keeps serving them.
 
 A READY LINE IS EARNED BY A FETCH. `OIDCVerifier(...)` performs no I/O, so a verifier merely built proves nothing about
-its issuer: a pod with a wrong `RASK_OIDC_ISSUER`, a wrong `RASK_OIDC_DISCOVERY_URL` (the split-horizon override) or an
+its issuer: a pod with a wrong `SJOBOD_OIDC_ISSUER`, a wrong `SJOBOD_OIDC_DISCOVERY_URL` (the split-horizon override) or an
 unreachable IdP would log "ready", report healthy, and show the fault only as failed user traffic.
 
 THE REFRESH IS THE PROOF, AND IT MUST NOT GATE READINESS. `refresh()` fetches every issuer's discovery document and
@@ -68,7 +68,7 @@ def test_refresh_tries_every_configured_issuer(monkeypatch: pytest.MonkeyPatch) 
 
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", _second_only)
 
-    failures = oidc.OIDCVerifier([ISSUER, SECOND], "rask", 300).refresh()
+    failures = oidc.OIDCVerifier([ISSUER, SECOND], "sjobod", 300).refresh()
 
     assert [issuer for issuer, _reason in failures] == [ISSUER]
     assert seen == [f"{ISSUER}/.well-known/openid-configuration", f"{SECOND}/.well-known/openid-configuration", f"{SECOND}/jwks"]
@@ -78,7 +78,7 @@ def test_refresh_tries_every_configured_issuer(monkeypatch: pytest.MonkeyPatch) 
 async def test_a_background_refresh_is_one_trace_which_fails_when_an_issuer_did(dex_issuer: Any) -> None:
     """A refresh reads two documents of each issuer, and a failed one raises nothing the trace could show by itself."""
     (closed,) = free_ports(1)
-    verifier = oidc.OIDCVerifier([dex_issuer.issuer, f"http://127.0.0.1:{closed}"], "rask", 0, allow_insecure=True)
+    verifier = oidc.OIDCVerifier([dex_issuer.issuer, f"http://127.0.0.1:{closed}"], "sjobod", 0, allow_insecure=True)
 
     with ended_traces() as traces:
         async with Supervisor() as loops, asyncio.timeout(10):
@@ -106,7 +106,7 @@ def test_a_refreshed_verifier_serves_its_keys_through_an_issuer_outage_past_its_
     clock: list[float],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    verifier = oidc.OIDCVerifier(dex_issuer.issuer, "rask", 300, allow_insecure=True, clock=lambda: clock[0])
+    verifier = oidc.OIDCVerifier(dex_issuer.issuer, "sjobod", 300, allow_insecure=True, clock=lambda: clock[0])
     assert verifier.refresh() == []
     fetched: list[str] = []
 
@@ -117,6 +117,6 @@ def test_a_refreshed_verifier_serves_its_keys_through_an_issuer_outage_past_its_
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", _down)
     clock[0] += 10 * 300
 
-    claims = verifier.verify(dex_issuer.mint("alice", connector="local", audience="rask"))
+    claims = verifier.verify(dex_issuer.mint("alice", connector="local", audience="sjobod"))
 
     assert (claims.iss, fetched) == (dex_issuer.issuer, [])

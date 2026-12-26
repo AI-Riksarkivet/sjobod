@@ -1,4 +1,4 @@
-"""A project's admin can require that every write under a namespace names the run it came from (`rask.requires_run`)."""
+"""A project's admin can require that every write under a namespace names the run it came from (`sjobod.requires_run`)."""
 
 import json
 import logging
@@ -65,11 +65,11 @@ def _properties(client: TestClient, namespace: str) -> dict[str, str]:
     return described.json().get("properties") or {}
 
 
-RULE = {"rask.requires_run": "true"}
+RULE = {"sjobod.requires_run": "true"}
 
 
 def _rule(client: TestClient, namespace: str) -> str | None:
-    return _properties(client, namespace).get("rask.requires_run")
+    return _properties(client, namespace).get("sjobod.requires_run")
 
 
 def _refused(resp: httpx2.Response, code: int) -> None:
@@ -106,8 +106,8 @@ def test_a_declaration_names_no_reserved_key_but_the_run_rule_as_true(grants: Go
     client = grants.client
     grants.act_as("alice")
     forged = {UUID_PROPERTY: "00000000-0000-4000-8000-000000000000"}
-    _refused(client.post(f"/v1/namespace/{SALES}/create", json={"properties": {"rask.requires_run": "false"}}), 13)
-    _refused(client.post(f"/v1/namespace/{SALES}/create", json={"properties": {"rask.tier": "cleaned"}}), 13)
+    _refused(client.post(f"/v1/namespace/{SALES}/create", json={"properties": {"sjobod.requires_run": "false"}}), 13)
+    _refused(client.post(f"/v1/namespace/{SALES}/create", json={"properties": {"sjobod.tier": "cleaned"}}), 13)
     _refused(client.post(f"/v1/namespace/{SALES}/create", json={"properties": forged}), 13)
     assert _top_level(client, SALES, RULE) == 200
 
@@ -122,10 +122,10 @@ def test_a_declaration_names_no_reserved_key_but_the_run_rule_as_true(grants: Go
 #: The run a write names, with an input table and its version. The writer must be allowed to read the input.
 _RUN: Final = frozendict(
     {
-        "x-rask-run-id": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a07",
-        "x-rask-job-namespace": "pipelines",
-        "x-rask-job": "nightly",
-        "x-rask-inputs": json.dumps([{"table": [WAREHOUSE, "src", "a"], "version": 1}]),
+        "x-sjobod-run-id": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a07",
+        "x-sjobod-job-namespace": "pipelines",
+        "x-sjobod-job": "nightly",
+        "x-sjobod-inputs": json.dumps([{"table": [WAREHOUSE, "src", "a"], "version": 1}]),
     }
 )
 
@@ -186,4 +186,4 @@ def test_a_recoverable_drop_and_its_undrop_keep_the_run_rule_and_the_uuid(grants
     assert client.post(f"/v1/namespace/{WAREHOUSE}$ledger/drop", json={"behavior": "Cascade"}).status_code == 200
     assert client.post(f"/management/v1/namespace/{WAREHOUSE}$ledger/undrop", json={}).status_code == 200
 
-    assert _properties(client, LEDGER) == {"rask.requires_run": "true", UUID_PROPERTY: minted}
+    assert _properties(client, LEDGER) == {"sjobod.requires_run": "true", UUID_PROPERTY: minted}

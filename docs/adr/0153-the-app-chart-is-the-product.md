@@ -6,7 +6,7 @@ Collector in the chart) and [ADR 0228](0228-the-chart-runs-no-postgres.md) (no P
 
 ## Context
 
-A chart that installs rask together with the operators, shared servers and compute beneath it breaks in two ways. Helm
+A chart that installs Sjöbod together with the operators, shared servers and compute beneath it breaks in two ways. Helm
 stores every revision in one Secret capped at 1,048,576 bytes, and bundled CRDs and template prose filled 98% of it. And
 an operator serves a whole cluster, so removing its subchart deletes its CRDs and every object of their kinds, another
 team's among them.
@@ -17,8 +17,8 @@ from fixtures.
 
 ## Decision
 
-- **The product chart holds rask and nothing else**: its services, its console, their configuration and RBAC, installed
-  with `helm install` and a values file. rask's own resources of a prerequisite stay in it (the NATS stream
+- **The product chart holds Sjöbod and nothing else**: its services, its console, their configuration and RBAC, installed
+  with `helm install` and a values file. Sjöbod's own resources of a prerequisite stay in it (the NATS stream
   declarations, the OpenFGA store and model), and the chart refuses to render when a prerequisite's API is absent rather
   than installing it.
 - **Compute is bring-your-own and not in the chart.**

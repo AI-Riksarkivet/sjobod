@@ -1,6 +1,6 @@
 """Every process that reaches the platform's object store checks its certificate against the one file `objectStore.ca` names.
 
-boto3 takes its roots from the file `RASK_S3_CA_BUNDLE` names, and pylance and pyarrow from `SSL_CERT_FILE`, so a pod
+boto3 takes its roots from the file `SJOBOD_S3_CA_BUNDLE` names, and pylance and pyarrow from `SSL_CERT_FILE`, so a pod
 given only the first would sign in to the store and then fail every table open.
 """
 
@@ -12,7 +12,7 @@ def test_each_container_holding_a_store_session_names_the_mounted_ca_to_every_cl
 
     held = {
         (
-            env_of(container).get("RASK_S3_CA_BUNDLE"),
+            env_of(container).get("SJOBOD_S3_CA_BUNDLE"),
             env_of(container).get("SSL_CERT_FILE"),
             tuple(mount["mountPath"] for mount in container["volumeMounts"] if mount["name"] == "object-store-ca"),
         )
@@ -28,5 +28,5 @@ def test_each_container_holding_a_store_session_names_the_mounted_ca_to_every_cl
         for item in volume["configMap"]["items"]
     }
 
-    file = "/etc/rask/object-store-ca/ca.crt"
-    assert (held, mounted) == ({(file, file, ("/etc/rask/object-store-ca",))}, {("platform-roots", "roots.pem", "ca.crt")})
+    file = "/etc/sjobod/object-store-ca/ca.crt"
+    assert (held, mounted) == ({(file, file, ("/etc/sjobod/object-store-ca",))}, {("platform-roots", "roots.pem", "ca.crt")})

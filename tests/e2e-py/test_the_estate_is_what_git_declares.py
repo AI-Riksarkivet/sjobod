@@ -1,6 +1,6 @@
 """Every tenant and grant declared in git stands on the deployed estate.
 
-The rask operator makes the tenants from the resources in the release's namespace (`deploy/tenants/`), and the catalog
+The Sjöbod operator makes the tenants from the resources in the release's namespace (`deploy/tenants/`), and the catalog
 itself makes the estate's own grants from the ConfigMap `<release>-catalog-declaration`. The test only reads.
 """
 
@@ -17,7 +17,7 @@ from lakehouse.governed.fga_ids import user_object
 
 
 #: The same on every estate (`lakehouse.governed.settings.FgaSettings`).
-ESTATE_ROOT, ESTATE_WAREHOUSE = "estate:rask", "warehouse:lance_catalog"
+ESTATE_ROOT, ESTATE_WAREHOUSE = "estate:sjobod", "warehouse:lance_catalog"
 
 #: The kinds the operator reconciles, as `kubectl get` names them.
 KINDS = ("lakehouseprojects", "lakehousewarehouses", "lakehousegrants", "lakehouseroles")

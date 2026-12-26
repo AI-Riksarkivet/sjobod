@@ -12,7 +12,7 @@ class LakehouseEvents(RootModel[Any]):
     root: Annotated[
         Any,
         Field(
-            description="The OpenLineage definitions the lakehouse's lineage events are built from (scripts/openlineage_models.sh): the 2-0-2 core, each standard facet at the version its _schemaURL names, and rask's own facets. Every remote $ref resolves under spec/openlineage/, a copy of what openlineage.io publishes at those immutable URLs.",
+            description="The OpenLineage definitions the lakehouse's lineage events are built from (scripts/openlineage_models.sh): the 2-0-2 core, each standard facet at the version its _schemaURL names, and Sjöbod's own facets. Every remote $ref resolves under spec/openlineage/, a copy of what openlineage.io publishes at those immutable URLs.",
             title="LakehouseEvents",
         ),
     ]
@@ -103,7 +103,7 @@ class SymlinksDatasetFacetIdentifier(BaseModel):
     type: Annotated[str, Field(description="Identifier type", examples=["table"])]
 
 
-class RaskLanceFacet(BaseFacet):
+class SjobodLanceFacet(BaseFacet):
     model_config = ConfigDict(
         populate_by_name=True,
     )
@@ -178,7 +178,7 @@ class RaskLanceFacet(BaseFacet):
     ] = None
 
 
-class RaskAuthorFacet(BaseFacet):
+class SjobodAuthorFacet(BaseFacet):
     model_config = ConfigDict(
         populate_by_name=True,
     )
@@ -186,7 +186,7 @@ class RaskAuthorFacet(BaseFacet):
     name: Annotated[
         str | None,
         Field(
-            description="A display name for the author; rask's producers write the principal key here too.",
+            description="A display name for the author; Sjöbod's producers write the principal key here too.",
             min_length=1,
         ),
     ] = None

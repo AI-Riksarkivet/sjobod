@@ -73,7 +73,7 @@ def _told(tenant: Tenant, table: _SmallWrites, operation: str, *, since: int | N
     stored = [
         message
         for message in bus.messages_since("LINEAGE", tenant.created_at)
-        if tables_of(message.event) == {table.name} and facets_of(message.event)["rask_lance"]["operation"] == operation
+        if tables_of(message.event) == {table.name} and facets_of(message.event)["sjobod_lance"]["operation"] == operation
     ]
     return _Told(served=served, stored=stored)
 

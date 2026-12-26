@@ -56,7 +56,7 @@ ROOT = "root"
 @pytest.fixture
 def two_connections(catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch) -> PostgresDatabase:
     """The catalog's pool at two connections, for two requests held at once."""
-    monkeypatch.setenv("RASK_DATABASE_POOL_SIZE", "2")
+    monkeypatch.setenv("SJOBOD_DATABASE_POOL_SIZE", "2")
     return catalog_database
 
 
@@ -64,7 +64,7 @@ def two_connections(catalog_database: PostgresDatabase, monkeypatch: pytest.Monk
 def estate(two_connections: PostgresDatabase, governed_catalog: GovernedCatalog) -> GovernedCatalog:
     """The catalog with `root` its estate admin, and the projects `acme` and `mallory`."""
     del two_connections
-    governed_catalog.store.write((governed_catalog.person(ROOT), "admin", "estate:rask"))
+    governed_catalog.store.write((governed_catalog.person(ROOT), "admin", "estate:sjobod"))
     for project in ("acme", "mallory"):
         made = governed_catalog.client.post("/management/v1/projects", json={"id": project}, headers=governed_catalog.bearer(ROOT))
         assert made.status_code == 200, made.text
@@ -77,7 +77,7 @@ def _at_once(estate: GovernedCatalog, database: PostgresDatabase, bodies: list[d
     A create that answers without reaching the table ends the wait, and the caller's assertion reports it.
     """
     with psycopg.connect(database.url) as holder, ThreadPoolExecutor(max_workers=2) as pool:
-        holder.execute("LOCK TABLE rask.warehouses IN SHARE MODE")
+        holder.execute("LOCK TABLE sjobod.warehouses IN SHARE MODE")
         started = threading.Barrier(2)
 
         def create(body: dict[str, Any]) -> httpx2.Response:
@@ -165,7 +165,7 @@ def test_a_project_delete_racing_a_create_in_it_leaves_nothing_without_its_proje
     second = "delete" if first == "create" else "create"
     with psycopg.connect(two_connections.url) as holder, ThreadPoolExecutor(max_workers=2) as pool:
         # The request sent first waits for the project's row first, and so gets it first.
-        holder.execute("SELECT 1 FROM rask.projects WHERE id = 'acme' FOR UPDATE")
+        holder.execute("SELECT 1 FROM sjobod.projects WHERE id = 'acme' FOR UPDATE")
         sent = {first: pool.submit(sends[first])}
         until_waiting_on_a_lock(two_connections, 1)
         sent[second] = pool.submit(sends[second])
@@ -205,7 +205,7 @@ def test_what_is_made_in_a_project_deleted_meanwhile_is_answered_as_in_a_missing
     late = estate.client.post(f"/management/v1/projects/acme/{door}", json=body, headers=estate.bearer(ROOT))
 
     with psycopg.connect(two_connections.url) as reader:
-        left = reader.execute("SELECT name FROM rask.roles WHERE project = 'acme' UNION ALL SELECT name FROM rask.label_definitions").fetchall()
+        left = reader.execute("SELECT name FROM sjobod.roles WHERE project = 'acme' UNION ALL SELECT name FROM sjobod.label_definitions").fetchall()
     assert deleted == [200], "the project was not deleted between the door's read and its write"
     assert (late.status_code, late.json().get("code"), left) == (404, 1, []), late.text
     assert not [held for held in estate.store.tuples() if held[0] == "project:acme"], "the refused role kept its link to the project"
@@ -221,14 +221,14 @@ def test_a_project_delete_that_finds_a_role_made_meanwhile_names_it_and_ends_it_
         monkeypatch.setattr(project_doors, "_end_its_roles", end_its_roles)
         await end_its_roles(*args, **kwargs)
         with psycopg.connect(two_connections.url) as writer:
-            writer.execute("INSERT INTO rask.roles (id, project, name, created_by) VALUES (%s, 'acme', 'late', 'user:ada')", (arrived,))
+            writer.execute("INSERT INTO sjobod.roles (id, project, name, created_by) VALUES (%s, 'acme', 'late', 'user:ada')", (arrived,))
 
     monkeypatch.setattr(project_doors, "_end_its_roles", _then_one_more)
     refused, repeated = (estate.client.delete("/management/v1/projects/acme", headers=estate.bearer(ROOT)) for _ in range(2))
 
     assert (refused.status_code, refused.json().get("code"), refused.json().get("holds")) == (409, 3, [f"role:{arrived}"]), refused.text
     with psycopg.connect(two_connections.url) as reader:
-        left = reader.execute("SELECT id FROM rask.roles WHERE project = 'acme'").fetchall()
+        left = reader.execute("SELECT id FROM sjobod.roles WHERE project = 'acme'").fetchall()
     assert (repeated.status_code, left, seeding.read_project(two_connections.url, "acme")) == (200, [], None), repeated.text
 
 
@@ -276,7 +276,7 @@ class _Taken(BaseModel):
 _FIRST_TO_GO = "0-first-to-go"
 
 #: Moves a warehouse's delete attempt past its lease, as if its request had died.
-_AGE_THE_WAREHOUSES_ATTEMPT: Final = "UPDATE rask.warehouses SET deleting_since = deleting_since - interval '1 hour' WHERE id = 'acme-wh'"
+_AGE_THE_WAREHOUSES_ATTEMPT: Final = "UPDATE sjobod.warehouses SET deleting_since = deleting_since - interval '1 hour' WHERE id = 'acme-wh'"
 
 
 class _Gate(BaseModel):
@@ -356,7 +356,7 @@ def _held_before_each_delete(monkeypatch: pytest.MonkeyPatch, wait: Callable[[],
                 create=("/management/v1/projects", {"id": "acme"}),
                 door="/management/v1/projects/acme",
                 params={},
-                age_its_attempt="UPDATE rask.projects SET deleting_since = deleting_since - interval '1 hour' WHERE id = 'acme'",
+                age_its_attempt="UPDATE sjobod.projects SET deleting_since = deleting_since - interval '1 hour' WHERE id = 'acme'",
                 obj="project:acme",
                 hold=_held_at(roles, "list_roles"),
                 stands=_project_stands,
@@ -618,7 +618,7 @@ def test_a_grant_whose_hold_ends_under_it_takes_back_only_what_it_wrote(
 
     monkeypatch.setattr(fga_writes, "write_tuples", held_at_its_write)
     with psycopg.connect(two_connections.url) as holder, ThreadPoolExecutor(max_workers=1) as pool:
-        holder.execute("SELECT 1 FROM rask.projects WHERE id = 'acme' FOR UPDATE")
+        holder.execute("SELECT 1 FROM sjobod.projects WHERE id = 'acme' FOR UPDATE")
         granting = pool.submit(lambda: estate.client.post(door, json=sent, headers=estate.bearer(ROOT)))
         until_waiting_on_a_lock(two_connections, 1, unless=granting.done)
         if held_before:
@@ -757,28 +757,28 @@ def _read_project(url: str) -> object:
             "/management/v1/warehouses/acme-wh",
             "warehouse:acme-wh",
             _read_warehouse,
-            "UPDATE rask.warehouses SET protected = true, protected_by = 'rival' WHERE id = 'acme-wh'",
+            "UPDATE sjobod.warehouses SET protected = true, protected_by = 'rival' WHERE id = 'acme-wh'",
             id="a-warehouse-protected",
         ),
         pytest.param(
             "/management/v1/warehouses/acme-wh",
             "warehouse:acme-wh",
             _read_warehouse,
-            "UPDATE rask.warehouses SET managed_by = 'git' WHERE id = 'acme-wh'",
+            "UPDATE sjobod.warehouses SET managed_by = 'git' WHERE id = 'acme-wh'",
             id="a-warehouse-declared-in-git",
         ),
         pytest.param(
             "/management/v1/projects/acme",
             "project:acme",
             _read_project,
-            "UPDATE rask.projects SET protected = true, protected_by = 'rival' WHERE id = 'acme'",
+            "UPDATE sjobod.projects SET protected = true, protected_by = 'rival' WHERE id = 'acme'",
             id="a-project-protected",
         ),
         pytest.param(
             "/management/v1/projects/acme",
             "project:acme",
             _read_project,
-            "UPDATE rask.projects SET managed_by = 'git' WHERE id = 'acme'",
+            "UPDATE sjobod.projects SET managed_by = 'git' WHERE id = 'acme'",
             id="a-project-declared-in-git",
         ),
     ],
@@ -823,7 +823,7 @@ def test_a_delete_of_what_changed_after_its_checks_is_told_to_retry_and_changes_
             warehouse_doors,
             "protect_warehouse",
             _read_warehouse,
-            "UPDATE rask.warehouses SET deleting_by = 'deleter' WHERE id = 'acme-wh'",
+            "UPDATE sjobod.warehouses SET deleting_by = 'deleter' WHERE id = 'acme-wh'",
             id="a-warehouse",
         ),
         pytest.param(
@@ -831,7 +831,7 @@ def test_a_delete_of_what_changed_after_its_checks_is_told_to_retry_and_changes_
             project_doors,
             "protect_project",
             _read_project,
-            "UPDATE rask.projects SET deleting_by = 'deleter' WHERE id = 'acme'",
+            "UPDATE sjobod.projects SET deleting_by = 'deleter' WHERE id = 'acme'",
             id="a-project",
         ),
     ],
@@ -869,14 +869,14 @@ def test_a_change_to_what_a_started_delete_ends_is_refused_and_changes_nothing( 
 #: A deferred check that refuses the first insert of a warehouse or project at its commit, and no later one. It counts with a
 #: sequence, which a rollback does not reset.
 _REFUSED_ONCE: tuple[LiteralString, ...] = (
-    "CREATE SEQUENCE rask.refusals",
-    "CREATE FUNCTION rask.refused_once() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS "
-    "$$ BEGIN IF nextval('rask.refusals') = 1 THEN RAISE EXCEPTION 'refused at the commit' USING ERRCODE = 'check_violation'; "
+    "CREATE SEQUENCE sjobod.refusals",
+    "CREATE FUNCTION sjobod.refused_once() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS "
+    "$$ BEGIN IF nextval('sjobod.refusals') = 1 THEN RAISE EXCEPTION 'refused at the commit' USING ERRCODE = 'check_violation'; "
     "END IF; RETURN NULL; END $$",
     # Skips the claim a create files first, which is not yet a warehouse.
-    "CREATE CONSTRAINT TRIGGER refused_once AFTER INSERT ON rask.warehouses DEFERRABLE INITIALLY DEFERRED FOR EACH ROW"
-    " WHEN (NEW.deleted_at IS NULL) EXECUTE FUNCTION rask.refused_once()",
-    "CREATE CONSTRAINT TRIGGER refused_once AFTER INSERT ON rask.projects DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION rask.refused_once()",
+    "CREATE CONSTRAINT TRIGGER refused_once AFTER INSERT ON sjobod.warehouses DEFERRABLE INITIALLY DEFERRED FOR EACH ROW"
+    " WHEN (NEW.deleted_at IS NULL) EXECUTE FUNCTION sjobod.refused_once()",
+    "CREATE CONSTRAINT TRIGGER refused_once AFTER INSERT ON sjobod.projects DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION sjobod.refused_once()",
 )
 
 
@@ -1158,7 +1158,7 @@ def test_a_create_whose_claim_the_timer_withdrew_under_it_writes_nothing_and_is_
     with ThreadPoolExecutor(max_workers=1) as pool:
         making = pool.submit(client.post, "/management/v1/warehouses", json=body, headers=admin)
         assert stage.reached.wait(30), "the first create never reached its mark"
-        _execute(catalog_database.url, "UPDATE rask.warehouses SET claim_since = claim_since - interval '1 day' WHERE id = 'acme-wh'")
+        _execute(catalog_database.url, "UPDATE sjobod.warehouses SET claim_since = claim_since - interval '1 day' WHERE id = 'acme-wh'")
         ticked = client.portal.call(owed_steps.tick, Tick(app_of(client), get_settings()))
         stage.go.set()
         first = making.result(timeout=60)
@@ -1213,7 +1213,7 @@ def test_a_claim_its_create_left_is_withdrawn_past_the_lease_or_taken_over_and_j
     ticked = client.portal.call(owed_steps.tick, Tick(app_of(client), get_settings()))
     released = seeding.read_warehouse(catalog_database.url, "held-wh")
     with psycopg.connect(catalog_database.url) as connection:
-        hold = connection.execute("SELECT held_by, held_since FROM rask.warehouses WHERE id = 'held-wh'").fetchone()
+        hold = connection.execute("SELECT held_by, held_since FROM sjobod.warehouses WHERE id = 'held-wh'").fetchone()
     deleted = client.delete("/management/v1/projects/acme", headers=admin)
     taken = client.post("/management/v1/warehouses", json={"id": "mallory-wh", "project": "mallory", "bucket": left}, headers=admin)
     retired = client.delete("/management/v1/warehouses/held-wh", headers=admin)
@@ -1245,7 +1245,7 @@ def test_a_claim_that_meets_a_row_gone_before_its_read_is_told_to_retry(
     async def met_then_gone(*args: Any, **kwargs: Any) -> None:  # noqa: ANN401 — the claim's own arguments
         await file_claim(*args, **kwargs)
         with psycopg.connect(catalog_database.url, autocommit=True) as other:
-            other.execute("DELETE FROM rask.warehouses WHERE id = 'acme-wh'")
+            other.execute("DELETE FROM sjobod.warehouses WHERE id = 'acme-wh'")
 
     monkeypatch.setattr(warehouses, "file_claim", met_then_gone)
 

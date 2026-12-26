@@ -133,8 +133,8 @@ def unauthenticated_remedy(*, asked_for: str, identity: str) -> str:
     """The sentence a 401 carries: what was asked about, and which credential to repair."""
     return (
         f"the catalog did not accept the service credential of {identity!r} when asked about {asked_for} (401) — this is "
-        f"maintenance's own identity, not the table: check its projected rask-catalog token (audience rask-catalog, "
-        f"signed by the catalog's RASK_SA_ISSUER) and that {identity!r} is this pod's service-account subject."
+        f"maintenance's own identity, not the table: check its projected sjobod-catalog token (audience sjobod-catalog, "
+        f"signed by the catalog's SJOBOD_SA_ISSUER) and that {identity!r} is this pod's service-account subject."
     )
 
 

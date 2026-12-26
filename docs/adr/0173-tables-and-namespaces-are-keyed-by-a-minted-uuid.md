@@ -51,7 +51,7 @@ roots by path, so a rename that moved bytes would break them.
    - A registered table keeps the location its registrar named. The register door refuses a location in a uuid-shaped directory
      directly under a warehouse root, which is the catalog's own layout. The catalog's own re-registers (rename, undrop) are exempt.
 6. **Where a uuid lives.** A table's uuid is its row's, the claim on its location, which create, declare and register take and which
-   stands until the table ends: through a rename, and through a recoverable drop. A namespace's uuid is its `rask.uuid` property, in
+   stands until the table ends: through a rename, and through a recoverable drop. A namespace's uuid is its `sjobod.uuid` property, in
    the namespace's own `__manifest` row (`lance_docs/ns_catalog/catalog/dir/index.md`).
 7. **Resolution and races.** Every door resolves a name to its uuid and location once, checks FGA on the uuid and acts on the
    location it resolved, never resolving the name again. A drop, an undrop, a rename and a deregister each move the row's revision,
@@ -76,7 +76,7 @@ roots by path, so a rename that moved bytes would break them.
 10. **Events.** Every lineage and control event carries the table's and its namespace's uuids beside their names. Provenance and
     every check on a table an event names key on the uuid, and `lineage.dataset_id` holds it. OpenLineage dataset names stay names.
 11. **API.** Every spec and management door stays addressed by name and resolves the uuid on the server. DescribeTable and
-    DescribeNamespace answer the uuid as a read-only `rask.uuid` property, and no caller may set a `rask.*` key. Grant, review and
+    DescribeNamespace answer the uuid as a read-only `sjobod.uuid` property, and no caller may set a `sjobod.*` key. Grant, review and
     event responses carry the uuid and the name. The estate admin's raw tuples door speaks `table:<uuid>`.
 12. **Cutover.** An estate is rebuilt from git and seeded through the doors. No re-key code exists.
 13. **Upstream.** The backend's gaps (a declared location it chose itself, RegisterTable properties dropped, no rename, extension

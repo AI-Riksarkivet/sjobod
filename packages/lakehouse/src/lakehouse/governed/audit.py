@@ -49,7 +49,7 @@ def serving_route(route: str) -> None:
 def configure_audit(*, enabled: bool) -> None:
     """Turn the audit trail on or off, once per service at start-up.
 
-    Without this call the logger follows the root's level, and `RASK_LOG_LEVEL` would decide whether records are kept.
+    Without this call the logger follows the root's level, and `SJOBOD_LOG_LEVEL` would decide whether records are kept.
     """
     _log.setLevel(logging.INFO if enabled else logging.CRITICAL + 1)
 

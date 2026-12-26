@@ -41,5 +41,5 @@ fetch_cli() {
 [[ -x "$cli" ]] || fetch_cli
 if [[ "${1:-}" == "--path" ]]; then echo "$cli"; exit 0; fi
 
-export DAGGER_ENGINE="${DAGGER_ENGINE:-container+docker://${DAGGER_ENGINE_NAME:-rask-dagger-engine}}"
+export DAGGER_ENGINE="${DAGGER_ENGINE:-container+docker://${DAGGER_ENGINE_NAME:-sjobod-dagger-engine}}"
 exec "$cli" "$@"

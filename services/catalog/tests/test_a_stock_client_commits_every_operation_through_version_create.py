@@ -79,15 +79,15 @@ def served_governed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, openfga_sto
 def _governed(openfga_store: Any, dex_issuer: Any) -> dict[str, str]:  # noqa: ANN401 — the root conftest's OpenFgaStore and DexIssuer
     """The settings a catalog deciding on `openfga_store` boots with, its people signing in at `dex_issuer`."""
     return {
-        "RASK_OIDC_ENABLED": "true",
-        "RASK_OIDC_ISSUER": dex_issuer.issuer,
-        "RASK_OIDC_AUDIENCE": "lance",
-        "RASK_OIDC_ALLOW_INSECURE": "true",
-        "RASK_OIDC_IDP_ID": "dex",
-        "RASK_OIDC_CONNECTORS": json.dumps({"local": "dex"}),
-        "RASK_FGA_ENABLED": "true",
-        "RASK_FGA_API_URL": openfga_store.url,
-        "RASK_FGA_STORE_ID": openfga_store.store_id,
+        "SJOBOD_OIDC_ENABLED": "true",
+        "SJOBOD_OIDC_ISSUER": dex_issuer.issuer,
+        "SJOBOD_OIDC_AUDIENCE": "lance",
+        "SJOBOD_OIDC_ALLOW_INSECURE": "true",
+        "SJOBOD_OIDC_IDP_ID": "dex",
+        "SJOBOD_OIDC_CONNECTORS": json.dumps({"local": "dex"}),
+        "SJOBOD_FGA_ENABLED": "true",
+        "SJOBOD_FGA_API_URL": openfga_store.url,
+        "SJOBOD_FGA_STORE_ID": openfga_store.store_id,
     }
 
 
@@ -114,7 +114,7 @@ def served_without_the_write_cap(tmp_path: Path) -> Iterator[Served]:
     import catalog.main
     from catalog.core.config import get_settings
 
-    env = {**_local_root(tmp_path), "LANCE_REST_IMPL": "dir", "LANCE_MAX_CONCURRENT_WRITES": "0", "RASK_DATABASE_POOL_SIZE": "54"}
+    env = {**_local_root(tmp_path), "LANCE_REST_IMPL": "dir", "LANCE_MAX_CONCURRENT_WRITES": "0", "SJOBOD_DATABASE_POOL_SIZE": "54"}
     try:
         with pytest.MonkeyPatch.context() as without_the_cap:
             for key, value in env.items():
@@ -212,7 +212,7 @@ def test_append_delete_merge_insert_update_and_restore_each_commit_through_versi
     with caplog.at_level(logging.INFO, logger="lance.audit"):
         stock = _created(served)
         # The append names its own author, which the catalog admits because it is the caller it verified.
-        lance.write_dataset(_keyed([4], ["d"]), namespace_client=stock, table_id=_TABLE, mode="append", transaction_properties={"rask.author": "dex~alice"})
+        lance.write_dataset(_keyed([4], ["d"]), namespace_client=stock, table_id=_TABLE, mode="append", transaction_properties={"sjobod.author": "dex~alice"})
         assert _rows(_opened(stock)) == [(1, "a"), (2, "b"), (3, "c"), (4, "d")]
         _opened(stock).delete("id = 2")
         assert _rows(_opened(stock)) == [(1, "a"), (3, "c"), (4, "d")]
@@ -341,7 +341,7 @@ def test_a_stock_client_renames_a_labelled_column_and_its_label_goes_with_it(ser
     lance.dataset(namespace_client=stock, table_id=["lance_catalog", "db", "u"]).alter_columns(cast("Iterable[AlterColumn]", {"path": "v", "name": "w"}))
 
     renamed = lance.dataset(namespace_client=stock, table_id=["lance_catalog", "db", "u"])
-    assert (renamed.version, renamed.schema.names, renamed.schema.field("w").metadata) == (2, ["id", "w"], {b"rask.classification": b"pii"})
+    assert (renamed.version, renamed.schema.names, renamed.schema.field("w").metadata) == (2, ["id", "w"], {b"sjobod.classification": b"pii"})
 
 
 def _compact_distributed(served: Served, stock: lance_namespace.LanceNamespace) -> None:
@@ -601,7 +601,7 @@ def _create_a_table(stock: lance_namespace.LanceNamespace) -> None:
 
 def _create_a_labelled_table(stock: lance_namespace.LanceNamespace) -> None:
     labelled = _keyed([9], ["z"])
-    fields = [field.with_metadata({**(field.metadata or {}), b"rask.classification": b"pii"}) if field.name == "v" else field for field in labelled.schema]
+    fields = [field.with_metadata({**(field.metadata or {}), b"sjobod.classification": b"pii"}) if field.name == "v" else field for field in labelled.schema]
     rows = labelled.cast(pa.schema(fields, metadata=labelled.schema.metadata))
     lance.write_dataset(
         rows, namespace_client=stock, table_id=["lance_catalog", "db", "u"], mode="create", data_storage_version="2.2", enable_stable_row_ids=True
@@ -1968,10 +1968,10 @@ def test_writers_waiting_on_a_held_commit_turn_leave_the_catalog_answering_other
 
 #: The provenance a pipeline names on a governed write: its run, its job, and each input at a version.
 _RUN = {
-    "x-rask-run-id": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a07",
-    "x-rask-job-namespace": "pipelines",
-    "x-rask-job": "nightly",
-    "x-rask-inputs": json.dumps([{"table": ["lance_catalog", "db", "src"], "version": 1}]),
+    "x-sjobod-run-id": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a07",
+    "x-sjobod-job-namespace": "pipelines",
+    "x-sjobod-job": "nightly",
+    "x-sjobod-inputs": json.dumps([{"table": ["lance_catalog", "db", "src"], "version": 1}]),
 }
 
 
@@ -2020,14 +2020,14 @@ def test_a_catalog_write_door_commits_the_run_its_context_names(
     landed = _opened(served.stock())
     assert landed.version == 2
     properties = _committed_properties(landed, 2)
-    assert {key: value for key, value in properties.items() if key not in {"rask.inputs", "rask.traceparent"}} == {
-        "rask.run_id": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a07",
-        "rask.job_namespace": "pipelines",
-        "rask.job": "nightly",
-        "rask.author": "dex~alice",
-        "rask.operation": operation,
+    assert {key: value for key, value in properties.items() if key not in {"sjobod.inputs", "sjobod.traceparent"}} == {
+        "sjobod.run_id": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a07",
+        "sjobod.job_namespace": "pipelines",
+        "sjobod.job": "nightly",
+        "sjobod.author": "dex~alice",
+        "sjobod.operation": operation,
     }
-    assert json.loads(properties["rask.inputs"]) == [{"table": ["lance_catalog", "db", "src"], "version": 1}]
+    assert json.loads(properties["sjobod.inputs"]) == [{"table": ["lance_catalog", "db", "src"], "version": 1}]
     (announced,) = recorder.writes
     assert (announced["version"], [(ref.name, ref.version, ref.branch) for ref in announced["inputs"]], str(announced["run"].run_id), announced["run"].job) == (
         2,
@@ -2039,11 +2039,11 @@ def test_a_catalog_write_door_commits_the_run_its_context_names(
 
 _SILVER = ["lance_catalog", "lab", "t"]
 _PROVENANCE = {
-    "rask.run_id": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a07",
-    "rask.job_namespace": "pipelines",
-    "rask.job": "nightly",
-    "rask.author": "dex~alice",
-    "rask.inputs": json.dumps([{"table": ["lance_catalog", "db", "src"], "version": 1}]),
+    "sjobod.run_id": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a07",
+    "sjobod.job_namespace": "pipelines",
+    "sjobod.job": "nightly",
+    "sjobod.author": "dex~alice",
+    "sjobod.inputs": json.dumps([{"table": ["lance_catalog", "db", "src"], "version": 1}]),
 }
 
 
@@ -2055,7 +2055,7 @@ def _stock_append_naming_no_run(served: Served) -> tuple[int, int, str]:
 
 def _stock_append_naming_another_author(served: Served) -> tuple[int, int, str]:
     """The author is the verified caller, so a run naming anyone else is forged provenance."""
-    forged = {**_PROVENANCE, "rask.author": "mallory"}
+    forged = {**_PROVENANCE, "sjobod.author": "mallory"}
     with pytest.raises(OSError):
         lance.write_dataset(_keyed([2], ["b"]), namespace_client=served.stock(), table_id=_SILVER, mode="append", transaction_properties=forged)
     return _answer_to_the_staged_commit(served, "lance_catalog$lab$t", 2)
@@ -2073,10 +2073,10 @@ def _insert_door_naming_no_run(served: Served) -> tuple[int, int, str]:
 def _update_door(served: Served) -> tuple[int, int, str]:
     """Lance's `update` cannot carry a run into its commit, so a table under the run rule always refuses it."""
     context = {
-        "x-rask-run-id": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a07",
-        "x-rask-job-namespace": "pipelines",
-        "x-rask-job": "nightly",
-        "x-rask-inputs": _PROVENANCE["rask.inputs"],
+        "x-sjobod-run-id": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a07",
+        "x-sjobod-job-namespace": "pipelines",
+        "x-sjobod-job": "nightly",
+        "x-sjobod-inputs": _PROVENANCE["sjobod.inputs"],
     }
     answer = httpx.post(f"{served.url}/v1/table/lance_catalog$lab$t/update", json={"updates": [["v", "'z'"]]}, headers={**_TOKEN, **context})
     return answer.status_code, answer.json()["code"], answer.json()["detail"]
@@ -2098,9 +2098,9 @@ def _rename_under_the_run_rule(served: Served) -> tuple[int, int, str]:
 @pytest.mark.parametrize(
     ("write", "answer", "names"),
     [
-        pytest.param(_stock_append_naming_no_run, (400, 13), "rask.run_id", id="a-stock-commit-naming-no-run"),
-        pytest.param(_stock_append_naming_another_author, (400, 13), "rask.author", id="a-stock-commit-naming-another-author"),
-        pytest.param(_insert_door_naming_no_run, (400, 13), "rask.run_id", id="the-insert-door-naming-no-run"),
+        pytest.param(_stock_append_naming_no_run, (400, 13), "sjobod.run_id", id="a-stock-commit-naming-no-run"),
+        pytest.param(_stock_append_naming_another_author, (400, 13), "sjobod.author", id="a-stock-commit-naming-another-author"),
+        pytest.param(_insert_door_naming_no_run, (400, 13), "sjobod.run_id", id="the-insert-door-naming-no-run"),
         pytest.param(_update_door, (406, 0), "merge_insert", id="the-update-door"),
         pytest.param(_rename_under_the_run_rule, (400, 13), "from one that does not", id="a-rename-under-the-run-rule"),
         pytest.param(_register_under_the_run_rule, (406, 0), "merge_insert", id="a-register-under-the-run-rule"),
@@ -2117,7 +2117,7 @@ def test_a_commit_under_the_run_rule_lands_only_when_it_names_its_run_and_inputs
     from catalog.main import app
 
     stock = _with_source(served)
-    stock.create_namespace(lance_namespace.CreateNamespaceRequest(id=["lance_catalog", "lab"], properties={"rask.requires_run": "true"}))
+    stock.create_namespace(lance_namespace.CreateNamespaceRequest(id=["lance_catalog", "lab"], properties={"sjobod.requires_run": "true"}))
     lance.write_dataset(
         _keyed([1], ["a"]),
         namespace_client=stock,
@@ -2137,7 +2137,7 @@ def test_a_commit_under_the_run_rule_lands_only_when_it_names_its_run_and_inputs
     # The refusal is audited as the run rule's decision, except for a commit naming another author, which is refused before
     # the rule is read.
     judged = {(r.__dict__["audit.outcome"], r.__dict__["audit.requires_run"]) for r in caplog.records if r.__dict__.get("audit.action") == "write_judge"}
-    assert (("deny", "true") in judged) == (names != "rask.author"), judged
+    assert (("deny", "true") in judged) == (names != "sjobod.author"), judged
     assert lance.dataset(namespace_client=stock, table_id=_SILVER).version == 1
     recorder = LineageEmitterDouble()
     monkeypatch.setattr(app.state, "lineage_emitter", recorder, raising=False)
@@ -2154,11 +2154,11 @@ def test_a_commit_under_the_run_rule_lands_only_when_it_names_its_run_and_inputs
 
 def _stock_append_naming(served: Served, inputs: str) -> tuple[int, str]:
     provenance = {
-        "rask.run_id": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a07",
-        "rask.job_namespace": "pipelines",
-        "rask.job": "nightly",
-        "rask.author": "dex~alice",
-        "rask.inputs": inputs,
+        "sjobod.run_id": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a07",
+        "sjobod.job_namespace": "pipelines",
+        "sjobod.job": "nightly",
+        "sjobod.author": "dex~alice",
+        "sjobod.inputs": inputs,
     }
     with pytest.raises(OSError):
         lance.write_dataset(_keyed([4], ["d"]), namespace_client=served.stock(), table_id=_TABLE, mode="append", transaction_properties=provenance)
@@ -2170,7 +2170,12 @@ def _insert_door_naming(served: Served, inputs: str) -> tuple[int, str]:
     with pytest.raises(lance_namespace.InvalidInputError) as refused:
         _insert(
             served.stock(
-                {"x-rask-run-id": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a07", "x-rask-job-namespace": "pipelines", "x-rask-job": "nightly", "x-rask-inputs": inputs}
+                {
+                    "x-sjobod-run-id": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a07",
+                    "x-sjobod-job-namespace": "pipelines",
+                    "x-sjobod-job": "nightly",
+                    "x-sjobod-inputs": inputs,
+                }
             )
         )
     return refused.value.code, str(refused.value)
@@ -2211,7 +2216,7 @@ def test_a_commit_declaring_an_input_that_is_no_table_the_caller_may_read_is_ref
 
     code, detail = commit(served, json.dumps([{"table": table, "version": 1}]))
 
-    refusal = f"the input {'$'.join(table)!r} its run declares (rask.inputs) names no table the committer may read (can_read_data)"
+    refusal = f"the input {'$'.join(table)!r} its run declares (sjobod.inputs) names no table the committer may read (can_read_data)"
     assert (code, refusal in detail) == (13, True), detail
     assert _opened(stock).version == 1
 
@@ -2318,7 +2323,7 @@ def test_a_table_already_breaking_its_contract_is_not_frozen(served: Served, cat
     uuid = str((stock.describe_table(lance_namespace.DescribeTableRequest(id=_TABLE)).properties or {})[UUID_PROPERTY])
     breached = _with_v({"name": "v", "physicalType": "int32"}, "1.0.0")
     with psycopg.connect(catalog_database.url, autocommit=True) as owner:
-        owner.execute("INSERT INTO rask.contracts (table_uuid, document, version) VALUES (%s, %s, 1)", (uuid, Jsonb(breached)))
+        owner.execute("INSERT INTO sjobod.contracts (table_uuid, document, version) VALUES (%s, %s, 1)", (uuid, Jsonb(breached)))
 
     lance.write_dataset(_keyed([4], ["d"]), namespace_client=stock, table_id=_TABLE, mode="append")
     assert _answered(served, f"{table}/add_columns", {"new_columns": [{"name": "m", "expression": "id + 1"}]}) == (200, None)
@@ -2329,7 +2334,7 @@ def test_a_table_already_breaking_its_contract_is_not_frozen(served: Served, cat
 @pytest.fixture
 def served_pooling_three(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Served]:
     """`served` with three connections in the catalog's pool, for two contract sets at once and a commit beside them."""
-    yield from serve_catalog(Served(url="", root=tmp_path / "root"), {**_local_root(tmp_path), "RASK_DATABASE_POOL_SIZE": "3"}, monkeypatch)
+    yield from serve_catalog(Served(url="", root=tmp_path / "root"), {**_local_root(tmp_path), "SJOBOD_DATABASE_POOL_SIZE": "3"}, monkeypatch)
 
 
 @pytest.mark.parametrize(
@@ -2439,4 +2444,4 @@ def test_a_stock_client_marks_a_version_ready_with_a_tag_of_its_own(served: Serv
     assert stock.get_table_tag_version(lance_namespace.GetTableTagVersionRequest(id=_TABLE, tag="published")).version == 2
     assert _rows(lance.dataset(namespace_client=stock, table_id=_TABLE, version="published")) == [(1, "a"), (2, "b"), (3, "c"), (4, "d")]
     # The one name refused is the catalog's own: the tag a registered clone holds on its source.
-    assert _answered(served, "/v1/table/lance_catalog$db$t/tags/create", {"tag": "rask.clone.x", "version": 1}) == (400, 13)
+    assert _answered(served, "/v1/table/lance_catalog$db$t/tags/create", {"tag": "sjobod.clone.x", "version": 1}) == (400, 13)

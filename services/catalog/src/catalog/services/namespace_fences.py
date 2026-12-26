@@ -36,7 +36,7 @@ Row: Final = GovernedObjectRow
 
 
 def _drop_key(namespace_uuid: str) -> str:
-    return f"rask.namespace-drop:{namespace_uuid}"
+    return f"sjobod.namespace-drop:{namespace_uuid}"
 
 
 async def raise_fence(database: Database, namespace_uuid: str, *, segments: list[str], by: str, force: bool) -> None:

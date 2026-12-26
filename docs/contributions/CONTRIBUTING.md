@@ -13,7 +13,7 @@ and its pictures along, in the same commit:
 
 | You change | You also change |
 | --- | --- |
-| one of rask's parts, or a service it stands on | the tables and the drawing in `README.md` § What each part does, which the site's front page includes |
+| one of Sjöbod's parts, or a service it stands on | the tables and the drawing in `README.md` § What each part does, which the site's front page includes |
 | a program that runs in the cluster | `docs/architecture/index.md` § What runs in the cluster |
 | a page of the console | `docs/getting-started/console.md`, and its picture with `make docs-pictures` |
 | what a client of the catalog meets | `docs/getting-started/python.md`, whose code the tests run, and `docs/API.md` |

@@ -31,7 +31,7 @@ from lakehouse.problems.ns_errors import install_problem_handlers
 from tests.catalog_settings import DATABASE
 
 
-AUDIENCE = "rask"
+AUDIENCE = "sjobod"
 DISCOVERY_PATH = "/.well-known/openid-configuration"
 JWKS_PATH = "/jwks"
 
@@ -40,12 +40,12 @@ type _Door = Callable[[Request, str, str], Awaitable[object]]
 
 def _oidc_on(issuer: str) -> dict[str, object]:
     return {
-        "RASK_OIDC_ENABLED": True,
-        "RASK_OIDC_ISSUER": issuer,
-        "RASK_OIDC_AUDIENCE": AUDIENCE,
-        "RASK_OIDC_ALLOW_INSECURE": True,
-        "RASK_OIDC_IDP_ID": "dex",
-        "RASK_OIDC_CONNECTORS": {"local": "dex"},
+        "SJOBOD_OIDC_ENABLED": True,
+        "SJOBOD_OIDC_ISSUER": issuer,
+        "SJOBOD_OIDC_AUDIENCE": AUDIENCE,
+        "SJOBOD_OIDC_ALLOW_INSECURE": True,
+        "SJOBOD_OIDC_IDP_ID": "dex",
+        "SJOBOD_OIDC_CONNECTORS": {"local": "dex"},
     }
 
 

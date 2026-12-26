@@ -32,7 +32,7 @@ CATALOG = os.environ.get("LANCE_E2E_CATALOG_URL", "").rstrip("/")
 DEX = os.environ.get("LANCE_E2E_DEX", "").rstrip("/")
 DEX_SECRET = credential(Credential.DEX_SECRET, "lance-catalog-secret")
 ADMIN_USER = os.environ.get("LANCE_E2E_USER", "alice@example.com")
-PIPELINE_USER = os.environ.get("LANCE_E2E_PIPELINE_USER", "publisher@rask.internal")
+PIPELINE_USER = os.environ.get("LANCE_E2E_PIPELINE_USER", "publisher@sjobod.internal")
 #: Not bob, whom `test_the_catalog_is_correct.py` makes another tenant's admin and who must hold nothing in this one.
 CONSUMER_USER = os.environ.get("LANCE_E2E_CONSUMER_USER", "dave@example.com")
 #: The tag the pipeline marks its vetted version with. The name means nothing to the catalog.
@@ -186,7 +186,7 @@ class Tenant:
         ok(admin.http.post(f"{CATALOG}/management/v1/projects", json={"id": self.project}))
         ok(admin.http.post(f"{CATALOG}/management/v1/warehouses", json={"id": self.project, "project": self.project}))
         # Every write to cleaned must name its run.
-        for namespace, properties in ((self.raw, {}), (self.cleaned, {"rask.requires_run": "true"})):
+        for namespace, properties in ((self.raw, {}), (self.cleaned, {"sjobod.requires_run": "true"})):
             ok(admin.http.post(f"{CATALOG}/v1/namespace/{namespace}/create", json={"properties": properties}))
             ok(admin.http.post(f"{CATALOG}/management/v1/namespace/{namespace}/access/grant", json={"user": self.pipeline.principal, "relation": "writer"}))
         ok(admin.http.post(f"{CATALOG}/management/v1/namespace/{self.cleaned}/access/grant", json={"user": self.consumer.principal, "relation": "reader"}))
@@ -233,13 +233,13 @@ class NamedRun(BaseModel):
 
     def context(self) -> dict[str, str]:
         """The headers that name this run on a request to the catalog."""
-        named = {"x-rask-run-id": self.run_id, "x-rask-job-namespace": self.job_namespace, "x-rask-job": self.job}
-        return named | {"x-rask-inputs": json.dumps(self.inputs)}
+        named = {"x-sjobod-run-id": self.run_id, "x-sjobod-job-namespace": self.job_namespace, "x-sjobod-job": self.job}
+        return named | {"x-sjobod-inputs": json.dumps(self.inputs)}
 
     def transaction_properties(self, *, author: str) -> dict[str, str]:
         """The transaction properties by which a stock client names this run on a commit it makes as `author`."""
-        stamped = {"rask.run_id": self.run_id, "rask.job_namespace": self.job_namespace, "rask.job": self.job, "rask.author": author}
-        return stamped | ({"rask.inputs": json.dumps(self.inputs)} if self.inputs else {})
+        stamped = {"sjobod.run_id": self.run_id, "sjobod.job_namespace": self.job_namespace, "sjobod.job": self.job, "sjobod.author": author}
+        return stamped | ({"sjobod.inputs": json.dumps(self.inputs)} if self.inputs else {})
 
 
 class Commit(BaseModel):
@@ -250,7 +250,7 @@ class Commit(BaseModel):
     branch: str | None = None
     version: int
     run: NamedRun
-    #: The `rask.operation` that the catalog door stamps on a commit it makes. `None` for a commit a stock client made,
+    #: The `sjobod.operation` that the catalog door stamps on a commit it makes. `None` for a commit a stock client made,
     #: which carries only what the client put on it.
     operation: str | None = None
 

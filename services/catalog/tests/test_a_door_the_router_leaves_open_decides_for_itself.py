@@ -341,7 +341,7 @@ def estate(request: pytest.FixtureRequest) -> Any:
     catalog = request.getfixturevalue("governed_catalog")
     database_url = request.getfixturevalue("catalog_database").url
     client, alice = catalog.client, catalog.bearer("alice")
-    catalog.store.write((catalog.person("alice"), "admin", "estate:rask"))
+    catalog.store.write((catalog.person("alice"), "admin", "estate:sjobod"))
     _ok(client.post("/management/v1/projects", json={"id": PROJECT}, headers=alice))
     catalog.serve_warehouse({"id": WAREHOUSE, "project": PROJECT})
     catalog.store.write((f"project:{PROJECT}", "project", f"warehouse:{WAREHOUSE}"))

@@ -222,7 +222,7 @@ test('a dropped namespace leaves its warehouse and the tree, and Undo brings it 
 		],
 		[`POST ${undrop}`]: { properties: {} },
 		// The question reads which namespace it is about, because an older one of the name can be in the trash.
-		'POST /v1/namespace/acme-wh%24bronze/describe': { properties: { 'rask.uuid': uuid } },
+		'POST /v1/namespace/acme-wh%24bronze/describe': { properties: { 'sjobod.uuid': uuid } },
 	});
 	await page.clock.install();
 	const dialog = await openDrop(page, 'bronze');

@@ -466,7 +466,7 @@ export function changeOf(e: ControlEvent): Change {
 	};
 }
 
-const CONTROL_TYPE = /^rask\.catalog\.control\.(.+)\.v\d+$/;
+const CONTROL_TYPE = /^sjobod\.catalog\.control\.(.+)\.v\d+$/;
 
 /** What an event tells that never reached the bus, from its envelope alone, which does not say who did it. `null` for one
  *  whose envelope the catalog cannot read. */
@@ -486,7 +486,7 @@ export function changeOfRefused(refused: RefusedEvent): Change | null {
 	const change: Change = { ...changeOf(event), actor: 'unknown' };
 	if (action !== undefined) return change;
 	// Only a run wrote rows. A dataset event is a drop, a rename or another change, and its envelope does not say which.
-	const did = type.startsWith('rask.lineage.run.') ? 'wrote to' : 'changed';
+	const did = type.startsWith('sjobod.lineage.run.') ? 'wrote to' : 'changed';
 	return { ...change, kind: 'write', did, the: true };
 }
 

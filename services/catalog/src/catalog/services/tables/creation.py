@@ -153,7 +153,7 @@ class _FirstVersionNamespace(LanceNamespace):
 
     @override
     def namespace_id(self) -> str:
-        return "rask-create"
+        return "sjobod-create"
 
     @override
     def declare_table(self, request: DeclareTableRequest) -> DeclareTableResponse:

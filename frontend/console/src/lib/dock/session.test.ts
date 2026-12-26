@@ -64,7 +64,7 @@ describe('starting the workbench', () => {
 	});
 
 	it('tells the page the stored layout is readable again once a views reset replaced it', async () => {
-		const storage = memoryStorage({ 'rask-workbench:local': '{not json' });
+		const storage = memoryStorage({ 'sjobod-workbench:local': '{not json' });
 		const reads: string[] = [];
 		const session = await start(
 			openWorkbenchStore(null, () => storage),

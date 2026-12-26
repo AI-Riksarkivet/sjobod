@@ -1,4 +1,4 @@
-"""The row of a table or a namespace in the catalog's database (`rask.governed_objects`), keyed by its uuid.
+"""The row of a table or a namespace in the catalog's database (`sjobod.governed_objects`), keyed by its uuid.
 
 A rename keeps the row. A dropped object keeps it too, until its bytes and records are deleted. Every table has a row,
 which is also its claim on its location. A namespace gets one with the first change that needs it, so a namespace with no

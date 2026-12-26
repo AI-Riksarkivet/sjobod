@@ -37,7 +37,7 @@ PRINCIPALS = "/management/v1/access/principals"
 #: A principal with no grant. Every request here reads back the record of her offboarding.
 CAROL = "dex~carol"
 #: The secret store's role for the migration's credential, which the chart names `<release>-migrator`.
-_MIGRATOR_ENGINE_ROLE = "rask-migrator"
+_MIGRATOR_ENGINE_ROLE = "sjobod-migrator"
 #: Long enough for the catalog to start and record carol's offboarding, short enough to end inside the test.
 _LEASE = timedelta(seconds=10)
 
@@ -45,7 +45,7 @@ _LEASE = timedelta(seconds=10)
 @pytest.fixture
 def recycled(monkeypatch: pytest.MonkeyPatch) -> None:
     """A catalog built after this replaces each pooled connection a second after it opened, and so reads the files again."""
-    monkeypatch.setenv("RASK_DATABASE_RECYCLE_SECONDS", "1")
+    monkeypatch.setenv("SJOBOD_DATABASE_RECYCLE_SECONDS", "1")
 
 
 @pytest.fixture
@@ -69,7 +69,7 @@ def test_every_request_is_answered_across_a_credentials_lease_end(
     catalog, first = renewing
     answered = [_read(catalog).status_code]
     # The store issues the next credential before the lease ends, and the kubelet writes it into the pod's files.
-    database_credentials.render(Path(os.environ["RASK_DATABASE_CREDENTIALS_DIR"]), issue_credential(ROLES.catalog))
+    database_credentials.render(Path(os.environ["SJOBOD_DATABASE_CREDENTIALS_DIR"]), issue_credential(ROLES.catalog))
     while datetime.now(UTC) < first.valid_until:
         answered.append(_read(catalog).status_code)
         time.sleep(0.1)
@@ -88,7 +88,7 @@ def test_a_credential_revoked_early_is_the_outage_a_new_one_heals(
     catalog, first = renewing
     revoked = database_credentials.revoke(catalog_database.issuer_url, first)
     refused = _read(catalog)
-    database_credentials.render(Path(os.environ["RASK_DATABASE_CREDENTIALS_DIR"]), issue_credential(ROLES.catalog))
+    database_credentials.render(Path(os.environ["SJOBOD_DATABASE_CREDENTIALS_DIR"]), issue_credential(ROLES.catalog))
     healed = _read(catalog)
 
     assert (revoked, refused.status_code, refused.json().get("code"), healed.status_code) == (True, 503, SERVICE_UNAVAILABLE, 200)
@@ -117,19 +117,19 @@ def test_each_issued_credential_reaches_only_its_roles_grants_and_owns_nothing(
     migrator, catalog, maintenance = (issue_credential(role) for role in (ROLES.migrator, ROLES.catalog, ROLES.maintenance))
     # The release's database is the migrator's, which owns the schema it creates; the suite's clone is the superuser's.
     with psycopg.connect(url, autocommit=True) as connection:
-        connection.execute("DROP SCHEMA rask CASCADE")
+        connection.execute("DROP SCHEMA sjobod CASCADE")
         connection.execute(sql.SQL("ALTER DATABASE {} OWNER TO {}").format(sql.Identifier(catalog_database.name), sql.Identifier(ROLES.migrator)))
     issuing = secret_store.issue(_MIGRATOR_ENGINE_ROLE, username=migrator.username, password=migrator.password)
     # The store refuses to end the migration's login the first time it is asked, and does so the second.
     secret_store.revoke_self.mock(side_effect=[httpx.Response(403, json={"errors": ["permission denied"]}), httpx.Response(204)])
     # The migration Job is handed no credential files: the store issues it one.
-    monkeypatch.delenv("RASK_DATABASE_CREDENTIALS_DIR")
+    monkeypatch.delenv("SJOBOD_DATABASE_CREDENTIALS_DIR")
     asyncio.run(migrate(postgres.migrate_settings_from_the_store(catalog_database.name, _MIGRATOR_ENGINE_ROLE)))
     with psycopg.connect(url, autocommit=True) as connection:
-        owners = {str(row[0]) for row in connection.execute("SELECT DISTINCT tableowner FROM pg_tables WHERE schemaname = 'rask'")}
+        owners = {str(row[0]) for row in connection.execute("SELECT DISTINCT tableowner FROM pg_tables WHERE schemaname = 'sjobod'")}
     refused = (
-        _refused(catalog, catalog_database, postgres.port, "CREATE TABLE rask.made_by_the_catalog (n int)"),
-        _refused(maintenance, catalog_database, postgres.port, "SELECT count(*) FROM rask.principals"),
+        _refused(catalog, catalog_database, postgres.port, "CREATE TABLE sjobod.made_by_the_catalog (n int)"),
+        _refused(maintenance, catalog_database, postgres.port, "SELECT count(*) FROM sjobod.principals"),
     )
     issued = (migrator, catalog, maintenance)
     revoked = [database_credentials.revoke(catalog_database.issuer_url, credential) for credential in issued]
@@ -155,7 +155,7 @@ def _session(credential: IssuedCredential, database: PostgresDatabase, port: int
 def _answers(session: psycopg.Connection) -> bool:
     """Whether `session` still reads a record its base role may read."""
     try:
-        session.execute("SELECT count(*) FROM rask.principals")
+        session.execute("SELECT count(*) FROM sjobod.principals")
     except psycopg.OperationalError:
         return False
     return True
@@ -210,7 +210,7 @@ def test_the_issuer_ends_no_session_of_a_credential_that_stands(
         else:
             refused = False
         # The one function it may call ends only the sessions of roles that are gone.
-        swept = issuer.execute("SELECT rask_revocation.end_sessions_of_dropped_roles()").fetchone()
+        swept = issuer.execute("SELECT sjobod_revocation.end_sessions_of_dropped_roles()").fetchone()
         left = (refused, swept, _answers(session))
 
     assert left == (True, (0,), True)
@@ -224,7 +224,7 @@ async def test_the_pool_refuses_a_server_that_admits_its_login_with_no_password(
     database_credentials.render(
         credentials, IssuedCredential(username=SUPERUSER, password="", base=ROLES.catalog, valid_until=datetime.now(UTC) + timedelta(hours=1))
     )
-    monkeypatch.setenv("RASK_DATABASE_CREDENTIALS_DIR", str(credentials))
+    monkeypatch.setenv("SJOBOD_DATABASE_CREDENTIALS_DIR", str(credentials))
     database = open_database(DatabaseSettings(), application_name=DATABASE_APPLICATION_NAME)
     try:
         with pytest.raises(DatabaseUnansweredError):

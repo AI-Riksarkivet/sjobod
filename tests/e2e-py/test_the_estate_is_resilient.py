@@ -21,7 +21,7 @@ import pytest
 import requests
 from byo_scenario import CATALOG, Commit, NamedRun, Tenant
 from chaos import Workload
-from correctness import as_named, edges_named, history_of, rask_properties, recorded_edges
+from correctness import as_named, edges_named, history_of, recorded_edges, sjobod_properties
 from pydantic import BaseModel
 from refusals import body_of, problem_code
 
@@ -237,15 +237,15 @@ class Drills:
         author = self.pipeline.principal
         history = history_of(self.pipeline, names)
         acknowledged = as_named((commit for commit in self.commits if commit.table in names), author=author)
-        lost = {run.run_id: rask_properties(run.transaction_properties(author=author)) for run in self.unanswered}
-        landed = {key: properties for key, properties in history.items() if key not in acknowledged and properties.get("rask.run_id") in lost}
-        runs = Counter(properties.get("rask.run_id") for properties in history.values())
+        lost = {run.run_id: sjobod_properties(run.transaction_properties(author=author)) for run in self.unanswered}
+        landed = {key: properties for key, properties in history.items() if key not in acknowledged and properties.get("sjobod.run_id") in lost}
+        runs = Counter(properties.get("sjobod.run_id") for properties in history.values())
         owed = edges_named({key: history[key] for key in acknowledged if key in history})
         edges = recorded_edges(self.tenant.admin, history, expected=owed, within=RECOVERY_SECONDS)
         unowed = [edge for edge in edges if (edge.out_table, edge.out_branch, edge.out_version) in landed]
 
         assert history == acknowledged | landed, "Lance holds a version the pipeline did not commit, or lacks one it was told landed"
-        assert all(properties == lost[str(properties["rask.run_id"])] for properties in landed.values())
+        assert all(properties == lost[str(properties["sjobod.run_id"])] for properties in landed.values())
         assert [run for run, count in runs.items() if count > 1] == []
         assert Counter(edge for edge in edges if edge not in unowed) == Counter(owed)
         assert Counter(unowed) <= Counter(edges_named(landed)), f"a commit whose answer was lost has an edge it does not name, or two: {unowed}"

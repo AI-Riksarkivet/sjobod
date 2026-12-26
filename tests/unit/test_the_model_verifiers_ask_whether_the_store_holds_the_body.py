@@ -1,7 +1,7 @@
 """`scripts/fga-store-check.sh` tells whether the cluster's OpenFGA store holds this checkout's model, newest or not.
 
 A service finds the model of its own image among all that the store holds, so an older one is as good. The store is the one
-`RASK_FGA_STORE_ID` names, or else the newest called `lance-catalog`. Part of the script runs inside the catalog's pod,
+`SJOBOD_FGA_STORE_ID` names, or else the newest called `lance-catalog`. Part of the script runs inside the catalog's pod,
 whose image may be older than the checkout, so that part may use only the standard library.
 """
 
@@ -118,11 +118,11 @@ def _rule_changed() -> dict[str, Any]:
 _FAKE_KUBECTL = """#!/usr/bin/env bash
 # `get pods -o name` answers one catalog pod; `exec ... -- CMD` runs CMD here with the catalog's env.
 case " $* " in
-  *" get pods "*) echo "pod/rask-catalog-5d8f7c9b4-x2x7q"; exit 0 ;;
+  *" get pods "*) echo "pod/sjobod-catalog-5d8f7c9b4-x2x7q"; exit 0 ;;
 esac
 while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do shift; done
 shift
-export RASK_FGA_API_URL="$STUB_FGA_API_URL"
+export SJOBOD_FGA_API_URL="$STUB_FGA_API_URL"
 if [ "$1" = "python" ]; then shift; exec "$STUB_POD_PYTHON" -I -S "$@"; fi
 exec "$@"
 """
@@ -144,7 +144,7 @@ def test_fga_store_check_passes_on_this_checkouts_model_held_below_the_newest(op
     fake.write_text(_FAKE_KUBECTL, encoding="utf-8")
     fake.chmod(0o755)
     env = {
-        **{k: v for k, v in os.environ.items() if k not in ("RASK_FGA_STORE_ID", "NS")},
+        **{k: v for k, v in os.environ.items() if k not in ("SJOBOD_FGA_STORE_ID", "NS")},
         "PATH": f"{fake.parent}{os.pathsep}{os.environ['PATH']}",
         "STUB_FGA_API_URL": api,
         "STUB_POD_PYTHON": sys.executable,

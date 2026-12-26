@@ -21,7 +21,7 @@ base.
   that no door admitted.
 
 The base is a query parameter because a create's body is an Arrow stream whose schema metadata becomes the table's, and
-`rask.*` there is the platform's.
+`sjobod.*` there is the platform's.
 
 **Alternative.** Resolving each pointer to its owning table and checking `can_read_data` on it. A base that cannot overlap
 governed storage makes that check vacuous. An approved base is the operator's statement that it holds external sources

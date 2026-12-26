@@ -3,9 +3,9 @@
 ## `kind: ConfigMap`
 
 The estate's administrators and the roles its services hold on the estate itself. The catalog mounts the document at
-`/etc/rask/declaration/declaration.json` and makes its own grants match it every
+`/etc/sjobod/declaration/declaration.json` and makes its own grants match it every
 `catalog.declarationConverge.periodSeconds`. Projects, warehouses, roles and their grants are declared as lakehouse
-resources, which the rask operator applies (ADR 0235).
+resources, which the Sjöbod operator applies (ADR 0235).
 
 It is a mounted file because the kubelet refreshes one in place, so a changed declaration takes effect within a few minutes
 and no pod restarts.

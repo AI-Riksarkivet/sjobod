@@ -1,4 +1,4 @@
-"""The project registry: reads and writes of `rask.projects`.
+"""The project registry: reads and writes of `sjobod.projects`.
 
 A project exists while its row stands. Once its delete has started, `deleting_by` is set and every door but that delete
 treats the project as absent. The database refuses to delete the row while a role or a warehouse names it, including a

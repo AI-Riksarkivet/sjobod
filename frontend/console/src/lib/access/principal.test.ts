@@ -6,8 +6,8 @@ describe('principalKey', () => {
 		['a stored plain key loses its prefix', 'user:dex~alice', 'dex~alice'],
 		[
 			'a stored encoded key is decoded',
-			'user:kubernetes~system%3Aserviceaccount%3Adefault%3Arask-sa-maintenance',
-			'kubernetes~system:serviceaccount:default:rask-sa-maintenance',
+			'user:kubernetes~system%3Aserviceaccount%3Adefault%3Asjobod-sa-maintenance',
+			'kubernetes~system:serviceaccount:default:sjobod-sa-maintenance',
 		],
 		[
 			'a userset is left as written',

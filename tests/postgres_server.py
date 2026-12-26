@@ -34,14 +34,14 @@ from tests.loopback import free_ports
 POSTGRES_INSTALL: Final = pathlib.Path(__file__).resolve().parent.parent / ".localbin" / "postgres"
 
 #: The superuser initdb creates; local trust authentication, so it has no password.
-SUPERUSER: Final = "rask"
+SUPERUSER: Final = "sjobod"
 
 #: Issued login roles are named `v-...`; the server checks their password and `VALID UNTIL`, and trusts every other role.
 #: The line must come first in `pg_hba.conf`, ahead of the loopback trust.
 _ISSUED_CREDENTIALS_AUTHENTICATE: Final = "host all /^v- 127.0.0.1/32 scram-sha-256\n"
 
 #: The database each test's own is cloned from.
-TEMPLATE: Final = "rask_template"
+TEMPLATE: Final = "sjobod_template"
 
 #: The development fixture's statements that create the catalog's database and roles.
 PROVISION_SQL: Final = pathlib.Path(__file__).resolve().parent.parent / "deploy" / "fixtures" / "postgres" / "chart" / "files" / "provision.sql"
@@ -69,11 +69,11 @@ class CatalogRoles(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    migrator: str = "rask_migrator"
-    catalog: str = "rask_catalog"
-    maintenance: str = "rask_maintenance"
-    issuer: str = "rask_issuer"
-    ender: str = "rask_session_ender"
+    migrator: str = "sjobod_migrator"
+    catalog: str = "sjobod_catalog"
+    maintenance: str = "sjobod_maintenance"
+    issuer: str = "sjobod_issuer"
+    ender: str = "sjobod_session_ender"
 
 
 ROLES: Final = CatalogRoles()
@@ -297,7 +297,7 @@ class PostgresServer:
 
 def _directory_owned_by(account: str) -> pathlib.Path:
     """A new directory outside pytest's tree that only `account` may enter."""
-    made = pathlib.Path(tempfile.mkdtemp(prefix="rask-postgres-"))
+    made = pathlib.Path(tempfile.mkdtemp(prefix="sjobod-postgres-"))
     entry = pwd.getpwnam(account)
     os.chown(made, entry.pw_uid, entry.pw_gid)
     return made

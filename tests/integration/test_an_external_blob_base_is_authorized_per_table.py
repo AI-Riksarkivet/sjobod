@@ -67,8 +67,8 @@ def estate(moto_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> It
     for name in (bucket, corpus):
         s3.create_bucket(Bucket=name)
     s3.put_object(Bucket=bucket, Key="models/victim/tok/weights.bin", Body=b"VICTIM-WEIGHTS")
-    token = tmp_path / "projected-rask-object-store-token"
-    token.write_text("projected-for-rask-object-store")
+    token = tmp_path / "projected-sjobod-object-store-token"
+    token.write_text("projected-for-sjobod-object-store")
     for key, value in {
         "LANCE_REST_IMPL": "dir",
         "LANCE_REST_ROOT": f"s3://{bucket}",

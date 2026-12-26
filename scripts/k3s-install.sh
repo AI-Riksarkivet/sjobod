@@ -19,8 +19,8 @@ fi
 # 128. The next process to ask then fails: the Dagger engine's dnsmasq exits, and every build fails to resolve github.com.
 # These are the values kind documents for a node.
 echo ">> [0/2] inotify limits"
-printf 'fs.inotify.max_user_instances = 8192\nfs.inotify.max_user_watches = 524288\n' | sudo tee /etc/sysctl.d/90-rask-inotify.conf >/dev/null
-sudo sysctl -q --load=/etc/sysctl.d/90-rask-inotify.conf
+printf 'fs.inotify.max_user_instances = 8192\nfs.inotify.max_user_watches = 524288\n' | sudo tee /etc/sysctl.d/90-sjobod-inotify.conf >/dev/null
+sudo sysctl -q --load=/etc/sysctl.d/90-sjobod-inotify.conf
 
 echo ">> [1/2] k3s"
 # The installer checks the k3s binary it fetches against that release's published sha256sum.

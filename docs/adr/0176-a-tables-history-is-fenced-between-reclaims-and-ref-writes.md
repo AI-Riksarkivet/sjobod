@@ -2,7 +2,7 @@
 
 **Status:** accepted, amended by [ADR 0179](0179-branch-creates-take-turns-and-leases-run-on-the-stores-clock.md) (a branch
 create takes the fence alone) and by [ADR 0230](0230-the-catalogs-governance-records-live-in-postgres.md) (a hold is a row
-of `rask.history_holds`, timed on the database's clock).
+of `sjobod.history_holds`, timed on the database's clock).
 
 ## Context
 

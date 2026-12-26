@@ -39,7 +39,7 @@ def test_an_unsupported_answer_keeps_its_message_because_it_is_a_capability_answ
     ("exc", "words"),
     [
         pytest.param(InternalError("psycopg: connection to 10.0.0.4:5432 failed"), "Internal Server Error", id="a-fault"),
-        pytest.param(ServiceUnavailableError("s3://rask-work unreachable"), "Service Unavailable", id="an-outage"),
+        pytest.param(ServiceUnavailableError("s3://sjobod-work unreachable"), "Service Unavailable", id="an-outage"),
     ],
 )
 def test_every_other_5xx_is_still_redacted(exc: LanceNamespaceError, words: str) -> None:

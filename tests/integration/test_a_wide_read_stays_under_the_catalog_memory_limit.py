@@ -63,9 +63,9 @@ def catalog(wide_store: str, tmp_path: Path) -> Iterator[tuple[str, int]]:
         "LANCE_S3_ENDPOINT": wide_store,
         "LANCE_S3_ACCESS_KEY_ID": "test",
         "LANCE_S3_SECRET_ACCESS_KEY": "test",
-        "RASK_OIDC_ENABLED": "false",
-        "RASK_FGA_ENABLED": "false",
-        "RASK_INSECURE_ALLOW_UNAUTHENTICATED": "true",
+        "SJOBOD_OIDC_ENABLED": "false",
+        "SJOBOD_FGA_ENABLED": "false",
+        "SJOBOD_INSECURE_ALLOW_UNAUTHENTICATED": "true",
     }
     with catalog_process(tmp_path / "catalog.log", env, cpus={min(os.sched_getaffinity(0))}) as (address, pid):
         yield f"http://{address}", pid

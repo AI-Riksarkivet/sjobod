@@ -41,7 +41,7 @@ def _refuse_a_catalog_tag(tag: str) -> None:
     """Refuse a tag the catalog writes itself, which keeps a version a clone or a deleted branch still reads.
 
     Raises:
-        InvalidInputError: `tag` is under `rask.clone.` or `rask.trash.`.
+        InvalidInputError: `tag` is under `sjobod.clone.` or `sjobod.trash.`.
     """
     if tag.startswith(clone_sources.TAG_PREFIX):
         raise InvalidInputError(
@@ -74,7 +74,7 @@ async def create_table_tag(
 ) -> CreateTableTagResponse:
     """Tag a table version with a name you choose, and announce it as a `table_tag_created` event.
 
-    A tagged version is kept when old versions are cleaned up. A name under `rask.clone.` or `rask.trash.` is the
+    A tagged version is kept when old versions are cleaned up. A name under `sjobod.clone.` or `sjobod.trash.` is the
     catalog's own and is refused with 400.
     """
     segments = parse_identifier(id)
@@ -111,7 +111,7 @@ async def update_table_tag(
     """Move an existing tag to another table version, and announce it as a `table_tag_updated` event.
 
     The event carries the new version. A tag that already names the version is left as it is, and nothing is announced. A
-    name under `rask.clone.` or `rask.trash.` is the catalog's own and is refused with 400.
+    name under `sjobod.clone.` or `sjobod.trash.` is the catalog's own and is refused with 400.
     """
     segments = parse_identifier(id)
     body.id = reconcile_body_id(segments, body.id)
@@ -142,7 +142,7 @@ async def delete_table_tag(
     """Delete a tag from the table, and announce it as a `table_tag_deleted` event.
 
     Requires `can_drop` on the table, because a cleanup may then remove the version the tag kept. The table's deletion
-    protection does not prevent it. A name under `rask.clone.` or `rask.trash.` is the catalog's own and is refused with
+    protection does not prevent it. A name under `sjobod.clone.` or `sjobod.trash.` is the catalog's own and is refused with
     400.
     """
     segments = parse_identifier(id)

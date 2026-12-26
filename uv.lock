@@ -12,7 +12,7 @@ members = [
     "catalog",
     "lakehouse",
     "maintenance",
-    "rask-workspace",
+    "sjobod-workspace",
 ]
 
 [[package]]
@@ -2291,7 +2291,7 @@ wheels = [
 ]
 
 [[package]]
-name = "rask-workspace"
+name = "sjobod-workspace"
 version = "0.1.0"
 source = { editable = "." }
 

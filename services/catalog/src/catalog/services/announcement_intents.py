@@ -65,7 +65,7 @@ class NameResolves(_Evidence):
     uuid: str
     #: Whether the table must hold a version. A table that is only declared holds none.
     written: bool = False
-    #: The create's attempt, which the first version carries as `rask.create_attempt`.
+    #: The create's attempt, which the first version carries as `sjobod.create_attempt`.
     attempt: str | None = None
 
 
@@ -275,7 +275,7 @@ def reusing(current: Announcement, *, event_id: str, event_time: str | None) -> 
 
 
 class Filed(BaseModel):
-    """What an `intended` row of `rask.events_owed` holds as its evidence. Unknown fields are refused, as in `_Evidence`."""
+    """What an `intended` row of `sjobod.events_owed` holds as its evidence. Unknown fields are refused, as in `_Evidence`."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 

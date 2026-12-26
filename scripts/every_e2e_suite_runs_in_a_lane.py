@@ -31,7 +31,7 @@ STACK_SCRIPT = Path("scripts/e2e_stack.sh")
 DAGGER_DIR = Path(".dagger")
 NO_LANE = "runs in no CI lane:"
 #: The environment variable that names the file the plugin half writes to.
-OUT_ENV = "RASK_LANE_MARKERS_OUT"
+OUT_ENV = "SJOBOD_LANE_MARKERS_OUT"
 
 #: The arguments after the suite's directory, on a line that is no comment.
 STACK_CALL = re.compile(rf"^(?!\s*#).*?{re.escape(SUITE_DIR)}\s+(.*)$", re.MULTILINE)

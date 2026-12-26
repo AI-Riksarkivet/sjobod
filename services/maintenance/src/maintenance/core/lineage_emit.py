@@ -1,6 +1,6 @@
 """Reports a maintenance pass as an OpenLineage event: `COMPLETE` when it expired versions, `FAIL` when it failed.
 
-Maintenance publishes nothing itself. It signs each report and writes it as a row of `rask.events_owed`, and the catalog's
+Maintenance publishes nothing itself. It signs each report and writes it as a row of `sjobod.events_owed`, and the catalog's
 relay verifies and publishes it on the topic the catalog announces commits on. A report that no row holds is counted
 lost and logged; it never fails the pass.
 """
@@ -39,7 +39,7 @@ log = logging.getLogger(__name__)
 EXPIRE_VERSIONS = "expire_versions"
 
 #: OpenLineage requires a producer URI.
-_PRODUCER = "urn:rask:maintenance"
+_PRODUCER = "urn:sjobod:maintenance"
 
 #: Lance's error texts carry whole URIs and Rust backtraces.
 _ERROR_MESSAGE_MAX_CHARS = 1000

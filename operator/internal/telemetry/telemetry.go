@@ -24,11 +24,11 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	ctrlmetrics "sigs.k8s.io/controller-runtime/pkg/metrics"
 
-	"rask.dev/operator/internal/identity"
+	"sjobod.dev/operator/internal/identity"
 )
 
 // scope names the operator's own logs and spans.
-const scope = "rask.operator"
+const scope = "sjobod.operator"
 
 // Config is where telemetry goes. The exporters read the standard OTEL_* variables themselves.
 type Config struct {

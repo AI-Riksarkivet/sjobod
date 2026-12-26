@@ -27,7 +27,7 @@ DROP_IDENTITY = "ba031bec-403f-53f0-a34e-b566c467368c"
 def _table(uuid: str | None = TABLE, **facet: str) -> dict[str, Any]:
     dataset: dict[str, Any] = {"namespace": CATALOG, "name": "acme$bronze$events"}
     lance = ({"tableUuid": uuid} if uuid else {}) | facet
-    return dataset | ({"facets": {"rask_lance": lance}} if lance else {})
+    return dataset | ({"facets": {"sjobod_lance": lance}} if lance else {})
 
 
 def _run(state: str = "COMPLETE", *, time: str = INSTANT, outputs: list[dict[str, Any]] | None = None, **members: Any) -> dict[str, Any]:
@@ -46,7 +46,7 @@ _A_WRITE = {
     "specversion": "1.0",
     "id": f"{RUN}@COMPLETE",
     "source": PRODUCER,
-    "type": "rask.lineage.run.complete.v1",
+    "type": "sjobod.lineage.run.complete.v1",
     "subject": f"table:{TABLE}",
     "time": "2026-11-13T09:30:00Z",
     "datacontenttype": "application/json",
@@ -62,27 +62,27 @@ def _without(attributes: dict[str, str], *absent: str, **changed: str) -> dict[s
     ("event", "attributes"),
     [
         pytest.param(_run(), _A_WRITE, id="a-write-of-one-governed-table"),
-        pytest.param(_run("FAIL"), _A_WRITE | {"id": f"{RUN}@FAIL", "type": "rask.lineage.run.fail.v1"}, id="its-failure-is-another-event-of-the-run"),
+        pytest.param(_run("FAIL"), _A_WRITE | {"id": f"{RUN}@FAIL", "type": "sjobod.lineage.run.fail.v1"}, id="its-failure-is-another-event-of-the-run"),
         pytest.param(
             _run("RUNNING"),
-            _A_WRITE | {"id": f"{RUN}@RUNNING@{INSTANT}", "type": "rask.lineage.run.running.v1"},
+            _A_WRITE | {"id": f"{RUN}@RUNNING@{INSTANT}", "type": "sjobod.lineage.run.running.v1"},
             id="a-state-that-ends-nothing-is-told-apart-by-its-time",
         ),
         pytest.param(
             _run(eventType=None),
-            _A_WRITE | {"id": f"{RUN}@OTHER@{INSTANT}", "type": "rask.lineage.run.other.v1"},
+            _A_WRITE | {"id": f"{RUN}@OTHER@{INSTANT}", "type": "sjobod.lineage.run.other.v1"},
             id="a-run-event-declaring-no-state-is-openlineages-other",
         ),
         pytest.param(
             {"eventTime": INSTANT, "producer": PRODUCER, "schemaURL": DATASET_SCHEMA, "dataset": _table(operation="drop_table")},
-            _A_WRITE | {"id": f"{DROP_IDENTITY}@COMPLETE", "type": "rask.lineage.dataset.v1", "dataschema": DATASET_SCHEMA},
+            _A_WRITE | {"id": f"{DROP_IDENTITY}@COMPLETE", "type": "sjobod.lineage.dataset.v1", "dataschema": DATASET_SCHEMA},
             id="a-dataset-change-under-its-derived-identity",
         ),
         pytest.param(_run(outputs=[_table(), _table(OTHER_TABLE)]), _without(_A_WRITE, "subject"), id="several-outputs-name-no-one-subject"),
         pytest.param(_run(outputs=[_table(None)]), _without(_A_WRITE, "subject"), id="an-output-no-uuid-names-is-no-subject"),
         pytest.param(_run(time="2026-11-13T09:30:00"), _without(_A_WRITE, "time"), id="a-time-with-no-offset-is-no-instant"),
         pytest.param(_run(time="yesterday"), _without(_A_WRITE, "time"), id="a-time-that-does-not-parse-is-left-out"),
-        pytest.param(_run(producer=None), _A_WRITE | {"source": "rask/lineage"}, id="an-event-naming-no-producer"),
+        pytest.param(_run(producer=None), _A_WRITE | {"source": "sjobod/lineage"}, id="an-event-naming-no-producer"),
         pytest.param(_run(schemaURL=None), _without(_A_WRITE, "dataschema"), id="an-event-naming-no-schema"),
     ],
 )
@@ -114,14 +114,14 @@ def test_a_control_event_is_enveloped_from_what_it_carries(occurred_at: str) -> 
         "namespace_uuid": None,
         "actor": None,
         "extra": {"relation": "reader", "subject": "user:dex~alice"},
-        "rask_signature": {"identity": "rask-catalog", "kid": "k1", "sig": "c2ln"},
+        "sjobod_signature": {"identity": "sjobod-catalog", "kid": "k1", "sig": "c2ln"},
     }
 
     assert control_envelope(event).as_wire() == {
         "specversion": "1.0",
         "id": "7d3c0a1e5b9f4c2d8e6a1b0c9d8e7f6a",
-        "source": "rask/catalog",
-        "type": "rask.catalog.control.grant_added.v1",
+        "source": "sjobod/catalog",
+        "type": "sjobod.catalog.control.grant_added.v1",
         "subject": f"table:{TABLE}",
         "time": "2026-11-13T09:30:00Z",
         "datacontenttype": "application/json",

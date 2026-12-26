@@ -18,15 +18,15 @@ oauth2:
     - urn:ietf:params:oauth:grant-type:token-exchange
 staticClients:
   # The tests sign in through this client with the password grant. Its secret is the development fixture's.
-  - id: rask-web
-    name: rask web sign-in
+  - id: sjobod-web
+    name: Sjöbod web sign-in
     secret: lance-catalog-secret
-  # The lakehouse's audience (RASK_OIDC_AUDIENCE). Dex issues a token for it only to a client in `trustedPeers` that asks for
-  # the scope `audience:server:client_id:rask-lakehouse`. Nobody is given its secret, so nobody signs in as it.
-  - id: rask-lakehouse
+  # The lakehouse's audience (SJOBOD_OIDC_AUDIENCE). Dex issues a token for it only to a client in `trustedPeers` that asks for
+  # the scope `audience:server:client_id:sjobod-lakehouse`. Nobody is given its secret, so nobody signs in as it.
+  - id: sjobod-lakehouse
     name: Lakehouse
-    secret: rask-lakehouse-held-by-no-client
-    trustedPeers: [rask-web]
+    secret: sjobod-lakehouse-held-by-no-client
+    trustedPeers: [sjobod-web]
 enablePasswordDB: true
 staticPasswords:
   - email: alice@example.com

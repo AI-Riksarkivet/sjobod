@@ -184,9 +184,9 @@ finish() {
 # Replace the example below. Set TOTAL_STAGES to match the stages you write.
 # ──────────────────────────────────────────────────────────────────────────
 
-# Set rask up on a new computer: the toolchain, the repository, the handover kit and the estate. Run it on the new machine
+# Set Sjöbod up on a new computer: the toolchain, the repository, the handover kit and the estate. Run it on the new machine
 # with the kit made on the old one (see HANDOVER.md in the kit). Every stage skips what is already done.
-#   tar xzf rask-handover-*.tar.gz -C ~   &&   bash ~/rask-handover-*/new-machine.sh
+#   tar xzf sjobod-handover-*.tar.gz -C ~   &&   bash ~/sjobod-handover-*/new-machine.sh
 
 TOTAL_STAGES=8
 have() { command -v "$1" >/dev/null 2>&1; }
@@ -198,7 +198,7 @@ UV_VERSION="0.13.10"
 PREK_VERSION="0.5.3"
 UV_INSTALLER_SHA256="51781aafe6950cc659f79873e1bdca55fbb9da6e0ef650bf98093a0f0aaaf453"
 
-banner "rask on a new computer"
+banner "Sjöbod on a new computer"
 
 stage "Prerequisites"
 say "The estate runs on k3s (sudo). Docker runs the Dagger engine and nothing else."
@@ -269,20 +269,20 @@ if gh auth status >/dev/null 2>&1; then step "gh is already signed in"; else
 fi
 
 stage "Clone the repository"
-REPO_DIR="${REPO_DIR:-$HOME/Desktop/rask}"
-ask REPO_DIR "Where should rask live? [$REPO_DIR]"
-REPO_DIR="${REPO_DIR:-$HOME/Desktop/rask}"
+REPO_DIR="${REPO_DIR:-$HOME/Desktop/sjobod}"
+ask REPO_DIR "Where should Sjöbod live? [$REPO_DIR]"
+REPO_DIR="${REPO_DIR:-$HOME/Desktop/sjobod}"
 if [[ -d "$REPO_DIR/.git" ]]; then step "already cloned at $REPO_DIR"; else
-  ask RASK_REPOSITORY "Which GitHub repository holds rask (<owner>/<name>)?"
-  [[ -n "${RASK_REPOSITORY:-}" ]] || { warn "no repository named; set RASK_REPOSITORY and run again"; exit 1; }
-  gh repo clone "$RASK_REPOSITORY" "$REPO_DIR"
+  ask SJOBOD_REPOSITORY "Which GitHub repository holds Sjöbod (<owner>/<name>)?"
+  [[ -n "${SJOBOD_REPOSITORY:-}" ]] || { warn "no repository named; set SJOBOD_REPOSITORY and run again"; exit 1; }
+  gh repo clone "$SJOBOD_REPOSITORY" "$REPO_DIR"
 fi
 cd "$REPO_DIR"
 
 stage "Restore the handover kit"
 if [[ -z "${KIT:-}" ]]; then
   KIT=""
-  for kit in "$HOME"/rask-handover-*; do if [[ -d "$kit" ]]; then KIT="$kit"; fi; done
+  for kit in "$HOME"/sjobod-handover-*; do if [[ -d "$kit" ]]; then KIT="$kit"; fi; done
 fi
 ask KIT "Path to the unpacked handover kit [$KIT]"
 [[ -d "$KIT" ]] || { warn "no kit at $KIT"; SKIPPED+=("restore the handover kit"); pause; }
@@ -292,7 +292,7 @@ if [[ -d "$KIT" ]]; then
   # Claude Code keys a project's memory by its absolute path, every `/` a `-`.
   MEM="$HOME/.claude/projects/$(printf '%s' "$REPO_DIR" | tr '/' '-')/memory"
   mkdir -p "$MEM" && cp -n "$KIT"/memory/* "$MEM"/ && step "restored $(find "$MEM" -mindepth 1 -maxdepth 1 | wc -l) memory files into $MEM"
-  git fetch -q "$KIT/rask-local.bundle" 'refs/heads/*:refs/heads/local/*' && step "restored $(git branch --list 'local/*' | wc -l) local branches under local/"
+  git fetch -q "$KIT/sjobod-local.bundle" 'refs/heads/*:refs/heads/local/*' && step "restored $(git branch --list 'local/*' | wc -l) local branches under local/"
   note "Only the newest stash travels in a bundle; the older ones are listed in $KIT/stashes.txt."
 fi
 pause
@@ -317,15 +317,15 @@ else
   SKIPPED+=("make k3s-install && make bootstrap && make dev-registry && make dagger-engine")
 fi
 
-stage "Build the images and install rask from empty"
+stage "Build the images and install Sjöbod from empty"
 say "Dagger builds every image git pins, each from the commit its tag names, and pushes it to the dev registry."
-say "Then the fixtures and rask are installed from the values git declares, and the rask operator with the projects git declares."
+say "Then the fixtures and Sjöbod are installed from the values git declares, and the Sjöbod operator with the projects git declares."
 if confirm "Build every pinned image and install? (a long run, once)"; then
   export KUBECONFIG="$HOME/.kube/k3s.yaml"
   make k3s-build
   make k3s-up
   make k3s-operator k3s-tenants
-  step "rask is installed; checking it"
+  step "Sjöbod is installed; checking it"
   make test
   bash scripts/e2e_live.sh -m cas
 else

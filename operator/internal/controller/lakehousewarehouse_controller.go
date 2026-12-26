@@ -17,13 +17,13 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	raskv1alpha1 "rask.dev/operator/api/v1alpha1"
-	"rask.dev/operator/internal/catalog"
-	"rask.dev/operator/internal/catalog/doors"
+	sjobodv1alpha1 "sjobod.dev/operator/api/v1alpha1"
+	"sjobod.dev/operator/internal/catalog"
+	"sjobod.dev/operator/internal/catalog/doors"
 )
 
 // WarehouseFinalizer holds a resource until the operator has released or deleted the warehouse it declares.
-const WarehouseFinalizer = "rask.dev/warehouse"
+const WarehouseFinalizer = "sjobod.dev/warehouse"
 
 // WarehouseCatalog is the part of the catalog a warehouse's reconcile calls.
 type WarehouseCatalog interface {
@@ -50,14 +50,14 @@ type LakehouseWarehouseReconciler struct {
 	Scope Scope
 }
 
-// +kubebuilder:rbac:groups=rask.dev,resources=lakehousewarehouses,verbs=get;list;watch;update;patch
-// +kubebuilder:rbac:groups=rask.dev,resources=lakehousewarehouses/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=rask.dev,resources=lakehousewarehouses/finalizers,verbs=update
+// +kubebuilder:rbac:groups=sjobod.dev,resources=lakehousewarehouses,verbs=get;list;watch;update;patch
+// +kubebuilder:rbac:groups=sjobod.dev,resources=lakehousewarehouses/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=sjobod.dev,resources=lakehousewarehouses/finalizers,verbs=update
 
 // Reconcile makes the catalog hold the resource's warehouse as declared once its project's resource is Ready, or, once
 // the resource is deleted, releases or deletes the warehouse as its deletion policy says.
 func (r *LakehouseWarehouseReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
-	var warehouse raskv1alpha1.LakehouseWarehouse
+	var warehouse sjobodv1alpha1.LakehouseWarehouse
 	if err := r.Get(ctx, req.NamespacedName, &warehouse); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
@@ -120,7 +120,7 @@ func warehouseObject(id string) string {
 
 // declaring are the resources of every watched namespace that declare warehouse id.
 func (r *LakehouseWarehouseReconciler) declaring(ctx context.Context, id string) ([]client.Object, error) {
-	var listed raskv1alpha1.LakehouseWarehouseList
+	var listed sjobodv1alpha1.LakehouseWarehouseList
 	if err := r.List(ctx, &listed, client.MatchingFields{idField: id}); err != nil {
 		return nil, fmt.Errorf("listing the resources that declare warehouse %q: %w", id, err)
 	}
@@ -130,7 +130,7 @@ func (r *LakehouseWarehouseReconciler) declaring(ctx context.Context, id string)
 
 // converge makes the catalog hold the warehouse as declared, reporting drift before it corrects it. Another project or
 // bucket cannot be corrected: the create is sent again, and the catalog's refusal reaches the status.
-func (r *LakehouseWarehouseReconciler) converge(ctx context.Context, warehouse *raskv1alpha1.LakehouseWarehouse, project string) (ctrl.Result, error) {
+func (r *LakehouseWarehouseReconciler) converge(ctx context.Context, warehouse *sjobodv1alpha1.LakehouseWarehouse, project string) (ctrl.Result, error) {
 	wanted := wantedWarehouse(warehouse.Spec, project)
 	object := warehouseObject(wanted.ID)
 
@@ -174,7 +174,7 @@ func (r *LakehouseWarehouseReconciler) converge(ctx context.Context, warehouse *
 func (r *LakehouseWarehouseReconciler) correct(
 	ctx context.Context,
 	wanted catalog.Warehouse,
-	spec raskv1alpha1.LakehouseWarehouseSpec,
+	spec sjobodv1alpha1.LakehouseWarehouseSpec,
 	differs warehouseDifference,
 ) error {
 	if differs.declared() {
@@ -199,9 +199,9 @@ func (r *LakehouseWarehouseReconciler) correct(
 
 // successorOf admits as a successor a resource declaring the same warehouse: in the same namespace, of the same project
 // resource, on the same bucket. The catalog would refuse the warehouse to any other.
-func successorOf(warehouse *raskv1alpha1.LakehouseWarehouse) func(client.Object) bool {
+func successorOf(warehouse *sjobodv1alpha1.LakehouseWarehouse) func(client.Object) bool {
 	return func(o client.Object) bool {
-		other, ok := o.(*raskv1alpha1.LakehouseWarehouse)
+		other, ok := o.(*sjobodv1alpha1.LakehouseWarehouse)
 
 		return ok && other.Namespace == warehouse.Namespace && other.Spec.ProjectRef == warehouse.Spec.ProjectRef &&
 			other.Spec.Bucket == warehouse.Spec.Bucket
@@ -210,7 +210,7 @@ func successorOf(warehouse *raskv1alpha1.LakehouseWarehouse) func(client.Object)
 
 // ending ends the warehouse only where the catalog holds it in the declared project, on the declared bucket, so a
 // resource whose id names another project's warehouse ends nothing.
-func (r *LakehouseWarehouseReconciler) ending(warehouse *raskv1alpha1.LakehouseWarehouse) ending {
+func (r *LakehouseWarehouseReconciler) ending(warehouse *sjobodv1alpha1.LakehouseWarehouse) ending {
 	id := warehouse.Spec.ID
 
 	// Set by held, which runs first.
@@ -219,7 +219,7 @@ func (r *LakehouseWarehouseReconciler) ending(warehouse *raskv1alpha1.LakehouseW
 	return ending{
 		object:    warehouseObject(id),
 		finalizer: WarehouseFinalizer,
-		deleting:  warehouse.Spec.DeletionPolicy == raskv1alpha1.DeletionPolicyDelete,
+		deleting:  warehouse.Spec.DeletionPolicy == sjobodv1alpha1.DeletionPolicyDelete,
 		protected: warehouse.Spec.Protected,
 		held: func(ctx context.Context) (bool, error) {
 			var err error
@@ -247,7 +247,7 @@ func (r *LakehouseWarehouseReconciler) ending(warehouse *raskv1alpha1.LakehouseW
 
 // wantedWarehouse is the declared create of spec in project. An absent delete profile is sent as the estate's, which
 // clears one the warehouse holds.
-func wantedWarehouse(spec raskv1alpha1.LakehouseWarehouseSpec, project string) catalog.Warehouse {
+func wantedWarehouse(spec sjobodv1alpha1.LakehouseWarehouseSpec, project string) catalog.Warehouse {
 	profile := doors.DeleteProfile{Mode: doors.Estate}
 	if declared := spec.DeleteProfile; declared != nil {
 		profile.Mode = doors.DeleteMode(declared.Mode)
@@ -273,7 +273,7 @@ type warehouseDifference struct {
 // warehouseDifferences compares the catalog's record of a warehouse, and whether it has managed access, with its
 // declaration in project.
 func warehouseDifferences(
-	spec raskv1alpha1.LakehouseWarehouseSpec,
+	spec sjobodv1alpha1.LakehouseWarehouseSpec,
 	project string,
 	record *doors.WarehouseResponse,
 	managed bool,
@@ -361,9 +361,9 @@ func (d warehouseDifference) String() string {
 
 // SetupWithManager registers the reconciler for LakehouseWarehouse.
 func (r *LakehouseWarehouseReconciler) SetupWithManager(mgr ctrl.Manager) error {
-	if err := namingAProject(mgr, &raskv1alpha1.LakehouseWarehouse{}, r.sameID, r.ofProject).
+	if err := namingAProject(mgr, &sjobodv1alpha1.LakehouseWarehouse{}, r.sameID, r.ofProject).
 		WithOptions(retrying(r.Recheck)).
-		Watches(&raskv1alpha1.LakehouseGrant{}, handler.EnqueueRequestsFromMapFunc(warehouseGranted), builder.WithPredicates(gone())).
+		Watches(&sjobodv1alpha1.LakehouseGrant{}, handler.EnqueueRequestsFromMapFunc(warehouseGranted), builder.WithPredicates(gone())).
 		Complete(traced("LakehouseWarehouse", r)); err != nil {
 		return fmt.Errorf("registering the lakehousewarehouse controller: %w", err)
 	}
@@ -373,7 +373,7 @@ func (r *LakehouseWarehouseReconciler) SetupWithManager(mgr ctrl.Manager) error 
 
 // warehouseGranted is the warehouse resource the grant resource o names, in its namespace: none for a grant on a project.
 func warehouseGranted(_ context.Context, o client.Object) []reconcile.Request {
-	grant, ok := o.(*raskv1alpha1.LakehouseGrant)
+	grant, ok := o.(*sjobodv1alpha1.LakehouseGrant)
 	if !ok || grant.Spec.Target.ProjectRef != nil {
 		return nil
 	}
@@ -383,7 +383,7 @@ func warehouseGranted(_ context.Context, o client.Object) []reconcile.Request {
 
 // sameID are the other resources that declare the warehouse o declares.
 func (r *LakehouseWarehouseReconciler) sameID(ctx context.Context, o client.Object) []reconcile.Request {
-	warehouse, ok := o.(*raskv1alpha1.LakehouseWarehouse)
+	warehouse, ok := o.(*sjobodv1alpha1.LakehouseWarehouse)
 	if !ok {
 		return nil
 	}
@@ -401,7 +401,7 @@ func (r *LakehouseWarehouseReconciler) sameID(ctx context.Context, o client.Obje
 
 // ofProject are the warehouse resources that name the project resource o, in its namespace.
 func (r *LakehouseWarehouseReconciler) ofProject(ctx context.Context, o client.Object) []reconcile.Request {
-	var listed raskv1alpha1.LakehouseWarehouseList
+	var listed sjobodv1alpha1.LakehouseWarehouseList
 	if err := r.List(ctx, &listed, client.InNamespace(o.GetNamespace()), client.MatchingFields{projectRefField: o.GetName()}); err != nil {
 		// A map function has no error to return: the warehouses are reconciled again on their recheck.
 		logf.FromContext(ctx).Error(err, "the warehouses naming a project resource could not be listed", "project", o.GetName())

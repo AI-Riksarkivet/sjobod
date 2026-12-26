@@ -23,7 +23,7 @@ from test_invariants import _first_party_deployments, _rendered_docs  # noqa: E4
 _TARGET = re.compile(r"^[\w.]+:\w+$")
 
 #: This process's own configuration, kept from the child.
-_SCRUB = ("RASK_", "LANCE_", "OTEL_")
+_SCRUB = ("SJOBOD_", "LANCE_", "OTEL_")
 
 _CHILD = """
 import importlib, json, sys

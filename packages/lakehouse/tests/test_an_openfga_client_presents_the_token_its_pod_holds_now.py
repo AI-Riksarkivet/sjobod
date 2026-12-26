@@ -24,10 +24,10 @@ class _ServiceSettings(FgaSettings, BaseSettings):
 
 
 def _environment(monkeypatch: pytest.MonkeyPatch, url: str, token: Path) -> _ServiceSettings:
-    monkeypatch.setenv("RASK_FGA_ENABLED", "true")
-    monkeypatch.setenv("RASK_FGA_API_URL", url)
-    monkeypatch.setenv("RASK_FGA_TOKEN_FILE", str(token))
-    monkeypatch.delenv("RASK_FGA_STORE_ID", raising=False)
+    monkeypatch.setenv("SJOBOD_FGA_ENABLED", "true")
+    monkeypatch.setenv("SJOBOD_FGA_API_URL", url)
+    monkeypatch.setenv("SJOBOD_FGA_TOKEN_FILE", str(token))
+    monkeypatch.delenv("SJOBOD_FGA_STORE_ID", raising=False)
     return _ServiceSettings()
 
 

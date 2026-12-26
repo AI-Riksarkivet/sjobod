@@ -46,10 +46,10 @@ class IssuerMirrorSettings(BaseSettings):
 
     model_config = SettingsConfigDict(frozen=True, validate_by_name=True, validate_by_alias=True)
 
-    issuer: str = Field(alias="RASK_ISSUER_MIRROR_ISSUER")
-    public_url: str = Field(alias="RASK_ISSUER_MIRROR_PUBLIC_URL")
-    token_file: str = Field(alias="RASK_ISSUER_MIRROR_TOKEN_FILE")
-    ca_file: str | None = Field(default=None, alias="RASK_ISSUER_MIRROR_CA_FILE")
+    issuer: str = Field(alias="SJOBOD_ISSUER_MIRROR_ISSUER")
+    public_url: str = Field(alias="SJOBOD_ISSUER_MIRROR_PUBLIC_URL")
+    token_file: str = Field(alias="SJOBOD_ISSUER_MIRROR_TOKEN_FILE")
+    ca_file: str | None = Field(default=None, alias="SJOBOD_ISSUER_MIRROR_CA_FILE")
 
 
 async def _upstream(request: Request) -> httpx.AsyncClient:

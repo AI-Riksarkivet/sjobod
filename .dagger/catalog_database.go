@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"dagger/rask/internal/dagger"
+	"dagger/sjobod/internal/dagger"
 )
 
 // A lane's catalog opens its database as the chart's does: the fixture's provision.sql makes the base roles and the
@@ -17,17 +17,17 @@ import (
 // The names the chart's defaults give (chart/values.yaml `postgres.catalog`, mirrored by the fixture's `catalog`).
 const (
 	catalogDatabaseName     = "catalog"
-	catalogDatabaseMigrator = "rask_migrator"
-	catalogDatabaseRole     = "rask_catalog"
-	catalogDatabaseMaintain = "rask_maintenance"
-	catalogDatabaseIssuer   = "rask_issuer"
-	catalogDatabaseEnder    = "rask_session_ender"
+	catalogDatabaseMigrator = "sjobod_migrator"
+	catalogDatabaseRole     = "sjobod_catalog"
+	catalogDatabaseMaintain = "sjobod_maintenance"
+	catalogDatabaseIssuer   = "sjobod_issuer"
+	catalogDatabaseEnder    = "sjobod_session_ender"
 )
 
 const (
 	catalogDatabaseHost = "catalog-postgres"
 	// catalogDatabaseCredentialDir is where the chart mounts a credential (`lance.databaseCredentialDir`).
-	catalogDatabaseCredentialDir = "/var/run/secrets/rask/database"
+	catalogDatabaseCredentialDir = "/var/run/secrets/sjobod/database"
 	// catalogImageUser is the USER of .docker/rest-catalog.dockerfile, which must own a mounted secret to read it.
 	catalogImageUser = "10001"
 	// postgresImageUser must own the password file: the image's entrypoint reads it again after dropping to this account.
@@ -57,7 +57,7 @@ type databaseCredential struct {
 }
 
 // catalogDatabase is provisionedCatalogDatabase with the schema migrated by this tree's catalog image.
-func (m *Rask) catalogDatabase(ctx context.Context, src *dagger.Directory) (*catalogDatabase, error) {
+func (m *Sjobod) catalogDatabase(ctx context.Context, src *dagger.Directory) (*catalogDatabase, error) {
 	db, err := m.provisionedCatalogDatabase(ctx, src)
 	if err != nil {
 		return nil, err
@@ -71,7 +71,7 @@ func (m *Rask) catalogDatabase(ctx context.Context, src *dagger.Directory) (*cat
 // provisionedCatalogDatabase starts the fixture's Postgres, provisions it, and issues the migrator and the catalog a
 // credential each. Its schema is not yet migrated. Every password is made for the run and reaches each process as a file,
 // never as an environment variable or an argument. The data directory is a per-run volume, as governedStack's are.
-func (m *Rask) provisionedCatalogDatabase(ctx context.Context, src *dagger.Directory) (*catalogDatabase, error) {
+func (m *Sjobod) provisionedCatalogDatabase(ctx context.Context, src *dagger.Directory) (*catalogDatabase, error) {
 	image, _, err := postgresImage(ctx, src.File(postgresValues))
 	if err != nil {
 		return nil, err
@@ -94,7 +94,7 @@ func (m *Rask) provisionedCatalogDatabase(ctx context.Context, src *dagger.Direc
 		WithMountedSecret("/run/secrets/postgres/password", passwords["superuser"], owned).
 		WithEnvVariable("POSTGRES_PASSWORD_FILE", "/run/secrets/postgres/password").
 		// From Postgres 18 the image refuses to start with a mount at /var/lib/postgresql/data.
-		WithMountedCache("/var/lib/postgresql", dag.CacheVolume("rask-catalog-database-"+run)).
+		WithMountedCache("/var/lib/postgresql", dag.CacheVolume("sjobod-catalog-database-"+run)).
 		WithExposedPort(5432).
 		WithDefaultArgs([]string{"docker-entrypoint.sh", "postgres"}).
 		AsService()
@@ -105,8 +105,8 @@ func (m *Rask) provisionedCatalogDatabase(ctx context.Context, src *dagger.Direc
 		From(image).
 		WithUser(postgresImageUser).
 		WithServiceBinding(catalogDatabaseHost, server).
-		WithFile("/etc/rask/provision/provision.sql", src.File(provisionSQL)).
-		WithFile("/etc/rask/provision/provision.sh", src.File(provisionScript)).
+		WithFile("/etc/sjobod/provision/provision.sql", src.File(provisionSQL)).
+		WithFile("/etc/sjobod/provision/provision.sh", src.File(provisionScript)).
 		WithMountedSecret("/run/secrets/postgres-superuser/password", passwords["superuser"], owned).
 		WithMountedSecret("/run/secrets/database-issuer/password", passwords["issuer"], owned).
 		WithEnvVariable("PGHOST", catalogDatabaseHost).
@@ -114,7 +114,7 @@ func (m *Rask) provisionedCatalogDatabase(ctx context.Context, src *dagger.Direc
 		WithEnvVariable("PGDATABASE", "postgres").
 		WithEnvVariable("PGPASSFILE", "/tmp/pgpass").
 		WithEnvVariable("PGCONNECT_TIMEOUT", "5").
-		WithExec([]string{"sh", "/etc/rask/provision/provision.sh",
+		WithExec([]string{"sh", "/etc/sjobod/provision/provision.sh",
 			catalogDatabaseMigrator, catalogDatabaseRole, catalogDatabaseMaintain, catalogDatabaseIssuer, catalogDatabaseEnder, catalogDatabaseName}).
 		Sync(ctx); err != nil {
 		return nil, err
@@ -136,8 +136,8 @@ func (m *Rask) provisionedCatalogDatabase(ctx context.Context, src *dagger.Direc
 // returns its output.
 func (db *catalogDatabase) migrate(ctx context.Context, image *dagger.Container) (string, error) {
 	return onDatabase(image, db.server, db.migrator).
-		WithEnvVariable("RASK_DATABASE_CATALOG_ROLE", catalogDatabaseRole).
-		WithEnvVariable("RASK_DATABASE_MAINTENANCE_ROLE", catalogDatabaseMaintain).
+		WithEnvVariable("SJOBOD_DATABASE_CATALOG_ROLE", catalogDatabaseRole).
+		WithEnvVariable("SJOBOD_DATABASE_MAINTENANCE_ROLE", catalogDatabaseMaintain).
 		WithExec([]string{"python", "-m", "catalog.schema", "migrate"}).
 		Stdout(ctx)
 }
@@ -170,9 +170,9 @@ func credentialStatements(ctx context.Context, file *dagger.File) (string, error
 func issueCredential(ctx context.Context, image string, server *dagger.Service, statements string, issuer *dagger.Secret, credential databaseCredential, run string) error {
 	script := "\\set ON_ERROR_STOP on\n\\set password `cat /run/secrets/credential/password`\n" + statements + "\n"
 	_, err := psqlOn(image, server, catalogDatabaseIssuer, issuer, run).
-		WithNewFile("/etc/rask/issue/issue.sql", script).
+		WithNewFile("/etc/sjobod/issue/issue.sql", script).
 		WithMountedSecret("/run/secrets/credential/password", credential.password, dagger.ContainerWithMountedSecretOpts{Owner: postgresImageUser}).
-		WithExec([]string{"sh", "-c", pgpassThen + `psql -X -q -v name="$1" -v base="$2" -v expiration="$3" -f /etc/rask/issue/issue.sql`,
+		WithExec([]string{"sh", "-c", pgpassThen + `psql -X -q -v name="$1" -v base="$2" -v expiration="$3" -f /etc/sjobod/issue/issue.sql`,
 			"issue", credential.username, credential.base, time.Now().UTC().Add(24 * time.Hour).Format("2006-01-02 15:04:05+00")}).
 		Sync(ctx)
 	return err
@@ -194,16 +194,16 @@ func psqlOn(image string, server *dagger.Service, user string, password *dagger.
 		WithEnvVariable("PGDATABASE", catalogDatabaseName).
 		WithEnvVariable("PGPASSFILE", "/tmp/pgpass").
 		WithEnvVariable("PGCONNECT_TIMEOUT", "5").
-		WithEnvVariable("RASK_LANE_RUN", run)
+		WithEnvVariable("SJOBOD_LANE_RUN", run)
 }
 
 // attach connects a catalog container to the database on the catalog's credential, with the pool size of the chart's
 // `postgres.catalog.pool`.
 func (db *catalogDatabase) attach(ctr *dagger.Container) *dagger.Container {
 	return onDatabase(ctr, db.server, db.catalog).
-		WithEnvVariable("RASK_DATABASE_POOL_SIZE", "4").
-		WithEnvVariable("RASK_DATABASE_ACQUIRE_TIMEOUT_SECONDS", "5").
-		WithEnvVariable("RASK_DATABASE_RECYCLE_SECONDS", "900")
+		WithEnvVariable("SJOBOD_DATABASE_POOL_SIZE", "4").
+		WithEnvVariable("SJOBOD_DATABASE_ACQUIRE_TIMEOUT_SECONDS", "5").
+		WithEnvVariable("SJOBOD_DATABASE_RECYCLE_SECONDS", "900")
 }
 
 // onDatabase gives `ctr` what the chart gives a pod that connects on `credential` (`lance.databaseEnv`,
@@ -213,10 +213,10 @@ func onDatabase(ctr *dagger.Container, server *dagger.Service, credential databa
 		WithServiceBinding(catalogDatabaseHost, server).
 		WithNewFile(catalogDatabaseCredentialDir+"/username", credential.username).
 		WithMountedSecret(catalogDatabaseCredentialDir+"/password", credential.password, dagger.ContainerWithMountedSecretOpts{Owner: catalogImageUser}).
-		WithEnvVariable("RASK_DATABASE_HOST", catalogDatabaseHost).
-		WithEnvVariable("RASK_DATABASE_PORT", "5432").
-		WithEnvVariable("RASK_DATABASE_NAME", catalogDatabaseName).
-		WithEnvVariable("RASK_DATABASE_CREDENTIALS_DIR", catalogDatabaseCredentialDir).
-		WithEnvVariable("RASK_DATABASE_ROLE", credential.base).
-		WithEnvVariable("RASK_DATABASE_SSLMODE", "disable")
+		WithEnvVariable("SJOBOD_DATABASE_HOST", catalogDatabaseHost).
+		WithEnvVariable("SJOBOD_DATABASE_PORT", "5432").
+		WithEnvVariable("SJOBOD_DATABASE_NAME", catalogDatabaseName).
+		WithEnvVariable("SJOBOD_DATABASE_CREDENTIALS_DIR", catalogDatabaseCredentialDir).
+		WithEnvVariable("SJOBOD_DATABASE_ROLE", credential.base).
+		WithEnvVariable("SJOBOD_DATABASE_SSLMODE", "disable")
 }

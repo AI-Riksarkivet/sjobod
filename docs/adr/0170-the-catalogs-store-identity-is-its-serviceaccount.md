@@ -27,8 +27,8 @@ one are each refused.
 2. **The development store grants a token the policy its subject names**, through the cluster issuer as its provider. A
    platform store's owner configures the same: on AWS, an IAM OIDC provider and the role `vending.assumeRoleArn` names.
 3. **The store's identities are what git declares.** The provisioning hook's run after an upgrade removes every regular
-   user and every policy rask owns that the chart no longer declares. The run before an upgrade prunes nothing, because the
-   previous release's pods still serve. A policy rask does not own is never touched.
+   user and every policy Sjöbod owns that the chart no longer declares. The run before an upgrade prunes nothing, because the
+   previous release's pods still serve. A policy Sjöbod does not own is never touched.
 4. **One plug vends a credential, and it holds no key.** `vending.mode` is `web_identity` or `mode_b`, which vends nothing.
    A process that names a secret store signs with its token alone and refuses a key pair; the environment pair is the
    offline and Dagger lanes'.

@@ -65,7 +65,7 @@ def _tenancy_tuples(record: WarehouseRecord) -> list[RebuiltTuple]:
     """The two tuples that link a warehouse to its project."""
     link = hierarchy_edge_tuples(child_object=fga_ids.warehouse_object(record.id), parent_object=fga_ids.project_object(record.project))
     return [
-        RebuiltTuple(user=str(edge.user), relation=str(edge.relation), object=str(edge.object), justified_by=f"rask.warehouses/{record.id}") for edge in link
+        RebuiltTuple(user=str(edge.user), relation=str(edge.relation), object=str(edge.object), justified_by=f"sjobod.warehouses/{record.id}") for edge in link
     ]
 
 

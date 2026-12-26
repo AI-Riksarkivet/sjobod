@@ -1,4 +1,4 @@
-module rask.dev/operator
+module sjobod.dev/operator
 
 go 1.26.12
 

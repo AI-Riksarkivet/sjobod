@@ -1,4 +1,4 @@
-"""Check that a RustFS release scopes sessions and conditional writes as rask needs. Run it before moving to a new one.
+"""Check that a RustFS release scopes sessions and conditional writes as Sjöbod needs. Run it before moving to a new one.
 
     RUSTFS_ACCESS_KEY=<key> RUSTFS_SECRET_KEY=<secret> uv run python scripts/rustfs_sts_measure.py <endpoint>
 

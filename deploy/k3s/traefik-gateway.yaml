@@ -1,5 +1,5 @@
 # Switches on the Gateway API provider of k3s's bundled Traefik. It renders the Gateway `traefik-gateway` in kube-system,
-# which rask's routes attach to; `from: All` lets routes in every namespace do so. The values are the Traefik chart's.
+# which Sjöbod's routes attach to; `from: All` lets routes in every namespace do so. The values are the Traefik chart's.
 # `scripts/k3s-install.sh` puts this file in k3s's auto-deploy directory.
 apiVersion: helm.cattle.io/v1
 kind: HelmChartConfig

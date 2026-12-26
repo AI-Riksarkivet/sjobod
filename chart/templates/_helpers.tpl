@@ -1,18 +1,18 @@
-{{- define "rask.name" -}}
+{{- define "sjobod.name" -}}
 {{- default .Chart.Name .Values.nameOverride | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 
-{{- define "rask.fullname" -}}
+{{- define "sjobod.fullname" -}}
 {{- if .Values.fullnameOverride -}}
 {{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" -}}
 {{- else -}}
-{{- printf "%s-%s" .Release.Name (include "rask.name" .) | trunc 63 | trimSuffix "-" -}}
+{{- printf "%s-%s" .Release.Name (include "sjobod.name" .) | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 {{- end -}}
 
-{{- define "rask.labels" -}}
+{{- define "sjobod.labels" -}}
 helm.sh/chart: {{ printf "%s-%s" .Chart.Name .Chart.Version | replace "+" "_" | trunc 63 | trimSuffix "-" }}
-app.kubernetes.io/name: {{ include "rask.name" . }}
+app.kubernetes.io/name: {{ include "sjobod.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- if .Chart.AppVersion }}
@@ -20,28 +20,28 @@ app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
 {{- end }}
 {{- end -}}
 
-{{- define "rask.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "rask.name" . }}
+{{- define "sjobod.selectorLabels" -}}
+app.kubernetes.io/name: {{ include "sjobod.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end -}}
 
-{{- define "rask.componentLabels" -}}
+{{- define "sjobod.componentLabels" -}}
 {{- $root := index . 0 -}}
 {{- $component := index . 1 -}}
-{{ include "rask.labels" $root }}
+{{ include "sjobod.labels" $root }}
 app.kubernetes.io/component: {{ $component }}
 {{- end -}}
 
-{{- define "rask.otelResourceAttrs" -}}
+{{- define "sjobod.otelResourceAttrs" -}}
 {{- $o := .Values.observability -}}
 {{- $image := include "lance.catalogImage" . -}}
 {{- $version := last (splitList (contains "@" $image | ternary "@" ":") $image) -}}
-{{- printf "service.namespace=rask,deployment.environment.name=%s,service.version=%s" ($o.environment | default .Release.Namespace) $version -}}
+{{- printf "service.namespace=sjobod,deployment.environment.name=%s,service.version=%s" ($o.environment | default .Release.Namespace) $version -}}
 {{- end -}}
 
 {{- define "lance.fullname" -}}{{ .Release.Name }}{{- end -}}
 
-{{- define "rask.bootstrapRev" -}}r{{ .Release.Revision }}{{- end -}}
+{{- define "sjobod.bootstrapRev" -}}r{{ .Release.Revision }}{{- end -}}
 
 {{- define "lance.reconciledJob" -}}
 argocd.argoproj.io/hook: {{ . }}
@@ -93,7 +93,7 @@ strategy:
   rollingUpdate: { maxUnavailable: 0, maxSurge: 25% }
 {{- end -}}
 
-{{- define "rask.isRealDeployment" -}}
+{{- define "sjobod.isRealDeployment" -}}
 {{- $repo := (.Values.image.repository | default "") -}}
 {{- $sideloaded := or .Values.image.localImages (hasPrefix "localhost:" $repo) (hasPrefix "127.0.0.1:" $repo) (hasPrefix "172.17.0.1:" $repo) -}}
 {{- if or (not .Values.openbao.enabled) (not $sideloaded) -}}true{{- end -}}
@@ -109,13 +109,13 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 
 {{- define "lance.dexHost" -}}{{ .Release.Name }}-dex{{- end -}}
 
-{{- define "lance.objectStoreHost" -}}{{ include "rask.fullname" . }}-rustfs{{- end -}}
+{{- define "lance.objectStoreHost" -}}{{ include "sjobod.fullname" . }}-rustfs{{- end -}}
 
 {{- define "lance.openbaoHost" -}}{{ .Release.Name }}-openbao{{- end -}}
 
 {{- define "lance.catalogImage" -}}
 {{- $name := (.Values.image.catalog).repository | default "lance-rest-catalog" -}}
-{{- include "rask.image" (list . $name) -}}
+{{- include "sjobod.image" (list . $name) -}}
 {{- end -}}
 
 {{- define "lance.s3Endpoint" -}}
@@ -143,7 +143,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- toJson $out -}}
 {{- end -}}
 
-{{- define "lance.databaseCredentialDir" -}}/var/run/secrets/rask/database{{- end -}}
+{{- define "lance.databaseCredentialDir" -}}/var/run/secrets/sjobod/database{{- end -}}
 
 {{- define "lance.databaseConsumers" -}}
 {{- $out := dict "catalog" (dict "sa" "catalog" "delivery" "files") "migrator" (dict "sa" "catalog-migrate" "delivery" "process") -}}
@@ -168,26 +168,26 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- $root := index . 0 -}}{{- $c := $root.Values.postgres.catalog -}}{{- $consumer := index . 1 -}}
 {{- $consumers := include "lance.databaseConsumers" $root | fromJson -}}
 {{- if not (hasKey $consumers $consumer) }}{{- fail (printf "lance.databaseEnv: %q is no consumer of the catalog's database this chart delivers a credential to" $consumer) }}{{- end -}}
-- { name: RASK_DATABASE_HOST, value: {{ include "lance.postgresHost" $root | quote }} }
-- { name: RASK_DATABASE_PORT, value: {{ $root.Values.postgres.port | quote }} }
-- { name: RASK_DATABASE_NAME, value: {{ required "postgres.catalog.database names the catalog's database" $c.database | quote }} }
+- { name: SJOBOD_DATABASE_HOST, value: {{ include "lance.postgresHost" $root | quote }} }
+- { name: SJOBOD_DATABASE_PORT, value: {{ $root.Values.postgres.port | quote }} }
+- { name: SJOBOD_DATABASE_NAME, value: {{ required "postgres.catalog.database names the catalog's database" $c.database | quote }} }
 {{- if eq (index $consumers $consumer).delivery "process" }}
-- { name: RASK_DATABASE_CREDENTIALS_MOUNT, value: {{ $c.credentials.mount | quote }} }
-- { name: RASK_DATABASE_ENGINE_ROLE, value: {{ include "lance.databaseEngineRole" (list $root $consumer) | quote }} }
+- { name: SJOBOD_DATABASE_CREDENTIALS_MOUNT, value: {{ $c.credentials.mount | quote }} }
+- { name: SJOBOD_DATABASE_ENGINE_ROLE, value: {{ include "lance.databaseEngineRole" (list $root $consumer) | quote }} }
 {{- else }}
-- { name: RASK_DATABASE_CREDENTIALS_DIR, value: {{ include "lance.databaseCredentialDir" $root | quote }} }
-- { name: RASK_DATABASE_CREDENTIALS_REFRESH_SECONDS, value: {{ $c.credentials.refreshSeconds | int | quote }} }
+- { name: SJOBOD_DATABASE_CREDENTIALS_DIR, value: {{ include "lance.databaseCredentialDir" $root | quote }} }
+- { name: SJOBOD_DATABASE_CREDENTIALS_REFRESH_SECONDS, value: {{ $c.credentials.refreshSeconds | int | quote }} }
 {{- end }}
-- { name: RASK_DATABASE_ROLE, value: {{ required (printf "postgres.catalog.roles.%s names the base role the %s acts as" $consumer $consumer) (index $c.roles $consumer) | quote }} }
-- { name: RASK_DATABASE_SSLMODE, value: {{ include "lance.postgresSslMode" $root }} }
+- { name: SJOBOD_DATABASE_ROLE, value: {{ required (printf "postgres.catalog.roles.%s names the base role the %s acts as" $consumer $consumer) (index $c.roles $consumer) | quote }} }
+- { name: SJOBOD_DATABASE_SSLMODE, value: {{ include "lance.postgresSslMode" $root }} }
 {{- if not $root.Values.postgres.enabled }}
-- { name: RASK_DATABASE_SSLROOTCERT, value: {{ ternary (include "lance.postgresCaFile" $root) "system" (ne (include "lance.postgresCaConfigMap" $root) "") | quote }} }
+- { name: SJOBOD_DATABASE_SSLROOTCERT, value: {{ ternary (include "lance.postgresCaFile" $root) "system" (ne (include "lance.postgresCaConfigMap" $root) "") | quote }} }
 {{- end }}
 {{- end -}}
 
 {{- define "lance.postgresSslMode" -}}{{ ternary "disable" "verify-full" (.Values.postgres.enabled | default false) }}{{- end -}}
 
-{{- define "lance.postgresCaFile" -}}/etc/rask/postgres-ca/ca.crt{{- end -}}
+{{- define "lance.postgresCaFile" -}}/etc/sjobod/postgres-ca/ca.crt{{- end -}}
 
 {{- define "lance.postgresCaConfigMap" -}}
 {{- $ca := dig "tls" "ca" dict .Values.postgres -}}
@@ -255,7 +255,7 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 
 {{- define "lance.otlpAudience" -}}{{ required "observability.identity.audience: the audience of the token each service presents to the platform's OTLP gateway" .Values.observability.identity.audience }}{{- end -}}
 
-{{- define "lance.otlpTokenFile" -}}/var/run/secrets/rask/identity/{{ include "lance.otlpAudience" . }}/token{{- end -}}
+{{- define "lance.otlpTokenFile" -}}/var/run/secrets/sjobod/identity/{{ include "lance.otlpAudience" . }}/token{{- end -}}
 
 {{- define "lance.pdb" -}}
 {{- $root := index . 0 -}}{{- $component := index . 1 }}
@@ -337,7 +337,7 @@ spec:
 {{- if not $v.auth.serviceAccountIssuerPublic }}{{- $api = include "lance.tokenVerifiers" . | fromJsonArray }}{{- end -}}
 {{- if include "lance.issuerMirrored" . }}{{- $api = append $api "issuer-mirror" }}{{- end -}}
 {{- if $v.openbao.enabled }}{{- $api = append $api "openbao" }}{{- end -}}
-{{- if not (include "rask.isRealDeployment" .) }}{{- $api = append $api "bus-signer" }}{{- end -}}
+{{- if not (include "sjobod.isRealDeployment" .) }}{{- $api = append $api "bus-signer" }}{{- end -}}
 {{- if $api -}}
 {{- $rows = append $rows (dict "name" "apiserver" "value" "networkPolicy.apiServerEgress" "rules" $v.networkPolicy.apiServerEgress "reaches" "the Kubernetes API server's endpoints, at the port a policy sees after the kubernetes Service's translation" "components" $api) -}}
 {{- end -}}
@@ -370,7 +370,7 @@ spec:
 {{- $rows = append $rows (dict "name" "service-account-issuer" "value" "auth.serviceAccountIssuerEgress" "rules" $v.auth.serviceAccountIssuerEgress "reaches" "the cluster's public ServiceAccount issuer at auth.serviceAccountIssuer" "components" $readers) -}}
 {{- end -}}
 {{- end -}}
-{{- if include "rask.isRealDeployment" . -}}
+{{- if include "sjobod.isRealDeployment" . -}}
 {{- $rows = append $rows (dict "name" "bus" "value" "nats.egress" "rules" $v.nats.egress "reaches" "the platform's NATS bus at nats.url" "components" (include "lance.busClients" . | fromJsonArray)) -}}
 {{- end -}}
 {{- toJson $rows -}}
@@ -401,7 +401,7 @@ spec:
 {{- end -}}
 
 {{- define "lance.natsUrl" -}}
-{{- required "NATS JetStream is a prerequisite: set nats.url to the bus every service and the stream Job connect to (docs/architecture/deployment.md, Prerequisites); rask never installs it" .Values.nats.url -}}
+{{- required "NATS JetStream is a prerequisite: set nats.url to the bus every service and the stream Job connect to (docs/architecture/deployment.md, Prerequisites); Sjöbod never installs it" .Values.nats.url -}}
 {{- end -}}
 
 {{- define "lance.busEnv" -}}
@@ -409,12 +409,12 @@ spec:
 {{- include "lance.busSessionUser" (list $root $user) -}}
 {{- $inbox := printf "_INBOX_%s.>" $user -}}
 {{- if not (has $inbox ((get (include "lance.natsTable" $root | fromJson) $user).subscribe | default list)) }}{{- fail (printf "nats.auth.users.%s grants the service %s no inbox of its own (%s): the bus would hand it no reply, neither the acknowledgement of a publish nor a message it pulls" $user $user $inbox) }}{{- end }}
-- { name: RASK_BUS_URL, value: {{ include "lance.natsUrl" $root | quote }} }
-- { name: RASK_BUS_USER, value: {{ $user | quote }} }
-- { name: RASK_BUS_TOKEN_FILE, value: {{ include "lance.busTokenFile" $root | quote }} }
-- { name: RASK_BUS_SESSION_SECONDS, value: {{ include "lance.busSessionSeconds" $root | quote }} }
+- { name: SJOBOD_BUS_URL, value: {{ include "lance.natsUrl" $root | quote }} }
+- { name: SJOBOD_BUS_USER, value: {{ $user | quote }} }
+- { name: SJOBOD_BUS_TOKEN_FILE, value: {{ include "lance.busTokenFile" $root | quote }} }
+- { name: SJOBOD_BUS_SESSION_SECONDS, value: {{ include "lance.busSessionSeconds" $root | quote }} }
 {{- if include "lance.busCaConfigMap" $root }}
-- { name: RASK_BUS_CA_FILE, value: {{ include "lance.busCaFile" $root | quote }} }
+- { name: SJOBOD_BUS_CA_FILE, value: {{ include "lance.busCaFile" $root | quote }} }
 {{- end }}
 {{- end -}}
 
@@ -430,7 +430,7 @@ spec:
 {{- $aud -}}
 {{- end -}}
 
-{{- define "lance.busTokenFile" -}}/var/run/secrets/rask/identity/{{ include "lance.busAudience" . }}/token{{- end -}}
+{{- define "lance.busTokenFile" -}}/var/run/secrets/sjobod/identity/{{ include "lance.busAudience" . }}/token{{- end -}}
 
 {{- define "lance.busSessionSeconds" -}}
 {{- $s := required "nats.auth.sessionSeconds is the longest a bus session lives" .Values.nats.auth.sessionSeconds -}}
@@ -441,7 +441,7 @@ spec:
 {{- $n -}}
 {{- end -}}
 
-{{- define "lance.busCaFile" -}}/etc/rask/bus-ca/ca.crt{{- end -}}
+{{- define "lance.busCaFile" -}}/etc/sjobod/bus-ca/ca.crt{{- end -}}
 
 {{- define "lance.busCaConfigMap" -}}
 {{- $ca := .Values.nats.ca | default dict -}}
@@ -549,7 +549,7 @@ spec:
 
 {{- define "lance.busConsumers" -}}
 {{- $v := .Values -}}
-{{- $mark := dict "rask.dev/release" .Release.Name -}}
+{{- $mark := dict "sjobod.dev/release" .Release.Name -}}
 {{- $out := list -}}
 {{- if $v.maintenance.enabled -}}
 {{- $queue := required "maintenance.queue is unset: upgrade with --reset-then-reuse-values, not --reuse-values" $v.maintenance.queue -}}
@@ -616,8 +616,8 @@ spec:
 - { name: OTEL_SERVICE_NAME, value: {{ $svc | quote }} }
 - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: "{{ include "lance.otlpEndpoint" $root }}" }
 - { name: OTEL_EXPORTER_OTLP_PROTOCOL, value: "http/protobuf" }
-- { name: OTEL_PYTHON_EXPORTER_OTLP_HTTP_CREDENTIAL_PROVIDER, value: "rask_service_account" }
-- { name: RASK_OTLP_TOKEN_FILE, value: {{ include "lance.otlpTokenFile" $root | quote }} }
+- { name: OTEL_PYTHON_EXPORTER_OTLP_HTTP_CREDENTIAL_PROVIDER, value: "sjobod_service_account" }
+- { name: SJOBOD_OTLP_TOKEN_FILE, value: {{ include "lance.otlpTokenFile" $root | quote }} }
 - { name: OTEL_TRACES_EXPORTER, value: "otlp" }
 - { name: OTEL_METRICS_EXPORTER, value: "otlp" }
 
@@ -630,7 +630,7 @@ spec:
 - { name: OTEL_PYTHON_DISABLED_INSTRUMENTATIONS, value: "fastapi,sqlalchemy,system_metrics" }
 - { name: OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED, value: "true" }
 - { name: OTEL_SEMCONV_STABILITY_OPT_IN, value: "http" }
-- { name: OTEL_RESOURCE_ATTRIBUTES, value: "{{ include "rask.otelResourceAttrs" $root }}" }
+- { name: OTEL_RESOURCE_ATTRIBUTES, value: "{{ include "sjobod.otelResourceAttrs" $root }}" }
 {{- end -}}
 
 {{- define "lance.preStop" -}}
@@ -645,7 +645,7 @@ lifecycle:
 {{- add $l.preStopSeconds (int (required "a service's requestDeadlineSeconds" $deadline)) (required "lifecycle.teardownSeconds" $l.teardownSeconds) -}}
 {{- end -}}
 
-{{- define "rask.shutdownArg" -}}
+{{- define "sjobod.shutdownArg" -}}
 {{- $r := . -}}{{- $g := 0 -}}
 {{- if kindIs "slice" . }}{{ $r = index . 0 }}{{ $g = index . 1 }}{{ else }}{{ $g = .Values.lifecycle.terminationGracePeriodSeconds }}{{ end -}}
 {{- $l := $r.Values.lifecycle -}}
@@ -670,12 +670,12 @@ topologySpreadConstraints:
         app.kubernetes.io/component: {{ . }}
 {{- end -}}
 
-{{- define "rask.headerLimitArgs" -}}
+{{- define "sjobod.headerLimitArgs" -}}
 - "--http=h11"
 - "--h11-max-incomplete-event-size=65536"
 {{- end -}}
 
-{{- define "rask.proxyHeaderArgs" -}}
+{{- define "sjobod.proxyHeaderArgs" -}}
 {{- $cidr := .Values.forwardedAllowIps | default "127.0.0.1" -}}
 {{- if eq (toString $cidr) "*" -}}
 {{- fail "forwardedAllowIps must not be '*': it trusts every peer, so any client can forge its own source IP via x-forwarded-for. Set it to the ingress controller's pod CIDR." -}}
@@ -761,7 +761,7 @@ securityContext:
 - { name: tmp, emptyDir: { sizeLimit: {{ .Values.security.tmpSizeLimit | default "2Gi" | quote }} } }
 {{- end -}}
 
-{{- define "rask.image" -}}
+{{- define "sjobod.image" -}}
 {{- $root := index . 0 -}}{{- $name := index . 1 -}}
 
 {{- $override := "" -}}{{- if gt (len .) 2 -}}{{- $override = index . 2 -}}{{- end -}}
@@ -785,7 +785,7 @@ securityContext:
 {{- end -}}
 
 {{- define "lance.governedAuthAck" -}}
-- { name: RASK_INSECURE_ALLOW_UNAUTHENTICATED, value: "true" }
+- { name: SJOBOD_INSECURE_ALLOW_UNAUTHENTICATED, value: "true" }
 {{- end -}}
 
 {{- define "lance.identityTokens" -}}
@@ -797,7 +797,7 @@ securityContext:
     sources:
       - serviceAccountToken: { path: token, audience: {{ . }}, expirationSeconds: 600 }
 {{- else }}
-- { name: identity-{{ . }}, mountPath: /var/run/secrets/rask/identity/{{ . }}, readOnly: true }
+- { name: identity-{{ . }}, mountPath: /var/run/secrets/sjobod/identity/{{ . }}, readOnly: true }
 {{- end }}
 {{- end }}
 {{- end -}}
@@ -838,7 +838,7 @@ securityContext:
 {{- toPrettyJson (dict "Version" "2012-10-17" "Statement" $statements) -}}
 {{- end -}}
 
-{{- /* The tagging actions are for the bucket tag `rask.warehouse`, which marks a bucket as one warehouse's. */ -}}
+{{- /* The tagging actions are for the bucket tag `sjobod.warehouse`, which marks a bucket as one warehouse's. */ -}}
 {{- define "lance.objectStorePolicy.catalog" -}}
 {{- toJson (list (dict "Sid" "TheWholeDataPlaneItGoverns" "Effect" "Allow" "Action" (list "s3:ListBucket" "s3:ListBucketVersions" "s3:GetBucketLocation" "s3:ListAllMyBuckets" "s3:GetObject" "s3:PutObject" "s3:DeleteObject" "s3:DeleteObjectVersion" "s3:AbortMultipartUpload" "s3:CreateBucket" "s3:DeleteBucket" "s3:GetBucketTagging" "s3:PutBucketTagging") "Resource" (list "arn:aws:s3:::*" "arn:aws:s3:::*/*"))) -}}
 {{- end -}}
@@ -855,13 +855,13 @@ securityContext:
 {{- define "lance.objectStoreSessionEnv" -}}
 {{- $root := index . 0 -}}{{- $prefix := index . 1 -}}{{- $component := index . 2 -}}
 {{- $identity := $root.Values.objectStore.identity -}}
-- { name: {{ $prefix }}_S3_WEB_IDENTITY_TOKEN_FILE, value: "/var/run/secrets/rask/identity/{{ include "lance.objectStoreAudience" $root }}/token" }
+- { name: {{ $prefix }}_S3_WEB_IDENTITY_TOKEN_FILE, value: "/var/run/secrets/sjobod/identity/{{ include "lance.objectStoreAudience" $root }}/token" }
 - { name: {{ $prefix }}_S3_STS_ENDPOINT, value: {{ include "lance.s3Endpoint" $root | quote }} }
 - { name: {{ $prefix }}_S3_ASSUME_ROLE_ARN, value: {{ required (printf "objectStore.identity.roleArns.%s names the role the %s token is exchanged for" $component $component) (index $identity.roleArns $component) | quote }} }
 - { name: {{ $prefix }}_S3_SESSION_SECONDS, value: {{ required "objectStore.identity.sessionSeconds is how long each store session lasts" $identity.sessionSeconds | quote }} }
 {{- end -}}
 
-{{- define "lance.objectStoreCaFile" -}}/etc/rask/object-store-ca/ca.crt{{- end -}}
+{{- define "lance.objectStoreCaFile" -}}/etc/sjobod/object-store-ca/ca.crt{{- end -}}
 
 {{- define "lance.objectStoreCaConfigMap" -}}
 {{- $ca := .Values.objectStore.ca | default dict -}}
@@ -877,7 +877,7 @@ securityContext:
 {{- $file := include "lance.objectStoreCaFile" $root -}}
 {{- with include "lance.objectStoreCaConfigMap" $root -}}
 {{- if eq $part "env" }}
-- { name: RASK_S3_CA_BUNDLE, value: {{ $file | quote }} }
+- { name: SJOBOD_S3_CA_BUNDLE, value: {{ $file | quote }} }
 - { name: SSL_CERT_FILE, value: {{ $file | quote }} }
 {{- else if eq $part "mounts" }}
 - { name: object-store-ca, mountPath: {{ dir $file }}, readOnly: true }
@@ -975,12 +975,12 @@ securityContext:
 {{- $root := index . 0 -}}{{- $part := index . 1 -}}{{- $door := index . 2 -}}
 {{- if $root.Values.auth.enabled -}}
 {{- if eq $part "env" }}
-- { name: RASK_SA_ISSUER, value: {{ required "auth.serviceAccountIssuer names the issuer of the cluster's ServiceAccount tokens, which every door verifies a service's token against; with none, no service account is admitted and no refusal says why" $root.Values.auth.serviceAccountIssuer | quote }} }
-- { name: RASK_SA_AUDIENCE, value: {{ printf "rask-%s" $door }} }
-- { name: RASK_SA_MAX_TOKEN_SECONDS, value: {{ $root.Values.auth.serviceAccountMaxTokenSeconds | quote }} }
+- { name: SJOBOD_SA_ISSUER, value: {{ required "auth.serviceAccountIssuer names the issuer of the cluster's ServiceAccount tokens, which every door verifies a service's token against; with none, no service account is admitted and no refusal says why" $root.Values.auth.serviceAccountIssuer | quote }} }
+- { name: SJOBOD_SA_AUDIENCE, value: {{ printf "sjobod-%s" $door }} }
+- { name: SJOBOD_SA_MAX_TOKEN_SECONDS, value: {{ $root.Values.auth.serviceAccountMaxTokenSeconds | quote }} }
 {{- if not $root.Values.auth.serviceAccountIssuerPublic }}
-- { name: RASK_SA_FETCH_TOKEN_FILE, value: /var/run/secrets/rask/sa-fetch/token }
-- { name: RASK_SA_CA_FILE, value: /var/run/secrets/rask/sa-fetch/ca.crt }
+- { name: SJOBOD_SA_FETCH_TOKEN_FILE, value: /var/run/secrets/sjobod/sa-fetch/token }
+- { name: SJOBOD_SA_CA_FILE, value: /var/run/secrets/sjobod/sa-fetch/ca.crt }
 {{- end }}
 {{- else if not $root.Values.auth.serviceAccountIssuerPublic }}
 {{- include "lance.saFetch" $part }}
@@ -996,7 +996,7 @@ securityContext:
       - serviceAccountToken: { path: token, expirationSeconds: 3600 }
       - configMap: { name: kube-root-ca.crt, items: [{ key: ca.crt, path: ca.crt }] }
 {{- else }}
-- { name: sa-fetch, mountPath: /var/run/secrets/rask/sa-fetch, readOnly: true }
+- { name: sa-fetch, mountPath: /var/run/secrets/sjobod/sa-fetch, readOnly: true }
 {{- end }}
 {{- end -}}
 
@@ -1144,25 +1144,25 @@ securityContext:
 
 {{- define "lance.governedOidcEnv" -}}
 {{- $root := . }}
-- { name: RASK_OIDC_ENABLED, value: "true" }
-- { name: RASK_OIDC_ISSUER, value: {{ include "lance.oidcIssuer" $root | quote }} }
+- { name: SJOBOD_OIDC_ENABLED, value: "true" }
+- { name: SJOBOD_OIDC_ISSUER, value: {{ include "lance.oidcIssuer" $root | quote }} }
 {{- if $root.Values.dex.enabled }}
-- { name: RASK_OIDC_DISCOVERY_URL, value: "http://{{ include "lance.dexHost" $root }}:{{ $root.Values.dex.port }}/dex" }
+- { name: SJOBOD_OIDC_DISCOVERY_URL, value: "http://{{ include "lance.dexHost" $root }}:{{ $root.Values.dex.port }}/dex" }
 {{- end }}
-- { name: RASK_OIDC_AUDIENCE, value: {{ include "lance.oidcAudience" $root | quote }} }
-- { name: RASK_OIDC_ALLOW_INSECURE, value: {{ ternary "true" "false" $root.Values.dex.enabled | quote }} }
-- { name: RASK_OIDC_IDP_ID, value: {{ include "lance.oidcIdpId" $root | quote }} }
+- { name: SJOBOD_OIDC_AUDIENCE, value: {{ include "lance.oidcAudience" $root | quote }} }
+- { name: SJOBOD_OIDC_ALLOW_INSECURE, value: {{ ternary "true" "false" $root.Values.dex.enabled | quote }} }
+- { name: SJOBOD_OIDC_IDP_ID, value: {{ include "lance.oidcIdpId" $root | quote }} }
 {{- with include "lance.oidcSubjectClaims" $root }}
-- { name: RASK_OIDC_SUBJECT_CLAIMS, value: {{ . | quote }} }
+- { name: SJOBOD_OIDC_SUBJECT_CLAIMS, value: {{ . | quote }} }
 {{- end }}
 {{- with include "lance.oidcConnectors" $root }}
-- { name: RASK_OIDC_CONNECTORS, value: {{ . | quote }} }
+- { name: SJOBOD_OIDC_CONNECTORS, value: {{ . | quote }} }
 {{- end }}
 {{- with include "lance.oidcClientMarker" $root }}
-- { name: RASK_OIDC_CLIENT_MARKER, value: {{ . | quote }} }
+- { name: SJOBOD_OIDC_CLIENT_MARKER, value: {{ . | quote }} }
 {{- end }}
 {{- with include "lance.oidcProviders" $root }}
-- { name: RASK_OIDC_PROVIDERS, value: {{ . | quote }} }
+- { name: SJOBOD_OIDC_PROVIDERS, value: {{ . | quote }} }
 {{- end }}
 {{- end -}}
 
@@ -1176,17 +1176,17 @@ securityContext:
 
 {{- define "lance.governedFgaEnv" -}}
 {{- $root := index . 0 }}{{- $name := index . 1 }}
-- { name: RASK_FGA_ENABLED, value: "true" }
+- { name: SJOBOD_FGA_ENABLED, value: "true" }
 {{- if include "lance.isFgaWriter" (list $root $name) }}
-- { name: RASK_FGA_API_URL, value: {{ include "lance.openfgaUrl" $root | quote }} }
-- { name: RASK_FGA_LIST_DEADLINE_SECONDS, value: {{ trimSuffix "s" (include "lance.fgaListDeadline" $root) | quote }} }
-- { name: RASK_FGA_TIMEOUT_SECONDS, value: {{ required "auth.fgaTimeoutSeconds is required" $root.Values.auth.fgaTimeoutSeconds | quote }} }
+- { name: SJOBOD_FGA_API_URL, value: {{ include "lance.openfgaUrl" $root | quote }} }
+- { name: SJOBOD_FGA_LIST_DEADLINE_SECONDS, value: {{ trimSuffix "s" (include "lance.fgaListDeadline" $root) | quote }} }
+- { name: SJOBOD_FGA_TIMEOUT_SECONDS, value: {{ required "auth.fgaTimeoutSeconds is required" $root.Values.auth.fgaTimeoutSeconds | quote }} }
 {{- include "lance.governedFgaPins" $root }}
 {{- end }}
 {{- include "lance.fgaCredential" (list $root "env" $name) }}
 {{- end -}}
 
-{{- define "lance.openfgaAudience" -}}rask-openfga{{- end -}}
+{{- define "lance.openfgaAudience" -}}sjobod-openfga{{- end -}}
 
 {{- define "lance.fgaWriters" -}}
 catalog
@@ -1214,7 +1214,7 @@ catalog
 {{- if .Values.auth.enabled -}}
 {{- if .Values.maintenance.enabled }}{{- $_ := set $out (include "lance.saSubject" (list . "maintenance")) (list "reclaimer" "reconciler") -}}{{- end -}}
 {{- if .Values.operator.enabled -}}
-{{- $name := required "operator.serviceAccount.name names the rask operator's ServiceAccount, which operator.enabled declares the estate role for" .Values.operator.serviceAccount.name -}}
+{{- $name := required "operator.serviceAccount.name names the Sjöbod operator's ServiceAccount, which operator.enabled declares the estate role for" .Values.operator.serviceAccount.name -}}
 {{- $_ := set $out (printf "kubernetes~system:serviceaccount:%s:%s" (.Values.operator.serviceAccount.namespace | default .Release.Namespace) $name) (list "operator") -}}
 {{- end -}}
 {{- end -}}
@@ -1238,7 +1238,7 @@ catalog
 {{- define "lance.fgaToken" -}}
 {{- $aud := include "lance.openfgaAudience" . -}}
 {{- if eq (first .) "env" }}
-- { name: RASK_FGA_TOKEN_FILE, value: /var/run/secrets/rask/identity/{{ $aud }}/token }
+- { name: SJOBOD_FGA_TOKEN_FILE, value: /var/run/secrets/sjobod/identity/{{ $aud }}/token }
 {{- else }}
 {{- include "lance.identityTokens" (list (first .) $aud) }}
 {{- end }}
@@ -1247,7 +1247,7 @@ catalog
 {{- define "lance.governedFgaPins" -}}
 {{- $root := . }}
 {{- with $root.Values.auth.fgaStoreId }}
-- { name: RASK_FGA_STORE_ID, value: {{ . | quote }} }
+- { name: SJOBOD_FGA_STORE_ID, value: {{ . | quote }} }
 {{- end }}
 {{- end -}}
 
@@ -1378,9 +1378,9 @@ activeDeadlineSeconds: {{ include "lance.bootstrapJobDeadlineSeconds" . }}
 {{- $seconds -}}
 {{- end -}}
 
-{{- define "lance.storeTokenFile" -}}/var/run/secrets/rask/openbao/token{{- end -}}
+{{- define "lance.storeTokenFile" -}}/var/run/secrets/sjobod/openbao/token{{- end -}}
 
-{{- define "lance.storeCaFile" -}}/etc/rask/secret-store-ca/ca.crt{{- end -}}
+{{- define "lance.storeCaFile" -}}/etc/sjobod/secret-store-ca/ca.crt{{- end -}}
 
 {{- define "lance.storeCaConfigMap" -}}
 {{- $ca := .Values.openbao.ca | default dict -}}
@@ -1394,13 +1394,13 @@ activeDeadlineSeconds: {{ include "lance.bootstrapJobDeadlineSeconds" . }}
 {{- define "lance.secretStoreEnv" -}}
 {{- $root := index . 0 -}}{{- $appId := index . 1 -}}
 {{- if hasKey (include "lance.storeLogins" $root | fromJson) $appId -}}
-- { name: RASK_SECRET_STORE_ADDR, value: {{ include "lance.vaultAddr" $root | quote }} }
-- { name: RASK_SECRET_STORE_ROLE, value: {{ include "lance.storeRole" (list $root $appId) | quote }} }
-- { name: RASK_SECRET_STORE_AUTH_MOUNT, value: {{ $root.Values.externalSecrets.kubernetesAuthPath | quote }} }
-- { name: RASK_SECRET_STORE_KV_MOUNT, value: {{ $root.Values.externalSecrets.kvMount | quote }} }
-- { name: RASK_SECRET_STORE_TOKEN_FILE, value: {{ include "lance.storeTokenFile" $root }} }
+- { name: SJOBOD_SECRET_STORE_ADDR, value: {{ include "lance.vaultAddr" $root | quote }} }
+- { name: SJOBOD_SECRET_STORE_ROLE, value: {{ include "lance.storeRole" (list $root $appId) | quote }} }
+- { name: SJOBOD_SECRET_STORE_AUTH_MOUNT, value: {{ $root.Values.externalSecrets.kubernetesAuthPath | quote }} }
+- { name: SJOBOD_SECRET_STORE_KV_MOUNT, value: {{ $root.Values.externalSecrets.kvMount | quote }} }
+- { name: SJOBOD_SECRET_STORE_TOKEN_FILE, value: {{ include "lance.storeTokenFile" $root }} }
 {{- if include "lance.storeCaConfigMap" $root }}
-- { name: RASK_SECRET_STORE_CA_FILE, value: {{ include "lance.storeCaFile" $root }} }
+- { name: SJOBOD_SECRET_STORE_CA_FILE, value: {{ include "lance.storeCaFile" $root }} }
 {{- end }}
 {{- end -}}
 {{- end -}}
@@ -1434,7 +1434,7 @@ activeDeadlineSeconds: {{ include "lance.bootstrapJobDeadlineSeconds" . }}
 
 {{- define "lance.logLevelEnv" -}}
 {{- $root := index . 0 -}}
-- { name: RASK_LOG_LEVEL, value: {{ required "observability.logLevel is unset: upgrade with --reset-then-reuse-values, not --reuse-values" $root.Values.observability.logLevel | quote }} }
+- { name: SJOBOD_LOG_LEVEL, value: {{ required "observability.logLevel is unset: upgrade with --reset-then-reuse-values, not --reuse-values" $root.Values.observability.logLevel | quote }} }
 {{- end -}}
 
 {{- define "lance.fileAuditEnv" -}}
@@ -1476,7 +1476,7 @@ activeDeadlineSeconds: {{ include "lance.bootstrapJobDeadlineSeconds" . }}
 {{- end -}}
 
 {{- define "lance.signingEnv" -}}
-{{- range (include "lance.signingIdentitiesForApp" . | splitList " " | compact) }}- { name: RASK_SIGNING_IDENTITY, value: {{ . | quote }} }{{- end }}
+{{- range (include "lance.signingIdentitiesForApp" . | splitList " " | compact) }}- { name: SJOBOD_SIGNING_IDENTITY, value: {{ . | quote }} }{{- end }}
 {{- end -}}
 
 {{- define "lance.controlSignerRoles" -}}
@@ -1492,12 +1492,12 @@ activeDeadlineSeconds: {{ include "lance.bootstrapJobDeadlineSeconds" . }}
 {{- $signers := include "lance.signingIdentities" $r | splitList " " | compact }}
 {{- if and (ne $mode "off") (not $signers) }}{{- fail (printf "signing.doors=%s but no identity signs: the doors would verify nothing" $mode) }}{{- end }}
 {{- if gt (len .) 2 }}{{- $roles := include "lance.controlSignerRoles" $r | fromJson }}{{- $signers = list }}{{- range (index . 2) }}{{- $signers = concat $signers (get $roles .) }}{{- end }}{{- $signers = $signers | uniq | sortAlpha }}{{- end }}
-- { name: RASK_SIGNATURE_DOORS, value: {{ $mode | quote }} }
-- { name: RASK_EVENT_SIGNERS, value: {{ $signers | toJson | quote }} }
-- { name: RASK_EVENT_DELEGATORS, value: {{ include "lance.delegatorIdentities" $r | splitList " " | compact | toJson | quote }} }
+- { name: SJOBOD_SIGNATURE_DOORS, value: {{ $mode | quote }} }
+- { name: SJOBOD_EVENT_SIGNERS, value: {{ $signers | toJson | quote }} }
+- { name: SJOBOD_EVENT_DELEGATORS, value: {{ include "lance.delegatorIdentities" $r | splitList " " | compact | toJson | quote }} }
 {{- end }}
 {{- if index . 1 }}
-- { name: RASK_CONTROL_SIGNER_ROLES, value: {{ include "lance.controlSignerRoles" $r | quote }} }
+- { name: SJOBOD_CONTROL_SIGNER_ROLES, value: {{ include "lance.controlSignerRoles" $r | quote }} }
 {{- end }}
 {{- end -}}
 
@@ -1526,18 +1526,18 @@ keys_shaped() { case "$1" in *,) return 1 ;; *,*) pub_shaped "${1%%,*}" && pub_s
 {{ .Values.vending.externalBlobBases | default dict | toJson }}
 {{- end }}
 
-{{- define "rask.catalogPublicPrefix" -}}/api/catalog{{- end -}}
+{{- define "sjobod.catalogPublicPrefix" -}}/api/catalog{{- end -}}
 
-{{- define "rask.lineageDatasetNamespace" -}}
+{{- define "sjobod.lineageDatasetNamespace" -}}
 {{- $host := first .Values.route.hostnames | default (printf "%s-catalog.%s" (include "lance.fullname" .) .Release.Namespace) -}}
-{{- printf "lance-namespace://%s%s" $host (include "rask.catalogPublicPrefix" .) -}}
+{{- printf "lance-namespace://%s%s" $host (include "sjobod.catalogPublicPrefix" .) -}}
 {{- end -}}
 
-{{- define "rask.apiRoutes" -}}
+{{- define "sjobod.apiRoutes" -}}
 {{- $root := . -}}
 {{- $rows := list -}}
 {{- $docs := ternary (list "/docs" "/redoc" "/openapi.json") (list) .Values.docs.enabled -}}
-{{- $rows = append $rows (dict "prefix" (include "rask.catalogPublicPrefix" $root) "component" "catalog" "service" (printf "%s-catalog" (include "lance.fullname" $root)) "port" .Values.services.catalog.port "paths" (concat (list "/v1" "/management/v1") $docs)) -}}
+{{- $rows = append $rows (dict "prefix" (include "sjobod.catalogPublicPrefix" $root) "component" "catalog" "service" (printf "%s-catalog" (include "lance.fullname" $root)) "port" .Values.services.catalog.port "paths" (concat (list "/v1" "/management/v1") $docs)) -}}
 {{- toJson $rows -}}
 {{- end -}}
 

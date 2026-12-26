@@ -372,8 +372,8 @@ def test_a_projects_door_names_its_caller_as_every_other_door_does(
     A create that declares the project as git's seeds no admin, so the project gets a record of its own.
     """
     catalog = governed_catalog
-    catalog.store.write((catalog.person("alice"), "admin", "estate:rask"))
-    catalog.store.write((catalog.person("alice"), "operator", "estate:rask"))
+    catalog.store.write((catalog.person("alice"), "admin", "estate:sjobod"))
+    catalog.store.write((catalog.person("alice"), "operator", "estate:sjobod"))
     caplog.set_level(logging.INFO, logger=AUDIT_LOGGER)
     caplog.clear()
     assert catalog.create_in_the_estate("alice", "db").status_code == 200
@@ -398,7 +398,7 @@ def test_a_projects_door_names_its_caller_as_every_other_door_does(
 
 @pytest.fixture
 def unauthenticated_catalog(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
-    """The catalog with authentication off, as `RASK_INSECURE_ALLOW_UNAUTHENTICATED` serves it."""
+    """The catalog with authentication off, as `SJOBOD_INSECURE_ALLOW_UNAUTHENTICATED` serves it."""
     for key, value in {
         "LANCE_REST_IMPL": "dir",
         "LANCE_REST_ROOT": str(tmp_path),

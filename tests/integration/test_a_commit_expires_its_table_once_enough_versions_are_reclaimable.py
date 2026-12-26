@@ -192,7 +192,7 @@ def test_a_pass_expiring_a_table_and_its_branch_asks_the_catalog_for_one_vend(
     for i in range(THRESHOLD + 1):
         lance.dataset(task.location, storage_options=store.in_clear()).insert(pa.table({"id": pa.array([20 + i], pa.int64())}))
     with psycopg.connect(postgres_database.url, autocommit=True) as superuser:
-        superuser.execute(sql.SQL("REVOKE SELECT ON rask.committed_files FROM {}").format(sql.Identifier(ROLES.maintenance)))
+        superuser.execute(sql.SQL("REVOKE SELECT ON sjobod.committed_files FROM {}").format(sql.Identifier(ROLES.maintenance)))
     with maintain_tier_door(lambda _table: task.location):
         run_table_pass(task, settings(), database=maintenance_database)
 

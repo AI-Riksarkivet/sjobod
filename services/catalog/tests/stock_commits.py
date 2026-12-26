@@ -58,8 +58,8 @@ def serve_catalog(served: Served, env: dict[str, str], monkeypatch: pytest.Monke
     for key, value in {
         "LANCE_REST_IMPL": "dir",
         "LANCE_CONTROL_EMIT_ENABLED": "false",
-        "RASK_OIDC_ENABLED": "false",
-        "RASK_FGA_ENABLED": "false",
+        "SJOBOD_OIDC_ENABLED": "false",
+        "SJOBOD_FGA_ENABLED": "false",
         **env,
     }.items():
         monkeypatch.setenv(key, value)

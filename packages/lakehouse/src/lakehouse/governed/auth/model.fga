@@ -108,7 +108,7 @@ type project
     define can_revoke_grant: security_admin
     define can_read_assignments: security_admin
 
-# The estate's root, one object: `estate:rask` (`FgaSettings.fga_root_object`). Every relation here is asked on it and
+# The estate's root, one object: `estate:sjobod` (`FgaSettings.fga_root_object`). Every relation here is asked on it and
 # never on an object a caller names. The estate-wide verbs belong on no other type: on `warehouse` they would resolve for
 # every tenant on its own bucket.
 #
@@ -149,7 +149,7 @@ type estate
         define can_finish_project_delete: owner
         # Every `/management/v1/access/*` route. It reads and writes any tuple of the estate.
         define can_administer_authz: owner
-        # `rask.requires_run` on a namespace no project owns.
+        # `sjobod.requires_run` on a namespace no project owns.
         define can_declare_unowned_run_rule: owner
         # Deregistering a table that has no uuid, and so holds no grant of its own.
         define can_deregister_unidentified_table: owner

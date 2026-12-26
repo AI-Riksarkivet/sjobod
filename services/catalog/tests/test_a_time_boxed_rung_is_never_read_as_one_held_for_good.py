@@ -104,7 +104,7 @@ def test_a_grant_replaces_the_box_its_grantee_holds_the_rung_in(estate: Any, gra
 def test_a_declared_grant_over_an_expired_box_gives_the_rung(estate: Any) -> None:  # noqa: ANN401
     """git declares a rung dave held until a time that has passed. The operator asks for a grant only when the declared-grants
     list says the rung is not held, so the list must not count one held in a box."""
-    estate.store.write((estate.person("reconciler"), "operator", "estate:rask"))
+    estate.store.write((estate.person("reconciler"), "operator", "estate:sjobod"))
     estate.ok("/management/v1/projects", "root", json={"id": PROJECT})
     operator, dave, project = estate.bearer("reconciler"), {"user": "dex~dave", "relation": "modifier"}, f"project:{PROJECT}"
     listed: list[list[tuple[str, bool]]] = []

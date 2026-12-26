@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "rask audit record, format 2.2",
+  "title": "Sjöbod audit record, format 2.2",
   "description": "One record of the `lance.audit` log scope, by its `audit.*` attributes. `audit.action` says which definition it follows.",
   "oneOf": [
     {

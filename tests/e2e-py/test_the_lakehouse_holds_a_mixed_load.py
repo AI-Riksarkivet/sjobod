@@ -1,7 +1,7 @@
 """The lakehouse serves many clients reading and writing at once, loses or doubles nothing, and keeps each door's p99 bound.
 
-Run with `make e2e-load`. It takes the estate's capacity while it runs, and scales the catalog. `RASK_LOAD_SECONDS` and
-`RASK_LOAD_WORKERS` shorten a trial, and `RASK_LOAD_REPORT` names the file the numbers are appended to.
+Run with `make e2e-load`. It takes the estate's capacity while it runs, and scales the catalog. `SJOBOD_LOAD_SECONDS` and
+`SJOBOD_LOAD_WORKERS` shorten a trial, and `SJOBOD_LOAD_REPORT` names the file the numbers are appended to.
 """
 
 import os
@@ -20,8 +20,8 @@ from scratch_tenant import Tenant, provisioned
 pytestmark = [pytest.mark.e2e, pytest.mark.load, pytest.mark.skipif(not scenario.LIVE, reason=scenario.REQUIRES)]
 
 #: How long each leg drives, and with how many workers.
-SECONDS = float(os.environ.get("RASK_LOAD_SECONDS", "600"))
-WORKERS = int(os.environ.get("RASK_LOAD_WORKERS", "16"))
+SECONDS = float(os.environ.get("SJOBOD_LOAD_SECONDS", "600"))
+WORKERS = int(os.environ.get("SJOBOD_LOAD_WORKERS", "16"))
 #: Tables each leg starts with, each holding one create's rows at version 1.
 SEED_TABLES = 32
 
@@ -29,7 +29,7 @@ SEED_TABLES = 32
 @pytest.fixture(scope="module")
 def tenant() -> Iterator[Tenant]:
     if not EDGE:
-        pytest.skip("RASK_E2E_EDGE_URL names no Gateway: the load is driven through the edge, as every client reaches it")
+        pytest.skip("SJOBOD_E2E_EDGE_URL names no Gateway: the load is driven through the edge, as every client reaches it")
     yield from provisioned("load", grants=("writer",))
 
 

@@ -21,10 +21,10 @@ async def test_the_worker_signs_in_as_its_own_user_with_its_pods_token_on_a_bus_
     that was handed anything to verify a certificate with."""
     (token := tmp_path / "bus-token").write_text("the-workers-pods-token\n")
     async with loopback_bus(None) as bus, Supervisor() as loops:
-        monkeypatch.setenv("RASK_BUS_URL", f"nats://127.0.0.1:{bus.port}")
-        monkeypatch.setenv("RASK_BUS_USER", "maintenance-worker")
-        monkeypatch.setenv("RASK_BUS_TOKEN_FILE", str(token))
-        monkeypatch.setenv("RASK_BUS_SESSION_SECONDS", "300")
+        monkeypatch.setenv("SJOBOD_BUS_URL", f"nats://127.0.0.1:{bus.port}")
+        monkeypatch.setenv("SJOBOD_BUS_USER", "maintenance-worker")
+        monkeypatch.setenv("SJOBOD_BUS_TOKEN_FILE", str(token))
+        monkeypatch.setenv("SJOBOD_BUS_SESSION_SECONDS", "300")
         settings = MaintenanceSettings()
 
         async def connect() -> None:

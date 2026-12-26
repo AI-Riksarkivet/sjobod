@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"strings"
 
-	"dagger/rask/internal/dagger"
+	"dagger/sjobod/internal/dagger"
 )
 
 // postgresValues is where the Postgres fixture pins its image, which the suite's server is read from too.
@@ -66,7 +66,7 @@ func postgresInstall(ctx context.Context, values *dagger.File) (*dagger.Director
 
 // PostgresInstall exports the development fixture's pinned Postgres server as one relocatable directory, the server
 // the offline suite's Postgres fixture runs (`make postgres` writes it to `.localbin/postgres`).
-func (m *Rask) PostgresInstall(
+func (m *Sjobod) PostgresInstall(
 	ctx context.Context,
 	// +defaultPath="/deploy/fixtures/postgres/chart/values.yaml"
 	// +optional

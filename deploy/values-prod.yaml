@@ -17,7 +17,7 @@ podDisruptionBudget:
   minAvailable: 1
 
 # Name the platform's OpenFGA in `auth.fgaApiUrl` (https) with `auth.fgaEgress`. It must admit each client's projected
-# `rask-openfga` ServiceAccount token, by OIDC, for the subjects `lance.openfgaSubjects` lists. Every governed call fails
+# `sjobod-openfga` ServiceAccount token, by OIDC, for the subjects `lance.openfgaSubjects` lists. Every governed call fails
 # while it is down.
 openfga:
   enabled: false

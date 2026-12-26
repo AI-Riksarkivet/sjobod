@@ -1,7 +1,7 @@
 <script lang="ts">
 	// For how long a table's old versions are kept, with the controls to set, edit and remove a policy of its own, and the
 	// removal of old versions now. A policy also sets when the due list names the table for a compaction or an index update,
-	// which rask never makes itself.
+	// which Sjöbod never makes itself.
 	import { Trash2 } from '@lucide/svelte';
 	import * as Alert from '@ui-kit/core/alert';
 	import { Button } from '@ui-kit/core/button';

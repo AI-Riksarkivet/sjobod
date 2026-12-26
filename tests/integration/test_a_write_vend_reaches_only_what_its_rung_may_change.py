@@ -75,8 +75,8 @@ def estate(moto_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, catal
     bucket = f"vended-{uuid.uuid4().hex[:10]}"
     s3 = boto3.client("s3", endpoint_url=moto_url, aws_access_key_id="test", aws_secret_access_key="test", region_name="us-east-1")
     s3.create_bucket(Bucket=bucket)
-    token = tmp_path / "projected-rask-object-store-token"
-    token.write_text("projected-for-rask-object-store")
+    token = tmp_path / "projected-sjobod-object-store-token"
+    token.write_text("projected-for-sjobod-object-store")
     for key, value in {
         "LANCE_REST_IMPL": "dir",
         "LANCE_REST_ROOT": f"s3://{bucket}",
@@ -321,7 +321,7 @@ def test_the_catalog_ends_a_trash_record_whose_place_holds_nothing(estate: _Esta
 
     assert (ended.status_code, seeding.read_trash(estate.database_url, uuid), seeding.table_at(estate.database_url, location)) == (200, None, None), ended.text
     with psycopg.connect(estate.database_url) as connection:
-        assert connection.execute("SELECT topic, body FROM rask.events_owed WHERE state = 'owed'").fetchall() == []
+        assert connection.execute("SELECT topic, body FROM sjobod.events_owed WHERE state = 'owed'").fetchall() == []
 
 
 #: The name of a final manifest, in either of Lance's naming schemes. Only the catalog may write one.

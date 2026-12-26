@@ -47,9 +47,9 @@ name = "ty type check"
 # source tree. `uvx` honours an inherited VIRTUAL_ENV, and a shell activated in the main checkout
 # keeps pointing there after `cd` into a worktree — so ty resolved every workspace package from the
 # MAIN checkout's editable installs while reading the worktree's own files. Measured 2026-08-05: a
-# commit in `rask-ingest` failed on a module member missing from `service_kit.governed`, citing
-# `/home/blackwell/Desktop/rask/packages/...` — a symbol that exists in the worktree and not in main. Both failure directions are real: phantom errors for anything added in
-# the worktree, and silence for anything it broke. uv warns about the mismatch and ignores the
+# commit failed on a module member missing from a package, cited at its path in the main checkout, for
+# a symbol that exists in the worktree and not in main. Both failure directions are real: phantom errors
+# for anything added in the worktree, and silence for anything it broke. uv warns about the mismatch and ignores the
 # variable, so dropping it keeps the warning out of the hook's output.
 # `uv run --frozen`, never `uvx`: the gate runs the ty the root lock pins, the same one `make typecheck`
 # and `dagger call typecheck` run. `uvx ty` resolves the newest release, so a ty release could fail every

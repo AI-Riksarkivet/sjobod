@@ -33,7 +33,7 @@ _CLUSTER_BOUND: Final = ("AUTHN_", "HTTP_", "GRPC_", "PLAYGROUND_", "METRICS_", 
 
 def _chart_settings() -> dict[str, str]:
     """The `OPENFGA_*` settings the chart renders on the OpenFGA server, less those that bind it to its cluster."""
-    (server,) = [c for workload, name, c in containers(render(*DEFAULT_ARGS)) if workload == "Deployment/rask-openfga" and name == "openfga"]
+    (server,) = [c for workload, name, c in containers(render(*DEFAULT_ARGS)) if workload == "Deployment/sjobod-openfga" and name == "openfga"]
     return {key: value for key, value in env_of(server).items() if key.startswith("OPENFGA_") and not key.removeprefix("OPENFGA_").startswith(_CLUSTER_BOUND)}
 
 

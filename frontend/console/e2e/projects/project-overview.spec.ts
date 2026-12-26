@@ -143,7 +143,7 @@ test('a project the reader cannot see reads as missing or not theirs, never as a
 	// Its lists answer the same, still under their own names.
 	await page.goto('/projects/secret/tables');
 	await expect(page.getByTestId('project-not-visible')).toBeVisible();
-	await expect(page).toHaveTitle('Tables · secret · rask');
+	await expect(page).toHaveTitle('Tables · secret · Sjöbod');
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Tables');
 });
 

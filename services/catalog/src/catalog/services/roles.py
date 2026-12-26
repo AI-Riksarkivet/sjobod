@@ -1,4 +1,4 @@
-"""A project's roles, as rows of `rask.roles`.
+"""A project's roles, as rows of `sjobod.roles`.
 
 A role exists while its row stands. Grants name it by uuid, so a role made again under an old name inherits nothing. Its name
 is unique within its project.

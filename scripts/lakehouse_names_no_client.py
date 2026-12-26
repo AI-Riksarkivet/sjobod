@@ -62,7 +62,7 @@ def pattern(names: set[str]) -> re.Pattern[str]:
     # In order: a path, an account or object, an import, a backticked name, a possessive, a dotted module, a module file, a
     # path inside its tree, an image and tag, a versioned name, "<name> service".
     forms = (
-        r"{path}{s}\b", r"\b(?:sa|rask(?:-[a-z0-9]+)*)-{s}\b", r"\bservices\.{s}\b", r"`{s}`", r"\b{s}'s\b",
+        r"{path}{s}\b", r"\b(?:sa|sjobod(?:-[a-z0-9]+)*)-{s}\b", r"\bservices\.{s}\b", r"`{s}`", r"\b{s}'s\b",
         r"\b{s}\.[a-z_]+\.[a-z_]", r"\b{s}\.py\b", r"\b{s}/\w+(?:/|\.py\b)", r"\b{s}:\w[\w.-]*", r"\b{s}-\d", r"\b{s} {role}\b",
     )  # fmt: skip
     named = [form.format(path=path, s=spelled(n), role=role) for n in names & AMBIGUOUS for form in forms]

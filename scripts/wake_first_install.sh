@@ -8,7 +8,7 @@
 # Postgres can issue. Nobody tells the waiting side that its turn has come: the External Secrets Operator (v2.10.0) asks
 # again after up to 7 minutes, and the kubelet looks for a missing mount again after up to 2.
 set -uo pipefail
-RELEASE="${1:-rask}"
+RELEASE="${1:-sjobod}"
 LIMIT="${LIMIT:-600}"
 K=(kubectl ${NAMESPACE:+--namespace "$NAMESPACE"})
 # The release and the fixtures that wait for it.
@@ -56,7 +56,7 @@ look_again
 
 until_it_is --for=condition=Available "deploy/$RELEASE-openbao"
 "${K[@]}" wait --for=condition=Ready "secretstore/$RELEASE-vault" --timeout=1s >/dev/null 2>&1 ||
-  "${K[@]}" annotate secretstore "$RELEASE-vault" "rask.dev/store-seeded=$(date +%s)" --overwrite >/dev/null
+  "${K[@]}" annotate secretstore "$RELEASE-vault" "sjobod.dev/store-seeded=$(date +%s)" --overwrite >/dev/null
 until_it_is --for=condition=Ready "secretstore/$RELEASE-vault"
 # Not the certificate of a client's own database: it comes from the client's namespace, once the client is installed.
 ask_again "@.spec.secretStoreRef.name==\"$RELEASE-vault\""

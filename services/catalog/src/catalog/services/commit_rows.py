@@ -1,7 +1,7 @@
 """The rows the commit reconciler works from: each commit's author, the commits about to be made, and how far it has read.
 
 They are keyed by the table's uuid and deleted with its row, so a rename keeps them and a new table under the same name
-inherits none. A re-announcement is signed only for the author recorded here (ADR 0187): the `rask.author` in a version's
+inherits none. A re-announcement is signed only for the author recorded here (ADR 0187): the `sjobod.author` in a version's
 transaction properties can be written by anyone who can put a manifest in the store.
 """
 

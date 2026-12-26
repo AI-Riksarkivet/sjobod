@@ -4,8 +4,8 @@
 set -euo pipefail
 
 # The deployed estate, unless the caller names another context.
-: "${RASK_EXPECT_CONTEXT:=default}"
-export RASK_EXPECT_CONTEXT
+: "${SJOBOD_EXPECT_CONTEXT:=default}"
+export SJOBOD_EXPECT_CONTEXT
 
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"

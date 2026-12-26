@@ -747,10 +747,10 @@ def test_a_namespace_whose_create_answer_was_lost_is_ended_by_the_catalog(estate
     left = {held[1] for held in estate.store.naming([standing]).get(standing, set())}
 
     with psycopg.connect(catalog_database.url, autocommit=True) as superuser:
-        superuser.execute("UPDATE rask.events_owed SET owed_at = owed_at - %s WHERE state = 'intended'", (2 * LEASE,))
+        superuser.execute("UPDATE sjobod.events_owed SET owed_at = owed_at - %s WHERE state = 'intended'", (2 * LEASE,))
         assert estate.catalog.portal is not None
         estate.catalog.portal.call(events_relay.tick, Tick(app_of(estate.catalog), get_settings()))
-        rows = superuser.execute("SELECT count(*) FROM rask.events_owed").fetchone()
+        rows = superuser.execute("SELECT count(*) FROM sjobod.events_owed").fetchone()
 
     ended = {held[1] for held in estate.store.naming([standing]).get(standing, set())}
     assert (left, ended, rows) == ({"owner", "parent"}, {"owner", "parent", "child"}, (0,))

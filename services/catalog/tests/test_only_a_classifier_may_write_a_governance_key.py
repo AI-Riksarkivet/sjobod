@@ -17,7 +17,7 @@ from lakehouse.governed.audit import AUDIT_LOGGER
 
 
 TABLE = "/v1/table/lance_catalog$db$t"
-KEY = "rask.classification"
+KEY = "sjobod.classification"
 
 _CLEAR_BY_NULL = [{"path": "payload", "metadata": {KEY: None}}]
 _CLEAR_BY_REPLACE = [{"path": "payload", "metadata": {}, "replace": True}]

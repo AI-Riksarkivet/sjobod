@@ -21,8 +21,8 @@ _PLANTED: Final = frozendict(
         "docs/hyphen.md": "Built at Riks-arkivet.\n",
         "docs/cyrillic.md": "Rіksarkivet\n",
         "README.md": (
-            "https://github.com/AI-Riksarkivet/rask and `gh issue list -R AI-Riksarkivet/rask`\n"
-            "https://ai-riksarkivet.github.io/rask/ and ghcr.io/ai-riksarkivet/lance-rest-catalog\n"
+            "https://github.com/AI-Riksarkivet/sjobod and `gh issue list -R AI-Riksarkivet/sjobod`\n"
+            "https://ai-riksarkivet.github.io/sjobod/ and ghcr.io/ai-riksarkivet/lance-rest-catalog\n"
             '"@ui-kit/core": "github:AI-Riksarkivet/ui#abc", "AI-Riksarkivet-ui-efac05b"\n'
             'REGISTRY = "ghcr.io/ai-riksarkivet"\n'
             "Copyright 2026 AI-Riksarkivet\n"

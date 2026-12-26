@@ -142,7 +142,7 @@ def forgeries(captured: Captured, byo_tenant: Tenant, byo_run: ScenarioRun) -> F
     insert = [
         message
         for message in captured.lineage
-        if tables_of(message.event) == {byo_run.cleaned_table} and facets_of(message.event).get("rask_lance", {}).get("operation") == "insert"
+        if tables_of(message.event) == {byo_run.cleaned_table} and facets_of(message.event).get("sjobod_lance", {}).get("operation") == "insert"
     ]
     grant = next((message for message in _grants_to(captured, pipeline) if _named(message.event) == byo_tenant.raw), None)
     assert insert and grant, "the capture holds no cleaned insert or no grant to the pipeline to forge"
@@ -150,9 +150,9 @@ def forgeries(captured: Captured, byo_tenant: Tenant, byo_run: ScenarioRun) -> F
     forged_run = str(uuid.uuid4())
     run_event = copy.deepcopy(insert[0].event)
     run_event["run"]["runId"] = forged_run
-    del run_event["run"]["facets"]["rask_signature"]
+    del run_event["run"]["facets"]["sjobod_signature"]
     forged_grant = uuid.uuid4().hex
-    control_event = {key: value for key, value in grant.event.items() if key != "rask_signature"} | {"event_id": forged_grant}
+    control_event = {key: value for key, value in grant.event.items() if key != "sjobod_signature"} | {"event_id": forged_grant}
 
     cursor = head(pipeline)
     lineage_envelope, lineage_id = _forged(insert[0], run_event)
@@ -195,8 +195,8 @@ def test_the_catalog_announced_each_event_as_the_person_who_called_its_door(capt
     announced = {
         message.seq: (
             message.event.get("actor") in people,
-            (message.event.get("rask_signature") or {}).get("identity"),
-            (message.event.get("rask_signature") or {}).get("onBehalfOf"),
+            (message.event.get("sjobod_signature") or {}).get("identity"),
+            (message.event.get("sjobod_signature") or {}).get("onBehalfOf"),
         )
         for message in captured.control
     }

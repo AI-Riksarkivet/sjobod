@@ -600,7 +600,7 @@ def audit_schema() -> dict[str, Any]:
     refs, definitions = models_json_schema([(model, "validation") for model in RECORDS.values()], schema_generator=_LeftOutNeverNull)
     return {
         "$schema": GenerateJsonSchema.schema_dialect,
-        "title": f"rask audit record, format {AUDIT_FORMAT}",
+        "title": f"Sjöbod audit record, format {AUDIT_FORMAT}",
         "description": "One record of the `lance.audit` log scope, by its `audit.*` attributes. `audit.action` says which definition it follows.",
         "oneOf": [refs[(model, "validation")] for model in RECORDS.values()],
         **definitions,

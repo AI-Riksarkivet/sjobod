@@ -28,9 +28,9 @@ _OVERLAYS: dict[str, tuple[str, ...]] = {
 #: (`search_path`), so those two are matched by their own objects, identities and routes.
 _CLIENTS: dict[str, re.Pattern[str]] = {
     "annotator": re.compile(r"annotator|-assist"),
-    "media": re.compile(r"viewer|rask-search|sa-search|media-s3|media-corpus|/api/explorer|corpus", re.IGNORECASE),
+    "media": re.compile(r"viewer|sjobod-search|sa-search|media-s3|media-corpus|/api/explorer|corpus", re.IGNORECASE),
     "flows": re.compile(r"\bflows\b"),
-    "zones": re.compile(r"\bweb-(?!console\b)[a-z]+\b|rask-web\b|sa-web\b|frontend-session|oidc-client|RASK_EDGE_URL|SESSION_SECRET"),
+    "zones": re.compile(r"\bweb-(?!console\b)[a-z]+\b|sjobod-web\b|sa-web\b|frontend-session|oidc-client|SJOBOD_EDGE_URL|SESSION_SECRET"),
     "compute": re.compile(r"^compute$|[-_]compute\b|\bcompute[-_]|\bcompute (?:fixture|service|release)|/api/(?:ray|serve)\b", re.IGNORECASE),
     "ray": re.compile(r"(?<![a-z])ray(?![a-z])|kuberay|ray(?:auth|dashboard|cluster|service|job)", re.IGNORECASE),
     "kueue": re.compile(r"kueue", re.IGNORECASE),

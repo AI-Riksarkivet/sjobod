@@ -25,8 +25,8 @@ def test_the_model_hook_presents_its_token_and_fails_when_refused(
 
     with openfga(BY_NAME, recorded, token_file=admitted) as url:
         monkeypatch.setenv("FGA_API_URL", url)
-        monkeypatch.setenv("RASK_FGA_TOKEN_FILE", str(token))
-        monkeypatch.delenv("RASK_FGA_STORE_ID", raising=False)
+        monkeypatch.setenv("SJOBOD_FGA_TOKEN_FILE", str(token))
+        monkeypatch.delenv("SJOBOD_FGA_STORE_ID", raising=False)
         code = write_model.main()
 
     assert (code, recorded.refused) == outcome, capsys.readouterr()
@@ -40,8 +40,8 @@ def test_the_model_hook_fails_when_it_cannot_read_its_token(tmp_path: Path, monk
 
     with openfga(BY_NAME, recorded, token_file=admitted) as url:
         monkeypatch.setenv("FGA_API_URL", url)
-        monkeypatch.setenv("RASK_FGA_TOKEN_FILE", str(tmp_path / "never-projected"))
-        monkeypatch.delenv("RASK_FGA_STORE_ID", raising=False)
+        monkeypatch.setenv("SJOBOD_FGA_TOKEN_FILE", str(tmp_path / "never-projected"))
+        monkeypatch.delenv("SJOBOD_FGA_STORE_ID", raising=False)
         with pytest.raises(IdentityTokenUnavailableError, match="never-projected"):
             write_model.main()
 

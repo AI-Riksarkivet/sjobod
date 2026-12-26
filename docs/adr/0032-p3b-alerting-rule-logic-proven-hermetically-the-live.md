@@ -1,7 +1,7 @@
 # 0032. P3b — alerting: rule logic proven hermetically; the live transport is a drill
 
 **Status:** accepted, amended by [ADR 0153](0153-the-app-chart-is-the-product.md) (the evaluator and the receiver are the
-platform's; rask ships the rules).
+platform's; Sjöbod ships the rules).
 
 **Decision.** The alert rules are `deploy/alerting/rules.yml`, and three proofs cover three failures:
 

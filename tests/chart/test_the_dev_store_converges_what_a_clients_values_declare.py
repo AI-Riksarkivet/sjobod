@@ -25,7 +25,7 @@ from tests.postgres_server import SUPERUSER, PostgresServer
 
 
 BAO = shutil.which("bao") or str(REPO / ".localbin" / "bao")
-CLIENTS_CONFIG = "rask-openbao-clients"
+CLIENTS_CONFIG = "sjobod-openbao-clients"
 
 
 class Store(BaseModel):
@@ -209,30 +209,30 @@ def test_a_clients_values_file_declares_its_store_objects_and_dropping_it_remove
         (tmp_path / "beta.yaml").write_text(yaml.safe_dump({"clients": beta_copies}))
         rendered = render_fixture("openbao", "-f", str(theirs), "-f", str(tmp_path / "beta.yaml"))
         stores = {d["metadata"]["name"]: d["spec"]["provider"]["kubernetes"] for d in rendered if d["kind"] == "SecretStore"}
-        copies = {d["metadata"]["name"]: d["spec"] for d in rendered if d["kind"] == "ExternalSecret" and d["metadata"]["name"] != "rask-openbao-root"}
+        copies = {d["metadata"]["name"]: d["spec"] for d in rendered if d["kind"] == "ExternalSecret" and d["metadata"]["name"] != "sjobod-openbao-root"}
         assert {name: (k["remoteNamespace"], k["auth"]["serviceAccount"]["name"]) for name, k in stores.items()} == {
-            "rask-openbao-client-cas-acme": ("acme", "rask-openbao-client-cas-acme"),
-            "rask-openbao-client-cas-beta": ("beta", "rask-openbao-client-cas-beta"),
+            "sjobod-openbao-client-cas-acme": ("acme", "sjobod-openbao-client-cas-acme"),
+            "sjobod-openbao-client-cas-beta": ("beta", "sjobod-openbao-client-cas-beta"),
         }
         assert {
             name: (c["secretStoreRef"]["name"], c["target"]["name"], [(e["secretKey"], e["remoteRef"]) for e in c["data"]]) for name, c in copies.items()
         } == {
-            "rask-openbao-client-cas-acme": (
-                "rask-openbao-client-cas-acme",
-                "rask-openbao-client-cas-acme",
+            "sjobod-openbao-client-cas-acme": (
+                "sjobod-openbao-client-cas-acme",
+                "sjobod-openbao-client-cas-acme",
                 [("acme.main.pem", {"key": "acme-postgres-ca", "property": "ca.crt"})],
             ),
-            "rask-openbao-client-cas-beta": (
-                "rask-openbao-client-cas-beta",
-                "rask-openbao-client-cas-beta",
+            "sjobod-openbao-client-cas-beta": (
+                "sjobod-openbao-client-cas-beta",
+                "sjobod-openbao-client-cas-beta",
                 [("beta.main.pem", {"key": "beta-ca", "property": "ca.crt"})],
             ),
         }
         (deployment,) = [d for d in rendered if d["kind"] == "Deployment"]
         (mounted,) = [v for v in deployment["spec"]["template"]["spec"]["volumes"] if v["name"] == "client-cas"]
         assert mounted["projected"]["sources"] == [
-            {"secret": {"name": "rask-openbao-client-cas-acme", "optional": True}},
-            {"secret": {"name": "rask-openbao-client-cas-beta", "optional": True}},
+            {"secret": {"name": "sjobod-openbao-client-cas-acme", "optional": True}},
+            {"secret": {"name": "sjobod-openbao-client-cas-beta", "optional": True}},
         ]
         (tmp_path / "cas" / "acme.main.pem").write_text(
             "-----BEGIN PRIVATE KEY-----\nMC4CAQ==\n-----END PRIVATE KEY-----\n" + Path(postgres.ca_file).read_text()
@@ -346,7 +346,7 @@ def _connection(**fields: object) -> dict:
         ),
         pytest.param({"policies": {"p": {"clients/acme/*": ["update"]}}}, "the store alone writes an engine's config", id="a-write-on-a-glob-over-its-engines"),
         pytest.param(
-            {"roles": {"r": {"serviceAccount": "a", "audience": "x", "policies": ["rask-catalog"]}}}, "no policy of this client's", id="anothers-policy"
+            {"roles": {"r": {"serviceAccount": "a", "audience": "x", "policies": ["sjobod-catalog"]}}}, "no policy of this client's", id="anothers-policy"
         ),
         pytest.param(
             {

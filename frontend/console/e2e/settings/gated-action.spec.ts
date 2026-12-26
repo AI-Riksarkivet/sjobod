@@ -95,7 +95,7 @@ test('the route: a non-admin is refused /settings/access WITH the reason, not a 
 		await page.goto(path);
 		const heading = `You don’t have access to ${area}`;
 		await expect(page.getByRole('heading', { level: 1 })).toHaveText(heading);
-		await expect(page).toHaveTitle(`${heading} · rask`);
+		await expect(page).toHaveTitle(`${heading} · Sjöbod`);
 	}
 });
 

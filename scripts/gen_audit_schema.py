@@ -15,7 +15,7 @@ _DOCUMENT = Path(__file__).resolve().parents[1] / "docs" / "audit-records.schema
 
 def main() -> None:
     schema = audit_schema()
-    _DOCUMENT.write_text(json.dumps(schema, indent=2) + "\n", encoding="utf-8")
+    _DOCUMENT.write_text(json.dumps(schema, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"wrote docs/{_DOCUMENT.name} ({len(schema['oneOf'])} actions)")
 
 

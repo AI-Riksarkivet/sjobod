@@ -1,6 +1,6 @@
 """What a table's writer may not change: the platform's own schema metadata, and the table's primary key.
 
-Schema metadata under `lineage.*` and `rask.*` is the platform's claim about the table, so every door refuses a write to
+Schema metadata under `lineage.*` and `sjobod.*` is the platform's claim about the table, so every door refuses a write to
 it. The primary key is refused here because Lance does not refuse it: on pylance 12, dropping the key column, re-typing
 it (even to the same type) or dropping a struct that holds it is accepted and leaves a table with no key. Lance itself
 refuses a nullable key and a change to the key's field metadata.
@@ -45,7 +45,7 @@ def refuse_reserved_keys(keys: Iterable[str | bytes], *, door: str) -> None:
 
 
 def field_labels(schema: pa.Schema) -> dict[str, dict[str, str]]:
-    """The `rask.*` metadata of each field that has any, by the field's dotted path."""
+    """The `sjobod.*` metadata of each field that has any, by the field's dotted path."""
     found: dict[str, dict[str, str]] = {}
 
     def walk(field: pa.Field, prefix: str) -> None:

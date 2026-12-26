@@ -34,7 +34,7 @@ def narrow_catalog(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[
 
     limits = {"LANCE_MAX_BODY_BYTES": str(_LIMIT), "LANCE_MAX_CONCURRENT_WRITE_BYTES": str(_LIMIT)}
     # A connection for each of the two writes, and one for what the process itself asks.
-    wiring = {"LANCE_REST_IMPL": "dir", "LANCE_REST_ROOT": str(tmp_path / "root"), "RASK_DATABASE_POOL_SIZE": "3"}
+    wiring = {"LANCE_REST_IMPL": "dir", "LANCE_REST_ROOT": str(tmp_path / "root"), "SJOBOD_DATABASE_POOL_SIZE": "3"}
     keys = {"LANCE_S3_ACCESS_KEY_ID": "test", "LANCE_S3_SECRET_ACCESS_KEY": "test"}
     try:
         with pytest.MonkeyPatch.context() as narrowed:
@@ -105,7 +105,7 @@ def test_a_write_whose_rows_would_take_those_held_past_the_bytes_is_refused_unti
 
     with psycopg.connect(catalog_database.url) as holder, ThreadPoolExecutor(max_workers=2) as pool:
         # The write waits here holding its rows.
-        holder.execute(sql.SQL("LOCK TABLE rask.{} IN SHARE MODE").format(sql.Identifier(waits_on)))
+        holder.execute(sql.SQL("LOCK TABLE sjobod.{} IN SHARE MODE").format(sql.Identifier(waits_on)))
         first = pool.submit(_send, client, "first", door, body, str(uuid.uuid4()))
         until_waiting_on_a_lock(catalog_database, 1, unless=first.done)
         second = pool.submit(_send, client, "second", door, body, key)
@@ -152,7 +152,7 @@ def test_rows_beside_a_held_write_count_for_what_they_take_beyond_their_bytes(
         return client.post(f"/v1/table/lance_catalog$db$second/{door}", content=content, headers=headers)
 
     with psycopg.connect(catalog_database.url) as holder, ThreadPoolExecutor(max_workers=1) as pool:
-        holder.execute("LOCK TABLE rask.idempotency_keys IN SHARE MODE")
+        holder.execute("LOCK TABLE sjobod.idempotency_keys IN SHARE MODE")
         first = pool.submit(_send, client, "first", "create", encode_arrow_stream(_numbers(_ROWS, pa.int64())), str(uuid.uuid4()))
         until_waiting_on_a_lock(catalog_database, 1, unless=first.done)
         answered = write()

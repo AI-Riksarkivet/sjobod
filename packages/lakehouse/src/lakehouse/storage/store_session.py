@@ -216,7 +216,7 @@ def key_pair_in_force(identity: WebIdentity | None, env_pair: S3KeyPair) -> S3Ke
         return held_session(identity)
     if secret_store_configured():
         raise StoreCredentialUnavailableError(
-            "a process with a secret store (RASK_SECRET_STORE_ADDR) signs with its ServiceAccount token alone, and projects none"
+            "a process with a secret store (SJOBOD_SECRET_STORE_ADDR) signs with its ServiceAccount token alone, and projects none"
         )
     return env_pair
 
@@ -244,7 +244,7 @@ def require_one_store_identity(identity: WebIdentity | None, *, env_pair: S3KeyP
 
 
 #: What an operator sets to let a service sign with a static key pair from its environment.
-_STATIC_KEY_ACKNOWLEDGEMENT: Final = "RASK_INSECURE_ALLOW_STATIC_STORE_KEY"
+_STATIC_KEY_ACKNOWLEDGEMENT: Final = "SJOBOD_INSECURE_ALLOW_STATIC_STORE_KEY"
 
 
 def require_env_pair(settings: StoreIdentitySettings, *, prefix: str) -> None:
@@ -259,7 +259,7 @@ def require_env_pair(settings: StoreIdentitySettings, *, prefix: str) -> None:
     """
     if secret_store_configured():
         raise ValueError(
-            f"a service with a secret store (RASK_SECRET_STORE_ADDR) signs with its ServiceAccount token alone: set {prefix}_S3_WEB_IDENTITY_TOKEN_FILE"
+            f"a service with a secret store (SJOBOD_SECRET_STORE_ADDR) signs with its ServiceAccount token alone: set {prefix}_S3_WEB_IDENTITY_TOKEN_FILE"
         )
     env_pair = settings.env_pair
     if not env_pair.access_key_id:
@@ -293,7 +293,7 @@ class StoreIdentitySettings(BaseSettings):
     #: The STS the token is exchanged at; required with a token.
     s3_sts_endpoint: str | None = None
     #: The role AWS assumes. RustFS ignores it, but boto3 requires one.
-    s3_assume_role_arn: str = "arn:aws:iam::000000000000:role/rask"
+    s3_assume_role_arn: str = "arn:aws:iam::000000000000:role/sjobod"
     #: How long a session lasts; it is renewed at half its life.
     s3_session_seconds: SessionSeconds = 3600
     #: The static pair to sign with where no token is projected.

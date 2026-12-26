@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"dagger/rask/internal/dagger"
+	"dagger/sjobod/internal/dagger"
 )
 
 // chartsBaseImage is Debian because scripts/prod_render_check.sh needs GNU grep, awk and bash, not busybox.
@@ -75,7 +75,7 @@ func helmBinary() *dagger.File {
 
 // chartsBase is the container of the chart gates: make, the pinned helm, promtool, helm-docs and helm-schema, and the
 // source without `.localbin`, whose binaries the make targets could otherwise run.
-func (m *Rask) chartsBase(src *dagger.Directory) *dagger.Container {
+func (m *Sjobod) chartsBase(src *dagger.Directory) *dagger.Container {
 	return dag.Container().
 		From(chartsBaseImage).
 		WithExec([]string{"apt-get", "update"}).
@@ -103,7 +103,7 @@ func (m *Rask) chartsBase(src *dagger.Directory) *dagger.Container {
 
 // Charts runs the chart's gates: helm lint, the renders and what they must hold, the production overlay's render check,
 // the alert rules under promtool, and whether the generated chart docs are current. It stops at the first failure.
-func (m *Rask) Charts(
+func (m *Sjobod) Charts(
 	ctx context.Context,
 	// +defaultPath="/"
 	// +optional
@@ -121,7 +121,7 @@ func (m *Rask) Charts(
 		// Git ignores chart/charts/, so a fresh checkout has no subcharts and no render succeeds.
 		WithExec([]string{"make", "k3s-deps"}).
 		// `helm lint` exits 0 on a chart whose `required` guards refuse every render.
-		WithExec([]string{"sh", "-c", "helm template rask chart " + renderArgs + " >/dev/null"}).
+		WithExec([]string{"sh", "-c", "helm template sjobod chart " + renderArgs + " >/dev/null"}).
 		WithExec([]string{"bash", "-c", networkPolicyGate}).
 		WithExec([]string{"bash", "-c", securityGate}).
 		WithExec([]string{"make", "prod-render-check"}).
@@ -133,7 +133,7 @@ func (m *Rask) Charts(
 // renderArgs is the least a real deployment must state for the chart to render: each argument answers a guard in
 // chart/templates that refuses the render without it. Naming `image.repository` is what makes it a real deployment;
 // tests/chart renders with `image.localImages` instead. The addresses are documentation ranges and example.com names.
-const renderArgs = "--set image.repository=ghcr.io/example/rask " +
+const renderArgs = "--set image.repository=ghcr.io/example/sjobod " +
 	"--set-string image.tags.lance-rest-catalog=1.2.3 --set-string image.tags.web-console=1.2.3 " +
 	"--set-string nats.url=tls://nats.example.com:4222 " +
 	"--set route.parentRefs[0].name=edge --set route.parentRefs[0].namespace=edge-system " +
@@ -159,7 +159,7 @@ const renderArgs = "--set image.repository=ghcr.io/example/rask " +
 	"--set-string postgres.externalHost=pg.example.com " +
 	"--set postgres.egress[0].to[0].ipBlock.cidr=198.51.100.40/32 " +
 	"--set postgres.egress[0].ports[0].port=5432 " +
-	"--set-string openfga.podAnnotations.rask\\\\.dev/openfga-datastore=pg.example.com:5432/openfga " +
+	"--set-string openfga.podAnnotations.sjobod\\\\.dev/openfga-datastore=pg.example.com:5432/openfga " +
 	"--set objectStore.egress[0].to[0].ipBlock.cidr=203.0.113.20/32 " +
 	"--set objectStore.egress[0].ports[0].port=443 " +
 	"--set nats.egress[0].to[0].ipBlock.cidr=198.51.100.30/32 " +
@@ -172,7 +172,7 @@ const renderArgs = "--set image.repository=ghcr.io/example/rask " +
 const networkPolicyGate = `set -euo pipefail
 RENDER_ARGS="` + renderArgs + `"
 # Comment lines are dropped, so no check below is met, or failed, by a comment.
-render() { helm template rask chart $RENDER_ARGS "$@" | grep -v '^[[:space:]]*#'; }
+render() { helm template sjobod chart $RENDER_ARGS "$@" | grep -v '^[[:space:]]*#'; }
 # A render goes to a file first, so that one that fails stops the script: in '$(render | grep -c X || true)' it would count
 # as no X. The Deployment shows that something was rendered.
 render --set networkPolicy.enabled=false > /tmp/np-off.yaml
@@ -191,7 +191,7 @@ grep -q "NotIn" /tmp/np.yaml`
 const securityGate = `set -euo pipefail
 RENDER_ARGS="` + renderArgs + `"
 # Comment lines are dropped, so no check below is met, or failed, by a comment.
-render() { helm template rask chart $RENDER_ARGS "$@" | grep -v '^[[:space:]]*#'; }
+render() { helm template sjobod chart $RENDER_ARGS "$@" | grep -v '^[[:space:]]*#'; }
 # To a file first, as in networkPolicyGate: a render that fails stops the script.
 render > /tmp/sa.yaml
 grep -q "kind: Deployment" /tmp/sa.yaml
@@ -215,7 +215,7 @@ grep -q "runAsUser: 65532" /tmp/sa.yaml`
 // empty store is enough.
 //
 // It runs the script and not `make alert-rules-drill`, which passes when no datasource answers.
-func (m *Rask) AlertRulesDrill(
+func (m *Sjobod) AlertRulesDrill(
 	ctx context.Context,
 	// +defaultPath="/"
 	// +optional
@@ -230,7 +230,7 @@ func (m *Rask) AlertRulesDrill(
 
 	return m.base(src).
 		WithServiceBinding("greptimedb", greptime).
-		WithEnvVariable("RASK_GREPTIME_URL", "http://greptimedb:4000").
+		WithEnvVariable("SJOBOD_GREPTIME_URL", "http://greptimedb:4000").
 		WithExec([]string{"uv", "run", "--no-sync", "python", "scripts/alert_rules_drill.py"}).
 		Stdout(ctx)
 }

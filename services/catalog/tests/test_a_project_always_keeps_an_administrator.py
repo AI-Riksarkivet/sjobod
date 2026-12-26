@@ -43,7 +43,7 @@ def acme(request: pytest.FixtureRequest, governed_catalog: Any) -> Any:  # noqa:
     """
     catalog = governed_catalog
     fresh = getattr(request, "param", "settled") == "fresh"
-    catalog.store.write((catalog.person("root"), "admin", "estate:rask"))
+    catalog.store.write((catalog.person("root"), "admin", "estate:sjobod"))
     _ok(catalog.client.post("/management/v1/projects", json={"id": "acme"}, headers=catalog.bearer("root")))
     for user, relation in (("dex~alice", "admin"), ("dex~gina", "member"), *([] if fresh else [("dex~bob", "admin")])):
         _ok(catalog.client.put(MEMBERS, json={"user": user, "relation": relation}, headers=catalog.bearer("root")))

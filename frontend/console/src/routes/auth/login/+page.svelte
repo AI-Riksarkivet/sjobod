@@ -21,6 +21,6 @@
 	});
 </script>
 
-<svelte:head><title>Sign in · rask</title></svelte:head>
+<svelte:head><title>Sign in · Sjöbod</title></svelte:head>
 
 <Spinner class="m-auto" label="Redirecting to sign in…" showLabel />

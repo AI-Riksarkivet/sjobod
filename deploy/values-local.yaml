@@ -39,11 +39,11 @@ openfga:
       otlp:
         endpoint: otel-collector.observability:4317
 
-# The nats fixture (deploy/fixtures/nats), which publishes its CA as the ConfigMap `rask-nats-ca`.
+# The nats fixture (deploy/fixtures/nats), which publishes its CA as the ConfigMap `sjobod-nats-ca`.
 nats:
-  url: tls://rask-nats:4222
+  url: tls://sjobod-nats:4222
   ca:
-    configMap: rask-nats-ca
+    configMap: sjobod-nats-ca
 
 # k3s's Traefik as the Gateway (deploy/k3s/traefik-gateway.yaml), and k3s's pod CIDR, which Traefik forwards from.
 route:
@@ -54,4 +54,4 @@ forwardedAllowIps: 10.42.0.0/16
 operator:
   enabled: true
   serviceAccount:
-    name: rask-operator
+    name: sjobod-operator

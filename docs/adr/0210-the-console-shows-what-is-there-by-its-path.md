@@ -18,7 +18,7 @@ catalog, so a page about a table has to say how.
    ancestor links to its own page. A child listed on its parent's page shows its own name. The `$` identifier appears only where
    it is something to copy.
 4. **A table and a namespace have a Connect tab**, with a pylance and a LanceDB snippet that reach the object through the catalog's
-   Lance REST namespace. The bearer is read from `RASK_TOKEN`, the storage credential is the one the catalog vends, and the snippet
+   Lance REST namespace. The bearer is read from `SJOBOD_TOKEN`, the storage credential is the one the catalog vends, and the snippet
    holds no secret.
 5. **The signed-in person is named** as `GET /management/v1/me` names them, and the console keeps no directory of its own.
 

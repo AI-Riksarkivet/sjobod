@@ -153,7 +153,7 @@ _DROPPED: Final = tuple(f"00000000-0000-4000-8000-00000000000{number}" for numbe
             "/management/v1/projects",
             {"projects": ["acme"]},
             ["project", "warehouse"],
-            [("can_list_all_projects", "estate:rask"), ("member", "project:acme")],
+            [("can_list_all_projects", "estate:sjobod"), ("member", "project:acme")],
             id="the-projects",
         ),
         # The check and the first list are of the warehouse, which the door asks about before it lists.
@@ -247,13 +247,13 @@ def test_a_caller_who_sees_little_is_answered_in_bounded_checks_and_is_told_no_h
         seeding.put_warehouse(catalog_database.url, {"id": warehouse, "project": "acme"})
     with psycopg.connect(catalog_database.url, autocommit=True) as rows:
         rows.execute(
-            "INSERT INTO rask.governed_objects (object_uuid, kind, name, claimed_path, catalog_laid_out) "
+            "INSERT INTO sjobod.governed_objects (object_uuid, kind, name, claimed_path, catalog_laid_out) "
             "SELECT gen_random_uuid(), 'table', name, 's3://' || replace(name, '$', '/'), true FROM ("
             "SELECT 'secret$n$t' || lpad(g::text, 5, '0') AS name FROM generate_series(1, %s) AS g "
             "UNION ALL VALUES ('first$n$mine'), ('secret$n$t01200mine'), ('zlast$n$mine')) AS named",
             (HIDDEN,),
         )
-        mine = rows.execute("SELECT object_uuid FROM rask.governed_objects WHERE name LIKE '%mine'").fetchall()
+        mine = rows.execute("SELECT object_uuid FROM sjobod.governed_objects WHERE name LIKE '%mine'").fetchall()
     # The last is a grant on an id no table has.
     governed_catalog.store.write(*((governed_catalog.person("bob"), "reader", f"table:{found}") for (found,) in [*mine, ("not-a-uuid",)]))
     checks: list[int] = []

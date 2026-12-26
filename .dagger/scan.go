@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"dagger/rask/internal/dagger"
+	"dagger/sjobod/internal/dagger"
 )
 
 const (
@@ -40,10 +40,10 @@ func checkSeverity(severity string) error {
 
 // trivyBase is trivy with its advisory database on a cache volume: ghcr rate-limits the download, and a refused download
 // fails the scan.
-func (m *Rask) trivyBase() *dagger.Container {
+func (m *Sjobod) trivyBase() *dagger.Container {
 	return dag.Container().
 		From(TrivyImage).
-		WithMountedCache("/root/.cache/trivy", dag.CacheVolume("rask-trivy-cache"))
+		WithMountedCache("/root/.cache/trivy", dag.CacheVolume("sjobod-trivy-cache"))
 }
 
 // Audit scans every lockfile in the tree against the OSV database and fails on any advisory, whatever its severity, that
@@ -51,7 +51,7 @@ func (m *Rask) trivyBase() *dagger.Container {
 //
 // Go call analysis is off: it loads the packages of .dagger, which import bindings `dagger develop` generates and git
 // ignores, and without them osv-scanner exits 127.
-func (m *Rask) Audit(
+func (m *Sjobod) Audit(
 	ctx context.Context,
 	// +ignore=["**/.venv", "**/node_modules", ".git", "**/.svelte-kit", "**/.turbo",
 	//          ".localbin", "**/test-results", "**/playwright-report", "**/coverage",
@@ -74,7 +74,7 @@ func (m *Rask) Audit(
 //
 // The chart is scanned as a render, because trivy (0.73) renders `chart/` with no values, which the chart refuses, and
 // then skips it with a warning and passes.
-func (m *Rask) ScanConfig(
+func (m *Sjobod) ScanConfig(
 	ctx context.Context,
 	// +ignore=["**/.venv", "**/node_modules", ".git", "**/.svelte-kit", "**/.turbo",
 	//          ".localbin", "**/test-results", "**/playwright-report", "**/coverage",
@@ -117,7 +117,7 @@ func (m *Rask) ScanConfig(
 // prints the other matches.
 //
 // The ignore list keeps `.git`, which is what this scans.
-func (m *Rask) ScanSecrets(
+func (m *Sjobod) ScanSecrets(
 	ctx context.Context,
 	// +ignore=["**/.venv", "**/node_modules", "**/.svelte-kit", "**/.turbo", ".localbin",
 	//          "**/test-results", "**/playwright-report", "**/coverage", "**/storybook-static",
@@ -152,7 +152,7 @@ func (m *Rask) ScanSecrets(
 
 // scanContainer runs trivy over `img` and fails on a finding of `severity`. `ignoreUnfixed` leaves out advisories with no
 // fixed release, of which a Debian base always has some and no rebuild removes any.
-func (m *Rask) scanContainer(
+func (m *Sjobod) scanContainer(
 	ctx context.Context,
 	img *dagger.Container,
 	severity string,
@@ -171,7 +171,7 @@ func (m *Rask) scanContainer(
 }
 
 // ScanImage builds a deployable from .docker/<name>.dockerfile and scans the image with trivy.
-func (m *Rask) ScanImage(
+func (m *Sjobod) ScanImage(
 	ctx context.Context,
 	// +defaultPath="/"
 	// +optional
@@ -194,7 +194,7 @@ func (m *Rask) ScanImage(
 }
 
 // sbomContainer is the CycloneDX SBOM of a built image.
-func (m *Rask) sbomContainer(img *dagger.Container, name string) *dagger.File {
+func (m *Sjobod) sbomContainer(img *dagger.Container, name string) *dagger.File {
 	// trivy writes the tarball's path into the SBOM as the name of what it describes.
 	tar := "/" + name + ".tar"
 	return m.trivyBase().
@@ -211,7 +211,7 @@ func (m *Rask) sbomContainer(img *dagger.Container, name string) *dagger.File {
 // Sbom builds a deployable from .docker/<name>.dockerfile and emits its CycloneDX SBOM.
 //
 //	dagger call sbom --name=rest-catalog export --path=./sbom-rest-catalog.cdx.json
-func (m *Rask) Sbom(
+func (m *Sjobod) Sbom(
 	// +defaultPath="/"
 	// +optional
 	src *dagger.Directory,

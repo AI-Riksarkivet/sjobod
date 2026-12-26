@@ -22,15 +22,15 @@ TUPLES = "/management/v1/access/tuples"
 INVALID_INPUT = 13
 PROBLEM = "application/problem+json"
 
-ROOT_OWNS_THE_ESTATE = (fga_ids.user_object("dex~root"), "owner", "estate:rask")
+ROOT_OWNS_THE_ESTATE = (fga_ids.user_object("dex~root"), "owner", "estate:sjobod")
 ALICE_CURATES_PII = (fga_ids.user_object("dex~alice"), "curator", "classification:pii")
 BOB_APPLIES_PII = (fga_ids.user_object("dex~bob"), "apply", "classification:pii")
 ALICE_APPLIES_RESTRICTED = (fga_ids.user_object("dex~alice"), "apply", "classification:restricted")
 STEWARDS_APPLY_RESTRICTED = ("role:stewards#assignee", "apply", "classification:restricted")
 #: The `decider` of the release's former lineage service. The catalog's boot takes it from that account.
-LINEAGE_DECIDES = (FORMER_LINEAGE_USER, "decider", "estate:rask")
+LINEAGE_DECIDES = (FORMER_LINEAGE_USER, "decider", "estate:sjobod")
 #: The record of each tuple migration the catalog's boot ran on the store it found new.
-MIGRATIONS_RUN = {(f"tuple_migration:{m.id}", "tuple_migration", "estate:rask") for m in tuple_migrations.MIGRATIONS}
+MIGRATIONS_RUN = {(f"tuple_migration:{m.id}", "tuple_migration", "estate:sjobod") for m in tuple_migrations.MIGRATIONS}
 
 TYPE_ALONE = (
     "a type-only filter is not supported: OpenFGA's Read API needs an object id or a user beside an object type — "
@@ -145,7 +145,7 @@ def test_the_browser_names_each_table_and_namespace_as_it_is_named_now_filters_b
     assert page.status_code == 200, page.text
     alice, bob = named.person("alice"), named.person("bob")
     assert {(t["user"], t["relation"], t["object"], t["name"]) for t in page.json()["tuples"]} == {
-        (fga_ids.user_object("dex~root"), "owner", "estate:rask", None),
+        (fga_ids.user_object("dex~root"), "owner", "estate:sjobod", None),
         (alice, "owner", namespace, "lance_catalog$db"),
         (_WAREHOUSE, "parent", namespace, "lance_catalog$db"),
         (namespace, "child", _WAREHOUSE, None),

@@ -17,7 +17,7 @@
 	const project = $derived(page.params.project ?? '');
 </script>
 
-<svelte:head><title>{project} · rask</title></svelte:head>
+<svelte:head><title>{project} · Sjöbod</title></svelte:head>
 
 <div class="min-w-0 px-6 py-6">
 	<ProjectGate {project}>

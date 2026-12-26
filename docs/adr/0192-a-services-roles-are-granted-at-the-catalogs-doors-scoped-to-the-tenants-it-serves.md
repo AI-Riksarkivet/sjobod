@@ -1,8 +1,8 @@
 # 0192. A service's roles are grants to its own identity, scoped to the tenants it serves (2026-11-06)
 
 **Status:** accepted, amended by
-[ADR 0235](0235-the-rask-operator-declares-projects-warehouses-roles-and-grants-as-kubernetes-resources.md): beside the
-catalog's doors, a client may declare a grant as a `LakehouseGrant` in its own repository, which the rask operator writes and
+[ADR 0235](0235-the-sjobod-operator-declares-projects-warehouses-roles-and-grants-as-kubernetes-resources.md): beside the
+catalog's doors, a client may declare a grant as a `LakehouseGrant` in its own repository, which the Sjöbod operator writes and
 revokes. The estate's own grants are converged by the catalog
 ([ADR 0206](0206-the-tenant-stays-above-the-warehouse-names-belong-to-the-warehouse-and-the-catalog-converges-what-git-declares.md)).
 

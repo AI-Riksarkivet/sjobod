@@ -72,7 +72,7 @@ dependencies = [
 
 [project.entry-points.opentelemetry_otlp_credential_provider]
 # Named by the chart's `OTEL_PYTHON_EXPORTER_OTLP_HTTP_CREDENTIAL_PROVIDER`: every OTLP export carries the pod's own token.
-rask_service_account = "lakehouse.governed.otlp_identity:session"
+sjobod_service_account = "lakehouse.governed.otlp_identity:session"
 
 [dependency-groups]
 dev = [

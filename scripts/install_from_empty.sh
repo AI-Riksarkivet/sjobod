@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install the development fixtures and then rask onto the cluster KUBECONFIG names, which must be empty, and wait until
+# Install the development fixtures and then Sjöbod onto the cluster KUBECONFIG names, which must be empty, and wait until
 # every workload is Ready.
 #
 # The cluster must already be able to pull the images the render names (`<component>:$TAG`): `dagger call
@@ -14,7 +14,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-RELEASE="${RELEASE:-rask}"
+RELEASE="${RELEASE:-sjobod}"
 TAG="${TAG:-dev}"
 CHART="${CHART:-./chart}"
 VALUES="${VALUES:-}"
@@ -27,7 +27,7 @@ if [ -n "${DEX_CLIENT:-}" ]; then
   DEX_VALUES=(-- -f "$dex_values")
 fi
 BUS_VALUES=()
-[ -z "${BUS_SIGNER:-}" ] || BUS_VALUES=(--set-string nats.url=tls://rask-nats:4222 --set-string nats.ca.configMap=rask-nats-ca)
+[ -z "${BUS_SIGNER:-}" ] || BUS_VALUES=(--set-string nats.url=tls://sjobod-nats:4222 --set-string nats.ca.configMap=sjobod-nats-ca)
 TIMEOUT="${TIMEOUT:-900s}"
 # shellcheck source=scripts/stack_values.sh
 . scripts/stack_values.sh
@@ -51,7 +51,7 @@ trap diagnose EXIT
 echo "==> fixtures"
 install_stack_fixtures "${DEX_VALUES[@]}"
 
-echo "==> rask"
+echo "==> Sjöbod"
 start_job_recorder "$JOB_LOGS"
 scripts/helm.sh upgrade --install "$RELEASE" "$CHART" --timeout "$TIMEOUT" "${HELM_SET[@]}" "${BUS_VALUES[@]}" \
   --set "console.enabled=$CONSOLE_ENABLED" ${VALUES:+-f "$VALUES"}
@@ -62,4 +62,4 @@ for s in $(kubectl get statefulsets -o name); do kubectl rollout status "$s" --t
 # A service is Ready without the bus. The stream Jobs complete only once the bus has admitted them.
 kubectl wait --for=condition=Complete job -l "app.kubernetes.io/instance=$RELEASE" --timeout="$TIMEOUT"
 kubectl get pods -o wide
-echo "==> rask installed from empty: $(kubectl get deploy,statefulset --no-headers | wc -l) workloads Ready"
+echo "==> Sjöbod installed from empty: $(kubectl get deploy,statefulset --no-headers | wc -l) workloads Ready"

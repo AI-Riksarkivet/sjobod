@@ -17,12 +17,12 @@ from tests.pool_metrics import exported_pools
 
 
 #: The name this test's pool reports its connections under.
-_APPLICATION_NAME = "rask-test"
+_APPLICATION_NAME = "sjobod-test"
 
 
 def _issued(username: str, at: datetime) -> database_credentials.IssuedCredential:
     """A credential issued `at`; no login uses it, because the pool is never asked for a connection."""
-    return database_credentials.IssuedCredential(username=username, password="unused", base="rask_catalog", valid_until=at + timedelta(hours=1), issued_at=at)
+    return database_credentials.IssuedCredential(username=username, password="unused", base="sjobod_catalog", valid_until=at + timedelta(hours=1), issued_at=at)
 
 
 @pytest.mark.asyncio
@@ -39,7 +39,7 @@ async def test_a_pool_exports_its_credentials_issue_time_whenever_its_files_were
             "database_name": "catalog",
             "database_credentials_dir": tmp_path,
             "database_credentials_refresh_seconds": 600,
-            "database_role": "rask_catalog",
+            "database_role": "sjobod_catalog",
         }
     )
     pool = open_database(settings, application_name=_APPLICATION_NAME)

@@ -1,0 +1,95 @@
+{{- $catalogToken := "/var/run/secrets/sjobod/catalog/token" }}
+{{- $otlpToken := "/var/run/secrets/sjobod/otlp/token" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sjobod-operator
+  labels: {{- include "sjobod-operator.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicas }}
+  selector:
+    matchLabels: { app.kubernetes.io/name: sjobod-operator, app.kubernetes.io/instance: {{ .Release.Name }} }
+  template:
+    metadata:
+      labels:
+        {{- include "sjobod-operator.labels" . | nindent 8 }}
+        {{- if .Values.observability.endpoint }}
+        lance.dev/logs: otlp # the logs already leave over OTLP, so a collector that tails files can skip this pod
+        {{- end }}
+    spec:
+      serviceAccountName: {{ .Values.serviceAccount.name }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels: { app.kubernetes.io/name: sjobod-operator, app.kubernetes.io/instance: {{ .Release.Name }} }
+      containers:
+        - name: operator
+          image: {{ include "sjobod-operator.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+            seccompProfile: { type: RuntimeDefault }
+          env:
+            - { name: SJOBOD_CATALOG_URL, value: {{ required "catalog.url names the catalog the operator declares tenants at" .Values.catalog.url | quote }} }
+            - { name: SJOBOD_CATALOG_TOKEN_FILE, value: {{ $catalogToken }} }
+            - name: POD_NAMESPACE
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+            - { name: SJOBOD_WATCH, value: {{ include "sjobod-operator.watch" . | quote }} }
+            - { name: SJOBOD_RECHECK_SECONDS, value: {{ .Values.recheckSeconds | quote }} }
+            {{- with .Values.observability.endpoint }}
+            - { name: OTEL_EXPORTER_OTLP_ENDPOINT, value: {{ . | quote }} }
+            - { name: OTEL_EXPORTER_OTLP_PROTOCOL, value: "http/protobuf" }
+            - { name: OTEL_METRIC_EXPORT_INTERVAL, value: "15000" }
+            - { name: OTEL_EXPORTER_OTLP_COMPRESSION, value: "gzip" }
+            - { name: OTEL_GO_X_OBSERVABILITY, value: "true" }
+            - { name: OTEL_SERVICE_NAME, value: sjobod-operator }
+            - { name: SJOBOD_OTLP_TOKEN_FILE, value: {{ $otlpToken }} }
+            - { name: OTEL_RESOURCE_ATTRIBUTES, value: {{ include "sjobod-operator.otelResourceAttrs" $ | quote }} }
+            {{- end }}
+          ports:
+            - { name: probes, containerPort: 8081 }
+          livenessProbe:
+            httpGet: { path: /healthz, port: probes }
+          readinessProbe:
+            httpGet: { path: /readyz, port: probes }
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - { name: catalog-token, mountPath: {{ dir $catalogToken }}, readOnly: true }
+            {{- if .Values.observability.endpoint }}
+            - { name: otlp-token, mountPath: {{ dir $otlpToken }}, readOnly: true }
+            {{- end }}
+      volumes:
+        - name: catalog-token
+          projected:
+            sources:
+              - serviceAccountToken: { path: token, audience: {{ .Values.catalog.audience | quote }}, expirationSeconds: 600 }
+        {{- if .Values.observability.endpoint }}
+        - name: otlp-token
+          projected:
+            sources:
+              - serviceAccountToken: { path: token, audience: {{ .Values.observability.audience | quote }}, expirationSeconds: 600 }
+        {{- end }}
+{{- if gt (int .Values.replicas) 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: sjobod-operator
+  labels: {{- include "sjobod-operator.labels" . | nindent 4 }}
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: sjobod-operator, app.kubernetes.io/instance: {{ .Release.Name }} }
+{{- end }}

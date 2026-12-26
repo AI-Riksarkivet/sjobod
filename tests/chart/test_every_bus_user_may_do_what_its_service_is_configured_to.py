@@ -61,13 +61,13 @@ def _configured_to_publish(env: dict[str, str]) -> set[str]:
     """The topics a pod's environment has its service publish. Maintenance has none: the catalog publishes its runs."""
     topics: set[str] = set()
     if env.get("LANCE_LINEAGE_EMIT_ENABLED") == "true":
-        topics.add(env["RASK_LINEAGE_TOPIC"])
+        topics.add(env["SJOBOD_LINEAGE_TOPIC"])
     if env.get("LANCE_CONTROL_EMIT_ENABLED") == "true":
         topics.add(CONTROL_TOPIC)
     return topics
 
 
-def _session_problems(doc: dict, container: dict, user: str, sessions: dict, token: str = "RASK_BUS_TOKEN_FILE") -> list[str]:
+def _session_problems(doc: dict, container: dict, user: str, sessions: dict, token: str = "SJOBOD_BUS_TOKEN_FILE") -> list[str]:
     """What would keep a pod from connecting as the session user `user`, or what bus credential it holds.
 
     The variable `token` names the file of the token it presents. A service renews its session by the length it is told,
@@ -91,8 +91,8 @@ def _session_problems(doc: dict, container: dict, user: str, sessions: dict, tok
     }
     if projected.get(env.get(token, "")) != sessions["audience"]:
         problems.append(f"{workload} presents {env.get(token)}, which is no token it projects for the bus's audience {sessions['audience']}")
-    if token == "RASK_BUS_TOKEN_FILE" and env.get("RASK_BUS_SESSION_SECONDS") != str(sessions["sessionSeconds"]):
-        problems.append(f"{workload} is told its session lasts {env.get('RASK_BUS_SESSION_SECONDS')} s, and the signer grants {sessions['sessionSeconds']} s")
+    if token == "SJOBOD_BUS_TOKEN_FILE" and env.get("SJOBOD_BUS_SESSION_SECONDS") != str(sessions["sessionSeconds"]):
+        problems.append(f"{workload} is told its session lasts {env.get('SJOBOD_BUS_SESSION_SECONDS')} s, and the signer grants {sessions['sessionSeconds']} s")
     secrets = {v["name"] for v in pod.get("volumes") or [] if "secret" in v and "nats" in v["secret"]["secretName"]}
     if mounted := sorted(m["name"] for m in container.get("volumeMounts") or [] if m["name"] in secrets):
         problems.append(f"{workload} mounts the bus Secret {mounted}, and a session user holds no bus credential")
@@ -114,12 +114,12 @@ def _own_connection_problems(docs: tuple[dict, ...], users: Users, streams: dict
         for container in (chart_render.pod_template(doc) or {})["spec"]["containers"]:
             env = chart_render.env_of(container)
             workload = f"{doc['kind']}/{doc['metadata']['name']}"
-            user = env.get("RASK_BUS_USER")
+            user = env.get("SJOBOD_BUS_USER")
             if user is None:
                 continue
             configured[user] |= _configured_to_publish(env)
             try:
-                BusSettings.model_validate({k: v for k, v in env.items() if k.startswith("RASK_BUS_")})
+                BusSettings.model_validate({k: v for k, v in env.items() if k.startswith("SJOBOD_BUS_")})
             except ValueError as refused:
                 problems.append(f"{workload} is named a bus its process refuses to connect to: {refused}")
             if user not in users:
@@ -161,7 +161,7 @@ def _lane_problems(docs: tuple[dict, ...], users: Users) -> list[str]:
     Job's user may create one."""
     problems: list[str] = []
     declared = chart_render.bus_consumers(docs)
-    worker = _env_at(docs, "Deployment/rask-maintenance-worker/worker").get("RASK_BUS_USER")
+    worker = _env_at(docs, "Deployment/sjobod-maintenance-worker/worker").get("SJOBOD_BUS_USER")
     for stream, name in sorted(declared):
         puller = worker if (stream, name) in _WORKERS else None
         if puller is None:
@@ -176,7 +176,7 @@ def _lane_problems(docs: tuple[dict, ...], users: Users) -> list[str]:
             for call in (_PULL, _SETTLE):
                 if grant.startswith(call) and (stream_and_name := tuple(grant.removeprefix(call).removesuffix(".>").split(".", 1))) not in declared:
                     problems.append(f"{user} holds {grant}, for a consumer {stream_and_name} the render does not declare")
-    problems += _stream_reader_problems(_env_at(docs, "Deployment/rask-catalog/catalog"), users)
+    problems += _stream_reader_problems(_env_at(docs, "Deployment/sjobod-catalog/catalog"), users)
     creating = {user: sorted(g for g in publish if g.startswith((_CREATE, _FLOW))) for user, (publish, _) in users.items() if user != _ADMIN}
     if creating := {user: grants for user, grants in creating.items() if grants}:
         problems.append(f"beside the stream Job's user, these may create a consumer or answer its flow control: {creating}")
@@ -186,7 +186,7 @@ def _lane_problems(docs: tuple[dict, ...], users: Users) -> list[str]:
 def _stream_reader_problems(catalog: dict[str, str], users: Users) -> list[str]:
     """What is wrong with who may read a stream by sequence, which is the catalog alone: the commit feed's stream always,
     and the control topic's where it follows that. A key-value bucket's reads are not judged."""
-    reader = catalog.get("RASK_BUS_USER")
+    reader = catalog.get("SJOBOD_BUS_USER")
     reads = {commit_events.STREAM} | ({control_lane.STREAM} if catalog.get("LANCE_CONTROL_EMIT_ENABLED") == "true" else set())
     batched = {
         user: {grant.removeprefix(_BATCHED) for grant in publish if grant.startswith(_BATCHED) and not grant.startswith(f"{_BATCHED}KV_")}
@@ -259,10 +259,10 @@ def _credential_mounts(docs: tuple[dict, ...]) -> dict[str, dict[str, str]]:
 @pytest.mark.parametrize(
     ("release", "expected"),
     [
-        pytest.param("rask", set(), id="rask-mounts-none"),
+        pytest.param("sjobod", set(), id="sjobod-mounts-none"),
         pytest.param(
             "bus",
-            {"Deployment/rask-nats-box/nats-box", "StatefulSet/rask-nats/nats", "StatefulSet/rask-nats/reloader", "Deployment/rask-nats-signer/signer"},
+            {"Deployment/sjobod-nats-box/nats-box", "StatefulSet/sjobod-nats/nats", "StatefulSet/sjobod-nats/reloader", "Deployment/sjobod-nats-signer/signer"},
             id="the-fixture-bus-in-operator-mode",
         ),
     ],
@@ -271,10 +271,10 @@ def test_every_nats_credential_a_pod_mounts_is_a_file_an_external_secret_writes_
     """A pod whose mounted Secret nobody writes never starts, so each is written from keys the store holds and lets the
     External Secrets Operator read. The chart's own pods mount none: both phases of the stream Job connect as the session
     user `admin`."""
-    rask = render(*DEFAULT_ARGS)
-    seeded = {f"nats-user-{user}" for user in chart_render.nats_users(rask)} | {"nats-server", "nats-route", "nats-callout"}
-    readable = _eso_reads(rask)
-    docs = rask if release == "rask" else chart_render.render_fixture("nats", "--set", "nats.auth.server=true")
+    sjobod = render(*DEFAULT_ARGS)
+    seeded = {f"nats-user-{user}" for user in chart_render.nats_users(sjobod)} | {"nats-server", "nats-route", "nats-callout"}
+    readable = _eso_reads(sjobod)
+    docs = sjobod if release == "sjobod" else chart_render.render_fixture("nats", "--set", "nats.auth.server=true")
     written = {doc["spec"]["target"]["name"]: doc for doc in docs if doc.get("kind") == "ExternalSecret"}
     mounts = _credential_mounts(docs)
 
@@ -289,7 +289,7 @@ def test_every_nats_credential_a_pod_mounts_is_a_file_an_external_secret_writes_
             template = json.dumps(spec["target"]["template"].get("data") or {})
             assert all(f"{{{{ .{field} }}}}" in template for field in _fields(written[secret])), f"{secret}'s template drops a field it fetches"
 
-    if release == "rask":
+    if release == "sjobod":
         sessions = chart_render.bus_sessions(docs)
         jobs = [doc for doc in docs if doc.get("kind") == "Job" and "-nats-stream-" in doc["metadata"]["name"]]
         assert len(jobs) == 2, f"the stream Job renders {[j['metadata']['name'] for j in jobs]}, not its two phases"
@@ -304,20 +304,20 @@ def test_every_nats_credential_a_pod_mounts_is_a_file_an_external_secret_writes_
             )
         return
 
-    [conf] = [doc["data"]["nats.conf"] for doc in docs if doc.get("kind") == "ConfigMap" and doc["metadata"]["name"] == "rask-nats-config"]
+    [conf] = [doc["data"]["nats.conf"] for doc in docs if doc.get("kind") == "ConfigMap" and doc["metadata"]["name"] == "sjobod-nats-config"]
     includes = [line.strip().removeprefix("include ").removesuffix(";") for line in conf.splitlines() if line.strip().startswith("include ")]
     assert len(includes) == 2 and '"routes"' not in conf, f"operator mode is not two included files, with the routes moved into one:\n{conf}"
     [box] = [
-        json.loads(doc["stringData"]["default.json"]) for doc in docs if doc.get("kind") == "Secret" and doc["metadata"]["name"] == "rask-nats-box-contexts"
+        json.loads(doc["stringData"]["default.json"]) for doc in docs if doc.get("kind") == "Secret" and doc["metadata"]["name"] == "sjobod-nats-box-contexts"
     ]
-    assert box.get("creds", "").startswith(next(iter(mounts["Deployment/rask-nats-box/nats-box"]))), (
+    assert box.get("creds", "").startswith(next(iter(mounts["Deployment/sjobod-nats-box/nats-box"]))), (
         f"nats-box's context does not use the credential it mounts: {box}"
     )
-    [reloader] = [c for workload, name, c in chart_render.containers(docs) if workload == "StatefulSet/rask-nats" and name == "reloader"]
+    [reloader] = [c for workload, name, c in chart_render.containers(docs) if workload == "StatefulSet/sjobod-nats" and name == "reloader"]
     for include in includes:
         target = posixpath.normpath(posixpath.join("/etc/nats-config", include))
         directory, file = posixpath.split(target)
-        secret = mounts["StatefulSet/rask-nats/nats"].get(directory)
+        secret = mounts["StatefulSet/sjobod-nats/nats"].get(directory)
         assert secret and file in written[secret]["spec"]["target"]["template"]["data"], f"nats.conf includes {target}, a file no mounted ExternalSecret writes"
         assert target in reloader["args"], f"the config reloader does not watch {target}, so a rotated credential never reaches the server"
 
@@ -342,8 +342,8 @@ _CAT = ("--set", "services.catalog.appId=cat")
             id="a-lakehouse-row-naming-a-service-account",
         ),
         pytest.param(
-            ("--set-json", 'nats.auth.users.client={"serviceAccount":"rask-sa-catalog","publish":["client.x"],"subscribe":["_INBOX_client.>"]}'),
-            'nats.auth.users.client.serviceAccount: "rask-sa-catalog" is the lakehouse\'s own ServiceAccount',
+            ("--set-json", 'nats.auth.users.client={"serviceAccount":"sjobod-sa-catalog","publish":["client.x"],"subscribe":["_INBOX_client.>"]}'),
+            'nats.auth.users.client.serviceAccount: "sjobod-sa-catalog" is the lakehouse\'s own ServiceAccount',
             id="a-client-row-naming-a-lakehouse-service-account",
         ),
         pytest.param(
@@ -370,20 +370,20 @@ def test_a_service_whose_bus_user_cannot_take_its_own_connection_fails_the_rende
 def _fixture_operator_mode(docs: tuple[dict, ...]) -> dict[str, object]:
     """What the NATS fixture renders for a session user to connect by."""
     by = {(doc.get("kind"), doc["metadata"]["name"]): doc for doc in docs}
-    [conf] = [doc["data"]["nats.conf"] for doc in docs if doc.get("kind") == "ConfigMap" and doc["metadata"]["name"] == "rask-nats-config"]
-    auth = by.get(("ExternalSecret", "rask-nats-auth"))
+    [conf] = [doc["data"]["nats.conf"] for doc in docs if doc.get("kind") == "ConfigMap" and doc["metadata"]["name"] == "sjobod-nats-config"]
+    auth = by.get(("ExternalSecret", "sjobod-nats-auth"))
     server = auth["spec"]["target"]["template"]["data"]["server.conf"] if auth else ""
     return {
         "tls": '"cert_file": "/etc/nats-certs/nats/tls.crt"' in conf,
-        "ca": ("ConfigMap", "rask-nats-ca") in by and ("Secret", "rask-nats-tls") in by,
+        "ca": ("ConfigMap", "sjobod-nats-ca") in by and ("Secret", "sjobod-nats-tls") in by,
         "sentinel": "default_sentinel" in server,
-        "signer": by.get(("Deployment", "rask-nats-signer")),
+        "signer": by.get(("Deployment", "sjobod-nats-signer")),
         "review": [
             doc
             for doc in docs
             if doc.get("kind") == "ClusterRoleBinding"
             and doc["roleRef"]["name"] == "system:auth-delegator"
-            and doc["subjects"] == [{"kind": "ServiceAccount", "name": "rask-nats-signer", "namespace": "default"}]
+            and doc["subjects"] == [{"kind": "ServiceAccount", "name": "sjobod-nats-signer", "namespace": "default"}]
         ],
     }
 
@@ -400,10 +400,10 @@ def test_the_fixture_bus_admits_session_users_only_in_operator_mode() -> None:
     pod = signer["spec"]["template"]["spec"]
     [container] = pod["containers"]
     args = container["args"]
-    assert "command" not in container and pod["serviceAccountName"] == "rask-nats-signer" and pod["automountServiceAccountToken"] is True
-    assert "--url=tls://rask-nats:4222" in args and "--ca=/etc/bus-signer/ca/ca.crt" in args, f"the signer does not dial the bus over TLS: {args}"
+    assert "command" not in container and pod["serviceAccountName"] == "sjobod-nats-signer" and pod["automountServiceAccountToken"] is True
+    assert "--url=tls://sjobod-nats:4222" in args and "--ca=/etc/bus-signer/ca/ca.crt" in args, f"the signer does not dial the bus over TLS: {args}"
     volumes = {v["name"]: v for v in pod["volumes"]}
-    assert volumes["table"]["configMap"]["name"] == "rask-nats-permissions" and volumes["ca"]["configMap"]["name"] == "rask-nats-ca"
+    assert volumes["table"]["configMap"]["name"] == "sjobod-nats-permissions" and volumes["ca"]["configMap"]["name"] == "sjobod-nats-ca"
     context = container["securityContext"]
     assert (context["readOnlyRootFilesystem"], context["allowPrivilegeEscalation"], context["capabilities"]["drop"]) == (True, False, ["ALL"])
     assert off == {"tls": False, "ca": False, "sentinel": False, "signer": None, "review": []}, f"with operator mode off the fixture renders {off}"

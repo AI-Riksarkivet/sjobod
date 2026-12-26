@@ -1,4 +1,4 @@
-"""The settings of the maintenance service, read from `MAINTENANCE_*` and the estate's shared `RASK_*` variables.
+"""The settings of the maintenance service, read from `MAINTENANCE_*` and the estate's shared `SJOBOD_*` variables.
 
 There is no OpenFGA setting: a credential for it could write any tuple, so the catalog reads and changes the grants for
 this service (`maintenance.services.credentials`).
@@ -121,9 +121,11 @@ class MaintenanceCatalogDoor(BaseSettings):
     #: The subject this service acts as in the events it signs and the refusals it reports. The catalog takes the caller
     #: from the verified service-account token, so this must be this pod's own subject
     #: (`kubernetes~system:serviceaccount:<namespace>:<name>`), or the two name different principals.
-    catalog_service_identity: str = Field(default="kubernetes~system:serviceaccount:default:rask-sa-maintenance", alias="MAINTENANCE_CATALOG_SERVICE_IDENTITY")
+    catalog_service_identity: str = Field(
+        default="kubernetes~system:serviceaccount:default:sjobod-sa-maintenance", alias="MAINTENANCE_CATALOG_SERVICE_IDENTITY"
+    )
     #: This pod's projected service-account token for the catalog. Read it on every call: the kubelet rotates it.
-    catalog_identity_token_file: str = Field(default="/var/run/secrets/rask/identity/rask-catalog/token", alias="RASK_CATALOG_IDENTITY_TOKEN_FILE")
+    catalog_identity_token_file: str = Field(default="/var/run/secrets/sjobod/identity/sjobod-catalog/token", alias="SJOBOD_CATALOG_IDENTITY_TOKEN_FILE")
     #: The catalog's own request deadline, in seconds; no write of a catalog request outlives it. The grant census waits
     #: this long for its answer, and the drift report leaves alone a bucket younger than this, whose warehouse may still be
     #: being created.
@@ -131,7 +133,7 @@ class MaintenanceCatalogDoor(BaseSettings):
 
 
 #: The name maintenance's connections report to the database server.
-DATABASE_APPLICATION_NAME: Final = "rask-maintenance"
+DATABASE_APPLICATION_NAME: Final = "sjobod-maintenance"
 
 _HOUR_SECONDS: Final = 3600
 #: The seconds between two firings of each alias a NATS message schedule takes.
@@ -225,7 +227,7 @@ class MaintenanceSettings(SignatureDoorSettings, MaintenanceStore, MaintenanceCa
     lance_index_cache_mb: int = Field(default=256, ge=8, alias="MAINTENANCE_LANCE_INDEX_CACHE_MB")
 
     #: Whether the service writes the `lance.audit` trail. It is evidence, so it is on unless a deployment turns it off.
-    audit_enabled: bool = Field(default=True, alias="RASK_AUDIT_ENABLED")
+    audit_enabled: bool = Field(default=True, alias="SJOBOD_AUDIT_ENABLED")
     #: How old a version must be before it may expire, on a table no policy governs.
     older_than_days: int = Field(default=7, ge=1, alias="MAINTENANCE_OLDER_THAN_DAYS")
     #: How long a credential the catalog vends lives; 0 where it vends none. No pass removes a version replaced more
@@ -243,7 +245,7 @@ class MaintenanceSettings(SignatureDoorSettings, MaintenanceStore, MaintenanceCa
     #: recorded is counted and never fails a pass.
     lineage_emit_enabled: bool = Field(default=False, alias="MAINTENANCE_LINEAGE_EMIT_ENABLED")
     #: The topic the catalog announces commits on.
-    lineage_topic: str = Field(default="lineage.events.v1", alias="RASK_LINEAGE_TOPIC")
+    lineage_topic: str = Field(default="lineage.events.v1", alias="SJOBOD_LINEAGE_TOPIC")
     #: Every table's OpenLineage dataset namespace. It must equal the catalog's `LANCE_LINEAGE_DATASET_NAMESPACE`, or the
     #: two services' events name different datasets.
     lineage_dataset_namespace: Annotated[str, AfterValidator(require_dataset_namespace)] = Field(
@@ -304,7 +306,7 @@ class MaintenanceSettings(SignatureDoorSettings, MaintenanceStore, MaintenanceCa
 
     #: The identity this service signs its events as, and names as their author. It selects the private key in the secret
     #: store. Empty, the service signs nothing.
-    signing_identity: str = Field(default="", alias="RASK_SIGNING_IDENTITY")
+    signing_identity: str = Field(default="", alias="SJOBOD_SIGNING_IDENTITY")
 
 
 def shared_lance_session() -> lance.Session:

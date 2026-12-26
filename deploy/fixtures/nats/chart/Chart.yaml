@@ -1,8 +1,8 @@
 apiVersion: v2
 name: bus
 description: >-
-  NOT FOR PRODUCTION. A development NATS JetStream cluster for rask: three nodes with file-store JetStream, and in
-  operator mode the server config rask's dev OpenBao mints. A platform runs its own bus; rask names its address
+  NOT FOR PRODUCTION. A development NATS JetStream cluster for Sjöbod: three nodes with file-store JetStream, and in
+  operator mode the server config Sjöbod's dev OpenBao mints. A platform runs its own bus; Sjöbod names its address
   through `nats.url`.
 type: application
 version: 0.1.0

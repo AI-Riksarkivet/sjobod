@@ -40,9 +40,9 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 	"sigs.k8s.io/yaml"
 
-	raskv1alpha1 "rask.dev/operator/api/v1alpha1"
-	"rask.dev/operator/internal/app"
-	"rask.dev/operator/internal/controller"
+	sjobodv1alpha1 "sjobod.dev/operator/api/v1alpha1"
+	"sjobod.dev/operator/internal/app"
+	"sjobod.dev/operator/internal/controller"
 )
 
 // elsewhere is a namespace the operator does not watch.
@@ -58,7 +58,7 @@ var neighbours = controller.Declarable{
 }
 
 // operatorAccount is the operator's ServiceAccount, and the name of the Role and binding its chart renders for it.
-const operatorAccount = "rask-operator"
+const operatorAccount = "sjobod-operator"
 
 // settle bounds how long a declared outcome may take. The catalog grants the operator its role a few seconds after it
 // boots, so the first resources are refused until then.
@@ -171,7 +171,7 @@ func layOut(ctx context.Context) (*kubernetes.Clientset, error) {
 		KeyFile:  filepath.Join(pki, "admin.key"),
 	}}
 	if _, err := envtest.InstallCRDs(adminConfig, envtest.CRDInstallOptions{
-		Paths:              []string{"../../charts/rask-operator-crds/templates"},
+		Paths:              []string{"../../charts/sjobod-operator-crds/templates"},
 		ErrorIfPathMissing: true,
 	}); err != nil {
 		return nil, fmt.Errorf("installing the resource definitions: %w", err)
@@ -182,7 +182,7 @@ func layOut(ctx context.Context) (*kubernetes.Clientset, error) {
 		return nil, err
 	}
 
-	if err := raskv1alpha1.AddToScheme(scheme); err != nil {
+	if err := sjobodv1alpha1.AddToScheme(scheme); err != nil {
 		return nil, err
 	}
 
@@ -217,7 +217,7 @@ func takeTokens(ctx context.Context, core *kubernetes.Clientset) (string, string
 		return "", "", err
 	}
 
-	if catalogToken, err = mint(ctx, core, operatorAccount, []string{"rask-catalog"}); err != nil {
+	if catalogToken, err = mint(ctx, core, operatorAccount, []string{"sjobod-catalog"}); err != nil {
 		return "", "", err
 	}
 
@@ -240,7 +240,7 @@ func takeTokens(ctx context.Context, core *kubernetes.Clientset) (string, string
 // grantChartRole binds the operator's account, in each namespace it watches, to the generated rules its chart renders a
 // Role from, so a missing kubebuilder marker fails here.
 func grantChartRole(ctx context.Context) error {
-	raw, err := os.ReadFile("../../charts/rask-operator/files/role.yaml")
+	raw, err := os.ReadFile("../../charts/sjobod-operator/files/role.yaml")
 	if err != nil {
 		return err
 	}
@@ -291,11 +291,11 @@ func mint(ctx context.Context, core *kubernetes.Clientset, account string, audie
 func signIn(ctx context.Context, email string) (string, error) {
 	form := url.Values{
 		"grant_type":    {"password"},
-		"client_id":     {"rask-web"},
+		"client_id":     {"sjobod-web"},
 		"client_secret": {os.Getenv("LANE_DEX_CLIENT_SECRET")},
 		"username":      {email},
 		"password":      {"password"},
-		"scope":         {"openid email federated:id audience:server:client_id:rask-lakehouse"},
+		"scope":         {"openid email federated:id audience:server:client_id:sjobod-lakehouse"},
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, os.Getenv("LANE_DEX_URL")+"/token", strings.NewReader(form.Encode())) //nolint:gosec // G704: the lane's own Dex
@@ -347,9 +347,9 @@ func waitForCatalog(ctx context.Context) error {
 func declare(t *testing.T, ns, name, id string) client.ObjectKey {
 	t.Helper()
 
-	project := &raskv1alpha1.LakehouseProject{
+	project := &sjobodv1alpha1.LakehouseProject{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
-		Spec:       raskv1alpha1.LakehouseProjectSpec{ID: id},
+		Spec:       sjobodv1alpha1.LakehouseProjectSpec{ID: id},
 	}
 	if err := admin.Create(t.Context(), project); err != nil {
 		t.Fatalf("applying %s/%s: %v", ns, name, err)
@@ -359,12 +359,12 @@ func declare(t *testing.T, ns, name, id string) client.ObjectKey {
 }
 
 // readyOf waits until the resource's Ready condition describes its current generation and has the wanted status.
-func readyOf(t *testing.T, key client.ObjectKey, want metav1.ConditionStatus) (*raskv1alpha1.LakehouseProject, metav1.Condition) {
+func readyOf(t *testing.T, key client.ObjectKey, want metav1.ConditionStatus) (*sjobodv1alpha1.LakehouseProject, metav1.Condition) {
 	t.Helper()
 
 	deadline := time.Now().Add(settle)
 
-	var last raskv1alpha1.LakehouseProject
+	var last sjobodv1alpha1.LakehouseProject
 	for time.Now().Before(deadline) {
 		if err := admin.Get(t.Context(), key, &last); err != nil {
 			t.Fatalf("reading %s: %v", key, err)
@@ -483,8 +483,8 @@ func TestARefusedProjectShowsTheCatalogsProblemAndCreatesNothing(t *testing.T) {
 	}
 
 	// An id no project can have holds nothing, so the resource goes once deleted.
-	remove[raskv1alpha1.LakehouseProject](t, key)
-	gone[raskv1alpha1.LakehouseProject](t, key)
+	remove[sjobodv1alpha1.LakehouseProject](t, key)
+	gone[sjobodv1alpha1.LakehouseProject](t, key)
 }
 
 // theUnreadyAreCounted waits until the operator reports as many Ready and not Ready resources of each kind as stand in
@@ -538,10 +538,10 @@ func standingReadiness(t *testing.T) map[string]int64 {
 	t.Helper()
 
 	var (
-		projects   raskv1alpha1.LakehouseProjectList
-		warehouses raskv1alpha1.LakehouseWarehouseList
-		roles      raskv1alpha1.LakehouseRoleList
-		grants     raskv1alpha1.LakehouseGrantList
+		projects   sjobodv1alpha1.LakehouseProjectList
+		warehouses sjobodv1alpha1.LakehouseWarehouseList
+		roles      sjobodv1alpha1.LakehouseRoleList
+		grants     sjobodv1alpha1.LakehouseGrantList
 	)
 
 	count := map[string]int64{}
@@ -559,7 +559,7 @@ func standingReadiness(t *testing.T) map[string]int64 {
 			if err := meta.EachListItem(listed, func(o runtime.Object) error {
 				resource, ok := o.(interface {
 					client.Object
-					Declared() *raskv1alpha1.DeclarationStatus
+					Declared() *sjobodv1alpha1.DeclarationStatus
 				})
 				if !ok {
 					return fmt.Errorf("%T declares nothing", o)
@@ -604,10 +604,10 @@ func TestTheOperatorReconcilesOnlyTheNamespacesItWatchesAndOnlyTheIdsEachMayDecl
 
 	// A watched namespace naming an id outside its list, to make or to adopt, changes nothing and holds nothing.
 	unlisted := declare(t, neighbour, "unlisted", "lane-unlisted")
-	adopting := apply(t, neighbour, "adopting", raskv1alpha1.LakehouseProjectSpec{ID: "lane-watched", Admins: []string{bob}, Adopt: true})
+	adopting := apply(t, neighbour, "adopting", sjobodv1alpha1.LakehouseProjectSpec{ID: "lane-watched", Admins: []string{bob}, Adopt: true})
 
 	for _, key := range []client.ObjectKey{unlisted, adopting} {
-		resource, ready := conditionOf[raskv1alpha1.LakehouseProject](t, key, controller.ConditionReady, metav1.ConditionFalse, controller.ReasonConflict)
+		resource, ready := conditionOf[sjobodv1alpha1.LakehouseProject](t, key, controller.ConditionReady, metav1.ConditionFalse, controller.ReasonConflict)
 		if !strings.Contains(ready.Message, "not allowed to declare") || len(resource.Finalizers) != 0 {
 			t.Errorf("%s reports %q with finalizers %v, want the namespace's refusal and none", key, ready.Message, resource.Finalizers)
 		}
@@ -617,7 +617,7 @@ func TestTheOperatorReconcilesOnlyTheNamespacesItWatchesAndOnlyTheIdsEachMayDecl
 		t.Errorf("the catalog holds %+v, want lane-watched git's and administered without bob", held)
 	}
 
-	var project raskv1alpha1.LakehouseProject
+	var project sjobodv1alpha1.LakehouseProject
 	if err := admin.Get(t.Context(), unwatched, &project); err != nil {
 		t.Fatal(err)
 	}

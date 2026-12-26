@@ -5,7 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 
-	"dagger/rask/internal/dagger"
+	"dagger/sjobod/internal/dagger"
 )
 
 // rustfsImage is the object store of the lanes, the development fixture's pin (deploy/fixtures/rustfs/chart/values.yaml).
@@ -18,7 +18,7 @@ const rustfsUser = "rustfs"
 
 // SmokeRustfs runs scripts/smoke_rustfs.py, `lakehouse.storage` configured by environment variables alone, against a
 // RustFS service.
-func (m *Rask) SmokeRustfs(
+func (m *Sjobod) SmokeRustfs(
 	ctx context.Context,
 	// +defaultPath="/"
 	// +optional
@@ -33,18 +33,18 @@ func (m *Rask) SmokeRustfs(
 
 	return m.base(src).
 		WithServiceBinding("rustfs", rustfs).
-		WithEnvVariable("RASK_S3_ENDPOINT_URL", "http://rustfs:9000").
+		WithEnvVariable("SJOBOD_S3_ENDPOINT_URL", "http://rustfs:9000").
 		WithEnvVariable("AWS_ACCESS_KEY_ID", "rustfsadmin").
 		WithEnvVariable("AWS_SECRET_ACCESS_KEY", "rustfsadmin").
-		WithEnvVariable("RASK_S3_INSECURE", "1").
-		WithEnvVariable("RASK_SMOKE_BUCKET", "rask-rustfs-smoke").
+		WithEnvVariable("SJOBOD_S3_INSECURE", "1").
+		WithEnvVariable("SJOBOD_SMOKE_BUCKET", "sjobod-rustfs-smoke").
 		WithExec([]string{"uv", "run", "--no-sync", "python", "scripts/smoke_rustfs.py"}).
 		Stdout(ctx)
 }
 
 // RustfsProvisioning runs the `rustfs_provisioning` tests, which need what moto does not enforce (policies, sessions,
 // quotas, bucket events), against a RustFS service that takes its root pair from files, as the fixture's does.
-func (m *Rask) RustfsProvisioning(
+func (m *Sjobod) RustfsProvisioning(
 	ctx context.Context,
 	// +defaultPath="/"
 	// +optional
@@ -81,9 +81,9 @@ func (m *Rask) RustfsProvisioning(
 		WithDirectory("/src/.localbin/postgres", postgres).
 		WithServiceBinding("rustfs", store).
 		WithMountedSecret("/run/secrets/rustfs/secret_key", rootSecret).
-		WithEnvVariable("RASK_RUSTFS_PROVISIONING_ENDPOINT", "http://rustfs:9000").
-		WithEnvVariable("RASK_RUSTFS_PROVISIONING_ROOT_ACCESS_KEY", "rustfsadmin").
-		WithEnvVariable("RASK_RUSTFS_PROVISIONING_ROOT_SECRET_FILE", "/run/secrets/rustfs/secret_key").
+		WithEnvVariable("SJOBOD_RUSTFS_PROVISIONING_ENDPOINT", "http://rustfs:9000").
+		WithEnvVariable("SJOBOD_RUSTFS_PROVISIONING_ROOT_ACCESS_KEY", "rustfsadmin").
+		WithEnvVariable("SJOBOD_RUSTFS_PROVISIONING_ROOT_SECRET_FILE", "/run/secrets/rustfs/secret_key").
 		// `--require-live` fails the lane on a skipped test.
 		WithExec([]string{
 			"uv", "run", "--no-sync", "pytest",
@@ -101,14 +101,14 @@ func (m *Rask) RustfsProvisioning(
 }
 
 // RustfsLifecycle runs the catalog lifecycle e2e (tests/e2e-py/test_e2e.py) with its tables on a RustFS service.
-func (m *Rask) RustfsLifecycle(
+func (m *Sjobod) RustfsLifecycle(
 	ctx context.Context,
 	// +defaultPath="/"
 	// +optional
 	src *dagger.Directory,
 ) (string, error) {
 	identity := m.laneIdentity(src)
-	rustfs := laneRustfs(identity, "rask-rustfs-e2e-"+runToken())
+	rustfs := laneRustfs(identity, "sjobod-rustfs-e2e-"+runToken())
 
 	if err := m.provisionLaneStore(ctx, src, rustfs, "rustfs"); err != nil {
 		return "", err
@@ -147,7 +147,7 @@ func laneRustfs(identity laneIdentity, volume string) *dagger.Service {
 func onLaneRustfs(catalog *dagger.Container, rustfs *dagger.Service, identity laneIdentity) *dagger.Container {
 	return withLaneStoreSession(catalog.WithServiceBinding("rustfs", rustfs), identity.CatalogToken, "rustfs").
 		// These lanes send no tokens, and a catalog with no authentication configured refuses to boot without this.
-		WithEnvVariable("RASK_INSECURE_ALLOW_UNAUTHENTICATED", "true").
+		WithEnvVariable("SJOBOD_INSECURE_ALLOW_UNAUTHENTICATED", "true").
 		WithEnvVariable("LANCE_REST_IMPL", "dir").
 		WithEnvVariable("LANCE_REST_ROOT", "s3://lance-catalog").
 		WithEnvVariable("LANCE_S3_ENDPOINT", "http://rustfs:9000").

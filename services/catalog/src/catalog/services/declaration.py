@@ -1,6 +1,6 @@
 """The estate's own grants, declared in git and mounted as a file, and the record of the tuples written from declarations.
 
-A tuple is recorded in `rask.declared_grants` before it is written, so that only recorded tuples are revoked when git stops
+A tuple is recorded in `sjobod.declared_grants` before it is written, so that only recorded tuples are revoked when git stops
 declaring them, and never a grant somebody made at a door. Two writers record there, the catalog's converge of this file
 and the declaring identity, and each keeps to the rows of its own source.
 """

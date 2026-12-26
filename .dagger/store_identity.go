@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 
-	"dagger/rask/internal/dagger"
+	"dagger/sjobod/internal/dagger"
 )
 
 // A lane's catalog holds no store key (ADR 0170): it exchanges a ServiceAccount token at the store's STS for a session
@@ -17,12 +17,12 @@ const laneIssuerURL = "http://issuer:8080"
 // laneIssuer is the `iss` of the tokens, which the store must name as its provider's issuer.
 const laneIssuer = "https://kubernetes.default.svc.cluster.local"
 
-// laneCatalogSubject is the catalog ServiceAccount's subject in release `rask`, namespace `default`, and the name of the
+// laneCatalogSubject is the catalog ServiceAccount's subject in release `sjobod`, namespace `default`, and the name of the
 // canned policy the store grants it.
-const laneCatalogSubject = "system:serviceaccount:default:rask-sa-catalog"
+const laneCatalogSubject = "system:serviceaccount:default:sjobod-sa-catalog"
 
 // laneStoreAudience is the audience the chart projects a workload's store token for (`objectStore.identity.audience`).
-const laneStoreAudience = "rask-object-store"
+const laneStoreAudience = "sjobod-object-store"
 
 // laneTokenSeconds outlives every lane's run: the catalog exchanges the same file again during the run, and nothing
 // rotates it.
@@ -34,7 +34,7 @@ type laneIdentity struct {
 	CatalogToken *dagger.File
 }
 
-func (m *Rask) laneIdentity(src *dagger.Directory) laneIdentity {
+func (m *Sjobod) laneIdentity(src *dagger.Directory) laneIdentity {
 	issuer := []string{"uv", "run", "--no-sync", "python", "scripts/lane_store_issuer.py"}
 	keys := m.base(src).WithExec(append(issuer, "key", "/state")).Directory("/state")
 	return laneIdentity{
@@ -65,8 +65,8 @@ func trustingLaneIssuer(store *dagger.Container, issuer *dagger.Service) *dagger
 
 // provisionLaneStore makes the catalog's bucket and grants the catalog's identity the canned policy the chart renders for
 // it, with scripts/rustfs_admin.py, which the provisioning hook runs too.
-func (m *Rask) provisionLaneStore(ctx context.Context, src *dagger.Directory, store *dagger.Service, host string) error {
-	render := `RELEASE=rask . scripts/stack_values.sh && helm template rask ./chart "${HELM_SET[@]}"` +
+func (m *Sjobod) provisionLaneStore(ctx context.Context, src *dagger.Directory, store *dagger.Service, host string) error {
+	render := `RELEASE=sjobod . scripts/stack_values.sh && helm template sjobod ./chart "${HELM_SET[@]}"` +
 		" --api-versions external-secrets.io/v1/ExternalSecret --api-versions generators.external-secrets.io/v1alpha1/Password" +
 		" --api-versions generators.external-secrets.io/v1alpha1/VaultDynamicSecret" +
 		" --show-only templates/object-store-identities.yaml"
@@ -83,7 +83,7 @@ func (m *Rask) provisionLaneStore(ctx context.Context, src *dagger.Directory, st
 
 // withLaneStoreSession has a catalog container exchange `token` for its session at the store `host`.
 func withLaneStoreSession(catalog *dagger.Container, token *dagger.File, host string) *dagger.Container {
-	const path = "/var/run/secrets/rask/identity/" + laneStoreAudience + "/token"
+	const path = "/var/run/secrets/sjobod/identity/" + laneStoreAudience + "/token"
 	return catalog.
 		WithMountedFile(path, token).
 		WithEnvVariable("LANCE_S3_WEB_IDENTITY_TOKEN_FILE", path).

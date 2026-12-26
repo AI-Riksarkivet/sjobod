@@ -1,7 +1,7 @@
 """Each lakehouse service sends its telemetry to the endpoint the deployer names, presenting its own ServiceAccount token,
 at the log level the deployer names.
 
-The file `RASK_OTLP_TOKEN_FILE` names must lie in a token volume of the named audience mounted into the same container, or
+The file `SJOBOD_OTLP_TOKEN_FILE` names must lie in a token volume of the named audience mounted into the same container, or
 the platform's gateway refuses every export.
 """
 
@@ -53,19 +53,19 @@ def test_every_instrumented_process_exports_to_the_named_endpoint_with_its_own_p
             if "opentelemetry-instrument" not in (container.get("args") or []):
                 continue
             env = {e["name"]: e.get("value") for e in container.get("env") or []}
-            token = env.get("RASK_OTLP_TOKEN_FILE") or ""
+            token = env.get("SJOBOD_OTLP_TOKEN_FILE") or ""
             mounted = [audiences.get(m["name"]) for m in container.get("volumeMounts") or [] if posixpath.dirname(token) == m["mountPath"].rstrip("/")]
             found[f"{workload}/{container['name']}"] = (
                 env.get("OTEL_EXPORTER_OTLP_ENDPOINT"),
                 env.get("OTEL_PYTHON_EXPORTER_OTLP_HTTP_CREDENTIAL_PROVIDER"),
                 mounted,
-                env.get("RASK_LOG_LEVEL"),
+                env.get("SJOBOD_LOG_LEVEL"),
                 {name: env.get(name) for name in _SDK},
             )
 
     assert found == dict.fromkeys(
-        ("Deployment/rask-catalog/catalog", "Deployment/rask-catalog-rows/catalog", "Deployment/rask-maintenance-worker/worker"),
-        (_ENDPOINT, "rask_service_account", [_AUDIENCE], "WARNING", _SDK),
+        ("Deployment/sjobod-catalog/catalog", "Deployment/sjobod-catalog-rows/catalog", "Deployment/sjobod-maintenance-worker/worker"),
+        (_ENDPOINT, "sjobod_service_account", [_AUDIENCE], "WARNING", _SDK),
     )
 
 
@@ -79,23 +79,23 @@ def test_every_instrumented_process_exports_to_the_named_endpoint_with_its_own_p
 def test_each_image_that_exports_names_its_own_build_as_the_version_and_sends_at_one_pace(lakehouse_image: str, operator_image: str, version: str) -> None:
     """The lakehouse's version is its image's and the operator's is its own, so a release that moves one shows which."""
     # The registry's port is a colon that is no tag's.
-    registry = ("--set-string", "image.repository=registry.example:5000/rask")
+    registry = ("--set-string", "image.repository=registry.example:5000/sjobod")
     lakehouse = chart_render.render(*PROD_ARGS, *_NAMED, *registry, "--set-string", lakehouse_image)
     operator = chart_render.render_operator(
         "--set-string", f"observability.endpoint={_ENDPOINT}", "--set-string", "observability.environment=prod", "--set-string", operator_image
     )
 
     named = {
-        "OTEL_RESOURCE_ATTRIBUTES": f"service.namespace=rask,deployment.environment.name=prod,service.version={version}",
+        "OTEL_RESOURCE_ATTRIBUTES": f"service.namespace=sjobod,deployment.environment.name=prod,service.version={version}",
         "OTEL_METRIC_EXPORT_INTERVAL": "15000",
         "OTEL_EXPORTER_OTLP_COMPRESSION": "gzip",
     }
     exporting = _exporting(lakehouse) | _exporting(operator)
     assert {workload: {name: env.get(name) for name in named} for workload, env in exporting.items()} == dict.fromkeys(
-        ("Deployment/rask-catalog", "Deployment/rask-catalog-rows", "Deployment/rask-maintenance-worker", "Deployment/rask-operator"), named
+        ("Deployment/sjobod-catalog", "Deployment/sjobod-catalog-rows", "Deployment/sjobod-maintenance-worker", "Deployment/sjobod-operator"), named
     )
     # Without it the Go SDK counts nothing it loses. The Python SDK's own switch is in `_SDK`.
-    assert exporting["Deployment/rask-operator"].get("OTEL_GO_X_OBSERVABILITY") == "true"
+    assert exporting["Deployment/sjobod-operator"].get("OTEL_GO_X_OBSERVABILITY") == "true"
 
 
 def _exporting(docs: Iterable[dict[str, Any]]) -> dict[str, dict[str, str | None]]:

@@ -10,7 +10,7 @@ nothing further).
 
 The namespace spec has no undrop. DeregisterTable leaves a table's content in storage, which the directory catalog keeps
 "for potential re-registration" (`lance_docs/ns_catalog/catalog/dir/index.md`), and DropTable deletes the data, possibly
-later under a transaction id. rask's recoverable drop is a deregister plus a trash record, and its undrop is a register.
+later under a transaction id. Sjöbod's recoverable drop is a deregister plus a trash record, and its undrop is a register.
 The dropped table keeps its grants so that an undrop restores them. Without an expiry, a drop nobody undoes keeps those
 grants for as long as the purge has not run, and the purge ships off.
 

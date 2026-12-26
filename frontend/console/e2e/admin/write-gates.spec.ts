@@ -22,7 +22,7 @@ const TABLE_ROUTES: Record<string, unknown> = {
 					name: 'id',
 					type: { type: 'int64' },
 					nullable: false,
-					metadata: { unit: 'count', 'rask.classification': 'pii' },
+					metadata: { unit: 'count', 'sjobod.classification': 'pii' },
 				},
 			],
 		},
@@ -357,16 +357,16 @@ test('a writer changes a column’s properties but not what classifies it, and a
 	const writer = await open('can_classify');
 	await expect(writer.getByLabel('Table description')).toBeVisible();
 	await expect(removal(writer, 'unit')).toBeVisible();
-	await expect(removal(writer, 'rask.classification')).toHaveCount(0);
+	await expect(removal(writer, 'sjobod.classification')).toHaveCount(0);
 	await expectSettable(writer, 'unit', true);
-	await expectSettable(writer, 'rask.classification', false);
+	await expectSettable(writer, 'sjobod.classification', false);
 
 	const classifier = await open('can_write_data');
 	await expect(classifier.getByLabel('Table description')).toHaveCount(0);
 	await expect(removal(classifier, 'unit')).toHaveCount(0);
-	await expect(removal(classifier, 'rask.classification')).toBeVisible();
+	await expect(removal(classifier, 'sjobod.classification')).toBeVisible();
 	await expectSettable(classifier, 'unit', false);
-	await expectSettable(classifier, 'rask.classification', true);
+	await expectSettable(classifier, 'sjobod.classification', true);
 });
 
 // The catalog lets the reader do everything here, and refuses it for the warehouse's state.

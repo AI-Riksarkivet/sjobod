@@ -101,7 +101,7 @@ When a workflow step points to a rule ID, open the matching file in `references/
 | `references/optimize-tuples.md` | Minimize tuple count |
 | `references/optimize-type-restrictions.md` | Type restrictions |
 
-### rask-specific
+### Sjöbod-specific
 | File | Description |
 |------|-------------|
 | `references/grant-provenance.md` | Who GAVE a grant — the audit-join review procedure, and why a tuple cannot answer it |
@@ -110,8 +110,8 @@ When a workflow step points to a rule ID, open the matching file in `references/
 `lakehouse.governed.fga_ids.user_object`** (ADR 0159 D5, ADR 0156 C5, [[LH-063]], [[LH-474]];
 `lakehouse.governed.principal`). A service account is `kubernetes~system:serviceaccount:<ns>:<sa>`; a client signed in
 for itself is `<idp-id>-client~<client id>` under its issuer's idp id; a person is the idp id the deployment names their
-issuer (`RASK_OIDC_IDP_ID` or a `RASK_OIDC_PROVIDERS` entry, chart `auth.oidc.idpId`/`auth.oidc.providers`) and the
-token's `sub` or the first claim the issuer's subject claims name (ADR 0208), or, under a Dex mapped connector by connector (`RASK_OIDC_CONNECTORS`,
+issuer (`SJOBOD_OIDC_IDP_ID` or a `SJOBOD_OIDC_PROVIDERS` entry, chart `auth.oidc.idpId`/`auth.oidc.providers`) and the
+token's `sub` or the first claim the issuer's subject claims name (ADR 0208), or, under a Dex mapped connector by connector (`SJOBOD_OIDC_CONNECTORS`,
 chart `auth.oidc.connectors`; the dev Dex's `local` is `dex`), the connector's idp id and the user id Dex reports in
 `federated_claims`, never Dex's `sub`, which encodes the connector.
 `user_object` refuses a value that names no identity provider (`InvalidInputError`, 400), so no tuple, seed or check
@@ -156,8 +156,8 @@ a new estate-wide door adds a computed `can_<purpose>: owner` and its `model.fga
 existing verb.
 
 **Every table and namespace object is its uuid, `table:<uuid>` / `namespace:<uuid>`** (ADR 0173 §8, [[LH-524]];
-`fga_ids.table_object`, `fga_ids.namespace_object`), the uuid the catalog minted (a table's in its row, `rask.governed_objects`, a namespace's
-its `rask.uuid`; DescribeTable and DescribeNamespace answer it). No name reaches OpenFGA: a rename writes no tuple, a
+`fga_ids.table_object`, `fga_ids.namespace_object`), the uuid the catalog minted (a table's in its row, `sjobod.governed_objects`, a namespace's
+its `sjobod.uuid`; DescribeTable and DescribeNamespace answer it). No name reaches OpenFGA: a rename writes no tuple, a
 table created again under a dropped name inherits nothing, and a name OpenFGA could not hold as an id (a space) is
 fine. A catalog door resolves the name once per request (`catalog.api.dependencies.Resolver`); a test or a seed spells
 an object by resolving the name first, never by joining it into `table:<name>`. A surface listing grants names a
@@ -176,7 +176,7 @@ warehouse, a project, a classification label and a transaction keep their ids.
 | `references/test-cli.md` | OpenFGA CLI usage |
 | `references/workflow-validate.md` | Always validate models |
 
-### SDK (rask's services are Python)
+### SDK (Sjöbod's services are Python)
 | File | Description |
 |------|-------------|
 | `references/sdk-python.md` | Python SDK |
@@ -217,7 +217,7 @@ fga model test --tests packages/lakehouse/src/lakehouse/governed/auth/model.fga.
 ```
 
   If tests fail: update tuples, assertions, or permission definitions, then re-run tests until all checks and list queries pass.
-  In rask, `make fga-test` runs steps 5 and 6 and also fails when `model.json` drifted from `model.fga`.
+  In Sjöbod, `make fga-test` runs steps 5 and 6 and also fails when `model.json` drifted from `model.fga`.
 
 7. Only then finalize delivery.
   For touched stores, finish only after validation and tests are green.

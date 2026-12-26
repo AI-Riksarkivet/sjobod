@@ -14,6 +14,6 @@
 </script>
 
 <!-- Without this the tab keeps the title of the page before. -->
-<svelte:head><title>{heading} · rask</title></svelte:head>
+<svelte:head><title>{heading} · Sjöbod</title></svelte:head>
 
 <AppError status={page.status} {heading} message={page.error?.message} />

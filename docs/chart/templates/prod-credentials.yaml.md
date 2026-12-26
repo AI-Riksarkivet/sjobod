@@ -1,6 +1,6 @@
 # chart/templates/prod-credentials.yaml
 
-## `{{- if include "rask.isRealDeployment" . -}}`
+## `{{- if include "sjobod.isRealDeployment" . -}}`
 
 This renders no object. It stops the render of a real deployment that would install and then be exposed, and lists every
 reason at once. A deployment counts as real when it names the platform's secret store (`openbao.enabled=false`), or when
@@ -23,7 +23,7 @@ real.
 
 ## `{{- if not .Values.auth.enabled -}}`
 
-With auth off the chart itself sets `RASK_INSECURE_ALLOW_UNAUTHENTICATED`, which the services otherwise refuse to start
+With auth off the chart itself sets `SJOBOD_INSECURE_ALLOW_UNAUTHENTICATED`, which the services otherwise refuse to start
 without, and every door would be open.
 
 An empty `auth.bootstrapAdmin` leaves the estate with no administrator, and no door can make the first one.

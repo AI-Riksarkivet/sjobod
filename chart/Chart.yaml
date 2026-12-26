@@ -1,20 +1,20 @@
 apiVersion: v2
-name: rask
+name: sjobod
 description: >-
-  rask — an agnostic multimodal Lance lakehouse as one chart (one `helm install`, one release named
-  `rask`): the Lance Namespace REST catalog with write governance and the provenance
+  Sjöbod — an agnostic multimodal Lance lakehouse as one chart (one `helm install`, one release named
+  `sjobod`): the Lance Namespace REST catalog with write governance and the provenance
   it keeps with every commit (its commit feed, announced as OpenLineage), maintenance, authorization on OpenFGA, the console (the lakehouse's own UI),
   NATS stream definitions and bus users; each service exports its telemetry as itself to the OTLP
   gateway the operator names. It renders no client of the lakehouse: a client reaches it by reference
   from its own release. The NATS bus and the External Secrets Operator are prerequisites, and the
   compute engine is bring-your-own.
 type: application
-# 0.2.0 (rask) + 0.1.0 (lance-ns) merged into one chart — a whole second system's templates and
+# 0.2.0 (Sjöbod) + 0.1.0 (lance-ns) merged into one chart — a whole second system's templates and
 # values landed here, so this is a real minor bump, not a no-op.
 version: 0.3.0
 appVersion: "0.3.0"
 maintainers:
-  - name: rask maintainers
+  - name: Sjöbod maintainers
   - name: Gabriel Borg
 
 # OpenFGA is the one subchart, off where the platform runs its own (`openfga.enabled`). NATS, Postgres, the IdP, the object

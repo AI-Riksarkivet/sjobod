@@ -139,7 +139,7 @@ def table_object(uuid: str) -> str:
 
 
 def namespace_object(uuid: str) -> str:
-    """The object a namespace's grants are held by: `namespace:<uuid>`, its `rask.uuid`."""
+    """The object a namespace's grants are held by: `namespace:<uuid>`, its `sjobod.uuid`."""
     return f"namespace:{uuid}"
 
 

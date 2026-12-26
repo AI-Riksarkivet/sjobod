@@ -7,7 +7,7 @@
 
 [ADR 0177](0177-the-commit-is-the-outbox.md) has every commit name its author, and the commit reconciler announces a lost
 commit for that author. A transaction property proves nothing about a version no catalog door made: whoever can put a manifest
-on the store can stamp any `rask.author`, and a registered table's history was written outside the catalog altogether.
+on the store can stamp any `sjobod.author`, and a registered table's history was written outside the catalog altogether.
 
 A Lance commit is a put-if-not-exists on the object store, with no database transaction that knows who made it, so the catalog
 keeps that record itself.
@@ -24,7 +24,7 @@ keeps that record itself.
    - An unkeyed append, which Lance commits in one call, records just after the version lands. A failure there is counted and logged,
      and the door still answers.
 2. **The reconciler signs only for the recorded author**, for the transaction that version of that ref holds, and only when the
-   manifest committed there is the one the record names. It never signs for the `rask.author` a version carries. Any other
+   manifest committed there is the one the record names. It never signs for the `sjobod.author` a version carries. Any other
    version of an announced operation is counted unauthored, pages, and is announced for nobody.
 
 ## Consequences

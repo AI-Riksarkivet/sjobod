@@ -108,14 +108,14 @@ def _wire(
     ("held", "estate_admin", "can_create_project", "projects"),
     [
         pytest.param(
-            [("owner", "estate:rask"), ("admin", "project:acme"), ("member", "project:globex")],
+            [("owner", "estate:sjobod"), ("admin", "project:acme"), ("member", "project:globex")],
             True,
             False,
             [("acme", "admin"), ("globex", "member")],
             id="an-estate-owner-who-is-no-estate-admin-lists-an-admin-row-once-and-its-member-rows",
         ),
         pytest.param([("member", "project:acme")], False, False, [("acme", "member")], id="a-member-holding-nothing-estate-wide"),
-        pytest.param([("admin", "estate:rask")], True, True, [], id="the-estate-admin-may-create-a-project"),
+        pytest.param([("admin", "estate:sjobod")], True, True, [], id="the-estate-admin-may-create-a-project"),
     ],
 )
 def test_the_caller_is_told_their_standing_and_their_projects(
@@ -140,8 +140,8 @@ def test_the_caller_is_told_their_standing_and_their_projects(
 @pytest.mark.parametrize(
     ("env", "catalog_version", "read_only"),
     [
-        pytest.param({"RASK_IMAGE_VERSION": "0.4.0", "LANCE_MAINTENANCE_READ_ONLY": "true"}, "0.4.0", True, id="a-released-image-in-a-window"),
-        pytest.param({"RASK_IMAGE_VERSION": ""}, None, False, id="an-image-built-without-a-version"),
+        pytest.param({"SJOBOD_IMAGE_VERSION": "0.4.0", "LANCE_MAINTENANCE_READ_ONLY": "true"}, "0.4.0", True, id="a-released-image-in-a-window"),
+        pytest.param({"SJOBOD_IMAGE_VERSION": ""}, None, False, id="an-image-built-without-a-version"),
     ],
 )
 def test_the_caller_is_told_the_catalogs_version_and_whether_it_takes_writes(  # noqa: PLR0913 — the fixtures of a governed catalog

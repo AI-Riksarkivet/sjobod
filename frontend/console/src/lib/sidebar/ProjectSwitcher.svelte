@@ -2,10 +2,10 @@
 	import Link from '#lib/Link.svelte';
 	// Shows the open project and links to the others the reader can reach. Only the address says which project is open;
 	// do not store it anywhere else.
-	import { Check, ChevronsUpDown, FolderKanban } from '@lucide/svelte';
+	import { Check, ChevronsUpDown } from '@lucide/svelte';
 	import * as DropdownMenu from '@ui-kit/core/dropdown-menu';
 	import * as Sidebar from '@ui-kit/core/sidebar';
-	import { resolve } from '$app/paths';
+	import { asset, resolve } from '$app/paths';
 	import type { Me } from '#lib/api/me.ts';
 	import { readReachable } from '#lib/projects.ts';
 	import { projectHref } from '#lib/scope.ts';
@@ -30,11 +30,7 @@
 						aria-label={project ? `Project ${project}: switch project` : 'Choose a project'}
 						data-testid="project-switcher"
 					>
-						<span
-							class="bg-sidebar-primary text-sidebar-primary-foreground flex aspect-square size-8 items-center justify-center rounded-lg"
-						>
-							<FolderKanban class="size-4" />
-						</span>
+						<img src={asset('sjobod.svg')} alt="" class="size-8" />
 						<span class="grid flex-1 text-left text-sm leading-tight">
 							<span class="text-sidebar-foreground/70 truncate text-xs">Project</span>
 							<span class="truncate font-medium">{project ?? 'Choose a project'}</span>

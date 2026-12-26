@@ -1,6 +1,6 @@
 """The run behind a write (its id, its job and the inputs it read), read from a request or a commit and stamped into one.
 
-A client names its run in request headers at the catalog's own doors, or as `rask.*` transaction properties in the commit
+A client names its run in request headers at the catalog's own doors, or as `sjobod.*` transaction properties in the commit
 it stages for `version/create`. Either way the committed version carries it. The run becomes the OpenLineage parent of the
 commit's announcement, so its id must be a UUID and its job must have a namespace and a name.
 """
@@ -17,36 +17,36 @@ from lakehouse.naming import PLATFORM_PREFIX
 from lakehouse.process.correlation import current_traceparent
 
 
-RUN_ID_HEADER: Final = "x-rask-run-id"
-JOB_NAMESPACE_HEADER: Final = "x-rask-job-namespace"
-JOB_HEADER: Final = "x-rask-job"
-INPUTS_HEADER: Final = "x-rask-inputs"
+RUN_ID_HEADER: Final = "x-sjobod-run-id"
+JOB_NAMESPACE_HEADER: Final = "x-sjobod-job-namespace"
+JOB_HEADER: Final = "x-sjobod-job"
+INPUTS_HEADER: Final = "x-sjobod-inputs"
 
-RUN_ID_PROPERTY: Final = "rask.run_id"
-JOB_NAMESPACE_PROPERTY: Final = "rask.job_namespace"
-JOB_PROPERTY: Final = "rask.job"
+RUN_ID_PROPERTY: Final = "sjobod.run_id"
+JOB_NAMESPACE_PROPERTY: Final = "sjobod.job_namespace"
+JOB_PROPERTY: Final = "sjobod.job"
 #: A JSON array of `{"table": [<id segment>, ...], "version": <n>, "branch": <name>}`, without `branch` for main.
-INPUTS_PROPERTY: Final = "rask.inputs"
+INPUTS_PROPERTY: Final = "sjobod.inputs"
 #: The verified caller who committed. It can be trusted because the catalog refuses a commit naming anyone else.
-AUTHOR_PROPERTY: Final = "rask.author"
+AUTHOR_PROPERTY: Final = "sjobod.author"
 
 # Only the catalog stamps the properties below. A client's commit naming one is refused.
 #: The operation the commit is announced as, which Lance's own operation does not always tell: an `Update` may be a merge.
-OPERATION_PROPERTY: Final = "rask.operation"
+OPERATION_PROPERTY: Final = "sjobod.operation"
 #: The caller's Idempotency-Key, by which a retry finds a write that landed and was never answered.
-IDEMPOTENCY_KEY_PROPERTY: Final = "rask.idempotency_key"
+IDEMPOTENCY_KEY_PROPERTY: Final = "sjobod.idempotency_key"
 #: What the keyed write answers besides its version, as a JSON object of response fields: an update's row counts cannot be
 #: read off the version afterwards.
-IDEMPOTENCY_ANSWER_PROPERTY: Final = "rask.idempotency_answer"
+IDEMPOTENCY_ANSWER_PROPERTY: Final = "sjobod.idempotency_answer"
 #: The W3C `traceparent` of the request that committed, so an announcement sent late still joins its trace.
-TRACEPARENT_PROPERTY: Final = "rask.traceparent"
+TRACEPARENT_PROPERTY: Final = "sjobod.traceparent"
 #: Which attempt of a create made the table's first version. The table's uuid does not tell: another request may have
 #: written the same declared table.
-CREATE_ATTEMPT_PROPERTY: Final = "rask.create_attempt"
+CREATE_ATTEMPT_PROPERTY: Final = "sjobod.create_attempt"
 #: What a catalog door stamps beside the run's own properties, for a reader of the run to set aside.
 DOOR_PROPERTIES: Final = frozenset({OPERATION_PROPERTY, TRACEPARENT_PROPERTY, CREATE_ATTEMPT_PROPERTY})
 
-#: Every `rask.*` transaction property a client's commit may carry.
+#: Every `sjobod.*` transaction property a client's commit may carry.
 PROPERTIES: Final = frozenset({RUN_ID_PROPERTY, JOB_NAMESPACE_PROPERTY, JOB_PROPERTY, INPUTS_PROPERTY, AUTHOR_PROPERTY})
 
 #: The most inputs a run may name; each costs one authorization check on the commit path.
@@ -119,14 +119,14 @@ def from_properties(properties: Mapping[str, str] | None) -> RunContext | None:
     """The run a client's commit names in its transaction properties, or `None` when it names none.
 
     Raises:
-        InvalidInputError: A value is malformed, the properties name only part of a run, or one is a `rask.*` key a
+        InvalidInputError: A value is malformed, the properties name only part of a run, or one is a `sjobod.*` key a
             client's commit may not carry.
     """
     if not properties:
         return None
     foreign = sorted(key for key in properties if key.startswith(PLATFORM_PREFIX) and key not in PROPERTIES)
     if foreign:
-        raise InvalidInputError(f"commit refused: the rask.* transaction properties a commit may carry are {sorted(PROPERTIES)}, not {foreign}")
+        raise InvalidInputError(f"commit refused: the sjobod.* transaction properties a commit may carry are {sorted(PROPERTIES)}, not {foreign}")
     return _parse(
         properties.get(RUN_ID_PROPERTY),
         properties.get(JOB_NAMESPACE_PROPERTY),
@@ -147,7 +147,7 @@ def commit_properties(run: RunContext | None, *, author: str | None, operation: 
 
 
 def require_caller_authored(properties: Mapping[str, str], *, caller: str | None) -> None:
-    """Refuse a client's commit whose `rask.author` is not the verified `caller`.
+    """Refuse a client's commit whose `sjobod.author` is not the verified `caller`.
 
     A commit naming no author passes, since a compaction cannot carry one (pylance 13); the catalog records the caller
     itself. `caller` is `None` where the catalog authenticates nobody, and then nothing is compared.

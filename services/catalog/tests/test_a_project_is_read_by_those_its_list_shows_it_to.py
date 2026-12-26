@@ -14,7 +14,7 @@ from tests.postgres_server import PostgresDatabase
 from tests.seeding import put_provenance
 
 
-PROJECT, ESTATE = "acme", "estate:rask"
+PROJECT, ESTATE = "acme", "estate:sjobod"
 #: The estate's owner, who made acme; a member of acme holding nothing on the estate; another owner of the estate, who
 #: is no member of acme; and a signed-in person holding no grant.
 OWNER, MEMBER, OBSERVER, STRANGER = "alice", "carol", "erin", "mallory"

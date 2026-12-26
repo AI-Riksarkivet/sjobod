@@ -41,7 +41,7 @@ def _users(holders: list[dict[str, str]]) -> list[str]:
 def test_a_project_admin_manages_a_role_and_its_grant_reaches_its_assignees(governed_catalog: Any) -> None:  # noqa: ANN401 — the conftest's GovernedCatalog
     catalog = governed_catalog
     alice, dave = catalog.bearer("alice"), catalog.bearer("dave")
-    catalog.store.write((catalog.person("root"), "admin", "estate:rask"))
+    catalog.store.write((catalog.person("root"), "admin", "estate:sjobod"))
     _status(catalog.client.post("/management/v1/projects", json={"id": "acme"}, headers=catalog.bearer("root")), 200)
     _status(catalog.client.put("/management/v1/projects/acme/members", json={"user": "dex~alice", "relation": "admin"}, headers=catalog.bearer("root")), 200)
     catalog.serve_warehouse({"id": "acme-wh", "project": "acme"})
@@ -152,10 +152,10 @@ def test_a_roles_owner_fills_and_empties_it_and_may_do_nothing_else_to_it(admini
     _status(catalog.client.put(members, json={"user": everyone_in, "relation": "member"}, headers=alice), 200)
     _status(ask("PUT", f"{role}/assignees", olga, "dex~erin"), 200)
     with psycopg.connect(catalog_database.url) as database:
-        database.execute("UPDATE rask.roles SET managed_by = 'git' WHERE id = %s", (made["id"],))
+        database.execute("UPDATE sjobod.roles SET managed_by = 'git' WHERE id = %s", (made["id"],))
     _status(ask("PUT", f"{role}/assignees", olga, "dex~dave"), 403, PERMISSION_DENIED)
     with psycopg.connect(catalog_database.url) as database:
-        database.execute("UPDATE rask.roles SET managed_by = NULL WHERE id = %s", (made["id"],))
+        database.execute("UPDATE sjobod.roles SET managed_by = NULL WHERE id = %s", (made["id"],))
 
     assert _status(ask("DELETE", f"{role}/owners", alice, "dex~alice"), 200).json()["owners"] == given[1:]
     disowned = announced.events[-1]
@@ -186,7 +186,7 @@ def test_a_roles_description_changes_and_its_grants_stay(administered: Any, cata
     assert sorted(catalog.store.tuples()) == held
     _status(catalog.client.put(described, json={}, headers=root), 400, INVALID_INPUT)
     with psycopg.connect(catalog_database.url) as database:
-        database.execute("UPDATE rask.roles SET managed_by = 'git' WHERE id = %s", (made["id"],))
+        database.execute("UPDATE sjobod.roles SET managed_by = 'git' WHERE id = %s", (made["id"],))
     _status(catalog.client.put(described, json={"description": "mine"}, headers=root), 403, PERMISSION_DENIED)
 
 
@@ -196,7 +196,7 @@ def test_roles_nest_only_as_deep_as_the_store_resolves_at_the_deepest_namespace(
     shortens nothing, because a check walks every way through the roles."""
     catalog = governed_catalog
     root, dave = catalog.bearer("root"), catalog.bearer("dave")
-    catalog.store.write((catalog.person("root"), "admin", "estate:rask"))
+    catalog.store.write((catalog.person("root"), "admin", "estate:sjobod"))
     _status(catalog.client.post("/management/v1/projects", json={"id": "acme"}, headers=root), 200)
     catalog.serve_warehouse({"id": "acme-wh", "project": "acme"})
     catalog.store.write(("project:acme", "project", "warehouse:acme-wh"))
@@ -237,7 +237,7 @@ def test_a_role_nested_beneath_an_admin_role_is_filled_and_emptied_as_the_admin_
     catalog = governed_catalog
     root, alice, grace = catalog.bearer("root"), catalog.bearer("alice"), catalog.bearer("grace")
     members, offboard = "/management/v1/projects/acme/members", "/management/v1/access/principals/dex~alice"
-    catalog.store.write((catalog.person("root"), "admin", "estate:rask"))
+    catalog.store.write((catalog.person("root"), "admin", "estate:sjobod"))
     _status(catalog.client.post("/management/v1/projects", json={"id": "acme"}, headers=root), 200)
     made = {
         name: _status(catalog.client.post(ROLES, json={"name": name}, headers=root), 201).json()["id"]
@@ -285,7 +285,7 @@ def test_an_unassignment_and_an_admin_revoke_at_once_leave_the_project_administe
     move the project's `admin_revision` in their own Write, so OpenFGA commits only one."""
     catalog = governed_catalog
     root, members = catalog.bearer("root"), "/management/v1/projects/acme/members"
-    catalog.store.write((catalog.person("root"), "admin", "estate:rask"))
+    catalog.store.write((catalog.person("root"), "admin", "estate:sjobod"))
     _status(catalog.client.post("/management/v1/projects", json={"id": "acme"}, headers=root), 200)
     role = _status(catalog.client.post(ROLES, json={"name": "admins"}, headers=root), 201).json()
     assignees = f"{ROLES}/{role['id']}/assignees"
@@ -323,7 +323,7 @@ def test_two_assignments_at_once_never_leave_two_roles_holding_each_other(govern
     and the other is judged again and refused."""
     catalog = governed_catalog
     root = catalog.bearer("root")
-    catalog.store.write((catalog.person("root"), "admin", "estate:rask"))
+    catalog.store.write((catalog.person("root"), "admin", "estate:sjobod"))
     _status(catalog.client.post("/management/v1/projects", json={"id": "acme"}, headers=root), 200)
     first, second = (_status(catalog.client.post(ROLES, json={"name": name}, headers=root), 201).json()["id"] for name in ("first", "second"))
     commit, judged, meeting = fga_writes.commit_unless_changed, [], asyncio.Barrier(2)
@@ -353,7 +353,7 @@ def test_a_role_made_an_admin_while_it_is_ended_is_emptied_only_by_who_may_unmak
     its grants are revoked and before its assignees are withdrawn, so withdrawing dave would unmake an administrator."""
     catalog = governed_catalog
     root, grace = catalog.bearer("root"), catalog.bearer("grace")
-    catalog.store.write((catalog.person("root"), "admin", "estate:rask"))
+    catalog.store.write((catalog.person("root"), "admin", "estate:sjobod"))
     _status(catalog.client.post("/management/v1/projects", json={"id": "acme"}, headers=root), 200)
     role = _status(catalog.client.post(ROLES, json={"name": "staff"}, headers=root), 201).json()
     assignees, everyone_in = f"{ROLES}/{role['id']}/assignees", f"role:{role['id']}#assignee"
@@ -378,7 +378,7 @@ def test_a_role_whose_ending_failed_part_way_is_ended_by_calling_its_door_again(
     many. An owner who puts erin in the role until the ownership ends leaves nobody in it."""
     catalog = governed_catalog
     root = catalog.bearer("root")
-    catalog.store.write((catalog.person("root"), "admin", "estate:rask"))
+    catalog.store.write((catalog.person("root"), "admin", "estate:sjobod"))
     _status(catalog.client.post("/management/v1/projects", json={"id": "acme"}, headers=root), 200)
     role = _status(catalog.client.post(ROLES, json={"name": "analysts"}, headers=root), 201).json()
     _status(catalog.client.put(f"{ROLES}/{role['id']}/assignees", json={"user": "dex~dave"}, headers=root), 200)

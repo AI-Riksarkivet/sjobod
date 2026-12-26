@@ -1,4 +1,4 @@
-"""The foreign base paths each table may declare, as the catalog recorded them (`rask.base_records`, `rask.base_entries`).
+"""The foreign base paths each table may declare, as the catalog recorded them (`sjobod.base_records`, `sjobod.base_entries`).
 
 A manifest's own base list proves nothing: whoever may write a table can commit a base naming any path, and would then
 read another table's rows through it. Judge every declared base with `judge_base` against this record, which only the

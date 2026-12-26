@@ -27,7 +27,7 @@ BASELINE = tuple(HOLDS)
 POD_INHERITABLE = ("runAsNonRoot", "seccompProfile")
 
 #: Where Helm's `# Source:` header places a subchart's documents.
-_SUBCHART_SOURCE = "rask/charts/"
+_SUBCHART_SOURCE = "sjobod/charts/"
 
 WORKLOAD_KINDS = ("Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob")
 
@@ -75,7 +75,7 @@ _UNHARDENED_TODAY: Final[frozendict[str, dict[str, tuple[str, ...]]]] = frozendi
 
 def _key(kind: str, name: str, container: str) -> str:
     """`Kind/workload/container`, without the release prefix and the revision suffix."""
-    name = name.removeprefix("rask-")
+    name = name.removeprefix("sjobod-")
     return f"{kind}/{re.sub(r'-r\d+$', '', name)}/{container}"
 
 

@@ -16,7 +16,7 @@ Two properties make it safe:
 
 1. **Durable buffer.** Both streams use **Limits retention** (messages persist after ack, up to `max-age`
    168h), so an event survives the subscriber being down.
-2. **An idempotent record.** The catalog writes a commit's provenance (`rask.provenance` and its links, ADR 0231) in the
+2. **An idempotent record.** The catalog writes a commit's provenance (`sjobod.provenance` and its links, ADR 0231) in the
    transaction that owes the commit's event, and every statement is idempotent, so a re-announcement lands no second
    row. A follower of the commit feed identifies an event by its id: the stream stores a resend inside its two-minute
    duplicate window once, and holds an event twice under one id when a resend falls outside it. The worst failure mode
@@ -30,11 +30,11 @@ whole run, outage and recovery included, on the e2e-stack kind lane (run 3904982
 
 | Dependency | Taken down | What the doors answer while it is gone | Kind lane, 2026-10-17 |
 | --- | --- | --- | --- |
-| Object store (`rask-rustfs`)¹ | scaled to zero | A write through the catalog's insert door is refused 503 code 17, or gets no answer within the bound the catalog's own store timeouts set (2 × 6 listings × (retries + 1) × max(connect, request): 60 s at the defaults). It never lands while the store is gone. | 24 s |
+| Object store (`sjobod-rustfs`)¹ | scaled to zero | A write through the catalog's insert door is refused 503 code 17, or gets no answer within the bound the catalog's own store timeouts set (2 × 6 listings × (retries + 1) × max(connect, request): 60 s at the defaults). It never lands while the store is gone. | 24 s |
 | OpenFGA | scaled to zero | A governed write answers 503 code 17 at its authorization check: never an allow, and never a deny that would read as a missing grant. | 20 s |
-| The bus (`rask-nats`, three nodes) | scaled 3 → 0 for 150 s | Commits and grants land, and their announcements wait as rows the catalog owes the bus, which its relay sends once the bus is back (measured on the outboxes the rows replaced; the row path is not yet drilled on this lane). Each service's own connection is opened again by its own loop (`lakehouse.events.bus`), and its consumers are pulled or followed again on it (below). | 320 s, 150 s of it the outage² |
+| The bus (`sjobod-nats`, three nodes) | scaled 3 → 0 for 150 s | Commits and grants land, and their announcements wait as rows the catalog owes the bus, which its relay sends once the bus is back (measured on the outboxes the rows replaced; the row path is not yet drilled on this lane). Each service's own connection is opened again by its own loop (`lakehouse.events.bus`), and its consumers are pulled or followed again on it (below). | 320 s, 150 s of it the outage² |
 | Dex | its Service cut from its pod | A door holding the issuer's key set (300 s) accepts an existing token. A door that must fetch the key set answers 503 code 17, never 401, and accepts the token again once Dex is back, with no restart. | 69 s |
-| The secret store (`rask-openbao`) | sealed in place | The catalog goes on signing with the key it holds for as long as the login the store last admitted it under stands (`openbao.identity.tokenTtl`, 15m by default; ADR 0203), so a write it can still announce lands. Once that login has run out it drops the key at its next re-read (300 s), then refuses every write it would announce with 503 code 17 before committing it. The store's contents survive the seal, so nothing is minted again. | 5 to 6 min on a 2-minute login (a kind lane of my own, 2026-11-22) |
+| The secret store (`sjobod-openbao`) | sealed in place | The catalog goes on signing with the key it holds for as long as the login the store last admitted it under stands (`openbao.identity.tokenTtl`, 15m by default; ADR 0203), so a write it can still announce lands. Once that login has run out it drops the key at its next re-read (300 s), then refuses every write it would announce with 503 code 17 before committing it. The store's contents survive the seal, so nothing is minted again. | 5 to 6 min on a 2-minute login (a kind lane of my own, 2026-11-22) |
 | The catalog | its uvicorn SIGKILLed, four writers committing through `version/create` | Every acknowledged commit lands once, a commit whose answer the kill lost lands at most once, and no run lands twice: Lance's put-if-not-exists of each `_versions/` manifest keeps one history. | 168 s |
 
 ¹ Measured on the RustFS fixture (ADR 0168): run 39129931426, main's e2e-stack lane, 2026-10-18; the drill passed
@@ -140,7 +140,7 @@ asked for again by the lane that met it, on the numbers that lane names:
    `max_ack_pending`, filter or metadata is applied in place, an unchanged config edits to no change, and a changed
    start sequence or `max_waiting` is refused (`... can not be updated (10012)`). A refused edit fails the Job with the
    server's reason, and the services keep pulling the consumer as it stands. The retire phase, after the sync, removes
-   each consumer the chart no longer declares that carries the release's mark (`rask.dev/release`); a consumer with no
+   each consumer the chart no longer declares that carries the release's mark (`sjobod.dev/release`); a consumer with no
    mark is another subscriber's and is never touched. Each phase's log is its Job's
    (`kubectl logs job/<release>-nats-stream-r<rev>`, `kubectl logs job/<release>-nats-stream-retire-r<rev>`).
 
@@ -177,7 +177,7 @@ chart and live-verified on kind.
   with a writable `/tmp` emptyDir for scratch (`lance.securityContext`, `security.readOnlyRootFilesystem`).
 - **A timer's tick runs once a window.** Every replica of the catalog runs each of its fixed timers'
   loops; the timer's session lock on the catalog's database lets one replica run its tick at a time, and one conditional
-  upsert of the timer's row (`rask.timer_windows`, `catalog.services.timer_windows`) lets one claim each window. A window
+  upsert of the timer's row (`sjobod.timer_windows`, `catalog.services.timer_windows`) lets one claim each window. A window
   is named by when it began on the database's clock, so no two pods' clocks are compared. A lock ends with its
   login: a replica that dies holds nothing once the server finds its client gone (about a minute), and a replica whose
   lock the server ended cancels its running tick, so two replicas do not work at once. A timer whose claims stop moving

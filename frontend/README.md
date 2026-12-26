@@ -1,8 +1,8 @@
-# frontend — the rask console (bun workspace)
+# frontend — the Sjöbod console (bun workspace)
 
 The console is ONE SvelteKit 3 + Svelte 5 single-page app with no backend of its own. The browser
 signs in to the platform's issuer (Dex in development) with OpenID Connect authorization code + PKCE as
-its own public client `rask-console`, keeps the tokens in memory, and calls the lakehouse's doors with its
+its own public client `sjobod-console`, keeps the tokens in memory, and calls the lakehouse's doors with its
 bearer, same-origin, through the platform's Gateway. The built files are served by `console/serve.ts`.
 The top bar's bell lists the reader's own writes and their outcomes, kept in the browser for the tab.
 Its design system is `@ui-kit/core` (`ui`, pinned to a commit in `console/package.json` and
@@ -66,18 +66,18 @@ the fixture), so it shows its login form on every sign-in.
 `make dev-k3s` forwards k3s Traefik's Service to `http://localhost:8080` (or uses whatever already
 answers the issuer there), which serves both Dex at `/dex` and every `/api/*` route, and runs
 `vite dev` on :5173 with `/api` proxied to it. The dev server serves `console/dev/config.json` as
-`/config.json` (issuer `http://localhost:8080/dex`, the public client `rask-console`, the chart's scopes;
+`/config.json` (issuer `http://localhost:8080/dex`, the public client `sjobod-console`, the chart's scopes;
 `CONSOLE_CONFIG_FILE` names another), and adds that issuer's origin to the page's `connect-src`, which
 SvelteKit sends as a header under `vite dev`. Dex must list `http://localhost:5173/auth/callback` as a
-redirect URI of `rask-console` and answer CORS for `http://localhost:5173`
+redirect URI of `sjobod-console` and answer CORS for `http://localhost:5173`
 (the dev Dex declares both: `console` in `deploy/fixtures/dex/chart/values.yaml`). `make dev` is the same dev server against an edge you
-name with `RASK_EDGE_URL` (default `http://localhost:8080`).
+name with `SJOBOD_EDGE_URL` (default `http://localhost:8080`).
 
 ## Scripts (run from the repo root as `bun --cwd=frontend run <script>`)
 
 | Script            | What it runs                                                                  |
 | ----------------- | ----------------------------------------------------------------------------- |
-| `dev`             | the console's `vite dev` on :5173, `/api` → `RASK_EDGE_URL` (default `http://localhost:8080`), `/config.json` from `console/dev/config.json` |
+| `dev`             | the console's `vite dev` on :5173, `/api` → `SJOBOD_EDGE_URL` (default `http://localhost:8080`), `/config.json` from `console/dev/config.json` |
 | `build`           | the console (adapter-static → `console/build`), compiling `@ui-kit/core` from source |
 | `check`           | the console's three svelte-check configs                                       |
 | `lint` / `fmt` / `fmt:check` | oxlint / rsvelte-fmt in the console                                |
@@ -91,7 +91,7 @@ name with `RASK_EDGE_URL` (default `http://localhost:8080`).
 `console/e2e` runs against the BUILT app served by its own `serve.ts`, behind `e2e/edge.ts`, a Bun
 stand-in for the Gateway that routes each `/api/*` prefix to a seed-driven mock upstream (the catalog). The mocks serve only doors the real services serve. Sign-in runs the real PKCE path
 against `e2e/mock-oidc.ts`, a mock issuer served same-origin at `/oidc`, which holds the exchange to what
-Dex enforces for `rask-console`: the authorize request must name that client, its one registered
+Dex enforces for `sjobod-console`: the authorize request must name that client, its one registered
 callback (`<origin>/auth/callback`) and an S256 challenge, the code verifier must hash to that challenge,
 and the exchange's client and redirect URI must match the authorize request. A spec chooses who signs in
 with `signIn()` (the issuer reads the `mock_oidc_identity` cookie as its session, and honours

@@ -7,7 +7,7 @@ platform embeds no query engine.
 
 The read path below was proven live against pylance 8.0.0 datasets over RustFS; it
 has not been re-proven against pylance 14 datasets (file version 2.2). No test guards it: it exercises
-pylance and DuckDB's extension, and no rask code sits between them.
+pylance and DuckDB's extension, and no Sjöbod code sits between them.
 
 ## Install
 

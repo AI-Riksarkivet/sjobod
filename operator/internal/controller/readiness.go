@@ -10,19 +10,19 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
-	raskv1alpha1 "rask.dev/operator/api/v1alpha1"
+	sjobodv1alpha1 "sjobod.dev/operator/api/v1alpha1"
 )
 
 // ResourcesMetric is how many resources of each kind (KindAttribute) are Ready for their generation or not
 // (ReadyAttribute), zeros included.
-const ResourcesMetric = "rask.operator.resources"
+const ResourcesMetric = "sjobod.operator.resources"
 
 // The attributes of ResourcesMetric.
 const (
-	KindAttribute = "rask.operator.kind"
+	KindAttribute = "sjobod.operator.kind"
 	// ReadyAttribute is "true" or "false" as text: GreptimeDB 1.1.1 drops a boolean attribute, and the two counts of a
 	// kind then overwrite each other.
-	ReadyAttribute = "rask.operator.ready"
+	ReadyAttribute = "sjobod.operator.ready"
 )
 
 // ObserveReadiness reports ResourcesMetric on meter from mgr's cache. Only the elected replica reports, since each
@@ -48,10 +48,10 @@ func ObserveReadiness(mgr ctrl.Manager, meter metric.Meter) error {
 
 func observeReadiness(ctx context.Context, reader client.Reader, observer metric.Int64Observer) error {
 	var (
-		projects   raskv1alpha1.LakehouseProjectList
-		warehouses raskv1alpha1.LakehouseWarehouseList
-		roles      raskv1alpha1.LakehouseRoleList
-		grants     raskv1alpha1.LakehouseGrantList
+		projects   sjobodv1alpha1.LakehouseProjectList
+		warehouses sjobodv1alpha1.LakehouseWarehouseList
+		roles      sjobodv1alpha1.LakehouseRoleList
+		grants     sjobodv1alpha1.LakehouseGrantList
 	)
 
 	for _, listed := range []client.ObjectList{&projects, &warehouses, &roles, &grants} {

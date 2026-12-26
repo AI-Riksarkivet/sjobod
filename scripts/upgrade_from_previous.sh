@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Upgrade the previous release to this tree's chart and image, and check that both images work against the migrated
 # database at once. `dagger call upgrade-from-previous` installs the previous release and runs these steps in order. The
-# host must resolve `rask-dex` and `rask-rustfs`, which tokens and vended credentials name. WORK is a directory the steps
+# host must resolve `sjobod-dex` and `sjobod-rustfs`, which tokens and vended credentials name. WORK is a directory the steps
 # share.
 #
 #   seed     fill the estate through the previous release's doors and keep one maintenance audit of it
@@ -12,11 +12,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-RELEASE="${RELEASE:-rask}"
+RELEASE="${RELEASE:-sjobod}"
 WORK="${WORK:?name the directory the steps share}"
 CLIENT=(uv run --no-sync python tests/e2e-py/upgrade_from_previous.py)
 PYTHON=(uv run --no-sync python)
-DEX=http://rask-dex:5556/dex
+DEX=http://sjobod-dex:5556/dex
 CATALOG_COMPONENT=app.kubernetes.io/component=catalog
 ROWS_COMPONENT=app.kubernetes.io/component=catalog-rows
 MAINTENANCE_COMPONENT=app.kubernetes.io/component=maintenance-worker
@@ -102,7 +102,7 @@ upgrade() {
   fi
   old_pods="$(cut -d' ' -f1 <<<"$held_before")"
   old_mpods="$(cut -d' ' -f1 <<<"$held_mbefore")"
-  # The migration Job is named by the revision this upgrade makes (`rask.bootstrapRev`).
+  # The migration Job is named by the revision this upgrade makes (`sjobod.bootstrapRev`).
   revision="$(scripts/helm.sh status "$RELEASE" -o json | "${PYTHON[@]}" -c 'import json, sys; print(json.load(sys.stdin)["version"] + 1)')"
   job="$RELEASE-catalog-migrate-r$revision"
 

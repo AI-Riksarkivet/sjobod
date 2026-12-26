@@ -225,8 +225,8 @@ const FEED = COMMITS.map(({ table, version, made }, i) => ({
 		specversion: '1.0',
 		datacontenttype: 'application/json',
 		id: `${table.uuid}@${version}`,
-		source: 'urn:rask:catalog',
-		type: 'rask.lineage.run.complete.v1',
+		source: 'urn:sjobod:catalog',
+		type: 'sjobod.lineage.run.complete.v1',
 		subject: `table:${table.uuid}`,
 		time: made.at,
 		data: {
@@ -234,12 +234,12 @@ const FEED = COMMITS.map(({ table, version, made }, i) => ({
 			eventTime: made.at,
 			run: {
 				facets: {
-					rask_lance: { operation: made.operation, version },
-					rask_author: { sub: made.author },
+					sjobod_lance: { operation: made.operation, version },
+					sjobod_author: { sub: made.author },
 				},
 			},
 			job: { namespace: 'pipelines', name: made.job ?? 'by-hand' },
-			outputs: [{ name: table.id, facets: { rask_lance: { tableUuid: table.uuid } } }],
+			outputs: [{ name: table.id, facets: { sjobod_lance: { tableUuid: table.uuid } } }],
 		},
 	},
 }));

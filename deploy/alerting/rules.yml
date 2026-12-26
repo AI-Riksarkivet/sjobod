@@ -118,7 +118,7 @@ groups:
             published it once with none: an announcement the bus did not take then is lost to the relay, a commit's waits
             for the commit reconcile, and a control event's is gone. Read the catalog's `event_not_owed` log (ERROR for a
             fault such as a refused grant, WARNING for an outage) and the database's health and grants on
-            `rask.events_owed`. Runbook: docs/runbooks/RUNBOOK-oncall.md#events-owed-not-sent
+            `sjobod.events_owed`. Runbook: docs/runbooks/RUNBOOK-oncall.md#events-owed-not-sent
 
       # The OTLP exporter appends `_total` to a counter's name; a rule naming the bare form never fires.
       - alert: CatalogLineageEmitFailing
@@ -179,7 +179,7 @@ groups:
           summary: "A table holds versions no catalog door committed"
           description: >-
             The catalog's commit reconciler found committed versions for which the catalog recorded no author, whatever
-            rask.author they carry: a manifest was finalized past every catalog door, by a credential that can write one,
+            sjobod.author they carry: a manifest was finalized past every catalog door, by a credential that can write one,
             or the catalog's own record of a write Lance committed failed (a `commit_author_unrecorded` log names that
             version). The version is unjudged and unannounced. Read the catalog's `commit_unauthored` logs for the tables
             and versions.
@@ -286,7 +286,7 @@ groups:
         annotations:
           summary: "A lakehouse timer runs on no replica"
           description: >-
-            The timer {{ $labels.timer }} has claimed no window for three of its periods and is not held by a read-only window, or every turn it took in fifteen minutes could not read or claim its window, so its work runs on no replica: each replica's loop takes the timer's lock and claims the window in its row of the catalog's database (`rask.timer_windows`), and none has, or one replica's tick hangs holding the timer's lock. Read the service's `timer_claim_unread` WARN logs for the error (the catalog's database, or the service's login at it) and `timer_work_failed` for a tick that raises. Runbook: docs/runbooks/RUNBOOK-oncall.md#a-timer-has-stopped
+            The timer {{ $labels.timer }} has claimed no window for three of its periods and is not held by a read-only window, or every turn it took in fifteen minutes could not read or claim its window, so its work runs on no replica: each replica's loop takes the timer's lock and claims the window in its row of the catalog's database (`sjobod.timer_windows`), and none has, or one replica's tick hangs holding the timer's lock. Read the service's `timer_claim_unread` WARN logs for the error (the catalog's database, or the service's login at it) and `timer_work_failed` for a tick that raises. Runbook: docs/runbooks/RUNBOOK-oncall.md#a-timer-has-stopped
 
       # A relay tick that cannot read the events owed raises and reports no backlog, so CatalogEventsOwedAging stays quiet and
       # only this fires. The window must hold three turns of a timer and a rule's range is fixed: hence one arm for periods
@@ -466,7 +466,7 @@ groups:
             The catalog's database pool has given requests no connection within its acquire timeout for 10 minutes, and
             each was answered 503 (code 17): every door that reads a governance record fails while it lasts.
             db_client_connection_count by state against db_client_connection_max says whether every connection is held;
-            the database's pg_stat_activity, for application_name rask-catalog, says by what.
+            the database's pg_stat_activity, for application_name sjobod-catalog, says by what.
             Runbook: docs/runbooks/RUNBOOK-oncall.md#the-catalogs-database-unavailable-or-its-pool-exhausted
 
       # `min`: one replica whose files stopped updating is enough. At the chart's defaults (900 s refresh, 3600 s lease) this
@@ -1094,15 +1094,15 @@ groups:
   - name: lance-operator
     rules:
       - alert: LakehouseResourcesNotReady
-        expr: max by (rask_operator_kind) (rask_operator_resources{rask_operator_ready="false"}) > 0
+        expr: max by (sjobod_operator_kind) (sjobod_operator_resources{sjobod_operator_ready="false"}) > 0
         for: 15m
         labels:
           severity: warning
           service: operator
         annotations:
-          summary: "{{ $labels.rask_operator_kind }} resources are not Ready"
+          summary: "{{ $labels.sjobod_operator_kind }} resources are not Ready"
           description: >-
-            {{ $labels.rask_operator_kind }} resources have stood not Ready for 15 minutes, so the catalog does not hold
+            {{ $labels.sjobod_operator_kind }} resources have stood not Ready for 15 minutes, so the catalog does not hold
             what they declare. List them with `kubectl get
             lakehouseprojects,lakehousewarehouses,lakehouseroles,lakehousegrants -A`: each one's `Ready` condition names
             the reason and the catalog's own refusal, and `CatalogAnswered` says whether the catalog answered at all.

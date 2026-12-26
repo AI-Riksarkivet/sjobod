@@ -23,7 +23,7 @@
 	});
 </script>
 
-<svelte:head><title>Signing in · rask</title></svelte:head>
+<svelte:head><title>Signing in · Sjöbod</title></svelte:head>
 
 {#if failed}
 	<AppError

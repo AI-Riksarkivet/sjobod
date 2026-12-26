@@ -1,4 +1,4 @@
-"""Publishes the events the catalog owes the bus, each a row of `rask.events_owed` holding its signed envelope.
+"""Publishes the events the catalog owes the bus, each a row of `sjobod.events_owed` holding its signed envelope.
 
 A row is published exactly as it is stored, under its `event_id`, which the stream deduplicates on. No transaction is held
 open across a publish.

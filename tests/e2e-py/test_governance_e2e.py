@@ -144,10 +144,10 @@ def test_governance_flow(stack: str) -> None:
 
         # A pipeline's write names its run and the input it read, and the catalog keeps both with the commit.
         run = {
-            "x-rask-run-id": run_id_for(f"promote-{ns}-{os.getpid()}"),
-            "x-rask-job-namespace": "e2e-pipeline",
-            "x-rask-job": "promote_raw_to_cleaned",
-            "x-rask-inputs": json.dumps([{"table": raw.split("$"), "version": 1}]),
+            "x-sjobod-run-id": run_id_for(f"promote-{ns}-{os.getpid()}"),
+            "x-sjobod-job-namespace": "e2e-pipeline",
+            "x-sjobod-job": "promote_raw_to_cleaned",
+            "x-sjobod-inputs": json.dumps([{"table": raw.split("$"), "version": 1}]),
         }
         promoted = requests.post(f"{server}/v1/table/{cleaned}/insert", headers={**ah, **ARROW, **run}, data=encode_arrow_stream(rows), timeout=30)
         assert promoted.status_code == 200, promoted.text

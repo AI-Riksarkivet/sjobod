@@ -187,8 +187,8 @@ def two_store_catalog(two_stores: TwoStores, tmp_path: Path, monkeypatch: pytest
     `WebIdentityVendor` with the deployed allowlist; a test that vends replaces only its `_exchange`, the call that would
     reach the store.
     """
-    token = tmp_path / "projected-rask-object-store-token"
-    token.write_text("projected-for-rask-object-store")
+    token = tmp_path / "projected-sjobod-object-store-token"
+    token.write_text("projected-for-sjobod-object-store")
     for key, value in {
         "LANCE_REST_IMPL": "dir",
         "LANCE_REST_ROOT": f"s3://{two_stores.estate_bucket}",
@@ -200,8 +200,8 @@ def two_store_catalog(two_stores: TwoStores, tmp_path: Path, monkeypatch: pytest
         "LANCE_MULTIBASE_DATA_BASES": f"{two_stores.second_base},{two_stores.plain_base}",
         "LANCE_CONTROL_EMIT_ENABLED": "false",
         "LANCE_VENDING_MODE": "web_identity",
-        "RASK_OIDC_ENABLED": "false",
-        "RASK_FGA_ENABLED": "false",
+        "SJOBOD_OIDC_ENABLED": "false",
+        "SJOBOD_FGA_ENABLED": "false",
     }.items():
         monkeypatch.setenv(key, value)
     monkeypatch.delenv("LANCE_S3_ACCESS_KEY_ID", raising=False)
@@ -317,5 +317,5 @@ def administered(governed_catalog: GovernedCatalog) -> tuple[GovernedCatalog, Co
     app = governed_catalog.client.app
     assert isinstance(app, FastAPI)
     app.dependency_overrides[get_control_emitter] = lambda: recorder
-    governed_catalog.store.write((governed_catalog.person("root"), "admin", "estate:rask"))
+    governed_catalog.store.write((governed_catalog.person("root"), "admin", "estate:sjobod"))
     return governed_catalog, recorder

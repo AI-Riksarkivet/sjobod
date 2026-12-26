@@ -12,7 +12,7 @@ type Body = Record<string, unknown>;
 
 const GINA = 'dex~gina';
 const OLLE = 'dex~olle';
-const SA = 'kubernetes~system:serviceaccount:rask:rask-operator';
+const SA = 'kubernetes~system:serviceaccount:sjobod:sjobod-operator';
 const ROLE = '6f1c2b8e-1d2a-4c3b-9e8f-0a1b2c3d4e5f';
 const GIT_ROLE = '0e9d8c7b-6a5f-4e3d-8c2b-1a0f9e8d7c6b';
 
@@ -40,7 +40,7 @@ const MEMBERS = {
 		},
 		{ user: `user:${OLLE}`, relation: 'admin', managed_by: 'git' },
 		{
-			user: 'user:kubernetes~system%3Aserviceaccount%3Arask%3Arask-operator',
+			user: 'user:kubernetes~system%3Aserviceaccount%3Asjobod%3Asjobod-operator',
 			relation: 'member',
 			managed_by: 'self',
 		},
@@ -133,7 +133,7 @@ test('Members lists each principal by name with its key to copy, and adds, chang
 	await expect(gina).not.toContainText(GINA);
 	await expect(gina.getByRole('button', { name: `Copy ${GINA}` })).toBeVisible();
 	// A ServiceAccount's name is in its key, so the catalog is not asked for it.
-	const machine = rows.filter({ hasText: 'rask-operator' });
+	const machine = rows.filter({ hasText: 'sjobod-operator' });
 	await expect(machine.getByRole('button', { name: `Copy ${SA}` })).toBeVisible();
 	await expect(machine).not.toContainText('system:serviceaccount');
 	const asked = (await callsTo(page, '/management/v1/principals/names')).flatMap(

@@ -1,4 +1,4 @@
-"""Check that a RustFS release exchanges a ServiceAccount token as rask needs. Run it before moving to a new one.
+"""Check that a RustFS release exchanges a ServiceAccount token as Sjöbod needs. Run it before moving to a new one.
 
     uv run python scripts/rustfs_web_identity_measure.py serve <port> <state-dir>      # a stand-in ServiceAccount issuer
     RUSTFS_ACCESS_KEY=<key> RUSTFS_SECRET_KEY=<secret> uv run python scripts/rustfs_web_identity_measure.py measure <endpoint> <state-dir>
@@ -44,8 +44,8 @@ if TYPE_CHECKING:
 
 
 ISSUER = "https://kubernetes.default.svc.cluster.local"
-AUDIENCE = "rask-object-store"
-CATALOG = "system:serviceaccount:default:rask-sa-catalog"
+AUDIENCE = "sjobod-object-store"
+CATALOG = "system:serviceaccount:default:sjobod-sa-catalog"
 REGION = "us-east-1"
 
 
@@ -228,7 +228,7 @@ def measure(endpoint: str, state: Path) -> None:
     _the_admin_api_lists_users_and_no_session(endpoint, write_key_id=write.access_key_id)
 
     failed = [r for r in RESULTS if not r[0]]
-    print(f"\n{len(RESULTS) - len(failed)}/{len(RESULTS)} checks as rask needs them", flush=True)
+    print(f"\n{len(RESULTS) - len(failed)}/{len(RESULTS)} checks as Sjöbod needs them", flush=True)
     sys.exit(1 if failed else 0)
 
 
@@ -333,11 +333,11 @@ def _lance_writes_through_a_web_identity_session(endpoint: str, state: Path) -> 
 
 
 def _tokens_the_policy_does_not_name_are_refused(endpoint: str, state: Path) -> None:
-    other = refused(lambda: exchange(endpoint, token(state, "system:serviceaccount:default:rask-sa-lineage")))
+    other = refused(lambda: exchange(endpoint, token(state, "system:serviceaccount:default:sjobod-sa-lineage")))
     record(other != "issued", "another ServiceAccount's token for the same audience is refused", other)
-    other_ns = refused(lambda: exchange(endpoint, token(state, "system:serviceaccount:other:rask-sa-catalog")))
+    other_ns = refused(lambda: exchange(endpoint, token(state, "system:serviceaccount:other:sjobod-sa-catalog")))
     record(other_ns != "issued", "a same-named ServiceAccount in another namespace is refused", other_ns)
-    audience = refused(lambda: exchange(endpoint, token(state, aud="rask-openfga")))
+    audience = refused(lambda: exchange(endpoint, token(state, aud="sjobod-openfga")))
     record(audience != "issued", "the catalog's token for another audience is refused", audience)
     expired = refused(lambda: exchange(endpoint, token(state, ttl=-60)))
     record(expired != "issued", "an expired token is refused", expired)
@@ -350,10 +350,10 @@ def _tokens_the_policy_does_not_name_are_refused(endpoint: str, state: Path) -> 
 def _the_admin_api_lists_users_and_no_session(endpoint: str, *, write_key_id: str) -> None:
     """Check what `rustfs_admin.py --prune` relies on: users are listed, sessions are not, and a user can be removed."""
     user = json.dumps({"secretKey": secrets.token_urlsafe(30), "status": "enabled"}).encode()
-    status, _ = admin(endpoint, "PUT", "/rustfs/admin/v3/add-user", params={"accessKey": "rask-catalog"}, body=user)
+    status, _ = admin(endpoint, "PUT", "/rustfs/admin/v3/add-user", params={"accessKey": "sjobod-catalog"}, body=user)
     status_list, listed = admin(endpoint, "GET", "/rustfs/admin/v3/list-users", params={})
     record(
-        status == 200 and status_list == 200 and "rask-catalog" in listed,
+        status == 200 and status_list == 200 and "sjobod-catalog" in listed,
         "list-users answers plain JSON naming a regular user",
         f"{status_list} {listed[:160]}",
     )
@@ -362,8 +362,8 @@ def _the_admin_api_lists_users_and_no_session(endpoint: str, *, write_key_id: st
         "list-users names no STS session",
         "sessions absent" if write_key_id not in listed else "a session is listed",
     )
-    removed, _ = admin(endpoint, "DELETE", "/rustfs/admin/v3/remove-user", params={"accessKey": "rask-catalog"})
-    again, text = admin(endpoint, "DELETE", "/rustfs/admin/v3/remove-user", params={"accessKey": "rask-catalog"})
+    removed, _ = admin(endpoint, "DELETE", "/rustfs/admin/v3/remove-user", params={"accessKey": "sjobod-catalog"})
+    again, text = admin(endpoint, "DELETE", "/rustfs/admin/v3/remove-user", params={"accessKey": "sjobod-catalog"})
     record(removed == 200 and again == 404, "remove-user removes a user, then answers 404 for it", f"{removed}, then {again} {text[:80]}")
 
 

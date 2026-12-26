@@ -3,7 +3,7 @@
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: rask-registry-data
+  name: sjobod-registry-data
   labels: {{- toYaml $metadata | nindent 4 }}
 spec:
   accessModes: [ReadWriteOnce]
@@ -14,7 +14,7 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: rask-registry
+  name: sjobod-registry
   labels: {{- toYaml $metadata | nindent 4 }}
 spec:
   replicas: 1
@@ -56,4 +56,4 @@ spec:
             - { name: data, mountPath: /var/lib/registry }
       volumes:
         - name: data
-          persistentVolumeClaim: { claimName: rask-registry-data }
+          persistentVolumeClaim: { claimName: sjobod-registry-data }

@@ -35,7 +35,7 @@
 	}
 </script>
 
-<svelte:head><title>{PROJECT_PAGE_NAMES[list]} · {project} · rask</title></svelte:head>
+<svelte:head><title>{PROJECT_PAGE_NAMES[list]} · {project} · Sjöbod</title></svelte:head>
 
 <div class="min-w-0 px-6 py-6">
 	<PageHead class="mb-4" icon={KIND_ICONS[KINDS[list]]} name={PROJECT_PAGE_NAMES[list]}>

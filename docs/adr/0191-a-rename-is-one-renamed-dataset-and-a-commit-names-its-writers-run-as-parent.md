@@ -8,19 +8,19 @@ catalog's own provenance rows.
 
 OpenLineage gives both facts a standard field. `lifecycleStateChange` takes `RENAME` with a `previousIdentifier`, and the
 `parent` run facet takes a run id, validated as a UUID, and its job as `{namespace, name}`. A pair of drop and create markers for
-a rename, or a run id in a field of rask's own, is read by nobody but rask.
+a rename, or a run id in a field of Sjöbod's own, is read by nobody but Sjöbod.
 
 lance-namespace models `RenameTable` as a metadata operation and leaves the request's Context to the implementation
-(`lance_docs/ns_catalog/spec.yaml` § Context), so a Context header of rask's own conforms.
+(`lance_docs/ns_catalog/spec.yaml` § Context), so a Context header of Sjöbod's own conforms.
 
 ## Decision
 
 - **A rename is one dataset event** on the new name, operation `rename_table`. Its `lifecycleStateChange` is `RENAME`, with the
   old name as `previousIdentifier`. It carries the table's uuid and a symlink to its unchanged location. No drop marker is sent
   and no input is named, since a rename is not a job that ran.
-- **A run's Context is its OpenLineage parent.** `x-rask-run-id` is a UUID, and a run also names `x-rask-job-namespace` and
-  `x-rask-job`. A stock client's `version/create` carries the same three as the transaction properties `rask.run_id`,
-  `rask.job_namespace` and `rask.job`. The three come together or not at all; a partial or non-UUID run is refused 400. The
+- **A run's Context is its OpenLineage parent.** `x-sjobod-run-id` is a UUID, and a run also names `x-sjobod-job-namespace` and
+  `x-sjobod-job`. A stock client's `version/create` carries the same three as the transaction properties `sjobod.run_id`,
+  `sjobod.job_namespace` and `sjobod.job`. The three come together or not at all; a partial or non-UUID run is refused 400. The
   commit's announcement stamps the standard `parent` run facet from them.
 
 ## Consequences

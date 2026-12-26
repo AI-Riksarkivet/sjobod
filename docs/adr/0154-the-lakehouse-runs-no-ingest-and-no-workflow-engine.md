@@ -24,4 +24,4 @@ which is what a consumer needs to start its own work.
 
 ## Consequences
 
-Data reaches the lakehouse only from a client that speaks the namespace doors. rask ships no adapter for any source.
+Data reaches the lakehouse only from a client that speaks the namespace doors. Sjöbod ships no adapter for any source.

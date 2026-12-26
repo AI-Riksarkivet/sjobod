@@ -24,7 +24,7 @@ def test_only_the_estate_admin_deregisters_a_table_no_uuid_identifies(
     created = catalog.create_in_the_estate("alice", "db")
     assert created.status_code == 200, created.text
     connect("dir", {"root": str(tmp_path)}).register_table(RegisterTableRequest(id=["lance_catalog", "db", "lost"], location="held"))
-    catalog.store.write((catalog.person("root"), "owner", "estate:rask"))
+    catalog.store.write((catalog.person("root"), "owner", "estate:sjobod"))
 
     unidentified = catalog.client.post("/v1/table/lance_catalog$db$lost/describe", headers=catalog.bearer("root"), json={})
     refused = catalog.client.post("/v1/table/lance_catalog$db$lost/deregister", headers=catalog.bearer("alice"), json={})
@@ -55,15 +55,15 @@ def test_only_the_estate_admin_declares_the_run_rule_on_a_namespace_no_project_o
     """Both callers may create a namespace there. Elsewhere the run rule is declared by the project's admin."""
     catalog = governed_catalog
     catalog.store.write(
-        (catalog.person("root"), "owner", "estate:rask"),
+        (catalog.person("root"), "owner", "estate:sjobod"),
         (catalog.person("root"), "writer", "warehouse:lance_catalog"),
         (catalog.person("alice"), "writer", "warehouse:lance_catalog"),
     )
-    declaring = {"properties": {"rask.requires_run": "true"}}
+    declaring = {"properties": {"sjobod.requires_run": "true"}}
 
     refused = catalog.client.post("/v1/namespace/lance_catalog$staged/create", headers=catalog.bearer("alice"), json=declaring)
     declared = catalog.client.post("/v1/namespace/lance_catalog$staged/create", headers=catalog.bearer("root"), json=declaring)
 
-    assert (refused.status_code, refused.json().get("detail"), declared.status_code) == (403, "can_declare_unowned_run_rule required on estate:rask", 200), (
+    assert (refused.status_code, refused.json().get("detail"), declared.status_code) == (403, "can_declare_unowned_run_rule required on estate:sjobod", 200), (
         declared.text
     )

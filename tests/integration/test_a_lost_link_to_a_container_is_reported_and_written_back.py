@@ -82,7 +82,7 @@ def estate(moto_url: str, monkeypatch: pytest.MonkeyPatch, openfga_store: Any, d
     """The catalog and maintenance with its repair on. The catalog's pool of two lets a request run beside the repair."""
     assert catalog_database.url
     env = {
-        "RASK_DATABASE_POOL_SIZE": "2",
+        "SJOBOD_DATABASE_POOL_SIZE": "2",
         "MAINTENANCE_DRIFT_REPAIR_ENABLED": "true",
         "MAINTENANCE_DRIFT_REPAIR_DRY_RUN": "false",
         "MAINTENANCE_TUPLE_REBUILD_ENABLED": "true",

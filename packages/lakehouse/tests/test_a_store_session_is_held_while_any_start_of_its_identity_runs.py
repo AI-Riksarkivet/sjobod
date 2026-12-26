@@ -27,9 +27,9 @@ _WAIT_SECONDS = 30
 def identity(moto_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> WebIdentity:
     """A service's identity at the store, its token exchanged at the moto server's STS, in a session cache of the test's own."""
     monkeypatch.setattr(store_session, "SESSIONS", SessionCache())
-    token = tmp_path / "projected-rask-object-store-token"
-    token.write_text("projected-for-rask-object-store")
-    return WebIdentity(token_file=token, endpoint=moto_url, region="us-east-1", role_arn="arn:aws:iam::123456789012:role/rask")
+    token = tmp_path / "projected-sjobod-object-store-token"
+    token.write_text("projected-for-sjobod-object-store")
+    return WebIdentity(token_file=token, endpoint=moto_url, region="us-east-1", role_arn="arn:aws:iam::123456789012:role/sjobod")
 
 
 def _hold_back_every_exchange(monkeypatch: pytest.MonkeyPatch) -> tuple[threading.Event, threading.Event]:

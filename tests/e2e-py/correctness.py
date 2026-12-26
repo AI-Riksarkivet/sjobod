@@ -1,6 +1,6 @@
 """What the estate must hold after a drive, and what it does hold: each table's history, its provenance and its feed.
 
-Lance's own history is the ground truth: a commit's `rask.*` transaction properties name its run and inputs. The
+Lance's own history is the ground truth: a commit's `sjobod.*` transaction properties name its run and inputs. The
 catalog's provenance door must answer the same edges, an edge being one input of one commit.
 """
 
@@ -31,7 +31,7 @@ from lakehouse.storage.options import StorageOptions
 #: The estate's store, which the suites' own store identity reads and writes.
 STORE = os.environ.get("LANCE_E2E_S3", "")
 
-#: The `rask.*` properties of each commit, by `(table, branch, version)`, with `None` for main.
+#: The `sjobod.*` properties of each commit, by `(table, branch, version)`, with `None` for main.
 type History = dict[tuple[str, str | None, int], dict[str, Any]]
 
 
@@ -65,40 +65,40 @@ class Announcement(BaseModel):
     ref: str | None
 
 
-#: Stands in for a well-formed `rask.traceparent`, which no scenario can know in advance. A malformed one is kept, so it
+#: Stands in for a well-formed `sjobod.traceparent`, which no scenario can know in advance. A malformed one is kept, so it
 #: fails the comparison.
 DOOR_TRACE: Final = "<the trace of the door's request>"
 
-#: Stands in for a well-formed `rask.create_attempt`, the id the create door mints per attempt. A malformed one is kept.
+#: Stands in for a well-formed `sjobod.create_attempt`, the id the create door mints per attempt. A malformed one is kept.
 CREATE_ATTEMPT: Final = "<the create door's attempt>"
 
 _ATTEMPT_ID: Final = re.compile(r"[0-9a-f]{32}")
 
 
-def rask_properties(properties: Mapping[str, str]) -> dict[str, Any]:
-    """The `rask.*` entries of a commit's transaction properties, with `rask.inputs` decoded and the stand-ins put in."""
-    rask: dict[str, Any] = {key: value for key, value in properties.items() if key.startswith("rask.")}
-    if "rask.inputs" in rask:
-        rask["rask.inputs"] = json.loads(rask["rask.inputs"])
-    if is_traceparent(rask.get("rask.traceparent")):
-        rask["rask.traceparent"] = DOOR_TRACE
-    if _ATTEMPT_ID.fullmatch(str(rask.get(CREATE_ATTEMPT_PROPERTY, ""))):
-        rask[CREATE_ATTEMPT_PROPERTY] = CREATE_ATTEMPT
-    return rask
+def sjobod_properties(properties: Mapping[str, str]) -> dict[str, Any]:
+    """The `sjobod.*` entries of a commit's transaction properties, with `sjobod.inputs` decoded and the stand-ins put in."""
+    sjobod: dict[str, Any] = {key: value for key, value in properties.items() if key.startswith("sjobod.")}
+    if "sjobod.inputs" in sjobod:
+        sjobod["sjobod.inputs"] = json.loads(sjobod["sjobod.inputs"])
+    if is_traceparent(sjobod.get("sjobod.traceparent")):
+        sjobod["sjobod.traceparent"] = DOOR_TRACE
+    if _ATTEMPT_ID.fullmatch(str(sjobod.get(CREATE_ATTEMPT_PROPERTY, ""))):
+        sjobod[CREATE_ATTEMPT_PROPERTY] = CREATE_ATTEMPT
+    return sjobod
 
 
 def _door_properties(operation: str | None) -> dict[str, str]:
     """What a catalog door stamps on the commit it makes, beside the run. A stock client's commit (`None`) has none of it."""
     if operation is None:
         return {}
-    stamped = {"rask.operation": operation, "rask.traceparent": DOOR_TRACE}
+    stamped = {"sjobod.operation": operation, "sjobod.traceparent": DOOR_TRACE}
     return stamped | {CREATE_ATTEMPT_PROPERTY: CREATE_ATTEMPT} if operation == CREATE_TABLE else stamped
 
 
 def as_named(commits: Iterable[Commit], *, author: str) -> History:
     """The history Lance must hold once `author` has made `commits`."""
     return {
-        (commit.table, commit.branch, commit.version): rask_properties(commit.run.transaction_properties(author=author)) | _door_properties(commit.operation)
+        (commit.table, commit.branch, commit.version): sjobod_properties(commit.run.transaction_properties(author=author)) | _door_properties(commit.operation)
         for commit in commits
     }
 
@@ -122,7 +122,7 @@ def history_of(reader: Identity, tables: Iterable[str]) -> History:
             for version in own_versions:
                 transaction = head.read_transaction(version)
                 assert transaction is not None, f"{table} version {version} on {branch or 'main'} has no transaction to read"
-                found[(table, branch, version)] = rask_properties(transaction.transaction_properties or {})
+                found[(table, branch, version)] = sjobod_properties(transaction.transaction_properties or {})
     return found
 
 
@@ -136,11 +136,11 @@ def edges_named(history: History) -> list[Edge]:
             out_table=table,
             out_version=version,
             out_branch=branch,
-            writer_run_id=stamped.get("rask.run_id"),
-            author=stamped.get("rask.author"),
+            writer_run_id=stamped.get("sjobod.run_id"),
+            author=stamped.get("sjobod.author"),
         )
         for (table, branch, version), stamped in history.items()
-        for source in stamped.get("rask.inputs", [])
+        for source in stamped.get("sjobod.inputs", [])
     ]
 
 

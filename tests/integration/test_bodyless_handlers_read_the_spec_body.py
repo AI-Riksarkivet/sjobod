@@ -93,7 +93,7 @@ def test_drop_table_index_drops_the_index_its_path_names(real_ns_client: TestCli
     assert [index.name for index in dropped.describe_indices()] == []
     committed = dropped.read_transaction(dropped.version)
     stamped = dict(committed.transaction_properties or {}) if committed is not None else {}
-    assert {key: value for key, value in stamped.items() if key != "rask.traceparent"} == {"rask.operation": "drop_index"}
+    assert {key: value for key, value in stamped.items() if key != "sjobod.traceparent"} == {"sjobod.operation": "drop_index"}
 
 
 _ARROW = {"content-type": ARROW_STREAM_MEDIA_TYPE}

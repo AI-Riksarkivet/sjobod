@@ -1,31 +1,31 @@
 # NOT FOR PRODUCTION (deploy/fixtures/README.md).
 
-# -- The Service and Deployment name, which rask's `lance.dexHost` dials for release `rask`.
-name: rask-dex
+# -- The Service and Deployment name, which Sjöbod's `lance.dexHost` dials for release `sjobod`.
+name: sjobod-dex
 # The client-credentials grant needs v2.46.0 or later.
 image: ghcr.io/dexidp/dex:v2.46.1
 port: 5556
-# Must equal rask's `auth.oidc.issuer`; `make k3s-fixtures` passes both.
-issuer: http://rask-dex:5556/dex
+# Must equal Sjöbod's `auth.oidc.issuer`; `make k3s-fixtures` passes both.
+issuer: http://sjobod-dex:5556/dex
 # -- Browser origins Dex answers CORS for (`web.allowedOrigins`), beside the console's and each client's own; empty answers none.
 allowedOrigins: []
 # The client the live lanes sign in as with the password grant. It has no redirect, so no browser signs in through it.
-clientId: rask-web
+clientId: sjobod-web
 clientSecret: lance-catalog-secret
-# rask's `auth.oidc.audience`, declared as a client that trusts the sign-in clients: Dex issues a token for it only to a
+# Sjöbod's `auth.oidc.audience`, declared as a client that trusts the sign-in clients: Dex issues a token for it only to a
 # trusted client asking for `audience:server:client_id:<audience>`. Dex refuses a confidential client with no secret, and a
 # public one would let anyone sign in as the audience.
-audience: rask-lakehouse
-audienceSecret: rask-lakehouse-held-by-no-client
+audience: sjobod-lakehouse
+audienceSecret: sjobod-lakehouse-held-by-no-client
 # Pipelines outside Kubernetes, each signing in as itself with the client-credentials grant. The catalog knows one as
 # `dex-client~<id>`.
 machineClients:
-  - { id: rask-pipeline, secret: rask-pipeline-dev-secret }
+  - { id: sjobod-pipeline, secret: sjobod-pipeline-dev-secret }
 # The console's public client (`console.oidc.clientId`): PKCE and no secret. :8080 is the forwarded Gateway, :5173 the Vite
 # dev server, whose calls to Dex are cross-origin. It is a key of its own, since another values file's `allowedOrigins` list
 # replaces the one above.
 console:
-  clientId: rask-console
+  clientId: sjobod-console
   redirectURIs: [http://localhost:8080/auth/callback, http://localhost:5173/auth/callback]
   # Where a sign-out may land.
   postLogoutRedirectURIs: [http://localhost:8080/, http://localhost:5173/]
@@ -58,7 +58,7 @@ users:
 passwordHash: "$2b$10$TsVVN0.5g.XntmJAGNuXF.gyhwQZgmgjmkevKxTa48M7k06J./53G"
 # A user who must hold no grant: the live lanes' job identity and their outsider.
 publisher:
-  username: publisher@rask.internal
+  username: publisher@sjobod.internal
   userID: 7f2a9c41-5b8e-4d16-a3f7-9e0c1d2b3a45
   passwordHash: "$2b$10$TsVVN0.5g.XntmJAGNuXF.gyhwQZgmgjmkevKxTa48M7k06J./53G"
 resources:

@@ -90,7 +90,7 @@ heartbeat must be at most half the ack wait, so that one late heartbeat does no 
 
 ## `converge_stream STORE_EVENTS`
 
-Each write to a rask bucket, published by the store and read by maintenance (ADR 0198 §3). The duplicate window must cover
+Each write to a Sjöbod bucket, published by the store and read by maintenance (ADR 0198 §3). The duplicate window must cover
 the store's own retries: RustFS 1.0.3 refuses a stream with a window under 274 s at its 30 s ack timeout.
 
 The stream drops its oldest events at `maintenance.queue.storeEventsMaxBytes`, so that a long maintenance outage cannot
@@ -106,7 +106,7 @@ no consumer is declared.
 
 Both phases read `lance.busConsumers`, so the retire phase never removes a consumer the chart declares.
 
-## `MARK='"rask.dev/release":"{{ $.Release.Name }}"'`
+## `MARK='"sjobod.dev/release":"{{ $.Release.Name }}"'`
 
 The declare phase puts this mark on each consumer. The retire phase removes a consumer only when it carries the mark and is
 not declared. Others belong to subscribers outside the release. A stream is never removed, because it holds data.

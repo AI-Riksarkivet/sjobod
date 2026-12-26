@@ -14,7 +14,7 @@ COMMON=(--api-versions external-secrets.io/v1/ExternalSecret
         --set auth.oidc.idpId=corp
         --set-json 'auth.oidc.connectors={"ldap":"corp"}'
         --set-string auth.bootstrapAdmin=corp~estate-admin
-        --set image.repository=ghcr.io/example/rask
+        --set image.repository=ghcr.io/example/sjobod
         --set-string image.tags.lance-rest-catalog=1.2.3
         --set-string image.tags.web-console=1.2.3
         --set signing.provisioned=true
@@ -38,7 +38,7 @@ COMMON=(--api-versions external-secrets.io/v1/ExternalSecret
 OUT="$(mktemp)"
 trap 'rm -f "$OUT"' EXIT
 
-helm template rask "$CHART" -f "$PROD_VALUES" \
+helm template sjobod "$CHART" -f "$PROD_VALUES" \
   --set route.hostnames[0]=lance.example.com "${COMMON[@]}" > "$OUT"
 
 # RENDER_ONLY=PATH writes the render to PATH and checks nothing. `dagger call scan-config` scans it.
@@ -50,46 +50,46 @@ fail() { echo "!! prod-render-check: $*" >&2; exit 1; }
 np=$(grep -c "kind: NetworkPolicy" "$OUT" || true)
 [ "$np" -ge 9 ] || fail "prod must render the network-isolation layer (>=9 NetworkPolicies), got $np"
 grep -q "default-deny" "$OUT" || fail "prod NetworkPolicy set missing default-deny"
-grep -q "name: rask-allow-secret-store-egress" "$OUT" || fail "prod NetworkPolicy set missing the egress that admits only the secret store's readers"
+grep -q "name: sjobod-allow-secret-store-egress" "$OUT" || fail "prod NetworkPolicy set missing the egress that admits only the secret store's readers"
 # Egress is denied by default, so each of these needs a policy that admits the peers its value names.
 for row in object-store:203.0.113.20/32 bus:198.51.100.30/32 issuer:203.0.113.30/32 postgres:198.51.100.40/32; do
-  grep -A40 "name: rask-allow-${row%%:*}-egress$" "$OUT" | grep -q "cidr: ${row#*:}" \
+  grep -A40 "name: sjobod-allow-${row%%:*}-egress$" "$OUT" | grep -q "cidr: ${row#*:}" \
     || fail "prod's NetworkPolicy must admit the ${row%%:*}'s clients to the peers its egress value states (${row#*:})"
 done
 # NetworkPolicies add up, so the general ingress rule must leave out each pod with a rule of its own, or that rule limits
 # nothing. The nats pods' rule admits 4222 from the bus's clients and 6222 between its servers.
 grep -qF "values: [openbao, postgres, rustfs, nats, authorization-controller, catalog-rows]" "$OUT" \
   || fail "the general intra-namespace ingress allow must exclude the pods with a rule of their own (openbao, postgres, rustfs, nats, authorization-controller, catalog-rows)"
-grep -q "name: rask-nats-clients" "$OUT" || fail "prod NetworkPolicy set missing the nats-clients (4222) rule"
+grep -q "name: sjobod-nats-clients" "$OUT" || fail "prod NetworkPolicy set missing the nats-clients (4222) rule"
 for port in 4222 6222; do
-  grep -A40 "name: rask-nats-clients" "$OUT" | grep -q "port: $port" \
+  grep -A40 "name: sjobod-nats-clients" "$OUT" | grep -q "port: $port" \
     || fail "the nats-clients rule must admit port $port"
 done
 
 # 2. OpenFGA, Postgres and the secret store are the platform's, at the addresses the deployer names.
-grep -qE "name: rask-(openfga|postgres)$" "$OUT" && fail "prod must not run an OpenFGA or a Postgres (the platform's)"
-grep -qE "rask-openfga:8080|@rask-postgres:|image: \"?(postgres|apache/age)" "$OUT" && fail "a prod client dials the in-chart OpenFGA or a development Postgres, or the render runs a database image"
+grep -qE "name: sjobod-(openfga|postgres)$" "$OUT" && fail "prod must not run an OpenFGA or a Postgres (the platform's)"
+grep -qE "sjobod-openfga:8080|@sjobod-postgres:|image: \"?(postgres|apache/age)" "$OUT" && fail "a prod client dials the in-chart OpenFGA or a development Postgres, or the render runs a database image"
 grep -q '"https://fga.example.com"' "$OUT" || fail "prod's FGA clients must dial auth.fgaApiUrl"
-grep -qE "^  name: rask-(sa-)?openbao" "$OUT" && fail "prod must not render a secret store (the platform's)"
+grep -qE "^  name: sjobod-(sa-)?openbao" "$OUT" && fail "prod must not render a secret store (the platform's)"
 grep -q 'https://vault.example.com:8200' "$OUT" || fail "prod's secret readers must read openbao.externalAddr"
 
-# 3. The NATS bus is the platform's. rask renders only the Job that declares its streams on it.
-awk '/^kind: StatefulSet$/{f=1} f&&/^  name: /{print $2; f=0}' "$OUT" | grep -qx 'rask-nats' \
+# 3. The NATS bus is the platform's. Sjöbod renders only the Job that declares its streams on it.
+awk '/^kind: StatefulSet$/{f=1} f&&/^  name: /{print $2; f=0}' "$OUT" | grep -qx 'sjobod-nats' \
   && fail "prod must not render a NATS server (it is a prerequisite)"
-grep -q 'S="tls://nats.example.com:4222"' "$OUT" || fail "prod's stream Job must provision rask's streams on the bus nats.url names"
+grep -q 'S="tls://nats.example.com:4222"' "$OUT" || fail "prod's stream Job must provision Sjöbod's streams on the bus nats.url names"
 
 # 4. PodDisruptionBudgets, checked by name because a subchart may render its own.
 pdb_names=$(awk '/^kind: PodDisruptionBudget$/{f=1} f&&/^  name: /{print $2; f=0}' "$OUT")
 for p in catalog catalog-rows console maintenance-worker; do
-  grep -qx "rask-$p" <<<"$pdb_names" \
-    || fail "prod is missing the rask-$p PodDisruptionBudget (got: $(tr '\n' ' ' <<<"$pdb_names"))"
+  grep -qx "sjobod-$p" <<<"$pdb_names" \
+    || fail "prod is missing the sjobod-$p PodDisruptionBudget (got: $(tr '\n' ' ' <<<"$pdb_names"))"
 done
 
 # 5. Each Deployment with a budget spreads across nodes, or losing one node could take all its pods.
 spread_names=$(awk '/^kind: /{k=$2} /^  name: /{n=$2} /topologySpreadConstraints:/ && k=="Deployment" {print n}' "$OUT")
 for p in catalog catalog-rows console maintenance-worker; do
-  grep -qx "rask-$p" <<<"$spread_names" \
-    || fail "prod must spread rask-$p across nodes (spread: $(tr '\n' ' ' <<<"$spread_names"))"
+  grep -qx "sjobod-$p" <<<"$spread_names" \
+    || fail "prod must spread sjobod-$p across nodes (spread: $(tr '\n' ' ' <<<"$spread_names"))"
 done
 
 # 6. Production's catalog and rows pods have a memory limit of at least the chart's own (values.yaml `resources`).
@@ -111,31 +111,31 @@ rendered_limit() {
     l&&match($0, /memory: *"?[0-9]+[MG]i/){q=substr($0, RSTART, RLENGTH); gsub(/memory: *|"/, "", q); print q; exit}' "$OUT"
 }
 for row in catalog:catalog catalogRows:catalog-rows; do
-  default=$(chart_limit "${row%%:*}") limit=$(rendered_limit "rask-${row#*:}")
+  default=$(chart_limit "${row%%:*}") limit=$(rendered_limit "sjobod-${row#*:}")
   [ -n "$default" ] || fail "could not read resources.${row%%:*}.limits.memory from $CHART/values.yaml"
-  [ -n "$limit" ] || fail "could not extract rask-${row#*:}'s memory limit from the render"
-  [ "$(to_bytes "$limit")" -ge "$(to_bytes "$default")" ] || fail "prod must not run rask-${row#*:} below the chart's own $default, got $limit"
+  [ -n "$limit" ] || fail "could not extract sjobod-${row#*:}'s memory limit from the render"
+  [ "$(to_bytes "$limit")" -ge "$(to_bytes "$default")" ] || fail "prod must not run sjobod-${row#*:} below the chart's own $default, got $limit"
 done
-cat_mem=$(rendered_limit rask-catalog)
-rows_mem=$(rendered_limit rask-catalog-rows)
+cat_mem=$(rendered_limit sjobod-catalog)
+rows_mem=$(rendered_limit sjobod-catalog-rows)
 
 # 7. Telemetry goes to the endpoint the deployer names, and the release holds no telemetry store, dashboard or alert
 # engine.
 grep -q 'value: "https://otlp.example.com:4318/v1/otlp"' "$OUT" || fail "prod's services must export to observability.export.endpoint"
 # Without this rule the default denial of egress would drop every export silently.
-grep -A30 "name: rask-allow-telemetry-export-egress$" "$OUT" | grep -q "cidr: 203.0.113.10/32" \
+grep -A30 "name: sjobod-allow-telemetry-export-egress$" "$OUT" | grep -q "cidr: 203.0.113.10/32" \
   || fail "prod's NetworkPolicy must let the services reach the OTLP gateway observability.export.egress names"
-grep -qE "name: rask-(vmalert|alertmanager|greptimedb-standalone|perses)$" "$OUT" \
+grep -qE "name: sjobod-(vmalert|alertmanager|greptimedb-standalone|perses)$" "$OUT" \
   && fail "prod must not render an observability store, dashboard or alert engine (they are the platform's)"
 
 # 8. No scraper, and no public route to a telemetry dashboard or store.
-grep -q "name: rask-vmagent$" "$OUT" && fail "vmagent must NOT be shipped (collecting telemetry is the platform's)"
+grep -q "name: sjobod-vmagent$" "$OUT" && fail "vmagent must NOT be shipped (collecting telemetry is the platform's)"
 
 grep -qE 'value: "?/(perses|greptime)' "$OUT" \
   && fail "prod must NOT route /perses or /greptime at the public edge: the telemetry suite is cluster-internal"
 
 # 9. The object store is the platform's, and nothing here provisions it with its root pair.
-grep -q "rask-rustfs" "$OUT" && fail "a production render dials the development object store"
+grep -q "sjobod-rustfs" "$OUT" && fail "a production render dials the development object store"
 grep -q "app.kubernetes.io/component: object-store-provisioning" "$OUT" && fail "a production render provisions the store with its root: objectStore.enabled must be false"
 grep -q "https://s3.example.com" "$OUT" || fail "the platform's S3 at objectStore.externalEndpoint reaches nothing in the render"
 

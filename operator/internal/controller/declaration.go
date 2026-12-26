@@ -28,8 +28,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	raskv1alpha1 "rask.dev/operator/api/v1alpha1"
-	"rask.dev/operator/internal/catalog"
+	sjobodv1alpha1 "sjobod.dev/operator/api/v1alpha1"
+	"sjobod.dev/operator/internal/catalog"
 )
 
 // The condition types a declaring resource's status carries.
@@ -127,7 +127,7 @@ func (w wait) none() bool { return w.reason == "" }
 // declaring is a resource that declares one object in the catalog, and the status the operator writes on it.
 type declaring interface {
 	client.Object
-	Declared() *raskv1alpha1.DeclarationStatus
+	Declared() *sjobodv1alpha1.DeclarationStatus
 }
 
 // declarations is what every reconciler of a declaring resource shares.
@@ -163,7 +163,7 @@ func (d declarations) outside(ctx context.Context, resource declaring, others []
 
 	message := outOfScope(resource.GetNamespace(), e.object)
 
-	return ctrl.Result{RequeueAfter: d.next()}, d.writeStatus(ctx, resource, func(status *raskv1alpha1.DeclarationStatus) {
+	return ctrl.Result{RequeueAfter: d.next()}, d.writeStatus(ctx, resource, func(status *sjobodv1alpha1.DeclarationStatus) {
 		conflict(status, resource.GetGeneration(), ReasonNotAllowed, message)
 	})
 }
@@ -210,7 +210,7 @@ func (d declarations) yield(ctx context.Context, resource declaring, holder clie
 
 	message := fmt.Sprintf("%s is declared by %s/%s, which holds it; this resource changes nothing", object, holder.GetNamespace(), holder.GetName())
 
-	return ctrl.Result{RequeueAfter: d.next()}, d.writeStatus(ctx, resource, func(status *raskv1alpha1.DeclarationStatus) {
+	return ctrl.Result{RequeueAfter: d.next()}, d.writeStatus(ctx, resource, func(status *sjobodv1alpha1.DeclarationStatus) {
 		conflict(status, resource.GetGeneration(), ReasonDeclaredElsewhere, message)
 	})
 }
@@ -219,7 +219,7 @@ func (d declarations) yield(ctx context.Context, resource declaring, holder clie
 func (d declarations) notAdopted(ctx context.Context, resource declaring, object string) (ctrl.Result, error) {
 	message := object + " stands and git does not declare it; set adopt: true to take it over"
 
-	return ctrl.Result{RequeueAfter: d.next()}, d.writeStatus(ctx, resource, func(status *raskv1alpha1.DeclarationStatus) {
+	return ctrl.Result{RequeueAfter: d.next()}, d.writeStatus(ctx, resource, func(status *sjobodv1alpha1.DeclarationStatus) {
 		conflict(status, resource.GetGeneration(), ReasonNotDeclaredByGit, message)
 		setAnswered(status, resource.GetGeneration())
 	})
@@ -229,7 +229,7 @@ func (d declarations) notAdopted(ctx context.Context, resource declaring, object
 func (d declarations) drifted(ctx context.Context, resource declaring, differs string) error {
 	d.events.Eventf(resource, nil, corev1.EventTypeWarning, ConditionDrifted, "Correct", "the catalog differed from the declaration: %s", differs)
 
-	return d.writeStatus(ctx, resource, func(status *raskv1alpha1.DeclarationStatus) {
+	return d.writeStatus(ctx, resource, func(status *sjobodv1alpha1.DeclarationStatus) {
 		setDrifted(status, resource.GetGeneration(), metav1.ConditionTrue, ReasonFound, differs)
 	})
 }
@@ -246,12 +246,12 @@ func (d declarations) answered(ctx context.Context, resource declaring, object s
 
 	unanswered := ready.Reason == ReasonCatalogUnreachable
 	if unanswered && wasReady(resource) {
-		return ctrl.Result{}, errors.Join(answer, d.writeStatus(ctx, resource, func(status *raskv1alpha1.DeclarationStatus) {
+		return ctrl.Result{}, errors.Join(answer, d.writeStatus(ctx, resource, func(status *sjobodv1alpha1.DeclarationStatus) {
 			setUnanswered(status, generation, ready.Message)
 		}))
 	}
 
-	if err := d.writeStatus(ctx, resource, func(status *raskv1alpha1.DeclarationStatus) {
+	if err := d.writeStatus(ctx, resource, func(status *sjobodv1alpha1.DeclarationStatus) {
 		meta.SetStatusCondition(&status.Conditions, ready)
 		noConflict(status, generation)
 
@@ -397,7 +397,7 @@ func (d declarations) dependentsRemain(ctx context.Context, resource declaring, 
 
 	message := "waits for the resources that name it to be deleted first: " + strings.Join(names, ", ")
 
-	return true, d.writeStatus(ctx, resource, func(status *raskv1alpha1.DeclarationStatus) {
+	return true, d.writeStatus(ctx, resource, func(status *sjobodv1alpha1.DeclarationStatus) {
 		meta.SetStatusCondition(&status.Conditions, metav1.Condition{
 			Type: ConditionReady, Status: metav1.ConditionFalse, ObservedGeneration: resource.GetGeneration(),
 			Reason: ReasonDependentsRemain, Message: message,
@@ -415,7 +415,7 @@ func (d declarations) unproven(ctx context.Context, resource declaring, object s
 	message := fmt.Sprintf("the catalog answered %s absent, and no longer takes the operator as the declaring identity "+
 		"(the estate role operator is missing from its account); the resource is kept until the role is restored", object)
 
-	return ctrl.Result{RequeueAfter: d.next()}, d.writeStatus(ctx, resource, func(status *raskv1alpha1.DeclarationStatus) {
+	return ctrl.Result{RequeueAfter: d.next()}, d.writeStatus(ctx, resource, func(status *sjobodv1alpha1.DeclarationStatus) {
 		meta.SetStatusCondition(&status.Conditions, metav1.Condition{
 			Type: ConditionReady, Status: metav1.ConditionFalse, ObservedGeneration: resource.GetGeneration(),
 			Reason: ReasonOperatorRoleMissing, Message: message,
@@ -452,7 +452,7 @@ func (d declarations) hold(ctx context.Context, resource client.Object, finalize
 
 // writeStatus applies change to the resource's status, stamped with its generation, and sends nothing where the status
 // is unchanged.
-func (d declarations) writeStatus(ctx context.Context, resource declaring, change func(*raskv1alpha1.DeclarationStatus)) error {
+func (d declarations) writeStatus(ctx context.Context, resource declaring, change func(*sjobodv1alpha1.DeclarationStatus)) error {
 	before, ok := resource.DeepCopyObject().(client.Object)
 	if !ok {
 		return fmt.Errorf("%w: a copy of %s/%s is no API object", errNotAResource, resource.GetNamespace(), resource.GetName())
@@ -483,7 +483,7 @@ func wasReady(resource declaring) bool {
 }
 
 // conflict marks the resource as changing nothing, for the reason the message gives.
-func conflict(status *raskv1alpha1.DeclarationStatus, generation int64, reason, message string) {
+func conflict(status *sjobodv1alpha1.DeclarationStatus, generation int64, reason, message string) {
 	meta.SetStatusCondition(&status.Conditions, metav1.Condition{
 		Type: ConditionConflict, Status: metav1.ConditionTrue, ObservedGeneration: generation, Reason: reason, Message: message,
 	})
@@ -493,27 +493,27 @@ func conflict(status *raskv1alpha1.DeclarationStatus, generation int64, reason, 
 }
 
 // noConflict marks the resource as holding its id.
-func noConflict(status *raskv1alpha1.DeclarationStatus, generation int64) {
+func noConflict(status *sjobodv1alpha1.DeclarationStatus, generation int64) {
 	meta.SetStatusCondition(&status.Conditions, metav1.Condition{
 		Type: ConditionConflict, Status: metav1.ConditionFalse, ObservedGeneration: generation, Reason: ReasonNone,
 		Message: "this resource holds its id",
 	})
 }
 
-func setDrifted(status *raskv1alpha1.DeclarationStatus, generation int64, state metav1.ConditionStatus, reason, message string) {
+func setDrifted(status *sjobodv1alpha1.DeclarationStatus, generation int64, state metav1.ConditionStatus, reason, message string) {
 	meta.SetStatusCondition(&status.Conditions, metav1.Condition{
 		Type: ConditionDrifted, Status: state, ObservedGeneration: generation, Reason: reason, Message: message,
 	})
 }
 
-func setAnswered(status *raskv1alpha1.DeclarationStatus, generation int64) {
+func setAnswered(status *sjobodv1alpha1.DeclarationStatus, generation int64) {
 	meta.SetStatusCondition(&status.Conditions, metav1.Condition{
 		Type: ConditionCatalogAnswered, Status: metav1.ConditionTrue, ObservedGeneration: generation, Reason: ReasonAnswered,
 		Message: "the catalog answered when it was last asked",
 	})
 }
 
-func setUnanswered(status *raskv1alpha1.DeclarationStatus, generation int64, message string) {
+func setUnanswered(status *sjobodv1alpha1.DeclarationStatus, generation int64, message string) {
 	meta.SetStatusCondition(&status.Conditions, metav1.Condition{
 		Type: ConditionCatalogAnswered, Status: metav1.ConditionFalse, ObservedGeneration: generation,
 		Reason: ReasonCatalogUnreachable, Message: message,
@@ -606,7 +606,7 @@ func namingAProject(mgr ctrl.Manager, kind client.Object, same, naming handler.M
 	return ctrl.NewControllerManagedBy(mgr).
 		For(kind, builder.WithPredicates(predicate.Or[client.Object](predicate.GenerationChangedPredicate{}, deletionStarted()))).
 		Watches(kind, handler.EnqueueRequestsFromMapFunc(same), builder.WithPredicates(arrivedOrGone())).
-		Watches(&raskv1alpha1.LakehouseProject{}, handler.EnqueueRequestsFromMapFunc(naming), builder.WithPredicates(readinessChanged()))
+		Watches(&sjobodv1alpha1.LakehouseProject{}, handler.EnqueueRequestsFromMapFunc(naming), builder.WithPredicates(readinessChanged()))
 }
 
 // firstRetry is the wait before a failed reconcile is tried again, which doubles with each failure in a row.
@@ -634,8 +634,8 @@ func objects[T any, P interface {
 
 // readyProject is the Ready project resource ref names in resource's own namespace, or nil, with resource marked
 // Waiting, where there is none. No other namespace is read, so a team attaches objects only to its own projects.
-func (d declarations) readyProject(ctx context.Context, resource declaring, ref raskv1alpha1.ProjectReference) (*raskv1alpha1.LakehouseProject, error) {
-	var project raskv1alpha1.LakehouseProject
+func (d declarations) readyProject(ctx context.Context, resource declaring, ref sjobodv1alpha1.ProjectReference) (*sjobodv1alpha1.LakehouseProject, error) {
+	var project sjobodv1alpha1.LakehouseProject
 
 	waiting, err := d.readiness(ctx, resource.GetNamespace(), ref.Name, projectReferent, &project)
 	if err != nil {
@@ -646,7 +646,7 @@ func (d declarations) readyProject(ctx context.Context, resource declaring, ref 
 		return nil, d.awaiting(ctx, resource, waiting)
 	}
 
-	if err := d.writeStatus(ctx, resource, func(status *raskv1alpha1.DeclarationStatus) {
+	if err := d.writeStatus(ctx, resource, func(status *sjobodv1alpha1.DeclarationStatus) {
 		setWaiting(status, resource.GetGeneration(), ReasonProjectReady, fmt.Sprintf("the project resource %q is Ready", ref.Name))
 	}); err != nil {
 		return nil, err
@@ -697,9 +697,9 @@ func (d declarations) standing(ctx context.Context, namespace, name string, of r
 // it is no substitute. A role is confined through its project resource, which its own readiness checks.
 func (d declarations) allowed(named declaring) bool {
 	switch resource := named.(type) {
-	case *raskv1alpha1.LakehouseProject:
+	case *sjobodv1alpha1.LakehouseProject:
 		return d.scope.project(resource.Namespace, resource.Spec.ID)
-	case *raskv1alpha1.LakehouseWarehouse:
+	case *sjobodv1alpha1.LakehouseWarehouse:
 		return d.scope.warehouse(resource.Namespace, resource.Spec.ID)
 	default:
 		return true
@@ -710,7 +710,7 @@ func (d declarations) allowed(named declaring) bool {
 func (d declarations) awaiting(ctx context.Context, resource declaring, waiting wait, also ...func()) error {
 	generation := resource.GetGeneration()
 
-	return d.writeStatus(ctx, resource, func(status *raskv1alpha1.DeclarationStatus) {
+	return d.writeStatus(ctx, resource, func(status *sjobodv1alpha1.DeclarationStatus) {
 		meta.SetStatusCondition(&status.Conditions, metav1.Condition{
 			Type: ConditionReady, Status: metav1.ConditionFalse, ObservedGeneration: generation, Reason: ReasonWaiting,
 			Message: "waiting: " + waiting.message,
@@ -727,7 +727,7 @@ func (d declarations) awaiting(ctx context.Context, resource declaring, waiting 
 }
 
 // setWaiting marks the resource as waiting for nothing.
-func setWaiting(status *raskv1alpha1.DeclarationStatus, generation int64, reason, message string) {
+func setWaiting(status *sjobodv1alpha1.DeclarationStatus, generation int64, reason, message string) {
 	meta.SetStatusCondition(&status.Conditions, metav1.Condition{
 		Type: ConditionWaiting, Status: metav1.ConditionFalse, ObservedGeneration: generation, Reason: reason, Message: message,
 	})
@@ -736,8 +736,8 @@ func setWaiting(status *raskv1alpha1.DeclarationStatus, generation int64, reason
 // heldProject is the id of the project the project resource ref of namespace declares, or errNotHeld where that resource
 // is missing or does not hold its id. A project resource outlives the resources naming it and its id is fixed, so this
 // is the project their objects were made in.
-func (d declarations) heldProject(ctx context.Context, namespace string, ref raskv1alpha1.ProjectReference) (string, error) {
-	var project raskv1alpha1.LakehouseProject
+func (d declarations) heldProject(ctx context.Context, namespace string, ref sjobodv1alpha1.ProjectReference) (string, error) {
+	var project sjobodv1alpha1.LakehouseProject
 
 	key := client.ObjectKey{Namespace: namespace, Name: ref.Name}
 	if err := d.client.Get(ctx, key, &project); err != nil {
@@ -748,7 +748,7 @@ func (d declarations) heldProject(ctx context.Context, namespace string, ref ras
 		return "", fmt.Errorf("reading the project resource %s: %w", key, err)
 	}
 
-	var declaring raskv1alpha1.LakehouseProjectList
+	var declaring sjobodv1alpha1.LakehouseProjectList
 	if err := d.client.List(ctx, &declaring, client.MatchingFields{idField: project.Spec.ID}); err != nil {
 		return "", fmt.Errorf("listing the resources that declare project %q: %w", project.Spec.ID, err)
 	}
@@ -772,7 +772,7 @@ const (
 	grantField = ".spec.grant"
 )
 
-func roleKey(spec raskv1alpha1.LakehouseRoleSpec) string {
+func roleKey(spec sjobodv1alpha1.LakehouseRoleSpec) string {
 	return spec.ProjectRef.Name + "/" + spec.Name
 }
 
@@ -780,8 +780,8 @@ func roleKey(spec raskv1alpha1.LakehouseRoleSpec) string {
 func IndexFields(ctx context.Context, mgr ctrl.Manager) error {
 	indexer := mgr.GetFieldIndexer()
 
-	if err := indexer.IndexField(ctx, &raskv1alpha1.LakehouseProject{}, idField, func(o client.Object) []string {
-		project, ok := o.(*raskv1alpha1.LakehouseProject)
+	if err := indexer.IndexField(ctx, &sjobodv1alpha1.LakehouseProject{}, idField, func(o client.Object) []string {
+		project, ok := o.(*sjobodv1alpha1.LakehouseProject)
 		if !ok {
 			return nil
 		}
@@ -791,8 +791,8 @@ func IndexFields(ctx context.Context, mgr ctrl.Manager) error {
 		return fmt.Errorf("indexing projects by id: %w", err)
 	}
 
-	if err := indexer.IndexField(ctx, &raskv1alpha1.LakehouseWarehouse{}, idField, func(o client.Object) []string {
-		warehouse, ok := o.(*raskv1alpha1.LakehouseWarehouse)
+	if err := indexer.IndexField(ctx, &sjobodv1alpha1.LakehouseWarehouse{}, idField, func(o client.Object) []string {
+		warehouse, ok := o.(*sjobodv1alpha1.LakehouseWarehouse)
 		if !ok {
 			return nil
 		}
@@ -802,8 +802,8 @@ func IndexFields(ctx context.Context, mgr ctrl.Manager) error {
 		return fmt.Errorf("indexing warehouses by id: %w", err)
 	}
 
-	if err := indexer.IndexField(ctx, &raskv1alpha1.LakehouseWarehouse{}, projectRefField, func(o client.Object) []string {
-		warehouse, ok := o.(*raskv1alpha1.LakehouseWarehouse)
+	if err := indexer.IndexField(ctx, &sjobodv1alpha1.LakehouseWarehouse{}, projectRefField, func(o client.Object) []string {
+		warehouse, ok := o.(*sjobodv1alpha1.LakehouseWarehouse)
 		if !ok {
 			return nil
 		}
@@ -813,8 +813,8 @@ func IndexFields(ctx context.Context, mgr ctrl.Manager) error {
 		return fmt.Errorf("indexing warehouses by project resource: %w", err)
 	}
 
-	if err := indexer.IndexField(ctx, &raskv1alpha1.LakehouseRole{}, projectRefField, func(o client.Object) []string {
-		role, ok := o.(*raskv1alpha1.LakehouseRole)
+	if err := indexer.IndexField(ctx, &sjobodv1alpha1.LakehouseRole{}, projectRefField, func(o client.Object) []string {
+		role, ok := o.(*sjobodv1alpha1.LakehouseRole)
 		if !ok {
 			return nil
 		}
@@ -824,8 +824,8 @@ func IndexFields(ctx context.Context, mgr ctrl.Manager) error {
 		return fmt.Errorf("indexing roles by project resource: %w", err)
 	}
 
-	if err := indexer.IndexField(ctx, &raskv1alpha1.LakehouseRole{}, roleField, func(o client.Object) []string {
-		role, ok := o.(*raskv1alpha1.LakehouseRole)
+	if err := indexer.IndexField(ctx, &sjobodv1alpha1.LakehouseRole{}, roleField, func(o client.Object) []string {
+		role, ok := o.(*sjobodv1alpha1.LakehouseRole)
 		if !ok {
 			return nil
 		}
@@ -835,8 +835,8 @@ func IndexFields(ctx context.Context, mgr ctrl.Manager) error {
 		return fmt.Errorf("indexing roles by the role they declare: %w", err)
 	}
 
-	if err := indexer.IndexField(ctx, &raskv1alpha1.LakehouseGrant{}, grantField, func(o client.Object) []string {
-		grant, ok := o.(*raskv1alpha1.LakehouseGrant)
+	if err := indexer.IndexField(ctx, &sjobodv1alpha1.LakehouseGrant{}, grantField, func(o client.Object) []string {
+		grant, ok := o.(*sjobodv1alpha1.LakehouseGrant)
 		if !ok {
 			return nil
 		}

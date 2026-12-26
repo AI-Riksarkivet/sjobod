@@ -6,7 +6,7 @@
 
 Deleting a notifications inbox changes no table, version, grant or event, so by the removal test it is a client. The namespace
 spec defines no event or notification surface, so how a person is told is the implementation's, and the contract the
-lakehouse's events carry is rask's own.
+lakehouse's events carry is Sjöbod's own.
 
 A console shipped apart from the product leaves an install of the product with no UI.
 

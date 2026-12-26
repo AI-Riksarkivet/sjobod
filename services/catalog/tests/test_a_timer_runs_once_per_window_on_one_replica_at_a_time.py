@@ -116,7 +116,7 @@ async def test_a_replica_whose_work_runs_holds_every_other_replica_off_until_it_
     # The window is read from the holder's row. A turn of the other replica's names none when the database, under load, did
     # not answer it.
     with psycopg.connect(postgres_database.url) as connection:
-        claimed = connection.execute("SELECT window_start FROM rask.timer_windows WHERE timer = 'relay'").fetchone()
+        claimed = connection.execute("SELECT window_start FROM sjobod.timer_windows WHERE timer = 'relay'").fetchone()
     assert claimed is not None
     held_off = await _next_window(two, Turn(outcome=Outcome.RAN, window=claimed[0], wait=0))
     served_while_held = _gauge(reader)
@@ -212,7 +212,7 @@ async def test_a_held_timer_claims_nothing_and_runs_nothing(pool: Database, post
 
     assert (turn.outcome, ran) == (Outcome.HELD, [])
     with psycopg.connect(postgres_database.url) as connection:
-        assert connection.execute("SELECT count(*) FROM rask.timer_windows").fetchone() == (0,)
+        assert connection.execute("SELECT count(*) FROM sjobod.timer_windows").fetchone() == (0,)
 
 
 @pytest.mark.asyncio
@@ -269,7 +269,7 @@ async def test_a_window_the_database_will_not_read_runs_nothing_and_is_read_agai
 ) -> None:
     ran: list[str] = []
     with psycopg.connect(postgres_database.url, autocommit=True) as connection:
-        connection.execute(sql.SQL("REVOKE SELECT ON rask.timer_windows FROM {}").format(sql.Identifier(ROLES.catalog)))
+        connection.execute(sql.SQL("REVOKE SELECT ON sjobod.timer_windows FROM {}").format(sql.Identifier(ROLES.catalog)))
 
     turn = await _replica(pool, ran, holder="pod-1", period=600).turn()
 
@@ -291,7 +291,7 @@ async def test_a_turn_is_one_trace_that_names_its_timer_and_how_it_ended(pool: D
         await _replica(pool, ran, holder="pod-2", period=600).turn()
         await _replica(pool, ran, name="reclaim", holder="pod-1", period=600, fails=True).turn()
         with psycopg.connect(postgres_database.url, autocommit=True) as connection:
-            connection.execute(sql.SQL("REVOKE SELECT ON rask.timer_windows FROM {}").format(sql.Identifier(ROLES.catalog)))
+            connection.execute(sql.SQL("REVOKE SELECT ON sjobod.timer_windows FROM {}").format(sql.Identifier(ROLES.catalog)))
         await _replica(pool, ran, holder="pod-1", period=600).turn()
         roots = traces.roots()
         statements = [len([span for span in traces.under(root) if "db.statement" in (span.attributes or {})]) for root in roots]
@@ -348,7 +348,7 @@ async def test_a_window_dated_more_than_a_period_past_the_databases_clock_is_cla
     ran: list[str] = []
     with psycopg.connect(postgres_database.url, autocommit=True) as connection:
         connection.execute(
-            "INSERT INTO rask.timer_windows (timer, window_start, claimed_by, claimed_at) VALUES ('relay', now() + interval '1 day', 'pod-0', now())"
+            "INSERT INTO sjobod.timer_windows (timer, window_start, claimed_by, claimed_at) VALUES ('relay', now() + interval '1 day', 'pod-0', now())"
         )
 
     turn = await _replica(pool, ran, holder="pod-1", period=600).turn()

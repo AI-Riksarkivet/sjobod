@@ -51,7 +51,7 @@ test('what happened is one list of sentences by day, which a kind, an hour and a
 		// OpenFGA holds the `:` of a key percent-encoded.
 		extra: {
 			relation: 'reader',
-			subject: 'user:kubernetes~system%3Aserviceaccount%3Adefault%3Arask-sa-maintenance',
+			subject: 'user:kubernetes~system%3Aserviceaccount%3Adefault%3Asjobod-sa-maintenance',
 		},
 		occurred_at: '2023-05-09T09:10:00Z',
 	});
@@ -70,7 +70,7 @@ test('what happened is one list of sentences by day, which a kind, an hour and a
 	const lines = main.locator('[data-slot="change-line"]');
 	await expect(lines).toContainText([
 		'14:04 alice created 2 tables in acme-wh › raw',
-		'09:10 alice took reader from rask-sa-maintenance on the table acme-wh › raw › pages',
+		'09:10 alice took reader from sjobod-sa-maintenance on the table acme-wh › raw › pages',
 		'09:05 alice deactivated the warehouse acme-wh',
 	]);
 	await expect(lines.nth(1).getByRole('link', { name: 'acme-wh › raw › pages' })).toHaveAttribute(
@@ -220,7 +220,7 @@ test('an event that drifted from the contract is counted under the list with why
 });
 
 const REFUSED_LIST = '/management/v1/events-owed/refused?limit=50';
-const refused = (id: string, hoursAgo: number, type = 'rask.lineage.dataset.v1') => ({
+const refused = (id: string, hoursAgo: number, type = 'sjobod.lineage.dataset.v1') => ({
 	event_id: id,
 	topic: 'catalog.control.v1',
 	type,
@@ -239,8 +239,8 @@ test('a refused event is told with its reason and moment, and sending it again t
 	await seed({
 		[`GET ${list}`]: {
 			events: [
-				refused('evt-a', 3, 'rask.catalog.control.table_dropped.v1'),
-				refused('evt-b', 2, 'rask.catalog.control.grant_revoked.v1'),
+				refused('evt-a', 3, 'sjobod.catalog.control.table_dropped.v1'),
+				refused('evt-b', 2, 'sjobod.catalog.control.grant_revoked.v1'),
 			],
 			next: 2,
 		},
@@ -284,7 +284,7 @@ test('a refused event is told with its reason and moment, and sending it again t
 test('a refused event is removed once that is confirmed, and an unanswered removal is not called done', async ({
 	page,
 }) => {
-	const dropped = 'rask.catalog.control.table_dropped.v1';
+	const dropped = 'sjobod.catalog.control.table_dropped.v1';
 	await seed({
 		[`GET ${REFUSED_LIST}`]: {
 			events: [refused('evt-a', 3, dropped), refused('evt-b', 2)],

@@ -12,4 +12,4 @@ def test_the_model_hook_logs_at_the_release_log_level() -> None:
     assert len(jobs) == 1, f"the render holds {len(jobs)} openfga-model Jobs"
     [container] = jobs[0]["spec"]["template"]["spec"]["containers"]
 
-    assert env_of(container).get("RASK_LOG_LEVEL") == "ERROR"
+    assert env_of(container).get("SJOBOD_LOG_LEVEL") == "ERROR"

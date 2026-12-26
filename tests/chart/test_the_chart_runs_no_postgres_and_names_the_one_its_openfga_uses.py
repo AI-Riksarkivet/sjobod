@@ -20,19 +20,19 @@ _PLATFORM_POSTGRES = (
     *PROD_ARGS,
     "--set", "openfga.enabled=true",
     "--set-string", "postgres.externalHost=pg.platform.example",
-    "--set-string", r"openfga.podAnnotations.rask\.dev/openfga-datastore=pg.platform.example:5432/openfga",
+    "--set-string", r"openfga.podAnnotations.sjobod\.dev/openfga-datastore=pg.platform.example:5432/openfga",
 )  # fmt: skip
 
 
 def _datastore_uri(docs: tuple[dict[str, Any], ...]) -> str:
-    [credentials] = [doc for doc in docs if doc.get("kind") == "ExternalSecret" and doc["metadata"]["name"] == "rask-infra-credentials"]
+    [credentials] = [doc for doc in docs if doc.get("kind") == "ExternalSecret" and doc["metadata"]["name"] == "sjobod-infra-credentials"]
     return credentials["spec"]["target"]["template"]["data"]["openfga-config.yaml"]
 
 
 @pytest.mark.parametrize(
     ("args", "host", "tls"),
     [
-        pytest.param(DEFAULT_ARGS, "rask-postgres", "disable", id="the-development-fixture"),
+        pytest.param(DEFAULT_ARGS, "sjobod-postgres", "disable", id="the-development-fixture"),
         pytest.param(_PLATFORM_POSTGRES, "pg.platform.example", "verify-full", id="the-platforms"),
     ],
 )
@@ -45,9 +45,9 @@ def test_the_chart_renders_no_database_server_and_its_openfga_dials_the_host_it_
         if re.split(r"[:@]", container["image"].rsplit("/", 1)[-1])[0] in _DATABASE_IMAGES
     )
     servers += sorted(f"{doc['kind']}/{doc['metadata']['name']}" for doc in docs if doc.get("kind") in {"StatefulSet", "Cluster"})
-    [openfga] = [doc for doc in docs if doc.get("kind") == "Deployment" and doc["metadata"]["name"] == "rask-openfga"]
+    [openfga] = [doc for doc in docs if doc.get("kind") == "Deployment" and doc["metadata"]["name"] == "sjobod-openfga"]
     assert servers == []
-    assert openfga["spec"]["template"]["metadata"]["annotations"]["rask.dev/openfga-datastore"] == f"{host}:5432/openfga"
+    assert openfga["spec"]["template"]["metadata"]["annotations"]["sjobod.dev/openfga-datastore"] == f"{host}:5432/openfga"
     assert f'uri: "postgres://lance:{{{{ .pgPassword }}}}@{host}:5432/openfga?sslmode={tls}"' in _datastore_uri(docs)
 
 
@@ -61,7 +61,7 @@ def test_the_chart_renders_no_database_server_and_its_openfga_dials_the_host_it_
         ),
         pytest.param(
             ("--set", "postgres.port=6432"),
-            'openfga.podAnnotations.rask.dev/openfga-datastore is "rask-postgres:5432/openfga", but OpenFGA\'s Postgres is "rask-postgres:6432/openfga"',
+            'openfga.podAnnotations.sjobod.dev/openfga-datastore is "sjobod-postgres:5432/openfga", but OpenFGA\'s Postgres is "sjobod-postgres:6432/openfga"',
             id="an-address-the-running-openfga-would-not-follow",
         ),
         pytest.param(
@@ -94,12 +94,12 @@ def test_the_development_postgres_is_one_stock_server_named_by_digest_whose_pass
     docs = render_fixture("postgres")
 
     images = {container["image"] for _, _, container in containers(docs)}
-    [auth] = [doc for doc in docs if doc.get("kind") == "ExternalSecret" and doc["metadata"]["name"] == "rask-postgres-auth"]
+    [auth] = [doc for doc in docs if doc.get("kind") == "ExternalSecret" and doc["metadata"]["name"] == "sjobod-postgres-auth"]
     [server] = [doc for doc in docs if doc.get("kind") == "StatefulSet"]
     mounted = [volume["secret"]["secretName"] for volume in server["spec"]["template"]["spec"]["volumes"] if "secret" in volume]
     assert [re.fullmatch(r"postgres:\d+\.\d+@sha256:[0-9a-f]{64}", image) is not None for image in images] == [True], images
     assert (auth["spec"]["secretStoreRef"]["name"], auth["spec"]["data"]) == (
-        "rask-vault",
+        "sjobod-vault",
         [{"secretKey": "password", "remoteRef": {"key": "postgres", "property": "password"}}],
     )
     assert mounted == [auth["spec"]["target"]["name"]]

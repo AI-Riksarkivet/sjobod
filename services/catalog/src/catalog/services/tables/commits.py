@@ -1,4 +1,4 @@
-"""Commits a transaction to a table with the catalog's `rask.*` properties, and plans it again after a lost race.
+"""Commits a transaction to a table with the catalog's `sjobod.*` properties, and plans it again after a lost race.
 
 A plan is made on the latest version of a branch and may only become the version after it. `captured` turns one of Lance's
 own operations, such as an update, into such a plan.
@@ -157,7 +157,7 @@ def commit_stamped_keeping_labels[T](
     branch: str | None = None,
     opened: lance.LanceDataset | None = None,
 ) -> Landed[T]:
-    """Do what `commit_stamped` does, and refuse a commit that removes or changes the `rask.*` metadata of a column.
+    """Do what `commit_stamped` does, and refuse a commit that removes or changes the `sjobod.*` metadata of a column.
 
     Use it for every change of the schema. A dropped column, or one whose type is set again, loses its classification
     (pylance 13.0.0), and clients could then get credentials for the table.
@@ -221,7 +221,7 @@ class KeyFence(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    #: The value of `rask.idempotency_key` in the transaction properties.
+    #: The value of `sjobod.idempotency_key` in the transaction properties.
     mark: str
     #: Records that a version is about to be planned, and returns every version that was planned under the key.
     plan: Callable[[int], frozenset[int]]
@@ -285,7 +285,7 @@ class _StampedCommit(BaseModel):
     #: The branch, or `None` for main.
     ref: str | None
     author: str | None
-    #: Whether to refuse a commit that changes a column's `rask.*` metadata.
+    #: Whether to refuse a commit that changes a column's `sjobod.*` metadata.
     keeps_labels: bool = False
 
     @property
@@ -675,7 +675,7 @@ def expressions_that_may_read_a_label(dataset: lance.LanceDataset, expressions: 
 
 
 def _refuse_a_lost_label(before: lance.LanceDataset, after: lance.LanceDataset) -> None:
-    """Raise `InvalidInputError` if a field with `rask.*` metadata is gone or its metadata differs."""
+    """Raise `InvalidInputError` if a field with `sjobod.*` metadata is gone or its metadata differs."""
     kept = labelled_fields(after)
     lost = sorted(path for field_id, (path, governed) in labelled_fields(before).items() if kept.get(field_id, ("", {}))[1] != governed)
     if lost:
@@ -740,7 +740,7 @@ class _CapturingNamespace(LanceNamespace):
 
     @override
     def namespace_id(self) -> str:
-        return "rask-stamped-commit"
+        return "sjobod-stamped-commit"
 
     @override
     def describe_table(self, request: DescribeTableRequest) -> DescribeTableResponse:

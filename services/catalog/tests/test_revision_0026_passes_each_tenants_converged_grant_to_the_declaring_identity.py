@@ -18,7 +18,7 @@ _AT_0025 = [
     ("project:acme", "writer", "user:cy", "converge"),
     ("project:acme", "writer", "user:cy", "identity"),
     ("project:acme", "reader", "user:bo", "identity"),
-    ("estate:rask", "admin", "user:root", "converge"),
+    ("estate:sjobod", "admin", "user:root", "converge"),
     ("warehouse:lance_catalog", "owner", "user:root", "converge"),
     ("warehouse:acme", "reader", "user:dee", "converge"),
     (_NAMESPACE, "owner", "user:eve", "converge"),
@@ -28,17 +28,17 @@ _AT_0025 = [
 def test_revision_0026_moves_only_a_tenants_converge_records_to_the_identity(postgres: PostgresServer, postgres_database: PostgresDatabase) -> None:
     postgres.database_at(postgres_database, "0025")
     with psycopg.connect(postgres_database.url, autocommit=True) as superuser:
-        superuser.execute("INSERT INTO rask.projects (id) VALUES ('acme')")
-        superuser.execute("INSERT INTO rask.warehouses (id, project, bucket) VALUES ('acme-wh', 'acme', 'acme-bucket')")
+        superuser.execute("INSERT INTO sjobod.projects (id) VALUES ('acme')")
+        superuser.execute("INSERT INTO sjobod.warehouses (id, project, bucket) VALUES ('acme-wh', 'acme', 'acme-bucket')")
         with superuser.cursor() as cursor:
-            cursor.executemany("INSERT INTO rask.declared_grants (object, relation, grantee, source) VALUES (%s, %s, %s, %s)", _AT_0025)
+            cursor.executemany("INSERT INTO sjobod.declared_grants (object, relation, grantee, source) VALUES (%s, %s, %s, %s)", _AT_0025)
 
     postgres.migrate_to(postgres_database, "0026")
 
     with psycopg.connect(postgres_database.url) as superuser:
-        rows = superuser.execute("SELECT object, relation, grantee, source FROM rask.declared_grants").fetchall()
+        rows = superuser.execute("SELECT object, relation, grantee, source FROM sjobod.declared_grants").fetchall()
     assert sorted(rows) == [
-        ("estate:rask", "admin", "user:root", "converge"),
+        ("estate:sjobod", "admin", "user:root", "converge"),
         (_NAMESPACE, "owner", "user:eve", "converge"),
         ("project:acme", "admin", "user:ada", "identity"),
         ("project:acme", "reader", "user:bo", "identity"),

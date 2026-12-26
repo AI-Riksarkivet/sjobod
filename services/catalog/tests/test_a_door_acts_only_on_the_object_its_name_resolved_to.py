@@ -327,5 +327,5 @@ def test_a_namespace_door_raced_by_a_drop_and_a_re_create_acts_on_no_other_names
     assert answered.json().get("code") == ConcurrentModificationError.code, answered.json()
     assert _namespace_as_alice_made_it(catalog) == made[0], "the door changed the namespace alice created under the name"
     if path.endswith(("/policy/set", "/protection")):
-        ended = before["described"][1]["properties"]["rask.uuid"]
+        ended = before["described"][1]["properties"]["sjobod.uuid"]
         assert seeding.object_row(catalog_database.url, ended) is None, "the door left the row it wrote for the namespace the drop ended"

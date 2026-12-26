@@ -1,6 +1,6 @@
 """The throwaway RustFS that `make rustfs-provisioning` starts, and clients on it.
 
-Only that lane sets the `RASK_RUSTFS_PROVISIONING_*` variables. These tests write a store's users and policies, so
+Only that lane sets the `SJOBOD_RUSTFS_PROVISIONING_*` variables. These tests write a store's users and policies, so
 nothing else may point them at a store.
 """
 
@@ -34,13 +34,13 @@ class ThrowawayStore(BaseModel):
 
 def bound_store() -> ThrowawayStore | None:
     """The store the lane bound, or `None` outside the lane."""
-    endpoint = os.environ.get("RASK_RUSTFS_PROVISIONING_ENDPOINT")
+    endpoint = os.environ.get("SJOBOD_RUSTFS_PROVISIONING_ENDPOINT")
     if not endpoint:
         return None
     return ThrowawayStore(
         endpoint=endpoint,
-        root_access_key=os.environ["RASK_RUSTFS_PROVISIONING_ROOT_ACCESS_KEY"],
-        root_secret_file=Path(os.environ["RASK_RUSTFS_PROVISIONING_ROOT_SECRET_FILE"]),
+        root_access_key=os.environ["SJOBOD_RUSTFS_PROVISIONING_ROOT_ACCESS_KEY"],
+        root_secret_file=Path(os.environ["SJOBOD_RUSTFS_PROVISIONING_ROOT_SECRET_FILE"]),
     )
 
 

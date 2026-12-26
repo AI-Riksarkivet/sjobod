@@ -56,11 +56,11 @@ WHERE datname <> :'database' AND datallowconn \gexec
 -- per transaction unless told to read them again, so it clears that snapshot first; a backend with no login role
 -- (autovacuum, the background workers) is no credential's and is left alone.
 \connect :"database"
-CREATE SCHEMA IF NOT EXISTS rask_revocation AUTHORIZATION :"ender";
-ALTER SCHEMA rask_revocation OWNER TO :"ender";
-REVOKE ALL ON SCHEMA rask_revocation FROM PUBLIC;
-GRANT USAGE ON SCHEMA rask_revocation TO :"issuer";
-CREATE OR REPLACE FUNCTION rask_revocation.end_sessions_of_dropped_roles() RETURNS integer
+CREATE SCHEMA IF NOT EXISTS sjobod_revocation AUTHORIZATION :"ender";
+ALTER SCHEMA sjobod_revocation OWNER TO :"ender";
+REVOKE ALL ON SCHEMA sjobod_revocation FROM PUBLIC;
+GRANT USAGE ON SCHEMA sjobod_revocation TO :"issuer";
+CREATE OR REPLACE FUNCTION sjobod_revocation.end_sessions_of_dropped_roles() RETURNS integer
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
 DECLARE ended integer;
 BEGIN
@@ -73,6 +73,6 @@ BEGIN
     AND NOT EXISTS (SELECT FROM pg_catalog.pg_roles AS r WHERE r.oid = s.usesysid);
   RETURN ended;
 END $fn$;
-ALTER FUNCTION rask_revocation.end_sessions_of_dropped_roles() OWNER TO :"ender";
-REVOKE ALL ON FUNCTION rask_revocation.end_sessions_of_dropped_roles() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION rask_revocation.end_sessions_of_dropped_roles() TO :"issuer";
+ALTER FUNCTION sjobod_revocation.end_sessions_of_dropped_roles() OWNER TO :"ender";
+REVOKE ALL ON FUNCTION sjobod_revocation.end_sessions_of_dropped_roles() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION sjobod_revocation.end_sessions_of_dropped_roles() TO :"issuer";

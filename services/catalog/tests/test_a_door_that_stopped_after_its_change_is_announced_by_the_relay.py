@@ -99,19 +99,19 @@ class _Estate:
                 continue
             event = sent.event
             dataset = event.get("dataset") or event["outputs"][0]
-            lance_facet = dataset["facets"].get("rask_lance") or event["run"]["facets"]["rask_lance"]
+            lance_facet = dataset["facets"].get("sjobod_lance") or event["run"]["facets"]["sjobod_lance"]
             found.append((lance_facet["operation"], dataset["name"], sent.message_id, event["eventTime"]))
         return found
 
     def filed(self) -> list[tuple[str, str, dict[str, Any]]]:
         """Each event standing intended: its id, its lane and what it filed."""
         with psycopg.connect(self.database.url, autocommit=True) as superuser:
-            return superuser.execute("SELECT event_id, topic, evidence FROM rask.events_owed WHERE state = 'intended' ORDER BY seq").fetchall()
+            return superuser.execute("SELECT event_id, topic, evidence FROM sjobod.events_owed WHERE state = 'intended' ORDER BY seq").fetchall()
 
     def standing(self) -> dict[str, str]:
         """Each event a door left unsent, intended or owed with its change: its id and its lane."""
         with psycopg.connect(self.database.url, autocommit=True) as superuser:
-            return dict(superuser.execute("SELECT event_id, topic FROM rask.events_owed WHERE state IN ('intended', 'owed')").fetchall())
+            return dict(superuser.execute("SELECT event_id, topic FROM sjobod.events_owed WHERE state IN ('intended', 'owed')").fetchall())
 
     def age(self) -> None:
         age_filings(self.database.url)
@@ -162,10 +162,10 @@ def estate(  # noqa: PLR0913 — the root conftest's fixtures
         LANCE_S3_ENDPOINT=moto_url,
         LANCE_CONTROL_EMIT_ENABLED=control_events,
         LANCE_LINEAGE_EMIT_ENABLED="true",
-        RASK_BUS_URL="nats://bus.test:4222",
-        RASK_BUS_USER="catalog",
+        SJOBOD_BUS_URL="nats://bus.test:4222",
+        SJOBOD_BUS_USER="catalog",
     ) as catalog:
-        catalog.store.write((catalog.person(ADMIN), "admin", "estate:rask"), (catalog.person(RECLAIMER), "reclaimer", "estate:rask"))
+        catalog.store.write((catalog.person(ADMIN), "admin", "estate:sjobod"), (catalog.person(RECLAIMER), "reclaimer", "estate:sjobod"))
         made = catalog.client.post("/management/v1/projects", json={"id": "acme"}, headers=catalog.bearer(ADMIN))
         assert made.status_code == 200, made.text
         made = catalog.create_in_the_estate(ADMIN, "db")
@@ -386,14 +386,14 @@ def test_an_offboarding_whose_door_failed_is_announced_by_the_relay_only_once_it
     nobody."""
     if refused:
         with psycopg.connect(estate.database.url, autocommit=True) as owner:
-            owner.execute("ALTER TABLE rask.principals ADD CONSTRAINT no_record_lands CHECK (false) NOT VALID")
+            owner.execute("ALTER TABLE sjobod.principals ADD CONSTRAINT no_record_lands CHECK (false) NOT VALID")
     with psycopg.connect(estate.database.url, autocommit=True) as superuser:
-        before = {event_id for (event_id,) in superuser.execute("SELECT event_id FROM rask.events_owed").fetchall()}
+        before = {event_id for (event_id,) in superuser.execute("SELECT event_id FROM sjobod.events_owed").fetchall()}
 
     with contextlib.suppress(sa_exc.IntegrityError):  # the test client raises what the door raised
         estate.stopped("DELETE", f"/management/v1/access/principals/dex~{MEMBER}", {}, at="sent")
     with psycopg.connect(estate.database.url, autocommit=True) as superuser:
-        (filed_id,) = {event_id for (event_id,) in superuser.execute("SELECT event_id FROM rask.events_owed").fetchall()} - before
+        (filed_id,) = {event_id for (event_id,) in superuser.execute("SELECT event_id FROM sjobod.events_owed").fetchall()} - before
 
     report = estate.relay()
 
@@ -529,14 +529,14 @@ def test_a_door_whose_change_is_a_row_stopped_after_it_landed_is_announced_by_th
     arranged(catalog)
     named = None if object_id is None else (f"{object_id[0]}:{catalog.uuid(object_id[0], object_id[1], ADMIN)}", object_id[1])
     with psycopg.connect(estate.database.url, autocommit=True) as superuser:
-        before = {event_id for (event_id,) in superuser.execute("SELECT event_id FROM rask.events_owed").fetchall()}
+        before = {event_id for (event_id,) in superuser.execute("SELECT event_id FROM sjobod.events_owed").fetchall()}
     estate.bus.sent.clear()
     method, path = request_line.split(" ", 1)
     with monkeypatch.context() as during:
         during.setattr(OwedControlEmitter, "send", _ended)
         status = catalog.client.request(method, path, json=body, headers=catalog.bearer(ADMIN)).status_code
     with psycopg.connect(estate.database.url, autocommit=True) as superuser:
-        owed = {event_id for (event_id,) in superuser.execute("SELECT event_id FROM rask.events_owed").fetchall()} - before
+        owed = {event_id for (event_id,) in superuser.execute("SELECT event_id FROM sjobod.events_owed").fetchall()} - before
 
     report = estate.relay()
 
@@ -1247,7 +1247,7 @@ def test_a_filing_whose_evidence_the_catalog_cannot_read_exactly_is_removed_unre
     evidence["evidence"]["held"] = False
     with psycopg.connect(estate.database.url, autocommit=True) as superuser:
         superuser.execute(
-            "INSERT INTO rask.events_owed (event_id, topic, body, state, filing, evidence) VALUES (%s, 'control', %s, 'intended', %s, %s)",
+            "INSERT INTO sjobod.events_owed (event_id, topic, body, state, filing, evidence) VALUES (%s, 'control', %s, 'intended', %s, %s)",
             ("planted-event", "{}", uuid4(), json.dumps(evidence)),
         )
     estate.bus.sent.clear()
@@ -1630,7 +1630,7 @@ def test_a_deregister_stopped_after_its_hold_is_told_once_the_catalog_completes_
         _stopped_at_the_detach(during)
         answered = catalog.client.post("/v1/table/lance_catalog$db$lost/deregister", json={}, headers=catalog.bearer(ADMIN)).status_code
     with psycopg.connect(estate.database.url, autocommit=True) as superuser:
-        held = [str(uuid) for (uuid,) in superuser.execute("SELECT object_uuid FROM rask.governed_objects WHERE owed_step = 'deregister'").fetchall()]
+        held = [str(uuid) for (uuid,) in superuser.execute("SELECT object_uuid FROM sjobod.governed_objects WHERE owed_step = 'deregister'").fetchall()]
     estate.age()
     for uuid in held:
         seeding.age_table_step(estate.database.url, uuid, by=2 * LEASE)
@@ -1678,15 +1678,15 @@ def _rolled_back_at_its_confirm(database: PostgresDatabase) -> Generator[None]:
     """The server rolls back, as a deadlock's victim, each statement that clears or ends a step owed on an object's row."""
     with psycopg.connect(database.url, autocommit=True) as owner:
         owner.execute(
-            "CREATE FUNCTION rask.a_deadlocks_victim() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN"
+            "CREATE FUNCTION sjobod.a_deadlocks_victim() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN"
             " IF OLD.owed_step IS NOT NULL AND (TG_OP = 'DELETE' OR NEW.owed_step IS NULL) THEN RAISE EXCEPTION 'victim' USING ERRCODE = '40P01'; END IF;"
             " IF TG_OP = 'DELETE' THEN RETURN OLD; END IF; RETURN NEW; END $$"
         )
         owner.execute(
-            "CREATE TRIGGER a_deadlocks_victim BEFORE UPDATE OR DELETE ON rask.governed_objects FOR EACH ROW EXECUTE FUNCTION rask.a_deadlocks_victim()"
+            "CREATE TRIGGER a_deadlocks_victim BEFORE UPDATE OR DELETE ON sjobod.governed_objects FOR EACH ROW EXECUTE FUNCTION sjobod.a_deadlocks_victim()"
         )
         yield
-        owner.execute("DROP TRIGGER a_deadlocks_victim ON rask.governed_objects")
+        owner.execute("DROP TRIGGER a_deadlocks_victim ON sjobod.governed_objects")
 
 
 class _Confirmed(BaseModel):

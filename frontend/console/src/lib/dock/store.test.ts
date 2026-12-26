@@ -19,7 +19,7 @@ describe('the workbench store', () => {
 		await viewsOf(store).create('Both', layout);
 
 		const key = storage.key(0) ?? '';
-		expect(key).toMatch(/^rask-workbench:[0-9a-f]{64}$/);
+		expect(key).toMatch(/^sjobod-workbench:[0-9a-f]{64}$/);
 		expect(key).not.toContain('alice');
 		const again = await openWorkbenchStore('user:alice', () => storage);
 		expect(again.loadLayout()).toEqual({ status: 'ok', layout });
@@ -55,25 +55,25 @@ describe('the workbench store', () => {
 
 	it('refuses a write over a document another tab has since made unreadable', async () => {
 		const storage = memoryStorage({
-			'rask-workbench:local': JSON.stringify({ layout: defaultLayout() }),
+			'sjobod-workbench:local': JSON.stringify({ layout: defaultLayout() }),
 		});
 		const store = await openWorkbenchStore(null, () => storage);
 		expect(store.loadLayout().status).toBe('ok');
 
-		storage.setItem('rask-workbench:local', '{not json');
+		storage.setItem('sjobod-workbench:local', '{not json');
 		expect(store.saveLayout(defaultLayout())).toBe(false);
 		expect(await viewsOf(store).create('X', defaultLayout())).toBeNull();
-		expect(storage.getItem('rask-workbench:local')).toBe('{not json');
+		expect(storage.getItem('sjobod-workbench:local')).toBe('{not json');
 	});
 
 	it('keeps unreadable views, and the layout beside them, until the views are reset', async () => {
 		const stored = JSON.stringify({ layout: defaultLayout(), views: [{ id: 1 }] });
-		const storage = memoryStorage({ 'rask-workbench:local': stored });
+		const storage = memoryStorage({ 'sjobod-workbench:local': stored });
 		const store = await openWorkbenchStore(null, () => storage);
 		const views = viewsOf(store);
 		expect((await views.list()).status).toBe('unreadable');
 		expect(await views.create('X', defaultLayout())).toBeNull();
-		expect(storage.getItem('rask-workbench:local')).toBe(stored);
+		expect(storage.getItem('sjobod-workbench:local')).toBe(stored);
 
 		expect(await views.reset()).toBe(true);
 		expect(await views.list()).toEqual({ status: 'ok', views: [] });

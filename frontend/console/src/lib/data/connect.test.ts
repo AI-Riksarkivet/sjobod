@@ -4,7 +4,7 @@ import { connectSnippets } from './connect';
 
 const SIGN_IN = {
 	issuer: 'http://localhost:8080/dex',
-	scopes: ['openid', 'email', 'audience:server:client_id:rask-lakehouse'],
+	scopes: ['openid', 'email', 'audience:server:client_id:sjobod-lakehouse'],
 };
 
 describe('connectSnippets', () => {
@@ -17,8 +17,8 @@ describe('connectSnippets', () => {
 		});
 		expect(pylance)
 			.toBe(`# Reads the table acme › bronze › orders through the lakehouse's catalog, a Lance REST namespace.
-# RASK_TOKEN is a bearer from http://localhost:8080/dex for the audience rask-lakehouse
-# (scope "audience:server:client_id:rask-lakehouse").
+# SJOBOD_TOKEN is a bearer from http://localhost:8080/dex for the audience sjobod-lakehouse
+# (scope "audience:server:client_id:sjobod-lakehouse").
 # The catalog vends a short-lived storage credential for the table on each open:
 # no storage key is written here.
 import os
@@ -30,7 +30,7 @@ catalog = lance_namespace.connect(
     "rest",
     {
         "uri": "http://localhost:8080/api/catalog",
-        "headers.Authorization": f"Bearer {os.environ['RASK_TOKEN']}",
+        "headers.Authorization": f"Bearer {os.environ['SJOBOD_TOKEN']}",
     },
 )
 table = lance.dataset(namespace_client=catalog, table_id=["acme", "bronze", "orders"])
@@ -70,7 +70,7 @@ print(table.count_rows())
 			signIn: { issuer: 'https://login.example', scopes: ['openid'] },
 		});
 		expect(pylance).toContain(
-			'# RASK_TOKEN is a bearer from https://login.example that the lakehouse accepts.\n',
+			'# SJOBOD_TOKEN is a bearer from https://login.example that the lakehouse accepts.\n',
 		);
 	});
 });

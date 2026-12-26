@@ -3,7 +3,7 @@
 A shallow clone reads its source's data files, and nothing in the source says so. Registering a clone therefore tags the
 version it reads, which exempts it from cleanup, and ending the clone deletes the tag. The tag also shows that a table
 is still read: its bytes are not deleted while it has one. A writer cannot make such a tag, because no vended credential
-can write under `_refs/` and the tag endpoints refuse every `rask.` tag.
+can write under `_refs/` and the tag endpoints refuse every `sjobod.` tag.
 
 Every function blocks on the store.
 """
@@ -50,7 +50,7 @@ __all__ = [
 log = logging.getLogger(__name__)
 
 #: The prefix of a clone's tag. The digest of the clone's location follows.
-TAG_PREFIX: Final = "rask.clone."
+TAG_PREFIX: Final = "sjobod.clone."
 
 #: Where Lance keeps a dataset's tags.
 _TAGS_DIR: Final = "_refs/tags"

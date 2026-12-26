@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# The values every lane installs rask with, sourced by the lanes' scripts.
+# The values every lane installs Sjöbod with, sourced by the lanes' scripts.
 # Expects RELEASE; sets BASE_A, BASE_B, ADMIN_PRINCIPAL and HELM_SET.
 
 # The two buckets the multi-base suite spreads a table's fragments across.
@@ -12,9 +12,9 @@ ADMIN_PRINCIPAL="$(uv run --no-project --with pyyaml python "$(dirname "${BASH_S
 HELM_SET=(
   --set image.localImages=true
   -f "$(dirname "${BASH_SOURCE[0]}")/../deploy/values-e2e-suites.yaml"
-  --set-string nats.url=nats://rask-nats:4222
+  --set-string nats.url=nats://sjobod-nats:4222
   --set auth.enabled=true
-  --set-string auth.oidc.issuer=http://rask-dex:5556/dex
+  --set-string auth.oidc.issuer=http://sjobod-dex:5556/dex
   --set-string "auth.bootstrapAdmin=$ADMIN_PRINCIPAL"
   --set-json "catalog.multibase.dataBases=[\"$BASE_A\",\"$BASE_B\"]"
   --set observability.enabled=false

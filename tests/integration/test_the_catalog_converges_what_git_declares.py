@@ -37,12 +37,12 @@ CONNECTOR, IDP = "local", "dex"
 #: The service account of somebody's pipeline.
 PIPELINE = "kubernetes~system:serviceaccount:default:pipeline"
 #: The operator's account, called the declaring identity here.
-OPERATOR_ACCOUNT = "rask-operator"
+OPERATOR_ACCOUNT = "sjobod-operator"
 OPERATOR = f"kubernetes~system:serviceaccount:{OPERATOR_ACCOUNT}:{OPERATOR_ACCOUNT}"
-SA_AUDIENCE = "rask-catalog"
+SA_AUDIENCE = "sjobod-catalog"
 #: One of the release's own accounts (`LANCE_OWN_ACCOUNTS`). It holds only the roles the chart declares for it.
-MAINTENANCE = "kubernetes~system:serviceaccount:default:rask-sa-maintenance"
-ROOT, ESTATE_WAREHOUSE = "estate:rask", "warehouse:lance_catalog"
+MAINTENANCE = "kubernetes~system:serviceaccount:default:sjobod-sa-maintenance"
+ROOT, ESTATE_WAREHOUSE = "estate:sjobod", "warehouse:lance_catalog"
 WRITE, DELETE = AuditAction.ACCESS_TUPLE_WRITE, AuditAction.ACCESS_TUPLE_DELETE
 
 
@@ -122,19 +122,19 @@ def estate(  # noqa: PLR0913 — the root conftest's fixtures
 ) -> Iterator[Estate]:
     """A catalog where every caller signs in and OpenFGA decides, on a store of the test's own."""
     governed = {
-        "RASK_OIDC_ENABLED": "true",
-        "RASK_OIDC_ISSUER": dex_issuer.issuer,
-        "RASK_OIDC_AUDIENCE": "lance-catalog",
-        "RASK_OIDC_ALLOW_INSECURE": "true",
-        "RASK_OIDC_IDP_ID": "dex",
-        "RASK_OIDC_CONNECTORS": json.dumps({CONNECTOR: IDP}),
-        "RASK_SA_ISSUER": sa_issuer.issuer,
-        "RASK_SA_AUDIENCE": SA_AUDIENCE,
-        "RASK_SA_FETCH_TOKEN_FILE": str(sa_issuer.fetch_token_file),
-        "RASK_SA_CA_FILE": str(sa_issuer.ca_file),
-        "RASK_FGA_ENABLED": "true",
-        "RASK_FGA_API_URL": openfga_store.url,
-        "RASK_FGA_STORE_ID": openfga_store.store_id,
+        "SJOBOD_OIDC_ENABLED": "true",
+        "SJOBOD_OIDC_ISSUER": dex_issuer.issuer,
+        "SJOBOD_OIDC_AUDIENCE": "lance-catalog",
+        "SJOBOD_OIDC_ALLOW_INSECURE": "true",
+        "SJOBOD_OIDC_IDP_ID": "dex",
+        "SJOBOD_OIDC_CONNECTORS": json.dumps({CONNECTOR: IDP}),
+        "SJOBOD_SA_ISSUER": sa_issuer.issuer,
+        "SJOBOD_SA_AUDIENCE": SA_AUDIENCE,
+        "SJOBOD_SA_FETCH_TOKEN_FILE": str(sa_issuer.fetch_token_file),
+        "SJOBOD_SA_CA_FILE": str(sa_issuer.ca_file),
+        "SJOBOD_FGA_ENABLED": "true",
+        "SJOBOD_FGA_API_URL": openfga_store.url,
+        "SJOBOD_FGA_STORE_ID": openfga_store.store_id,
         "LANCE_OWN_ACCOUNTS": json.dumps([MAINTENANCE, CATALOG_ACCOUNT]),
     }
     declaration = tmp_path / "declaration.json"
@@ -146,7 +146,7 @@ def estate(  # noqa: PLR0913 — the root conftest's fixtures
 def open_estate(moto_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, catalog_database: PostgresDatabase) -> Iterator[Estate]:
     """A catalog without sign-in and without OpenFGA."""
     declaration = tmp_path / "declaration.json"
-    with _catalog(moto_url, declaration, monkeypatch, {"RASK_OIDC_ENABLED": "false", "RASK_FGA_ENABLED": "false"}) as client:
+    with _catalog(moto_url, declaration, monkeypatch, {"SJOBOD_OIDC_ENABLED": "false", "SJOBOD_FGA_ENABLED": "false"}) as client:
         yield Estate(client, None, None, declaration, catalog_database.url)
 
 
@@ -335,7 +335,7 @@ def _may_declare_projects(estate: Estate, user: str) -> bool:
 _RELEASE, _PIPELINE_USER = fga_ids.user_object(MAINTENANCE), fga_ids.user_object(PIPELINE)
 _DECLARING, _STRAY = fga_ids.user_object(OPERATOR), fga_ids.user_object(f"{IDP}~mallory")
 #: The account the chart gives the operator's role to next.
-SUCCESSOR = "kubernetes~system:serviceaccount:rask-operator:rask-operator-next"
+SUCCESSOR = "kubernetes~system:serviceaccount:sjobod-operator:sjobod-operator-next"
 
 
 @pytest.mark.parametrize(
@@ -526,7 +526,7 @@ def test_the_declaring_identitys_revoke_takes_back_only_a_rung_it_granted_and_a_
 
     after_the_revokes = _pipeline_holds(estate)
 
-    sales = f"namespace:{estate.client.post('/v1/namespace/acme$sales/describe', json={}, headers=alice).json()['properties']['rask.uuid']}"
+    sales = f"namespace:{estate.client.post('/v1/namespace/acme$sales/describe', json={}, headers=alice).json()['properties']['sjobod.uuid']}"
     kept = {("reader", "warehouse:acme"), ("reader", sales), ("reader", "warehouse:beta"), ("decider", "project:beta")}
     answers = (*made, *at_a_door, *declared, *remade, *revoked, *regranted)
     assert [answer.status_code for answer in answers] == [200] * len(answers), [

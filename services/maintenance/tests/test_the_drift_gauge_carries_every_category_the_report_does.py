@@ -75,7 +75,7 @@ def settings(moto_url: str) -> MaintenanceSettings:
             "s3_access_key_id": "test",
             "s3_secret_access_key": "test",
             "s3_bucket": "lance-catalog",
-            "bus": {"RASK_BUS_URL": "nats://bus.test:4222", "RASK_BUS_USER": "maintenance-worker"},
+            "bus": {"SJOBOD_BUS_URL": "nats://bus.test:4222", "SJOBOD_BUS_USER": "maintenance-worker"},
         }
     )
 
@@ -125,7 +125,7 @@ def test_a_replica_that_ran_no_report_exports_each_categorys_last_count(
 ) -> None:
     """The hourly audit walks no storage, so the walk's categories keep the daily scan's counts: a zero there reads as clean."""
     with psycopg.connect(postgres_database.url, autocommit=True) as owner:
-        owner.execute("INSERT INTO rask.drift_counts VALUES ('counted_by_an_older_release', 3)")
+        owner.execute("INSERT INTO sjobod.drift_counts VALUES ('counted_by_an_older_release', 3)")
     scanned = _report(settings, tmp_path, opened_maintenance_pool, _Buckets("a", "b"), walk=True).counts
     audited = _report(settings, tmp_path, opened_maintenance_pool, _Buckets("a", "b", "c"), walk=False).counts
     assert (scanned["orphan_buckets"], scanned["unregistered_datasets"], audited["orphan_buckets"]) == (2, 1, 3)
@@ -156,11 +156,11 @@ def test_a_database_that_refuses_the_counts_fails_no_report_and_leaves_the_figur
     with replica, psycopg.connect(postgres_database.url, autocommit=True) as owner:
         _until(lambda: bool(series()))
         before = series()
-        owner.execute(sql.SQL("REVOKE ALL ON rask.drift_counts FROM {}").format(sql.Identifier(ROLES.maintenance)))
+        owner.execute(sql.SQL("REVOKE ALL ON sjobod.drift_counts FROM {}").format(sql.Identifier(ROLES.maintenance)))
         refused = _report(settings, tmp_path, opened_maintenance_pool, _Buckets("a", "b", "c"), walk=False).counts
         _until(lambda: logged("maintenance_drift_counts_unread") >= 2)
         during = series()
-        owner.execute(sql.SQL("GRANT SELECT, INSERT, UPDATE ON rask.drift_counts TO {}").format(sql.Identifier(ROLES.maintenance)))
+        owner.execute(sql.SQL("GRANT SELECT, INSERT, UPDATE ON sjobod.drift_counts TO {}").format(sql.Identifier(ROLES.maintenance)))
         _report(settings, tmp_path, opened_maintenance_pool, _Buckets("a", "b", "c"), walk=False)
         _until(lambda: series() != before)
 

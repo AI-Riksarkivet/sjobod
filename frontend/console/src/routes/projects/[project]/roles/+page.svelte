@@ -11,7 +11,7 @@
 	const head = listHead();
 </script>
 
-<svelte:head><title>{PROJECT_PAGE_NAMES.roles} · {project} · rask</title></svelte:head>
+<svelte:head><title>{PROJECT_PAGE_NAMES.roles} · {project} · Sjöbod</title></svelte:head>
 
 <div class="flex w-full flex-col gap-4 px-6 py-6">
 	<PageHead icon={IdCard} name={PROJECT_PAGE_NAMES.roles}>

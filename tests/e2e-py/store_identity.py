@@ -12,7 +12,7 @@ from lakehouse.storage.sts import sts_client
 
 #: The role the token is exchanged for: AWS assumes it, a store that grants the policy the token's subject names (RustFS)
 #: ignores it, and boto3 requires one.
-_ROLE = "arn:aws:iam::000000000000:role/rask-e2e-suites"
+_ROLE = "arn:aws:iam::000000000000:role/sjobod-e2e-suites"
 
 
 def store_options(endpoint: str) -> StorageOptions:
@@ -23,7 +23,7 @@ def store_options(endpoint: str) -> StorageOptions:
     token = credential(Credential.STORE_TOKEN)
     assert endpoint and token, "set the store's endpoint and the run's store-token credential: this reads or writes the store itself"
     granted = sts_client(region="us-east-1", endpoint=endpoint).assume_role_with_web_identity(
-        RoleArn=_ROLE, RoleSessionName="rask-e2e-suites", WebIdentityToken=token, DurationSeconds=3600
+        RoleArn=_ROLE, RoleSessionName="sjobod-e2e-suites", WebIdentityToken=token, DurationSeconds=3600
     )["Credentials"]
     return StorageOptions.from_flat(
         {

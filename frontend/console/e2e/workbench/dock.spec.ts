@@ -17,8 +17,8 @@ const EVENTS = {
 				specversion: '1.0',
 				datacontenttype: 'application/json',
 				id: '0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a10@COMPLETE',
-				source: 'urn:rask:catalog',
-				type: 'rask.lineage.run.complete.v1',
+				source: 'urn:sjobod:catalog',
+				type: 'sjobod.lineage.run.complete.v1',
 				subject: 'table:9e6d2c71-4f08-4b3a-a5e1-2d7c9b0f6e43',
 				time: '2023-11-11T10:00:00Z',
 				data: {
@@ -26,14 +26,14 @@ const EVENTS = {
 					eventTime: '2023-11-11T10:00:00+00:00',
 					run: {
 						runId: '0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a10',
-						facets: { rask_lance: { operation: 'insert', version: 3, ref: 'try' } },
+						facets: { sjobod_lance: { operation: 'insert', version: 3, ref: 'try' } },
 					},
 					job: { namespace: 'pipelines', name: 'bronze.ingest' },
 					outputs: [
 						{
 							namespace: 'lance-namespace://localhost/api/catalog',
 							name: 'db1$t',
-							facets: { rask_lance: { tableUuid: '9e6d2c71-4f08-4b3a-a5e1-2d7c9b0f6e43' } },
+							facets: { sjobod_lance: { tableUuid: '9e6d2c71-4f08-4b3a-a5e1-2d7c9b0f6e43' } },
 						},
 					],
 				},
@@ -70,7 +70,7 @@ async function answerReads(page: Page): Promise<{ hold: () => void }> {
 }
 
 /** Where the browser keeps the workbench with sign-in off. */
-const KEY = 'rask-workbench:local';
+const KEY = 'sjobod-workbench:local';
 
 test.beforeEach(async ({ context }) => {
 	await context.addInitScript((key) => {

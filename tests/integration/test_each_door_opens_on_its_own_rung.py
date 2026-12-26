@@ -80,7 +80,7 @@ def _tag(estate: Estate, monkeypatch: pytest.MonkeyPatch) -> None:
 def _project(estate: Estate, monkeypatch: pytest.MonkeyPatch) -> None:
     """bob, made admin of the whole estate, makes the project `acme` with the warehouse `wh-acme`."""
     del monkeypatch
-    estate.catalog.store.write((estate.catalog.person("bob"), "admin", "estate:rask"))
+    estate.catalog.store.write((estate.catalog.person("bob"), "admin", "estate:sjobod"))
     made = estate.catalog.client.post("/management/v1/projects", json={"id": "acme"}, headers=estate.catalog.bearer("bob"))
     assert made.status_code in (200, 201), made.text
     estate.catalog.serve_warehouse({"id": "wh-acme", "project": "acme"})

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"dagger/rask/internal/dagger"
+	"dagger/sjobod/internal/dagger"
 )
 
 // awsCLIImage is the S3 client scripts/estate_backup.sh runs, which the rustfs fixture pins too.
@@ -22,10 +22,10 @@ const backupRestoreValues = `maintenance:
 // storeForward forwards the store's S3 port across a replacement of its pod: `kubectl port-forward` binds one pod and
 // keeps listening after that pod is gone, so it is started again whenever the pod's uid changes.
 const storeForward = `while :; do
-  uid="$(kubectl get pod rask-rustfs-0 -o jsonpath='{.metadata.uid}' 2>/dev/null || true)"
+  uid="$(kubectl get pod sjobod-rustfs-0 -o jsonpath='{.metadata.uid}' 2>/dev/null || true)"
   if [ -z "$uid" ]; then sleep 2; continue; fi
-  kubectl port-forward --address 0.0.0.0 pod/rask-rustfs-0 9000:9000 & pf=$!
-  while kill -0 "$pf" 2>/dev/null && [ "$(kubectl get pod rask-rustfs-0 -o jsonpath='{.metadata.uid}' 2>/dev/null || true)" = "$uid" ]; do sleep 2; done
+  kubectl port-forward --address 0.0.0.0 pod/sjobod-rustfs-0 9000:9000 & pf=$!
+  while kill -0 "$pf" 2>/dev/null && [ "$(kubectl get pod sjobod-rustfs-0 -o jsonpath='{.metadata.uid}' 2>/dev/null || true)" = "$uid" ]; do sleep 2; done
   kill "$pf" 2>/dev/null || true; wait "$pf" 2>/dev/null || true
 done`
 
@@ -34,7 +34,7 @@ done`
 // estate is not exactly as backed up or takes no writes afterwards. The stages are in scripts/backup_restore.sh.
 //
 // Returns what each stage did and how long it took.
-func (m *Rask) BackupRestore(
+func (m *Sjobod) BackupRestore(
 	ctx context.Context,
 	// +ignore=["**/.venv", ".git", "**/node_modules", "**/.svelte-kit", "**/.turbo",
 	//          ".localbin", ".playwright-cli", "**/e2e", "**/test-results", "**/playwright-report", "**/*.spec.ts",
@@ -55,7 +55,7 @@ func (m *Rask) BackupRestore(
 	}
 	clock.lap("image")
 
-	kubeconfig := dag.CacheVolume("rask-backup-restore-kubeconfig-" + run)
+	kubeconfig := dag.CacheVolume("sjobod-backup-restore-kubeconfig-" + run)
 	k3s, err := emptyCluster(registry, kubeconfig, run, withoutMetrics).Start(ctx)
 	if err != nil {
 		return "", fmt.Errorf("starting the cluster: %w", err)
@@ -65,7 +65,7 @@ func (m *Rask) BackupRestore(
 		WithEnvVariable("PATH", "/usr/local/aws-cli/v2/current/bin:${PATH}", dagger.ContainerWithEnvVariableOpts{Expand: true}).
 		WithNewFile("/work/lane-values.yaml", backupRestoreValues).
 		WithEnvVariable("WORK", "/work").
-		WithEnvVariable("STORE_ENDPOINT", "http://rask-rustfs:9000")
+		WithEnvVariable("STORE_ENDPOINT", "http://sjobod-rustfs:9000")
 	installed, err := runScript(ctx, cluster.WithEnvVariable("CONSOLE_ENABLED", "false").WithEnvVariable("VALUES", "/work/lane-values.yaml"),
 		"scripts/install_from_empty.sh", "this tree's install")
 	if err != nil {
@@ -78,12 +78,12 @@ func (m *Rask) BackupRestore(
 		WithExposedPort(5556).
 		WithExposedPort(9000).
 		AsService(dagger.ContainerAsServiceOpts{Args: []string{"bash", "-c", clusterReady +
-			"kubectl port-forward --address 0.0.0.0 svc/rask-dex 5556:5556 & (" + storeForward + ") & wait -n; exit 1"}}).
+			"kubectl port-forward --address 0.0.0.0 svc/sjobod-dex 5556:5556 & (" + storeForward + ") & wait -n; exit 1"}}).
 		Start(ctx)
 	if err != nil {
 		return "", fmt.Errorf("forwarding Dex and the store: %w", err)
 	}
-	lane := cluster.WithServiceBinding("rask-dex", fixtures).WithServiceBinding("rask-rustfs", fixtures)
+	lane := cluster.WithServiceBinding("sjobod-dex", fixtures).WithServiceBinding("sjobod-rustfs", fixtures)
 
 	said := []string{"this tree's chart and image; " + lastLine(installed)}
 	// The dumps hold the estate's records, so the steps that touch them run in one exec on a temporary mount, which the

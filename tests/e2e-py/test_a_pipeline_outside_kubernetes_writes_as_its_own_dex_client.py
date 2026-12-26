@@ -25,8 +25,8 @@ from lakehouse.naming import UUID_PROPERTY
 
 
 #: The machine client the Dex fixture declares, and its secret (`deploy/fixtures/dex/chart/values.yaml` `machineClients`).
-CLIENT_ID = os.environ.get("LANCE_E2E_MACHINE_CLIENT_ID", "rask-pipeline")
-CLIENT_SECRET = os.environ.get("LANCE_E2E_MACHINE_CLIENT_SECRET", "rask-pipeline-dev-secret")
+CLIENT_ID = os.environ.get("LANCE_E2E_MACHINE_CLIENT_ID", "sjobod-pipeline")
+CLIENT_SECRET = os.environ.get("LANCE_E2E_MACHINE_CLIENT_SECRET", "sjobod-pipeline-dev-secret")
 
 
 @pytest.fixture(scope="module")
@@ -62,7 +62,7 @@ def test_a_pipeline_signed_in_as_its_own_dex_client_writes_as_that_client_and_do
     written = lance.dataset(namespace_client=stock, table_id=table.split("$"))
     transaction = written.read_transaction(written.version)
     assert transaction is not None, f"{table} version {written.version} has no transaction to read"
-    assert (transaction.transaction_properties or {}).get("rask.author") == principal, transaction.transaction_properties
+    assert (transaction.transaction_properties or {}).get("sjobod.author") == principal, transaction.transaction_properties
     owner = {"authorization": f"Bearer {tenant.admin.bearer}"}
     standing = described(CATALOG, table, owner)
     table_uuid = str(standing["properties"][UUID_PROPERTY])

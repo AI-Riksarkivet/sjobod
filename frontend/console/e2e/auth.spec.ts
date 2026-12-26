@@ -10,11 +10,11 @@ test('/auth/login is a fail-safe no-op back to the landing when sign-in is not c
 	const res = await page.goto('/auth/login');
 	expect(res?.status()).toBe(200);
 	await expect(page).toHaveURL(`${baseURL}/`);
-	// The word LAGOM is two elements with a picture between them, so its text has a space in it.
+	// The product's name is two elements with a picture between them, so its text has a space in it.
 	await expect(
 		page
 			.locator('#main-content')
-			.getByText(/LA\s*GOM/)
+			.getByText(/Sjö\s*bod/)
 			.first(),
 	).toBeVisible();
 });
@@ -46,7 +46,7 @@ test('the landing opens no project for a reader it cannot identify, and says why
 	await expect(
 		page
 			.locator('#main-content')
-			.getByText(/LA\s*GOM/)
+			.getByText(/Sjö\s*bod/)
 			.first(),
 	).toBeVisible();
 	const card = page.getByTestId('no-project');

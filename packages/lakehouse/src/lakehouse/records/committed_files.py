@@ -1,4 +1,4 @@
-"""The ETag and size of each file a commit added, so that a later overwrite in place is found (`rask.committed_files`).
+"""The ETag and size of each file a commit added, so that a later overwrite in place is found (`sjobod.committed_files`).
 
 A writer's credential can put an object over a committed file, and no session policy can refuse that. Lance requires
 published files to stay unchanged (`lance_docs/lance/format/table/blob.md`) and does not check it: pylance 13.0.0 serves

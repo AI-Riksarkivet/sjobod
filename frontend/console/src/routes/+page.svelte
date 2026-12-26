@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
+	import { asset, resolve } from '$app/paths';
 	import { refreshAll } from '$app/navigation';
 	import { page } from '$app/state';
 	import { FolderX } from '@lucide/svelte';
@@ -46,7 +46,7 @@
 	}
 </script>
 
-<svelte:head><title>{noProject ? `${NO_PROJECT_PAGE} · rask` : 'rask'}</title></svelte:head>
+<svelte:head><title>{noProject ? `${NO_PROJECT_PAGE} · Sjöbod` : 'Sjöbod'}</title></svelte:head>
 
 <div class="flex w-full min-w-0 flex-col gap-6 px-6 py-6">
 	{#if !noProject}<h1 class="sr-only">Home</h1>{/if}
@@ -63,9 +63,9 @@
 			<p class="text-5xl tracking-tight" data-slot="home-wordmark">
 				<!-- The `alt` is empty because a screen reader would say it in the middle of the word. -->
 				<MediaBetweenText
-					firstText="LA"
-					secondText="GOM"
-					mediaSrc="/peepo-justright.png"
+					firstText="Sjö"
+					secondText="bod"
+					mediaSrc={asset('sjobod.svg')}
 					alt=""
 					targetWidth={48}
 				/>

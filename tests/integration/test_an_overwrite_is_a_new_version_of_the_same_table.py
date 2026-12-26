@@ -84,7 +84,7 @@ def test_an_overwrite_is_recorded_as_an_overwrite_of_the_same_table(
     assert len(bus.events) == 1, f"{door}: expected one lineage event, got {[e.get('job') or e.get('dataset') for e in bus.events]}"
     event = bus.events[0]
     assert "run" in event, f"{door}: recorded as a static DatasetEvent, which carries no WROTE edge: {event}"
-    assert event["run"]["facets"]["rask_lance"]["operation"] == "overwrite_table", event["run"]["facets"]["rask_lance"]
+    assert event["run"]["facets"]["sjobod_lance"]["operation"] == "overwrite_table", event["run"]["facets"]["sjobod_lance"]
     facets = event["outputs"][0]["facets"]
     assert event["outputs"][0]["name"] == TABLE
     assert facets.get("lifecycleStateChange", {}).get("lifecycleStateChange") == "OVERWRITE", facets.get("lifecycleStateChange")

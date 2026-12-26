@@ -41,8 +41,8 @@ ARG VERSION
 LABEL org.opencontainers.image.created="${BUILD_DATE}" \
       org.opencontainers.image.revision="${VCS_REF}" \
       org.opencontainers.image.version="${VERSION}" \
-      org.opencontainers.image.title="rask-console" \
-      org.opencontainers.image.description="rask console: the single-page app and its static server"
+      org.opencontainers.image.title="sjobod-console" \
+      org.opencontainers.image.description="sjobod console: the single-page app and its static server"
 
 # tini as PID 1, so SIGTERM reaches the server and a rollout drains it.
 COPY --from=builder /usr/bin/tini-static /usr/bin/tini

@@ -51,7 +51,7 @@ def _authored(rows: list[dict[str, Any]]) -> dict[int, str]:
         facets = (event.get("run") or event.get("dataset") or {}).get("facets") or {}
         version = lance_facet(row).get("version")
         if version is not None:
-            authored[int(version)] = str((facets.get("rask_author") or {}).get("sub"))
+            authored[int(version)] = str((facets.get("sjobod_author") or {}).get("sub"))
     return authored
 
 

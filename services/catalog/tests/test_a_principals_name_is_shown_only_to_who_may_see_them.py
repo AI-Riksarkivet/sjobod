@@ -64,9 +64,9 @@ def test_a_principals_name_is_shown_to_itself_the_estate_admin_and_its_co_member
         *((catalog.person("dana"), "security_admin", f"project:p{i:02}") for i in range(11)),
     )
     with psycopg.connect(catalog_database.url) as connection:
-        connection.execute("INSERT INTO rask.principals (principal, kind, deleted_by) VALUES ('dex~olle', 'person', 'dex~root')")
-        connection.execute("INSERT INTO rask.projects (id) VALUES ('acme')")
-        connection.execute("INSERT INTO rask.roles (id, project, name, created_by) VALUES (%s, 'acme', 'stewards', 'dex~root')", (ROLE_ID,))
+        connection.execute("INSERT INTO sjobod.principals (principal, kind, deleted_by) VALUES ('dex~olle', 'person', 'dex~root')")
+        connection.execute("INSERT INTO sjobod.projects (id) VALUES ('acme')")
+        connection.execute("INSERT INTO sjobod.roles (id, project, name, created_by) VALUES (%s, 'acme', 'stewards', 'dex~root')", (ROLE_ID,))
 
     def names(caller: str, keys: list[str]) -> Any:  # noqa: ANN401 — the door's answer
         return catalog.client.post(NAMES, json={"keys": keys}, headers=catalog.bearer(caller))

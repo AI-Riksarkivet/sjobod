@@ -23,7 +23,7 @@ type Answered = tuple[int, int] | dict[str, object] | list[str] | bool | list[tu
 def estate(monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest) -> Any:
     """acme, made by alice, and its warehouse: carol a member of acme, judy holding `manage_grants` on the warehouse."""
     catalog = request.getfixturevalue("governed_catalog")
-    catalog.store.write((catalog.person(ADMIN), "admin", "estate:rask"))
+    catalog.store.write((catalog.person(ADMIN), "admin", "estate:sjobod"))
     made = catalog.client.post("/management/v1/projects", json={"id": PROJECT}, headers=catalog.bearer(ADMIN))
     assert made.status_code == 200, made.text
     catalog.serve_warehouse({"id": WAREHOUSE, "project": PROJECT})

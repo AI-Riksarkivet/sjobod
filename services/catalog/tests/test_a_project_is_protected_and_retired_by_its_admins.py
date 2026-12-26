@@ -31,7 +31,7 @@ ESTATE_ASKED: Final = frozendict(
     {
         CO_ADMIN: set(),
         ESTATE_OWNER: {(AuditOutcome.ALLOW, "can_finish_project_delete")},
-        MEMBER: {(AuditOutcome.DENY, f"can_administer@project:{PROJECT},can_finish_project_delete@estate:rask")},
+        MEMBER: {(AuditOutcome.DENY, f"can_administer@project:{PROJECT},can_finish_project_delete@estate:sjobod")},
     }
 )
 #: The status, media type, spec code and detail of a refusal. A caller who may not administer acme gets the same answer as
@@ -52,7 +52,7 @@ def estate(governed_catalog: Any) -> Any:  # noqa: ANN401 — the conftest's Gov
     """acme, made through its door by alice, who owns the estate as the catalog's declaration grants it, with dave a
     second admin of acme, carol a member of it, and erin another owner of the estate."""
     catalog = governed_catalog
-    catalog.store.write((catalog.person(ADMIN), "admin", "estate:rask"), (catalog.person(ESTATE_OWNER), "owner", "estate:rask"))
+    catalog.store.write((catalog.person(ADMIN), "admin", "estate:sjobod"), (catalog.person(ESTATE_OWNER), "owner", "estate:sjobod"))
     made = catalog.client.post("/management/v1/projects", json={"id": PROJECT}, headers=catalog.bearer(ADMIN))
     assert made.status_code == 200, made.text
     catalog.store.write(
@@ -200,7 +200,7 @@ def test_a_delete_that_failed_after_its_revoke_is_finished_by_its_retry(  # noqa
     asked_on_the_estate = {
         (fields["audit.outcome"], fields.get("audit.relation") or fields["audit.any_of"])
         for fields in (record.__dict__ for record in caplog.records if record.name == AUDIT_LOGGER)
-        if fields["audit.resource"] == "estate:rask" or "@estate:rask" in fields.get("audit.any_of", "")
+        if fields["audit.resource"] == "estate:sjobod" or "@estate:sjobod" in fields.get("audit.any_of", "")
     }
     assert asked_on_the_estate == ESTATE_ASKED[finisher]
     assert (seeding.read_project(catalog_database.url, PROJECT) is None) is finished

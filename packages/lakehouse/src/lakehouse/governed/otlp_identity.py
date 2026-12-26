@@ -1,6 +1,6 @@
 """The identity a lakehouse service presents on every OTLP export: its pod's projected ServiceAccount token.
 
-The OpenTelemetry SDK loads `session` from the entry point `rask_service_account`, which
+The OpenTelemetry SDK loads `session` from the entry point `sjobod_service_account`, which
 `OTEL_PYTHON_EXPORTER_OTLP_HTTP_CREDENTIAL_PROVIDER` names. An export whose token cannot be read is not sent.
 """
 
@@ -20,7 +20,7 @@ class OtlpIdentitySettings(BaseSettings):
     model_config = SettingsConfigDict(extra="ignore", frozen=True)
 
     #: Empty when none is configured, and then `session` refuses.
-    token_file: str = Field(default="", alias="RASK_OTLP_TOKEN_FILE")
+    token_file: str = Field(default="", alias="SJOBOD_OTLP_TOKEN_FILE")
 
 
 class _ProjectedToken(AuthBase):
@@ -43,7 +43,7 @@ def session() -> requests.Session:
     """
     path = OtlpIdentitySettings().token_file
     if not path:
-        raise RuntimeError("RASK_OTLP_TOKEN_FILE names no token file, so an export could not say who sent it")
+        raise RuntimeError("SJOBOD_OTLP_TOKEN_FILE names no token file, so an export could not say who sent it")
     sender = requests.Session()
     sender.auth = _ProjectedToken(path)
     return sender

@@ -1,18 +1,18 @@
-# 0165. The edge is the platform's Gateway: rask renders HTTPRoutes and runs no edge process (2026-10-16)
+# 0165. The edge is the platform's Gateway: Sjöbod renders HTTPRoutes and runs no edge process (2026-10-16)
 
 **Status:** accepted, overridden in part. The routes carry no `URLRewrite`: a public path is forwarded as it was sent, and
 each service strips its own public prefix (`LANCE_PUBLIC_PATH_PREFIX`, `catalog.api.path_reading`).
 
 ## Context
 
-A reverse proxy of rask's own adds a hop, an image and a second route table, and any credential it stamps on what it
+A reverse proxy of Sjöbod's own adds a hop, an image and a second route table, and any credential it stamps on what it
 forwards makes an anonymous request look trusted. Every service authenticates each request itself, so the proxy decides
 nothing. ingress-nginx is retired upstream, so the Ingress annotations that would express per-prefix routing have no
 future.
 
 ## Decision
 
-1. **The routes are Gateway API HTTPRoutes**, rendered by `chart/templates/route.yaml` from one table, the `rask.apiRoutes`
+1. **The routes are Gateway API HTTPRoutes**, rendered by `chart/templates/route.yaml` from one table, the `sjobod.apiRoutes`
    helper, on the Gateway `route.parentRefs` names. Only Core `PathPrefix` matches are used, so any conformant
    implementation serves them.
 2. **A service strips its own public prefix.** A route that rewrites the prefix rebuilds the path from its decoded form, so

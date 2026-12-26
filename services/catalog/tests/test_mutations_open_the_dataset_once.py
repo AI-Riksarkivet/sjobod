@@ -62,7 +62,7 @@ def opens(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 #: The stamp a door commits with.
-STAMP = {"rask.author": "alice", "rask.operation": "update"}
+STAMP = {"sjobod.author": "alice", "sjobod.operation": "update"}
 
 
 def _ops(table: DoorTable) -> dict[str, Any]:

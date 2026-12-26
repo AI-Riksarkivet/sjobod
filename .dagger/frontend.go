@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 
-	"dagger/rask/internal/dagger"
+	"dagger/sjobod/internal/dagger"
 )
 
 // bunImage is the bun the frontend gates run. A bump also moves `packageManager` in frontend/package.json and the
@@ -11,7 +11,7 @@ import (
 const bunImage = "oven/bun:1.4.4-slim@sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4"
 
 // frontendBase is the bun image with the source and the frontend workspace installed from its lockfile.
-func (m *Rask) frontendBase(src *dagger.Directory) *dagger.Container {
+func (m *Sjobod) frontendBase(src *dagger.Directory) *dagger.Container {
 	return dag.Container().
 		From(bunImage).
 		WithMountedCache("/root/.bun/install/cache", dag.CacheVolume("lance-ns-bun")).
@@ -34,7 +34,7 @@ func (m *Rask) frontendBase(src *dagger.Directory) *dagger.Container {
 
 // Frontend runs the console's svelte-check, unit tests, lint and format check. Every gate runs, and the exit is non-zero
 // if any failed. The Playwright suite needs a browser and has a CI job of its own.
-func (m *Rask) Frontend(
+func (m *Sjobod) Frontend(
 	ctx context.Context,
 	// +defaultPath="/"
 	// +optional

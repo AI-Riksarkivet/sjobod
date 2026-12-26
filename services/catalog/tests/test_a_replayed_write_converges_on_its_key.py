@@ -73,7 +73,7 @@ async def _outcome(claim: Awaitable[object]) -> object:
 def _lease_runs_out(database: PostgresDatabase) -> None:
     """End the lease on the key's row by the database's clock, the only one a lease is judged by."""
     with psycopg.connect(database.url, autocommit=True) as owner:
-        owner.execute("UPDATE rask.idempotency_keys SET held_until = clock_timestamp() - interval '1 second' WHERE key = %s", (KEY,))
+        owner.execute("UPDATE sjobod.idempotency_keys SET held_until = clock_timestamp() - interval '1 second' WHERE key = %s", (KEY,))
 
 
 async def _plan(database: Database, attempt: str, version: int) -> frozenset[int]:
@@ -99,7 +99,7 @@ class TestOneAttemptHoldsAKey:
         await idempotency_records.mark_lost(keys, _attempt("lost"))
 
         with psycopg.connect(postgres_database.url) as holder:
-            holder.execute("SELECT 1 FROM rask.idempotency_keys WHERE key = %s FOR UPDATE", (KEY,))
+            holder.execute("SELECT 1 FROM sjobod.idempotency_keys WHERE key = %s FOR UPDATE", (KEY,))
             racing = asyncio.gather(*(_outcome(_claim(keys, resend, captured=REMADE)) for resend in ("one", "two")))
             await asyncio.to_thread(until_waiting_on_a_lock, postgres_database, 2)
         claims = await racing
@@ -170,7 +170,7 @@ class TestAKeyIsBoundToItsRequest:
         assert await _plan(keys, "resend", 5) == {5}
         assert await _plan(keys, "resend", 6) == {5, 6}
         with psycopg.connect(postgres_database.url) as owner:
-            row = owner.execute("SELECT planned_versions FROM rask.idempotency_keys WHERE key = %s", (KEY,)).fetchone()
+            row = owner.execute("SELECT planned_versions FROM sjobod.idempotency_keys WHERE key = %s", (KEY,)).fetchone()
         assert row == ([5, 6],)
 
 
@@ -287,7 +287,7 @@ def test_a_keyed_resend_is_answered_as_its_door_declares_its_takeover(
     if door == "unidentified-deregister":
         # A `__manifest` row at a location no table's row holds, which only the estate admin may deregister.
         connect("dir", {"root": get_settings().root}).register_table(RegisterTableRequest(id=["lance_catalog", "db", "lost"], location="held"))
-        catalog.store.write((catalog.person("alice"), "owner", "estate:rask"))
+        catalog.store.write((catalog.person("alice"), "owner", "estate:sjobod"))
         # The backend's deregister answers the location as a URL, which the catalog answers as it is.
         table, door, location = "/v1/table/lance_catalog$db$lost", "deregister", Path(get_settings().root, "held").as_uri()
     if door == "register":
@@ -437,17 +437,17 @@ def test_the_expiry_timer_deletes_the_keys_past_their_lifetime_and_none_an_attem
     with psycopg.connect(catalog_database.url, autocommit=True) as owner:
         for key, held_for, lives_for in ((held, "1 hour", "-1 second"), (lapsed, "-1 second", "-1 second"), (fresh, "1 hour", "1 day")):
             owner.execute(
-                "INSERT INTO rask.idempotency_keys (scope, key, endpoint, target, digest, state, attempt, held_until, expires_at)"
+                "INSERT INTO sjobod.idempotency_keys (scope, key, endpoint, target, digest, state, attempt, held_until, expires_at)"
                 " VALUES ('acme', %s, 'POST /v1/table/{id}/create', 'db$t', %s, 'in_progress', 'a',"
                 " clock_timestamp() + %s::interval, clock_timestamp() + %s::interval)",
                 (key, DIGEST, held_for, lives_for),
             )
-        owner.execute("UPDATE rask.idempotency_keys SET expires_at = clock_timestamp() - interval '1 second' WHERE key = %s", (uuid.UUID(FIRST_KEY),))
+        owner.execute("UPDATE sjobod.idempotency_keys SET expires_at = clock_timestamp() - interval '1 second' WHERE key = %s", (uuid.UUID(FIRST_KEY),))
 
     ticked = catalog.client.portal.call(idempotency_expiry.tick, Tick(app_of(catalog.client), get_settings()))
 
     with psycopg.connect(catalog_database.url, autocommit=True) as owner:
-        kept = {key for (key,) in owner.execute("SELECT key FROM rask.idempotency_keys").fetchall()}
+        kept = {key for (key,) in owner.execute("SELECT key FROM sjobod.idempotency_keys").fetchall()}
     assert (ticked.expired, kept) == (2, {held, fresh})
     resent = catalog.client.post(f"{TABLE}/create", content=_rows(1), headers=keyed)
     assert (resent.status_code, resent.json().get("code")) == (409, 5), "a resend past the key's lifetime runs as a new request"

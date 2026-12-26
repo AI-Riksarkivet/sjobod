@@ -1,6 +1,6 @@
 """A deleted branch is kept whole for the grace period, and a restore brings back every commit made on it.
 
-The catalog hides the branch by taking its reference file away and keeping a row in `rask.hidden_branches`. A tag holds
+The catalog hides the branch by taking its reference file away and keeping a row in `sjobod.hidden_branches`. A tag holds
 the version it was cut from, so a cleanup of the parent deletes nothing the branch reads.
 """
 
@@ -193,7 +193,7 @@ def test_a_deleted_branch_inside_its_grace_period_is_left_by_the_tick(tmp_path: 
 def _branch_events(database_url: str, *, after: int) -> list[dict[str, Any]]:
     """The branch events the catalog recorded for the bus after row `after`, in order."""
     with psycopg.connect(database_url) as connection:
-        bodies = connection.execute("SELECT body FROM rask.events_owed WHERE seq > %s ORDER BY seq", (after,)).fetchall()
+        bodies = connection.execute("SELECT body FROM sjobod.events_owed WHERE seq > %s ORDER BY seq", (after,)).fetchall()
     events = [json.loads(body)["data"] for (body,) in bodies]
     return [event for event in events if event.get("action") in ("table_branch_created", "table_branch_deleted")]
 
@@ -205,20 +205,20 @@ def _branch_news(database_url: str, *, after: int) -> list[tuple[str, str]]:
 
 def _last_owed(database_url: str) -> int:
     with psycopg.connect(database_url) as connection:
-        ((seq,),) = connection.execute("SELECT coalesce(max(seq), 0) FROM rask.events_owed").fetchall()
+        ((seq,),) = connection.execute("SELECT coalesce(max(seq), 0) FROM sjobod.events_owed").fetchall()
     return seq
 
 
 def _hidden(database_url: str) -> list[tuple[str, str | None]]:
     """Each hidden branch's name, and the step a request has still to finish on it."""
     with psycopg.connect(database_url) as connection:
-        return connection.execute("SELECT name, owed_step FROM rask.hidden_branches ORDER BY name").fetchall()
+        return connection.execute("SELECT name, owed_step FROM sjobod.hidden_branches ORDER BY name").fetchall()
 
 
 def _owed_by_a_request_that_died(database_url: str, step: str) -> None:
     """Leave `step` unfinished on every hidden branch, by a request that died longer ago than any lease lasts."""
     with psycopg.connect(database_url, autocommit=True) as connection:
-        connection.execute("UPDATE rask.hidden_branches SET owed_step = %s, owed_by = 'died', owed_since = clock_timestamp() - interval '1 hour'", (step,))
+        connection.execute("UPDATE sjobod.hidden_branches SET owed_step = %s, owed_by = 'died', owed_since = clock_timestamp() - interval '1 hour'", (step,))
 
 
 def _reference(catalog: httpx.Client) -> Path:
@@ -230,8 +230,8 @@ def _cut_before_the_tag(catalog: httpx.Client, database_url: str, monkeypatch: p
     uuid = catalog.post(f"/v1/table/{_TABLE}/describe", json={}).json()["properties"][UUID_PROPERTY]
     with psycopg.connect(database_url, autocommit=True) as connection:
         connection.execute(
-            "INSERT INTO rask.hidden_branches (table_uuid, name, location, reference, parent_version, tag, dropped_by, dropped_at, deadline,"
-            " owed_step, owed_by, owed_since) VALUES (%s, %s, %s, %s, 1, 'rask.trash.x', 'alice', now(), now() + interval '1 day', 'hide', 'died',"
+            "INSERT INTO sjobod.hidden_branches (table_uuid, name, location, reference, parent_version, tag, dropped_by, dropped_at, deadline,"
+            " owed_step, owed_by, owed_since) VALUES (%s, %s, %s, %s, 1, 'sjobod.trash.x', 'alice', now(), now() + interval '1 day', 'hide', 'died',"
             " clock_timestamp() - interval '1 hour')",
             (uuid, _BRANCH, str(_root(catalog)), _reference(catalog).read_text()),
         )
@@ -262,7 +262,7 @@ def _restore_cut_past_its_deadline(catalog: httpx.Client, database_url: str, mon
     _restore_cut_before_its_tag_went(catalog, database_url, monkeypatch)
     with psycopg.connect(database_url, autocommit=True) as connection:
         connection.execute(
-            "UPDATE rask.hidden_branches SET dropped_at = clock_timestamp() - interval '2 days', deadline = clock_timestamp() - interval '1 minute'"
+            "UPDATE sjobod.hidden_branches SET dropped_at = clock_timestamp() - interval '2 days', deadline = clock_timestamp() - interval '1 minute'"
         )
 
 
@@ -353,7 +353,7 @@ def _table_removed_once_read(catalog: httpx.Client, database_url: str, monkeypat
 
     def _once_the_table_went() -> str:
         with psycopg.connect(database_url) as superuser:
-            superuser.execute("DELETE FROM rask.governed_objects WHERE kind = 'table'")
+            superuser.execute("DELETE FROM sjobod.governed_objects WHERE kind = 'table'")
         return named()
 
     monkeypatch.setattr(hidden_branch_rows, "new_request", _once_the_table_went)
@@ -493,7 +493,7 @@ def test_a_branch_inside_a_deleted_one_whose_versions_are_gone_stays_kept_whatev
         assert catalog.post(_RESTORE, json={"name": _BRANCH}).status_code == 503
         monkeypatch.setattr(Tags, "delete", unrefused)
         with psycopg.connect(catalog_database.url, autocommit=True) as connection:
-            connection.execute("UPDATE rask.hidden_branches SET owed_since = clock_timestamp() - interval '1 hour' WHERE owed_step IS NOT NULL")
+            connection.execute("UPDATE sjobod.hidden_branches SET owed_since = clock_timestamp() - interval '1 hour' WHERE owed_step IS NOT NULL")
 
         catalog_tick(str(catalog.base_url), branch_trash.tick)
 
@@ -576,7 +576,7 @@ def test_the_tag_holding_a_deleted_branchs_cut_point_is_the_catalogs_own(door: s
 
         answered = catalog.post(f"/v1/table/{_TABLE}/{door}", json={"tag": held, "version": 1})
 
-        assert (held.startswith("rask.trash."), answered.status_code, answered.json()["code"]) == (True, 400, 13)
+        assert (held.startswith("sjobod.trash."), answered.status_code, answered.json()["code"]) == (True, 400, 13)
 
 
 def test_recording_an_erasure_deletes_the_tables_deleted_branches_for_good(
@@ -602,7 +602,7 @@ def test_a_verification_the_catalog_refuses_deletes_no_deleted_branch(
         root = _root(catalog)
         _cut_before_the_tag(catalog, catalog_database.url, monkeypatch)
         with psycopg.connect(catalog_database.url, autocommit=True) as connection:
-            connection.execute("UPDATE rask.hidden_branches SET owed_step = NULL, owed_by = NULL, owed_since = NULL")
+            connection.execute("UPDATE sjobod.hidden_branches SET owed_step = NULL, owed_by = NULL, owed_since = NULL")
         (root / "_refs" / "branches" / "team%2Fwork.json").unlink()
 
         refused = catalog.post(f"{_ERASURE}/{obligation}/verify", json={"predicate": "id = 11"})
@@ -773,7 +773,7 @@ def test_a_branch_step_whose_last_row_write_is_not_answered_is_announced_once_as
             assert catalog.post(_ERASURE, json={"predicate": "id = 10"}).status_code == 202
         else:
             with psycopg.connect(catalog_database.url, autocommit=True) as connection:
-                connection.execute("UPDATE rask.hidden_branches SET owed_since = clock_timestamp() - interval '1 hour' WHERE owed_step IS NOT NULL")
+                connection.execute("UPDATE sjobod.hidden_branches SET owed_since = clock_timestamp() - interval '1 hour' WHERE owed_step IS NOT NULL")
             # With one thread, a step that waits on that thread for more of the pool's work hangs, and the tick times out.
             catalog_tick(str(catalog.base_url), partial(_on_one_thread, branch_trash.tick), timeout=60)
         assert (answer.status_code, _branch_news(catalog_database.url, after=before), _hidden(catalog_database.url)) == (answered, *left)
@@ -861,7 +861,7 @@ def test_a_restore_the_store_stops_part_way_is_finished_and_each_branch_back_is_
             monkeypatch.setattr(Tags, "delete", refusing(inner if stopped_now == "the inner branch's tag" else None))
             monkeypatch.setattr(hidden_branch_rows, "claim_restore", unanswered if stopped_now == "the database" else claim_restore)
             with psycopg.connect(catalog_database.url, autocommit=True) as connection:
-                connection.execute("UPDATE rask.hidden_branches SET owed_since = clock_timestamp() - interval '1 hour' WHERE owed_step IS NOT NULL")
+                connection.execute("UPDATE sjobod.hidden_branches SET owed_since = clock_timestamp() - interval '1 hour' WHERE owed_step IS NOT NULL")
             catalog_tick(str(catalog.base_url), branch_trash.tick)
 
         dataset = lance.dataset(str(root))

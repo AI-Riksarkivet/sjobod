@@ -1,8 +1,8 @@
 # Backup & restore runbook
 
-How the estate is backed up, and the **order-sensitive** procedure that restores it to one consistent point. rask runs no
+How the estate is backed up, and the **order-sensitive** procedure that restores it to one consistent point. Sjöbod runs no
 backup of its stores: the catalog's database and OpenFGA's are on the platform's Postgres, and the tables and the
-control root on the platform's object store, and each is the platform's to back up (ADR 0228). rask's part is this
+control root on the platform's object store, and each is the platform's to back up (ADR 0228). Sjöbod's part is this
 procedure, the restore point the platform's backups must make together, and the proof of one form of it:
 `make backup-restore` (`dagger call backup-restore`, `.dagger/backup_restore.go`) backs up an estate made through the
 catalog's doors with the development form of this runbook's steps (`scripts/estate_backup.sh`, against the development
@@ -19,15 +19,15 @@ written here from what they restore, and neither has been drilled.
 
 | Store | What | Whose backup |
 |---|---|---|
-| **the catalog's database** (`postgres.catalog.database`, schema `rask`) | the governance records (ADR 0230: principals, roles, projects, warehouses and their bucket claims, each table's and namespace's row with its location, protection and trash, data directories, base records, labels, contracts, maintenance policies, erasure obligations, the declared grants, events owed) and provenance (ADR 0231) | the platform's Postgres |
+| **the catalog's database** (`postgres.catalog.database`, schema `sjobod`) | the governance records (ADR 0230: principals, roles, projects, warehouses and their bucket claims, each table's and namespace's row with its location, protection and trash, data directories, base records, labels, contracts, maintenance policies, erasure obligations, the declared grants, events owed) and provenance (ADR 0231) | the platform's Postgres |
 | **OpenFGA's database** (`postgres.database`) | every tuple: who may do what on each object, and the store's record of the tuple migrations it ran (`tuple_migration:<id>` on the estate root) | the platform's Postgres |
 | **the object store** | every table's bytes, versions, tags and branches (Lance's own layout), each root's `__manifest` (the names of its tables and namespaces); every bucket the estate uses: the control bucket (`objectStore.bucket`), each data base (`catalog.multibase.dataBases`) and each warehouse's bucket | the platform's object store |
-| **each bucket's tags, and any object's** | the warehouse that holds the bucket (`rask.warehouse`, written by the catalog when it made the bucket) and a client's bucket mark (`rask.client`, written by the provisioning hook). rask tags no object and grants no identity `s3:PutObjectTagging`; a tag the platform put on an object is kept all the same | with the bucket |
+| **each bucket's tags, and any object's** | the warehouse that holds the bucket (`sjobod.warehouse`, written by the catalog when it made the bucket) and a client's bucket mark (`sjobod.client`, written by the provisioning hook). Sjöbod tags no object and grants no identity `s3:PutObjectTagging`; a tag the platform put on an object is kept all the same | with the bucket |
 
 **Not backed up, by design:** the bus (NATS JetStream streams are a log of what was announced, not a record the estate
 reads its state from: provenance is rows of the catalog's database); the secret store (the platform's own backup; the
 dev OpenBao holds nothing its seed cannot write again); GreptimeDB's telemetry. A bucket's event configuration is the
-store's own (the fixture's `rask-rustfs-bucket-events` CronJob puts it on every bucket), and the store's identities and
+store's own (the fixture's `sjobod-rustfs-bucket-events` CronJob puts it on every bucket), and the store's identities and
 policies are git's (the provisioning hook converges them in development, the platform's IAM in production).
 
 ## The restore point: one point, inside the read-only window, for all four
@@ -59,7 +59,7 @@ point-in-time restore target and a store snapshot that both fall inside it. Any 
   not exist. Refuse it.
 - *A store newer than the databases* is not healed either, and nothing pages for most of what it leaves. The commit
   reconcile announces a version it finds unannounced only for the author the catalog recorded for it (a row of
-  `rask.commit_authors`, `catalog.services.commit_rows`), and a version committed after the databases' point has no such
+  `sjobod.commit_authors`, `catalog.services.commit_rows`), and a version committed after the databases' point has no such
   row in the restored database: the reconcile counts it unauthored and never announces it, its provenance door answers
   404 for good, and erasure and the downstream walk never see it. Bytes a cleanup, purge or erasure removed after the
   databases' point are gone while the restored rows still name them. The lane's red check restored the buckets from after two commits and the
@@ -84,7 +84,7 @@ lane); it refuses any cluster whose Postgres and store are not the development f
    point-in-time restore target inside the window, after the wait, is the same point (§ Restore from a point-in-time
    restore of the server).
 4. **Every bucket** (the platform's store administrator, with the store's own tooling: its replication, its copy tool, or
-   an S3 client signed as its administrator, since no rask identity may read every bucket): every bucket the estate uses
+   an S3 client signed as its administrator, since no Sjöbod identity may read every bucket): every bucket the estate uses
    with its tags and every object's tags, and a listing of every object's key, size and SHA-256, which is the
    restore's acceptance. A store snapshot inside the window, after the wait, is the same point.
 5. **Close the window** (git): `readOnlyWindow: false`.
@@ -165,9 +165,9 @@ server; it replaces the server.
    - **Those logins are live again** until their `VALID UNTIL` (at most `postgres.catalog.credentials.ttlSeconds`, 3600 s by
      default), including any the engine revoked after the target time: drop them before the window closes. They are
      the `LOGIN` members of the catalog's base roles that are not the issuer:
-     `SELECT r.rolname FROM pg_roles r JOIN pg_auth_members m ON m.member = r.oid JOIN pg_roles b ON b.oid = m.roleid WHERE r.rolcanlogin AND r.rolname <> 'rask_issuer' AND b.rolname IN ('rask_migrator', 'rask_catalog', 'rask_maintenance')`,
+     `SELECT r.rolname FROM pg_roles r JOIN pg_auth_members m ON m.member = r.oid JOIN pg_roles b ON b.oid = m.roleid WHERE r.rolcanlogin AND r.rolname <> 'sjobod_issuer' AND b.rolname IN ('sjobod_migrator', 'sjobod_catalog', 'sjobod_maintenance')`,
      each dropped as the issuer drops one (`DROP ROLE IF EXISTS`, the ender ending its sessions).
-   - **The issuer's password** is the one it had at the target time. rask never rotates it; if the platform rotated it
+   - **The issuer's password** is the one it had at the target time. Sjöbod never rotates it; if the platform rotated it
      since, set the engine's connection password again (the platform's, in the secret store).
    - **OpenFGA's role** comes back as it was, and so does its password: if the platform changed it since, its
      connection Secret is the platform's to set again.

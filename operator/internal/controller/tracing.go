@@ -14,15 +14,15 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
-	"rask.dev/operator/internal/catalog"
+	"sjobod.dev/operator/internal/catalog"
 )
 
 // NameAttribute is the reconciled resource's name on its span, beside KindAttribute and its namespace.
-const NameAttribute = "rask.operator.resource.name"
+const NameAttribute = "sjobod.operator.resource.name"
 
 // traced runs each of next's reconciles of a kind resource in one span, the parent of the catalog calls it makes.
 func traced(kind string, next reconcile.Reconciler) reconcile.Reconciler {
-	tracer := otel.Tracer("rask.operator")
+	tracer := otel.Tracer("sjobod.operator")
 
 	return reconcile.Func(func(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 		ctx, span := tracer.Start(ctx, "reconcile "+kind, trace.WithAttributes(

@@ -12,7 +12,7 @@ from tests.chart.chart_render import render
 
 _ROOT = Path(__file__).resolve().parents[2]
 _BASE = ("--set", "image.localImages=true", "--set-string", "auth.oidc.issuer=http://dex.local:5556")
-_MAINTENANCE = ("rask-maintenance-worker",)
+_MAINTENANCE = ("sjobod-maintenance-worker",)
 
 
 def _render(*extra: str) -> list[dict]:

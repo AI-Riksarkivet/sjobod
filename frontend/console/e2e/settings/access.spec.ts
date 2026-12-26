@@ -503,7 +503,7 @@ test('the questions asked lately are links in words, kept in the browser without
 	await expect(page.getByTestId('answer')).toContainText('2 people and accounts');
 
 	// Any script on the origin can read localStorage.
-	const stored = await page.evaluate(() => localStorage.getItem('rask.access.history.v1'));
+	const stored = await page.evaluate(() => localStorage.getItem('sjobod.access.history.v1'));
 	const kept = (JSON.parse(stored ?? '[]') as string[]).map((q) =>
 		Object.fromEntries(new URLSearchParams(q)),
 	);

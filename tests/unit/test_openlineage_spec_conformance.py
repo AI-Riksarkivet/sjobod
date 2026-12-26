@@ -19,7 +19,7 @@ from catalog.core.run_context import RunContext
 from lakehouse.events import openlineage as ol
 from lakehouse.events.signing import canon_2
 from maintenance.core import lineage_emit as compaction_emit
-from tests.unit.rask_facets import rask_facet_errors
+from tests.unit.sjobod_facets import sjobod_facet_errors
 
 
 _SPEC_PATH = Path(__file__).resolve().parents[2] / "spec" / "openlineage" / "openlineage.io" / "spec" / "2-0-2" / "OpenLineage.json"
@@ -43,7 +43,7 @@ def _errors_against(definition: str, instance: object) -> list[str]:
 def _assert_conforms(event: dict[str, Any]) -> None:
     """Check the event and its facets. One with a `dataset` is a `DatasetEvent`, and any other a `RunEvent`."""
     definition = "DatasetEvent" if "dataset" in event else "RunEvent"
-    errors = _errors_against(definition, event) + rask_facet_errors(event)
+    errors = _errors_against(definition, event) + sjobod_facet_errors(event)
     assert not errors, f"as {definition}:\n" + "\n".join(errors)
 
 
@@ -57,7 +57,7 @@ def _engine_version(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(lance, "__version__", "15.0.0")
 
 
-# The three facets in `spec/facets/rask/` are left out, because OpenLineage's client does not have them.
+# The three facets in `spec/facets/sjobod/` are left out, because OpenLineage's client does not have them.
 @pytest.mark.parametrize(
     ("constant", "official"),
     [
@@ -79,7 +79,7 @@ def test_facet_schema_url_matches_the_official_client(constant: str, official: A
 
 
 #: The namespace of the catalog's datasets, which is its address.
-_DATASETS = "lance-namespace://rask.example.org/api/catalog"
+_DATASETS = "lance-namespace://sjobod.example.org/api/catalog"
 
 
 def test_catalog_write_event_conforms_and_names_the_table_by_the_catalog_and_its_location() -> None:
@@ -98,7 +98,7 @@ def test_catalog_write_event_conforms_and_names_the_table_by_the_catalog_and_its
         run=RunContext(run_id="0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a07", job_namespace="pipelines", job="ingest"),
     )
     _assert_conforms(event)
-    assert _signed_bytes_digest(event) == "3e1c55ace7742559abbce658ef3b8db47c4a80f07697cfc59462f1cd57706005"
+    assert _signed_bytes_digest(event) == "4581ceae575a859c01dd9e28cdf0d5f35cf4c447d989256b1c72199247fd2fee"
     # An engine names the table by its S3 location. The symlink says that both names are one table.
     output = event["outputs"][0]
     assert (output["namespace"], output["name"], output["facets"]["symlinks"]["identifiers"]) == (
@@ -123,7 +123,7 @@ def test_catalog_versionless_write_event_conforms() -> None:
         job_namespace="lance-catalog",
     )
     _assert_conforms(event)
-    assert _signed_bytes_digest(event) == "afa609bc583b3c8ddc0a8e1cb32f8412690a78aef542dfc3d2bd7be4584306ff"
+    assert _signed_bytes_digest(event) == "462bc355f384cdfa0237ae30fcd79dfa0d818f6e48d0edb9968b8d427d710486"
 
 
 def test_maintenance_events_conform_and_name_the_table_as_the_catalog_does() -> None:
@@ -136,7 +136,7 @@ def test_maintenance_events_conform_and_name_the_table_as_the_catalog_does() -> 
         event_time=_EVENT_TIME,
     )
     _assert_conforms(ok)
-    assert _signed_bytes_digest(ok) == "bf7ccde2b735dba956ada8335557e29d831481bebd06cb869a80bac2d22e3170"
+    assert _signed_bytes_digest(ok) == "46843c5d824b8b4c27c808c6c07a6713d96fad10af6a2285b9a86b541b3c897d"
     output = ok["outputs"][0]
     assert (output["namespace"], output["facets"]["symlinks"]["identifiers"]) == (
         _DATASETS,
@@ -151,4 +151,4 @@ def test_maintenance_events_conform_and_name_the_table_as_the_catalog_does() -> 
         error="commit conflict, retry limit exceeded",
     )
     _assert_conforms(failed)
-    assert _signed_bytes_digest(failed) == "3d54c893c83fc7c8e0f3c45319c7aa1797d570d75da4a6ea23ce0117bd80f3b8"
+    assert _signed_bytes_digest(failed) == "705fe60ec5b977332432b11f3c835892974e4974f98cd739c13e4925a96c0cd6"

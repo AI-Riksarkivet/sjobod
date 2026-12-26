@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 
-	"dagger/rask/internal/dagger"
+	"dagger/sjobod/internal/dagger"
 )
 
 // natsImage is the server version the NATS fixture deploys (deploy/fixtures/nats).
@@ -18,8 +18,8 @@ func withRenderableChart(c *dagger.Container) *dagger.Container {
 		WithExec([]string{"apt-get", "install", "-y", "--no-install-recommends", "make", "ca-certificates", "git"}).
 		WithFile("/usr/local/bin/helm", helmBinary()).
 		// `make k3s-deps` runs again on every source change, so what helm fetches is cached.
-		WithMountedCache("/root/.cache/helm", dag.CacheVolume("rask-helm-cache")).
-		WithMountedCache("/root/.local/share/helm", dag.CacheVolume("rask-helm-data")).
+		WithMountedCache("/root/.cache/helm", dag.CacheVolume("sjobod-helm-cache")).
+		WithMountedCache("/root/.local/share/helm", dag.CacheVolume("sjobod-helm-data")).
 		WithExec([]string{"make", "k3s-deps"})
 }
 
@@ -28,7 +28,7 @@ func withRenderableChart(c *dagger.Container) *dagger.Container {
 //
 // The suite's Postgres server is laid out where `make postgres` puts it, `.localbin/postgres`, and root conftest.py
 // starts it.
-func (m *Rask) Test(
+func (m *Sjobod) Test(
 	ctx context.Context,
 	// +defaultPath="/"
 	// +optional
@@ -46,7 +46,7 @@ func (m *Rask) Test(
 
 // ChartTests runs tests/chart: the render tests of the product chart and the fixtures' charts, and the secret store
 // fixture's converge against its own `bao` and the suite's Postgres.
-func (m *Rask) ChartTests(
+func (m *Sjobod) ChartTests(
 	ctx context.Context,
 	// +defaultPath="/"
 	// +optional
@@ -81,7 +81,7 @@ func pytestArgv() []string {
 
 // pytestLane is the container the pytest lanes run in: the synced workspace, a renderable chart, and the OpenFGA server
 // root conftest.py starts for each worker.
-func (m *Rask) pytestLane(src *dagger.Directory) *dagger.Container {
+func (m *Sjobod) pytestLane(src *dagger.Directory) *dagger.Container {
 	return m.base(src).
 		With(withRenderableChart).
 		WithFile("/usr/local/bin/openfga", dag.Container().From(openfgaImage).File("/openfga"))

@@ -101,7 +101,7 @@ def module_database(postgres: PostgresServer) -> Iterator[PostgresDatabase]:
 def estate(s3: Any, rustfs_store: ThrowawayStore, module_database: PostgresDatabase) -> Iterator[Estate]:
     """Three fresh buckets holding five Lance tables, and the rows of an active and a deactivated warehouse."""
     tag = uuid.uuid4().hex[:8]
-    names = {k: f"rask-e2e-maint-{tag}-{k}" for k in ("ctl", "reg", "deact")}
+    names = {k: f"sjobod-e2e-maint-{tag}-{k}" for k in ("ctl", "reg", "deact")}
     try:
         for bucket in names.values():
             s3.create_bucket(Bucket=bucket)

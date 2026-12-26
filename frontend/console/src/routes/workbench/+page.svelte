@@ -123,7 +123,7 @@
 	}
 </script>
 
-<svelte:head><title>Workbench · rask</title></svelte:head>
+<svelte:head><title>Workbench · Sjöbod</title></svelte:head>
 <!-- Writes a save that is still waiting. -->
 <svelte:window onpagehide={() => autosave?.flush()} />
 

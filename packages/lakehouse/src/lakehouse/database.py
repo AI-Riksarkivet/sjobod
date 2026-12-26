@@ -9,7 +9,7 @@ rolled back for another transaction's sake (409, nothing applied, and the same r
 applied), or `CommitOutcomeUnknownError` when a commit got no answer and may have applied.
 
 Credentials are short-lived. Each new connection reads the current one, and every session acts as the base role
-(`RASK_DATABASE_ROLE`), so a credential's own role owns nothing when it is dropped.
+(`SJOBOD_DATABASE_ROLE`), so a credential's own role owns nothing when it is dropped.
 """
 
 import asyncio
@@ -64,7 +64,7 @@ __all__ = [
 ]
 
 #: The schema of every table in the catalog's database, Alembic's version table included.
-SCHEMA: Final = "rask"
+SCHEMA: Final = "sjobod"
 
 #: How long opening one connection may take. A request waits for a connection under the pool's own acquire timeout.
 _CONNECT_TIMEOUT_SECONDS: Final = 5
@@ -96,7 +96,7 @@ _STATEMENT_BOUNDS: Final = (0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, 10)
 _OPERATIONS: Final = frozenset({"SELECT", "INSERT", "UPDATE", "DELETE", "WITH", "SET", "LOCK"})
 _OTHER: Final = "_OTHER"
 #: The execution context's attribute that holds when its statement was sent.
-_SENT: Final = "_rask_sent"
+_SENT: Final = "_sjobod_sent"
 
 
 class DatabaseTls(StrEnum):
@@ -111,38 +111,38 @@ class DatabaseTls(StrEnum):
 
 
 class DatabaseAddress(BaseSettings):
-    """Where the catalog's database is and how a session there is opened, from `RASK_DATABASE_*`."""
+    """Where the catalog's database is and how a session there is opened, from `SJOBOD_DATABASE_*`."""
 
-    model_config = SettingsConfigDict(validate_by_name=True, validate_by_alias=True, env_prefix="RASK_", extra="ignore")
+    model_config = SettingsConfigDict(validate_by_name=True, validate_by_alias=True, env_prefix="SJOBOD_", extra="ignore")
 
-    database_host: str = Field(alias="RASK_DATABASE_HOST")
-    database_port: int = Field(default=5432, alias="RASK_DATABASE_PORT")
-    database_name: str = Field(alias="RASK_DATABASE_NAME")
+    database_host: str = Field(alias="SJOBOD_DATABASE_HOST")
+    database_port: int = Field(default=5432, alias="SJOBOD_DATABASE_PORT")
+    database_name: str = Field(alias="SJOBOD_DATABASE_NAME")
     #: The base role every session acts as, whichever credential opened it.
-    database_role: str = Field(alias="RASK_DATABASE_ROLE", pattern=r"^[a-z_][a-z0-9_]{0,62}$")
+    database_role: str = Field(alias="SJOBOD_DATABASE_ROLE", pattern=r"^[a-z_][a-z0-9_]{0,62}$")
     #: How long a session may sit idle inside a transaction before the server ends it, and with it the locks it holds. Keep
     #: it far above the longest wait between two statements of one transaction, such as a call to OpenFGA.
-    database_idle_in_transaction_timeout_seconds: int = Field(default=300, gt=0, alias="RASK_DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_SECONDS")
+    database_idle_in_transaction_timeout_seconds: int = Field(default=300, gt=0, alias="SJOBOD_DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_SECONDS")
     #: How long one statement may run before the server cancels it. Keep it above the ten seconds a write waits for a row
     #: lock, so that a lock wait still ends in its own conflict error.
-    database_statement_timeout_seconds: int = Field(default=30, gt=0, alias="RASK_DATABASE_STATEMENT_TIMEOUT_SECONDS")
-    database_sslmode: DatabaseTls = Field(default=DatabaseTls.VERIFY_FULL, alias="RASK_DATABASE_SSLMODE")
+    database_statement_timeout_seconds: int = Field(default=30, gt=0, alias="SJOBOD_DATABASE_STATEMENT_TIMEOUT_SECONDS")
+    database_sslmode: DatabaseTls = Field(default=DatabaseTls.VERIFY_FULL, alias="SJOBOD_DATABASE_SSLMODE")
     #: The root certificate for `verify-full`: a file that exists at boot, or `system` for the image's trust store.
-    database_sslrootcert: Literal["system"] | FilePath = Field(default="system", alias="RASK_DATABASE_SSLROOTCERT")
+    database_sslrootcert: Literal["system"] | FilePath = Field(default="system", alias="SJOBOD_DATABASE_SSLROOTCERT")
 
 
 class DatabaseSettings(DatabaseAddress):
-    """The database's address, the credential the pool logs in with, and the pool's size, from `RASK_DATABASE_*`."""
+    """The database's address, the credential the pool logs in with, and the pool's size, from `SJOBOD_DATABASE_*`."""
 
     #: Holds the files `username`, `password` and `issued_at`.
-    database_credentials_dir: Path = Field(alias="RASK_DATABASE_CREDENTIALS_DIR")
+    database_credentials_dir: Path = Field(alias="SJOBOD_DATABASE_CREDENTIALS_DIR")
     #: The seconds between two credentials. One older than twice this has stopped being renewed.
-    database_credentials_refresh_seconds: int = Field(default=900, gt=0, alias="RASK_DATABASE_CREDENTIALS_REFRESH_SECONDS")
-    database_pool_size: int = Field(default=4, ge=1, alias="RASK_DATABASE_POOL_SIZE")
+    database_credentials_refresh_seconds: int = Field(default=900, gt=0, alias="SJOBOD_DATABASE_CREDENTIALS_REFRESH_SECONDS")
+    database_pool_size: int = Field(default=4, ge=1, alias="SJOBOD_DATABASE_POOL_SIZE")
     #: How long a transaction waits for a connection before it fails as unanswered.
-    database_acquire_timeout_seconds: float = Field(default=5, gt=0, alias="RASK_DATABASE_ACQUIRE_TIMEOUT_SECONDS")
+    database_acquire_timeout_seconds: float = Field(default=5, gt=0, alias="SJOBOD_DATABASE_ACQUIRE_TIMEOUT_SECONDS")
     #: The age at which a connection is replaced. Keep it within a credential's life.
-    database_recycle_seconds: int = Field(default=900, gt=0, alias="RASK_DATABASE_RECYCLE_SECONDS")
+    database_recycle_seconds: int = Field(default=900, gt=0, alias="SJOBOD_DATABASE_RECYCLE_SECONDS")
 
 
 class DatabaseCredential(BaseModel):

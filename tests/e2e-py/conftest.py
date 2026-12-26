@@ -101,7 +101,7 @@ def rustfs_store() -> ThrowawayStore:
 
     store = bound_store()
     if store is None:
-        pytest.skip("RASK_RUSTFS_PROVISIONING_ENDPOINT names no throwaway RustFS; `dagger call rustfs-provisioning` binds one")
+        pytest.skip("SJOBOD_RUSTFS_PROVISIONING_ENDPOINT names no throwaway RustFS; `dagger call rustfs-provisioning` binds one")
     return store
 
 

@@ -1,6 +1,6 @@
 """A table's data contract goes with the table's row, by a foreign key's cascade, and maintenance deletes no cadence stamp.
 
-This deletes every contract whose table has no row in `rask.governed_objects`: nothing can reach it, and the key would
+This deletes every contract whose table has no row in `sjobod.governed_objects`: nothing can reach it, and the key would
 refuse it. Both tables are locked first, in the order a table's end writes them, so no such contract is committed between the
 delete and the key. The previous image runs against the new schema, so there is no floor.
 

@@ -2,21 +2,21 @@
 
 A `define` that appears twice is no error: the last one wins. Define each name once.
 
-## `{{- define "rask.name" -}}`
+## `{{- define "sjobod.name" -}}`
 
-There are two families of helpers. `rask.fullname` comes from `fullnameOverride` and `lance.fullname` from the release name.
-They agree only while the release is called `rask`, so install it under that name. Templates also write
+There are two families of helpers. `sjobod.fullname` comes from `fullnameOverride` and `lance.fullname` from the release name.
+They agree only while the release is called `sjobod`, so install it under that name. Templates also write
 `{{ .Release.Name }}-...` directly, so `lance.fullname` cannot simply use the other.
 
-The label `app.kubernetes.io/name` is `rask` in one family and `lance-ns` in the other, so a selector of one never picks up
+The label `app.kubernetes.io/name` is `sjobod` in one family and `lance-ns` in the other, so a selector of one never picks up
 a pod of the other.
 
-## `{{- define "rask.otelResourceAttrs" -}}`
+## `{{- define "sjobod.otelResourceAttrs" -}}`
 
 `service.version` is the tag of the `lance-rest-catalog` image, or its digest where one is set, for the catalog and for
 maintenance, since both run that image. It is read off the image's name, so it cannot differ from what the pod runs.
 
-## `{{- define "rask.bootstrapRev" -}}r{{ .Release.Revision }}{{- end -}}`
+## `{{- define "sjobod.bootstrapRev" -}}r{{ .Release.Revision }}{{- end -}}`
 
 BOOTSTRAP JOBS. A Job that another object must wait for before it can become Ready cannot be a Helm hook:
 
@@ -66,7 +66,7 @@ nothing to exceed.
 
 No pod is removed before its replacement is Ready. Kubernetes' default takes away up to a quarter of the replicas first.
 
-## `{{- define "rask.isRealDeployment" -}}`
+## `{{- define "sjobod.isRealDeployment" -}}`
 
 True when the estate uses the platform's secret store, or when its images come from a registry other than this node's. Both
 are facts a deployment cannot do without, so no one has to remember a flag.
@@ -154,7 +154,7 @@ the message.
 ESO's policy grants all of these. This chart writes only `object-store-bus-creds`; the NATS fixture's ExternalSecrets write
 the others.
 
-## `- { name: OTEL_PYTHON_EXPORTER_OTLP_HTTP_CREDENTIAL_PROVIDER, value: "rask_service_account" }`
+## `- { name: OTEL_PYTHON_EXPORTER_OTLP_HTTP_CREDENTIAL_PROVIDER, value: "sjobod_service_account" }`
 
 Names the entry point that adds the pod's token to every export (ADR 0215), `lakehouse.governed.otlp_identity`. It reads the
 file at each request, so a renewed token is used at once.
@@ -212,13 +212,13 @@ is killed.
 `DoNotSchedule` keeps replicas on different nodes, or losing one node could take the whole service down. A one-node cluster
 still runs them all. `nodeTaintsPolicy: Honor` leaves out a node no pod may be placed on.
 
-## `{{- define "rask.headerLimitArgs" -}}`
+## `{{- define "sjobod.headerLimitArgs" -}}`
 
 Limits what one request's headers may hold in memory. uvicorn's default parser keeps a header of any length until it ends,
 before anybody is asked who sent it. The `h11` parser answers 400 and closes the connection once 64 KiB of an unfinished
 header have arrived. Its own default of 16 KiB is too little for a token that names many groups beside a long query.
 
-## `{{- define "rask.proxyHeaderArgs" -}}`
+## `{{- define "sjobod.proxyHeaderArgs" -}}`
 
 Set `forwardedAllowIps` to the pod network of the Gateway. The default trusts only the pod itself, so every caller would
 appear under the Gateway's address. `*` is refused, because any client could then choose the address it is seen under.
@@ -244,7 +244,7 @@ not use it for an image that can run as another user.
 The one writable directory of a container with a read-only root filesystem. The size limit protects the node: without it one
 pod could fill the disk, and Kubernetes would then evict other pods too.
 
-## `{{- define "rask.image" -}}`
+## `{{- define "sjobod.image" -}}`
 
 `image.repository` is required because a bare name means Docker Hub. For images loaded into the node by hand, set
 `image.localImages`.
@@ -281,7 +281,7 @@ policy by the token's subject ignores it.
 
 ## `{{- define "lance.objectStoreCa" -}}`
 
-Two variables name the same file. boto3 reads `RASK_S3_CA_BUNDLE`, while pylance and pyarrow read only `SSL_CERT_FILE`
+Two variables name the same file. boto3 reads `SJOBOD_S3_CA_BUNDLE`, while pylance and pyarrow read only `SSL_CERT_FILE`
 (pylance 15.0.0, pyarrow 26.0.1). `SSL_CERT_FILE` replaces the trusted roots of the whole process, the connection to
 Postgres included, so the bundle must also hold the public roots.
 
@@ -295,21 +295,21 @@ decides what it may do. With a public issuer no fetch token or cluster CA is mou
 The issuer must be `https` unless the development Dex is used. The services fetch the keys they check tokens with from it,
 so over `http` anybody on the path could supply their own.
 
-## `- { name: RASK_OIDC_ALLOW_INSECURE, value: {{ ternary "true" "false" $root.Values.dex.enabled | quote }} }`
+## `- { name: SJOBOD_OIDC_ALLOW_INSECURE, value: {{ ternary "true" "false" $root.Values.dex.enabled | quote }} }`
 
 Tied to `dex.enabled`, never to the scheme of the issuer: a production render that kept an `http` issuer by mistake must
 not switch the check off.
 
-## `- { name: RASK_OIDC_IDP_ID, value: {{ include "lance.oidcIdpId" $root | quote }} }`
+## `- { name: SJOBOD_OIDC_IDP_ID, value: {{ include "lance.oidcIdpId" $root | quote }} }`
 
 How a caller is named (ADR 0208). A person is `<idp-id>~<subject>`, and a client that signs in as itself is
 `<idp-id>-client~<client id>`.
 
-- `RASK_OIDC_SUBJECT_CLAIMS`: claims to read before `sub`, for a provider whose `sub` is not a stable id.
-- `RASK_OIDC_CONNECTORS`: for a Dex in front of several providers, the idp id of each connector. A connector it does not
+- `SJOBOD_OIDC_SUBJECT_CLAIMS`: claims to read before `sub`, for a provider whose `sub` is not a stable id.
+- `SJOBOD_OIDC_CONNECTORS`: for a Dex in front of several providers, the idp id of each connector. A connector it does not
   name is refused.
-- `RASK_OIDC_CLIENT_MARKER`: the claim that marks a client's own token, where its `sub` is not the client id.
-- `RASK_OIDC_PROVIDERS`: further issuers, each with the same settings.
+- `SJOBOD_OIDC_CLIENT_MARKER`: the claim that marks a client's own token, where its `sub` is not the client id.
+- `SJOBOD_OIDC_PROVIDERS`: further issuers, each with the same settings.
 
 ## `{{- define "lance.oidcIdpIdFormat" -}}`
 
@@ -421,16 +421,16 @@ Who may sign in a person's name: the catalog, which has verified that person's t
 Buckets that no warehouse claims, which the drift report must therefore not count: the platform's own and those in
 `catalog.multibase.dataBases`. One left out is reported in every audit and keeps the trash purge from running.
 
-## `{{- define "rask.catalogPublicPrefix" -}}`
+## `{{- define "sjobod.catalogPublicPrefix" -}}`
 
 Used by the route and by the catalog, which strips it. `route.yaml.md` explains why the route does not.
 
-## `{{- define "rask.lineageDatasetNamespace" -}}`
+## `{{- define "sjobod.lineageDatasetNamespace" -}}`
 
 The catalog and maintenance must name a table alike, or lineage shows it twice. The name is the release's first public
 hostname with the catalog's prefix, so two estates' tables stay apart. Without a hostname it is the catalog's Service.
 
-## `{{- define "rask.apiRoutes" -}}`
+## `{{- define "sjobod.apiRoutes" -}}`
 
 The published paths of each service. `route.yaml` and `network-policy.yaml` both read it. A new root route of a service is a
 path added to its row.

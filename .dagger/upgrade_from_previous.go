@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"dagger/rask/internal/dagger"
+	"dagger/sjobod/internal/dagger"
 )
 
 // previousTag is the tag the previous release's catalog image is pushed under; this tree's is the chart's default, dev.
@@ -30,7 +30,7 @@ const previousValues = laneValues + `image:
 // The previous release is the commit deploy/upgrade-from.yaml pins; the stages are in scripts/upgrade_from_previous.sh.
 //
 // Returns what was seeded, what each image served, and how long each stage took.
-func (m *Rask) UpgradeFromPrevious(
+func (m *Sjobod) UpgradeFromPrevious(
 	ctx context.Context,
 	// +ignore=["**/.venv", ".git", "**/node_modules", "**/.svelte-kit", "**/.turbo",
 	//          ".localbin", ".playwright-cli", "**/e2e", "**/test-results", "**/playwright-report", "**/*.spec.ts",
@@ -66,7 +66,7 @@ func (m *Rask) UpgradeFromPrevious(
 	}
 	clock.lap("images")
 
-	kubeconfig := dag.CacheVolume("rask-upgrade-from-previous-kubeconfig-" + run)
+	kubeconfig := dag.CacheVolume("sjobod-upgrade-from-previous-kubeconfig-" + run)
 	k3s, err := emptyCluster(registry, kubeconfig, run, withoutMetrics).Start(ctx)
 	if err != nil {
 		return "", fmt.Errorf("starting the cluster: %w", err)
@@ -88,13 +88,13 @@ func (m *Rask) UpgradeFromPrevious(
 		WithExposedPort(5556).
 		WithExposedPort(9000).
 		AsService(dagger.ContainerAsServiceOpts{Args: []string{"bash", "-c", clusterReady +
-			"kubectl port-forward --address 0.0.0.0 svc/rask-dex 5556:5556 & " +
-			"kubectl port-forward --address 0.0.0.0 svc/rask-rustfs 9000:9000 & wait -n; exit 1"}}).
+			"kubectl port-forward --address 0.0.0.0 svc/sjobod-dex 5556:5556 & " +
+			"kubectl port-forward --address 0.0.0.0 svc/sjobod-rustfs 9000:9000 & wait -n; exit 1"}}).
 		Start(ctx)
 	if err != nil {
 		return "", fmt.Errorf("forwarding Dex and the store: %w", err)
 	}
-	lane := cluster.WithServiceBinding("rask-dex", fixtures).WithServiceBinding("rask-rustfs", fixtures)
+	lane := cluster.WithServiceBinding("sjobod-dex", fixtures).WithServiceBinding("sjobod-rustfs", fixtures)
 
 	said := []string{"previous release " + previous + ", this tree's chart and image; " + lastLine(installed)}
 	for _, step := range []string{"seed", "upgrade", "verify"} {
@@ -119,7 +119,7 @@ type catalogBuild struct {
 
 // pushCatalogImages builds each of `builds` and pushes it to `registry` as library/lance-rest-catalog:<tag>, where the
 // cluster pulls the bare reference the chart renders (image.localImages).
-func (m *Rask) pushCatalogImages(ctx context.Context, registry *dagger.Service, builds []catalogBuild) error {
+func (m *Sjobod) pushCatalogImages(ctx context.Context, registry *dagger.Service, builds []catalogBuild) error {
 	pushed := make([]sessionImage, 0, len(builds))
 	for _, build := range builds {
 		pushed = append(pushed, sessionImage{

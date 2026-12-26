@@ -83,7 +83,7 @@ def _seed_every_shape(catalog: GovernedCatalog, shapes: set[tuple[str, str, str]
 
 def test_no_tuple_names_an_object_once_its_door_dropped_it(governed_catalog: GovernedCatalog) -> None:
     catalog = governed_catalog
-    catalog.store.write((catalog.person(ROOT), "admin", "estate:rask"))
+    catalog.store.write((catalog.person(ROOT), "admin", "estate:sjobod"))
     shapes = _object_as_user_shapes()
     built = _built(catalog)
     shape_types = {each for object_type, _, user_type in shapes for each in (object_type, user_type)}

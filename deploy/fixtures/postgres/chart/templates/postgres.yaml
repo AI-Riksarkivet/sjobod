@@ -6,15 +6,15 @@ metadata:
   labels: {{- toYaml $labels | nindent 4 }}
 automountServiceAccountToken: false
 ---
-# rask builds OpenFGA's connection string from the same `postgres` secret.
+# Sjöbod builds OpenFGA's connection string from the same `postgres` secret.
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
   name: {{ .Values.name }}-auth
   labels: {{- toYaml $labels | nindent 4 }}
 spec:
-  refreshInterval: {{ .Values.rask.refreshInterval | quote }}
-  secretStoreRef: { name: {{ .Values.rask.release }}-vault, kind: SecretStore }
+  refreshInterval: {{ .Values.sjobod.refreshInterval | quote }}
+  secretStoreRef: { name: {{ .Values.sjobod.release }}-vault, kind: SecretStore }
   target:
     name: {{ .Values.name }}-auth
     creationPolicy: Owner

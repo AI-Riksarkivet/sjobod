@@ -108,7 +108,7 @@ def estate_past_0015(
     postgres.database_at(catalog_database, "0014")
     with psycopg.connect(catalog_database.url, autocommit=True) as superuser:
         superuser.execute(
-            "INSERT INTO rask.governed_objects (object_uuid, kind, dropped_at, deadline, dropped_by, dropped_as, location) "
+            "INSERT INTO sjobod.governed_objects (object_uuid, kind, dropped_at, deadline, dropped_by, dropped_as, location) "
             "VALUES (%s, 'table', now(), now() + interval '7 days', 'user:alice', 'acme-old$raw$dropped', 's3://acme-old/raw/dropped.lance')",
             (_TRASHED_BEFORE_0015,),
         )

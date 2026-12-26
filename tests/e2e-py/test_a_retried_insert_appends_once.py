@@ -19,7 +19,7 @@ from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE, encode_arrow_stream
 pytestmark = [pytest.mark.e2e, pytest.mark.skipif(not scenario.LIVE, reason=scenario.REQUIRES)]
 
 #: The catalog behind the Gateway, as a browser reaches it, or directly on an estate with no Gateway.
-_EDGE = os.environ.get("RASK_E2E_EDGE_URL", "").rstrip("/")
+_EDGE = os.environ.get("SJOBOD_E2E_EDGE_URL", "").rstrip("/")
 _CATALOG = f"{_EDGE}/api/catalog" if _EDGE else CATALOG
 #: Rows in the append: enough bytes that the catalog cannot have answered within the first send's read timeout.
 _ROWS = 20_000

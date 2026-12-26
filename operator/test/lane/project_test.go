@@ -32,8 +32,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 
-	raskv1alpha1 "rask.dev/operator/api/v1alpha1"
-	"rask.dev/operator/internal/controller"
+	sjobodv1alpha1 "sjobod.dev/operator/api/v1alpha1"
+	"sjobod.dev/operator/internal/controller"
 )
 
 // The people the lane's Dex signs in, by the principal the catalog names them by.
@@ -56,10 +56,10 @@ type project struct {
 	Admins    []string `json:"admins"`
 }
 
-func apply(t *testing.T, ns, name string, spec raskv1alpha1.LakehouseProjectSpec) client.ObjectKey {
+func apply(t *testing.T, ns, name string, spec sjobodv1alpha1.LakehouseProjectSpec) client.ObjectKey {
 	t.Helper()
 
-	resource := &raskv1alpha1.LakehouseProject{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}, Spec: spec}
+	resource := &sjobodv1alpha1.LakehouseProject{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}, Spec: spec}
 	if err := admin.Create(t.Context(), resource); err != nil {
 		t.Fatalf("applying %s/%s: %v", ns, name, err)
 	}
@@ -67,12 +67,12 @@ func apply(t *testing.T, ns, name string, spec raskv1alpha1.LakehouseProjectSpec
 	return client.ObjectKeyFromObject(resource)
 }
 
-func edit(t *testing.T, key client.ObjectKey, change func(*raskv1alpha1.LakehouseProjectSpec)) {
+func edit(t *testing.T, key client.ObjectKey, change func(*sjobodv1alpha1.LakehouseProjectSpec)) {
 	t.Helper()
 
 	// The operator writes the resource's status meanwhile, which refuses an edit of the copy read before.
 	if err := retry.RetryOnConflict(retry.DefaultBackoff, func() error {
-		var resource raskv1alpha1.LakehouseProject
+		var resource sjobodv1alpha1.LakehouseProject
 		if err := admin.Get(t.Context(), key, &resource); err != nil {
 			return err
 		}
@@ -89,7 +89,7 @@ func edit(t *testing.T, key client.ObjectKey, change func(*raskv1alpha1.Lakehous
 type declaring[T any] interface {
 	*T
 	client.Object
-	Declared() *raskv1alpha1.DeclarationStatus
+	Declared() *sjobodv1alpha1.DeclarationStatus
 }
 
 // conditionOf waits until the resource's condition of kind describes its current generation with the wanted status and
@@ -212,19 +212,19 @@ func projectOf(t *testing.T, id string) *project {
 
 func TestADeclaredProjectKeepsItsAdminsAndProtectionAndNeverLosesItsLastAdmin(t *testing.T) {
 	t.Parallel()
-	key := apply(t, namespace, "administered", raskv1alpha1.LakehouseProjectSpec{
+	key := apply(t, namespace, "administered", sjobodv1alpha1.LakehouseProjectSpec{
 		ID: "lane-administered", Admins: []string{alice, bob}, Protected: true,
 	})
-	conditionOf[raskv1alpha1.LakehouseProject](t, key, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
+	conditionOf[sjobodv1alpha1.LakehouseProject](t, key, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
 
 	held := projectOf(t, "lane-administered")
 	if held == nil || !held.Protected || !slices.Contains(held.Admins, alice) || !slices.Contains(held.Admins, bob) {
 		t.Fatalf("the catalog holds %+v, want lane-administered protected and administered by %s and %s", held, alice, bob)
 	}
 
-	edit(t, key, func(spec *raskv1alpha1.LakehouseProjectSpec) { spec.Admins = nil })
+	edit(t, key, func(spec *sjobodv1alpha1.LakehouseProjectSpec) { spec.Admins = nil })
 
-	_, ready := conditionOf[raskv1alpha1.LakehouseProject](t, key, controller.ConditionReady, metav1.ConditionFalse, controller.ReasonRefused)
+	_, ready := conditionOf[sjobodv1alpha1.LakehouseProject](t, key, controller.ConditionReady, metav1.ConditionFalse, controller.ReasonRefused)
 	if !strings.Contains(ready.Message, "problems/") {
 		t.Errorf("Ready message %q is not the catalog's problem type and detail", ready.Message)
 	}
@@ -236,14 +236,14 @@ func TestADeclaredProjectKeepsItsAdminsAndProtectionAndNeverLosesItsLastAdmin(t 
 
 func TestASecondResourceDeclaringAnIdReportsConflictAndChangesNothing(t *testing.T) {
 	t.Parallel()
-	first := apply(t, namespace, "twice-first", raskv1alpha1.LakehouseProjectSpec{ID: "lane-twice", Admins: []string{alice}})
-	conditionOf[raskv1alpha1.LakehouseProject](t, first, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
+	first := apply(t, namespace, "twice-first", sjobodv1alpha1.LakehouseProjectSpec{ID: "lane-twice", Admins: []string{alice}})
+	conditionOf[sjobodv1alpha1.LakehouseProject](t, first, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
 
-	second := apply(t, namespace, "twice-second", raskv1alpha1.LakehouseProjectSpec{
+	second := apply(t, namespace, "twice-second", sjobodv1alpha1.LakehouseProjectSpec{
 		ID: "lane-twice", Admins: []string{bob}, Protected: true,
 	})
 
-	_, conflict := conditionOf[raskv1alpha1.LakehouseProject](t, second, controller.ConditionConflict, metav1.ConditionTrue, controller.ReasonDeclaredElsewhere)
+	_, conflict := conditionOf[sjobodv1alpha1.LakehouseProject](t, second, controller.ConditionConflict, metav1.ConditionTrue, controller.ReasonDeclaredElsewhere)
 	if !strings.Contains(conflict.Message, "twice-first") {
 		t.Errorf("Conflict message %q does not name the resource that holds the id", conflict.Message)
 	}
@@ -254,9 +254,9 @@ func TestASecondResourceDeclaringAnIdReportsConflictAndChangesNothing(t *testing
 	}
 
 	// The holder's deletion leaves the project git's for the next resource to take, whatever its policy says.
-	remove[raskv1alpha1.LakehouseProject](t, first)
-	gone[raskv1alpha1.LakehouseProject](t, first)
-	conditionOf[raskv1alpha1.LakehouseProject](t, second, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
+	remove[sjobodv1alpha1.LakehouseProject](t, first)
+	gone[sjobodv1alpha1.LakehouseProject](t, first)
+	conditionOf[sjobodv1alpha1.LakehouseProject](t, second, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
 
 	if held := projectOf(t, "lane-twice"); held == nil || !held.Protected || held.ManagedBy != byGit || !slices.Equal(held.Admins, []string{bob}) {
 		t.Errorf("the catalog holds %+v, want lane-twice git's, protected and administered by %s alone", held, bob)
@@ -270,15 +270,15 @@ func TestAnExistingProjectIsTakenOnlyWhenTheResourceAdoptsIt(t *testing.T) {
 		t.Fatalf("making lane-existing at its door answered %d", status)
 	}
 
-	key := apply(t, namespace, "existing", raskv1alpha1.LakehouseProjectSpec{ID: "lane-existing"})
-	conditionOf[raskv1alpha1.LakehouseProject](t, key, controller.ConditionConflict, metav1.ConditionTrue, controller.ReasonNotDeclaredByGit)
+	key := apply(t, namespace, "existing", sjobodv1alpha1.LakehouseProjectSpec{ID: "lane-existing"})
+	conditionOf[sjobodv1alpha1.LakehouseProject](t, key, controller.ConditionConflict, metav1.ConditionTrue, controller.ReasonNotDeclaredByGit)
 
 	if held := projectOf(t, "lane-existing"); held == nil || held.ManagedBy != byDoors {
 		t.Fatalf("the catalog holds %+v, want lane-existing still its doors'", held)
 	}
 
-	edit(t, key, func(spec *raskv1alpha1.LakehouseProjectSpec) { spec.Adopt = true })
-	conditionOf[raskv1alpha1.LakehouseProject](t, key, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
+	edit(t, key, func(spec *sjobodv1alpha1.LakehouseProjectSpec) { spec.Adopt = true })
+	conditionOf[sjobodv1alpha1.LakehouseProject](t, key, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
 
 	if held := projectOf(t, "lane-existing"); held == nil || held.ManagedBy != byGit {
 		t.Errorf("the catalog holds %+v, want lane-existing managed by git", held)
@@ -287,8 +287,8 @@ func TestAnExistingProjectIsTakenOnlyWhenTheResourceAdoptsIt(t *testing.T) {
 
 func TestAChangeBehindTheDeclarationIsReportedThenCorrected(t *testing.T) {
 	t.Parallel()
-	key := apply(t, namespace, "drifting", raskv1alpha1.LakehouseProjectSpec{ID: "lane-drifting", Admins: []string{alice, bob}})
-	declared, _ := conditionOf[raskv1alpha1.LakehouseProject](t, key, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
+	key := apply(t, namespace, "drifting", sjobodv1alpha1.LakehouseProjectSpec{ID: "lane-drifting", Admins: []string{alice, bob}})
+	declared, _ := conditionOf[sjobodv1alpha1.LakehouseProject](t, key, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
 
 	revoke := map[string]string{"user": alice, relationKey: "admin"}
 	if status := call(t, memberToken, http.MethodDelete, "/management/v1/projects/lane-drifting/members", revoke); status != http.StatusOK {
@@ -303,7 +303,7 @@ func TestAChangeBehindTheDeclarationIsReportedThenCorrected(t *testing.T) {
 				t.Errorf("the drift recorded %q, which does not name %s", note, alice)
 			}
 
-			var resource raskv1alpha1.LakehouseProject
+			var resource sjobodv1alpha1.LakehouseProject
 			if err := admin.Get(t.Context(), key, &resource); err != nil {
 				t.Fatal(err)
 			}
@@ -312,7 +312,7 @@ func TestAChangeBehindTheDeclarationIsReportedThenCorrected(t *testing.T) {
 				t.Errorf("the resource moved from generation %d to %d", declared.Generation, resource.Generation)
 			}
 
-			_, drifted := conditionOf[raskv1alpha1.LakehouseProject](t, key, controller.ConditionDrifted, metav1.ConditionFalse, controller.ReasonCorrected)
+			_, drifted := conditionOf[sjobodv1alpha1.LakehouseProject](t, key, controller.ConditionDrifted, metav1.ConditionFalse, controller.ReasonCorrected)
 			if !strings.Contains(drifted.Message, alice) {
 				t.Errorf("Drifted says %q, which does not name %s", drifted.Message, alice)
 			}
@@ -362,26 +362,26 @@ func driftNoted(t *testing.T, key client.ObjectKey) (string, bool) {
 
 func TestDeletingARetainingResourceReleasesItsProject(t *testing.T) {
 	t.Parallel()
-	key := apply(t, namespace, "retained", raskv1alpha1.LakehouseProjectSpec{ID: "lane-retained", Admins: []string{alice}})
-	conditionOf[raskv1alpha1.LakehouseProject](t, key, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
+	key := apply(t, namespace, "retained", sjobodv1alpha1.LakehouseProjectSpec{ID: "lane-retained", Admins: []string{alice}})
+	conditionOf[sjobodv1alpha1.LakehouseProject](t, key, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
 
 	// Another team's resource naming the same id, which would administer and delete it.
-	intruder := apply(t, neighbour, "retained", raskv1alpha1.LakehouseProjectSpec{
-		ID: "lane-retained", Admins: []string{bob}, DeletionPolicy: raskv1alpha1.DeletionPolicyDelete,
+	intruder := apply(t, neighbour, "retained", sjobodv1alpha1.LakehouseProjectSpec{
+		ID: "lane-retained", Admins: []string{bob}, DeletionPolicy: sjobodv1alpha1.DeletionPolicyDelete,
 	})
-	conditionOf[raskv1alpha1.LakehouseProject](t, intruder, controller.ConditionConflict, metav1.ConditionTrue, controller.ReasonDeclaredElsewhere)
+	conditionOf[sjobodv1alpha1.LakehouseProject](t, intruder, controller.ConditionConflict, metav1.ConditionTrue, controller.ReasonDeclaredElsewhere)
 
-	remove[raskv1alpha1.LakehouseProject](t, key)
-	gone[raskv1alpha1.LakehouseProject](t, key)
+	remove[sjobodv1alpha1.LakehouseProject](t, key)
+	gone[sjobodv1alpha1.LakehouseProject](t, key)
 
 	if held := projectOf(t, "lane-retained"); held == nil || held.ManagedBy != byDoors {
 		t.Errorf("the catalog holds %+v, want lane-retained standing and released to its doors", held)
 	}
 
 	// Released, the project is not the other team's to take without adopting it, and its deletion ends nothing.
-	conditionOf[raskv1alpha1.LakehouseProject](t, intruder, controller.ConditionConflict, metav1.ConditionTrue, controller.ReasonNotDeclaredByGit)
-	remove[raskv1alpha1.LakehouseProject](t, intruder)
-	gone[raskv1alpha1.LakehouseProject](t, intruder)
+	conditionOf[sjobodv1alpha1.LakehouseProject](t, intruder, controller.ConditionConflict, metav1.ConditionTrue, controller.ReasonNotDeclaredByGit)
+	remove[sjobodv1alpha1.LakehouseProject](t, intruder)
+	gone[sjobodv1alpha1.LakehouseProject](t, intruder)
 
 	if held := projectOf(t, "lane-retained"); held == nil || held.ManagedBy != byDoors || slices.Contains(held.Admins, bob) {
 		t.Errorf("the catalog holds %+v, want lane-retained standing, its doors' and administered without bob", held)
@@ -390,24 +390,24 @@ func TestDeletingARetainingResourceReleasesItsProject(t *testing.T) {
 
 func TestDeletingADeletingResourceRemovesOnlyAnEmptyUnprotectedProject(t *testing.T) {
 	t.Parallel()
-	removed := apply(t, namespace, "deleted", raskv1alpha1.LakehouseProjectSpec{
-		ID: "lane-deleted", Admins: []string{alice}, DeletionPolicy: raskv1alpha1.DeletionPolicyDelete,
+	removed := apply(t, namespace, "deleted", sjobodv1alpha1.LakehouseProjectSpec{
+		ID: "lane-deleted", Admins: []string{alice}, DeletionPolicy: sjobodv1alpha1.DeletionPolicyDelete,
 	})
-	kept := apply(t, namespace, "protected", raskv1alpha1.LakehouseProjectSpec{
-		ID: "lane-protected", Admins: []string{alice}, Protected: true, DeletionPolicy: raskv1alpha1.DeletionPolicyDelete,
+	kept := apply(t, namespace, "protected", sjobodv1alpha1.LakehouseProjectSpec{
+		ID: "lane-protected", Admins: []string{alice}, Protected: true, DeletionPolicy: sjobodv1alpha1.DeletionPolicyDelete,
 	})
-	conditionOf[raskv1alpha1.LakehouseProject](t, removed, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
-	conditionOf[raskv1alpha1.LakehouseProject](t, kept, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
+	conditionOf[sjobodv1alpha1.LakehouseProject](t, removed, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
+	conditionOf[sjobodv1alpha1.LakehouseProject](t, kept, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
 
-	remove[raskv1alpha1.LakehouseProject](t, removed)
-	remove[raskv1alpha1.LakehouseProject](t, kept)
-	gone[raskv1alpha1.LakehouseProject](t, removed)
+	remove[sjobodv1alpha1.LakehouseProject](t, removed)
+	remove[sjobodv1alpha1.LakehouseProject](t, kept)
+	gone[sjobodv1alpha1.LakehouseProject](t, removed)
 
 	if held := projectOf(t, "lane-deleted"); held != nil {
 		t.Errorf("the catalog still holds %+v after its resource was deleted with Delete", held)
 	}
 
-	_, ready := conditionOf[raskv1alpha1.LakehouseProject](t, kept, controller.ConditionReady, metav1.ConditionFalse, controller.ReasonRefused)
+	_, ready := conditionOf[sjobodv1alpha1.LakehouseProject](t, kept, controller.ConditionReady, metav1.ConditionFalse, controller.ReasonRefused)
 	if !strings.Contains(ready.Message, "problems/") {
 		t.Errorf("Ready message %q is not the catalog's problem type and detail", ready.Message)
 	}
@@ -417,8 +417,8 @@ func TestDeletingADeletingResourceRemovesOnlyAnEmptyUnprotectedProject(t *testin
 	}
 
 	// Unprotected in git, the project is deleted on the delete that was refused, without force.
-	edit(t, kept, func(spec *raskv1alpha1.LakehouseProjectSpec) { spec.Protected = false })
-	gone[raskv1alpha1.LakehouseProject](t, kept)
+	edit(t, kept, func(spec *sjobodv1alpha1.LakehouseProjectSpec) { spec.Protected = false })
+	gone[sjobodv1alpha1.LakehouseProject](t, kept)
 
 	if held := projectOf(t, "lane-protected"); held != nil {
 		t.Errorf("the catalog still holds %+v after its declaration was unprotected", held)
@@ -427,9 +427,9 @@ func TestDeletingADeletingResourceRemovesOnlyAnEmptyUnprotectedProject(t *testin
 
 func TestTheIdIsFixedAfterCreation(t *testing.T) {
 	t.Parallel()
-	key := apply(t, elsewhere, "fixed", raskv1alpha1.LakehouseProjectSpec{ID: "lane-fixed"})
+	key := apply(t, elsewhere, "fixed", sjobodv1alpha1.LakehouseProjectSpec{ID: "lane-fixed"})
 
-	var resource raskv1alpha1.LakehouseProject
+	var resource sjobodv1alpha1.LakehouseProject
 	if err := admin.Get(t.Context(), key, &resource); err != nil {
 		t.Fatal(err)
 	}
@@ -453,25 +453,25 @@ func TestAResourceSaysWhetherTheCatalogAnswersAndIsTriedAgainWithinTheRecheck(t 
 	layOutNamespace(t, cutOff)
 	logged := startOperator(t, cutOff, doors.url, "")
 
-	key := apply(t, cutOff, "waiting", raskv1alpha1.LakehouseProjectSpec{ID: "lane-waiting", Admins: []string{alice}})
-	conditionOf[raskv1alpha1.LakehouseProject](t, key, controller.ConditionReady, metav1.ConditionFalse, controller.ReasonCatalogUnreachable)
-	conditionOf[raskv1alpha1.LakehouseProject](t, key, controller.ConditionCatalogAnswered, metav1.ConditionFalse, controller.ReasonCatalogUnreachable)
+	key := apply(t, cutOff, "waiting", sjobodv1alpha1.LakehouseProjectSpec{ID: "lane-waiting", Admins: []string{alice}})
+	conditionOf[sjobodv1alpha1.LakehouseProject](t, key, controller.ConditionReady, metav1.ConditionFalse, controller.ReasonCatalogUnreachable)
+	conditionOf[sjobodv1alpha1.LakehouseProject](t, key, controller.ConditionCatalogAnswered, metav1.ConditionFalse, controller.ReasonCatalogUnreachable)
 
 	doors.open.Store(true)
-	conditionOf[raskv1alpha1.LakehouseProject](t, key, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
-	conditionOf[raskv1alpha1.LakehouseProject](t, key, controller.ConditionCatalogAnswered, metav1.ConditionTrue, controller.ReasonAnswered)
+	conditionOf[sjobodv1alpha1.LakehouseProject](t, key, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
+	conditionOf[sjobodv1alpha1.LakehouseProject](t, key, controller.ConditionCatalogAnswered, metav1.ConditionTrue, controller.ReasonAnswered)
 
 	before, cut := logged.count(reconcilerError), time.Now()
 
 	doors.open.Store(false)
 
 	// What the catalog last answered stands, so nothing that names the project stops on an outage.
-	held, _ := conditionOf[raskv1alpha1.LakehouseProject](t, key, controller.ConditionCatalogAnswered, metav1.ConditionFalse, controller.ReasonCatalogUnreachable)
+	held, _ := conditionOf[sjobodv1alpha1.LakehouseProject](t, key, controller.ConditionCatalogAnswered, metav1.ConditionFalse, controller.ReasonCatalogUnreachable)
 	if !meta.IsStatusConditionTrue(held.Status.Conditions, controller.ConditionReady) {
 		t.Errorf("the outage left the conditions %+v, want Ready as it was", held.Status.Conditions)
 	}
 
-	remove[raskv1alpha1.LakehouseProject](t, key)
+	remove[sjobodv1alpha1.LakehouseProject](t, key)
 	triedWithinTheRecheck(t, logged, before, cut)
 
 	if err := admin.Get(t.Context(), key, held); err != nil || !controllerutil.ContainsFinalizer(held, controller.ProjectFinalizer) {
@@ -479,7 +479,7 @@ func TestAResourceSaysWhetherTheCatalogAnswersAndIsTriedAgainWithinTheRecheck(t 
 	}
 
 	doors.open.Store(true)
-	gone[raskv1alpha1.LakehouseProject](t, key)
+	gone[sjobodv1alpha1.LakehouseProject](t, key)
 
 	if released := projectOf(t, "lane-waiting"); released == nil || released.ManagedBy != byDoors {
 		t.Errorf("the catalog holds %+v, want lane-waiting released to its doors", released)
@@ -544,7 +544,7 @@ func TestANamespaceDeletedBeforeItsResourcesIsFinishedUnderATemporaryClusterRole
 	layOutNamespace(t, leaving)
 	logged := startOperator(t, "leaving-operator", catalogURL, `{"leaving": {"projects": ["lane-leaving"], "warehouses": ["lane-leaving"]}}`)
 
-	project := apply(t, leaving, "tenant", raskv1alpha1.LakehouseProjectSpec{ID: "lane-leaving", Admins: []string{alice}})
+	project := apply(t, leaving, "tenant", sjobodv1alpha1.LakehouseProjectSpec{ID: "lane-leaving", Admins: []string{alice}})
 	warehouse := applyWarehouse(t, leaving, "tenant", ofProject("tenant", "lane-leaving"))
 	warehouseReady(t, warehouse)
 
@@ -561,8 +561,8 @@ func TestANamespaceDeletedBeforeItsResourcesIsFinishedUnderATemporaryClusterRole
 
 	before := logged.count(reconcilerError)
 
-	remove[raskv1alpha1.LakehouseWarehouse](t, warehouse)
-	remove[raskv1alpha1.LakehouseProject](t, project)
+	remove[sjobodv1alpha1.LakehouseWarehouse](t, warehouse)
+	remove[sjobodv1alpha1.LakehouseProject](t, project)
 	refusedByTheAPIServer(t, logged, before)
 
 	if held := projectOf(t, "lane-leaving"); held == nil || held.ManagedBy != byGit {
@@ -573,7 +573,7 @@ func TestANamespaceDeletedBeforeItsResourcesIsFinishedUnderATemporaryClusterRole
 		t.Fatalf("remaking the Role answered %v, want the refusal of a namespace being deleted", err)
 	}
 
-	name := metav1.ObjectMeta{Name: "rask-operator-finishing"}
+	name := metav1.ObjectMeta{Name: "sjobod-operator-finishing"}
 	finishing := []client.Object{
 		&rbacv1.ClusterRole{ObjectMeta: name, Rules: chartRules},
 		&rbacv1.ClusterRoleBinding{
@@ -595,8 +595,8 @@ func TestANamespaceDeletedBeforeItsResourcesIsFinishedUnderATemporaryClusterRole
 		})
 	}
 
-	gone[raskv1alpha1.LakehouseWarehouse](t, warehouse)
-	gone[raskv1alpha1.LakehouseProject](t, project)
+	gone[sjobodv1alpha1.LakehouseWarehouse](t, warehouse)
+	gone[sjobodv1alpha1.LakehouseProject](t, project)
 
 	if held := projectOf(t, "lane-leaving"); held == nil || held.ManagedBy != byDoors {
 		t.Errorf("the catalog holds %+v, want lane-leaving standing and released to its doors", held)
@@ -664,7 +664,7 @@ func layOutNamespace(t *testing.T, name string) {
 var probePort sync.Mutex
 
 // startOperator runs the operator's binary as the release of namespace own against the catalog at doors, watching the
-// namespaces of watch (RASK_WATCH, or empty for its own alone) until the test ends, and returns its log.
+// namespaces of watch (SJOBOD_WATCH, or empty for its own alone) until the test ends, and returns its log.
 func startOperator(t *testing.T, own, doors, watch string) *operatorLog {
 	t.Helper()
 	probePort.Lock()
@@ -694,11 +694,11 @@ current-context: lane
 	operator := exec.CommandContext(t.Context(), binary) //nolint:gosec // G204: the binary this test just built
 	operator.Env = []string{
 		"KUBECONFIG=" + kubeconfig,
-		"RASK_CATALOG_URL=" + doors,
-		"RASK_CATALOG_TOKEN_FILE=" + catalogTokenFile,
+		"SJOBOD_CATALOG_URL=" + doors,
+		"SJOBOD_CATALOG_TOKEN_FILE=" + catalogTokenFile,
 		"POD_NAMESPACE=" + own,
-		"RASK_WATCH=" + watch,
-		"RASK_RECHECK_SECONDS=3",
+		"SJOBOD_WATCH=" + watch,
+		"SJOBOD_RECHECK_SECONDS=3",
 		"HOME=" + dir,
 	}
 	logged := &operatorLog{}
