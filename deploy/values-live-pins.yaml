@@ -1,6 +1,6 @@
 # Written by scripts/k3s-pins.sh: the image tags the development estate runs. Set one with `make k3s-pins TAGS=`.
 image:
   tags:
-    lance-rest-catalog: "737273bc0"
+    lance-rest-catalog: "2026d9feb"
     web-console: "737273bc0"
   digests: {}
