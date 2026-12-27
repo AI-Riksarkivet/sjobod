@@ -223,6 +223,8 @@ def _arrange_nats(case: str, stores: Path, tmp_path: Path, env: dict[str, str], 
         tar.add(root, arcname=".")
     (served / "nats-root").write_text(f"nsc={base64.b64encode(packed.getvalue()).decode()}\n")
     (served / "nats-route").write_text("user=route\npassword=an-earlier-route-password\n")
+    # Without the `default_sentinel` the seed asks an outgoing store for.
+    (served / "nats-server").write_text(f"operator={(root / 'operator').read_text()}\n")
     if regranted:
         user, pair = regranted
         grant = {"pub": {"allow": ["dlq.wider.>"]}, "sub": {"allow": ["_INBOX.>"]}, "type": "user", "version": 2}

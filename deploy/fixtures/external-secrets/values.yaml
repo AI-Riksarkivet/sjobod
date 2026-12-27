@@ -1,2 +1,5 @@
 # The Sjöbod chart does not render without these resource definitions.
 installCRDs: true
+# With the default of one worker, a secret store that does not answer yet holds up every other secret, also the generated ones
+# it waits for itself (v3.0.0).
+concurrent: 10

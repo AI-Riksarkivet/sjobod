@@ -23,5 +23,5 @@ func openbaoBinary(ctx context.Context, values *dagger.File) (*dagger.File, erro
 	if pin == nil {
 		return nil, fmt.Errorf("no `image: openbao/openbao:<tag>` line in %s", openbaoValues)
 	}
-	return dag.Container().From(pin[1]).File("/bin/bao"), nil
+	return dag.Container().From(pin[1]).File("/usr/bin/bao"), nil
 }

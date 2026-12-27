@@ -5,7 +5,7 @@
 #
 # On an empty cluster each step waits for the one before: the secret store for the seed scripts this release renders,
 # Postgres and the object store for passwords from the secret store, the catalog for a login that only a provisioned
-# Postgres can issue. Nobody tells the waiting side that its turn has come: the External Secrets Operator (v2.10.0) asks
+# Postgres can issue. Nobody tells the waiting side that its turn has come: the External Secrets Operator (v3.0.0) asks
 # again after up to 7 minutes, and the kubelet looks for a missing mount again after up to 2.
 set -uo pipefail
 RELEASE="${1:-sjobod}"

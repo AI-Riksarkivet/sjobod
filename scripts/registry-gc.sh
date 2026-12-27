@@ -33,5 +33,5 @@ uv run --no-sync python scripts/registry_gc_plan.py --registry "$REG" --keep "$K
 [[ ${#dry_run[@]} -eq 0 ]] || exit 0
 
 echo ">> sweeping blobs"
-KUBECONFIG="$KUBECONFIG_PATH" kubectl -n "$REGISTRY_NAMESPACE" exec deploy/sjobod-registry -- registry garbage-collect --delete-untagged /etc/docker/registry/config.yml 2>&1 | tail -3
+KUBECONFIG="$KUBECONFIG_PATH" kubectl -n "$REGISTRY_NAMESPACE" exec deploy/sjobod-registry -- registry garbage-collect --delete-untagged /etc/distribution/config.yml 2>&1 | tail -3
 echo ">> registry now $(KUBECONFIG="$KUBECONFIG_PATH" kubectl -n "$REGISTRY_NAMESPACE" exec deploy/sjobod-registry -- du -sh /var/lib/registry 2>/dev/null | cut -f1)"

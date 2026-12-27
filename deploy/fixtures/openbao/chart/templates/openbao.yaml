@@ -53,7 +53,7 @@ spec:
           kind: Password
           name: {{ .Values.name }}-root
 ---
-# A `server -dev` would print its root token and unseal key to its log (openbao 2.2.0). This server starts uninitialized and
+# A `server -dev` would print its root token and unseal key to its log (openbao 2.7.4). This server starts uninitialized and
 # the seed initializes it.
 apiVersion: v1
 kind: ConfigMap

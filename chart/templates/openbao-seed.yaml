@@ -112,7 +112,7 @@ data:
     svc_field() {
       if got=$(BAO_ADDR=$behind BAO_CLIENT_TIMEOUT=5s bao kv get -field="$2" "secret/$1" 2>&1); then return 0; fi
       case "$got" in
-        "No value found at"*|"Field \"$2\" not present in secret"*) got=; return 3 ;;
+        "No value found at"*|"Field \"$2\" not present in "*) got=; return 3 ;;
       esac
       if turned_to_own "$got"; then svc_field "$1" "$2"; return; fi
       echo "cannot read secret/$1 behind the Service, refusing to write over it: $got$listing" >&2

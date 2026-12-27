@@ -7,7 +7,7 @@ import (
 )
 
 // natsImage is the server version the NATS fixture deploys (deploy/fixtures/nats).
-const natsImage = "nats:2.15.2-alpine"
+const natsImage = "nats:2.15.4-alpine"
 
 // withRenderableChart gives a container what it needs to render the chart: the pinned helm and the subcharts, which
 // chart/charts/ holds only after `make k3s-deps`, since git ignores it.

@@ -1,4 +1,4 @@
-image: registry:2.8.3@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+image: registry:3.1.5@sha256:b16f50434f3fc0f545c4b340b166b0d80f229c027859729bff1407396d006586
 # The port on the node; k3s's registries.yaml must name `localhost:<port>`.
 port: 5000
 # Only `make registry-gc` frees space on it.

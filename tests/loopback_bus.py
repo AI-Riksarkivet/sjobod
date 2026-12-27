@@ -13,7 +13,7 @@ from pathlib import Path
 from tests.certificates import mint_ca, mint_server_certificate
 
 
-_GREETING = b'INFO {"server_id":"x","version":"2.15.2","proto":1,"max_payload":1048576,"headers":true}\r\n'
+_GREETING = b'INFO {"server_id":"x","version":"2.15.4","proto":1,"max_payload":1048576,"headers":true}\r\n'
 
 
 def tls_of(directory: Path, name: str) -> tuple[ssl.SSLContext, bytes]:

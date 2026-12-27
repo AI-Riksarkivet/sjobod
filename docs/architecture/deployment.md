@@ -107,7 +107,7 @@ refuses without it, and refuses a scheme other than `tls://` on a real deploymen
 `CONNECT`), and the CA its certificate chains to in `nats.ca.configMap` when it is a private one.
 
 What the bus must provide, at the version Sjöbod is tested against (`deploy/fixtures/nats`, the development install
-`make k3s-up` runs): NATS 2.15.2; JetStream on a file store; a cluster of at least `nats.streamReplicas` nodes (three);
+`make k3s-up` runs): NATS 2.15.4; JetStream on a file store; a cluster of at least `nats.streamReplicas` nodes (three);
 TLS on the client port, before the greeting; operator mode with one APP account holding JetStream and every Sjöbod user,
 and an AUTH account whose auth callout is the platform's signer. The signer's contract, the users and their procedures:
 [OPERATORS.md](../OPERATORS.md) § 7.

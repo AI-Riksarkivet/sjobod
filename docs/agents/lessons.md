@@ -89,8 +89,8 @@ in `CLAUDE.md`. Add a line when a trap costs a session, and delete one when the 
 - **An empty JetStream stream has no sequence 0.** a fresh stream reports 0 at both ends and a get of sequence 0 answers 400; read by sequence only while `messages` > 0 (XC-094, 2026-10-17).
 - **A route that comes back refuses a stream copied to every server for up to 10 s.** On the route's first connection
   the JetStream metadata leader forgets that peer's config and stats until the peer's next STATSZ, sent every 10 s, and
-  placing a stream on every server answers 10005 `peer offline` until then (nats-server 2.15.2 `route.go` and
-  `selectPeerGroup`; measured 2026-11-25: 0 to 10.1 s over seven trials). The stream Job rides it out on Kubernetes'
+  placing a stream on every server answers 10005 `peer offline` until then (nats-server 2.15.4 `route.go` and
+  `selectPeerGroup`; measured 2026-12-27: 0.1 to 10.6 s over eight trials). The stream Job rides it out on Kubernetes'
   back-off; a run that retries at once falls inside it, so the nats-auth rig waits as Kubernetes does (`JOB_BACKOFF`).
 - **A stock client may decline a spec op itself.** pylance's `RestNamespace` implements 51 of the 54: `UpdateFieldMetadata`, `BatchCreateTableVersions` and `BatchCommitTables` fall to the base class, which answers code 0 and sends nothing; a probe read that as the catalog declining (XC-092, 2026-10-17). Drive those through `lance_namespace_urllib3_client`.
 - **A namespace and a table share an id.** the `dir` backend keeps one object-id space, so a table created at a child namespace's id answers 409 code 14 ("concurrently created"), not TableAlreadyExists (XC-092, 2026-10-17).
@@ -118,7 +118,7 @@ in `CLAUDE.md`. Add a line when a trap costs a session, and delete one when the 
   push for two days. RustFS 1.0.1 and 1.0.3 take the same write: run Sjöbod's own writer against the pinned and a current
   release before changing Sjöbod (XC-033, 2026-10-17; XC-163, 2026-10-18).
 - **A dev-mode OpenBao prints its root token to its log.** `server -dev` writes `Root Token:` and `Unseal Key:` to stdout
-  even with `-dev-root-token-id` (openbao 2.2.0 `command/server.go:2720,2732`), so any log reader holds the store; an
+  even with `-dev-root-token-id` (openbao 2.7.4 `internal/command/server.go:2968,2981`), so any log reader holds the store; an
   in-memory server from a config file starts uninitialized and logs only that a root token was generated (XC-165,
   measured 2026-10-18).
 - **A Lance table's history is paid for on every open.** On an S3 store Lance lists `_versions/` to find the latest

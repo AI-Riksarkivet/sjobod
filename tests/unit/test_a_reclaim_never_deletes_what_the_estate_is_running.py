@@ -31,9 +31,10 @@ INDEX: Final = "application/vnd.oci.image.index.v1+json"
 
 
 class Registry(ThreadingHTTPServer):
-    """A registry with one repository, `gateway`, that answers as registry 2.8.3 does.
+    """A registry with one repository, `gateway`, that answers as registry 3.1.5 does.
 
-    An OCI manifest is a 404 to a request that accepts only Docker's type. Deleting a digest deletes every tag on it.
+    An OCI manifest is a 404 to a request that does not name its type; an OCI index is served to any. Deleting a digest
+    deletes every tag on it.
     """
 
     def __init__(self) -> None:
@@ -91,7 +92,7 @@ class _Distribution(BaseHTTPRequestHandler):
 
     def _manifest(self, digest: str) -> None:
         media_type, body = self._registry.manifests.get(digest, ("", b""))
-        if not media_type or (media_type != DOCKER and media_type not in self.headers.get("Accept", "")):
+        if not media_type or (media_type == OCI and OCI not in self.headers.get("Accept", "")):
             self._answer(404)
         else:
             self._answer(200, body, Docker_Content_Digest=digest, Content_Type=media_type)

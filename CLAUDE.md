@@ -234,9 +234,8 @@ and the dev bus's signer's), from the commit its tag names; `scripts/dagger-imag
   explicit 60 GB cap (`DAGGER_MAX_USED_SPACE` to change it), and the script recreates the engine when
   the CONFIG changes, not only when the version does.
 - **The dev registry.** Every rebuild pushes a uniquely tagged image and nothing removes the old
-  ones: measured **113 tags of one web image**, 83.9 GB. The registry is created with
-  `REGISTRY_STORAGE_DELETE_ENABLED=true` — without it `registry:2` refuses DELETE and nothing can be
-  reclaimed at all.
+  ones: measured **113 tags of one web image**, 83.9 GB. `make registry-gc` deletes the
+  old tags through the registry's API, which the `registry:3` image allows as it comes.
 
 Both are safe to wipe: every artefact is reproducible with `dagger call image … publish`,
 and k3s holds running images in its own containerd cache.

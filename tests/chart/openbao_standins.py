@@ -6,7 +6,7 @@ A call a stand-in does not know fails, so measure the real CLI's answer before a
 from pathlib import Path
 
 
-#: Answers as OpenBao 2.2.0's CLI does, from two directories of `key=value` files chosen by BAO_ADDR: `$STORES/local` for
+#: Answers as OpenBao 2.7.4's CLI does, from two directories of `key=value` files chosen by BAO_ADDR: `$STORES/local` for
 #: 127.0.0.1:8200 and `$STORES/served` at $SERVICE_ADDR.
 #:
 #: A test stages a fault with a file beside them: `<name>.refused` refuses the connection, `<name>.unanswered` leaves
@@ -113,6 +113,7 @@ fi
 if [ "$1 $2" = "kv get" ]; then
   field=${3#-field=}
   if [ -f "$store/$4" ] && line=$(grep "^$field=" "$store/$4"); then printf '%s\\n' "${line#*=}"; exit 0; fi
+  [ ! -f "$store/$4" ] || { echo "Field \\"$field\\" not present in map" >&2; exit 1; }
   echo "No value found at ${4%%/*}/data/${4#*/}" >&2; exit 2
 fi
 case "$1" in auth|write|policy) exit 0 ;; esac

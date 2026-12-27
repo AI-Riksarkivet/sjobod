@@ -78,7 +78,7 @@ _VOUCH_RETRY: Final = 1.0
 
 
 def _carried_by(headers: Mapping[str, str]) -> dict[str, str]:
-    """The trace context among `headers`: a fired schedule keeps its held message's headers (nats-server 2.15.2)."""
+    """The trace context among `headers`: a fired schedule keeps its held message's headers (nats-server 2.15.4)."""
     return {field: headers[field] for field in propagate.get_global_textmap().fields if field in headers}
 
 
@@ -96,7 +96,7 @@ def _record_delivery(task: Task, msg: Msg) -> None:
     """Record how long `task` waited on the queue at its first delivery, and count any later one as a redelivery.
 
     The message's timestamp is when the stream stored it, so the wait includes any time it was held back (nats-server
-    2.15.2). It is the bus's clock and the delivery's is this replica's, so a difference below zero counts as none.
+    2.15.4). It is the bus's clock and the delivery's is this replica's, so a difference below zero counts as none.
     """
     if (msg.metadata.num_delivered or 1) > 1:
         record_task_redelivered(kind=task.kind)
@@ -212,7 +212,7 @@ class Worker:
 
     The consumer must allow one delivery more than `max_deliver`. Only a task whose worker died on every delivery reaches
     it, and it is ended without running, after `lost` is called: JetStream keeps a work-queue task that ran out of
-    deliveries, and the table could never be queued again (nats-server 2.15.2).
+    deliveries, and the table could never be queued again (nats-server 2.15.4).
 
     A loop logs an error of the bus and asks again. It ends on any other error, which should end the process.
     """

@@ -56,7 +56,7 @@ OPENBAO_IMAGE = $(shell sed -n 's/^image:[[:space:]]*\([^[:space:]]*\).*/\1/p' d
 $(OPENBAO_BIN): deploy/fixtures/openbao/chart/values.yaml
 	@test -n "$(OPENBAO_IMAGE)" || { echo "!! no image pin read from deploy/fixtures/openbao/chart/values.yaml"; exit 1; }
 	@mkdir -p $(dir $@)
-	$(DAGGER) core container from --address=$(OPENBAO_IMAGE) file --path=/bin/bao export --path=$@
+	$(DAGGER) core container from --address=$(OPENBAO_IMAGE) file --path=/usr/bin/bao export --path=$@
 	@chmod +x $@ && touch $@
 .PHONY: openbao
 openbao: $(OPENBAO_BIN) ## Export the openbao fixture's pinned server binary to .localbin, for the chart suite's store tests

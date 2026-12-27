@@ -291,7 +291,7 @@ def test_a_worker_value_the_worker_cannot_run_with_fails_the_render(value: str, 
     while its heartbeat reaches the broker inside the ack wait, so the render refuses a heartbeat past half of it; an unset
     delivery bound would declare a consumer of one delivery; a drain the pod's grace cannot hold kills a replica with its
     pass still running; and the schema holds each value to the worker's own bound (an ack wait under 3 s leaves no heartbeat
-    the worker accepts) and each schedule to a form nats-server takes (a six-field cron: 2.15.2 refuses a five-field one,
+    the worker accepts) and each schedule to a form nats-server takes (a six-field cron: 2.15.4 refuses a five-field one,
     10189) and that the worker's reassertion of it every 15 minutes cannot restart, which an interval's might. The orphan
     check's values reach the worker's settings the same way, each one required, its bound held to the worker's own and
     its ceiling to at least the one-day floor."""
