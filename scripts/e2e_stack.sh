@@ -367,9 +367,7 @@ for i in $(seq 1 30); do
   sleep 1
 done
 door "$ALICE" POST /management/v1/warehouses "{\"id\":\"$WAREHOUSE\",\"project\":\"$PROJECT\"}" 200 201 409 || exit 1
-# The parent namespace the multibase suite creates under.
-door "$ALICE" POST "/v1/namespace/$WAREHOUSE\$mbns/create" '{"mode":"exist_ok"}' 200 || exit 1
-echo "   project $PROJECT > warehouse $WAREHOUSE > namespace $WAREHOUSE\$mbns"
+echo "   project $PROJECT > warehouse $WAREHOUSE"
 
 step "8/8 run the guarded e2e suites against the live stack"
 export LANCE_E2E_S3=http://localhost:9900

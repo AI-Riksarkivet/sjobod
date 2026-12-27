@@ -22,7 +22,7 @@ type Kind = Literal["project", "warehouse"]
 SOAK: Final = "soak"
 #: Every intent a suite may name what it makes by. A sweep ends names with one of these and no other.
 INTENTS: Final = frozenset(
-    {"byo", SOAK, "c2b", "e2edel", "branch", "dexclient", "erasure", "iso-a", "iso-b", "judge", "lifecycle", "load", "registered", "whiso"}
+    {"byo", SOAK, "c2b", "e2edel", "branch", "dexclient", "erasure", "iso-a", "iso-b", "judge", "lifecycle", "load", "multibase", "registered", "whiso"}
 )
 #: How old a suite's tenant is before a later session's sweep ends it: longer than any session runs.
 STALE_AFTER: Final = timedelta(hours=6)
