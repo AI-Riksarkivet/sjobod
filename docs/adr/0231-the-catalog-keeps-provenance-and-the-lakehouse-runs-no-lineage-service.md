@@ -5,7 +5,7 @@ catalog's database).
 
 ## Context
 
-A catalog commit already carries its run, job, author and inputs ([ADR 0156](0156-the-audit-grilling-amends-0155.md),
+A catalog commit already carries its run, job, author and inputs ([ADR 0156](0156-provenance-travels-in-the-specs-context-and-one-judge-decides-every-write.md),
 [ADR 0191](0191-a-rename-is-one-renamed-dataset-and-a-commit-names-its-writers-run-as-parent.md)), the run rule is judged in the
 catalog, and erasure relies on the catalog's own record of each writing table's declared inputs
 ([ADR 0183](0183-an-erasure-names-every-table-a-run-declared-it-read-whatever-lineage-has-recorded.md)). A lineage service beside it
@@ -45,7 +45,7 @@ the record.
 - A declared input is kept for good. No commit, door or reconcile pass deletes one, since none can tell every commit that failed from
   one that landed with its answer lost.
 
-## Considered options
+## Alternatives considered
 
 - **Apache AGE in Postgres.** Cypher has no unique constraints and AGE's `MERGE` duplicates nodes under concurrent writers. Its
   variable-length match enumerates paths, and lineage has one path per run between the same two tables. A walk over table-to-table

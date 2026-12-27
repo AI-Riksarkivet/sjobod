@@ -89,7 +89,7 @@ roots by path, so a rename that moved bytes would break them.
 - Maintenance names a catalog-made table only through `__manifest`, since no name parses out of a uuid directory.
 - A registered table keeps its registrar's location, so its readers still decode the location they compare.
 
-## Considered options
+## Alternatives considered
 
 - **Refuse such names at every door**, as lancedb does: the owner keeps names free.
 - **Keep the uuid in a `__manifest` column**, the documented extension point: pylance's own writes drop the column. The row's

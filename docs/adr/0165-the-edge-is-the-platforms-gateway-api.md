@@ -20,7 +20,7 @@ future.
 3. **Development's Gateway is k3s's bundled Traefik with its Gateway provider on** (`deploy/k3s/traefik-gateway.yaml`).
    Moving to another implementation is a fixture and a `route.parentRefs` value, with no chart change.
 
-## Considered options
+## Alternatives considered
 
 - **Ingress v1 with implementation annotations.** Ties the chart to one controller's annotations.
 - **A route table resolved by the frontend, pod to Service.** A second table beside the cluster's, which can drift from it.

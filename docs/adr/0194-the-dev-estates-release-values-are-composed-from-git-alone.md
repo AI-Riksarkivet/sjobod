@@ -28,7 +28,7 @@ tell a typo or a removed seam from a setting.
 - A values file carrying a removed or misspelt top-level key fails the render instead of passing silently.
 - A deploy from the dev registry names the build's tag first (`make k3s-pins TAGS=…`).
 
-## Considered options
+## Alternatives considered
 
 - **Feed the live values back and prune the dead keys by hand:** an install from git would miss that step, and the next value set
   by hand would drift the same way.

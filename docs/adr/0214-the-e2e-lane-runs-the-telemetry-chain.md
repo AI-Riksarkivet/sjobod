@@ -23,7 +23,7 @@ real export. A wrong series name leaves every rule over it silent.
 - A change to a metric's name, unit or label that the suite reads fails on push.
 - A platform on another store changes the fixture and the suite's reads together. Sjöbod's services name no store.
 
-## Considered options
+## Alternatives considered
 
 - **Read telemetry back per deploy only:** nothing on push would prove the path the alert rules depend on. The lane already stands
   in for every other platform service with its fixture, and the store is no different in kind.

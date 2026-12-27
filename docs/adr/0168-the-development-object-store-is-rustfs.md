@@ -27,7 +27,7 @@ Owner: "migrate completely to RustFS and remove all MinIO stuff everywhere".
    non-zero on a policy the store refuses.
 4. **Every CI lane runs RustFS.**
 
-## Considered options
+## Alternatives considered
 
 - **The official RustFS Helm chart.** It passes the root credential only through the environment, with no value to change
   that, and always publishes the console port.

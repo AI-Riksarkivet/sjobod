@@ -42,6 +42,7 @@ the right comes first. A skill of the plugin is loaded as `agent-skills:<name>`.
 | One reviewer on five axes, with findings from `Critical` to `FYI` | Two reviewers (below), who list only what they would block the merge for |
 | Note a defect beside the work, and leave it | It is fixed in the same change when it is in or next to the work |
 | Feature flags, staged rollouts, a time in which old and new both work | None before production: the thing is changed and every consumer moves in the same commit |
+| An old decision record is never deleted | A record a later one replaces whole is deleted; its row in `docs/adr/README.md` keeps the reason and the last commit that holds it |
 | Three personas give a go or a no-go | The review, the gates and the live read-back are that decision; `make helm-rollback REV=<revision>` is the way back |
 | Chrome DevTools MCP | `playwright-cli` for a walk, Playwright for what stays as a test |
 | Mobile first, tried from 320 px | Desktop only, 1280 px and up |

@@ -32,7 +32,7 @@ application's.
   project's own security admin fills its roles and passes their grants on, so one such tuple hands another tenant, or the
   estate, to people the estate admin never named, and a grant on an absent object waits for whatever takes that id.
 
-## Considered options
+## Alternatives considered
 
 - **Refuse a role nested beneath an admin role:** it removes a shape the model allows and projects may already hold.
 - **Answer 409 to a security admin who empties a nested admin role:** the role holding `admin` answers that caller 404 for want of

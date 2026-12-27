@@ -43,7 +43,7 @@ is to make schema changes while no other write happens, which a shared table can
 - Many stock writers of one table still contend as Lance's own retries let them. One version per commit is managed versioning's
   ceiling, and the turn does not raise it.
 
-## Considered options
+## Alternatives considered
 
 - **Optimistic retry with backoff only**, as Iceberg REST catalogs do. An Iceberg schema change still holds after a concurrent
   append. A Lance `Merge` never does, so retry alone never lands one beside a tight writer.

@@ -46,7 +46,7 @@ once can fill it. Kubernetes then ends the pod, and with it everybody else's per
 - The catalog's database, the bus and the secret store hold the sessions of both Deployments.
 - A request that is passed on is one trace with a server span in each service, and each service counts it in its own request figures.
 
-## Considered options
+## Alternatives considered
 
 - **A second container in the catalog's pod:** a pod is ready only while all its containers run (Kubernetes v1.36,
   `GenerateContainersReadyCondition`), so ending the rows container would take the whole pod out of its Service, for longer each time.

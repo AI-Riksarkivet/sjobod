@@ -29,7 +29,7 @@ answered.
 - A caller that wants optimistic concurrency on a row states it in `when_matched_update_all_filt`, over a version or timestamp
   column of its own.
 
-## Considered options
+## Alternatives considered
 
 - **Refuse every merge that lost its version:** it refuses one that raced a write to other rows.
 - **Refuse only when the matched rows changed:** Lance detects a merge conflict per fragment, so it could refuse only a merge whose

@@ -1,6 +1,6 @@
 # 0093. A writer cannot rewrite a table's provenance (LH-208, 2026-10-05)
 
-**Status:** accepted, amended by [ADR 0156](0156-the-audit-grilling-amends-0155.md) and
+**Status:** accepted, amended by [ADR 0156](0156-provenance-travels-in-the-specs-context-and-one-judge-decides-every-write.md) and
 [ADR 0212](0212-publication-goes-and-a-tables-data-contract-is-checked-on-every-commit.md): the platform names no column of
 a table, so the provenance columns this record protected by name are ordinary columns.
 

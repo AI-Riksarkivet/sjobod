@@ -20,7 +20,7 @@ A pipeline knows its own schedule and may carry the facet on the runs it emits i
 
 - An absent `nominalTime` on a lakehouse run reads as "not scheduled", which is what the run is.
 
-## Considered options
+## Alternatives considered
 
 - **A wall-clock maintenance schedule whose slot is stamped:** not taken. No reader of an expiry run acts on the slot, and
   the passes with no work would still read as gaps.

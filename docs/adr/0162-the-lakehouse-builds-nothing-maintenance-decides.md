@@ -60,7 +60,7 @@ a catalog pod puts column-sized memory on the pod that serves every request, and
 for rebuilding stale row addresses. Measured on pylance 15.0.0, 32 indexed and 8 unindexed fragments compact to one when
 the indices are updated first and to two otherwise, so the due record puts the index update first.
 
-## Considered options
+## Alternatives considered
 
 - **A bounded build in the catalog's pods.** Rejected by the owner: it is fatal-intensive work on the pod that serves
   every request.

@@ -16,7 +16,7 @@ directory.
    `--require-live` instead of running nowhere. The Dagger lanes that run an e2e module run it the same way.
 2. **The deployed estate is driven per deploy, not on a clock.** The read-back after a deploy drives it. No timer does.
 
-## Considered options
+## Alternatives considered
 
 - **A nightly host timer over the live estate.** It would see drift between deploys: a rotation that breaks a door, a
   filling store. A timer on a developer's host is not cloud native, its failures land in a log nobody reads, it writes

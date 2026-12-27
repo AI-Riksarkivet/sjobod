@@ -18,6 +18,6 @@ every gate pays for.
 - Nothing builds before the console's check, test, dev server or image build.
 - A client's own frontend takes its own copy of the API client.
 
-## Considered options
+## Alternatives considered
 
 - **A package per concern:** one consumer each, a manifest each, and a build step every gate pays for.

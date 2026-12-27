@@ -46,7 +46,7 @@ and is to be measured again when pylance moves:
 - While a branch is hidden, the version it was cut from cannot be deleted and outlives the parent's cleanup. Deleting the branch it
   was cut from answers 409, naming the hidden branch and its deadline.
 
-## Considered options
+## Alternatives considered
 
 - **Record where the branch was cut and create it there again:** it loses every commit made on the branch.
 - **A mark in the catalog only:** a stock client lists branches from the store, so a deleted branch would stay in its listing.

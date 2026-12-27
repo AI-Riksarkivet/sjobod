@@ -49,7 +49,7 @@ Changing it later would break every client that exists by then. Today there is o
 - The lanes that upgrade a previous release start from this change, since no earlier release has the new names.
 - An event or a commit written under the former name is not read as provenance by an installation of this one.
 
-## Options not taken
+## Alternatives considered
 
 - **The new name on the outside and the former one inside.** A client would still meet the former name in headers, settings, event types and
   tables of the database, and the two names would have to be explained for as long as the product lives.

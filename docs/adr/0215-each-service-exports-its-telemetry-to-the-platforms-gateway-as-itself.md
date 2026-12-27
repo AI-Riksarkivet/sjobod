@@ -26,7 +26,7 @@ it lands on, and it queues the audit trail on a volume a reschedule loses. It al
   subject. `docs/architecture/deployment.md` lists these as prerequisites.
 - The audit trail's durability in transit is the SDK's in-memory batch per pod, and then the gateway's.
 
-## Considered options
+## Alternatives considered
 
 - **Pull** (JSON logs on stdout, a scrape port): declined by the owner; Sjöbod pushes OTLP.
 - **Push with no credential**, the gateway admitting by network position: a sender trusted by where it stands.

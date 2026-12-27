@@ -55,7 +55,7 @@ does nothing by itself. A refusal on either never tells whether files lie at the
 - A new `can_*` that means "sees" reads `describer_effective`, one that means "lifecycle" reads `modifier_effective`, and none reads
   a bare rung.
 
-## Considered options
+## Alternatives considered
 
 - **Every rung grantable on a project:** it would let project-wide read be given alone.
 - **Whoever may grant a rung also lists who holds access:** only an owner or a holder of `manage_grants` does, so a modifier never

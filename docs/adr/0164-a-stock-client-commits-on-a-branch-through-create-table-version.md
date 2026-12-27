@@ -27,7 +27,7 @@ files under `tree/<name>/` (`lance_docs/lance/format/table/branch_tag.md`). Meas
    manifest names at any depth. `_refs/` and `_mem_wal/` stay ungranted. A branch-scoped vend keeps its own branch's
    directories only.
 
-## Considered options
+## Alternatives considered
 
 - **Serve Lance's own `create_branch`** by judging its clone. The client then writes the ref itself, which needs a writer
   grant under `_refs/`. A session policy cannot refuse a put over an existing key, so a writer could rewrite a branch's

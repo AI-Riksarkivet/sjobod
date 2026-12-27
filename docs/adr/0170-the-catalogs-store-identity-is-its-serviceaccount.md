@@ -34,7 +34,7 @@ one are each refused.
    offline and Dagger lanes'.
 5. **The issuer mirror serves the store as well as OpenFGA**, wherever the cluster's issuer is private.
 
-## Considered options
+## Alternatives considered
 
 - **`AssumeRole` signed by a user rotated through the secret store.** The key outlives every session it signs, and the
   rotation it needs is the problem, not the remedy.

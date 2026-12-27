@@ -39,7 +39,7 @@ erased it, and only the catalog reads every ref's history on bytes.
 4. **A missed deadline is visible, and nothing acts on it.** `GET /management/v1/erasures` lists the obligations a caller
    may maintain, with `overdue` set on one open past its deadline. The catalog never does or retries the job's work.
 
-## Considered options
+## Alternatives considered
 
 - **The catalog keeps the rewrite.** Table-sized work on the pods that serve every request.
 - **Release a branch that holds the subject** by deleting and recreating it. It loses every row the branch wrote, not only

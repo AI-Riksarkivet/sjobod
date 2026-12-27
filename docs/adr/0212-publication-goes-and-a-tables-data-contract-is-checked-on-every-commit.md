@@ -2,7 +2,7 @@
 
 **Status:** accepted, amended by [ADR 0230](0230-the-catalogs-governance-records-live-in-postgres.md): a contract is a row of the
 catalog's database. It takes C1, and the reserved column of C9, out of
-[ADR 0156](0156-the-audit-grilling-amends-0155.md).
+[ADR 0156](0156-provenance-travels-in-the-specs-context-and-one-judge-decides-every-write.md).
 
 ## Context
 
@@ -36,7 +36,7 @@ Contract Standard (ODCS v3) is the open format for stating that.
 - A record that is there and cannot be read as a contract refuses every commit, because it may be the contract the commit breaks.
   Its owner replaces or deletes it.
 
-## Considered options
+## Alternatives considered
 
 - **A publish door without holds:** a reserved tag, and a second way to say what a tag already says.
 - **Quality and freshness rules:** they need a data scan and a clock. A pipeline that vets its data tags the version it vetted.

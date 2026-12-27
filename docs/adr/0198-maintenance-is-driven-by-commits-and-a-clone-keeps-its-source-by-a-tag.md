@@ -66,7 +66,7 @@ it reads, "such as a source tag" (`lance_docs/lance/format/table/blob.md`).
   the stream drops at its maximum age is counted nowhere, and the audit queues its table again.
 - A door that stalls past its lease while ending a clone can be overtaken by the finish.
 
-## Considered options
+## Alternatives considered
 
 - **Let a drop take the table's history hold:** a drop refused while maintenance cleans costs more than one cleanup under the
   table's own policy.

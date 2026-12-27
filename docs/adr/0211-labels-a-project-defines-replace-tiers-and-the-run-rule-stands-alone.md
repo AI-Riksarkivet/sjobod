@@ -2,7 +2,7 @@
 
 **Status:** accepted, amended by
 [ADR 0227](0227-a-describer-sees-without-reading-and-a-modifier-runs-the-lifecycle-without-granting.md) (a modifier attaches labels as
-an owner does). It takes the tier out of C8 of [ADR 0156](0156-the-audit-grilling-amends-0155.md).
+an owner does). It takes the tier out of C8 of [ADR 0156](0156-provenance-travels-in-the-specs-context-and-one-judge-decides-every-write.md).
 
 ## Context
 
@@ -37,7 +37,7 @@ that a write into derived data names its run and its inputs. Neither Lance nor l
   definition was deleted meanwhile.
 - A namespace's label is not its tables' label, so a sweep for completeness reads the namespaces too.
 
-## Not taken
+## Alternatives considered
 
 - **Labels on warehouses and columns.** A project's warehouse is the project's own tenancy, and a column already carries a
   classification, which does authorize.
