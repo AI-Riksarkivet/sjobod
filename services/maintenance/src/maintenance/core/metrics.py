@@ -134,7 +134,7 @@ def create_signature_refused_series() -> None:
     """Create every door and reason series of the refused count at 0.
 
     Call it after `opentelemetry-instrument` has installed the MeterProvider: an add made before then is dropped
-    (opentelemetry-sdk 1.44.0).
+    (opentelemetry-sdk 1.46.2).
     """
     for door in get_args(SignatureDoor.__value__):
         for reason in get_args(RefusalReason.__value__):

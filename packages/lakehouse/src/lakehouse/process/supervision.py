@@ -13,7 +13,7 @@ from time import monotonic
 from typing import Any, Final, NoReturn, Self
 
 from opentelemetry import metrics, trace
-from opentelemetry._logs import get_logger_provider
+from opentelemetry.logs import get_logger_provider
 from starlette.concurrency import run_in_threadpool
 
 from lakehouse.process.own_threads import ThreadSet
@@ -56,7 +56,7 @@ def flush_telemetry(seconds: float) -> None:
     """Flush the stream log handlers, then give OpenTelemetry's logs, traces and metrics `seconds` at most.
 
     The second flush runs on a thread that is left behind when the time is up, because the SDK's batch processors
-    (opentelemetry-sdk 1.45.2) ignore the timeout they are given.
+    (opentelemetry-sdk 1.46.2) ignore the timeout they are given.
     """
     for handler in logging.getLogger().handlers:
         if isinstance(handler, logging.StreamHandler):

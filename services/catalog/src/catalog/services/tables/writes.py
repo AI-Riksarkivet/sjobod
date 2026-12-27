@@ -193,7 +193,7 @@ def _count_rows(rows: pa.Table, *, taking: int, max_bytes: int, converted_at_onc
 
 def _json_marks(text: pa.Array) -> list[int]:
     """Count each of `_COUNTED_PER_JSON_MARK` in an array of one text. Those inside its strings count too, so none is missed."""
-    # `count_substring` takes no view (pyarrow 26.0.1).
+    # `count_substring` takes no view (pyarrow 27.0.0).
     plain = text.cast(pa.large_string()) if pa.types.is_string_view(text.type) else text
     return [pc.call_function("count_substring", [plain], pc.MatchSubstringOptions(mark))[0].as_py() for mark, _ in _COUNTED_PER_JSON_MARK]
 
@@ -780,7 +780,7 @@ def _aligned(incoming: pa.Table, target: pa.Schema, *, mode: InsertMode, max_byt
     _count_under_the_cap(sum(bytes_after_cast(column, cast_to) + _counted_for_arrays(column, cast_to) for column, cast_to in columns), max_bytes)
     try:
         rows = selected.cast(target if overwrite else pa.schema([pa.field(f.name, f.type, f.nullable) for f in target]))
-        # A cast from an integer to a time or a date does not look at its range (pyarrow 26.0.1).
+        # A cast from an integer to a time or a date does not look at its range (pyarrow 27.0.0).
         rows.validate(full=True)
         return rows
     except (pa.ArrowInvalid, pa.ArrowTypeError, pa.ArrowNotImplementedError) as exc:

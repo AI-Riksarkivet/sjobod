@@ -8,15 +8,15 @@ dependencies = [
     # The lakehouse's library, which also signs the run reports the sweep publishes ([[LH-064]]); every verifier uses the
     # same module, so both sides share one definition of what was signed.
     "lakehouse",
-    "fastapi>=0.115",
-    "pydantic>=2.7",
-    "pydantic-settings>=2.5",
-    "uvicorn[standard]>=0.30",
+    "fastapi>=0.169",
+    "pydantic>=2.14",
+    "pydantic-settings>=2.16",
+    "uvicorn[standard]>=0.58",
     "pylance[otel]>=15.0.0",
     # Imported directly (the plan door's spec error codes), so declared rather than inherited.
     "lance-namespace>=0.13.0,<0.14",
     "pyarrow",
-    "opentelemetry-api>=1.44.0",
+    "opentelemetry-api>=1.46.2",
     "nats-py[nkeys]>=2.17",
 ]
 
@@ -54,8 +54,8 @@ extend = "../../pyproject.toml"
 # body: at most 40 statements and 4 nested blocks per function. A helper takes at most three positional
 # parameters, because two parameters a caller cannot tell apart at the call site must be keyword-only
 # (a retention count passed where a fragment size belongs type-checks).
-# PLR1702 is a preview rule, and so is PLR0917 under the ruff the pre-commit hook pins (0.15.13), so
-# preview is on for this directory; explicit-preview-rules enables only the preview rules named in full.
+# PLR1702 is a preview rule (ruff 0.17.8), so preview is on for this directory; explicit-preview-rules
+# enables only the preview rules named in full.
 [tool.ruff.lint]
 preview = true
 explicit-preview-rules = true

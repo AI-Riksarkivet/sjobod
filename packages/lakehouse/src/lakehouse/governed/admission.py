@@ -1,6 +1,6 @@
 """A request's caller is judged from its headers before FastAPI reads its body (ADR 0203).
 
-FastAPI reads a route's body before it solves the route's dependencies (fastapi 0.165.0, `routing.get_request_handler`),
+FastAPI reads a route's body before it solves the route's dependencies (fastapi 0.169.0, `routing.get_request_handler`),
 so a door that checked its bearer only in a dependency would buffer the whole body of a caller with no token.
 `judge_before_the_body` runs the service's judge first on every route that depends on its authentication gate.
 """
@@ -107,7 +107,7 @@ def judge_before_the_body(app: FastAPI, *, gate: Callable[..., object], judge: J
         How many routes judge first.
     """
     gated: list[APIRoute] = []
-    # `app.router.routes` holds an included router as one opaque entry (fastapi 0.165.0), so its routes are walked here.
+    # `app.router.routes` holds an included router as one opaque entry (fastapi 0.169.0), so its routes are walked here.
     for context in iter_route_contexts(app.routes):
         route = context.original_route
         if isinstance(route, APIRoute) and route not in gated and _depends_on(context.dependant, gate):

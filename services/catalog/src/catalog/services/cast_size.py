@@ -48,7 +48,7 @@ def value_lengths(values: pa.Array) -> pa.Array:
         return _call("binary_length", values)
     if not len(values):
         return pa.array([], pa.int32())
-    # `binary_length` takes no view (pyarrow 26.0.1).
+    # `binary_length` takes no view (pyarrow 27.0.0).
     end = values.offset + len(values)
     views = np.frombuffer(values.buffers()[1], np.dtype("<i4"), count=end * _INTS_PER_VIEW)
     return pa.array(views[values.offset * _INTS_PER_VIEW :: _INTS_PER_VIEW], mask=values.is_null().to_numpy(zero_copy_only=False))
@@ -91,12 +91,12 @@ def _array_bytes(array: pa.Array, target: pa.DataType) -> int:
         if isinstance(target, pa.FixedSizeListType) and not pa.types.is_fixed_size_list(source):
             written += _filled_bytes(array.null_count * target.list_size, array.values, elements)
         return written
-    # pyarrow casts no other pair of types (26.0.1).
+    # pyarrow casts no other pair of types (27.0.0).
     return held
 
 
 def _null_bytes(rows: int, target: pa.DataType) -> int:
-    """What `rows` nulls take as `target`. pyarrow gives each the full width of its type (26.0.1)."""
+    """What `rows` nulls take as `target`. pyarrow gives each the full width of its type (27.0.0)."""
     while isinstance(target, pa.BaseExtensionType):
         target = target.storage_type
     if pa.types.is_null(target):
@@ -114,7 +114,7 @@ def _null_bytes(rows: int, target: pa.DataType) -> int:
 def _filled_bytes(slots: int, sent: pa.Array, target: pa.DataType) -> int:
     """What the cast writes into the `slots` of the null lists it makes as long as the others.
 
-    It repeats an element that was sent, which matters only where elements differ in size (pyarrow 26.0.1).
+    It repeats an element that was sent, which matters only where elements differ in size (pyarrow 27.0.0).
     """
     if not len(sent) or _is_fixed_width_throughout(target):
         return _null_bytes(slots, target)
@@ -122,7 +122,7 @@ def _filled_bytes(slots: int, sent: pa.Array, target: pa.DataType) -> int:
 
 
 def _elements_bytes(array: pa.Array, value_type: pa.DataType) -> int:
-    """The elements of a list or a map as `value_type`, those beneath a null too, since a cast writes them (pyarrow 26.0.1).
+    """The elements of a list or a map as `value_type`, those beneath a null too, since a cast writes them (pyarrow 27.0.0).
 
     Many rows of a list view may reference one range of elements, so every reference is counted, each at the cost of the
     largest element.
@@ -169,7 +169,7 @@ def _longest(lists: pa.Array, target: pa.DataType) -> int:
     if isinstance(target, pa.FixedSizeListType):
         return int(target.list_size)
     if isinstance(lists, pa.MapArray):
-        # `list_value_length` takes no map (pyarrow 26.0.1).
+        # `list_value_length` takes no map (pyarrow 27.0.0).
         return _figure("max", _call("subtract", lists.offsets.slice(1), lists.offsets.slice(0, len(lists))))
     return _figure("max", _call("list_value_length", lists))
 

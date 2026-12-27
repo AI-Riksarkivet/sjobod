@@ -5,23 +5,23 @@ description = "The lakehouse's library: everything the catalog and maintenance r
 requires-python = ">=3.15"
 license = "Apache-2.0"
 dependencies = [
-    "fastapi>=0.115",
-    "pydantic>=2.13",
-    "pydantic-settings>=2.14",
+    "fastapi>=0.169",
+    "pydantic>=2.14",
+    "pydantic-settings>=2.16",
     # The bus client (`lakehouse.events.bus`); `nkeys` signs the server's nonce with the user's seed.
     "nats-py[nkeys]>=2.17",
     # The auth plane (`lakehouse.governed`): the OpenFGA client and its async transport, token verification, the
     # bounded retries and the HTTP client the doors' callers send with.
-    "openfga-sdk>=0.10.4",
+    "openfga-sdk>=0.11.0",
     "pyjwt[crypto]>=2.15.1",
-    "aiohttp>=3.14.4",
-    "tenacity>=9.1.4",
-    "httpx>=0.27",
+    "aiohttp>=3.14.5",
+    "tenacity>=9.2.1",
+    "httpx>=0.29",
     # The S3 client, STS and URI seam (`lakehouse.storage`).
-    "boto3>=1.35",
+    "boto3>=1.45",
     # Floored at the versions the lock carries, so a re-resolution cannot land an older HTTP stack or trust store.
-    "urllib3>=2.8.0",
-    "certifi>=2026.10.23",
+    "urllib3>=2.8.1",
+    "certifi>=2026.11.20",
     "pyarrow",
     # Every Lance reader and writer moves together: pylance 8 could not read a 9-written blob-v2
     # dataset. 11 does read a 12-written (file format 2.2) one, measured 2026-09-25;
@@ -33,39 +33,39 @@ dependencies = [
     "lance-namespace>=0.13.0,<0.14",
     "lance-namespace-urllib3-client>=0.13.0,<0.14",
     # Ed25519 for `lakehouse.events.signing` ([[LH-064]]).
-    "cryptography>=49",
-    "opentelemetry-api>=1.44.0",
-    "opentelemetry-sdk>=1.44.0",
+    "cryptography>=51",
+    "opentelemetry-api>=1.46.2",
+    "opentelemetry-sdk>=1.46.2",
     # The instrumentation every lakehouse service gets. The chart launches each one under `opentelemetry-instrument`
     # when telemetry is on, which loads every instrumentor INSTALLED, so this list is that instrumentation: declared
     # here, in the library both services install, so neither can ship without it.
-    "opentelemetry-exporter-otlp-proto-http>=1.44.0",
+    "opentelemetry-exporter-otlp-proto-http>=1.46.2",
     # The configurator `opentelemetry-instrument` loads (`opentelemetry_configurator` and `opentelemetry_distro` entry
     # points): without it the instrumentors run and the SDK is never given its providers and exporters from the
     # environment, so nothing is exported. It also brings `opentelemetry-instrumentation`, whose script that is.
-    "opentelemetry-distro>=0.65b0",
+    "opentelemetry-distro>=0.67b2",
     # The session the OTLP/HTTP exporters send with (`lakehouse.governed.otlp_identity`), which presents the pod's own token.
-    "requests>=2.32",
-    "opentelemetry-instrumentation-fastapi>=0.65b0",
-    "opentelemetry-instrumentation-httpx>=0.65b0",
-    "opentelemetry-instrumentation-logging>=0.65b0",
-    "opentelemetry-instrumentation-requests>=0.65b0",
-    "opentelemetry-instrumentation-aiohttp-client>=0.65b0",
-    "opentelemetry-instrumentation-botocore>=0.65b0",
-    "opentelemetry-instrumentation-system-metrics>=0.65b0",
-    "opentelemetry-instrumentation-urllib3>=0.65b0",
-    "starlette>=1.3",
+    "requests>=2.34",
+    "opentelemetry-instrumentation-fastapi>=0.67b2",
+    "opentelemetry-instrumentation-httpx>=0.67b2",
+    "opentelemetry-instrumentation-logging>=0.67b2",
+    "opentelemetry-instrumentation-requests>=0.67b2",
+    "opentelemetry-instrumentation-aiohttp-client>=0.67b2",
+    "opentelemetry-instrumentation-botocore>=0.67b2",
+    "opentelemetry-instrumentation-system-metrics>=0.67b2",
+    "opentelemetry-instrumentation-urllib3>=0.67b2",
+    "starlette>=1.11",
     # The limiter FastAPI runs its doors' blocking calls under, whose use `lakehouse.service_app.thread_pool` exports.
-    "anyio>=4.14.2",
+    "anyio>=4.16.0",
     # The catalog's own database (ADR 0230 §10): its table models, the async engine over psycopg's async connection
     # (`[asyncio]` names greenlet, so the lock carries it), the revisions the release applies, and the driver. psycopg's
-    # [binary] ships libpq inside the wheel, with cp315 manylinux wheels for x86_64 and aarch64 (3.3.9, read 2026-11-26),
+    # [binary] ships libpq inside the wheel, with cp315 manylinux wheels for x86_64 and aarch64 (3.3.11),
     # so no host libpq or compiler is needed.
-    "sqlmodel>=0.0.50",
-    "sqlalchemy[asyncio]>=2.1.9",
+    "sqlmodel>=0.0.53",
+    "sqlalchemy[asyncio]>=2.1.10",
     "alembic>=1.20.1",
-    "psycopg[binary]>=3.3.9",
-    "opentelemetry-instrumentation-sqlalchemy>=0.66b2",
+    "psycopg[binary]>=3.3.11",
+    "opentelemetry-instrumentation-sqlalchemy>=0.67b2",
     "rfc8785>=0.1.4",
 ]
 
@@ -75,7 +75,7 @@ sjobod_service_account = "lakehouse.governed.otlp_identity:session"
 
 [dependency-groups]
 dev = [
-    "boto3-stubs[s3,sts]>=1.34",
+    "boto3-stubs[s3,sts]>=1.45",
 ]
 
 [build-system]

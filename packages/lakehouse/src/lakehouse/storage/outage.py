@@ -4,7 +4,7 @@ An outage says nothing of the target. Read as absence it would answer 404 for a 
 as denied access or a missing bucket, is no outage, because a retry meets it again.
 
 Lance and pyarrow raise the same types for an outage and for bad data, so the message is all there is to read. The markers
-below are their words as of pylance 14.0.3 and pyarrow 25.0.0; check them when either is upgraded. A 400 on a `HEAD` has no
+below are their words as of pylance 14.0.3 and pyarrow 27.0.0; check them when either is upgraded. A 400 on a `HEAD` has no
 body, so a `RequestTimeout` there cannot be told from another 400 and is not read as an outage. A 501 is a capability the
 store lacks, which a retry meets again, so it is no outage either.
 """

@@ -1,72 +1,70 @@
 [[repos]]
 repo = "https://github.com/pre-commit/pre-commit-hooks"
-rev = "v5.0.0"
+rev = "v6.0.0"
 hooks = [
-  # A patch's blank context line is a single space, which these two would strip, and bun refuses the hunk then:
-  # frontend/patches holds bun's patchedDependencies exactly as `bun patch --commit` writes them.
+  # frontend/patches holds what `bun patch --commit` wrote. A patch's blank context line is a single space, and bun refuses
+  # a hunk that lost it.
   { id = "trailing-whitespace", exclude = "^frontend/patches/" },
   # Dagger rewrites dagger.lock on a call, and ends it with no newline.
   { id = "end-of-file-fixer", exclude = "^(frontend/patches/|dagger\\.lock$)" },
-  # chart/templates are Helm templates ({{ … }}), not parseable as plain YAML.
-  # deploy/ holds hand-applied manifests and fixture charts that may carry several objects in one
-  # file, the ordinary shape for a kubectl-applied bundle and the same multi-document rejection.
+  # A Helm template is no YAML before it is rendered, and a file under deploy/ may hold several objects.
   { id = "check-yaml", exclude = "^(chart/templates|operator/charts/[^/]+/templates|deploy)/" },
   { id = "check-toml" },
-  # Lockfiles are legitimately large and MUST be committed — the root uv.lock is already
-  # 501 KB and only slips past because this hook checks newly-added files by default.
-  # lance_docs/ is two upstream docs trees vendored whole (lance_docs/PROVENANCE.md), images included, and six of
-  # lance's diagrams are over the hook's 500 KB default.
+  # The hook refuses files over 500 KB: the vendored docs of Lance hold some, and a lock file can grow past it.
   { id = "check-added-large-files", exclude = "(^|/)(uv\\.lock|bun\\.lock)$|^lance_docs/" },
   { id = "check-merge-conflict" },
 ]
 
 [[repos]]
-repo = "https://github.com/astral-sh/ruff-pre-commit"
-rev = "v0.17.6"
-hooks = [
-  { id = "ruff-format" },
-  { id = "ruff", args = ["--fix"] },
-]
-
-[[repos]]
 repo = "https://github.com/compilerla/conventional-pre-commit"
-rev = "v4.3.0"
+rev = "v4.5.0"
 
 [[repos.hooks]]
 id = "conventional-pre-commit"
 stages = ["commit-msg"]
 args = ["feat", "fix", "docs", "refactor", "test", "chore", "perf", "ci", "build", "revert"]
 
+# `uv run --frozen` runs each Python tool at the version uv.lock pins, which is the one `make check` and CI run. Without
+# `env -u VIRTUAL_ENV`, uv warns in a worktree about the environment another checkout activated. A hook that names no stage
+# runs again on the commit message.
 [[repos]]
 repo = "local"
 
 [[repos.hooks]]
+id = "ruff-check"
+name = "ruff check"
+entry = "env -u VIRTUAL_ENV uv run --frozen ruff check --force-exclude --fix"
+language = "system"
+types_or = ["python", "pyi"]
+require_serial = true
+stages = ["pre-commit"]
+
+[[repos.hooks]]
+id = "ruff-format"
+name = "ruff format"
+entry = "env -u VIRTUAL_ENV uv run --frozen ruff format --force-exclude"
+language = "system"
+types_or = ["python", "pyi"]
+require_serial = true
+stages = ["pre-commit"]
+
+[[repos.hooks]]
 id = "ty-check"
 name = "ty type check"
-# `env -u VIRTUAL_ENV` is load-bearing in a WORKTREE, and its absence made this gate check the wrong
-# source tree. `uvx` honours an inherited VIRTUAL_ENV, and a shell activated in the main checkout
-# keeps pointing there after `cd` into a worktree — so ty resolved every workspace package from the
-# MAIN checkout's editable installs while reading the worktree's own files. Measured 2026-08-05: a
-# commit failed on a module member missing from a package, cited at its path in the main checkout, for
-# a symbol that exists in the worktree and not in main. Both failure directions are real: phantom errors
-# for anything added in the worktree, and silence for anything it broke. uv warns about the mismatch and ignores the
-# variable, so dropping it keeps the warning out of the hook's output.
-# `uv run --frozen`, never `uvx`: the gate runs the ty the root lock pins, the same one `make typecheck`
-# and `dagger call typecheck` run. `uvx ty` resolves the newest release, so a ty release could fail every
-# commit on code nobody had changed, while CI and the lock still answered with another version.
 entry = "env -u VIRTUAL_ENV uv run --frozen ty check"
 language = "system"
+# ty checks the whole workspace. `files` only decides whether it runs.
 pass_filenames = false
-# WHOLE-PROJECT check, but only when PYTHON is staged. `pass_filenames = false` is required — ty
-# resolves the workspace, not a file list — and without a `files` filter that made every commit pay a
-# full-project typecheck, including one-line edits to a markdown file. Measured 2026-09-10: of 109
-# commits in 24 hours, 80 touched only `open_lakehouse_diff_left.md`, and each ran the full check for
-# nothing. The filter decides whether the hook RUNS; when it does, it still checks everything, which
-# is the property that catches a Python change breaking a module it does not name.
 files = "\\.py$"
-# PRE-COMMIT ONLY. A hook that declares no stage runs at every stage, so this also fired at
-# `commit-msg`, where the only file is the message — reporting "no files to check ... Skipped" right
-# after it had really run, which reads exactly like the gate never running at all.
+stages = ["pre-commit"]
+
+[[repos.hooks]]
+id = "comment-history-gate"
+name = "comments say why, not what changed"
+# Judges the lines this commit adds, by docs/adr/0044-comments-carry-rationale-and-provenance-never-a-changelog.md.
+entry = "env -u VIRTUAL_ENV uv run --frozen python scripts/comment_history_gate.py --staged"
+language = "system"
+pass_filenames = false
 stages = ["pre-commit"]
 
 [[repos.hooks]]
@@ -75,19 +73,3 @@ name = "reject Co-Authored-By Claude"
 entry = "sh -c '! grep -qi \"co-authored-by.*claude\" \"$1\"' --"
 language = "system"
 stages = ["commit-msg"]
-
-[[repos.hooks]]
-id = "comment-history-gate"
-name = "comments carry rationale, not a changelog of the prose"
-# FORWARD ONLY, and `--staged` is the whole reason this is safe to turn on. The estate holds 35,279
-# lines of module prose (measured 2026-08-30, tokenize pass over packages/ + services/ src) and the
-# owner ruled it is NOT to be drained — so the gate reads the lines this commit ADDS and nothing else.
-# A whole-tree form would be red on its first run against prose nobody may touch, and a gate that is
-# red by construction is one everybody learns to pass with --no-verify.
-# The rule, and the two kinds of prose it deliberately protects, live in docs/adr/0044-comments-carry-rationale-and-provenance-never-a-changelog.md.
-entry = "uv run python scripts/comment_history_gate.py --staged"
-language = "system"
-pass_filenames = false
-# Pre-commit only, for the reason the ty hook above records: it reads the STAGED diff, so a second
-# pass at commit-msg re-reads the same diff and reports on it twice.
-stages = ["pre-commit"]

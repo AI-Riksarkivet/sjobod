@@ -604,7 +604,8 @@ def _may_have_become(old: pa.DataType, new: pa.DataType) -> bool:
             return _may_have_become(old.key_type, new.key_type) and _may_have_become(old.item_type, new.item_type)
         case (pa.ListType() | pa.LargeListType() | pa.FixedSizeListType(), pa.ListType() | pa.LargeListType() | pa.FixedSizeListType()):
             return _may_have_become(old.value_type, new.value_type)
-    return bool(old == new) or any(holds(old) and holds(new) for holds in _FAMILIES)
+        case _:
+            return bool(old == new) or any(holds(old) and holds(new) for holds in _FAMILIES)
 
 
 def _was_another(position: int, ids: Iterable[int], own: Iterable[tuple[int, int]]) -> bool:
@@ -715,7 +716,8 @@ def _gained_at_most(old: pa.DataType | None, new: pa.DataType | None) -> bool:
             return _gained_at_most(old.value_type, new.value_type)
         case (pa.MapType(), pa.MapType()):
             return _gained_at_most(old.key_type, new.key_type) and _gained_at_most(old.item_type, new.item_type)
-    return bool(old == new)
+        case _:
+            return bool(old == new)
 
 
 def _alike(column: _Column, asked: _Column) -> bool:

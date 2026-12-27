@@ -98,7 +98,7 @@ class CorrelationFilter(logging.Filter):
 
 
 #: Turns FastAPI's own telemetry off, for every app this library builds. Where the app factory's instrumentation is missing,
-#: FastAPI (0.165.0) would trace the requests itself and hide that it is.
+#: FastAPI (0.169.0) would trace the requests itself and hide that it is.
 FRAMEWORK_TELEMETRY_OFF: Final[TelemetryConfig] = {"tracing": False, "metrics": False, "logs": False}
 
 __all__ = [

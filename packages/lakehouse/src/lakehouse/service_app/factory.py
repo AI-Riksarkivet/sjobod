@@ -91,12 +91,12 @@ def _trace_every_request(app: FastAPI) -> None:
     """
     if not isinstance(trace.get_tracer_provider(), TracerProvider):
         trace.set_tracer_provider(TracerProvider())
-    # The mark the instrumentation (0.66b2) sets on an app it has instrumented; it offers no public answer for one app.
+    # The mark the instrumentation (0.67b2) sets on an app it has instrumented; it offers no public answer for one app.
     if not getattr(app, "_is_instrumented_by_opentelemetry", False):
         FastAPIInstrumentor.instrument_app(app, excluded_urls=_PROBE_URL, exclude_spans=["receive", "send"])
 
 
-#: What a process says of itself, each figure with the states it is split by. The instrumentation's own default (0.66b2) also
+#: What a process says of itself, each figure with the states it is split by. The instrumentation's own default (0.67b2) also
 #: reads the whole host, which is the node's to report.
 _PROCESS_FIGURES: Final[frozendict[str, list[str] | None]] = frozendict(
     {
@@ -123,7 +123,7 @@ def _served(
 
     The previous SIGTERM handler is put back before the service's lifespan is torn down, so the drain flag is only ever set
     while everything the service holds is still open. The telemetry is flushed last, so that it holds the teardown's own:
-    uvicorn (0.54.0) ends its process by the SIGTERM it took, which runs no exit hook of the SDK.
+    uvicorn (0.58.0) ends its process by the SIGTERM it took, which runs no exit hook of the SDK.
     """
 
     @asynccontextmanager

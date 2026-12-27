@@ -18,9 +18,9 @@ have() { command -v "$1" >/dev/null 2>&1; }
 # frontend/package.json, and its digests come from that release's SHASUMS256.txt. uv's digest is that of
 # https://astral.sh/uv/<version>/install.sh.
 BUN_VERSION="1.4.4"
-UV_VERSION="0.13.10"
-PREK_VERSION="0.5.3"
-UV_INSTALLER_SHA256="51781aafe6950cc659f79873e1bdca55fbb9da6e0ef650bf98093a0f0aaaf453"
+UV_VERSION="0.14.0"
+PREK_VERSION="0.6.2"
+UV_INSTALLER_SHA256="1cf969be5fcc047c827961e3d01261692caa370a456a3c422cdb1e8baed247f3"
 
 stage "What must be here already"
 say "The estate runs on k3s, which is installed with sudo. Docker runs the Dagger engine and nothing else."

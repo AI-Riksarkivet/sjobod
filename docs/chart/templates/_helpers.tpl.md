@@ -181,22 +181,22 @@ The SDK's default also takes a caller's `baggage` header, and sends it on with e
 ## `- { name: OTEL_PYTHON_DISABLED_INSTRUMENTATIONS, value: "fastapi,sqlalchemy,system_metrics" }`
 
 The service starts all three itself: on its FastAPI app, where it leaves the probes out, on its database engines, and on its
-own process. The launcher's instrumentation (0.66b2) would trace every other app of the process too, probes included, would
-log an error at each start because it does not accept SQLAlchemy 2.1, and would report the whole host from every pod.
+own process. The launcher's instrumentation (0.67b2) would trace every other app of the process too, probes included, would
+count each connection of the database pool a second time, and would report the whole host from every pod.
 
 ## `- { name: OTEL_PYTHON_SDK_INTERNAL_METRICS_ENABLED, value: "true" }`
 
 Off by default. With it the SDK counts the spans and log records it dropped on a full queue
 (`otel.sdk.processor.{span,log}.processed` with `error.type="queue_full"`) and each export
 (`otel.sdk.exporter.{span,log,metric_data_point}.exported`). An export that got no answer carries `error.type` there. One the
-gateway refused does not (opentelemetry-sdk 1.45.2): it is counted like one that was taken, and only
+gateway refused does not (opentelemetry-sdk 1.46.2): it is counted like one that was taken, and only
 `otel.sdk.exporter.operation.duration` tells them apart, by `http.response.status_code`, which an export that was taken
 does not carry.
 
 ## `- { name: OTEL_SEMCONV_STABILITY_OPT_IN, value: "http" }`
 
 Without it the instrumentation reports `http.server.duration` in milliseconds under old label names, and the alert rules
-and dashboards match nothing (opentelemetry-instrumentation-fastapi 0.66b2). It is read when the process starts.
+and dashboards match nothing (opentelemetry-instrumentation-fastapi 0.67b2). It is read when the process starts.
 
 ## `{{- define "lance.preStop" -}}`
 
@@ -282,7 +282,7 @@ policy by the token's subject ignores it.
 ## `{{- define "lance.objectStoreCa" -}}`
 
 Two variables name the same file. boto3 reads `SJOBOD_S3_CA_BUNDLE`, while pylance and pyarrow read only `SSL_CERT_FILE`
-(pylance 15.0.0, pyarrow 26.0.1). `SSL_CERT_FILE` replaces the trusted roots of the whole process, the connection to
+(pylance 15.0.0, pyarrow 27.0.0). `SSL_CERT_FILE` replaces the trusted roots of the whole process, the connection to
 Postgres included, so the bundle must also hold the public roots.
 
 ## `{{- define "lance.saVerifier" -}}`

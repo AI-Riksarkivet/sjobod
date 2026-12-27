@@ -1077,11 +1077,12 @@ def _account(
 
 
 def _with_descendants(branches: set[str], forks: Mapping[str, _Reference]) -> set[str]:
-    closed, frontier = set(branches), list(branches)
+    closed: set[str] = set(branches)
+    frontier = list(branches)
     while frontier:
         parent = frontier.pop()
         children = {name for name, fork in forks.items() if fork[0] == parent} - closed
-        closed |= children
+        closed.update(children)
         frontier.extend(children)
     return closed
 

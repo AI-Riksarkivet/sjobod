@@ -2,7 +2,7 @@
 # build context is the repository root.
 
 # ── builder ──────────────────────────────────────────────────────────────────
-FROM ghcr.io/astral-sh/uv:python3.15-trixie-slim@sha256:3ee10471b12b57f6f86d03f68c44fbd4bb8d5540efa25ab3b89159e1216b1a70 AS builder
+FROM ghcr.io/astral-sh/uv:python3.15-trixie-slim@sha256:864fec3566dc96fed76c6cc5aeb3b7d4f508f857b9ab976f418afcc502baafcf AS builder
 
 ENV UV_LINK_MODE=copy \
     UV_COMPILE_BYTECODE=1 \
@@ -35,7 +35,7 @@ RUN uv sync --locked --no-dev --no-editable --no-cache \
 RUN find / -xdev -perm /6000 -type f -exec chmod a-s {} + 2>/dev/null || true
 
 # ── final ────────────────────────────────────────────────────────────────────
-FROM python:3.15-slim-trixie@sha256:63bb298d2b7b88f176f51b5189f54ce6535c997682ea70885d2132f5d473a8a5 AS final
+FROM python:3.15-slim-trixie@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS final
 
 ARG BUILD_DATE
 ARG VCS_REF
@@ -67,7 +67,7 @@ ENV PATH="/opt/venv/bin:$PATH" \
 # OpenBLAS (numpy) and pyarrow size their thread pools to the CPUs of the node, whatever the pod's quota. Both read this
 # variable. The pool gate below checks them.
 ENV OMP_NUM_THREADS=1
-# libpq reads the trust store of `sslrootcert=system` through the OpenSSL psycopg-binary bundles (3.3.9), whose built-in
+# libpq reads the trust store of `sslrootcert=system` through the OpenSSL psycopg-binary bundles (3.3.11), whose built-in
 # directory does not exist here. Without this variable, Postgres's certificate is refused.
 ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 # At Lance's default level, a `lance::error` line quotes the value of a row whose cast failed (pylance 15.0.0). Lance reads

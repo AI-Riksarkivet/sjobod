@@ -113,3 +113,5 @@ def test_the_main_branch_named_is_answered_as_main(table: tuple[TestClient, str]
             assert named.content == client.post(f"{_T}{path}", json=body).content
         case "dropping_id_idx":
             assert [index.name for index in lance.dataset(location).describe_indices()] == []
+        case _:
+            assert answered == "timed", f"no answer is called {answered!r}"

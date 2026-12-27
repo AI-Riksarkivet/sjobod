@@ -123,10 +123,11 @@ _DOOMED = f"""
 import asyncio, logging, socket, sys
 from lakehouse.events.bus import BusSettings
 from lakehouse.process.supervision import Supervisor
-from opentelemetry._logs import set_logger_provider
-from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
-from opentelemetry.sdk._logs import LoggerProvider, LoggingHandler
-from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+from opentelemetry.exporter.otlp.proto.http.log_exporter import OTLPLogExporter
+from opentelemetry.instrumentation.logging.handler import LoggingHandler
+from opentelemetry.logs import set_logger_provider
+from opentelemetry.sdk.logs import LoggerProvider
+from opentelemetry.sdk.logs.export import BatchLogRecordProcessor
 from maintenance.services.queue import TaskQueue
 from maintenance.services.queue_worker import Worker
 

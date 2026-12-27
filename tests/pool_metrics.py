@@ -50,6 +50,8 @@ def exported_pools(reader: InMemoryMetricReader) -> dict[str, ExportedPool]:
                     pool.credential_issued = int(point.value)
                 case "database.credential.refresh", NumberDataPoint():
                     pool.credential_refresh = int(point.value)
+                case _:
+                    continue  # a metric `ExportedPool` does not hold
     return pools
 
 

@@ -126,7 +126,7 @@ class SecretStoreSettings(BaseSettings):
 def fits_a_header(credential: str) -> bool:
     """Whether `credential` is visible ASCII, which an HTTP header carries as it stands.
 
-    Ask before sending one: httpx (0.28.1) quotes a header value it refuses in its error, which would put the credential in
+    Ask before sending one: httpx (0.29.0) quotes a header value it refuses in its error, which would put the credential in
     the log.
     """
     return _HEADER_SAFE.fullmatch(credential) is not None
@@ -547,7 +547,7 @@ class SecretStore:
         return Retrying(
             retry=retry_if_exception_type(_NOT_SERVED),
             stop=stop_after_attempt(retries) | stop_when_event_set(self._closed),
-            wait=wait_exponential_jitter(initial=backoff, max=_LONGEST_BACKOFF_SECONDS),
+            wait=wait_exponential_jitter(multiplier=backoff, max=_LONGEST_BACKOFF_SECONDS),
             sleep=sleep_using_event(self._closed),
             before_sleep=before_sleep_log(log, logging.WARNING),
             reraise=True,

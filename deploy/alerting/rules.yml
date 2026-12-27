@@ -574,7 +574,7 @@ groups:
             list the service's ServiceAccount.
 
       # The SDK counts what it could not hand over, by the class of the failure. A loss series is born at its first loss,
-      # hence each counter's second arm. The Python SDK (1.45.2) counts an export the gateway refused as exported, so the last
+      # hence each counter's second arm. The Python SDK (1.46.2) counts an export the gateway refused as exported, so the last
       # two arms read the export's duration by status code, where the Go SDK gives an export that was taken its 200. Metric
       # points are left out: a failed export of cumulative figures loses nothing the next one does not carry.
       - alert: TelemetryLost
@@ -1113,7 +1113,7 @@ groups:
             Runbook: docs/runbooks/RUNBOOK-oncall.md#a-tenant-resource-is-not-ready
 
   # These series exist only with `OTEL_SEMCONV_STABILITY_OPT_IN=http`, which the chart sets (`lance.otelEnv`). Without it
-  # opentelemetry-instrumentation-fastapi 0.66b2 emits `http.server.duration` in milliseconds and these rules match nothing.
+  # opentelemetry-instrumentation-fastapi 0.67b2 emits `http.server.duration` in milliseconds and these rules match nothing.
   - name: lance-http
     rules:
 

@@ -7,7 +7,7 @@ is at fault (503, audited `verifier_unavailable`, the fault itself in the servic
 third type reaches the door's `except Exception` branch and is answered 500, so each
 503 case below also pins that its raise site uses the subclass the door catches.
 
-On PyJWT 2.15.1 / httpx 0.28.1, these paths reach the door as a type outside PyJWT's own taxonomy unless `oidc.py`
+On PyJWT 2.15.1 / httpx 0.29.0, these paths reach the door as a type outside PyJWT's own taxonomy unless `oidc.py`
 classifies them:
 
 * a discovery document or a key set that is not JSON (a proxy's sign-in page), or nested past pydantic-core's own JSON
