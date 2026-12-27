@@ -419,11 +419,11 @@ watch, and a process killed with a batch unsent loses that minute's count with i
 
 | Component | Version | Service | Role |
 |---|---|---|---|
-| **OTel Collector** (the gateway) | contrib 0.157.0 | `otel-collector.observability:4318` (OTLP/HTTP), `:4317` (OTLP/gRPC) | Admits an export on 4318 only with a token of the audience from the cluster's issuer (oidc extension), routes `lance.audit` to GreptimeDB's `lance_audit`, tails pod logs, scrapes OpenFGA; 4317 takes OpenFGA's traces and feeds no log pipeline (`deploy/fixtures/observability/docs/collector.yaml.md`) |
-| **GreptimeDB** | `greptimedb-standalone` 0.4.5 (app 1.1.1) | `greptimedb.observability:4000` | Metrics/logs/traces store on a local volume: OTLP at `/v1/otlp`, PromQL at `/v1/prometheus`, SQL at `/v1/sql`; a retention Job sets the database and audit-table TTLs |
-| **Perses** | 0.22.0 | `perses.observability:8080` | Sjöbod's dashboards-as-code over GreptimeDB's PromQL |
-| **vmalert** | v1.106.1 | `observability-vmalert:8880` | Evaluates `deploy/alerting/rules.yml` (passed with `--set-file`) |
-| **Alertmanager** | v0.28.0 | `observability-alertmanager:9093` | Groups and holds firing alerts (no receiver: pages nowhere) |
+| **OTel Collector** (the gateway) | contrib 0.167.0 | `otel-collector.observability:4318` (OTLP/HTTP), `:4317` (OTLP/gRPC) | Admits an export on 4318 only with a token of the audience from the cluster's issuer (oidc extension), routes `lance.audit` to GreptimeDB's `lance_audit`, tails pod logs, scrapes OpenFGA; 4317 takes OpenFGA's traces and feeds no log pipeline (`deploy/fixtures/observability/docs/collector.yaml.md`) |
+| **GreptimeDB** | `greptimedb-standalone` 1.3.6 (app 1.3.3) | `greptimedb.observability:4000` | Metrics/logs/traces store on a local volume: OTLP at `/v1/otlp`, PromQL at `/v1/prometheus`, SQL at `/v1/sql`; a retention Job sets the database and audit-table TTLs |
+| **Perses** | 0.24.2 (app 0.55.2) | `perses.observability:8080` | Sjöbod's dashboards-as-code over GreptimeDB's PromQL |
+| **vmalert** | v1.159.0 | `observability-vmalert:8880` | Evaluates `deploy/alerting/rules.yml` (passed with `--set-file`) |
+| **Alertmanager** | v0.35.1 | `observability-alertmanager:9093` | Groups and holds firing alerts (no receiver: pages nowhere) |
 
 **App instrumentation:** the chart launches each lakehouse service under `opentelemetry-instrument` when telemetry is
 on, which wires the SDK, the logs and the HTTP clients. The app factory instruments the rest: each request the cluster

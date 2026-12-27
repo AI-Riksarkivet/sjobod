@@ -168,7 +168,7 @@ def record_trash_purge(
 
     Every point carries `dry_run`, since a preview counts its refusals as a real run does.
     """
-    # A string: GreptimeDB v1.1.1 drops a boolean attribute, which would merge the two series.
+    # A string: GreptimeDB before 1.3.0 drops a boolean attribute, which would merge the two series.
     attributes = {"lance.maintenance.dry_run": "true" if dry_run else "false"}
     planned_by_kind = planned_by_kind or {}
     for kind in _KINDS:

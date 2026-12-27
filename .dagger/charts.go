@@ -12,7 +12,7 @@ const chartsBaseImage = "debian:trixie-slim"
 
 // greptimeImage is the GreptimeDB the observability fixture runs (deploy/fixtures/observability). Move both together:
 // the alert drill checks the rules against this engine.
-const greptimeImage = "docker.io/greptime/greptimedb:v1.1.1"
+const greptimeImage = "docker.io/greptime/greptimedb:v1.3.3"
 
 // helmVersion is also the helm scripts/k3s-install.sh puts on a new computer, where `make k3s-up` passes
 // --take-ownership: helm has that flag from 3.17.0.

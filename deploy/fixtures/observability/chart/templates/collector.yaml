@@ -52,7 +52,7 @@ spec:
       securityContext: { runAsNonRoot: true, runAsUser: 65534, fsGroup: 65534, seccompProfile: { type: RuntimeDefault } }
       initContainers:
         - name: cluster-keys
-          image: {{ $c.keysImage }}
+          image: {{ .Values.curlImage }}
           imagePullPolicy: IfNotPresent
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } }
           resources: { requests: { cpu: 10m, memory: 16Mi }, limits: { cpu: 100m, memory: 64Mi } }
@@ -192,7 +192,7 @@ data:
         check_interval: 1s
         limit_mib: 400
         spike_limit_mib: 100
-      k8sattributes:
+      k8s_attributes:
         auth_type: serviceAccount
         passthrough: false
         extract:
@@ -224,23 +224,22 @@ data:
         logs:
           log_record:
             - 'instrumentation_scope.name == "lance.audit"'
-      deltatocumulative: {}
-      batch: {}
+      delta_to_cumulative: {}
     exporters:
-      otlphttp/traces:
+      otlp_http/traces:
         endpoint: {{ $store | quote }}
         headers: { x-greptime-db-name: {{ .Values.store.dbName | quote }}, x-greptime-pipeline-name: greptime_trace_v1 }
-        sending_queue: { enabled: true, storage: file_storage, queue_size: 500 }
+        sending_queue: { enabled: true, storage: file_storage, sizer: bytes, queue_size: 268435456, batch: { sizer: items } }
         retry_on_failure: { enabled: true, initial_interval: 5s, max_interval: 30s, max_elapsed_time: 300s }
-      otlphttp/audit:
+      otlp_http/audit:
         endpoint: {{ $store | quote }}
         headers: { x-greptime-db-name: {{ .Values.store.dbName | quote }}, x-greptime-log-table-name: {{ .Values.store.auditTable | quote }} }
-        sending_queue: { enabled: true, storage: file_storage, queue_size: 500 }
+        sending_queue: { enabled: true, storage: file_storage, sizer: bytes, queue_size: 268435456, batch: { sizer: items } }
         retry_on_failure: { enabled: true, initial_interval: 5s, max_interval: 30s, max_elapsed_time: 300s }
-      otlphttp:
+      otlp_http:
         endpoint: {{ $store | quote }}
         headers: { x-greptime-db-name: {{ .Values.store.dbName | quote }} }
-        sending_queue: { enabled: true, storage: file_storage, queue_size: 500 }
+        sending_queue: { enabled: true, storage: file_storage, sizer: bytes, queue_size: 268435456, batch: { sizer: items } }
         retry_on_failure: { enabled: true, initial_interval: 5s, max_interval: 30s, max_elapsed_time: 300s }
     connectors:
       # AuditRecordsNotReachingTheTrail compares this count with what the services say they emitted.
@@ -253,19 +252,19 @@ data:
       pipelines:
         traces:
           receivers: [otlp, otlp/platform]
-          processors: [memory_limiter, k8sattributes, batch]
-          exporters: [otlphttp/traces]
+          processors: [memory_limiter, k8s_attributes]
+          exporters: [otlp_http/traces]
         metrics:
           receivers: [otlp, prometheus, count/audit]
           # The count connector emits a delta sum per batch; the rules read a counter's increase.
-          processors: [memory_limiter, k8sattributes, deltatocumulative, batch]
-          exporters: [otlphttp]
+          processors: [memory_limiter, k8s_attributes, delta_to_cumulative]
+          exporters: [otlp_http]
         logs:
           receivers: [otlp, file_log]
-          processors: [memory_limiter, attributes/sender, k8sattributes, filter/drop_app_file_logs, filter/drop_audit, batch]
-          exporters: [otlphttp]
+          processors: [memory_limiter, attributes/sender, k8s_attributes, filter/drop_app_file_logs, filter/drop_audit]
+          exporters: [otlp_http]
         logs/audit:
           receivers: [otlp]
-          processors: [memory_limiter, attributes/sender, k8sattributes, filter/audit_only, batch]
-          exporters: [otlphttp/audit, count/audit]
+          processors: [memory_limiter, attributes/sender, k8s_attributes, filter/audit_only]
+          exporters: [otlp_http/audit, count/audit]
 {{- end }}

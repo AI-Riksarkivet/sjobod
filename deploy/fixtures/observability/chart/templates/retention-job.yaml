@@ -27,7 +27,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: set-ttl
-          image: curlimages/curl:8.10.1
+          image: {{ .Values.curlImage }}
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
@@ -44,7 +44,7 @@ spec:
               DB='{{ .Values.store.dbName }}'
               TTL='{{ .Values.store.retention }}'
               echo "waiting for GreptimeDB at $GT ..."
-              until curl -sf "$GT/health" >/dev/null 2>&1; do sleep 3; done
+              until curl -sf "$GT/v1/health" >/dev/null 2>&1; do sleep 3; done
               echo "setting $DB database ttl=$TTL"
               curl -sf "$GT/v1/sql?db=$DB" \
                 --data-urlencode "sql=ALTER DATABASE $DB SET 'ttl'='$TTL'" \

@@ -7,8 +7,8 @@ Usage:
     uv run python scripts/alert_rules_drill.py                # finds the k3s ClusterIP
     SJOBOD_GREPTIME_URL=http://host:4000 uv run python scripts/alert_rules_drill.py
 
-Exits 0 when at least one rule evaluates and none is refused, 1 when a rule is refused or none evaluates, and 2 when no
-store is reachable. A rule over a metric the store has never seen is inconclusive: it is listed, and does not fail the run.
+Exits 0 when the store evaluates every rule, 1 when it refuses one, and 2 when no store is reachable. A rule over a metric
+the store has never seen evaluates to nothing.
 """
 
 import http.client
@@ -58,10 +58,6 @@ def alert_rules() -> list[tuple[str, str]]:
     return [(rule["alert"], str(rule["expr"])) for group in doc["groups"] for rule in group.get("rules", []) if "alert" in rule]
 
 
-#: GreptimeDB cannot plan a `histogram_quantile` over a metric with no data and answers with this, for a correct expression.
-_ABSENT_SERIES = "No field named"
-
-
 def evaluate(base: str, expr: str) -> tuple[bool, str]:
     query = urllib.parse.urlencode({"query": expr})
     url = f"{base}/v1/prometheus/api/v1/query?{query}"
@@ -96,22 +92,14 @@ def main() -> int:
         return 1
 
     verdicts = [(name, evaluate(base, expr)) for name, expr in rules]
-    failures = [(name, why) for name, (ok, why) in verdicts if not ok and _ABSENT_SERIES not in why]
-    inconclusive = [name for name, (ok, why) in verdicts if not ok and _ABSENT_SERIES in why]
+    failures = [(name, why) for name, (ok, why) in verdicts if not ok]
     print(f"alert-rules-drill: replayed {len(rules)} rules against {base}")
-    if inconclusive:
-        print(f"  {len(inconclusive)} rule(s) INCONCLUSIVE here — the metric has no series in this store, so the engine cannot plan it:")
-        for name in inconclusive:
-            print(f"    ? {name}")
     if failures:
         print(f"  {len(failures)} rule(s) the production engine REFUSES — they can never fire:")
         for name, why in failures:
             print(f"    - {name}: {why}")
         return 1
-    if len(inconclusive) == len(rules):
-        print("  NO rule reached a verdict: the store planned none of them, so the engine accepted nothing this run could see")
-        return 1
-    print("  all evaluable" if not inconclusive else "  every rule the store can plan is evaluable")
+    print("  all evaluable")
     return 0
 
 

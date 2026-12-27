@@ -101,7 +101,7 @@ def pipeline_run() -> Iterator[dict[str, Any]]:
         pytest.skip("set LANCE_E2E_CATALOG_URL / _GREPTIME_URL (see module docstring)")
     probes = (
         ("catalog", CATALOG, "/livez"),
-        ("greptime", GREPTIME, "/health"),
+        ("greptime", GREPTIME, "/v1/health"),
     )
     for name, url, probe in probes:
         skip_unless_live(f"{url.rstrip('/')}{probe}", what=name)

@@ -604,7 +604,7 @@ groups:
             Runbook: docs/runbooks/RUNBOOK-oncall.md#alerts-by-name
 
       # With no admitted series the rule above has nothing to compare and stays quiet. `absent()` stands in a rule of its own
-      # because GreptimeDB answers 500 to it inside a set operator.
+      # because GreptimeDB refuses it inside a set operator while the metric has a series (`Cannot find column`, 1.3.3).
       - alert: AuditAdmissionsUncounted
         expr: absent(audit_records_admitted_total)
         for: 30m

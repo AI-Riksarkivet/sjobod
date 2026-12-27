@@ -42,7 +42,7 @@ def _severity(line: str, parsers: list[dict[str, Any]]) -> str | None:
 
 
 def test_each_programs_line_gets_the_severity_it_states() -> None:
-    """The real collector (contrib 0.157.0) answered these severities for these lines with this render's own reader."""
+    """The real collector (contrib 0.167.0) answered these severities for these lines with this render's own reader."""
     rendered = render_fixture("observability", own_templates=True)
     [config] = [doc for doc in rendered if doc["kind"] == "ConfigMap" and doc["metadata"]["name"] == "otel-collector"]
     [text] = config["data"].values()

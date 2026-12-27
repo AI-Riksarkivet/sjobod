@@ -1,8 +1,4 @@
-"""`scripts/alert_rules_drill.py` asks the metrics store to run every alert rule.
-
-A rule about a metric the store has never seen cannot be judged, which is not a failure. When that is true of every rule,
-the run has shown nothing and must fail.
-"""
+"""`scripts/alert_rules_drill.py` asks the metrics store to run every alert rule, and fails when it refuses one."""
 
 import json
 import subprocess
@@ -16,14 +12,14 @@ import pytest
 
 
 _ROOT = Path(__file__).resolve().parents[2]
-_ABSENT = json.dumps({"status": "error", "error": 'No field named "sum(prom_rate(x))"'}).encode()
+_REFUSED = json.dumps({"status": "error", "error": 'No field named "sum(prom_rate(x))"'}).encode()
 _EVALUATED = json.dumps({"status": "success", "data": {"resultType": "vector", "result": []}}).encode()
 
 
 class _Store(ThreadingHTTPServer):
-    """Evaluates the first `evaluable` queries, and answers the rest as GreptimeDB does for a metric it has never seen."""
+    """Refuses the first `refusing` queries and evaluates the rest."""
 
-    evaluable = 0
+    refusing = 0
     answered = 0
 
 
@@ -31,10 +27,10 @@ class _Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         store = self.server
         assert isinstance(store, _Store)
-        evaluated = store.answered < store.evaluable
+        refused = store.answered < store.refusing
         store.answered += 1
-        body = _EVALUATED if evaluated else _ABSENT
-        self.send_response(200 if evaluated else 400)
+        body = _REFUSED if refused else _EVALUATED
+        self.send_response(400 if refused else 200)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -56,14 +52,14 @@ def store() -> Iterator[_Store]:
 
 
 @pytest.mark.parametrize(
-    ("evaluable", "exit_code"),
+    ("refusing", "exit_code"),
     [
-        pytest.param(0, 1, id="no-rule-reached-a-verdict"),
-        pytest.param(1, 0, id="one-rule-evaluated"),
+        pytest.param(1, 1, id="one-rule-refused"),
+        pytest.param(0, 0, id="every-rule-evaluated"),
     ],
 )
-def test_the_drill_fails_only_when_no_rule_reached_a_verdict(store: _Store, evaluable: int, exit_code: int) -> None:
-    store.evaluable = evaluable
+def test_the_drill_fails_when_the_store_refuses_a_rule(store: _Store, refusing: int, exit_code: int) -> None:
+    store.refusing = refusing
     host, port = store.server_address[:2]
 
     done = subprocess.run(
@@ -76,5 +72,5 @@ def test_the_drill_fails_only_when_no_rule_reached_a_verdict(store: _Store, eval
         check=False,
     )
 
-    inconclusive = [line.strip() for line in done.stdout.splitlines() if line.strip().startswith("? ")]
-    assert (done.returncode, len(inconclusive)) == (exit_code, store.answered - evaluable), done.stdout + done.stderr
+    refused = [line for line in done.stdout.splitlines() if line.startswith("    - ")]
+    assert (done.returncode, len(refused)) == (exit_code, refusing), done.stdout + done.stderr

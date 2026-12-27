@@ -20,7 +20,7 @@ import (
 const (
 	kubeAPIServerImage = "registry.k8s.io/kube-apiserver:v1.37.3"
 	etcdImage          = "registry.k8s.io/etcd:3.6.9-0"
-	collectorImage     = "otel/opentelemetry-collector-contrib:0.157.0"
+	collectorImage     = "otel/opentelemetry-collector-contrib:0.167.0"
 	golangciLintImage  = "golangci/golangci-lint:v2.15.0"
 )
 
