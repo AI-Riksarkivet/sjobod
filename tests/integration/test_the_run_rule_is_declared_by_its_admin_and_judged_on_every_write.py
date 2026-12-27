@@ -83,7 +83,7 @@ def test_only_the_projects_admin_declares_or_drops_the_run_rule(grants: Governed
     client = grants.client
     grants.act_as("bob")
     _refused(client.post(f"/v1/namespace/{SALES}/create", json={"properties": RULE}), 15)
-    assert _top_level(client, SALES) == 200, "bob may still create the namespace without declaring the rule"
+    assert _top_level(client, SALES, {"team": "sales"}) == 200, "bob may still create the namespace, with a property that is not the rule"
     _refused(client.post(f"/v1/namespace/{WAREHOUSE}$sales$lane/create", json={"properties": RULE}), 15)
 
     grants.act_as("alice")
