@@ -100,7 +100,9 @@
 	const namespaces = $derived.by(() => {
 		if (tables === null || listedNamespaces === undefined || deactivated === undefined) return [];
 		const found = new Set([...listedNamespaces, ...tables.flatMap((t) => namespacesAbove(t.name))]);
-		return [...found].filter((ns) => !deactivated.has(warehouseOf(ns))).sort();
+		return [...found]
+			.filter((ns) => !deactivated.has(warehouseOf(ns)))
+			.sort((a, b) => a.localeCompare(b));
 	});
 	$effect(() => {
 		judge(namespaces.map((id) => ({ kind: 'namespace' as const, id, relations: [CREATE] })));

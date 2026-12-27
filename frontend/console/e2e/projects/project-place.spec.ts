@@ -197,7 +197,7 @@ test('the tree stands beside the page, is read one level per expand, and moves n
 	page,
 }) => {
 	// Enough tables that the last one lies below the window.
-	const tables = [...Array.from({ length: 60 }, (_, i) => `filler_${i}`), 'orders'];
+	const tables = ['Invoices', ...Array.from({ length: 60 }, (_, i) => `filler_${i}`), 'orders'];
 	await seed(page, {
 		'GET /management/v1/me': { ...ME_ADMIN, projects: [{ project: 'acme', role: 'admin' }] },
 		'GET /management/v1/projects': {
@@ -217,7 +217,7 @@ test('the tree stands beside the page, is read one level per expand, and moves n
 			warehouses: [{ id: 'beta-wh', bucket: 'beta', status: 'active' }],
 			admins: [],
 		},
-		'GET /v1/namespace/acme-wh/list': { namespaces: ['bronze'] },
+		'GET /v1/namespace/acme-wh/list': { namespaces: ['Zinc', 'bronze'] },
 		'GET /v1/namespace/acme-wh%24bronze/list': { namespaces: [] },
 		'GET /v1/namespace/acme-wh%24bronze/table/list': { tables },
 	});
@@ -260,6 +260,13 @@ test('the tree stands beside the page, is read one level per expand, and moves n
 	await expect(page).toHaveURL(/\/projects\/acme\/warehouses$/);
 	const orders = tree.getByRole('treeitem', { name: 'orders', exact: true });
 	await expect(orders).toHaveAttribute('href', '/projects/acme/tables/acme-wh%24bronze%24orders');
+	const names = await tree.getByRole('treeitem').allTextContents();
+	expect(names.map((name) => name.trim()).slice(-4)).toEqual([
+		'Invoices',
+		'orders',
+		'Zinc',
+		'cold-wh',
+	]);
 	expect(await members.boundingBox()).toEqual(place);
 	// Opening one row reads no other row again, however long ago that one was read.
 	const readSoFar = readsUnder('acme-wh');

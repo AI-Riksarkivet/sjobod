@@ -71,7 +71,7 @@ test('a person declares a table in a namespace they choose, and the list shows i
 	page,
 }) => {
 	// No table lies in `empty`, so only the warehouse's own listing names it.
-	await seed(page, { 'GET /v1/namespace/acme/list': { namespaces: ['db1', 'empty'] } });
+	await seed(page, { 'GET /v1/namespace/acme/list': { namespaces: ['Zinc', 'db1', 'empty'] } });
 	await page.goto('/projects/acme/tables');
 	await expect(page.getByRole('link', { name: 'existing', exact: true })).toBeVisible();
 	// Set before the click, because the page reads the list again as part of the write.
@@ -87,6 +87,7 @@ test('a person declares a table in a namespace they choose, and the list shows i
 	const dialog = page.getByRole('dialog', { name: 'Declare table' });
 	await expect(dialog).toContainText('An empty namespace inside another one is not listed');
 	await dialog.getByLabel('Namespace').click();
+	await expect(page.getByRole('option')).toHaveText(['acme › db1', 'acme › empty', 'acme › Zinc']);
 	await page.getByRole('option', { name: 'acme › empty' }).click();
 	await dialog.getByLabel('Table name').fill('used');
 	await dialog.getByRole('button', { name: 'Declare', exact: true }).click();
