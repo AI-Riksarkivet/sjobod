@@ -10,7 +10,7 @@ import (
 
 // rustfsImage is the object store of the lanes, the development fixture's pin (deploy/fixtures/rustfs/chart/values.yaml).
 // A pin must take pyarrow's multipart upload, which 1.0.0-alpha.60 refused with `XAmzContentSHA256Mismatch`.
-const rustfsImage = "rustfs/rustfs:1.0.3@sha256:9ca9559533b537d10482fe923288b676ad08f92a7069d9a17327fbae3cab688b"
+const rustfsImage = "rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c"
 
 // rustfsUser is the image's own user, which must own a cache volume mounted at the data path, or the server stops at boot
 // with `Permission denied (os error 13)`.
@@ -33,7 +33,7 @@ func (m *Sjobod) RustfsProvisioning(
 	if err != nil {
 		return "", err
 	}
-	// RustFS 1.0.3 refuses a bucket's event configuration while it has no notify target.
+	// RustFS 1.0.7 refuses a bucket's event configuration while it has no notify target.
 	bus := dag.Container().From(natsImage).WithExposedPort(4222).AsService()
 	store := dag.Container().
 		From(rustfsImage).
@@ -93,7 +93,11 @@ func (m *Sjobod) RustfsLifecycle(
 		return "", err
 	}
 
-	catalog := onLaneRustfs(database.attach(m.Image(src, "rest-catalog", "", "", "", nil, "")), rustfs, identity).AsService()
+	// The catalog names a table's directory by its uuid, so the root carries the space. A list request sends it as `+` and an
+	// object request as `%20`, and the store must verify the signature of both.
+	catalog := onLaneRustfs(database.attach(m.Image(src, "rest-catalog", "", "", "", nil, "")), rustfs, identity).
+		WithEnvVariable("LANCE_REST_ROOT", "s3://lance-catalog/a root").
+		AsService()
 
 	return m.base(src).
 		WithServiceBinding("catalog", catalog).

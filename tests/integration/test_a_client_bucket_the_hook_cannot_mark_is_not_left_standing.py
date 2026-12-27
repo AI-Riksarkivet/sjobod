@@ -1,7 +1,7 @@
 """`scripts/rustfs_admin.py` creates a client's bucket and then marks it. When the mark fails it removes the bucket, because
 every later run refuses an unmarked one.
 
-The store is moto with a tagging call that fails once: RustFS 1.0.3 refuses no tag value, so it cannot stage this.
+The store is moto with a tagging call that fails once, since a tag value a store refuses would fail the next run too.
 """
 
 import uuid

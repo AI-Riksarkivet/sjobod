@@ -141,7 +141,7 @@ class AdminClient:
         from botocore.auth import S3SigV4Auth
         from botocore.awsrequest import AWSRequest
 
-        # RustFS 1.0.3 answers a bare `?` with 400 "failed to decode query".
+        # RustFS 1.0.7 answers a bare `?` with 400 "failed to decode query".
         url = f"{self._endpoint}{ADMIN_PREFIX}/{operation}" + (f"?{urllib.parse.urlencode(query)}" if query else "")
         for attempt in range(1, ADMIN_ATTEMPTS + 1):
             request = AWSRequest(method=method, url=url, data=body, headers={"Content-Type": "application/json"})
@@ -210,7 +210,7 @@ def _ensure_buckets(client: S3Client, buckets: Sequence[str]) -> None:
 def _ensure_client_buckets(client: S3Client, owners: dict[str, str]) -> None:
     """Create and mark each client's missing bucket, or refuse one that exists without its client's mark.
 
-    RustFS 1.0.3 answers CreateBucket on an existing bucket with success, so HeadBucket is asked first.
+    RustFS 1.0.7 answers CreateBucket on an existing bucket with success, so HeadBucket is asked first.
     """
     from botocore.exceptions import ClientError
 

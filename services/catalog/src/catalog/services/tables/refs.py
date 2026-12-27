@@ -65,7 +65,7 @@ __all__ = [
 ]
 
 
-#: The longest file name a store takes, in bytes. RustFS 1.0.3 refuses one of 256.
+#: The longest file name a store takes, in bytes. RustFS 1.0.7 refuses one of 256.
 _KEY_SEGMENT_BYTES: Final = 255
 
 

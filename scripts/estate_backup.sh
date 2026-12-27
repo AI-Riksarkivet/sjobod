@@ -113,7 +113,7 @@ window_state() {
 # vended_expired: wait until every credential vended before the window has expired.
 #
 # A session lives for `vending.ttlSeconds`, or for the store's shortest session if that is longer, since a store may
-# lengthen a shorter request (STORE_MIN_SESSION_SECONDS, 900 s on AWS STS and RustFS 1.0.3).
+# lengthen a shorter request (STORE_MIN_SESSION_SECONDS, 900 s on AWS STS and RustFS 1.0.7).
 #
 # The wait counts from when the last old pod of the catalog and of its rows Deployment stopped. A Deployment's Progressing condition turns to
 # NewReplicaSetAvailable after the old pods were scaled down, and each stops within its termination grace. If the rollout

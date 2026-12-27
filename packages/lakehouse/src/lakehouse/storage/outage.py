@@ -33,7 +33,7 @@ _TIMED_OUT_MARKERS = ("<Code>RequestTimeout</Code>", "AWS Error REQUEST_TIMEOUT"
 _NO_ANSWER_MARKERS = _TRANSPORT_MARKERS + _SERVER_ERROR_MARKERS + _THROTTLED_MARKERS + _TIMED_OUT_MARKERS
 
 
-#: RustFS 1.0.3's words for a write past its bucket's quota, a 400 `InvalidRequest`. Another store's words are added here.
+#: RustFS 1.0.7's words for a write past its bucket's quota, a 400 `InvalidRequest`. Another store's words are added here.
 _QUOTA_MARKERS = ("Bucket quota exceeded",)
 
 

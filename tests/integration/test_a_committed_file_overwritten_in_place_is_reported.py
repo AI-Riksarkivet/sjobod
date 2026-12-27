@@ -357,7 +357,7 @@ def test_a_file_a_commit_added_is_named_by_its_tables_pass_once_it_is_not_as_com
 
 
 def _store_event(bucket: str, key: str) -> bytes:
-    """The event RustFS 1.0.3 publishes for a write of `key`: one record, with the key URL-encoded."""
+    """The event RustFS 1.0.7 publishes for a write of `key`: one record, with the key URL-encoded."""
     name, encoded = "s3:ObjectCreated:Put", quote(key, safe="")
     record = {
         "bucket_name": bucket,

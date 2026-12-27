@@ -48,7 +48,7 @@ in production, no OpenFGA:
   and sets no quota ([ADR 0234](adr/0234-a-warehouses-byte-quota-is-the-platform-stores-and-a-full-store-is-answered-507.md)).
   A write through the catalog's doors that the store refuses at its quota is answered 507 and recorded once at WARN as
   `object_store_full`; a client writing on a vended credential reads the store's own refusal. The words the catalog
-  recognises are RustFS's ("Bucket quota exceeded", measured on 1.0.3): on another store, a full bucket reads as a 500
+  recognises are RustFS's ("Bucket quota exceeded", measured on 1.0.7): on another store, a full bucket reads as a 500
   until that store's words are added to `lakehouse.storage.outage`.
 
 The lakehouse runs no compute and submits no job

@@ -91,7 +91,7 @@ heartbeat must be at most half the ack wait, so that one late heartbeat does no 
 ## `converge_stream STORE_EVENTS`
 
 Each write to a Sjöbod bucket, published by the store and read by maintenance (ADR 0198 §3). The duplicate window must cover
-the store's own retries: RustFS 1.0.3 refuses a stream with a window under 274 s at its 30 s ack timeout.
+the store's own retries: RustFS 1.0.7 refuses a stream with a window under 274 s at its 30 s ack timeout.
 
 The stream drops its oldest events at `maintenance.queue.storeEventsMaxBytes`, so that a long maintenance outage cannot
 fill the disk it shares with the other streams. A lost event costs nothing but time, because a table's daily recheck finds

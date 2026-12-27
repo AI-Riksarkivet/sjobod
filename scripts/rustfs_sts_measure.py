@@ -29,7 +29,6 @@ from botocore.exceptions import ClientError
 from pydantic import BaseModel, ConfigDict, Field
 
 from lakehouse.storage.client import S3Client
-from lakehouse.storage.objectfs import fs_and_base
 from lakehouse.storage.options import StorageOptions, object_client
 
 
@@ -209,6 +208,8 @@ def write_session() -> None:
         ("vended write: PUT in scope", lambda: writer.put_object(Bucket="tenant-a", Key="t1/w.txt", Body=b"x"), "200"),
         ("vended write: PUT another prefix refused", lambda: writer.put_object(Bucket="tenant-a", Key="t2/w.txt", Body=b"x"), "AccessDenied"),
         ("vended write: PUT another tenant refused", lambda: writer.put_object(Bucket="tenant-b", Key="t1/w.txt", Body=b"x"), "AccessDenied"),
+        # The store judges HeadBucket as a listing of the whole bucket. A HEAD's refusal has no body, so its code is the status.
+        ("vended write: HeadBucket refused", lambda: writer.head_bucket(Bucket="tenant-a"), "403"),
     ]:
         got = code_of(call)
         record(got.startswith(want), name, got)
@@ -222,7 +223,6 @@ def write_session() -> None:
     }
     _lance_writes_with_the_vended_session(options)
     _a_service_writes_with_its_own_pair()
-    _pyarrow_is_refused_the_bucket_check_with_a_vended_session(options)
 
 
 def _lance_writes_with_the_vended_session(options: dict[str, str]) -> None:
@@ -263,20 +263,6 @@ def _a_service_writes_with_its_own_pair() -> None:
         record(back == {"k": "v"}, "the object client's write with the scoped user's own pair, read back", f"read {back}")
     except Exception as exc:  # noqa: BLE001 - any failure is the check's answer
         record(False, "the object client's write with the scoped user's own pair, read back", f"{type(exc).__name__}: {str(exc)[:200]}")
-
-
-def _pyarrow_is_refused_the_bucket_check_with_a_vended_session(options: dict[str, str]) -> None:
-    """Check that pyarrow cannot write with a session scoped to a prefix.
-
-    pyarrow asks HeadBucket first, which RustFS 1.0.3 judges as a listing of the whole bucket. Lance does not ask it.
-    """
-    try:
-        fs, base = fs_and_base("s3://tenant-a/t1", StorageOptions.from_flat(options))
-        with fs.open_output_stream(f"{base}/_probe/x.json") as stream:
-            stream.write(b'{"k": "v"}')
-        record(False, "a prefix-scoped write session is refused pyarrow's HeadBucket on the bucket root", "the write succeeded")
-    except OSError as exc:
-        record("ACCESS_DENIED" in str(exc), "a prefix-scoped write session is refused pyarrow's HeadBucket on the bucket root", f"{str(exc)[:120]}")
 
 
 def who_may_assume() -> None:
