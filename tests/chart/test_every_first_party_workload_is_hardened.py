@@ -36,8 +36,8 @@ WORKLOAD_KINDS = ("Deployment", "StatefulSet", "DaemonSet", "Job", "CronJob")
 
 SLOTS = ("containers", "initContainers")
 
-#: The development fixtures whose charts name no subchart, so that they render without a download.
-FIXTURES = ("dex", "openbao", "postgres", "registry", "rustfs")
+#: The development fixtures whose charts are this repository's own.
+FIXTURES = ("dex", "observability", "openbao", "postgres", "registry", "rustfs")
 
 
 def _effective(pod: dict, container: dict) -> dict[str, object]:
@@ -72,8 +72,9 @@ def _pod_spec(workload: dict) -> dict:
 
 
 def _fixture_pods(fixture: str) -> list[tuple[str, dict]]:
-    """(`Kind/name`, podSpec) for every workload the fixture renders."""
-    return [(f"{doc['kind']}/{doc['metadata']['name']}", _pod_spec(doc)) for doc in render_fixture(fixture) if doc.get("kind") in WORKLOAD_KINDS]
+    """(`Kind/name`, podSpec) for every workload the fixture's own templates render."""
+    docs = render_fixture(fixture, own_templates=True)
+    return [(f"{doc['kind']}/{doc['metadata']['name']}", _pod_spec(doc)) for doc in docs if doc.get("kind") in WORKLOAD_KINDS]
 
 
 def _missing(pod: dict, container: dict) -> list[str]:

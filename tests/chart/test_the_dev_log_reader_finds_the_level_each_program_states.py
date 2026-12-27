@@ -1,13 +1,11 @@
 """The development estate's log reader gives each program's line the severity the program states in it."""
 
 import re
-import shutil
-from pathlib import Path
 from typing import Any
 
 import yaml
 
-from tests.chart.chart_render import REPO, render_chart_text
+from tests.chart.chart_render import render_fixture
 
 
 #: Each program's format, and the severity its line gets.
@@ -43,15 +41,10 @@ def _severity(line: str, parsers: list[dict[str, Any]]) -> str | None:
     return severity
 
 
-def test_each_programs_line_gets_the_severity_it_states(tmp_path: Path) -> None:
+def test_each_programs_line_gets_the_severity_it_states() -> None:
     """The real collector (contrib 0.157.0) answered these severities for these lines with this render's own reader."""
-    # A copy that declares no subcharts, because helm renders no chart whose subcharts were not fetched.
-    chart = shutil.copytree(REPO / "deploy/fixtures/observability/chart", tmp_path / "chart", ignore=shutil.ignore_patterns("charts", "Chart.lock"))
-    declared = yaml.safe_load((chart / "Chart.yaml").read_text())
-    del declared["dependencies"]
-    (chart / "Chart.yaml").write_text(yaml.safe_dump(declared))
-    rendered = yaml.safe_load_all(render_chart_text(chart, "--set-file", f"alerting.rules={REPO / 'deploy/alerting/rules.yml'}"))
-    [config] = [doc for doc in rendered if doc and doc["kind"] == "ConfigMap" and doc["metadata"]["name"] == "otel-collector"]
+    rendered = render_fixture("observability", own_templates=True)
+    [config] = [doc for doc in rendered if doc["kind"] == "ConfigMap" and doc["metadata"]["name"] == "otel-collector"]
     [text] = config["data"].values()
     operators = yaml.safe_load(text)["receivers"]["file_log"]["operators"]
     parsers = [operator for operator in operators if operator["type"] == "regex_parser"]

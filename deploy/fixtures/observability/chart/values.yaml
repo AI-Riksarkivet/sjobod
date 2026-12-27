@@ -106,10 +106,11 @@ perses:
     limits: { memory: 256Mi }
   # Perses unpacks its plugins into /etc/perses/plugins at startup, and its root filesystem is read-only. Without the emptyDir
   # the datasource fails with "datasource schemas are not loaded".
+  # The 24 plugins of Perses 0.53.1 take 168 MiB there.
   # -- Subchart passthrough: a writable emptyDir for the plugins, and the dashboards ConfigMap.
   volumes:
     - name: perses-plugins
-      emptyDir: {}
+      emptyDir: { sizeLimit: 1Gi }
     - name: perses-dashboards
       configMap:
         name: perses-dashboards

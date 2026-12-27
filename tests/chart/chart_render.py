@@ -10,6 +10,7 @@ import pathlib
 import re
 import shutil
 import subprocess
+import tempfile
 from typing import Any
 
 import pytest
@@ -135,20 +136,31 @@ def render(*extra: str) -> tuple[dict, ...]:
 
 
 @functools.cache
-def render_fixture(name: str, *extra: str) -> tuple[dict, ...]:
+def render_fixture(name: str, *extra: str, own_templates: bool = False) -> tuple[dict, ...]:
     """Every mapping document a development fixture (`deploy/fixtures/<name>`) renders, as `scripts/fixtures.sh` installs it.
 
-    A fixture whose fixture.env names a `REPO` is fetched from that repository; the others render offline.
+    A fixture whose fixture.env names a `REPO` is fetched from that repository; the others render offline. With
+    `own_templates`, a chart that names subcharts renders offline too, from a copy that names none: helm renders no chart
+    whose subcharts were not fetched.
     """
     helm = shutil.which("helm") or str(REPO / ".localbin/helm")
     if not pathlib.Path(helm).exists():
         pytest.fail("helm is on neither the PATH nor .localbin: run `make bootstrap`")
     fixture = REPO / "deploy/fixtures" / name
-    env = dict(line.split("=", 1) for line in (fixture / "fixture.env").read_text().splitlines() if "=" in line and not line.startswith("#"))
+    lines = (fixture / "fixture.env").read_text().splitlines()
+    env = {key: value.strip('"') for key, value in (line.split("=", 1) for line in lines if "=" in line and not line.startswith("#"))}
     source = [env["CHART"], "--repo", env["REPO"], "--version", env["VERSION"]] if env.get("REPO") else [str(fixture / env["CHART"])]
     values = ["-f", str(fixture / "values.yaml")] if (fixture / "values.yaml").is_file() else []
-    argv = [helm, "template", env["RELEASE"], *source, "--namespace", env["NAMESPACE"], *values, *extra]
-    text = subprocess.run(argv, capture_output=True, text=True, check=True).stdout  # noqa: S603
+    files = [arg for item in env.get("SET_FILES", "").split() for arg in ("--set-file", item)]
+    with tempfile.TemporaryDirectory() as scratch:
+        if own_templates:
+            chart = shutil.copytree(source[0], pathlib.Path(scratch) / "chart", ignore=shutil.ignore_patterns("charts", "Chart.lock"))
+            declared = yaml.safe_load((chart / "Chart.yaml").read_text())
+            declared.pop("dependencies", None)
+            (chart / "Chart.yaml").write_text(yaml.safe_dump(declared))
+            source = [str(chart)]
+        argv = [helm, "template", env["RELEASE"], *source, "--namespace", env["NAMESPACE"], *values, *files, *extra]
+        text = subprocess.run(argv, capture_output=True, text=True, check=True, cwd=REPO).stdout  # noqa: S603
     return tuple(doc for doc in yaml.load_all(text, Loader=FAST_LOADER) if isinstance(doc, dict))
 
 
