@@ -45,6 +45,9 @@ MAX_NAME_LENGTH: Final = 255
 #: Postgres refuses an index row above 2,704 bytes on its 8 kB page; the row adds up to 44 bytes to the name.
 MAX_IDENTIFIER_BYTES: Final = 2048
 
+#: The longest object key S3 takes, in bytes of UTF-8 (https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-keys.html).
+MAX_S3_KEY_BYTES: Final = 1024
+
 #: The characters no name holds: the delimiter; `+`, which the catalog reads in a path as a space, because pylance's REST
 #: client sends a space that way; and `/`, which a path segment cannot carry.
 _HELD_BY_NO_NAME: Final = (CATALOG_DELIMITER, "+", "/")

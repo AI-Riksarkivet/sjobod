@@ -28,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from catalog.core import formats
 from catalog.core.base_judge import BaseJudge, require_sanctioned_bases
 from catalog.core.config import CatalogMaintenanceSettings, Settings, StorePlane, shared_lance_session
+from catalog.core.identifiers import MAX_S3_KEY_BYTES
 from catalog.core.lance_refusals import malformed_ref
 from catalog.core.store_endpoint import require_estate_store
 from catalog.core.table_objects import holds_a_version
@@ -269,6 +270,9 @@ def _open_ref(location: str, storage_options: StorageOptions, table_id: list[str
     if branch is None:
         return _open_main(location, storage_options, table_id, version=version)
     main = _open_main(location, storage_options, table_id, version=None)
+    if len(branch.encode()) > MAX_S3_KEY_BYTES:
+        # Lance's S3 client panics on an address past 64 KiB (pylance 15), and no branch can have a name that long.
+        raise TableBranchNotFoundError(f"no branch of table {'.'.join(table_id)} has a name longer than {MAX_S3_KEY_BYTES} bytes")
     try:
         return open_location(location, storage_options, version=version, branch=branch)
     except (ValueError, OSError) as exc:

@@ -3,9 +3,12 @@
 pylance raises a bare `ValueError` or `OSError`, which the catalog must translate or it is answered as an internal error.
 """
 
+import uuid
 from collections.abc import Callable
 from pathlib import Path
 
+import boto3
+import lance
 import pyarrow as pa
 import pytest
 from lance_namespace import (
@@ -29,6 +32,7 @@ from lance_namespace_urllib3_client.models.create_table_branch_request import Cr
 from lance_namespace_urllib3_client.models.list_table_branches_request import ListTableBranchesRequest
 from tables_by_name import open_by_name
 
+from catalog.core.namespace import open_resolved_dataset_unchecked
 from catalog.services.table_claims import DoorTable
 from catalog.services.tables.creation import create_table
 from catalog.services.tables.refs import create_branch, create_tag, delete_branch, delete_tag, get_tag_version, list_branches, list_tags, update_tag
@@ -148,6 +152,20 @@ def test_a_missing_branch_mints_branch_not_found(table: DoorTable, door: str, ca
     with pytest.raises(TableBranchNotFoundError) as caught:
         call(table)
     assert caught.value.code == 22, f"{door} minted code {caught.value.code} for a missing branch, not 22"
+
+
+def test_a_branch_no_key_can_name_mints_branch_not_found(moto_url: str) -> None:
+    """Lance's S3 client panics on an address past 64 KiB, which no handler of errors catches, so the name must not reach it."""
+    bucket = f"refs-{uuid.uuid4().hex[:10]}"
+    boto3.client("s3", endpoint_url=moto_url, region_name="us-east-1", aws_access_key_id="test", aws_secret_access_key="test").create_bucket(Bucket=bucket)
+    so = StorageOptions.from_flat(
+        {"aws_endpoint": moto_url, "aws_region": "us-east-1", "allow_http": "true", "aws_access_key_id": "test", "aws_secret_access_key": "test"}
+    )
+    location = f"s3://{bucket}/rows"
+    lance.write_dataset(_table([1]), location, storage_options=so.in_clear())
+
+    with pytest.raises(TableBranchNotFoundError):
+        open_resolved_dataset_unchecked(location, so, TABLE_ID, branch="a" * 70_000)
 
 
 def test_a_branch_a_tag_names_is_refused_invalid_table_state_naming_the_tag(table: DoorTable) -> None:

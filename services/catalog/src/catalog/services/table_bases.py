@@ -30,7 +30,7 @@ from pydantic import BaseModel, ConfigDict, Field, SkipValidation
 
 from catalog.core import blobs, formats, native, vending
 from catalog.core.base_judge import BaseJudge, GovernedStorage
-from catalog.core.identifiers import is_spelled_as_a_uuid
+from catalog.core.identifiers import MAX_S3_KEY_BYTES, is_spelled_as_a_uuid
 from catalog.core.namespace import RegisteredDataset, registered_dataset_facts
 from catalog.core.vending import IAM_POLICY_SYNTAX, CredentialVendor
 from catalog.services import clone_ending_records, provenance
@@ -49,9 +49,6 @@ from lakehouse.storage.options import StorageOptions
 
 
 log = logging.getLogger(__name__)
-
-#: The longest object key S3 takes, in bytes of UTF-8 (https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-keys.html).
-_MAX_S3_KEY_BYTES: Final = 1024
 
 
 def create_entries(external_blob_bases: Sequence[str], data_bases: Sequence[tuple[str, str]]) -> list[base_registry.RecordedBase]:
@@ -132,8 +129,8 @@ def require_registrable_location(location: str | None, *, root: str, control_roo
             "or '..', or hold a control character, a '?' or a separator its escapes add, because such a spelling does not name the location "
             "the store would open"
         )
-    if (size := len("/".join(decoded).encode())) > _MAX_S3_KEY_BYTES:
-        raise InvalidInputError(f"register location is {size} bytes of UTF-8, and an S3 key holds at most {_MAX_S3_KEY_BYTES}")
+    if (size := len("/".join(decoded).encode())) > MAX_S3_KEY_BYTES:
+        raise InvalidInputError(f"register location is {size} bytes of UTF-8, and an S3 key holds at most {MAX_S3_KEY_BYTES}")
     if held := [token for token in IAM_POLICY_SYNTAX if any(token in segment for segment in decoded)]:
         raise InvalidInputError(
             f"register location {stated!r} holds IAM policy syntax {held}: every credential vended for the table names its location, "
