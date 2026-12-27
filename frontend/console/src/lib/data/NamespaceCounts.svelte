@@ -22,7 +22,7 @@
 
 	const counted = $derived(
 		[...namespaces]
-			.sort()
+			.sort((a, b) => a.localeCompare(b))
 			.map((ns) => ({ ns, count: tables?.filter((t) => namespacesAbove(t).includes(ns)).length })),
 	);
 </script>

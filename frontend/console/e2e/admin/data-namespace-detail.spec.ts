@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mockMe, signIn, takeRights, TOKEN } from './session';
 import { MOCK_CATALOG } from './ports';
 import { accessGraph, expectPerson, giveAccess, peopleOn } from '../access-page';
@@ -78,7 +78,7 @@ test('renders the header, table roster, and policy chips from the mocked list + 
 	page,
 }) => {
 	await seed(page, {
-		'GET /v1/namespace/gold/list': { namespaces: ['deep'] },
+		'GET /v1/namespace/gold/list': { namespaces: ['Zone', 'deep'] },
 		'GET /management/v1/table/gold%24catalog/size': tableSize(2048),
 		'GET /management/v1/table/gold%24catalog/history?limit=1': {
 			table: 'gold$catalog',
@@ -91,6 +91,11 @@ test('renders the header, table roster, and policy chips from the mocked list + 
 	await expect(page.getByTestId('namespace-count')).toHaveText('3 tables');
 	const main = page.locator('#main-content');
 	await expect(await cellUnder(page, 'deep', 'Tables, nested included')).toHaveText('1');
+	const linksIn = (table: Locator) => table.getByRole('cell').getByRole('link');
+	await expect(linksIn(page.getByRole('table', { name: 'Namespaces in this one' }))).toHaveText([
+		'deep',
+		'Zone',
+	]);
 	const catalog = page.getByRole('cell').getByRole('link', { name: 'catalog', exact: true });
 	await expect(catalog).toHaveAttribute('href', '/projects/acme/tables/gold%24catalog');
 	await expect(await cellUnder(page, catalog, 'Rows')).toHaveText('1,200');
