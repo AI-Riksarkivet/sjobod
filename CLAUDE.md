@@ -477,7 +477,9 @@ GitHub Issues of this repository, one issue per row (`LH-243: …`), ordered by 
 
 ### Workflow (Addy Osmani's skills, plugin `agent-skills`)
 
-Work moves idea → ship along one path. Every step holds its output to the four facts in § Engineering principles, GitOps
+Work moves idea → ship along one path, each step by its skill. **Before any work, a small fix included, take the skill that
+fits it and follow it through its verification**: `docs/agents/workflow.md` says which goes with which work, and the brief of
+every agent names the skills it reads. Every step holds its output to the four facts in § Engineering principles, GitOps
 first (GitOps, cloud native, Lance-namespace/table-idiomatic, zero trust). The commands keep their `/agent-skills:`
 prefix: a bare `/plan`, `/review` or `/ship` is Claude Code's own, and its `/ship` opens a pull request.
 
@@ -485,25 +487,21 @@ prefix: a bare `/plan`, `/review` or `/ship` is Claude Code's own, and its `/shi
    into an ADR before the session ends.
 2. `/agent-skills:spec` writes the spec as an issue; `/agent-skills:plan` splits it into rows with native blocking edges.
 3. `/agent-skills:build <#row>` builds one row: red-green slices at the seams, the type checker and single test files as
-   it goes, the full suite once, then `/agent-skills:review` against the row and this file (one round, every finding in
-   the row's own code fixed), then a commit. `/clear` between rows.
+   it goes, the full suite once, then the review (a standards and a spec reviewer side by side; one round, every finding
+   in the row's own code fixed), then a commit. `/clear` between rows.
 4. Rows nobody on the team wrote come in by `docs/agents/issue-tracker.md` § Triage, and
    `/agent-skills:debugging-and-error-recovery` takes a hard bug to a red test first.
 
-These skills are written for any project. Where one of them says otherwise, this repository's rule holds:
-
-| The skill says | Here |
-| --- | --- |
-| Write `SPEC.md`, `tasks/plan.md` and `tasks/todo.md` | The spec and its rows are GitHub issues, and the order is the pinned map's. `/agent-skills:build auto`, which needs those files, is not used |
-| A commit per task, a short-lived branch, a pull request | Coherent rows in one commit, straight to `main` (below) |
-| About 80 % unit tests, and a test for every new behaviour | `testing-python` and `sjobod-testing`: integration tests are the keepers, and at most one test per closes-when clause |
-| Report `Nit`, `Optional` and `FYI` findings too | A reviewer lists only what it would block the merge for |
-| Its own way for the frontend, CI, telemetry, security or an API | The skill § Claude Code project config names for that plane comes first, then the `ra-skills` one |
+These skills are written for any project. **Where one says otherwise, this repository's rule holds**, and
+`docs/agents/workflow.md` lists each such place. The spec and its rows are issues, never `SPEC.md` or `tasks/`; coherent
+rows land in one commit on `main`, never through a branch or a pull request; integration tests are the keepers; a reviewer
+lists only what it would block the merge for; and for a plane, the skill § Claude Code project config names comes first,
+then the `ra-skills` one.
 
 **Every row, whoever works it, follows the collaboration rules in `docs/agents/issue-tracker.md`:**
 
 - **Claim first.** `gh issue edit <n> --add-assignee @me` is the first write, before a branch or a test. An
-  assigned row is its assignee's; take the next one from the map's frontier (first unassigned, unblocked row).
+  assigned row is its assignee's; take the first unassigned, unblocked row in the map's order.
 - **Coherent rows ship together, straight to `main`** (owner, 2026-10-14: one person works the repo, and a CI round
   costs 30-40 min for nothing the local gates miss; owner, 2026-11-07: "bunching tickets that are coherent or similar
   and just doing them", since a commit, build, deploy and read-back per small row is time spent on ceremony). Open rows
@@ -518,7 +516,7 @@ These skills are written for any project. Where one of them says otherwise, this
 
 ### Triage labels
 
-The five default roles (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+An issue in triage has one of five states (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
 
 ### Domain docs
 

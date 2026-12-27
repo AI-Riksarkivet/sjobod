@@ -27,7 +27,6 @@
     "svelte-flow@ra-skills": true,
     "dapr-skills@diagrid-labs": true,
     "agent-skills@addy-agent-skills": true,
-    "mattpocock-skills@claude-plugins-official": false,
     "postgres-skills@postgres-skills": true
   },
   "extraKnownMarketplaces": {

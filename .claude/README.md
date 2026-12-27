@@ -21,6 +21,9 @@ so they stay in this repo. Each `SKILL.md` holds what every reader needs and a t
 
 **Keeping them true:** every claim in these skills is meant to be traceable to a file. When code moves and a skill contradicts it, fix the skill in the same commit. A claim that is checkable should become a gate (an import-linter contract, a ruff or oxlint rule, a lint script such as `scripts/lakehouse_names_no_client.py`, a behaviour test) rather than prose.
 
+**How work moves** from an idea to a release is the `agent-skills` plugin (`addyosmani/agent-skills`):
+`docs/agents/workflow.md` says which of its skills goes with which work, and where this repository's own rules hold.
+
 The full list of shared skills, plugins and servers is in ra-skills' README (§ What we use).
 
 ## Setup
