@@ -21,6 +21,7 @@ Do not edit: change a schema or the script, and run `make openlineage-models`.
 """'
 
 cd "$repo"
+. scripts/tools.sh
 uv run --no-sync datamodel-codegen \
 	--input spec/lakehouse-events.json \
 	--input-file-type jsonschema \

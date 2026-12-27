@@ -52,7 +52,7 @@ func (m *Sjobod) RustfsProvisioning(
 		AsService()
 
 	// The bucket-events test reads maintenance's canned policy off the chart's render.
-	return withRenderableChart(m.base(src)).
+	return m.base(src).With(withRenderableChart(src)).
 		WithDirectory("/src/.localbin/postgres", postgres).
 		WithServiceBinding("rustfs", store).
 		WithMountedSecret("/run/secrets/rustfs/secret_key", rootSecret).

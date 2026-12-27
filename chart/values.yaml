@@ -708,7 +708,9 @@ openfga: # @schema skipProperties: true; additionalProperties: true
   # If the migrate Job fails, OpenFGA never becomes Ready and the release stays in `pending-upgrade` until
   # `make helm-rollback REV=<rev>`.
   image:
-    # -- OpenFGA image tag, for the server and for Sjöbod's migrate Job, so the schema matches the server.
+    # -- OpenFGA image, for the server and for Sjöbod's migrate Job, so the schema matches the server.
+    repository: openfga/openfga
+    # -- OpenFGA image tag.
     tag: v1.23.1
   # Leave `weighted_graph_check` off: on v1.23.1, refusing one stranger a warehouse of 200 tables ran past the 3 s request
   # deadline in 11 of 12 tries, where the default resolver takes about 50 ms.
@@ -778,7 +780,7 @@ postgres:
   # -- Port of the Postgres.
   port: 5432
   # -- Image whose `nc` OpenFGA's migrate Job waits for the Postgres with: a full reference.
-  waitImage: busybox:1.36
+  waitImage: busybox:1.36.1
   # -- The server's `max_connections`, or the limit of the pooler in front of it. The render refuses values whose worst case, every replica plus a rollout's surge with its pool full, exceeds it less `reservedConnections`.
   maxConnections: 100 # @schema type: integer; minimum: 1
   # -- Connections left for what the render cannot count: superuser slots, an operator's session, the secret store's issuer and provisioning Jobs.

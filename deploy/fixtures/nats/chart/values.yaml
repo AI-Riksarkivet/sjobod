@@ -115,6 +115,7 @@ nats:
     container:
       # Keep it at the release the stream Job and the openbao fixture's `mintImage` run.
       image:
+        repository: natsio/nats-box
         tag: 0.20.2
       merge:
         resources:

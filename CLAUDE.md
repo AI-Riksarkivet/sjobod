@@ -132,7 +132,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   anything in `.docker/` (`--name=frontend` is the console). **`docker build`
   and `docker buildx build` must not appear** in the `Makefile`, `scripts/` or `.github/workflows/`;
   `scripts/dagger-image.sh` is the single seam every build goes through.
-  **`dagger` in this file and in `docs/` means `scripts/dagger.sh`**: the CLI `dagger.json` names, on Sjöbod's own engine
+  **`dagger` in this file and in `docs/` means `scripts/dagger.sh`**: the CLI `mise.toml` pins, on Sjöbod's own engine
   (`sjobod-dagger-engine`, `make dagger-engine`). A host's own `dagger` is another repository's version, and one that names
   no engine removes every `dagger-engine-*` container on the host.
   The dockerfile stays the single source of truth — Dagger changes the *driver*, not the definition, so
@@ -147,6 +147,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   not building anything" exemption. No module is needed for an ad-hoc service:
   `dagger core container from --address=<img> with-exposed-port --port=<p> with-default-args
   --args=<cmd> as-service up --ports=<host>:<p>`.
+- **`mise.toml` holds the version of every command-line tool** (uv, Bun, Dagger, helm, kubectl and nine more), and `mise.lock`
+  its digest (ADR 0242). `make`, the scripts, the git hooks, the Dagger lanes and CI take the tools from there, never the
+  host's own, and nothing else downloads one. By hand: `scripts/tools.sh <tool> …`. To move a version, change `mise.toml`, run
+  `bin/mise lock` and commit both; `make lint` names each place that gives the same tool another version.
 - **JS/TS uses Bun exclusively.** Use `bun` / `bunx`. `npm`, `npx`, `pnpm`, `pnpx` are not on PATH and MCP install commands assume `bunx`.
 - **The JS/TS plane lives in `frontend/`** — its own bun workspace root (its own `package.json`, `bun.lock`). Every bun call is **scoped to it**: `bun --cwd=frontend run <task>`. Use the `--cwd=` form — `bun --cwd <path>` with a space silently no-ops.
 - **JS/TS lint + format is oxlint + oxfmt**, not ESLint/Prettier (both deleted). Svelte support comes from `@rsvelte/oxlint-plugin` (lint) and `@rsvelte/fmt` (format); configs live at `frontend/.oxlintrc.json` and `frontend/.oxfmtrc.json`. `lint` / `fmt` / `fmt:check` are per-package scripts the workspace root runs over every package (`bun run --filter '*'`), from `frontend/`.
@@ -157,7 +161,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 | Goal                         | Command                                                                  |
 | ---------------------------- | ------------------------------------------------------------------------ |
-| First-time setup             | `make install` (= `bun --cwd=frontend install` + `uv sync --all-packages` + git hooks + `make k3s-deps` (subcharts) + `make claude-bootstrap`, which installs the plugins `.claude/settings.json` enables) |
+| First-time setup             | `make install` (= `mise.toml`'s tools + `bun --cwd=frontend install` + `uv sync --all-packages` + git hooks + `make k3s-deps` (subcharts) + `make claude-bootstrap`, which installs the plugins `.claude/settings.json` enables) |
 | Build everything             | `make build`                                                             |
 | Run tests (excludes e2e)     | `make test` (= `uv run pytest -m "not e2e" -n 16`)                       |
 | Single Python test           | `uv run pytest services/catalog/tests/<file>.py::test_name`             |
@@ -196,7 +200,7 @@ make dev-registry    # ONCE per host: the registry fixture (deploy/fixtures/regi
 make dagger-engine   # ONCE per host: a Dagger engine that may push to that (plain-HTTP) registry
 make k3s-build       # each image git pins that the registry lacks, built from the commit its tag names
 make k3s-up          # the fixtures + the release
-make k9s             # inspect the cluster (installed into .localbin by `make bootstrap`)
+make k9s             # inspect the cluster
 ```
 
 Images are built by Dagger and pushed to that registry:
@@ -543,6 +547,7 @@ Single-context: root `CONTEXT.md` plus `docs/adr/`. See `docs/agents/domain.md`.
 | RustFS: the dev/CI fixture, its security, admin API, S3 behaviour, operations | `sjobod-rustfs` |
 | Writing, changing, deleting or auditing any test; a test audit or prune | `testing-python` + `sjobod-testing` |
 | Anything under `chart/`, a subchart or CRD, `helm upgrade`, a value that never reaches a pod, the 1 MiB release ceiling | `sjobod-helm` |
+| `mise.toml`, `mise.lock`, a tool that is missing or at another version than its pin | `mise`: mise's own, linked by `make claude-bootstrap` |
 | Lance's own API (write, scan, index choice) or a table's health | `lance-user-guide`, `lance-table-maintenance`: upstream's, pinned in `skills-lock.json`, `lance_docs/` still the authority. On a governed table only `doctor.py`'s read-only check applies; its compaction, index update and cleanup are Sjöbod maintenance's pass and its due list (`GET /management/v1/maintenance/due`), committed through the catalog's doors, so `maintain.py submit` never runs against the estate |
 
 These skills are maintained against the code and **will drift** — when you find a claim that contradicts a file, fix the skill in the same commit as the code. A correction replaces the wrong sentence in place; the section does not grow.

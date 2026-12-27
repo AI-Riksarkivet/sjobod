@@ -198,21 +198,17 @@ def test_an_image_reference_that_helm_parsed_as_a_number_is_refused_at_render(ke
     """
     with pytest.raises(subprocess.CalledProcessError) as refused:
         _helm_template(*_REAL_REGISTRY, f"{key}=93951597")
-    assert key.rsplit(".", 1)[-1] in refused.value.stderr and "string" in refused.value.stderr, refused.value.stderr
+    assert f"- at '/{key.replace('.', '/')}': got number, want string" in refused.value.stderr.splitlines(), refused.value.stderr
 
 
 @pytest.mark.parametrize(
     ("values", "node"),
     [
-        pytest.param("undeclared:\n  enabled: true\n", r"\(root\)|at ''", id="top-level-key"),
-        pytest.param("image:\n  tags:\n    undeclared: x\n", r"image\.tags|at '/image/tags'", id="image-the-chart-renders-none-of"),
-        pytest.param("postgres:\n  undeclared: oops\n", r"postgres|at '/postgres'", id="a-misspelt-key-of-a-block"),
-        pytest.param("lifecycle:\n  undeclared: 1\n", r"lifecycle|at '/lifecycle'", id="a-misspelt-lifecycle-number"),
-        pytest.param(
-            "nats:\n  auth:\n    users:\n      catalog:\n        undeclared: [x]\n",
-            r"nats\.auth\.users|at '/nats/auth/users",
-            id="a-misspelt-field-of-a-bus-user",
-        ),
+        pytest.param("undeclared:\n  enabled: true\n", "", id="top-level-key"),
+        pytest.param("image:\n  tags:\n    undeclared: x\n", "/image/tags", id="image-the-chart-renders-none-of"),
+        pytest.param("postgres:\n  undeclared: oops\n", "/postgres", id="a-misspelt-key-of-a-block"),
+        pytest.param("lifecycle:\n  undeclared: 1\n", "/lifecycle", id="a-misspelt-lifecycle-number"),
+        pytest.param("nats:\n  auth:\n    users:\n      catalog:\n        undeclared: [x]\n", "/nats/auth/users/catalog", id="a-misspelt-field-of-a-bus-user"),
     ],
 )
 def test_a_values_file_naming_what_the_chart_does_not_declare_fails_the_render(tmp_path: Path, values: str, node: str) -> None:
@@ -222,10 +218,6 @@ def test_a_values_file_naming_what_the_chart_does_not_declare_fails_the_render(t
     Measured 2026-11-06 at Sjöbod helm revision 12: the live release held top-level keys of departed clients and image tags
     of departed images that no template read, and nothing refused them. The values schema's root admits only the keys
     `values.yaml` declares, and Helm's `global`; `image.tags` and `image.digests` only the images `sjobod.image` renders.
-
-    The refusal is read by the node it names, the key and the verdict, never by Helm's sentence, which differs by
-    version (measured 2026-11-07): Helm 3.16 writes "image.tags: Additional property undeclared is not allowed" and
-    Helm 3.22 "at '/image/tags': additional properties 'undeclared' not allowed", `(root)` and `at ''` for the root.
     """
     overlay = tmp_path / "values.yaml"
     overlay.write_text(values)
@@ -233,15 +225,11 @@ def test_a_values_file_naming_what_the_chart_does_not_declare_fails_the_render(t
     with pytest.raises(subprocess.CalledProcessError) as refused:
         chart_render.render_text(*chart_render.DEFAULT_ARGS, "-f", str(overlay))
 
-    refusal = refused.value.stderr
-    assert (bool(re.search(node, refusal)), "undeclared" in refusal, "not allowed" in refusal) == (True, True, True), refusal
+    assert f"- at '{node}': additional properties 'undeclared' not allowed" in refused.value.stderr.splitlines(), refused.value.stderr
 
 
 def _render_refusal(*flags: str) -> str | None:
-    """What the render refuses ``flags`` with, or ``None`` when it renders: a template's own message, or, for a value the
-    values schema refuses, ``schema refuses <dotted path>``. The schema's sentence is helm's and differs between helm
-    releases (measured: 3.16.4 writes ``- a.b: Must be greater than or equal to 60``, 3.22.0 ``- at '/a/b': minimum: got
-    10, want 60``), so only the value it names is read."""
+    """What refuses `flags`: the chart's own message, or `schema refuses <dotted path>`. None when they render."""
     try:
         chart_render.render_text(*flags)
     except subprocess.CalledProcessError as refused:
@@ -249,8 +237,6 @@ def _render_refusal(*flags: str) -> str | None:
             return template.group(1).strip()
         if (pointer := re.search(r"^- at '/([^']+)': ", refused.stderr, re.MULTILINE)) is not None:
             return f"schema refuses {pointer.group(1).replace('/', '.')}"
-        if (dotted := re.search(r"^- ([A-Za-z0-9_.]+): ", refused.stderr, re.MULTILINE)) is not None:
-            return f"schema refuses {dotted.group(1)}"
         return refused.stderr
     return None
 

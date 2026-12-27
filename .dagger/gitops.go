@@ -41,17 +41,17 @@ func (m *Sjobod) GitopsFromEmpty(
 		return "", err
 	}
 
-	tool := withRenderableChart(m.base(src))
+	tool := m.base(src).With(withRenderableChart(src))
 	if err := m.pushSourceImages(ctx, src, tool, registry); err != nil {
 		return "", err
 	}
-	tool = withArgoCDManifest(tool.WithExec([]string{"apt-get", "install", "-y", "--no-install-recommends", "jq", "curl"}))
+	tool = withArgoCDManifest(tool.With(withTools(src, "jq")).WithExec([]string{"apt-get", "install", "-y", "--no-install-recommends", "curl"}))
 	if err := mirrorArgoCDImages(ctx, registry, tool.File(argoCDManifestPath)); err != nil {
 		return "", err
 	}
 
 	kubeconfig := dag.CacheVolume("sjobod-gitops-from-empty-kubeconfig-" + run)
-	cluster := installer(tool, emptyCluster(registry, kubeconfig, run, withMetrics), kubeconfig, run)
+	cluster := installer(src, tool, emptyCluster(registry, kubeconfig, run, withMetrics), kubeconfig, run)
 	return runScript(ctx, cluster, "scripts/gitops_from_empty.sh", "Sjöbod from git under Argo CD")
 }
 

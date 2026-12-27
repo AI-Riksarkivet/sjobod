@@ -2,14 +2,14 @@
 # Lint the Python, the shell scripts, the YAML and the repository's own rules. `make lint` and CI's `dagger call lint` both
 # run this, so neither judges what the other does not. The console's lint is one of scripts/frontend_check.sh's, and the
 # operator's is in `make operator-check`.
-#
-# What a caller may set: SHELLCHECK, the shellcheck to run (default: the one on PATH).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/tools.sh
 
 uv run ruff check .
 uv run ruff format --check .
 bash scripts/shellcheck.sh
+bash scripts/one_version_each.sh
 uv run python scripts/lakehouse_names_no_client.py
 uv run python scripts/refused_names.py
 uv run python scripts/one_audit_writer.py

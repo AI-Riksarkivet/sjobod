@@ -231,7 +231,8 @@ revision is one Kubernetes Secret capped at 1 MiB. Template rationale is kept ou
 | openfga.extraVolumeMounts | list | `[{"mountPath":"/etc/openfga","name":"openfga-config","readOnly":true}]` | Subchart passthrough: mounts it where OpenFGA looks for its config file. |
 | openfga.extraVolumes | list | `[{"name":"openfga-config","secret":{"defaultMode":288,"items":[{"key":"openfga-config.yaml","path":"config.yaml"}],"secretName":"sjobod-infra-credentials"}}]` | Subchart passthrough: OpenFGA's config file, which holds the Postgres password, so the password never enters the environment. |
 | openfga.http | object | `{"corsAllowedHeaders":["Authorization"],"corsAllowedOrigins":["https://openfga.invalid"]}` | Subchart passthrough: CORS of OpenFGA's API, closed by naming one origin that cannot exist. |
-| openfga.image.tag | string | `"v1.23.1"` | OpenFGA image tag, for the server and for Sjöbod's migrate Job, so the schema matches the server. |
+| openfga.image.repository | string | `"openfga/openfga"` | OpenFGA image, for the server and for Sjöbod's migrate Job, so the schema matches the server. |
+| openfga.image.tag | string | `"v1.23.1"` | OpenFGA image tag. |
 | openfga.playground.enabled | bool | `false` | Subchart passthrough: OpenFGA's browser playground, which runs only without authentication. |
 | openfga.podAnnotations | object | `{"sjobod.dev/openfga-account":"sjobod-openfga","sjobod.dev/openfga-clients":"catalog,hooks","sjobod.dev/openfga-datastore":"sjobod-postgres:5432/openfga"}` | Subchart passthrough: annotations that restart OpenFGA when its clients, its account or its Postgres (`<host>:<port>/<database>`) change. |
 | openfga.podSecurityContext | object | `{"fsGroup":65532}` | Subchart passthrough: fsGroup 65532, the image's own user, so it can read the mounted config file. |
@@ -272,7 +273,7 @@ revision is one Kubernetes Secret capped at 1 MiB. Template rationale is kept ou
 | postgres.tls.ca.configMap | string | `""` | ConfigMap holding the CA certificate of a platform Postgres that no root in the image's trust store signs. The server's certificate is always verified for `externalHost`. Refused with `enabled`, and beside the chart's own OpenFGA or the development secret store, which cannot mount it. |
 | postgres.tls.ca.key | string | `""` | Key of `tls.ca.configMap` that holds the certificate. |
 | postgres.user | string | `"lance"` | Role OpenFGA connects as. Its password is the store's `postgres` secret. |
-| postgres.waitImage | string | `"busybox:1.36"` | Image whose `nc` OpenFGA's migrate Job waits for the Postgres with: a full reference. |
+| postgres.waitImage | string | `"busybox:1.36.1"` | Image whose `nc` OpenFGA's migrate Job waits for the Postgres with: a full reference. |
 | pubsub.topic | string | `"lineage.events.v1"` | Topic the commit announcements and maintenance's run reports are published on (SJOBOD_LINEAGE_TOPIC). |
 | readOnlyWindow | bool | `false` | Read-only window: the catalog refuses every write with 503 and Retry-After, vends read credentials only and holds its timers, and maintenance's worker takes no task. A change rolls both services. |
 | resources.catalog | object | `{"limits":{"cpu":"1","memory":"640Mi"},"requests":{"cpu":"250m","memory":"384Mi"}}` | CPU/memory of the catalog. |

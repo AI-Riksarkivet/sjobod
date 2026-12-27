@@ -7,94 +7,17 @@ import (
 	"dagger/sjobod/internal/dagger"
 )
 
-// chartsBaseImage is Debian because scripts/prod_render_check.sh needs GNU grep, awk and bash, not busybox.
-const chartsBaseImage = "debian:trixie-slim"
-
 // greptimeImage is the GreptimeDB the observability fixture runs (deploy/fixtures/observability). Move both together:
 // the alert drill checks the rules against this engine.
 const greptimeImage = "docker.io/greptime/greptimedb:v1.3.3"
 
-// helmVersion is also the helm scripts/k3s-install.sh puts on a new computer, where `make k3s-up` passes
-// --take-ownership: helm has that flag from 3.17.0.
-const helmVersion = "4.3.3"
-
-// helmSHA256 is the digest of helmVersion's archive per architecture, from get.helm.sh's `.sha256sum` files.
-var helmSHA256 = map[string]string{
-	"amd64": "6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656",
-	"arm64": "4df87b2eb63600185b960efb3eb16524e4cc50a0165555943639fae4ca462637",
-}
-
-// helmDocsVersion must equal the Makefile's HELM_DOCS_V: another version renders another chart/README.md, which the
-// staleness check refuses.
-const helmDocsVersion = "1.16.1"
-
-// helmDocsSHA256 is the archive's digest per architecture, from the release's `checksums.txt`.
-var helmDocsSHA256 = map[string]string{
-	"amd64": "cb5c16ef31b591c4cfe9c11ff164ec4df9edb9f62c479bfac32749a6af496f8a",
-	"arm64": "22775fcd3853585d6c7b34fd081212f97092f530e0f0f2a41b1b73492cae92a7",
-}
-
-// helmSchemaVersion is the helm-values-schema-json that writes chart/values.schema.json, and must equal the Makefile's
-// HELM_SCHEMA_V.
-const helmSchemaVersion = "3.0.1"
-
-// helmSchemaSHA256 is the archive's digest per architecture, from the release's `helm-values-schema-json-checksum.sha`.
-var helmSchemaSHA256 = map[string]string{
-	"amd64": "1d902510b4ef2c59e554005f2b6031f7fb48edf874916459d874732785e6035b",
-	"arm64": "6a012666bdd56356a195d15015e67a70c0d8fe5a7c0f1d2b4406ffccfb6e2e7a",
-}
-
-const promVersion = "3.17.0"
-
-// promSHA256 is the archive's digest per architecture, from the release's `sha256sums.txt`.
-var promSHA256 = map[string]string{
-	"amd64": "9a73a05033c76ccec9dba2285eabdd897d347186908fa79417356f915fdb9427",
-	"arm64": "149efa3659ecb9b656f49ed1c3f6527e5d069730a0f7f54e072afa8f2377ae04",
-}
-
-// fetchPinned is the shell that reads the container's architecture into $a, downloads `url` (which may name ${a}) to
-// `file` and holds it to the digest `sums` gives that architecture, before anything unpacks or runs it.
-func fetchPinned(sums map[string]string, url string, file string) string {
-	return "set -eu; a=\"$(dpkg --print-architecture)\"; " +
-		"case \"$a\" in amd64) sum=" + sums["amd64"] + ";; arm64) sum=" + sums["arm64"] + ";; *) echo \"no pinned digest for $a\" >&2; exit 1;; esac; " +
-		"curl -fsSL -o " + file + " \"" + url + "\"; " +
-		"echo \"$sum  " + file + "\" | sha256sum -c --strict -; "
-}
-
-// helmBinary is the pinned helm, for the container's own architecture.
-func helmBinary() *dagger.File {
-	return dag.Container().
-		From(chartsBaseImage).
-		WithExec([]string{"apt-get", "update"}).
-		WithExec([]string{"apt-get", "install", "-y", "--no-install-recommends", "curl", "ca-certificates"}).
-		WithExec([]string{"sh", "-c",
-			fetchPinned(helmSHA256, "https://get.helm.sh/helm-v"+helmVersion+"-linux-${a}.tar.gz", "/tmp/helm.tgz") +
-				"tar xzf /tmp/helm.tgz -C /tmp && install -m0755 /tmp/linux-${a}/helm /usr/local/bin/helm"}).
-		File("/usr/local/bin/helm")
-}
-
-// chartsBase is the container of the chart gates: make, the pinned helm, promtool, helm-docs and helm-schema, and the
-// source without `.localbin`, whose binaries the make targets could otherwise run.
+// chartsBase is the container of the chart gates: make, the tools they run and the source.
 func (m *Sjobod) chartsBase(src *dagger.Directory) *dagger.Container {
 	return dag.Container().
-		From(chartsBaseImage).
+		From(debianImage).
 		WithExec([]string{"apt-get", "update"}).
-		WithExec([]string{"apt-get", "install", "-y", "--no-install-recommends", "make", "curl", "ca-certificates"}).
-		WithFile("/usr/local/bin/helm", helmBinary()).
-		WithExec([]string{"sh", "-c",
-			fetchPinned(promSHA256, "https://github.com/prometheus/prometheus/releases/download/v"+promVersion+
-				"/prometheus-"+promVersion+".linux-${a}.tar.gz", "/tmp/prometheus.tgz") +
-				"tar xzf /tmp/prometheus.tgz -C /tmp && install -m0755 /tmp/prometheus-" + promVersion +
-				".linux-${a}/promtool /usr/local/bin/promtool"}).
-		// helm-docs names its amd64 archive x86_64.
-		WithExec([]string{"sh", "-c",
-			fetchPinned(helmDocsSHA256, "https://github.com/norwoodj/helm-docs/releases/download/v"+helmDocsVersion+
-				"/helm-docs_"+helmDocsVersion+"_Linux_$(echo $a | sed s/amd64/x86_64/).tar.gz", "/tmp/helm-docs.tgz") +
-				"tar xzf /tmp/helm-docs.tgz -C /usr/local/bin helm-docs"}).
-		WithExec([]string{"sh", "-c",
-			fetchPinned(helmSchemaSHA256, "https://github.com/losisin/helm-values-schema-json/releases/download/v"+helmSchemaVersion+
-				"/helm-values-schema-json_"+helmSchemaVersion+"_linux_${a}.tgz", "/tmp/helm-schema.tgz") +
-				"tar xzf /tmp/helm-schema.tgz -C /tmp schema && install -m0755 /tmp/schema /usr/local/bin/helm-schema"}).
+		WithExec([]string{"apt-get", "install", "-y", "--no-install-recommends", "make", "ca-certificates"}).
+		With(withTools(src, "helm", "helm-docs", "promtool", "schema")).
 		WithDirectory("/src", src, dagger.ContainerWithDirectoryOpts{
 			Exclude: []string{"**/.env", "**/.env.*", ".venv", ".git", "node_modules", ".dagger", "frontend/node_modules", ".localbin"},
 		}).
@@ -110,10 +33,10 @@ func (m *Sjobod) Charts(
 	src *dagger.Directory,
 ) (string, error) {
 	// The helm module's own default image is not pinned.
-	lintBase := dag.Container().From(chartsBaseImage).
+	lintBase := dag.Container().From(debianImage).
 		WithExec([]string{"apt-get", "update"}).
 		WithExec([]string{"apt-get", "install", "-y", "--no-install-recommends", "ca-certificates"}).
-		WithFile("/usr/local/bin/helm", helmBinary())
+		With(withTools(src, "helm"))
 	if _, err := dag.Helm(src.Directory("chart"), dagger.HelmOpts{BaseHelmContainer: lintBase}).Lint(ctx); err != nil {
 		return "", fmt.Errorf("helm lint: %w", err)
 	}

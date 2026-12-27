@@ -221,7 +221,7 @@ renders none of them:
 ## Local deploy (k3s)
 
 ```bash
-make k3s-install      # one-time: k3s + helm (sudo)
+make k3s-install      # one-time: k3s (sudo)
 make dev-registry     # one-time: the image registry; restarts k3s (sudo)
 make dagger-engine    # one-time: a Dagger engine that may push to that registry
 make k3s-build        # build the images git pins that the registry lacks

@@ -351,8 +351,10 @@ _CAT = ("--set", "services.catalog.appId=cat")
             "nats.auth.users.client.serviceAccount: \"default\" is the lakehouse's own ServiceAccount or the namespace's shared default",
             id="a-client-row-naming-default",
         ),
-        pytest.param(("--set", "nats.auth.sessionSeconds=600"), "sessionSeconds:599", id="a-session-outliving-its-token"),
-        pytest.param(("--set", "nats.auth.sessionSeconds=30"), "sessionSeconds:60", id="a-session-under-a-minute"),
+        pytest.param(
+            ("--set", "nats.auth.sessionSeconds=600"), "- at '/nats/auth/sessionSeconds': maximum: got 600, want 599\n", id="a-session-outliving-its-token"
+        ),
+        pytest.param(("--set", "nats.auth.sessionSeconds=30"), "- at '/nats/auth/sessionSeconds': minimum: got 30, want 60\n", id="a-session-under-a-minute"),
     ],
 )
 def test_a_service_whose_bus_user_cannot_take_its_own_connection_fails_the_render(sets: tuple[str, ...], refusal: str) -> None:
@@ -361,10 +363,7 @@ def test_a_service_whose_bus_user_cannot_take_its_own_connection_fails_the_rende
     ServiceAccount would give the lakehouse's pods the client's grants."""
     with pytest.raises(subprocess.CalledProcessError) as refused:
         render(*DEFAULT_ARGS, *sets)
-    # Helm words a schema refusal differently between releases (3.16.4: "Must be less than or equal to 599"; 3.22.0:
-    # "maximum: got 600, want 599"), so only the value and the bound are read. Every other refusal is the chart's own text.
-    value, _, bound = refusal.partition(":")
-    assert (value in refused.value.stderr and bound in refused.value.stderr) if bound.isdigit() else refusal in refused.value.stderr
+    assert refusal in refused.value.stderr
 
 
 def _fixture_operator_mode(docs: tuple[dict, ...]) -> dict[str, object]:

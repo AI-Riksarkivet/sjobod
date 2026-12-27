@@ -72,7 +72,7 @@ func (m *Sjobod) provisionLaneStore(ctx context.Context, src *dagger.Directory, 
 		" --api-versions external-secrets.io/v1/ExternalSecret --api-versions generators.external-secrets.io/v1alpha1/Password" +
 		" --api-versions generators.external-secrets.io/v1alpha1/VaultDynamicSecret" +
 		" --show-only templates/object-store-identities.yaml"
-	_, err := withRenderableChart(m.base(src)).
+	_, err := m.base(src).With(withRenderableChart(src)).
 		WithServiceBinding(host, store).
 		WithMountedSecret("/run/secrets/rustfs/secret_key", dag.SetSecret("lane-store-root-secret", "rustfsadmin")).
 		WithExec([]string{"bash", "-ceu", render + " | uv run --no-sync python scripts/lane_store_issuer.py policy catalog > /tmp/policy.json\n" +

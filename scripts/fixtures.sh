@@ -8,6 +8,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+. "$ROOT/scripts/tools.sh"
 HELM="$ROOT/scripts/helm.sh"
 MARK="sjobod.dev/fixture=not-for-production"
 
@@ -169,13 +170,7 @@ for item in items(sys.stdin.read()):
       kubectl annotate "$kind" "$obj" "${NS[@]}" helm.sh/resource-policy=keep --overwrite >/dev/null
       echo ">> $name: $kind/$obj (release $owner) kept and handed to release $RELEASE"
     done <<<"$held"
-    # Helm 4 applies server-side and refuses a field the object's controller has set, so it needs --force-conflicts too.
-    # The controller sets such a field again. Helm 3 has no such flag.
     OWN=(--take-ownership)
-    major="$("$HELM" version --template '{{.Version}}')" || { echo "!! helm version failed" >&2; exit 2; }
-    major="${major#v}"; major="${major%%.*}"
-    [[ "$major" =~ ^[0-9]+$ ]] || { echo "!! cannot read helm's major version from '$major'" >&2; exit 2; }
-    [ "$major" -ge 4 ] && OWN+=(--force-conflicts)
   fi
 
   echo ">> fixture $name: ${SOURCE[*]} as release $RELEASE in $NAMESPACE"

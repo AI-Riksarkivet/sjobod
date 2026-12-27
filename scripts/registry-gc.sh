@@ -5,6 +5,7 @@
 # scripts/registry_gc_plan.py keeps every image a workload or `deploy/values-live-pins.yaml` names, and the newest KEEP of
 # the rest in each repository.
 set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/tools.sh"
 
 REG="${SJOBOD_REGISTRY:-localhost:5000}"
 KEEP="${SJOBOD_REGISTRY_KEEP:-2}"

@@ -36,7 +36,7 @@ contained only because the rolling update keeps the old pods serving).
   new build reaches it by tag: `make k3s-pins TAGS="<stem>=<tag> ..."` writes the tags into the pins file without
   reading the cluster.
 - A hand-run upgrade that must keep the release's values uses `--reset-then-reuse-values` (helm ≥ 3.14;
-  `.dagger/charts.go` pins the version): chart defaults, then the release's values, then any `--set`.
+  `mise.toml` pins the version): chart defaults, then the release's values, then any `--set`.
 - A fixture's install takes `--reset-values` (`scripts/fixtures.sh`): its values are its chart's defaults, its files in
   git and the caller's arguments, which every caller passes on each run, so a value set once by hand, or a client's
   `dex-values.yaml` deleted from the tree, does not outlive the next run.
@@ -58,7 +58,8 @@ chart does not mint into, is provisioned by its operator and attested by `signin
   commit, it did not.
 - The release stores image tags. A chart apply after a `kubectl set image` roll **reverts the roll**
   unless the tag is pinned on the command: `--set image.tags.lance-rest-catalog=<tag>`.
-- Every helm call goes through `scripts/helm.sh`.
+- Every helm call goes through `scripts/helm.sh`. Its upgrade sets every field the chart renders again, also one changed
+  by hand; a field the chart does not render, such as a variable added with `kubectl set env`, stays.
 - **The estate's tenants are NOT chart values** (ADR 0235). Projects, warehouses, roles and their grants are lakehouse
   resources (`sjobod.dev/v1alpha1`) the Sjöbod operator reconciles, its own two releases (`operator/charts/sjobod-operator-crds`,
   `operator/charts/sjobod-operator`; `make k3s-operator`; its `watchNamespaces` maps each watched namespace to the project

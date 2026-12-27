@@ -4,12 +4,12 @@
 # option would change its caller's. An `sh` script is not: the busybox and dash of the fixtures' images take pipefail too.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/tools.sh
 
-SHELLCHECK="${SHELLCHECK:-shellcheck}"
 mapfile -t scripts < <(find scripts deploy -name '*.sh' -type f | sort)
 [ "${#scripts[@]}" -gt 0 ] || { echo "!! no shell script under scripts/ or deploy/: is this the repository root?" >&2; exit 1; }
 
-"$SHELLCHECK" --external-sources --source-path=scripts "${scripts[@]}"
+shellcheck --external-sources --source-path=scripts "${scripts[@]}"
 
 # The files that can source a script.
 mapfile -t sourcers < <(find scripts deploy .dagger .github -type f \( -name '*.sh' -o -name '*.go' -o -name '*.yml' -o -name '*.yaml' \) | sort)

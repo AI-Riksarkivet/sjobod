@@ -6,14 +6,11 @@ import (
 	"dagger/sjobod/internal/dagger"
 )
 
-// bunImage is the bun the frontend gates run. A bump also moves `packageManager` in frontend/package.json and the
-// builder stage of .docker/frontend.dockerfile.
-const bunImage = "oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d"
-
-// frontendBase is the bun image with the source and the frontend workspace installed from its lockfile.
+// frontendBase is the pinned bun with the source and the frontend workspace installed from its lockfile.
 func (m *Sjobod) frontendBase(src *dagger.Directory) *dagger.Container {
 	return dag.Container().
-		From(bunImage).
+		From(debianImage).
+		With(withTools(src, "bun")).
 		WithMountedCache("/root/.bun/install/cache", dag.CacheVolume("lance-ns-bun")).
 		WithDirectory("/src", src, dagger.ContainerWithDirectoryOpts{
 			Exclude: []string{

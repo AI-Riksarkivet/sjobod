@@ -6,6 +6,8 @@
 # nothing is checked.
 set -euo pipefail
 
+. "$(dirname "${BASH_SOURCE[0]}")/tools.sh"
+
 # These need no cluster, and a host being set up has none yet.
 case "${1:-}" in
   template|lint|repo|dependency|dep|show|version|env|create|package|search|pull|plugin|completion|help|"")
@@ -35,4 +37,9 @@ if [[ -n "${SJOBOD_EXPECT_CONTEXT:-}" ]]; then
   fi
 fi
 
+# git declares the release, so an upgrade or a rollback sets every field the chart renders, also one that a person or a
+# controller has set since. Without --force-conflicts, helm 4 stops at such a field.
+case "$1" in
+  upgrade|rollback) set -- "$1" --server-side=true --force-conflicts "${@:2}" ;;
+esac
 exec helm "$@"

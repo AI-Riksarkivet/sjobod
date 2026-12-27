@@ -1,4 +1,13 @@
-.PHONY: audit-schema audit-schema-check openlineage-models openlineage-models-check k3s-extra-values-check sbom registry-gc dagger-gc dev-gc help install build test lint lint-imports fmt clean typecheck knip comment-gate check coverage fga-test ci dev dev-k3s frontend-build frontend-check docs-pictures console-image claude-bootstrap k3s-install k3s-fixtures k3s-deps k3s-build k3s-up k3s-values k3s-values-check helm-history helm-rollback k3s-down k9s bootstrap dev-registry prod-render-check chart-docs chart-docs-check alert-rules-check alert-rules-drill audit rustfs-lifecycle rustfs-provisioning schema-compat upgrade-from-previous backup-restore governance-chain nats-auth release-handoff go-fmt operator-check operator-lane k3s-operator k3s-tenants scan-config scan-secrets scan-image maintain-due e2e-isolation e2e-container-deletes e2e-fga-model
+# scripts/tools.sh installs the tools mise.toml pins and puts them first on every recipe's PATH. A caller that brings them
+# itself, as a Dagger lane does, sets TOOLS_PATH.
+ifndef TOOLS_PATH
+TOOLS_PATH := $(shell bash -euc '. scripts/tools.sh && printf %s "$$TOOLS_PATH"')
+$(if $(TOOLS_PATH),,$(error the tools mise.toml pins could not be installed))
+endif
+export TOOLS_PATH
+export PATH := $(TOOLS_PATH):$(PATH)
+
+.PHONY: audit-schema audit-schema-check openlineage-models openlineage-models-check k3s-extra-values-check sbom registry-gc dagger-gc dev-gc help install build test lint lint-imports fmt clean typecheck knip comment-gate check coverage fga-test ci dev dev-k3s frontend-build frontend-check docs-pictures console-image claude-bootstrap k3s-install k3s-fixtures k3s-deps k3s-build k3s-up k3s-values k3s-values-check helm-history helm-rollback k3s-down k9s dev-registry prod-render-check chart-docs chart-docs-check alert-rules-check alert-rules-drill audit rustfs-lifecycle rustfs-provisioning schema-compat upgrade-from-previous backup-restore governance-chain nats-auth release-handoff go-fmt operator-check operator-lane k3s-operator k3s-tenants scan-config scan-secrets scan-image maintain-due e2e-isolation e2e-container-deletes e2e-fga-model
 
 help:
 	@echo "Targets:"
@@ -17,9 +26,9 @@ install:
 	bun --cwd=frontend install
 	uv sync --all-packages
 	@# Without --hook-type, prek installs only the pre-commit hook, and the commit-msg hooks never run.
-	@command -v prek >/dev/null 2>&1 && prek install --hook-type pre-commit --hook-type commit-msg || echo "  (prek not on PATH — git hooks NOT installed)"
+	prek install --hook-type pre-commit --hook-type commit-msg
 	@# `make test` renders the charts, so it needs their subcharts on disk.
-	@command -v helm >/dev/null 2>&1 && $(MAKE) --no-print-directory k3s-deps || echo "  (helm not on PATH — subcharts NOT fetched; the chart tests in make test will fail until make k3s-deps runs)"
+	@$(MAKE) --no-print-directory k3s-deps
 	@command -v claude >/dev/null 2>&1 && $(MAKE) --no-print-directory claude-bootstrap || echo "  (claude CLI not on PATH — Claude Code plugins NOT installed; run make claude-bootstrap after installing it)"
 
 build:
@@ -34,10 +43,10 @@ build:
 PYTEST_WORKERS ?= 16
 PYTEST_PARALLEL = $(if $(filter 0,$(PYTEST_WORKERS)),,-n $(PYTEST_WORKERS))
 
-# The CLI dagger.json names, on the engine `make dagger-engine` creates.
+# The CLI mise.toml pins, on the engine `make dagger-engine` creates.
 DAGGER = bash scripts/dagger.sh
 
-# The servers and tools below are exported from the images CI uses, and again when the file that holds the pin changes.
+# The servers below are exported from the images CI uses, and again when the file that holds the pin changes.
 #
 # The OpenFGA server of the offline suite (root `conftest.py::openfga`).
 OPENFGA_BIN := $(CURDIR)/.localbin/openfga
@@ -61,17 +70,6 @@ $(OPENBAO_BIN): deploy/fixtures/openbao/chart/values.yaml
 .PHONY: openbao
 openbao: $(OPENBAO_BIN) ## Export the openbao fixture's pinned server binary to .localbin, for the chart suite's store tests
 
-# The shellcheck of `make lint` (scripts/shellcheck.sh).
-SHELLCHECK_BIN := $(CURDIR)/.localbin/shellcheck
-SHELLCHECK_IMAGE = $(shell sed -n 's/^const shellcheckImage[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' .dagger/checks.go)
-$(SHELLCHECK_BIN): .dagger/checks.go
-	@test -n "$(SHELLCHECK_IMAGE)" || { echo "!! no shellcheckImage pin read from .dagger/checks.go"; exit 1; }
-	@mkdir -p $(dir $@)
-	$(DAGGER) core container from --address=$(SHELLCHECK_IMAGE) file --path=/bin/shellcheck export --path=$@
-	@chmod +x $@ && touch $@
-.PHONY: shellcheck
-shellcheck: $(SHELLCHECK_BIN) ## Export the pinned shellcheck binary to .localbin, for make lint
-
 # The Postgres server of the offline suite (root `conftest.py::postgres`), as a directory that runs from anywhere. The stamp
 # is written last, so an interrupted export is done again.
 POSTGRES_HOME := $(CURDIR)/.localbin/postgres
@@ -86,8 +84,8 @@ postgres: $(POSTGRES_STAMP) ## Export the development fixture's pinned Postgres 
 test: $(OPENFGA_BIN) $(POSTGRES_STAMP) $(OPENBAO_BIN)
 	uv run pytest -m "not e2e" $(PYTEST_PARALLEL)
 
-lint: $(SHELLCHECK_BIN)
-	SHELLCHECK=$(SHELLCHECK_BIN) bash scripts/lint.sh
+lint:
+	bash scripts/lint.sh
 	bun --cwd=frontend run lint
 
 # The import contracts in `.importlinter`, then those a workspace member declares in its own pyproject.toml.
@@ -157,10 +155,8 @@ prod-render-check: ## Render values-prod.yaml and check that its availability an
 	./scripts/prod_render_check.sh
 
 alert-rules-check: ## promtool: the alert rules are valid and fire on synthetic series
-	@PROMTOOL=$$(command -v promtool 2>/dev/null || echo $(LOCALBIN)/promtool); \
-	  [ -x "$$PROMTOOL" ] || { echo "!! promtool not found on PATH or in $(LOCALBIN) — run 'make bootstrap'"; exit 1; }; \
-	  "$$PROMTOOL" check rules deploy/alerting/rules.yml && \
-	  "$$PROMTOOL" test rules deploy/alerting/rules_test.yml
+	promtool check rules deploy/alerting/rules.yml
+	promtool test rules deploy/alerting/rules_test.yml
 
 # The rules run on GreptimeDB, which refuses some PromQL that promtool accepts, and a refused rule never fires. Run this
 # before shipping a rule change. The script exits 2 when it finds no GreptimeDB, which counts as a skip.
@@ -182,18 +178,8 @@ chart-docs: ## Regenerate chart/README.md and chart/values.schema.json from valu
 chart-docs-check: ## Fail when chart/README.md or values.schema.json is stale, or a chart value has no `# --` description
 	@bash scripts/chart_docs.sh --check
 
-# `model.fga` is the source, `model.fga.yaml` holds its tests, and the services read `model.json`. Validation comes first,
-# because `model transform` writes JSON for an invalid model too (fga v0.9.0).
 fga-test: ## The OpenFGA model is valid, passes its tests, and model.json matches it
-	@set -e; AUTH=packages/lakehouse/src/lakehouse/governed/auth; \
-	FGA=$$(command -v fga 2>/dev/null || echo $(LOCALBIN)/fga); \
-	test -x "$$FGA" || { echo "fga not found — run 'make bootstrap'"; exit 1; }; \
-	"$$FGA" model validate --file $$AUTH/model.fga; \
-	"$$FGA" model test --tests $$AUTH/model.fga.yaml || { echo "model.fga.yaml: the model's own suite failed"; exit 1; }; \
-	"$$FGA" model transform --file $$AUTH/model.fga > $(LOCALBIN)/model.transformed.json; \
-	jq -S . $(LOCALBIN)/model.transformed.json > $(LOCALBIN)/model.a.json; \
-	jq -S . $$AUTH/model.json > $(LOCALBIN)/model.b.json; \
-	diff -u $(LOCALBIN)/model.b.json $(LOCALBIN)/model.a.json || { echo "model.json drifted from model.fga"; exit 1; }
+	@bash scripts/fga_test.sh
 
 ci: check test
 
@@ -267,7 +253,6 @@ sbom: ## Write one image's CycloneDX SBOM (NAME=rest-catalog) to ./sbom-<name>.c
 # ---- claude code -----------------------------------------------------------
 claude-bootstrap:
 	@command -v claude  >/dev/null 2>&1 || { echo "  !! claude CLI not found — install Claude Code first"; exit 1; }
-	@command -v bunx    >/dev/null 2>&1 || { echo "  !! bunx not found — install bun first (https://bun.sh)"; exit 1; }
 	@command -v python3 >/dev/null 2>&1 || { echo "  !! python3 not found"; exit 1; }
 	@echo "==> Svelte MCP server (local scope, project section of ~/.claude.json)..."
 	@claude mcp add -t stdio -s local svelte -- bunx -y @sveltejs/mcp || echo "    (already installed — skipping)"
@@ -279,6 +264,9 @@ claude-bootstrap:
 	@echo "==> Installing enabled plugins at project scope (idempotent)..."
 	@python3 -c 'import json; print("\n".join(k for k,v in json.load(open(".claude/settings.json")).get("enabledPlugins",{}).items() if v))' \
 		| while read -r plugin; do echo "    + $$plugin"; claude plugin install "$$plugin" -s project >/dev/null 2>&1 || true; done
+	@echo
+	@echo "==> Linking the skill mise brings with it, at the version bin/mise runs..."
+	@bin/mise skills sync --dir .claude/skills
 	@echo
 	@echo "==> Done — re-run anytime (idempotent). Skills come from the ra-skills marketplace; see .claude/README.md."
 	@echo "    Authenticate any MCP servers if prompted on first use."
@@ -372,7 +360,7 @@ K3S_IMAGES = web-console lance-rest-catalog
 # Subchart repos (Chart.yaml dependencies). An OCI dependency would need no repo add.
 K3S_DEP_REPOS = openfga=https://openfga.github.io/helm-charts
 
-k3s-install: ## One-time host bootstrap: k3s + helm only (everything else is the chart; sudo)
+k3s-install: ## One-time host bootstrap: k3s, its admin kubeconfig and the development Gateway (sudo)
 	./scripts/k3s-install.sh
 
 k3s-deps: ## Add subchart repos + vendor chart dependencies into chart/charts/, and each local fixture chart's
@@ -391,7 +379,7 @@ k3s-build: ## Build each image git pins that the dev registry lacks, from the co
 # fixture's values).
 DEV_ISSUER          ?= http://localhost:8080/dex
 # The store address in a vended credential, which both a pod and this host must reach.
-DEV_NODE_IP         ?= $(shell $(KUBECTL) get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}' 2>/dev/null)
+DEV_NODE_IP         ?= $(shell PATH="$(PATH)" $(KUBECTL) get nodes -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}' 2>/dev/null)
 DEV_STORE_NODE_PORT := $(shell sed -n 's/^nodePort: *//p' deploy/fixtures/rustfs/chart/values.yaml)
 DEV_VENDED_ENDPOINT ?= http://$(DEV_NODE_IP):$(DEV_STORE_NODE_PORT)
 
@@ -441,7 +429,7 @@ K3S_PINS_CHECK = for s in $(K3S_IMAGES); do grep -q "^    $$s: " $(K3S_PINS) 2>/
 # The estate's admin, without whom nobody can create a project. The `eval` runs the script once, and only for a target that
 # uses the value.
 DEV_ADMIN_EMAIL ?= alice@example.com
-DEV_ADMIN = $(eval DEV_ADMIN := $(shell uv run --no-project --with pyyaml python scripts/dex_principal.py $(DEV_ADMIN_EMAIL)))$(DEV_ADMIN)
+DEV_ADMIN = $(eval DEV_ADMIN := $(shell PATH="$(PATH)" uv run --no-project --with pyyaml python scripts/dex_principal.py $(DEV_ADMIN_EMAIL)))$(DEV_ADMIN)
 K3S_VALUES = --reset-values \
   -f deploy/values-local.yaml \
   -f deploy/values-e2e-suites.yaml \
@@ -521,66 +509,32 @@ k3s-converge: k3s-values-check ## Move every workload of an image stem to one ta
 	  echo ">> 'make k3s-up' will keep refusing until that one is converged too — same fix, different TAG/STEM."; \
 	fi
 
-k9s: bootstrap ## Browse the k3s cluster in k9s (the chart's NOTES.txt points here)
-	@KUBECONFIG=$(KUBECONFIG) $(LOCALBIN)/k9s
+k9s: ## Browse the k3s cluster in k9s (the chart's NOTES.txt points here)
+	@KUBECONFIG=$(KUBECONFIG) k9s
 
 k3s-down: ## Uninstall the Sjöbod release (the fixtures and their volumes stay)
 	$(HELM) uninstall sjobod --ignore-not-found --wait
 
 # ---- kind (a throwaway cluster for the e2e lane) ----
-# kind starts its nodes on a container runtime, so these targets need one on the host. `make bootstrap` does not.
-.PHONY: bootstrap kind-up kind-down e2e-ci e2e-release e2e-isolation e2e-container-deletes e2e-fga-model
+# kind starts its nodes on a container runtime, so these targets need one on the host.
+.PHONY: kind-up kind-down e2e-ci e2e-release e2e-isolation e2e-container-deletes e2e-fga-model
 
-LOCALBIN     := $(CURDIR)/.localbin
-KIND         := $(LOCALBIN)/kind
 KIND_CLUSTER := sjobod
-# A shell `case` would not work here: its `)` closes make's $(shell …).
-HOST_OS   := $(shell uname -s | tr '[:upper:]' '[:lower:]')
-HOST_ARCH := $(shell uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')
-KIND_V    := v0.33.0
-KUBECTL_V := v1.37.4
-FGA_V     := 0.9.0
-K9S_V     := v0.60.0
-HELM_DOCS_V := 1.16.1
-# The `schema` binary of helm-values-schema-json.
-HELM_SCHEMA_V := 3.0.1
-# A new version needs its digest in scripts/toolchain.sha256.
-FETCH := bash scripts/fetch_pinned.sh
-# helm-docs names its assets Linux/Darwin and x86_64/arm64.
-HELM_DOCS_ARCH := $(shell uname -m | sed -e 's/aarch64/arm64/')
-# k9s tags its assets Linux/Darwin (capitalised), unlike everything else above.
-K9S_OS    := $(shell uname -s)
 
-# Each install leaves `.<tool>-<version>` beside the binary, so a tool is fetched again when its pin changes.
-pinned = { test -x $(LOCALBIN)/$(1) && test -e $(LOCALBIN)/.$(1)-$(2); }
-stamp  = rm -f $(LOCALBIN)/.$(1)-* && touch $(LOCALBIN)/.$(1)-$(2)
-
-bootstrap: ## Download kind/kubectl/fga/k9s/helm-docs/helm-schema into .localbin at their pinned versions. helm must be on PATH
-	@mkdir -p $(LOCALBIN)
-	@test -n "$(HOST_ARCH)" || { echo "!! unsupported CPU '$$(uname -m)' — need x86_64 or arm64"; exit 1; }
-	@$(call pinned,kind,$(KIND_V)) || { echo "kind ->"; $(FETCH) "https://kind.sigs.k8s.io/dl/$(KIND_V)/kind-$(HOST_OS)-$(HOST_ARCH)" $(KIND) && chmod +x $(KIND) && $(call stamp,kind,$(KIND_V)); }
-	@$(call pinned,kubectl,$(KUBECTL_V)) || { echo "kubectl ->"; $(FETCH) "https://dl.k8s.io/release/$(KUBECTL_V)/bin/$(HOST_OS)/$(HOST_ARCH)/kubectl" $(LOCALBIN)/kubectl && chmod +x $(LOCALBIN)/kubectl && $(call stamp,kubectl,$(KUBECTL_V)); }
-	@$(call pinned,fga,$(FGA_V)) || { echo "fga ->"; $(FETCH) "https://github.com/openfga/cli/releases/download/v$(FGA_V)/fga_$(FGA_V)_$(HOST_OS)_$(HOST_ARCH).tar.gz" $(LOCALBIN)/.fga.tgz && tar xzf $(LOCALBIN)/.fga.tgz -C $(LOCALBIN) fga && rm $(LOCALBIN)/.fga.tgz && $(call stamp,fga,$(FGA_V)); }
-	@$(call pinned,k9s,$(K9S_V)) || { echo "k9s ->"; $(FETCH) "https://github.com/derailed/k9s/releases/download/$(K9S_V)/k9s_$(K9S_OS)_$(HOST_ARCH).tar.gz" $(LOCALBIN)/.k9s.tgz && tar xzf $(LOCALBIN)/.k9s.tgz -C $(LOCALBIN) k9s && rm $(LOCALBIN)/.k9s.tgz && $(call stamp,k9s,$(K9S_V)); }
-	@$(call pinned,helm-docs,$(HELM_DOCS_V)) || { echo "helm-docs ->"; $(FETCH) "https://github.com/norwoodj/helm-docs/releases/download/v$(HELM_DOCS_V)/helm-docs_$(HELM_DOCS_V)_$(K9S_OS)_$(HELM_DOCS_ARCH).tar.gz" $(LOCALBIN)/.helm-docs.tgz && tar xzf $(LOCALBIN)/.helm-docs.tgz -C $(LOCALBIN) helm-docs && rm $(LOCALBIN)/.helm-docs.tgz && $(call stamp,helm-docs,$(HELM_DOCS_V)); }
-	@$(call pinned,helm-schema,$(HELM_SCHEMA_V)) || { echo "helm-schema ->"; $(FETCH) "https://github.com/losisin/helm-values-schema-json/releases/download/v$(HELM_SCHEMA_V)/helm-values-schema-json_$(HELM_SCHEMA_V)_$(HOST_OS)_$(HOST_ARCH).tgz" $(LOCALBIN)/.helm-schema.tgz && tar xzf $(LOCALBIN)/.helm-schema.tgz -C $(LOCALBIN) schema && mv $(LOCALBIN)/schema $(LOCALBIN)/helm-schema && rm $(LOCALBIN)/.helm-schema.tgz && $(call stamp,helm-schema,$(HELM_SCHEMA_V)); }
-	@command -v helm   >/dev/null || { echo "!! helm not on PATH — install https://helm.sh/docs/intro/install/"; exit 1; }
-	@echo "toolchain ready in .localbin ($(HOST_OS)/$(HOST_ARCH))"
-
-kind-up: bootstrap ## Create the Sjöbod kind cluster (idempotent; deploy/kind/kind-config.yaml)
-	@$(KIND) get clusters 2>/dev/null | grep -qx $(KIND_CLUSTER) || \
-	  $(KIND) create cluster --name $(KIND_CLUSTER) --config deploy/kind/kind-config.yaml --wait 150s
+kind-up: ## Create the Sjöbod kind cluster (idempotent; deploy/kind/kind-config.yaml)
+	@kind get clusters 2>/dev/null | grep -qx $(KIND_CLUSTER) || \
+	  kind create cluster --name $(KIND_CLUSTER) --config deploy/kind/kind-config.yaml --wait 150s
 
 kind-down: ## Delete the Sjöbod kind cluster
-	$(KIND) delete cluster --name $(KIND_CLUSTER)
+	kind delete cluster --name $(KIND_CLUSTER)
 
 e2e-live: ## Run the e2e suites against the deployed k3s release, reading its addresses and credentials from the cluster
 	@bash scripts/e2e_live.sh $(ARGS)
 
-e2e-ci: bootstrap ## Install the governed stack on kind and run every e2e session on it (CI's e2e-stack job)
+e2e-ci: ## Install the governed stack on kind and run every e2e session on it (CI's e2e-stack job)
 	CLUSTER=$(KIND_CLUSTER) RELEASE=sjobod bash scripts/e2e_stack.sh
 
-e2e-release: bootstrap ## Phase 1 on kind against a published release (VERSION=0.6.0 CHARTS=oci://<registry>/charts)
+e2e-release: ## Phase 1 on kind against a published release (VERSION=0.6.0 CHARTS=oci://<registry>/charts)
 	@test -n "$(VERSION)" || { echo "  !! e2e-release needs VERSION=<release> and CHARTS=oci://<registry>/charts"; exit 2; }
 	@test -n "$(CHARTS)" || { echo "  !! e2e-release needs VERSION=<release> and CHARTS=oci://<registry>/charts"; exit 2; }
 	CLUSTER=$(KIND_CLUSTER) RELEASE=sjobod E2E_SESSIONS=phase1 PUBLISHED_VERSION=$(VERSION) PUBLISHED_CHARTS=$(CHARTS) bash scripts/e2e_stack.sh

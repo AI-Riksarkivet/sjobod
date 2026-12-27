@@ -71,8 +71,8 @@ func (m *Sjobod) UpgradeFromPrevious(
 	if err != nil {
 		return "", fmt.Errorf("starting the cluster: %w", err)
 	}
-	cluster := installer(withRenderableChart(m.base(src)), k3s, kubeconfig, run).
-		WithDirectory("/prev", withRenderableChart(m.tools(before)).Directory("/src")).
+	cluster := installer(src, m.base(src).With(withRenderableChart(src)), k3s, kubeconfig, run).
+		WithDirectory("/prev", m.tools(before).With(withRenderableChart(src)).Directory("/src")).
 		WithNewFile("/work/previous-values.yaml", previousValues).
 		WithNewFile("/work/lane-values.yaml", laneValues).
 		WithEnvVariable("WORK", "/work")

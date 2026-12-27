@@ -1,0 +1,21 @@
+name: Pinned tools
+description: Installs the tools mise.toml pins, each checked against its digest in mise.lock, and puts them on the PATH.
+inputs:
+  names:
+    description: The tools to install, as mise.toml names them, comma-separated.
+    required: true
+runs:
+  using: composite
+  steps:
+    # No install script is fetched at run time: the release job's token can push packages, so whatever this step runs could
+    # publish in Sjöbod's name. bin/mise holds the digests of mise itself.
+    - name: Install the tools (mise.toml's versions, digest-checked)
+      shell: bash
+      env:
+        SJOBOD_TOOLS: ${{ inputs.names }}
+      run: |
+        set -euo pipefail
+        . scripts/tools.sh
+        # A later `make` finds TOOLS_PATH set, and installs nothing more.
+        echo "TOOLS_PATH=$TOOLS_PATH" >> "$GITHUB_ENV"
+        tr : '\n' <<<"$TOOLS_PATH" >> "$GITHUB_PATH"

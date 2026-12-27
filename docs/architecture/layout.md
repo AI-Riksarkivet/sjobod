@@ -63,6 +63,10 @@ its one member, `workspaces = ["console"]` in `frontend/package.json`.
 
 ## Toolchain
 
+- **Every command-line tool** has its version in `mise.toml` and its digest in `mise.lock`, and `make`, the scripts, the git
+  hooks, the Dagger lanes and CI install it from there
+  ([ADR 0242](../adr/0242-mise-holds-the-version-of-every-command-line-tool.md); moving a version is in
+  [Contributing](../contributions/CONTRIBUTING.md#tools)).
 - **Python** via [uv](https://docs.astral.sh/uv/) (3.15), linted/formatted with **Ruff** (line length 160) and
   type-checked with **ty** (`uv run ty check`).
 - **JS/TS** via **Bun** exclusively — `npm`/`npx`/`pnpm` are not on PATH. **oxlint** + **oxfmt** (tabs, single quotes,

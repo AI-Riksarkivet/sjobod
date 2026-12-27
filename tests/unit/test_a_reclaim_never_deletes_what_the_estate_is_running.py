@@ -125,7 +125,7 @@ def reclaim(registry: Registry, tmp_path: Path) -> subprocess.CompletedProcess[s
     kubectl.chmod(0o755)
     env = {
         **os.environ,
-        "PATH": f"{kubectl.parent}:{os.environ['PATH']}",
+        "TOOLS_PATH": str(kubectl.parent),
         "KUBECONFIG": os.devnull,
         "SJOBOD_EXPECT_CONTEXT": "default",
         "SJOBOD_REGISTRY": f"127.0.0.1:{registry.server_port}",

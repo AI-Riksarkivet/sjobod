@@ -9,7 +9,7 @@ type Sjobod struct{}
 
 // UvPythonImage is the Python and uv the gates run, at the digest the builder stage of .docker/rest-catalog.dockerfile
 // names. Move both together.
-const UvPythonImage = "ghcr.io/astral-sh/uv:python3.15-trixie-slim@sha256:864fec3566dc96fed76c6cc5aeb3b7d4f508f857b9ab976f418afcc502baafcf"
+const UvPythonImage = "ghcr.io/astral-sh/uv:0.14.0-python3.15-trixie-slim@sha256:864fec3566dc96fed76c6cc5aeb3b7d4f508f857b9ab976f418afcc502baafcf"
 
 // base is tools with the workspace installed, so its callers run `uv run --no-sync`. `--all-packages` installs the
 // members, which a bare `uv sync` of a workspace leaves out; `--locked` fails on a stale uv.lock instead of resolving

@@ -76,6 +76,7 @@ emit(tags, digests)
   echo ">> set ${TAGS[*]} in $OUT"
   exit 0
 fi
+[ -n "${KUBECTL:-}" ] || . "$(dirname "${BASH_SOURCE[0]}")/tools.sh"
 KUBECTL="${KUBECTL:-kubectl}"
 # Named here because the context's own namespace may hold no workload, and the check would then pass without checking.
 NS=(--namespace "${RELEASE_NAMESPACE:-default}")

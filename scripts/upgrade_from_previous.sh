@@ -7,7 +7,7 @@
 #   seed     fill the estate through the previous release's doors and keep one maintenance audit of it
 #   upgrade  upgrade with both rollouts held, so the previous catalog pods serve beside one new pod and the previous
 #            maintenance pods run alone. Both catalog images must serve and read each other's writes, and no held pod may
-#            log an error. Then the rollouts complete.
+#            log an error. Then the rollouts complete, and a field changed by hand before is the chart's again.
 #   verify   check the estate through the new pods, and compare the audits during and after the upgrade with the seed's
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -111,6 +111,9 @@ upgrade() {
   # upgrade, because the chart does not render `spec.paused`, and Helm's wait counts a paused Deployment as ready.
   kubectl rollout pause "deploy/$RELEASE-maintenance-worker"
 
+  # Changed by hand, so that the upgrade has something to take back: the chart renders one.
+  kubectl scale "deploy/$RELEASE-issuer-mirror" --replicas=2
+
   # shellcheck source=scripts/stack_values.sh
   . scripts/stack_values.sh
   HELM_LOG="$WORK/helm-upgrade.log"
@@ -199,6 +202,7 @@ upgrade() {
   kubectl rollout status "deploy/$RELEASE-catalog" --timeout=600s
   kubectl rollout status "deploy/$RELEASE-catalog-rows" --timeout=600s
   kubectl rollout status "deploy/$RELEASE-maintenance-worker" --timeout=600s
+  [ "$(kubectl get "deploy/$RELEASE-issuer-mirror" -o jsonpath='{.spec.replicas}')" = 1 ] || { echo "!! the upgrade kept the replicas a person had set on the issuer mirror" >&2; return 1; }
   # Old pods still run through their grace period after the rollout completes, and could take the next audit.
   kubectl wait --for=delete pod -l "$(rs_selector "$CATALOG_COMPONENT" "$old_rs")" --timeout=300s
   kubectl wait --for=delete pod -l "$(rs_selector "$MAINTENANCE_COMPONENT" "$old_mrs")" --timeout=300s

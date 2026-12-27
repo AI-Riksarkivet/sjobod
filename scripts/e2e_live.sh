@@ -12,13 +12,11 @@ set -euo pipefail
 
 RELEASE="${RELEASE:-sjobod}"
 export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/k3s.yaml}"
-BIN="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/.localbin"
-export PATH="$BIN:$PATH"
+. "$(dirname "${BASH_SOURCE[0]}")/tools.sh"
 
 step() { printf '\n\033[1m>> %s\033[0m\n' "$*"; }
 fail() { printf '\033[31m!! %s\033[0m\n' "$*" >&2; exit 1; }
 
-command -v kubectl >/dev/null || fail "kubectl is not on PATH"
 kubectl get ns >/dev/null 2>&1 || fail "no reachable cluster (KUBECONFIG=$KUBECONFIG)"
 
 . "$(dirname "${BASH_SOURCE[0]}")/e2e_credentials.sh"

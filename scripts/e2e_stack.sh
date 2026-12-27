@@ -44,9 +44,7 @@ published_reference() {
   "$(dirname "$0")/helm.sh" show values "$chart" "${CHART_VERSION[@]}" \
     | uv run --no-project --with pyyaml python -c "import sys, yaml; i = yaml.safe_load(sys.stdin)['image']; print($reference)" "$name"
 }
-BIN="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/.localbin"
-export PATH="$BIN:$PATH"
-
+. "$(dirname "${BASH_SOURCE[0]}")/tools.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/e2e_credentials.sh"
 
 PF_PIDS=()

@@ -103,9 +103,6 @@ sharing a worker with the rest of its file.
 
 ## Skips and prose
 
-- **Skips not to copy**: `pytest.skip("helm not available")` in `chart_render.render_text` and every
-  file `git grep -l 'helm not available'` lists. CI provides helm,
-  so the skip only hides the test on a developer box.
 - **Shapes not to copy**: a test that reads the Makefile, `pyproject.toml`, source or prose instead of running code.
   Don't write a new test in that shape: a code-shape rule goes to ruff or an import-linter contract, and a behaviour
   claim drives the code.

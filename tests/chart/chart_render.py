@@ -6,6 +6,7 @@ A render is cached by its exact flags and shared between tests, so none may chan
 import copy
 import functools
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -13,7 +14,6 @@ import subprocess
 import tempfile
 from typing import Any
 
-import pytest
 import yaml
 
 from tests.chart.chart_yaml import FAST_LOADER
@@ -97,17 +97,26 @@ PUBLIC_SA_ISSUER_ARGS: tuple[str, ...] = (
 )  # fmt: skip
 
 
+@functools.cache
+def _tools_path() -> str:
+    """The `TOOLS_PATH` that `scripts/helm.sh` would otherwise ask mise for at each render: 0.04 s beside the render's 0.09 s."""
+    return subprocess.check_output(["bash", "-euc", '. scripts/tools.sh && printf %s "$TOOLS_PATH"'], text=True, cwd=REPO)
+
+
+def helm_template(*args: str) -> str:
+    """What `helm template <args>` prints, by the helm `mise.toml` pins. A refusal is a `CalledProcessError` with helm's words in its `stderr`."""
+    argv = [REPO / "scripts/helm.sh", "template", *args]
+    env = {**os.environ, "TOOLS_PATH": _tools_path()}
+    return subprocess.run(argv, env=env, capture_output=True, text=True, check=True, cwd=REPO).stdout
+
+
 def render_chart_text(chart: pathlib.Path, *extra: str) -> str:
     """Helm's raw stdout for the chart at `chart` under `OIDC_ARGS` plus `extra`, uncached.
 
     For a changed copy of the chart, which a test needs because no `--set` reaches a file the chart reads with
     `.Files.Get`.
     """
-    helm = shutil.which("helm") or str(REPO / ".localbin/helm")
-    if not pathlib.Path(helm).exists():
-        pytest.fail("helm is on neither the PATH nor .localbin: run `make bootstrap`")
-    argv = [helm, "template", "sjobod", str(chart), *OIDC_ARGS, *extra]
-    return subprocess.run(argv, capture_output=True, text=True, check=True).stdout  # noqa: S603
+    return helm_template("sjobod", str(chart), *OIDC_ARGS, *extra)
 
 
 @functools.cache
@@ -143,9 +152,6 @@ def render_fixture(name: str, *extra: str, own_templates: bool = False) -> tuple
     `own_templates`, a chart that names subcharts renders offline too, from a copy that names none: helm renders no chart
     whose subcharts were not fetched.
     """
-    helm = shutil.which("helm") or str(REPO / ".localbin/helm")
-    if not pathlib.Path(helm).exists():
-        pytest.fail("helm is on neither the PATH nor .localbin: run `make bootstrap`")
     fixture = REPO / "deploy/fixtures" / name
     lines = (fixture / "fixture.env").read_text().splitlines()
     env = {key: value.strip('"') for key, value in (line.split("=", 1) for line in lines if "=" in line and not line.startswith("#"))}
@@ -159,18 +165,15 @@ def render_fixture(name: str, *extra: str, own_templates: bool = False) -> tuple
             declared.pop("dependencies", None)
             (chart / "Chart.yaml").write_text(yaml.safe_dump(declared))
             source = [str(chart)]
-        argv = [helm, "template", env["RELEASE"], *source, "--namespace", env["NAMESPACE"], *values, *files, *extra]
-        text = subprocess.run(argv, capture_output=True, text=True, check=True, cwd=REPO).stdout  # noqa: S603
+        text = helm_template(env["RELEASE"], *source, "--namespace", env["NAMESPACE"], *values, *files, *extra)
     return tuple(doc for doc in yaml.load_all(text, Loader=FAST_LOADER) if isinstance(doc, dict))
 
 
 @functools.cache
 def render_operator(*extra: str) -> tuple[dict, ...]:
     """Every mapping document the operator's chart renders, with the two values it requires set, plus `extra`."""
-    helm = shutil.which("helm") or str(REPO / ".localbin/helm")
     required = ("--set-string", "image.tag=1.2.3", "--set-string", "catalog.url=http://sjobod-catalog.sjobod.svc:2333")
-    argv = [helm, "template", "sjobod-operator", str(REPO / "operator/charts/sjobod-operator"), "--namespace", "sjobod-operator", *required, *extra]
-    text = subprocess.run(argv, capture_output=True, text=True, check=True).stdout  # noqa: S603
+    text = helm_template("sjobod-operator", str(REPO / "operator/charts/sjobod-operator"), "--namespace", "sjobod-operator", *required, *extra)
     return tuple(doc for doc in yaml.load_all(text, Loader=FAST_LOADER) if isinstance(doc, dict))
 
 

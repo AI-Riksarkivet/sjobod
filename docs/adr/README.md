@@ -126,7 +126,7 @@ history at `64ef118a9`, the last commit that holds every client.
 | 0110 | R4, R25 | Serialization is a projection from gold, served by its own service (R4, R25, 2026-07-24) | deleted: its subject left this repository (last in 00ac8e85f) |
 | 0111 | R26 | Gold carries its lineage as a JSONB column (R26, 2026-07-28) | deleted: superseded by 0156 (last in 00ac8e85f) |
 | [0114](0114-lance-ns-s-frontend-toolchain-and-zone-directory-win-r10-r11.md) | R10, R11 | lance-ns's frontend toolchain and zone directory win (R10, R11, 2026-07-27) | amended |
-| [0115](0115-dagger-tracks-the-newest-release-r12-2026-07-27.md) | R12 | Dagger tracks the newest release (R12, 2026-07-27) | accepted |
+| [0115](0115-dagger-tracks-the-newest-release-r12-2026-07-27.md) | R12 | Dagger tracks the newest release (R12, 2026-07-27) | amended |
 | [0116](0116-the-otel-collector-is-the-only-log-shipper-r13-2026-07-27.md) | R13 | The OTel Collector is the only log shipper (R13, 2026-07-27) | amended |
 | 0117 | merge decision 4, R14 | nginx is retired, and the FastAPI gateway is the in-cluster edge (merge decision 4, R14, 2026-07-24) | deleted: superseded by 0165 (last in 00ac8e85f) |
 | 0118 | R19 | common merges into service-kit (R19, 2026-07-27) | deleted: superseded by 0195 (last in 00ac8e85f) |
@@ -247,3 +247,4 @@ history at `64ef118a9`, the last commit that holds every client.
 | [0239](0239-the-doors-that-read-or-rewrite-rows-run-in-pods-of-their-own.md) | LH-648 | The doors that read or rewrite rows run in pods of their own (2026-12-25) | accepted |
 | [0240](0240-a-grant-shows-its-holder-the-project-around-it-and-who-wrote-its-tables.md) | owner | A grant shows its holder the project around it, and who wrote its tables (2026-12-26) | accepted |
 | [0241](0241-the-product-is-called-sjobod.md) | owner | The product is called Sjöbod (2026-12-26) | accepted |
+| [0242](0242-mise-holds-the-version-of-every-command-line-tool.md) | owner | mise holds the version of every command-line tool (2026-12-27) | accepted |

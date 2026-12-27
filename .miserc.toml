@@ -1,0 +1,3 @@
+# mise reads no project configuration from the directories above this one. `mise install` and `mise exec` trust what they find
+# there and run its code, and a checkout can lie below a directory other people may write to, as /tmp is.
+ceiling_paths = ["{{ config_root | dirname }}"]

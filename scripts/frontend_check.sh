@@ -3,6 +3,7 @@
 # All of them run, and it fails if any did.
 set -euo pipefail
 cd "$(dirname "$0")/../frontend"
+. ../scripts/tools.sh
 
 failed=()
 for task in check lint fmt:check test knip; do

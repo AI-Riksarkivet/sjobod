@@ -24,6 +24,7 @@
 # KUBECONFIG must name the cluster. The dumps hold the estate's records and are written 0600.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. scripts/tools.sh
 
 # No profile, key or endpoint of the caller's may send a copy or a restore to another store.
 unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_PROFILE AWS_DEFAULT_PROFILE AWS_ENDPOINT_URL \

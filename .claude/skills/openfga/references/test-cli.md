@@ -10,14 +10,13 @@ Use the OpenFGA CLI to validate and test your models.
 
 Use the OpenFGA CLI to validate and test your models.
 
-**Installation (Sjöbod):** `make bootstrap` pins the `fga` CLI into `.localbin/fga` (the Makefile's `FGA_V`), and
-`make fga-test` runs the model's own suite with it. The OpenFGA server the offline suite starts is exported from its
-pinned image through Dagger by `make openfga` (`.localbin/openfga`). Never run either through docker (CLAUDE.md
+**Installation (Sjöbod):** `mise.toml` pins the `fga` CLI, and `make fga-test` runs the model's own suite with it. By hand,
+write `scripts/tools.sh fga …` where the examples below write `fga …`. The OpenFGA server the offline suite starts is exported
+from its pinned image through Dagger by `make openfga` (`.localbin/openfga`). Never run either through docker (CLAUDE.md
 toolchain rule).
 
 ```bash
-make bootstrap   # .localbin/fga, idempotent
-make fga-test    # validate model.fga, run model.fga.yaml, check the three copies agree
+make fga-test    # validate model.fga, run model.fga.yaml, check that model.json is what model.fga transforms to
 ```
 
 **Validate model syntax:**

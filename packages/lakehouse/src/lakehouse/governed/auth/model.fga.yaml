@@ -1,5 +1,5 @@
 # The tests of `model.fga`. After a change to the model, regenerate the JSON the catalog loads, then run `make fga-test`:
-#   .localbin/fga model transform --file packages/lakehouse/src/lakehouse/governed/auth/model.fga > packages/lakehouse/src/lakehouse/governed/auth/model.json
+#   scripts/tools.sh fga model transform --file packages/lakehouse/src/lakehouse/governed/auth/model.fga > packages/lakehouse/src/lakehouse/governed/auth/model.json
 #
 # A refusal is asserted on a subject that holds the rung just below the one asked, with that rung asserted true beside it
 # where it can be. A subject with no grant at all is refused by any model, so it proves little.

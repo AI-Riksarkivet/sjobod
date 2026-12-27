@@ -6,6 +6,23 @@ See `README.md` at the repo root for the build / test loop.
 
 Conventional commits — see `cliff.toml` for the changelog parsers.
 
+## Tools
+
+`mise.toml` holds the version of every command-line tool, and `mise.lock` the address and the digest of each download, for
+Linux and macOS on both processors. `make` installs what is missing and puts these tools first on the PATH of all it runs, and
+a script that uses one does the same when you start it by hand. [The quick start](../getting-started/index.md#prerequisites)
+says how to have them in your own shell.
+
+To move a version:
+
+1. `bin/mise outdated --bump` lists what is newer. Read the release notes in between.
+2. Change the version in `mise.toml`, and run `bin/mise lock`, which writes the new addresses and digests.
+3. Run `make lint`. It names each place that gives the same tool or image another version, such as the uv in an image's tag or
+   the engine in `dagger.json`.
+4. Commit both files with what the new version changes: the page helm-docs writes, for one, is another at another version.
+
+A tool one lane alone runs, such as a scanner, stays an image pinned by digest in `.dagger/`.
+
 ## Documentation
 
 The site is `docs/`, and `zensical.toml` holds its menu, which groups the pages by reader: *Use it*, *Run it* and *How it is

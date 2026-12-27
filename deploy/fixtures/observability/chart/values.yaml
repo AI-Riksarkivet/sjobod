@@ -56,6 +56,11 @@ alerting:
 greptimedb-standalone:
   # -- Subchart passthrough: the store's Service is `greptimedb` (port 4000), the name deploy/values-local.yaml's export endpoint and Perses use.
   fullnameOverride: greptimedb
+  image:
+    # -- Subchart passthrough: the store's image. The alert drill runs the rules against the same one.
+    repository: greptime/greptimedb
+    # -- Subchart passthrough: the store's image tag.
+    tag: v1.3.3
   # GreptimeDB sets no limit on query or compaction memory by default, and takes its worker counts from the node's
   # cores, so a burst gets the pod killed for memory. With these limits an oversized scan fails its own query. The worst case
   # must stay under the 8Gi limit below: caches 1.3 GiB + write buffer 1 GiB + query 2 GiB + scan 1 GiB + compaction 1 GiB

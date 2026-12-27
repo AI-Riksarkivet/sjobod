@@ -15,13 +15,13 @@ func (m *Sjobod) Lint(
 ) (string, error) {
 	return m.base(src).
 		WithEnvVariable("UV_NO_SYNC", "1").
-		WithFile("/usr/local/bin/shellcheck", dag.Container().From(shellcheckImage).File("/bin/shellcheck")).
+		With(withTools(src, "shellcheck")).
+		// For scripts/one_version_each.sh.
+		WithFile(miseBinary, miseBase(src).File(miseBinary)).
+		WithEnvVariable("MISE_INSTALL_PATH", miseBinary).
 		WithExec([]string{"bash", "scripts/lint.sh"}).
 		Stdout(ctx)
 }
-
-// shellcheckImage is the shellcheck both lint gates run. `make shellcheck` reads the pin off this line with sed.
-const shellcheckImage = "koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149"
 
 // CommentGate checks the comments on the lines a change adds (scripts/comment_history_gate.py). The caller makes the
 // diff, because a tree handed to a Dagger function carries no `.git`.

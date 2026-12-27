@@ -42,6 +42,9 @@ chart/charts/
 
 # one person's own Claude Code settings; the team's are .claude/settings.json
 .claude/settings.local.json
+# links `make claude-bootstrap` makes on this computer
+.claude/skills/mise
+.claude/skills/.mise-skills.json
 
 /api/
 

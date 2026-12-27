@@ -64,8 +64,8 @@ flowchart LR
 
 ## Start
 
-You need a Linux machine, [uv](https://docs.astral.sh/uv/), [Bun](https://bun.sh) and Docker Engine, which runs the Dagger
-engine and nothing else. `scripts/new-machine.sh` does all of this on a new computer.
+You need a Linux machine with git, curl, make and Docker Engine, which runs the Dagger engine and nothing else. Every other
+tool comes with the first `make`. `scripts/new-machine.sh` does all of this on a new computer.
 
 ```bash
 make install                     # the tools and every dependency

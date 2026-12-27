@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Render the production overlay (values-prod.yaml) and check what it must hold for security and availability. It needs helm
-# and the vendored chart/charts/*.tgz. Run it with `make prod-render-check`.
+# Render the production overlay (values-prod.yaml) and check what it must hold for security and availability. It needs the
+# vendored chart/charts/*.tgz. Run it with `make prod-render-check`.
 set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/tools.sh"
 
 CHART="${CHART:-chart}"
 PROD_VALUES="${PROD_VALUES:-deploy/values-prod.yaml}"

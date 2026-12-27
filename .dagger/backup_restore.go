@@ -60,7 +60,7 @@ func (m *Sjobod) BackupRestore(
 	if err != nil {
 		return "", fmt.Errorf("starting the cluster: %w", err)
 	}
-	cluster := installer(withRenderableChart(m.base(src)), k3s, kubeconfig, run).
+	cluster := installer(src, m.base(src).With(withRenderableChart(src)), k3s, kubeconfig, run).
 		WithDirectory("/usr/local/aws-cli", dag.Container().From(awsCLIImage).Directory("/usr/local/aws-cli")).
 		WithEnvVariable("PATH", "/usr/local/aws-cli/v2/current/bin:${PATH}", dagger.ContainerWithEnvVariableOpts{Expand: true}).
 		WithNewFile("/work/lane-values.yaml", backupRestoreValues).
