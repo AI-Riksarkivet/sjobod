@@ -2,194 +2,115 @@
 
 from pathlib import Path
 
-from svgkit import GAP, Diagram, steps
+from svgkit import GAP, Diagram, Message, Span, sequence, timeline
 
 
-ACTORS = {
-    "Your program": ("workflow", True), "Another program": ("workflow", True), "Catalog": ("door-open", False),
-    "The timer": ("clock", False), "OpenFGA": ("shield-check", True), "S3 store": ("archive", True),
-    "Postgres": ("database", True), "NATS": ("radio", True),
-}  # fmt: skip
+def _one_append(path: Path) -> None:
+    actors = [
+        ("Client", "workflow", True), ("OpenFGA", "shield-check", True), ("Catalog", "door-open", False),
+        ("Postgres", "database", True), ("S3 store", "archive", True), ("NATS", "radio", True),
+    ]  # fmt: skip
+    rows = [
+        "Judged: nothing has been written yet",
+        Message("Client", "Catalog", "POST …/insert?mode=append, Arrow stream"),
+        Message("Catalog", "OpenFGA", "can_write_data?"),
+        Message("Catalog", "OpenFGA", "can_read_data?"),
+        Message("Catalog", "Postgres", "commit_turns"),
+        "Filed, then committed",
+        Message("Catalog", "Postgres", "commit_pending"),
+        Message("Catalog", "S3 store", "PUT data/….lance, _transactions/….txn"),
+        Message("Catalog", "S3 store", "PUT ….manifest, If-None-Match: *", strong=True),
+        "Followed up: version 3 already counts",
+        Message("Catalog", "Postgres", "files, author"),
+        Message("Catalog", "Postgres", "provenance, event"),
+        Message("Catalog", "NATS", "publish lineage.events.v1"),
+        Message("Catalog", "Client", '200 {"version": 3}', reply=True),
+    ]
+    sequence(path, actors, rows, row_height=46)
 
 
-def _path(path: Path) -> None:
-    d = Diagram(1600, 500)
-    w = 264
-    xs = [48 + index * (w + 46) for index in range(5)]
-    d.group(24, 8, 2 * w + 88, 484, "May still be refused", "scale")
-    d.group(xs[2] - 16, 8, w + 32, 484, "Counts", "git-commit-horizontal")
-    d.group(xs[3] - 18, 8, 2 * w + 88, 484, "Is followed up", "refresh-cw")
-    stages = (
-        ("Judge", "who, and by\nwhich rules", "shield-check"),
-        ("Write", "new files that\nnobody reads yet", "files"),
-        ("Commit", "one small file,\ncreated once", "git-commit-horizontal"),
-        ("Record", "the run, and the\nevent it owes", "scroll-text"),
-        ("Announce", "one event for\nthe version", "rss"),
-    )
-    places = (("OpenFGA", "shield-check"), ("S3 store", "archive"), ("S3 store", "archive"), ("Postgres", "database"), ("NATS", "radio"))
-    for index, ((title, sub, name), (place, icon)) in enumerate(zip(stages, places, strict=True)):
-        d.tall(xs[index], 72, w, title, sub, name, strong=index == 2)
-        d.card(xs[index], 372, w, place, "", icon, outside=True)
-        d.arrow([(xs[index] + w / 2, 278), (xs[index] + w / 2, 372 - GAP)])
-        if index:
-            d.arrow([(xs[index] - 46, 175), (xs[index] - GAP, 175)])
+def _two_steps(path: Path) -> None:
+    d = Diagram(1600, 470)
+    d.group(24, 8, 1010, 454, "What the catalog writes, and no reader sees", "files")
+    d.group(1058, 8, 518, 454, "What a reader sees", "eye")
+    d.card(60, 68, 440, "data/1111….lance", "the new rows", "files")
+    d.card(60, 200, 440, "_transactions/3-….txn", "operation and sjobod.*", "scroll-text")
+    d.card(60, 332, 440, "d9906….manifest", "detached, judged here", "scale")
+    d.card(574, 332, 424, "d1327….manifest", "a copy that says version 4", "copy")
+    d.card(1094, 332, 446, "1844…1611.manifest", "version 4", "git-commit-horizontal", strong=True)
+    d.arrow([(280, 164), (280, 200 - GAP)])
+    d.arrow([(280, 296), (280, 332 - GAP)])
+    d.arrow([(500, 380), (574 - GAP, 380)])
+    d.arrow([(998, 380), (1094 - GAP, 380)])
+    d.pill((1046, 300), "copy, If-None-Match: *")
     d.save(path)
 
 
-def _the_gap(path: Path) -> None:
-    d = Diagram(1600, 486)
-    lanes = (
+def _race(path: Path) -> None:
+    lanes = [
+        ("Writer A", [Span(107, 137, "plan"), Span(148, 264, "detach, judge, record"), Span(304, 326, "", strong=True)]),
         (
-            "Commit first, then tell",
-            ("The commit lands", "version 2 is there", "git-commit-horizontal"),
-            ("The process dies", "between the two", "circle-x"),
-            ("Nobody is told", "of a real version", "circle-x"),
+            "Writer B",
+            [
+                Span(108, 138, "plan"),
+                Span(150, 287, "detach, judge, record"),
+                Span(325, 341, "", bad=True),
+                Span(345, 428, "discard"),
+                Span(462, 555, "plan again on v5"),
+                Span(572, 587, "", strong=True),
+            ],
         ),
-        (
-            "Tell first, then commit",
-            ("The event is sent", "it says version 2 is there", "rss"),
-            ("The process dies", "between the two", "circle-x"),
-            ("Everybody is told", "of no version at all", "circle-x"),
-        ),
-    )
-    for lane, (label, *cards) in enumerate(lanes):
-        y = 8 + lane * 244
-        d.group(24, y, 1552, 226, label, "git-commit-horizontal" if lane == 0 else "rss", outside=True)
-        for index, (title, sub, name) in enumerate(cards):
-            x = 60 + index * 510
-            d.card(x, y + 84, 440, title, sub, name, bad=index > 0)
-            if index:
-                d.arrow([(x - 70, y + 132), (x - GAP, y + 132)])
+        ("The turn of main", [Span(440, 604, "held by B", strong=True)]),
+        ("In the store", [Span(326, None, "version 5"), Span(587, None, "version 6")]),
+    ]
+    timeline(path, lanes, [(100, "100 ms"), (200, "200"), (300, "300"), (400, "400"), (500, "500"), (620, "620 ms")], lane_height=96)
+
+
+def _reconciler(path: Path) -> None:
+    d = Diagram(1600, 400)
+    d.back.append('<rect x="60" y="150" width="1480" height="16" rx="8" fill="#e4d9dd"/>')
+    d.back.append('<rect x="430" y="150" width="830" height="16" rx="8" fill="#b44b6f"/>')
+    for x, version, seen in ((130, "v1", ""), (300, "v2", ""), (520, "v3", "ok"), (700, "v4", "ok"), (900, "v5", "lost"), (1110, "v6", "ok"), (1390, "v7", "")):
+        color = "#a3243b" if seen == "lost" else "#b44b6f" if seen else "#b3a7ab"
+        d.front.append(f'<circle cx="{x}" cy="158" r="17" fill="#ffffff" stroke="{color}" stroke-width="5"/>')
+        d.text(x, 212, version, 22, weight=600, middle=True)
+    d.text(215, 252, "older than the horizon,", 20, middle=True)
+    d.text(215, 280, "24 h: not looked at", 20, middle=True)
+    d.text(610, 252, "a row in sjobod.provenance:", 20, middle=True)
+    d.text(610, 280, "announced", 20, middle=True)
+    d.text(900, 252, "no row:", 20, weight=600, color="#a3243b", middle=True)
+    d.text(900, 280, "announce it", 20, weight=600, color="#a3243b", middle=True)
+    d.text(1390, 252, "younger than the grace,", 20, middle=True)
+    d.text(1390, 280, "10 min: still on its way", 20, middle=True)
+    d.arrow([(700, 60), (700, 134)])
+    d.pill((700, 44), "mark: nothing left to announce up to here")
+    d.arrow([(1260, 60), (1260, 144)])
+    d.pill((1260, 44), "store's clock less the grace")
+    d.arrow([(430, 350), (430, 172)])
+    d.pill((430, 366), "store's clock less the horizon")
     d.save(path)
 
 
-def _one_id(path: Path) -> None:
+def _states(path: Path) -> None:
     d = Diagram(1600, 440)
-    facts = (
-        ("The table's id", "not its name", "table-2"),
-        ("The branch", "main, or another", "git-branch"),
-        ("The version", "2", "layers"),
-        ("The commit's own id", "chosen by Lance", "fingerprint"),
-    )
-    for index, (title, sub, name) in enumerate(facts):
-        d.card(24, 16 + index * 106, 440, title, sub, name)
-        d.arrow([(464, 64 + index * 106), (560, 64 + index * 106)], head=False)
-    d.arrow([(560, 64), (560, 382)], head=False)
-    d.arrow([(560, 223), (650 - GAP, 223)])
-    d.tall(650, 120, 320, "One event id", "mixed with a key\nonly we hold", "key-round", strong=True)
-    d.arrow([(970, 223), (1050, 223)], head=False)
-    d.arrow([(1050, 117), (1050, 329)], head=False)
-    d.arrow([(1050, 117), (1130 - GAP, 117)])
-    d.arrow([(1050, 329), (1130 - GAP, 329)])
-    d.card(1130, 69, 446, "Sent by the request", "33dc8784-5d46-…", "send")
-    d.card(1130, 281, 446, "Sent again by a timer", "33dc8784-5d46-…", "clock")
-    d.save(path)
-
-
-def _the_fence(path: Path) -> None:
-    d = Diagram(1600, 430)
-    d.card(24, 60, 470, "Maintenance", "deletes old versions", "brush-cleaning")
-    d.card(24, 274, 470, "Your program", "puts a tag on one of them", "tag", outside=True)
-    d.tall(640, 104, 360, "The table's history", "held by one kind\nof work at a time", "lock", strong=True)
-    d.arrow([(494, 108), (567, 108), (567, 175), (640 - GAP, 175)])
-    d.arrow([(494, 322), (567, 322), (567, 240), (640 - GAP, 240)])
-    d.arrow([(1000, 175), (1073, 175), (1073, 108), (1146 - GAP, 108)])
-    d.arrow([(1000, 240), (1073, 240), (1073, 322), (1146 - GAP, 322)])
-    d.card(1146, 60, 430, "First to ask", "goes on", "circle-check")
-    d.card(1146, 274, 430, "The other", "409: try again shortly", "refresh-cw")
-    d.save(path)
-
-
-def _the_files(path: Path) -> None:
-    d = Diagram(1600, 440)
-    d.group(24, 8, 730, 424, "At the commit", "git-commit-horizontal")
-    d.card(56, 84, 666, "data/0100010100….lance", "the file, in the S3 store", "file-text", outside=True)
-    d.card(56, 292, 666, "A row in Postgres", "its path, its 698 bytes, its fingerprint", "database", strong=True)
-    d.arrow([(389, 180), (389, 292 - GAP)], "remembered", (389, 233))
-    d.group(846, 8, 730, 424, "At each later look", "brush-cleaning")
-    d.card(878, 84, 666, "Still the same", "nothing to do", "circle-check")
-    d.card(878, 292, 666, "Something else is there", "an alert, and the log names the file", "circle-x", bad=True)
-    d.arrow([(722, 340), (800, 340), (800, 132), (878 - GAP, 132)])
-    d.arrow([(800, 340), (878 - GAP, 340)])
-    d.save(path)
-
-
-def _kill_it(path: Path) -> None:
-    d = Diagram(1600, 520)
-    w = 264
-    xs = [48 + index * (w + 46) for index in range(5)]
-    d.group(24, 8, 1552, 268, "The process dies right after it has …", "circle-x", outside=True)
-    d.group(24, 296, 1552, 216, "Then", "refresh-cw")
-    stages = (
-        ("judged", "nothing written", "shield-check"),
-        ("written files", "no version yet", "files"),
-        ("committed", "no row yet", "git-commit-horizontal"),
-        ("recorded", "event not sent", "scroll-text"),
-        ("announced", "not marked sent", "rss"),
-    )
-    ends = (
-        ("Nothing", "ask again"),
-        ("Stray files", "removed later"),
-        ("Found", "then announced"),
-        ("Sent", "by the relay"),
-        ("Sent twice", "under one id"),
-    )
-    for index, ((title, sub, name), (end, how)) in enumerate(zip(stages, ends, strict=True)):
-        d.tall(xs[index], 66, w, title, sub, name, strong=index == 2)
-        d.arrow([(xs[index] + w / 2, 242), (xs[index] + w / 2, 366 - GAP)])
-        d.card(xs[index], 366, w, end, how, ("ban", "brush-cleaning", "clock", "send", "copy")[index])
+    d.state(60, 150, 300, "intended", "written before the change", strong=True)
+    d.state(660, 150, 300, "owed", "the change is made")
+    d.state(1240, 150, 300, "sent", "settled_at is set", end=True)
+    d.state(1240, 330, 300, "refused", "a bad signature, too large", bad=True)
+    d.state(60, 330, 300, "no row", "the change never came", end=True)
+    d.arrow([(360, 187), (660 - GAP, 187)], "the request, after its change")
+    d.arrow([(960, 187), (1240 - GAP, 187)], "the bus took it")
+    d.arrow([(210, 224), (210, 330 - GAP)])
+    d.pill((210, 276), "relay: evidence says no")
+    d.arrow([(210, 150), (210, 60), (810, 60), (810, 150 - GAP)], "relay, after 15 min: evidence says yes")
+    d.arrow([(810, 224), (810, 367), (1240 - GAP, 367)], "never will take it", at=(1010, 367))
     d.save(path)
 
 
 def draw(out: Path) -> None:
-    """Draw every diagram of the deck into `out`."""
-    _path(out / "05-path.svg")
-    _the_gap(out / "05-gap.svg")
-    _one_id(out / "05-one-id.svg")
-    _the_fence(out / "05-fence.svg")
-    _the_files(out / "05-files.svg")
-    _kill_it(out / "05-kill.svg")
-    steps(
-        out / "05-judge.svg",
-        ACTORS,
-        (
-            ("Catalog", "OpenFGA", "may dex~alice write data to this table? A no ends it here: 403"),
-            ("Catalog", "Postgres", "does the warehouse take writes, or did somebody turn it off?"),
-            ("Catalog", "S3 store", "does a namespace above the table demand a run? Then is there one?"),
-            ("Catalog", "OpenFGA", "may dex~alice read each table that the run names as an input?"),
-            ("Catalog", "Catalog", "writes the decision to the audit log, whichever way it went"),
-        ),
-    )
-    steps(
-        out / "05-outbox.svg",
-        ACTORS,
-        (
-            ("Catalog", "Postgres", "files: a commit to this table is coming, and who makes it"),
-            ("Catalog", "S3 store", "commits the version, with its run inside. Then the process dies"),
-            ("The timer", "S3 store", "reads the versions of every table that was filed"),
-            ("The timer", "Postgres", "finds a version that nobody recorded, and records it"),
-            ("The timer", "NATS", "sends the event that the dead process would have sent"),
-        ),
-    )
-    steps(
-        out / "05-filed.svg",
-        ACTORS,
-        (
-            ("Catalog", "Postgres", "files the event as intended, with how to tell whether the change happened"),
-            ("Catalog", "OpenFGA", "makes the change: Bob may now read recordings"),
-            ("Catalog", "Postgres", "marks the event owed"),
-            ("Catalog", "NATS", "sends it, and marks it sent"),
-            ("The timer", "OpenFGA", "for one left as intended: did it happen? Then send it, else delete it"),
-        ),
-    )
-    steps(
-        out / "05-turn.svg",
-        ACTORS,
-        (
-            ("Your program", "Catalog", "renames a column: the commit was planned on version 7"),
-            ("Another program", "Catalog", "appends in a tight loop, and has made version 8 meanwhile"),
-            ("Catalog", "Postgres", "the rename lost the race, so it takes the table's next turn"),
-            ("Another program", "Catalog", "appends again, and waits while somebody holds the turn"),
-            ("Your program", "Catalog", "is planned again on version 8, and lands as version 9"),
-        ),
-    )
+    """Write the deck's diagrams to `out`."""
+    _one_append(out / "05-one-append.svg")
+    _two_steps(out / "05-two-steps.svg")
+    _race(out / "05-race.svg")
+    _reconciler(out / "05-reconciler.svg")
+    _states(out / "05-states.svg")

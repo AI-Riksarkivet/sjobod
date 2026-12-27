@@ -1,190 +1,176 @@
-"""The diagrams of deck 9, `09-erasing-a-person.md`."""
+"""The diagrams of deck 9, "Erasing a person": who holds the rows, the rounds of a job, the obligation's states and the release of pins."""
 
 from pathlib import Path
 
-from svgkit import GAP, HAIR, INK, MAGENTA, MUTED, PANEL, Diagram, steps
+from svgkit import DOTTED, GAP, HAIR, INK, MAGENTA, MUTED, NEUTRAL, RED, TINT, Diagram, Message, Span, sequence, timeline
 
 
-#: The captured erasure, step by step: what was done, the files of recordings and of segments that still held the name,
-#: and what the obligations said.
-_FOLLOWED = (
-    ("Before anybody asks", 4, 1, ""),
-    ("Alice records the obligation", 4, 1, "open"),
-    ("The job deletes the rows on main", 4, 1, "open: not rewritten yet"),
-    ("It rewrites main and the branch; Bob verifies", 0, 1, "open: segments is owed"),
-    ("Alice records one on segments; Bob verifies", 0, 1, "recordings released"),
-    ("The job does segments; Bob verifies", 0, 0, "segments released"),
+def _holders(path: Path) -> None:
+    d = Diagram(1600, 500)
+    d.group(16, 12, 1036, 476, "Files of the table: the catalog reads and cleans them", "warehouse")
+    d.group(1076, 12, 508, 476, "Elsewhere: it names them", "globe", outside=True)
+    d.card(44, 70, 476, "The branch heads", "rows a query returns", "eye", strong=True)
+    d.card(548, 70, 476, "Behind a deletion file", "hidden, still in the data file", "file-text")
+    d.card(44, 200, 476, "Index files", "a copy of the keys", "search")
+    d.card(548, 200, 476, "Old versions", "each names the old files", "layers")
+    d.card(44, 330, 476, "Tags", "keep one old version", "tag")
+    d.card(548, 330, 476, "Branches", "keep where they were cut", "git-branch")
+    d.card(1104, 70, 452, "Derived tables", "rows of their own", "table-2", outside=True)
+    d.card(1104, 200, 452, "Clones", "read this table's files", "copy", outside=True)
+    d.card(1104, 330, 452, "External files", "a row only points at them", "image", outside=True)
+    d.save(path)
+
+
+def _flow(path: Path) -> None:
+    actors = [
+        ("Alice, an owner", "user", True),
+        ("Catalog", "door-open", False),
+        ("Table's files", "database", True),
+        ("Bob's job", "workflow", True),
+    ]
+    rows = [
+        Message("Alice, an owner", "Catalog", "POST …/erasure", "the predicate; needs can_drop"),
+        Message("Catalog", "Alice, an owner", "202, an obligation's id", reply=True),
+        "repeated until nothing is left",
+        Message("Bob's job", "Table's files", "deletes, compacts, drops the index", "on main and on every branch"),
+        Message("Bob's job", "Catalog", "POST …/verify", "the predicate again; needs can_maintain"),
+        Message("Catalog", "Table's files", "reads every version", "deletes old ones, once a head is clean", strong=True),
+        Message("Catalog", "Bob's job", "200: what still holds the rows", reply=True),
+        "when nothing is left, or only tags and branches that get 7 days",
+        Message("Catalog", "Catalog", "state = released", "and the digest of the predicate is deleted"),
+    ]
+    sequence(path, actors, rows, row_height=46)
+
+
+#: What each version answers in each round of the captured job: q returned by a query, h hidden, i only an index, c clean, "" absent.
+ROUNDS = (
+    ("recorded", "4 of 15", {"main@1": "q", "main@2": "q", "main@3": "q", "relabel@3": "q"}),
+    ("rows deleted", "4 of 19", {"main@1": "q", "main@2": "q", "main@3": "q", "main@4": "h", "relabel@3": "q"}),
+    ("compacted", "4 of 26", {"main@1": "q", "main@2": "q", "main@3": "q", "main@4": "h", "main@5": "h", "main@6": "i", "relabel@3": "q"}),
+    ("index dropped", "4 of 28", {"main@1": "q", "main@2": "q", "main@3": "q", "main@4": "h", "main@5": "h", "main@6": "i", "main@7": "c", "relabel@3": "q"}),
+    (
+        "verified; branch done",
+        "4 of 27",
+        {"main@2": "q", "main@3": "q", "main@7": "c", "relabel@3": "q", "relabel@4": "h", "relabel@5": "h", "relabel@6": "h", "relabel@7": "c"},
+    ),
+    ("verified again", "0 of 8", {"main@7": "c", "relabel@7": "c"}),
 )
 
 
-def _delete_me(path: Path) -> None:
-    d = Diagram(1600, 420)
-    d.tall(24, 107, 320, "Delete me", "one person's\nrequest", "user", outside=True)
-    d.arrow([(344, 210), (440, 210)], head=False)
-    d.arrow([(440, 64), (440, 356)], head=False)
-    for index, (title, sub, icon) in enumerate(
-        (
-            ("Version 1", "the recording is in it", "git-commit-horizontal"),
-            ("Version 2", "the recording is still in it", "git-commit-horizontal"),
-            ("Version 3", "the rows are gone from this one", "git-commit-horizontal"),
-        )
-    ):
-        y = 16 + index * 146
-        d.arrow([(440, y + 48), (520 - GAP, y + 48)])
-        d.card(520, y, 500, title, sub, icon, strong=index == 2)
-        d.arrow([(1020, y + 48), (1100 - GAP, y + 48)])
-        d.card(1100, y, 476, "Its files stay as they were", "no file is ever changed", "files", bad=index < 2)
+def _rounds(path: Path) -> None:
+    versions = [*(f"main@{n}" for n in range(1, 8)), *(f"relabel@{n}" for n in range(3, 8))]
+    row_h, top, left, col = 38, 58, 210, 228
+    d = Diagram(1600, top + row_h * len(versions) + 62)
+    looks = {
+        "q": (RED, "#ffffff", "a query returns it"),
+        "h": (MAGENTA, "#ffffff", "hidden in the file"),
+        "i": (TINT, INK, "in the index"),
+        "c": (NEUTRAL, MUTED, "clean"),
+    }
+    for index, version in enumerate(versions):
+        d.text(24, top + index * row_h + 26, version, 20, weight=600)
+        d.back.append(f'<line x1="20" y1="{top + (index + 1) * row_h}" x2="1580" y2="{top + (index + 1) * row_h}" stroke="{HAIR}" stroke-width="1"/>')
+    bottom = top + row_h * len(versions)
+    for step, (name, files, answers) in enumerate(ROUNDS):
+        x = left + step * col
+        d.fits(name, 20, 600, col - 6)
+        d.text(x + col / 2, 34, name, 20, weight=600, middle=True)
+        for index, version in enumerate(versions):
+            if answer := answers.get(version):
+                fill, ink, label = looks[answer]
+                d.front.append(f'<rect x="{x + 6}" y="{top + index * row_h + 4}" width="{col - 12}" height="{row_h - 8}" rx="6" fill="{fill}"/>')
+                d.text(x + col / 2, top + index * row_h + 25, label, 17, weight=600, color=ink, middle=True)
+        d.text(x + col / 2, bottom + 38, files, 22, weight=600, color=MAGENTA if files.startswith("0") else INK, middle=True)
+    d.text(24, bottom + 38, "files holding it", 20, weight=600)
     d.save(path)
 
 
-def _where(path: Path) -> None:
-    d = Diagram(1600, 500)
-    d.group(24, 12, 1080, 476, "In the table itself: recordings", "table-2")
-    cards = (
-        ("The newest version", "on main", "git-commit-horizontal"), ("Every older version", "until it is removed", "clock"),
-        ("Every branch", "somebody's own copy", "git-branch"), ("What a tag keeps", "for as long as it is there", "tag"),
-        ("An index", "it holds the names itself", "list-checks"), ("A deleted row", "marked, not taken away", "eye"),
-    )  # fmt: skip
-    for index, (title, sub, icon) in enumerate(cards):
-        d.card(56 + (index % 2) * 516, 72 + (index // 2) * 136, 500, title, sub, icon)
-    d.group(1180, 12, 396, 476, "In another table", "git-merge")
-    d.tall(1212, 130, 332, "segments", "a job made it\nfrom recordings", "table-2", strong=True)
-    d.arrow([(1104, 233), (1212 - GAP, 233)])
-    d.save(path)
-
-
-def _clock(path: Path) -> None:
-    d = Diagram(1600, 400)
-    d.arrow([(60, 62), (1560, 62)])
-    for x, label in ((186, "day 0"), (800, "until day 30"), (1414, "day 30")):
-        d.pill((x, 62), label)
-    d.tall(24, 130, 324, "Recorded", "the deadline is written\ndown with it", "scroll-text")
-    d.tall(560, 130, 480, "Your job, then the check", "as often as it takes; each answer says\nwhat is still owed", "refresh-cw", strong=True)
-    d.tall(1252, 130, 324, "Overdue", "shown in the list;\nnothing else happens", "clock", bad=True)
-    d.save(path)
-
-
-def _bytes(path: Path) -> None:
+def _states(path: Path) -> None:
     d = Diagram(1600, 440)
-    rows = (
-        ("Rows you can see", "read, without using an index", "eye"),
-        ("Rows a delete has hidden", "their bytes are still in the file", "file-text"),
-        ("Indexes", "one built since the request proves nothing", "list-checks"),
-    )
-    for index, (title, sub, icon) in enumerate(rows):
-        d.card(24, 16 + index * 156, 560, title, sub, icon)
-        d.arrow([(584, 64 + index * 156), (634, 64 + index * 156)], head=False)
-    d.arrow([(634, 64), (634, 376)], head=False)
-    d.arrow([(634, 220), (700 - GAP, 220)])
-    d.tall(700, 117, 340, "The catalog looks", "in every kept version,\nof main and each branch", "door-open", strong=True)
-    d.arrow([(1040, 220), (1090, 220)], head=False)
-    d.arrow([(1090, 64), (1090, 376)], head=False)
-    for index, (title, sub, icon) in enumerate(
-        (
-            ("Nothing left", "released", "circle-check"),
-            ("Old versions under a tag", "released, and the tag is named", "tag"),
-            ("Anything else left", "stays open, and is named", "circle-x"),
+    d.state(30, 60, 330, "open", "predicate_digest is set", strong=True)
+    d.state(600, 60, 400, "released", "digest null, release null", end=True)
+    d.state(600, 290, 400, "released, pins left", "a row in erasure_releases")
+    d.state(1240, 290, 330, "released", "that row is deleted", end=True)
+    d.arrow([(360, 97), (600 - GAP, 97)], "verify: nothing left", at=(474, 97))
+    d.arrow([(290, 134), (290, 327), (600 - GAP, 327)], "verify: only pins left", at=(446, 327))
+    d.arrow([(1000, 327), (1240 - GAP, 327)], "7 days, the timer", at=(1118, 327))
+    d.arrow([(190, 134), (190, 196), (90, 196), (90, 134 + GAP)])
+    d.text(40, 232, "verify: something", 20, color=MUTED)
+    d.text(40, 260, "is left", 20, color=MUTED)
+    d.text(1030, 88, "a derived write declared before it but found", 20, color=MUTED)
+    d.text(1030, 116, "later goes into late_derived; same state", 20, color=MUTED)
+    d.text(600, 396, "The tag or branch still keeps the rows' bytes here.", 20, color=MUTED)
+    d.save(path)
+
+
+def _grace(path: Path) -> None:
+    lanes = [
+        ("The catalog", [Span(0, None, "verify: released"), Span(7, None, "timer: tag deleted, branch recreated")]),
+        ("Owners", [Span(0, 7, "told by an event; may copy rows out")]),
+        ("Tag and branch", [Span(0, 7, "keep main@3", strong=True)]),
+        ("The rows' bytes", [Span(0, 9.2, "in 1 data file", bad=True), Span(9.2, 10, "gone")]),
+        ("Somebody", [Span(9.2, None, "maintenance/run")]),
+    ]
+    timeline(path, lanes, [(0, "day 0"), (6, "day 6"), (7, "day 7"), (10, "later")], width=1250, lane_height=56)
+
+
+def _tick(path: Path) -> None:
+    actors = [("The timer", "clock", False), ("Postgres", "database", True), ("The store", "warehouse", True)]
+    rows = [
+        Message("The timer", "Postgres", "SELECT … WHERE due_at <= now", "then note the attempt and take the history hold"),
+        Message("The timer", "Postgres", "claim it, then write the plan", "phase = deleting, tags, branches and their versions", strong=True),
+        Message("The timer", "Postgres", "INSERT the events it will owe"),
+        Message("The timer", "The store", "delete the tag, then the branch"),
+        Message("The timer", "Postgres", "phase = recreating", strong=True),
+        Message("The timer", "The store", "create the branch at main's head", "PUT _refs/branches/relabel.json, If-None-Match: *"),
+        Message("The timer", "The timer", "publishes 3 events on the bus"),
+        Message("The timer", "Postgres", "DELETE the release's row", "202 ms after the start", strong=True),
+    ]
+    sequence(path, actors, rows, row_height=46)
+
+
+def _derived(path: Path) -> None:
+    d = Diagram(1600, 330)
+    d.card(24, 40, 460, "recordings", "bronze, the source", "music", strong=True)
+    d.card(570, 40, 460, "segments", "silver, written from it", "table-2")
+    d.card(1116, 40, 460, "a third table", "written from segments", "table-2")
+    d.arrow([(484, 88), (570 - GAP, 88)])
+    d.arrow([(1030, 88), (1116 - GAP, 88)])
+    for x, name, sub in ((24, "ffd28dd9", "follows: null"), (570, "d2f537b9", "follows: ffd28dd9"), (1116, "its own", "follows: either of them")):
+        d.card(x, 212, 460, name, sub, "list-checks")
+        d.arrow([(x + 230, 136), (x + 230, 212 - GAP)], "an obligation", at=(x + 230, 172))
+    d.arrow([(570, 260), (484 + GAP, 260)])
+    d.arrow([(1116, 260), (1030 + GAP, 260)])
+    d.save(path)
+
+
+def _threshold(path: Path) -> None:
+    d = Diagram(1600, 330)
+    left, width, floor, tall = 90, 73, 262, 200
+    for n in range(1, 21):
+        x = left + (n - 1) * width
+        last = n == 20
+        height = tall * n / 20
+        dash = "" if last else ' stroke-dasharray="5 5"'
+        fill, border = (MAGENTA, MAGENTA) if last else (NEUTRAL, DOTTED)
+        d.front.append(
+            f'<rect x="{x}" y="{floor - height}" width="{width - 14}" height="{height}" rx="4" fill="{fill}" stroke="{border}" stroke-width="1.5"{dash}/>'
         )
-    ):
-        d.arrow([(1090, 64 + index * 156), (1140 - GAP, 64 + index * 156)])
-        d.card(1140, 16 + index * 156, 436, title, sub, icon, bad=index == 2)
-    d.save(path)
-
-
-def _made_from(path: Path) -> None:
-    d = Diagram(1600, 440)
-    d.tall(24, 117, 330, "recordings", "the obligation\nis on this table", "table-2", strong=True)
-    d.arrow([(354, 220), (640 - GAP, 220)], "its job named its input", (497, 160))
-    d.tall(640, 117, 330, "segments", "known, and\nmust follow", "table-2")
-    d.arrow([(970, 220), (1246 - GAP, 220)], "and so on", (1108, 160))
-    d.tall(1246, 117, 330, "summaries", "known, and\nmust follow", "table-2")
-    d.pill((800, 390), "a table whose job named no input is not known, and is not covered")
-    d.save(path)
-
-
-def _proof(path: Path) -> None:
-    d = Diagram(1600, 440)
-    d.tall(24, 117, 330, "One erasure", "asked for, done,\nand checked", "circle-check", strong=True)
-    d.arrow([(354, 220), (440, 220)], head=False)
-    d.arrow([(440, 64), (440, 376)], head=False)
-    for index, (title, sub, icon) in enumerate(
-        (
-            ("The obligation", "who asked and when, when it was released, and any tag that was in the way", "scroll-text"),
-            ("The audit trail", "one line when it was recorded, one for each branch, one for each check", "activity"),
-            ("The events", "a commit for each thing the job did, and a notice for each tag released", "rss"),
-        )
-    ):
-        d.arrow([(440, 64 + index * 156), (520 - GAP, 64 + index * 156)])
-        d.card(520, 16 + index * 156, 1056, title, sub, icon)
-    d.save(path)
-
-
-def _followed(path: Path) -> None:
-    d = Diagram(1600, 600)
-    lefts = (92, 780, 1020, 1230)
-    for x, title in zip(lefts, ("", "in recordings", "in segments", "the obligations say"), strict=True):
-        d.text(x, 34, title, 21, weight=600, color=MUTED)
-    for index, (what, first, second, state) in enumerate(_FOLLOWED):
-        y = 52 + index * 90
-        if index % 2 == 0:
-            d.back.append(f'<rect x="24" y="{y}" width="1552" height="90" rx="14" fill="{PANEL}"/>')
-        if index:
-            d.back.append(f'<circle cx="58" cy="{y + 45}" r="17" fill="{MAGENTA}"/>')
-            d.text(58, y + 52, str(index), 18, weight=600, color="#ffffff", middle=True)
-        d.text(lefts[0], y + 53, what, 24, weight=600, color=INK)
-        for x, count, of in ((lefts[1], first, 4), (lefts[2], second, 1)):
-            for spot in range(of):
-                fill, border = (MAGENTA, MAGENTA) if spot < count else ("#ffffff", HAIR)
-                place = f'x="{x + spot * 38}" y="{y + 30}" width="30" height="30" rx="4"'
-                d.back.append(f'<rect {place} fill="{fill}" stroke="{border}" stroke-width="2"/>')
-        d.text(lefts[3], y + 53, state, 23, color=INK)
+        d.text(x + (width - 14) / 2, floor + 28, str(n), 18, color=MUTED, middle=True)
+        d.text(x + (width - 14) / 2, floor - height - 10, "20" if last else "0", 20, weight=600, color=MAGENTA if last else MUTED, middle=True)
+    d.text(left, floor + 58, "old versions that could go, one pass after each commit", 19, color=MUTED)
+    d.text(left, 40, "On top of each bar: how many the pass removed", 22, weight=600)
+    d.text(left, 72, "minVersionsToExpire: 20", 20, color=MUTED)
     d.save(path)
 
 
 def draw(out: Path) -> None:
-    """Draw every diagram of the deck into `out`."""
-    _delete_me(out / "09-delete-me.svg")
-    _where(out / "09-where.svg")
-    _clock(out / "09-clock.svg")
-    _bytes(out / "09-bytes.svg")
-    _made_from(out / "09-made-from.svg")
-    _proof(out / "09-proof.svg")
-    _followed(out / "09-followed.svg")
-    actors = {
-        "Alice": ("user", True), "Your job": ("workflow", True), "Catalog": ("door-open", False),
-        "S3 store": ("archive", True),
-    }  # fmt: skip
-    steps(
-        out / "09-verifies.svg",
-        actors,
-        (
-            ("Alice", "Catalog", "asks for the rows of one person to be erased"),
-            ("Catalog", "Catalog", "writes down the obligation, and deletes no row"),
-            ("Your job", "Catalog", "deletes the rows, drops the indexes and rewrites the files that held them, on main and on each branch"),
-            ("Your job", "Catalog", "says it is done, and sends the same condition again"),
-            ("Catalog", "S3 store", "removes the old versions nothing holds, then reads what is left"),
-            ("Catalog", "Your job", "answers released, or the list of what is still owed"),
-        ),
-    )
-    steps(
-        out / "09-follows.svg",
-        actors,
-        (
-            ("Your job", "Catalog", "has finished recordings, and asks for the check"),
-            ("Catalog", "Your job", "answers: segments was made from it, and nobody has asked for anything there"),
-            ("Alice", "Catalog", "records an obligation on segments that follows the first"),
-            ("Your job", "Catalog", "asks again; the one on recordings is released"),
-            ("Your job", "Catalog", "rewrites segments and asks for its own check, to release the second"),
-        ),
-    )
-    steps(
-        out / "09-tag.svg",
-        actors,
-        (
-            ("Your job", "Catalog", "has cleaned main and every branch"),
-            ("Catalog", "S3 store", "finds the bytes in version 2 alone, which the tag reviewed keeps"),
-            ("Catalog", "Alice", "releases the obligation, and tells Alice and each owner that the tag goes in seven days"),
-            ("Catalog", "S3 store", "deletes the tag seven days later"),
-            ("Alice", "Catalog", "asks for the old versions to be removed; version 2 goes, and the bytes with it"),
-        ),
-    )
+    """Write deck 9's diagrams into `out`."""
+    _holders(out / "09-holders.svg")
+    _flow(out / "09-flow.svg")
+    _rounds(out / "09-rounds.svg")
+    _states(out / "09-states.svg")
+    _grace(out / "09-grace.svg")
+    _tick(out / "09-tick.svg")
+    _derived(out / "09-derived.svg")
+    _threshold(out / "09-threshold.svg")

@@ -1,721 +1,802 @@
 ---
 marp: true
 theme: sjobod
-paginate: false
+paginate: true
 lang: en
-title: "A write, end to end"
 ---
 
 <!-- _class: lead cover -->
+<!-- _paginate: false -->
 <!-- _footer: "How Sjöbod works · 5 of 13" -->
 
 # A write, end to end
 
-## Judged before it counts, announced after
+## Judged before it counts, announced after it
 
 <!--
-What happens between "here are some rows" and "everybody who follows this table has heard". It needs deck 3, for what a
-Lance commit is, and deck 4, for what the catalog is.
+Assumes decks 3 and 4: a Lance version is a manifest file, and the catalog is the one that creates it.
 
-Sources: `docs/FLOW.md`, `docs/WRITE-GOVERNANCE.md`, `docs/DATA-CONTRACT.md`
+Requests, answers, rows and call traces were captured on 2026-12-27 from the catalog running on real Postgres 19 and a real
+OpenFGA. The object store and the bus were the test suite's stand-ins (moto S3, and a bus with no broker). The milliseconds show the
+order and the overlap of calls on one machine. They are not production latencies.
 
-The requests, refusals, transaction properties, rows and events in this deck were captured on 2026-12-27 from the catalog
-itself, with a real Postgres 19 and a real OpenFGA behind it, a stand-in object store and a stand-in bus. Where something
-is quoted from the code or the documentation instead, the note says so.
+Code on the slides is the repository's, shortened where … stands.
 -->
 
 ---
 
-# Three promises about a write
+# Four guarantees, and the line that holds each
 
 <table class="plain">
-<tr><td></td><td><strong>the promise</strong></td><td><strong>what it saves you from</strong></td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-scale.svg" alt=""></td><td>It is judged before it counts</td><td>finding out next week that a column everybody reads is gone</td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-git-commit-horizontal.svg" alt=""></td><td>It lands whole, or not at all</td><td>reading a table that somebody is halfway through writing</td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-rss.svg" alt=""></td><td>It is announced afterwards</td><td>a job downstream that waits for news that never comes</td></tr>
+<tr><td><strong>guarantee</strong></td><td><strong>held by</strong></td><td><strong>if that fails</strong></td></tr>
+<tr><td>No version lands unjudged</td><td><code>write_judge.judge</code> before a byte is written; <code>managed_versions.judge</code> on a manifest a client staged</td><td>4xx, and the catalog deletes what it wrote itself</td></tr>
+<tr><td>One commit per version number</td><td><code>If-None-Match: *</code> on the manifest, in the object store</td><td>the loser plans again on the new version</td></tr>
+<tr><td>One commit per <code>Idempotency-Key</code></td><td>the key is a transaction property of the version itself, looked for before every attempt</td><td>409 when it cannot be told</td></tr>
+<tr><td>A landed version gets its event</td><td>a <code>commit_pending</code> row before, a reconciler after</td><td>counted as unauthored, and an alert</td></tr>
 </table>
 
-**A refused write leaves no version behind.** And a version that the catalog made has passed every check there is.
+**None of them is a distributed transaction.** The object store decides what is committed. Postgres remembers what is still to be done about it, and every step after the commit can be repeated.
 
 <!--
-The middle promise is Lance's own, and deck 3 explains it. The other two are the catalog's, and this deck is about them.
+The fourth has one real exception, which the slide "Where a process can die" shows.
 
-The third has one known hole, and the "limits" slide names it. Do not skip it.
+"Unjudged" is about the catalog's doors. A credential that can write a final manifest straight into the bucket passes no door. Vended
+credentials cannot; an operator's own can. The hourly walk finds such a version.
+
+Sources: `services/catalog/src/catalog/core/write_judge.py`, `services/catalog/src/catalog/services/managed_versions.py`, `services/catalog/src/catalog/services/commit_reconcile.py`
 -->
 
 ---
 
-# The whole path
+# One append, call by call
 
-![w:1040](assets/05-path.svg)
+![w:1150](assets/05-one-append.svg)
 
-**One moment divides the path: the commit.** Before it, a write can be refused and nothing has happened. After it, nothing can be refused any more. What is left is to write it down and to tell others.
+<p class="src">traced: 19 SQL statements in 12 transactions, 21 S3 requests, 2 checks, 1 publish</p>
 
 <!--
-The rest of the deck walks this picture from left to right.
+Only the calls that matter are drawn. The full trace also has 12 reads of __manifest (the table that maps names to locations; a name is
+resolved again when it matters, here four times), the row reads of the warehouse and the table, and two listings of _versions.
 
-Two ways lead through it. A program can send its rows to the catalog, which then writes the files itself. Or a stock
-Lance client writes the files straight to the store and asks the catalog for the commit only. The checks are the same.
+Both checks are sent with HIGHER_CONSISTENCY, so a right that was revoked a moment ago is not answered from OpenFGA's cache.
 
-A plain append through the catalog is the one place where "write" and "commit" are a single call into Lance. What that
-costs is on the "limits" slide.
+The shaded line is the commit. Before it, a crash leaves files nobody refers to. After it, version 3 is real whatever happens to the
+catalog. The client's 200 comes last here because the bus answered; a bus that is away does not fail the request.
 
-Sources: `services/catalog/src/catalog/services/tables/commits.py`, `services/catalog/src/catalog/services/managed_versions.py`
+Sources: `services/catalog/src/catalog/services/tables/writes.py`, `services/catalog/src/catalog/services/owed_publisher.py`
 -->
 
 ---
 
-# May you, and is it allowed here?
+# The judge
 
-![w:1040](assets/05-judge.svg)
+<div class="cols wide-left">
+<div>
 
-**Two questions, always in this order.** Rights come first, so that somebody without them learns nothing about the rules of the place.
+<pre><code>async def judge(op, *, caller, check, inputs, properties, admits):
+    if check is not None:
+        for rung in (op.rung, op.also):<i>1</i>
+            if rung is not None:
+                await check(rung)
+    await admits()<i>2</i>
+    required = (await _requires_run_for(properties, op.table)
+                if _adds_data(op) else False)<i>3</i>
+    try:
+        await _judge_under_the_run_rule(op, required=required, …)<i>4</i>
+    except InvalidInputError, UnsupportedOperationError:
+        audit(WRITE_JUDGE, DENY, subject=caller, …)
+        raise
+    audit(WRITE_JUDGE, ALLOW, subject=caller, …)
+    return Judgement(requires_run=required)</code></pre>
+
+</div>
+<div>
+
+<ol class="marks">
+<li>The door's grant, such as <code>can_write_data</code>. A rename also asks on the namespace it lands in, a register on the warehouse.</li>
+<li>Does the warehouse take writes at all? Asked after the grant, because the answer tells its status.</li>
+<li>The namespace's rule is read only for a write that adds data.</li>
+<li>The run, and <code>can_read_data</code> on every input it names.</li>
+</ol>
+
+</div>
+</div>
+
+**The order is a security property.** Bob, without the grant, gets `403 can_write_data required on table:…` and learns nothing about the run rule or the run they named.
+
+<p class="src">services/catalog/src/catalog/core/write_judge.py · judge</p>
 
 <!--
-The third step is asked only for a write that adds data. The rule it looks for is the next slide.
+Every door that writes for its caller goes through this one function. `version/create`, where a client brings its own commit, asks the same
+questions in parts of its own, since what it is about to do is only known once the manifest has been read.
 
-"Turned off" is a warehouse that its admins have deactivated: it takes no writes until it is active again.
+An OpenFGA that does not answer is no yes: 503.
 
-Bob, who has no right on the table, sent the very same request as Alice: 403, "can_write_data required on
-table:research$silver$segments". Nothing about runs or inputs.
+The denial of a missing grant is audited where the check is made, which is why `except` names only the two errors of the run rule.
 
-An OpenFGA that does not answer is not a yes: the write is answered 503.
+An input that does not exist and one that Bob may not read give the same sentence, "names no table the committer may read
+(can_read_data)". A run can name 64 inputs at most (MAX_INPUTS), since each is one more check on the commit path.
 
-Sources: `services/catalog/src/catalog/core/write_judge.py`
+Sources: `services/catalog/src/catalog/core/write_judge.py`, `services/catalog/src/catalog/api/authz/write_doors.py`
 -->
 
 ---
 
-# The run rule
+# The run rule, resolved up the tree
 
 <div class="cols">
 <div>
 
-<p class="filename">declared once, on a namespace</p>
-
-```text
-POST /v1/namespace/research$silver/create
-
-{"properties":
-  {"sjobod.requires_run": "true"}}
+```python
+async def requires_run(properties, namespace):
+    # The first segment is the warehouse,
+    # which no door lets declare the rule.
+    for depth in range(2, len(namespace) + 1):
+        if await declared_on(
+            properties, namespace[:depth]
+        ):
+            return True
+    return False
 ```
+
+A namespace declares `"sjobod.requires_run": "true"` **when it is created**, and it binds everything beneath. No other value is accepted, so nobody can believe that `"yes"` turned it on.
 
 </div>
 <div>
 
-<p class="filename">an append that names no run</p>
+<table class="plain tight">
+<tr><td><strong>door, under the rule</strong></td><td><strong>needs</strong></td><td><strong>else</strong></td></tr>
+<tr><td>create, insert, merge_insert</td><td>run id and inputs</td><td>400</td></tr>
+<tr><td>update, add_columns, register</td><td>cannot carry a run</td><td>406</td></tr>
+<tr><td>rename into it from outside</td><td>a source under the rule too</td><td>400</td></tr>
+<tr><td>delete, drop_columns</td><td>nothing: no data is added</td><td></td></tr>
+</table>
+
+<p class="filename">captured</p>
 
 ```text
 400 InvalidInputError
-
-commit refused: a write under a
-namespace that requires a run names
-its run (sjobod.run_id) and its
-inputs (sjobod.inputs) in the
-request's Context headers
-x-sjobod-run-id and x-sjobod-inputs
+commit refused: a write under a namespace that
+requires a run names its run (sjobod.run_id) and
+its inputs (sjobod.inputs) in the request's
+Context headers x-sjobod-run-id and
+x-sjobod-inputs
 ```
 
 </div>
 </div>
 
-**A run is one execution of a job, and its inputs are the tables it read.** Beneath this namespace no rows arrive without both, so every table there can say what it was made from.
+**A door that cannot carry a run is closed under the rule.** Letting it through with a warning would make the promise "every table here says what it was made from" false.
+
+<p class="src">write_judge.py · STAMPING_DOORS, UNSTAMPABLE_DATA_DOORS, requires_run</p>
 
 <!--
-The rule is set when the namespace is created, by an admin of its project, and binds every namespace beneath it. A
-namespace that does not declare it asks for nothing, but a run is welcome there too.
+To change values under the rule, use merge_insert, which carries the run.
 
-A warehouse cannot declare it, only a namespace in it. "true" is the only value: anything else is refused, so that nobody
-believes a rule is on when it is not.
+The rule asks that a run is named, not that it is true. The catalog cannot know what a job really read.
 
-Sources: `docs/adr/0211-labels-a-project-defines-replace-tiers-and-the-run-rule-stands-alone.md`, `services/catalog/src/catalog/core/write_judge.py`
+ADR 0211 says 406 for the rename; the code answers 400.
+
+Sources: `services/catalog/src/catalog/core/write_judge.py`, `docs/adr/0211-labels-a-project-defines-replace-tiers-and-the-run-rule-stands-alone.md`
 -->
 
 ---
 
-# What the rule refuses, and why
+# What a refusal has cost
 
 <table class="plain">
-<tr><td><strong>under the rule</strong></td><td><strong>answer</strong></td><td><strong>because</strong></td></tr>
-<tr><td>create, insert or merge, with a run</td><td>goes on</td><td>the run fits in the commit</td></tr>
-<tr><td>the same without a run</td><td>400</td><td>you can send it again, with one</td></tr>
-<tr><td>an input you may not read</td><td>400</td><td>nobody may claim a table they cannot see</td></tr>
-<tr><td>update, add a column, register a table</td><td>406</td><td>these requests have no place to put a run</td></tr>
-<tr><td>rename a table in from outside</td><td>400</td><td>its rows were written without the promise</td></tr>
-<tr><td>delete rows, drop a column</td><td>goes on</td><td>it adds no data</td></tr>
+<tr><td><strong>the same append, sent four ways</strong></td><td><strong>answer</strong></td><td><strong>SQL</strong></td><td><strong>S3 reads</strong></td><td><strong>S3 writes</strong></td><td><strong>OpenFGA</strong></td></tr>
+<tr><td>by Bob, who has no grant</td><td>403</td><td>5</td><td>6</td><td>0</td><td>5</td></tr>
+<tr><td>by Alice, naming no run</td><td>400</td><td>2</td><td>6</td><td>0</td><td>1</td></tr>
+<tr><td>by Alice, with a run</td><td>200</td><td>19</td><td>18</td><td>3</td><td>2</td></tr>
+<tr><td>the same with an <code>Idempotency-Key</code></td><td>200</td><td>24</td><td>27</td><td>11</td><td>2</td></tr>
 </table>
 
-**The rule would be worth little with a side door.** So a write that cannot carry a run is refused, not let through with a warning.
+**A refused append leaves nothing in the store to clean up.** The key costs eight more writes, and buys two things: a retry that cannot append twice, and an author recorded before the commit.
+
+<p class="src">counted in the traces of one table, one row per append; SQL without COMMIT</p>
 
 <!--
-To change values under the rule, write them with merge_insert, which carries a run.
+A write here is any S3 request that creates, copies or deletes. The keyed append's eleven are the data file, the transaction file, the detached manifest, three
+requests for its renumbered copy (a multipart upload), three for the conditional copy, and two deletes. The next slides explain them.
 
-The answer for an input that does not exist and for one you may not read is the same sentence, so it cannot be used to
-find out which tables there are: "names no table the committer may read (can_read_data)".
+Bob's extra calls to OpenFGA are not the decision. The first check says no; the others find out whether Bob may at least know that the table exists,
+which decides between 403 and 404.
 
-The first three rows were captured, and the update in the fourth. The rest is read from the code. The ADR says
-406 for the rename; the code answers 400.
+All six reads of a refused append are one thing done twice: finding the table's name in __manifest.
 
-Sources: `services/catalog/src/catalog/core/write_judge.py`, `docs/WRITE-GOVERNANCE.md`
+These are counts from one run of the test stack and will move with the code.
+
+Sources: `services/catalog/src/catalog/services/tables/writes.py`, `services/catalog/src/catalog/api/idempotency.py`
 -->
 
 ---
 
-# Where the run is written
+# What the version itself carries
 
-<div class="cols wide-right">
+<div class="cols wide-left">
 <div>
 
-<p class="filename">sent with the rows</p>
+<p class="filename">read_transaction(2).transaction_properties, with plain pylance</p>
+
+<pre><code>sjobod.run_id           31b0935a-a872-42e9-91af-…<i>1</i>
+sjobod.job_namespace    audio-pipeline<i>1</i>
+sjobod.job              split-recordings<i>1</i>
+sjobod.inputs           [{"table": ["research","bronze",
+                          "recordings"], "version": 2}]<i>1</i>
+sjobod.author           dex~alice<i>2</i>
+sjobod.operation        insert<i>3</i>
+sjobod.traceparent      00-ee45b0e72359c2c77f60…<i>3</i></code></pre>
+
+<p class="filename">a stock client's commit that says Bob made it</p>
 
 ```text
-x-sjobod-run-id:
-  31b0935a-a872-42e9-…
-x-sjobod-job-namespace:
-  audio-pipeline
-x-sjobod-job:
-  split-recordings
-x-sjobod-inputs:
-  [{"table": ["research",
-     "bronze", "recordings"],
-    "version": 2}]
+400 commit refused: sjobod.author names 'dex~bob', but the
+commit is 'dex~alice''s; it names the verified caller
 ```
 
 </div>
 <div>
 
-<p class="filename">read back from version 2 of segments, with Lance</p>
+<ol class="marks">
+<li>The client's words, from the <code>x-sjobod-*</code> headers, or put in by a stock client that commits itself.</li>
+<li>From the verified token. A client may state it, and is refused if it states somebody else.</li>
+<li>Only the catalog writes these. A client's commit that names one is refused.</li>
+</ol>
 
-```text
-sjobod.run_id         31b0935a-a872-42e9-91af-…
-sjobod.job_namespace  audio-pipeline
-sjobod.job            split-recordings
-sjobod.inputs         [{"table":["research",
-                        "bronze","recordings"],
-                        "version":2}]
-sjobod.author         dex~alice
-sjobod.operation      insert
-sjobod.traceparent    00-ee45b0e72359c2c77f60…
-```
+A keyed write also carries `sjobod.idempotency_key` and `sjobod.idempotency_answer`, so that a retry finds the version **and** what to answer.
 
 </div>
 </div>
 
-**Inside the commit itself.** The run is part of the version, so the two arrive together, and a copy of the table's files carries both.
+**The run lands in the same atomic step as the rows**, and a copy of the table's files takes it along. Postgres holds a second copy, because "what was made from this?" cannot be answered by opening every version of every table.
+
+<p class="src">services/catalog/src/catalog/core/run_context.py · PROPERTIES, DOOR_PROPERTIES</p>
 
 <!--
-Lance calls these transaction properties: small pieces of text that a commit may carry. Any Lance library can read them,
-with or without a catalog.
+transaction_properties is Lance's own: a map of strings in the transaction that a manifest names. The platform adds no column to anybody's table.
 
-The last three were added by the catalog: who the caller was, by their token and not by their word; what they did; and
-the trace of the request.
-
-The database keeps a copy, because "what was made from this table?" cannot be answered by opening every version of every
-table. The copy can be compared with this original.
+The refused stock client sees "Commit result for version 4 is unknown" from its library. Lance knows a lost race and has no form for a refusal
+with a reason. The reason is in the catalog's answer and its log.
 
 Sources: `services/catalog/src/catalog/core/run_context.py`, `docs/adr/0156-the-audit-grilling-amends-0155.md`
 -->
 
 ---
 
-# Names nobody else may use
+# Two ways to commit
 
-<div class="cols">
-<div>
+<table class="plain">
+<tr><td></td><td><strong>Lance's own insert</strong> · <code>_append</code></td><td><strong>stamped commit</strong> · <code>commit_stamped</code></td></tr>
+<tr><td>used by</td><td>an append with no <code>Idempotency-Key</code>, on a table with no primary key</td><td>everything else the catalog's doors commit to a table's rows and columns</td></tr>
+<tr><td>who writes the manifest</td><td>Lance, in one call</td><td>Lance writes it detached; the catalog finalizes it</td></tr>
+<tr><td>after a lost race</td><td>Lance rebases: an append fits after any append</td><td>the plan is made again on the new version, 10 tries in all</td></tr>
+<tr><td>the author is recorded</td><td>after the commit</td><td>before it, with a digest of the manifest</td></tr>
+<tr><td>killed right after the commit</td><td>nobody recorded who: never announced</td><td>announced by the reconciler</td></tr>
+</table>
 
-<p class="filename">Alice's commit says that Bob made it</p>
+**Rebasing is right for rows that depend on nothing.** It is wrong for a merge that has already decided which keys are new: two writers could both insert the same key. It is also wrong for a retry, which would append its rows a second time.
 
-```text
-400 InvalidInputError
-
-commit refused: sjobod.author names
-'dex~bob', but the commit is
-'dex~alice''s; it names the verified
-caller
-```
-
-</div>
-<div>
-
-<p class="filename">Alice's commit fills in what the catalog fills in</p>
-
-```text
-400 InvalidInputError
-
-commit refused: the sjobod.* transaction
-properties a commit may carry are
-['sjobod.author', 'sjobod.inputs',
-'sjobod.job', 'sjobod.job_namespace',
-'sjobod.run_id'], not ['sjobod.operation']
-```
-
-</div>
-</div>
-
-**Everything that starts with `sjobod.` is spoken for.** A program may state its run, its job and its inputs. Who it is comes from its token, and it cannot write that down differently.
+<p class="src">services/catalog/src/catalog/services/tables/writes.py · insert_into_table; commits.py · commit_stamped</p>
 
 <!--
-Both were sent by a stock Lance client that wrote its own files and asked the catalog for the commit.
+The rebase is Lance's conflict resolution: an Append is compatible with a concurrent Append, so the transaction is moved onto the newer version.
+A merge planned in Python and committed that way no longer checks its keys (pylance 13.0.0).
 
-That client shows its user something less helpful: "Commit result for version 4 is unknown". Lance knows a lost race, but
-no refusal with a reason. The reason is in the catalog's answer and in its log.
+An overwrite also takes the second way, or it could undo a schema change made in between.
 
-The same holds for a namespace: a property such as sjobod.tier is refused, "the platform's".
+A table whose primary key lies inside a struct takes the first way too, because Lance cannot merge on such a key.
 
-Sources: `services/catalog/src/catalog/core/run_context.py`
+Create is neither; it is the table's first version.
+
+Sources: `services/catalog/src/catalog/services/tables/writes.py`, `services/catalog/src/catalog/services/tables/commits.py`, `lance_docs/lance/format/table/transaction.md`
 -->
 
 ---
 
-# A data contract
+# The stamped commit: write first, number last
 
-<div class="cols">
-<div>
+![w:1130](assets/05-two-steps.svg)
 
-```json
-{"apiVersion": "v3.0.2",
- "kind": "DataContract",
- "id": "segments",
- "version": "1.0.0",
- "status": "active",
- "schema": [{
-   "name": "segments",
-   "properties": [
-     {"name": "recording",
-      "physicalType": "int64"},
-     {"name": "start_s",
-      "physicalType": "double"}]}]}
-```
+**The third file is a whole version that has no number yet.** The catalog opens it, compares its schema with the contract and its keys with the table, and lists its files. Only then does a conditional copy give it a name that readers look for.
 
-</div>
-<div>
-
-The owner of a table names the columns that others may build on, and their types.
-
-A column that is not named, here `text`, may change freely.
-
-The contract states what the table **already is**. One that the table does not meet is refused, and says which column is wrong.
-
-</div>
-</div>
-
-**A promise from the people who write a table to the people who read it.** The format is an open standard, the Open Data Contract Standard, so the same file can be used elsewhere.
+<p class="src">commits.py · _commit_detached, _judge_attempt, _write_the_finalize_manifest, _finalize_attempt</p>
 
 <!--
-It is set with POST /management/v1/table/{id}/contract/set, by the owner or by somebody with the modifier right, and it
-is one row in the catalog's database. It cannot be declared in git through the operator: a producer keeps the file in
-their own repository and sends it from there.
+The names are from the trace of the keyed append, shortened. A manifest's name is 2^64 − 1 − version, so that the newest sorts first in a
+listing: 18446744073709551615 − 4 = 18446744073709551611. A detached manifest's name starts with d, and Lance never lists it as the latest.
 
-Captured: a contract that called recording "required" was refused with 409, "column 'recording' is nullable, and the
-contract states it required".
+Why a copy in between? The number stands inside the manifest too, and a detached version has a random one there. The catalog rewrites that
+field and stores the result under a second detached name, and takes its SHA-256 before it is finalized.
 
-A column can also be stated as required, or as the primary key.
+The conditional copy is a multipart copy, and the condition stands on the request that completes it.
 
-Sources: `docs/DATA-CONTRACT.md`, `docs/adr/0212-publication-goes-and-a-tables-data-contract-is-checked-on-every-commit.md`
+Both detached files are deleted afterwards. An attempt that lost or was refused deletes its data file and transaction file as well.
+
+Sources: `services/catalog/src/catalog/services/tables/commits.py`, `packages/lakehouse/src/lakehouse/lancekit/manifest_names.py`
 -->
 
 ---
 
-# Checked on every commit
+# The loop around it
 
-<div class="cols">
+<div class="cols wide-left">
 <div>
 
-<p class="filename">dropping a column the contract names</p>
+<pre><code>with ExitStack() as held:
+    for attempt in range(_STAMPED_COMMIT_ATTEMPTS):   # 10
+        dataset = table.open(commit.so, branch=ref)<i>1</i>
+        if fenced is not None:
+            fenced.refuse_landed(dataset)<i>2</i>
+        next_turn = partial(_turn_for_the_next_attempt, …)
+        outcome = _attempt_once(commit, dataset, plan, …)<i>3</i>
+        turn = outcome.turn
+        if outcome.landed is not None:
+            commit_attempts.record(…, Ending.LANDED)
+            return outcome.landed
+        commit_attempts.record(…, Ending.LOST)
+    commit_attempts.record(…, Ending.GAVE_UP)
+    raise ConcurrentModificationError(
+        "the commit lost the race for the next version "
+        "10 times; retry it")<i>4</i></code></pre>
+
+</div>
+<div>
+
+<ol class="marks">
+<li>The latest version, opened anew for each try.</li>
+<li>With a key: write down that version <em>n+1</em> is about to be planned, then read the key out of every version planned under it so far. If one has it, that is the answer.</li>
+<li><code>plan(dataset)</code> runs again, so a merge matches its keys against what is there <em>now</em>.</li>
+<li>409. What each lost attempt wrote was deleted before the next.</li>
+</ol>
+
+</div>
+</div>
+
+**The order in step 2 is the whole trick.** A request that loses version *n* to its own earlier copy has already written *n* down, so it finds itself there on the next turn of the loop.
+
+<p class="src">commits.py · _land, _Fenced.refuse_landed · shortened: the first try uses a dataset the caller already opened</p>
+
+<!--
+If a version planned under the key cannot be read, the answer is 409 and not a guess: "whether an earlier attempt under the key committed cannot
+be told: read the table, then send a new key".
+
+The planned versions are the column planned_versions of sjobod.idempotency_keys. In the trace it read [4], and the request landed version 4.
+
+If a finalize is refused and the store then does not answer whose version stands there, the attempt's files stay and the client gets a 503. The advice
+"describe the table before retrying" is only in the catalog's log, since a 5xx tells its caller no more than its status.
+
+Sources: `services/catalog/src/catalog/services/tables/commits.py`, `services/catalog/src/catalog/services/idempotency_records.py`
+-->
+
+---
+
+# Two writers, one version
+
+![w:1150](assets/05-race.svg)
+
+**Both planned version 5; the store let one have it.** B found it taken, deleted what it had written, took the **turn** of the branch, planned again on version 5 and landed version 6. Both clients got 200, and neither saw a conflict.
+
+<p class="src">trace of two keyed appends sent at once; the filled blocks are the finalize</p>
+
+<!--
+This is a real run, with its real times on the test stack.
+
+In this run B did not even send the conditional request: it listed the versions first and found version 5. Where both get past that look, the store
+answers the second one's If-None-Match with 412.
+
+"Detach, judge, record" is the left panel of the slide "write first, number last", plus the rows commit_pending, committed_files and commit_authors.
+
+Sources: `services/catalog/src/catalog/services/tables/commits.py`, `services/catalog/src/catalog/services/commit_turns.py`
+-->
+
+---
+
+# The turn: optimistic until it hurts
+
+<div class="cols wide-left">
+<div>
+
+```sql
+INSERT INTO sjobod.commit_turns
+  (table_uuid, ref, token, handed_to, taken_at, expires_at)
+SELECT …, clock.at, clock.at + '30 seconds'
+FROM (SELECT clock_timestamp() AS at) clock
+ON CONFLICT (table_uuid, ref) DO UPDATE
+  SET token = excluded.token, …
+  WHERE commit_turns.expires_at <= clock_timestamp()
+RETURNING token
+```
+
+One statement, so one of two takers wins. The table has one row per branch at most, and a holder that dies is out after 30 seconds without anybody's help.
+
+</div>
+<div>
+
+<table class="plain tight">
+<tr><td><strong>who</strong></td><td><strong>does</strong></td></tr>
+<tr><td>the first try</td><td>takes no turn. It waits if somebody else has one</td></tr>
+<tr><td>a commit that lost</td><td>takes the turn for the tries it has left</td></tr>
+<tr><td>a stock client that lost</td><td>is <em>handed</em> it with its 409: its Lance retries and knows nothing about it</td></tr>
+<tr><td>everybody else</td><td>waits 30 s at most, then races as before</td></tr>
+</table>
+
+</div>
+</div>
+
+**Without it, a slow writer may never land.** Measured before it was built: against `/insert` in a tight loop, a schema change lost all 10 of its attempts, because Lance cannot rebase it over an append.
+
+<p class="src">services/catalog/src/catalog/services/commit_turns.py · _take · ADR 0186</p>
+
+<!--
+Why 30 seconds? It is how long Lance in a client goes on retrying (DEFAULT_COMMIT_RETRY_TIMEOUT).
+
+A stock client's schema change (a `Merge`) is handed no turn, because pylance does not try one again.
+
+Only four threads of a pod may wait for a turn. One more that finds it taken is refused with 409 at once, or waiting writers would use up the threads that
+reads need. `/insert` and `version/create` wait without a thread.
+
+A turn handed to a stock client holds only the catalog's own doors back, not other stock clients: waiting for each other's turns, they landed
+fewer commits than by racing.
+
+It is no lock. A commit that ignores the turn still cannot corrupt anything, since the store's condition decides. The turn only decides who is
+likely to win.
+
+All waiters for one branch in one process share one reader of the row, polling every 20 ms at first and 250 ms at the most. With a reader each,
+about fifty waiters used the whole CPU limit.
+
+What it does not do: raise the ceiling of one version at a time per branch.
+
+Sources: `services/catalog/src/catalog/services/commit_turns.py`, `docs/adr/0186-a-commit-that-lost-its-race-takes-its-refs-turn.md`
+-->
+
+---
+
+# A client that brings its own manifest
+
+<table class="plain tight">
+<tr><td><strong>claim in the staged manifest</strong></td><td><strong>how it is checked</strong></td><td><strong>what a false one would do</strong></td></tr>
+<tr><td>the file version is the table's</td><td>against every added data file</td><td>set reader flag 256, which nothing removes</td></tr>
+<tr><td>these files are new</td><td>no new fragment may name a file the table already holds</td><td>bring deleted rows back</td></tr>
+<tr><td>I changed nothing else</td><td>each kept fragment is compared field by field: row count, row ids, files</td><td>swap rows or break an index</td></tr>
+<tr><td>this is a <code>Rewrite</code>, it only compacts</td><td>the rows written are compared with the rows replaced</td><td>change data as "maintenance"</td></tr>
+<tr><td>this many rows were deleted</td><td>the deletion files are read</td><td>make every count wrong</td></tr>
+<tr><td>the schema's metadata is as before</td><td>reserved keys, and the labels on fields, by field id</td><td>take a classification off a column</td></tr>
+<tr><td>the config is as before</td><td>no <code>auto_cleanup</code>, no compaction settings, no feature flags</td><td>delete old versions inside a commit</td></tr>
+</table>
+
+**A stock Lance client writes its own manifest, so nothing in it is trusted.** `managed_versions.judge` holds the difference to the version before against some twenty rules, the contract and the primary key among them.
+
+<p class="src">services/catalog/src/catalog/services/managed_versions.py · judge</p>
+
+<!--
+This is the door POST /v1/table/{id}/version/create, which deck 4 introduced: the ordinary Lance library calls it by itself on a governed table.
+
+Only what the version adds or changes is checked. An old table that breaks a rule somebody added later can still be written to.
+
+A write larger than the catalog could read through in one request is bounded elsewhere: the rules read manifests, footers and row metadata. They read
+values only for the primary key and for the operations that claim to change none.
+
+The bytes that are finalized are a copy made before the rules ran, so the client cannot exchange them in between.
+
+Sources: `services/catalog/src/catalog/services/managed_versions.py`, `docs/adr/0157-stock-clients-commit-through-managed-versioning.md`
+-->
+
+---
+
+# The contract is a schema diff
+
+<div class="cols wide-left">
+<div>
+
+<pre><code>def require_kept(contract, before, after, *, door):
+    if contract is None:
+        return
+    already = set(violations(contract, before))<i>1</i>
+    if broken := [v for v in violations(contract, after)
+                  if v not in already]:<i>2</i>
+        raise InvalidTableStateError(…)</code></pre>
+
+<p class="filename">drop_columns ["start_s"], captured</p>
 
 ```text
 409 InvalidTableStateError
-
-drop_columns: the commit breaks the
-table's data contract 'segments' version
-1.0.0: column 'start_s' is gone (dropped
-or renamed). A breaking change is made by
-setting a contract that allows it, under
-a higher major version, and committing
+drop_columns: the commit breaks the table's data contract
+'segments' version 1.0.0: column 'start_s' is gone (dropped
+or renamed). A breaking change is made by setting a contract
+that allows it, under a higher major version, and committing
 after
 ```
 
 </div>
 <div>
 
-<table class="plain">
-<tr><td><strong>the commit</strong></td><td></td></tr>
-<tr><td>adds a column</td><td>lands</td></tr>
-<tr><td>drops or renames a named one</td><td>409</td></tr>
-<tr><td>gives it another type</td><td>409</td></tr>
-<tr><td>lets it be empty when it was required</td><td>409</td></tr>
-<tr><td>touches a column nobody named</td><td>lands</td></tr>
-</table>
+<ol class="marks">
+<li>What was broken already. A branch cut before the contract existed is not blocked by it.</li>
+<li>What this commit would break. That alone is refused.</li>
+</ol>
 
-</div>
-</div>
+<p class="filename">one column of the ODCS v3 document</p>
 
-**A break has to be said first, and done second.** Change the contract under a new major version, and then the table.
-
-<!--
-There is no way round it: a stock client's commit is held to the contract as well, because the catalog finishes that
-commit too.
-
-A commit answers only for what it breaks itself. An old branch that never met the contract does not stop the next writer
-on it.
-
-If the contract cannot be read, no commit passes.
-
-Sources: `docs/DATA-CONTRACT.md`, `services/catalog/src/catalog/services/contracts.py`
--->
-
----
-
-# No promise that nobody keeps
-
-<p class="filename">a contract that also promises "at most four hours old"</p>
-
-```text
-406 UnsupportedOperationError
-
-the contract states slaProperties: a quality or service-level rule is a check on data or on time,
-and the catalog checks a contract's schema on every commit and nothing else. Remove the rule; a
-pipeline that vets its data tags the version it vetted
+```json
+{"name": "start_s",
+ "physicalType": "double"}
 ```
 
-**The standard allows such rules, and we refuse them.** Taking the file and ignoring that part would be the easy way, and somebody downstream would believe that it is being checked.
+`slaProperties`, `quality`: refused with 406 when the contract is **set**. The catalog does not run such checks, and keeping the text would let a reader believe that it does.
+
+</div>
+</div>
+
+**It compares types and never opens a row**, so it costs the same on a table of any size. It runs on the detached version, before the version has a number.
+
+<p class="src">services/catalog/src/catalog/services/contracts.py · require_kept, violations</p>
 
 <!--
-What to do instead: the pipeline checks its own data and then puts a Lance tag, such as "stable", on the version that
-passed. A reader opens the tag and not the newest version. Nobody else can say what "good" means for a table.
+A plain append reads no contract at all: the trace has none of its rows. Lance's insert cannot change the table's schema, and the rows are fitted to
+it before.
 
-The same reasoning refuses "unique" on a column that is not the primary key.
+`required` means that the column is not nullable, and then Lance itself refuses rows with nulls. That is how a statement about values is kept
+without looking at values.
 
-Sources: `docs/WRITE-GOVERNANCE.md`, `services/catalog/src/catalog/services/contracts.py`
+physicalType is the Arrow type as pyarrow writes it.
+
+To say that the data is good, a pipeline checks it and puts a Lance tag of its own on the version that passed.
+
+Sources: `services/catalog/src/catalog/services/contracts.py`, `docs/DATA-CONTRACT.md`, `docs/adr/0212-publication-goes-and-a-tables-data-contract-is-checked-on-every-commit.md`
 -->
 
 ---
 
-# Labels describe, and decide nothing
+# Where a process can die
+
+<table class="plain tight">
+<tr><td><strong>killed after</strong></td><td><strong>what stands</strong></td><td><strong>who finishes it</strong></td><td><strong>when</strong></td></tr>
+<tr><td>judging</td><td>nothing</td><td>nobody has to</td><td></td></tr>
+<tr><td>writing the data files</td><td>files no version names</td><td>maintenance's orphan check</td><td>deck 8</td></tr>
+<tr><td>the finalize of a stamped commit</td><td>the version, its author, a <code>commit_pending</code> row</td><td>reconciler: writes provenance and event, publishes</td><td>10 to 20 min</td></tr>
+<tr><td><strong>the commit of a plain append</strong></td><td>the version, and no author in the catalog's rows</td><td><strong>nobody.</strong> It is counted, and <code>CatalogCommitsUnauthored</code> fires</td><td>10 to 20 min</td></tr>
+<tr><td>the transaction with provenance and event</td><td>an <code>events_owed</code> row, <code>owed</code></td><td>the relay publishes it</td><td>5 to 15 s</td></tr>
+<tr><td>the publish, before <code>sent</code> is written</td><td>the event is on the bus; the row says <code>owed</code></td><td>the relay publishes again, under the same id</td><td>5 to 15 s</td></tr>
+</table>
+
+**Commit first, tell afterwards.** A version nobody was told about can be found, because it is there. An event about a version that never came cannot be taken back, because somebody may have acted on it.
+
+<p class="src">periods: catalog.commitReconcile.graceSeconds 600, .periodSeconds 600 · eventsRelay.periodSeconds 10, grace 5 s</p>
+
+<!--
+The fourth row is the honest hole. Lance's insert writes and commits in one call, and mints the transaction's uuid inside it, so the catalog can record
+the author only afterwards. Send an Idempotency-Key, and the write goes the stamped way and has no such moment.
+
+"When" is counted from the commit in the rows on the reconciler and from the transaction in the last two, with the chart's defaults and a catalog that is up.
+A version is looked for once it is 10 minutes old, and the look comes every 10 minutes; the relay's figures are 5 and 10 seconds.
+
+The version of the fourth row does carry `sjobod.author`. Why the reconciler does not take that for an answer has a slide of its own.
+
+The drill for this kills the catalog outright while four stock clients commit through `version/create`. Every commit that had been answered was there once, and no run was there twice.
+
+The bus drops a repeat within its two minute window by itself. After that, a reader recognises the id.
+
+Sources: `services/catalog/src/catalog/services/commit_authors.py`, `services/catalog/src/catalog/api/commit_reconcile.py`, `services/catalog/src/catalog/api/events_relay.py`, `docs/RESILIENCE.md`, `tests/e2e-py/test_the_estate_is_resilient.py`
+-->
+
+---
+
+# One transaction, and an id nobody can guess
 
 <div class="cols">
 <div>
 
-<div style="height:256px;overflow:hidden;border-radius:10px;box-shadow:0 4px 18px rgba(58,31,42,.22)"><img src="assets/table.webp" alt="" style="display:block;width:1000px;max-width:none;margin:-648px 0 0 -375px"></div>
+<p class="filename">owed_publisher.py</p>
+
+```python
+async with self._database.writing() as session:
+    held = await events_owed.owe(session, [owed])
+    if commit is not None:
+        await provenance.record(session, commit)
+# … then publish, and mark the row sent
+```
+
+<p class="filename">what it left, captured</p>
+
+```text
+provenance   version 6 · insert · dex~alice
+             run e47c5b2c-…  job split-recordings
+             inputs [{uuid: a68115e1-…, version: 1}]
+             event_id  b7c6ef01-352f-8ada-…@COMPLETE
+             recorded_at 10:55:43.735317
+events_owed  event_id  b7c6ef01-352f-8ada-…@COMPLETE
+             state sent
+             owed_at     10:55:43.735317
+             settled_at  10:55:43.743293
+```
 
 </div>
 <div>
 
-* A project's admin decides **which labels exist**, and which values they take
-* A table's owner **puts them on**
-* **No check reads them.** A label opens nothing and refuses nothing
+<p class="filename">core/commit_ids.py</p>
+
+```python
+def commit_run_id(key, *, table_uuid, branch,
+        branch_identifier, version,
+        transaction_uuid):
+    fields = (table_uuid, branch or "",
+              branch_identifier or "",
+              str(version), transaction_uuid)
+    mac = hmac.new(key,
+        "\x1f".join(fields).encode(), sha256)
+    value = int.from_bytes(mac.digest()[:16])
+    return str(UUID(int=value, version=8))
+```
+
+Everything in the id is a property of the commit. The request, the reconciler and a second replica arrive at **the same id** without asking each other, and `events_owed` has it as primary key.
 
 </div>
 </div>
 
-**Bronze, silver and gold are labels, if you want them.** The run rule is declared on its own, so that renaming a label can never switch a check off.
+**Lineage without its event, or the event without its lineage, cannot be stored.** The key in the HMAC matters because the other fields can be read from the table: without it, a reader could work out the id and announce the commit first.
+
+<p class="src">services/owed_publisher.py · core/commit_ids.py, commit_run_id (two functions written as one)</p>
 
 <!--
-A label is for people, and for finding tables. Whoever wants to restrict a table gives and takes back rights in OpenFGA.
+Both rows have the same timestamp to the microsecond because now() in Postgres is the start of the transaction.
 
-The picture is the console's page of a table, with a project made up for the documentation.
+Why the transaction's uuid beside the version? After a restore of the store, a version number can be used a second time by another commit.
+branch_identifier does the same for a branch that was deleted and created again.
 
-Earlier the two were one thing: a "tier" described a table and also decided which rules held for it. They were taken
-apart so that each can change without the other.
+The key is never rotated. A commit announced under two keys would be two runs to every reader.
 
-Sources: `docs/adr/0211-labels-a-project-defines-replace-tiers-and-the-run-rule-stands-alone.md`
+A catalog without sign-in has no author to sign for. It records the provenance and publishes the event once, with no row behind it.
+
+If this transaction fails, the event is published once anyway, best effort, and the reconciler finds the version without a provenance row later.
+
+Sources: `services/catalog/src/catalog/services/owed_publisher.py`, `services/catalog/src/catalog/core/commit_ids.py`, `services/catalog/src/catalog/services/provenance.py`
 -->
 
 ---
 
-# The gap every event system has
+# The reconciler reads the version log
 
-![w:1040](assets/05-gap.svg)
+![w:1130](assets/05-reconciler.svg)
 
-**Two systems cannot change at the same instant.** The table is in the store and the news is on the bus, and a process can always die between them.
+**The table is its own outbox.** Every version already holds its run, inputs, operation and time, so a lost event can be made again from it. A version in the window with no provenance row is announced for the author the catalog recorded, and the mark stays below it until that has happened.
+
+<p class="src">services/catalog/src/catalog/services/commit_reconcile.py · scan_ref</p>
 
 <!--
-A transaction that spans both would close the gap, and there is none: an object store cannot take part in one.
+Every 10 minutes it reads the tables that a commit_pending row names, so an idle table costs nothing. Once an hour the walk reads every table, for
+versions that no request filed.
 
-So the order matters, and what happens afterwards matters more. A version nobody heard of can be found again, since it is
-there. An event about a version that never came cannot be taken back, since somebody may have acted on it. That is why
-the catalog commits first.
+Age is the LastModified the store put on the manifest, against the store's own clock at the listing. The time inside a manifest is the writer's clock,
+and may be a day wrong.
+
+A pending row is removed after the table was read, and at the earliest 25 minutes after it was written: the 15 minutes a request may last, and the
+10 of the grace.
+
+The horizon is 24 hours because it has to be shorter than what the bus keeps. Announcing something older would give a follower an event whose first copy it
+can no longer compare with.
+
+If the mark is above the newest version, the store was restored without its database. Then the branch is read again from the start.
+
+Sources: `services/catalog/src/catalog/services/commit_reconcile.py`, `services/catalog/src/catalog/api/commit_reconcile.py`, `docs/adr/0177-the-commit-is-the-outbox.md`
 -->
 
 ---
 
-# The commit is the outbox
-
-![w:1040](assets/05-outbox.svg)
-
-**The version already holds what the event has to say.** So an event that was never written can still be made: a timer finds the version, sees that nobody recorded it, and sends what was missing.
-
-<!--
-Many systems write each event to an "outbox" table in the same transaction as the change. Here the change is a file in
-the store, so the file itself is the outbox: author, run, inputs and time are all in it.
-
-The author is the one exception. The timer does not believe the name in the version, but the name that the catalog wrote
-down when it checked the token. Otherwise somebody able to write a version into the store could have the catalog sign an
-event in another person's name. The limits at the end have the one case where no name was written down.
-
-The timer runs every 10 minutes, and leaves a version alone for its first 10 (`catalog.commitReconcile.periodSeconds`,
-`graceSeconds`). A second, slower one reads every table once an hour, for versions that no request filed. Both look back
-one day.
-
-Sources: `docs/adr/0177-the-commit-is-the-outbox.md`, `services/catalog/src/catalog/api/commit_reconcile.py`
--->
-
----
-
-# When the change is not a commit
-
-![w:1040](assets/05-filed.svg)
-
-**A grant leaves no version to find.** So its event is written down before the change, together with how to check later whether the change happened.
-
-<!--
-The same goes for a drop, an undrop, a rename and a deregister.
-
-"How to tell" is called the evidence: for this grant, that OpenFGA holds the relation; for a drop, that the table's row
-carries this drop's own number.
-
-A row left as intended belongs to its request for 15 minutes. After that the timer that sends owed events looks at the
-evidence.
-
-Sources: `docs/adr/0205-a-changes-announcements-are-filed-before-it-and-a-failed-doors-are-finished.md`, `services/catalog/src/catalog/api/announcing.py`
--->
-
----
-
-# One event, one id
-
-![w:1040](assets/05-one-id.svg)
-
-**The id is worked out, not drawn at random.** Whoever makes the event, and however often, arrives at the same id. A reader that has seen it knows that it has nothing new to do.
-
-<!--
-This is what makes "send it again if in doubt" safe, and the whole deck rests on that.
-
-Without the key, anybody who can read a table's files could work out the id of an event that is yet to come, and take it.
-
-The two numbers on the right are the same on purpose. The id is a real one, from the catalog.
-
-Sources: `services/catalog/src/catalog/core/commit_ids.py`, `docs/COMMIT-EVENTS.md`
--->
-
----
-
-# Losing a race politely
-
-![w:1040](assets/05-turn.svg)
-
-**Only one of two commits can be the next version, and the loser goes next.** Without that, a program that commits quickly would win every time, and a slower one would never land.
-
-<!--
-This was measured before it was built: against a tight loop of appends, a schema change lost all ten of its tries.
-
-A turn is one row in the database, for one branch of one table. Others wait for at most 30 seconds, and a turn that is not
-used is gone after 30, so a program that dies while it holds one blocks nobody for long.
-
-A stock client that loses is given the next turn in the same way. Its own Lance library tries again and knows nothing
-about it.
-
-After ten lost tries the answer is 409, "the commit lost the race for the next version 10 times; retry it".
-
-The version numbers are an example.
-
-Sources: `docs/adr/0186-a-commit-that-lost-its-race-takes-its-refs-turn.md`, `services/catalog/src/catalog/services/commit_turns.py`
--->
-
----
-
-# The fence around history
-
-![w:1040](assets/05-fence.svg)
-
-**Nobody tags a version while old versions are being deleted.** Lance reads the list of tags once, when a clean-up begins, so a tag written a moment later would point at files that are about to go.
-
-<!--
-Measured with 60 such races and no fence: 20 tags ended up naming a deleted version, and 9 branches could not be read.
-
-Several tags can be written at the same time, and so can several clean-ups run. It is the two kinds
-that exclude each other. Creating a branch is stricter: one at a time. Ordinary commits are not held up at all.
-
-A hold is a row that lasts 15 minutes and is renewed while the work goes on, so a program that dies stops
-the other kind of work for a quarter of an hour at most.
-
-Sources: `docs/adr/0176-a-tables-history-is-fenced-between-reclaims-and-ref-writes.md`, `packages/lakehouse/src/lakehouse/records/history_holds.py`
--->
-
----
-
-# Files are remembered as they were
-
-![w:1040](assets/05-files.svg)
-
-**A committed file should never change again, and maintenance checks that.** A program that may add files to a table can, in most stores, also write over one that is there.
-
-<!--
-The fingerprint is the ETag, which the store itself gives to what it holds.
-
-This finds an overwritten file; it does not prevent one. Somebody then restores the older copy that a store with
-versioning keeps, and looks up in its access log who did it. The alert is CommittedFileOverwritten.
-
-The path and the size are from the append at the end of this deck.
-
-Sources: `docs/adr/0184-a-committed-file-overwritten-in-place-is-found-by-the-sweep.md`, `deploy/alerting/rules.yml`
--->
-
----
-
-# Kill it anywhere
-
-![w:1040](assets/05-kill.svg)
-
-**What a dead process leaves behind is found and finished, with one exception.** No person has to notice it first. The exception is a plain append that dies right after its commit, and the limits at the end explain it.
-
-<!--
-The clean-up of stray files is maintenance's, and deck 8 has it.
-
-"Sent twice" happens when the bus took the event and the process died before it could write that down. The bus drops a
-repeat within two minutes by itself. After that, readers recognise the id.
-
-The drill for this: the catalog was killed outright while four writers were committing. Every commit that had been
-answered was there once, and no run was there twice.
-
-Sources: `docs/RESILIENCE.md`, `tests/e2e-py/test_the_estate_is_resilient.py`
--->
-
----
-
-# Who finishes what a dead request began
-
-<table class="plain">
-<tr><td></td><td><strong>timer</strong></td><td><strong>looks for</strong></td><td><strong>how often</strong></td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-send.svg" alt=""></td><td>the relay</td><td>events that are written down and not yet sent</td><td>10 seconds</td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-list-checks.svg" alt=""></td><td>owed steps</td><td>a drop or a rename that stopped halfway</td><td>30 seconds</td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-search.svg" alt=""></td><td>the reconciler</td><td>versions nobody announced, in tables a request had filed</td><td>10 minutes</td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-table-2.svg" alt=""></td><td>the walk</td><td>the same, in every table there is</td><td>1 hour</td></tr>
-</table>
-
-**They run inside the catalog, and only one copy of the catalog runs each at a time.** Nothing else has to be installed or scheduled.
-
-<!--
-The catalog has nine such timers. The other five clean up used retry keys, carry out erasures, delete branches past their
-deadline, trim the index of names, and grant what the installation declares.
-
-The periods are the chart's defaults: `catalog.eventsRelay.periodSeconds`, `catalog.commitReconcile.periodSeconds` and
-`walkPeriodSeconds`. The 30 seconds of the owed steps are fixed, and that timer cannot be turned off.
-
-How the copies agree on who runs one is in deck 10.
-
-Sources: `services/catalog/src/catalog/api/timers.py`, `chart/values.yaml`
--->
-
----
-
-# Follow one append: the request
+# Why it does not believe the version's own author
 
 <div class="cols">
 <div>
 
-<p class="filename">Alice's job sends one row, with its run</p>
+<p class="filename">the attack</p>
+
+Mallory can write files under one table. They stage a manifest with `sjobod.author = dex~alice`, or copy the transaction uuid of a commit Alice made, and get it into the version log past the catalog.
+
+A reconciler that read the author out of the version would now **sign** an event saying that Alice did it.
+
+<p class="filename">sjobod.commit_authors, captured</p>
 
 ```text
-POST /v1/table/research$silver$segments/
-     insert?mode=append
-
-x-sjobod-run-id: 31b0935a-a872-42e9-…
-x-sjobod-job:    split-recordings
-x-sjobod-inputs: [{"table": ["research",
-  "bronze", "recordings"], "version": 2}]
-
-200  {"num_inserted_rows": 1, "version": 2}
+table_uuid        ec96a3d9-1b0a-…
+transaction_uuid  c10b6aea-65cb-…
+version           6
+ref               ""          main
+author            dex~alice   from the token
+manifest          8741768905a4182b170ead279f8f…
 ```
 
 </div>
 <div>
 
-<p class="filename">the event it owes, while the bus is away</p>
+<p class="filename">commit_reconcile.py</p>
 
-```text
-sjobod.events_owed
+<pre><code>def _signed_for(record, ref_location, so, *, version):
+    if record is None:<i>1</i>
+        return None
+    if (record.manifest is not None
+        and record.manifest !=
+            committed_manifest_digest(
+                ref_location, so, version)):<i>2</i>
+        return None
+    return record</code></pre>
 
-event_id    33dc8784-5d46-868d-98c7-…
-topic       lineage
-state       owed
-owed_at     10:16:43.104
-settled_at
-```
+<ol class="marks">
+<li>The catalog wrote down nobody: the version is counted as <strong>unauthored</strong> and announced for no one.</li>
+<li>It wrote down somebody, for another manifest than the one that stands there: the same.</li>
+</ol>
 
 </div>
 </div>
 
-**We took the bus away first, and the append still succeeded.** Its event waited in the database. When the bus was back the relay sent it, and the same row read `sent`, settled at 10:16:44.228.
+**The name comes from a row that only the catalog can write, and the digest ties the row to the exact bytes.** The row goes away once the version has been announced and the reconciler has read past it.
+
+<p class="src">services/commit_reconcile.py · _signed_for · services/commit_rows.py · CommitAuthorRow · ADR 0187</p>
 
 <!--
-The job namespace header is left out here, and the ids are shortened. The bus in this run is the test suite's stand-in,
-told to fail every publish, and the relay's tick was started by hand rather than waited for.
+The key of the row has the version beside the transaction uuid. Anybody who can read the table sees the uuid, and could put a manifest with it at another
+version.
 
-Alice only ever sees the 200. She does not wait for the bus.
+For a plain append the digest is empty, since the row is written after the commit; the version and the uuid are what it is matched by.
+
+The digest is SHA-256 of the manifest as it will be committed, which is why the catalog makes the renumbered copy before it writes the row.
+
+Sources: `services/catalog/src/catalog/services/commit_reconcile.py`, `services/catalog/src/catalog/services/commit_rows.py`, `docs/adr/0187-a-re-announcement-is-signed-only-for-the-author-the-catalog-recorded.md`
 -->
 
 ---
 
-# Follow one append: what it left
+# When the change leaves no version
 
-<table class="plain">
-<tr><td></td><td><strong>where</strong></td><td><strong>what is there now</strong></td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-archive.svg" alt=""></td><td>the S3 store</td><td>one data file of 698 bytes, and version 2 with the run inside</td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-clock.svg" alt=""></td><td><code>commit_pending</code></td><td>"a commit to this table is coming", filed before it</td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-files.svg" alt=""></td><td><code>committed_files</code></td><td>two rows: path, size and ETag of each new file</td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-user.svg" alt=""></td><td><code>commit_authors</code></td><td>version 2 was made by <code>dex~alice</code></td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-git-merge.svg" alt=""></td><td><code>provenance</code></td><td>version 2, by <code>split-recordings</code>, from version 2 of recordings</td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-rss.svg" alt=""></td><td><code>events_owed</code></td><td>one event, <code>sent</code></td></tr>
-</table>
+![w:1100](assets/05-states.svg)
 
-**The version holds the rows, the run and the author by itself.** The database holds what makes it quick to ask, and what is still to be done.
+**A grant, a drop or a rename has no version log to read back.** So the event is stored *before* the change, with **evidence**: a question whose answer shows whether the change happened. For a grant that is "does OpenFGA hold this tuple?".
+
+<p class="src">sjobod.events_owed.state · services/events_owed.py · services/announcement_intents.py</p>
 
 <!--
-The names in the middle column are tables in the schema sjobod of the catalog's database.
+A commit's event starts at owed: by the time it is written, the version stands.
 
-The first new file is the data file. The second, of 463 bytes, is the small one in which Lance describes the commit.
+The 15 minutes are the lease of the request. While it may still be working, nobody else judges its rows. Every step is one UPDATE or DELETE … WHERE state = 'intended', so of the
+request and the relay only one makes the step.
 
-provenance and events_owed were written in one transaction, so neither is written down without the other.
+Other evidence: that a name resolves to the uuid (create, rename), that a table's row is gone or retired (deregister), that a project's row stands.
 
-commit_pending keeps its row until the reconciler has read the table, which is after 25 minutes at the earliest.
+The weakness: evidence shows that a change stands and not who made it. If Alice's request dies and Bob makes the same grant within 15 minutes, Bob's
+request takes over Alice's row, and the one event that goes out names Bob.
 
-commit_authors has no fingerprint of the manifest for this version, since the row was written after the commit. For a
-write that sends an Idempotency-Key both are written before.
+A refused event is kept until the estate's admin sends it again or ends it.
+
+Sources: `services/catalog/src/catalog/services/events_owed.py`, `services/catalog/src/catalog/services/announcement_intents.py`, `docs/adr/0205-a-changes-announcements-are-filed-before-it-and-a-failed-doors-are-finished.md`
 -->
 
 ---
 
-# What it does not promise
+# What it does not do
 
 <table class="plain">
-<tr><td><strong>it does not</strong></td><td><strong>what that means for you</strong></td></tr>
-<tr><td>know whether a run is true</td><td>it checks that the inputs exist and that you may read them, not that you did</td></tr>
-<tr><td>look at your values</td><td>a contract holds columns and types. Whether the numbers make sense is your job's to say</td></tr>
-<tr><td>announce every append, whatever happens</td><td>killed in the moment right after its commit, a plain append is counted and raises an alert, but is never announced</td></tr>
-<tr><td>prevent an overwritten file</td><td>it finds one, and tells you</td></tr>
-<tr><td>make many writers of one table fast</td><td>versions are made one after another, however many write</td></tr>
+<tr><td><strong>limit</strong></td><td><strong>why</strong></td><td><strong>what to do</strong></td></tr>
+<tr><td>One version at a time per branch</td><td>each manifest names its whole table, so commits are a chain</td><td>batch rows, or write to a branch</td></tr>
+<tr><td>A plain append can land unannounced</td><td>Lance commits inside one call</td><td>send an <code>Idempotency-Key</code></td></tr>
+<tr><td>A named run may be a lie</td><td>only the job knows what it read</td><td>review the job; the rule makes it answer</td></tr>
+<tr><td>A contract sees no values</td><td>reading rows would make a commit as slow as its table is big</td><td>check in the pipeline, tag what passed</td></tr>
+<tr><td>Events can come twice, or late</td><td>two systems, no common transaction</td><td>keep the id; do not count on the order</td></tr>
 </table>
 
-**Send an `Idempotency-Key` with an append, and it will be announced even then.** The catalog writes down who is asking before it commits, and a repeated request is not a second append.
+**What an answer means.** 200: the version stands. 400, 403 or 406: nothing was committed. 503 with <code>Retry-After</code>: wait and send it again. 500, or no answer at all: you do not know. With a key, send it again; without one, read the table first.
 
 <!--
-Why the third row exists: a plain append is one call into Lance that writes and commits together, and only afterwards
-does the catalog know which version it became. If the process dies exactly there, the version stands without a recorded
-author, and the timer will not announce in a name it cannot vouch for. The alert is CatalogCommitsUnauthored.
+A 500 can also come after the commit has landed, when the request passed its deadline. Its title is `CommitOutcomeUnknownError`.
 
-An append to a table with a primary key does not have this gap, with or without the key: there the name is written first too.
+One 503 with `Retry-After` is no such promise: the store refused a finalize and then did not say whose version stands. A key covers that case too.
 
-The same alert covers a version that somebody wrote into the store without the catalog.
+The order of events is the order in which they reached the bus. A re-announced version 5 can come after version 6; the version number in the event is the truth.
 
-An Idempotency-Key is a header with a UUID that the client chooses. Captured: the same append sent twice under one key
-answered "version 3" both times, and there was one version 3.
-
-Sources: `services/catalog/src/catalog/services/commit_authors.py`, `services/catalog/src/catalog/services/tables/writes.py`, `docs/RESILIENCE.md`
+Sources: `docs/RESILIENCE.md`, `docs/COMMIT-EVENTS.md`, `docs/WRITE-GOVERNANCE.md`
 -->
 
 ---
 
 <!-- _class: lead -->
+<!-- _paginate: false -->
 
 # Any questions?

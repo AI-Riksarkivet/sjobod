@@ -13,6 +13,9 @@
  *   <div class="dense">          a smaller code block
  *   <div class="shot">           a picture of the console
  *   <table class="plain">        a table whose first column is text and not code
+ *   <table class="tight">        more rows, two points smaller
+ *   <ol class="marks">           numbered remarks on the code beside them, whose lines carry the same number in an <i>
+ *   <p class="src">              where on the repository's map the slide is, at the bottom left
  *
  * `build.py` replaces each relative url() by the file's bytes, so a rendered deck needs no file beside it for its look.
  */
@@ -80,12 +83,12 @@
 section {
   width: 1280px;
   height: 720px;
-  padding: 58px 78px 70px;
+  padding: 40px 60px 56px;
   background-color: var(--sj-paper);
   background-image: var(--sj-mark);
   background-repeat: no-repeat;
-  background-position: right 44px bottom 30px;
-  background-size: auto 58px;
+  background-position: right 28px bottom 12px;
+  background-size: auto 36px;
   color: var(--sj-ink);
   font-family: var(--sj-sans);
   font-size: 22px;
@@ -102,12 +105,12 @@ section {
 /* ---------------------------------------------------------------- headings */
 
 section > h1 {
-  margin: 0 0 26px;
-  font-size: 40px;
+  margin: 0 0 20px;
+  font-size: 34px;
   font-weight: 400;
   line-height: 1.16;
   letter-spacing: -0.012em;
-  max-width: 38ch;
+  max-width: 60ch;
 }
 
 section > h1::after {
@@ -115,7 +118,7 @@ section > h1::after {
   display: block;
   width: 52px;
   height: 4px;
-  margin-top: 16px;
+  margin-top: 10px;
   background: var(--sj-magenta);
 }
 
@@ -139,7 +142,7 @@ ul,
 ol {
   margin: 0 0 16px;
   padding-left: 26px;
-  max-width: 68ch;
+  max-width: 92ch;
 }
 
 li {
@@ -165,7 +168,7 @@ ul ul > li::marker {
 
 p {
   margin: 0 0 16px;
-  max-width: 68ch;
+  max-width: 92ch;
 }
 
 strong {
@@ -293,7 +296,7 @@ table.plain td:first-child {
 
 /* Code inside a two-column comparison has half the width to live in. */
 .cols pre {
-  font-size: 14px;
+  font-size: 15px;
   padding: 12px 14px;
 }
 
@@ -302,6 +305,81 @@ table.plain td:first-child {
 .dense pre {
   font-size: 14px;
   line-height: 1.4;
+}
+
+table.tight {
+  font-size: 17px;
+}
+
+table.tight td {
+  padding: 6px 16px 6px 0;
+}
+
+/* Numbered remarks beside a listing. */
+ol.marks {
+  list-style: none;
+  padding: 0;
+  counter-reset: mark;
+}
+
+ol.marks > li {
+  position: relative;
+  margin-bottom: 12px;
+  padding-left: 36px;
+  font-size: 18px;
+  line-height: 1.4;
+  counter-increment: mark;
+}
+
+ol.marks > li::before {
+  content: counter(mark);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 12px;
+  background: var(--sj-magenta);
+  color: var(--sj-paper);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 24px;
+  text-align: center;
+}
+
+/* The same mark at the end of a line of code: <i>1</i> */
+pre i {
+  display: inline-block;
+  width: 20px;
+  height: 20px;
+  margin-left: 6px;
+  border-radius: 10px;
+  background: var(--sj-magenta);
+  color: var(--sj-paper);
+  font: 600 13px/20px var(--sj-sans);
+  text-align: center;
+  vertical-align: 1px;
+}
+
+.src {
+  position: absolute;
+  left: 60px;
+  bottom: 18px;
+  margin: 0;
+  max-width: 1000px;
+  font-family: var(--sj-mono);
+  font-size: 13px;
+  color: var(--sj-muted);
+}
+
+section::after {
+  right: 78px;
+  bottom: 20px;
+  width: auto;
+  height: auto;
+  padding: 0;
+  font-size: 13px;
+  color: var(--sj-muted);
 }
 
 /* ----------------------------------------------------------- column layout */
@@ -443,7 +521,7 @@ table.plain td.icon + td {
 }
 
 .diagram img {
-  max-height: 440px;
+  max-height: 520px;
   width: auto;
 }
 

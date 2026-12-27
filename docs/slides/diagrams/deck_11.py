@@ -2,342 +2,170 @@
 
 from pathlib import Path
 
-from svgkit import GAP, Diagram, steps
+from svgkit import GAP, Diagram, Message, Span, bars, sequence, timeline
 
 
-def _the_rule(path: Path) -> None:
+def _kinds(path: Path) -> None:
+    rows = [
+        ("NetworkPolicy", 17, "17"),
+        ("ServiceAccount", 7, "7"),
+        ("ConfigMap", 6, "6"),
+        ("Deployment", 4, "4: catalog, catalog-rows, maintenance-worker, console"),
+        ("Job", 4, "4: schema, authorization model, two for the streams"),
+        ("PodDisruptionBudget", 4, "4"),
+        ("Service", 3, "3"),
+        ("for External Secrets", 5, "5: 1 SecretStore, 2 VaultDynamicSecret, 2 ExternalSecret"),
+        ("others", 5, "5: 2 HTTPRoute, 2 autoscalers, 1 ClusterRoleBinding"),
+    ]
+    bars(path, rows, strong=0, name_w=330, width=1500)
+
+
+def _roll(path: Path) -> None:
+    actors = [
+        ("Argo CD", "git-branch", True),
+        ("Kubernetes", "boxes", True),
+        ("Migration Job", "database", False),
+        ("New pod", "server", False),
+        ("Old pod", "server", False),
+    ]
+    rows: list[Message | str] = [
+        "One sync applies it all",
+        Message("Argo CD", "Kubernetes", "render of the commit"),
+        Message("Kubernetes", "Migration Job", "start"),
+        Message("Kubernetes", "New pod", "init container: catalog.schema wait"),
+        "The new pod waits, the old one serves",
+        Message("New pod", "New pod", "schema behind", "asks every 2 s, for 600 s at most"),
+        Message("Migration Job", "Migration Job", "0049 to 0050", "one transaction, one lock", strong=True),
+        Message("New pod", "New pod", "schema fits: start"),
+        "Then the old one goes",
+        Message("New pod", "Kubernetes", "/readyz 200", reply=True),
+        Message("Kubernetes", "Old pod", "stop, after the new pod is ready"),
+    ]
+    sequence(path, actors, rows, row_height=50)
+
+
+def _tokens(path: Path) -> None:
+    actors = [
+        ("Catalog pod", "server", False),
+        ("OpenBao", "lock", True),
+        ("Object store", "archive", True),
+        ("OpenFGA", "scale", True),
+        ("Bus", "radio", True),
+    ]
+    rows: list[Message | str] = [
+        "aud sjobod-openbao",
+        Message("Catalog pod", "OpenBao", "log in as a role"),
+        Message("OpenBao", "Catalog pod", "store token, 15 min", reply=True),
+        Message("Catalog pod", "OpenBao", "read signing key"),
+        "aud sjobod-object-store",
+        Message("Catalog pod", "Object store", "AssumeRoleWithWebIdentity"),
+        Message("Object store", "Catalog pod", "S3 session, 3600 s", reply=True),
+        "aud sjobod-openfga",
+        Message("Catalog pod", "OpenFGA", "the token itself, on every request"),
+        "aud sjobod-bus",
+        Message("Catalog pod", "Bus", "the token in CONNECT, after the TLS handshake"),
+        Message("Bus", "Catalog pod", "session, 300 s", reply=True),
+    ]
+    sequence(path, actors, rows, row_height=46)
+
+
+def _database_login(path: Path) -> None:
+    lanes = [
+        ("Login A may log in", [Span(0, 3600, "3600 s, then Postgres refuses it", strong=True)]),
+        ("The pod's file holds A", [Span(0, 1020, "900 s + 120 s")]),
+        ("A connection on A", [Span(1020, 1920, "at most 900 s")]),
+        ("Its last request", [Span(1920, 2220, "300 s")]),
+        ("Left over", [Span(2220, 3600, "1380 s to spare")]),
+    ]
+    timeline(path, lanes, [(0, "0"), (1020, "1020"), (1920, "1920"), (2220, "2220"), (3600, "3600 s")], lane_height=64)
+
+
+def _route(path: Path) -> None:
     d = Diagram(1600, 380)
-    d.group(24, 16, 340, 348, "Your git", "git-branch", outside=True)
-    d.card(48, 76, 292, "Values", "for the chart", "file-text", outside=True)
-    d.card(48, 236, 292, "Tenant files", "the projects", "files", outside=True)
-    d.tall(464, 101, 260, "Argo CD", "compares, applies,\nand looks again", "refresh-cw", outside=True)
-    d.group(844, 16, 732, 348, "Your cluster", "server", outside=True)
-    d.card(868, 76, 300, "Pods, routes", "from the chart", "boxes")
-    d.card(868, 236, 300, "Tenants", "as resources", "files", outside=True)
-    d.card(1252, 236, 300, "The operator", "watches them", "refresh-cw")
-    d.card(1252, 76, 300, "The catalog", "projects, grants", "door-open", strong=True)
-    d.arrow([(364, 204), (464 - GAP, 204)])
-    d.arrow([(724, 124), (868 - GAP, 124)], "applies", (784, 124))
-    d.arrow([(724, 284), (868 - GAP, 284)], "applies", (784, 284))
-    d.arrow([(1168, 284), (1252 - GAP, 284)])
-    d.arrow([(1402, 236), (1402, 172 + GAP)], "makes them", (1402, 208))
+    d.card(24, 142, 250, "Browser", "or any client", "globe", outside=True)
+    d.card(380, 142, 340, "Gateway", "the platform's, ends TLS", "door-open", outside=True)
+    d.group(850, 8, 726, 364, "The release's namespace", "boxes")
+    d.card(890, 66, 300, "catalog :2333", "checks the token", "database", strong=True)
+    d.card(1246, 66, 300, "catalog-rows", "from catalog only", "table-2")
+    d.card(890, 242, 300, "console :3000", "static files", "layout-dashboard")
+    d.arrow([(274, 190), (380 - GAP, 190)], "https")
+    d.arrow([(720, 172), (786, 172), (786, 114), (890 - GAP, 114)])
+    d.arrow([(720, 208), (786, 208), (786, 290), (890 - GAP, 290)])
+    d.arrow([(1190, 114), (1246 - GAP, 114)])
+    d.halo(690, 118, "/api/catalog/v1", 20, middle=True, weight=600)
+    d.halo(764, 262, "/", 22, middle=True, weight=600)
     d.save(path)
 
 
-def _who_brings_what(path: Path) -> None:
+def _stopping(path: Path) -> None:
+    lanes = [
+        ("Kubernetes allows", [Span(0, 315, "terminationGracePeriodSeconds: 315")]),
+        ("preStop", [Span(0, 5, "")]),
+        ("The server drains", [Span(5, 305, "requests in flight finish, at most 300 s", strong=True)]),
+        ("Clean up", [Span(305, 315, "")]),
+        ("A request of 4 min", [Span(-20, 220, "is answered")]),
+    ]
+    timeline(path, lanes, [(-20, ""), (0, "0 s: stop"), (305, "305 s"), (340, "")], lane_height=72)
+
+
+def _conditions(path: Path) -> None:
     d = Diagram(1600, 520)
-    d.group(24, 8, 1552, 176, "The chart brings", "warehouse")
-    w = (1552 - 48 - 3 * 24) / 4
-    for index, (title, sub, name) in enumerate(
-        (
-            ("Four workloads", "catalog, console …", "boxes"),
-            ("Routes", "what is public", "globe"),
-            ("Network rules", "who may dial whom", "lock"),
-            ("Jobs", "prepare the estate", "list-checks"),
-        )
-    ):
-        d.card(48 + index * (w + 24), 64, w, title, sub, name, strong=index == 0)
-    d.group(24, 224, 1552, 288, "Your platform brings", "server", outside=True)
-    for index, (title, sub, name) in enumerate(
-        (
-            ("Postgres", "the records", "database"),
-            ("S3 store", "the files", "archive"),
-            ("NATS", "the events", "radio"),
-            ("OpenFGA", "may they", "shield-check"),
-            ("Secret store", "OpenBao, Vault", "key-round"),
-            ("Sign-in", "who is this", "fingerprint"),
-            ("Gateway", "the way in", "door-open"),
-            ("Telemetry", "metrics and logs", "activity"),
-        )
-    ):
-        d.card(48 + index % 4 * (w + 24), 280 + index // 4 * 112, w, title, sub, name, outside=True)
-    d.pill((800, 204), "named by address")
+    d.state(30, 200, 330, "Waiting", "NamespaceMissing")
+    d.state(560, 200, 330, "Ready", "Declared", strong=True)
+    d.state(1200, 200, 370, "Drifted", "Found, then Corrected", bad=True)
+    d.state(560, 20, 330, "CatalogAnswered: no", "Ready keeps its answer")
+    d.state(30, 410, 330, "Conflict", "another holds the id")
+    d.state(560, 410, 330, "Refused", "the catalog said no", bad=True)
+    d.state(1200, 410, 370, "Deleting", "the finalizer holds it", end=True)
+    d.arrow([(360, 237), (560 - GAP, 237)], "it exists now")
+    d.arrow([(890, 222), (1200 - GAP, 222)], "a recheck finds a gap")
+    d.arrow([(1200, 254), (890 + GAP, 254)], "")
+    d.halo(1045, 280, "put right", 19, middle=True)
+    d.arrow([(690, 200), (690, 94 + GAP)])
+    d.arrow([(760, 94), (760, 200 - GAP)])
+    d.halo(620, 152, "outage", 19, middle=True)
+    d.halo(840, 152, "answers again", 19, middle=True)
+    d.arrow([(690, 410), (690, 274 + GAP)], dashed=True)
+    d.halo(590, 346, "tried again", 19, middle=True)
+    d.arrow([(360, 447), (460, 447), (460, 262), (560 - GAP, 262)], dashed=True)
+    d.halo(370, 346, "the holder goes", 19, middle=True)
+    d.arrow([(860, 274), (860, 340), (1385, 340), (1385, 410 - GAP)])
+    d.halo(1110, 368, "kubectl delete, or gone from git", 19, middle=True)
     d.save(path)
 
 
-def _the_pods(path: Path) -> None:
-    d = Diagram(1600, 450)
-    d.group(24, 16, 1080, 418, "The lakehouse's release", "warehouse")
-    d.card(56, 92, 440, "Catalog, for rows", "same image, more memory", "table-2")
-    d.card(632, 92, 440, "Catalog", "answers every request", "door-open", strong=True)
-    d.card(56, 300, 440, "Console", "hands out the website", "layout-dashboard")
-    d.card(632, 300, 440, "Maintenance", "cleans up", "brush-cleaning")
-    d.group(1200, 16, 376, 210, "A release of its own", "refresh-cw")
-    d.card(1224, 92, 328, "Operator", "one works, one waits", "refresh-cw")
-    d.arrow([(632, 140), (496 + GAP, 140)], "rows", (566, 140))
-    d.arrow([(852, 300), (852, 188 + GAP)], "asks at its doors", (852, 246))
-    d.arrow([(1224, 140), (1072 + GAP, 140)], "asks too", (1152, 140))
-    d.save(path)
+def _drift(path: Path) -> None:
+    lanes = [
+        ("Alice", [Span(52.2, 52.6, "", bad=True)]),
+        ("The operator reads", [Span(56.7, 56.95, "", strong=True)]),
+        ("The operator grants", [Span(50.8, 51.1, ""), Span(56.95, 57.3, "", strong=True)]),
+        ("The tuple in OpenFGA", [Span(50.9, 52.25, "stands"), Span(52.25, 56.95, "gone: the job may not write", bad=True), Span(56.95, 59, "stands")]),
+    ]
+    timeline(path, lanes, [(50.8, "50.8 s"), (52.25, "52.2 s: revoke"), (56.95, "56.9 s: put back"), (59, "")], lane_height=74)
 
 
-def _routes(path: Path) -> None:
-    d = Diagram(1500, 440)
-    d.tall(24, 112, 260, "A browser", "or a pipeline", "globe", outside=True)
-    d.tall(424, 112, 280, "Gateway", "your platform's,\nwith the certificate", "door-open", outside=True)
-    d.group(868, 16, 608, 408, "Sjöbod", "warehouse")
-    d.card(964, 80, 480, "Catalog", "under /api/catalog", "door-open", strong=True)
-    d.card(964, 192, 480, "Console", "everything else", "layout-dashboard")
-    d.card(964, 304, 480, "Rows, maintenance", "no route at all", "lock", bad=True)
-    d.arrow([(284, 215), (424 - GAP, 215)], "https", (350, 215))
-    d.arrow([(704, 240), (964 - GAP, 240)], "/", (812, 240))
-    d.arrow([(704, 180), (748, 180), (748, 128), (964 - GAP, 128)], "/api/…", (812, 128))
-    d.save(path)
-
-
-def _jobs(path: Path) -> None:
-    steps(
-        path,
-        {
-            "Migration Job": ("database", False),
-            "Model Job": ("shield-check", False),
-            "Stream Job": ("radio", False),
-            "Retire Job": ("trash-2", False),
-            "Catalog pod": ("door-open", False),
-            "Postgres": ("database", True),
-            "OpenFGA": ("shield-check", True),
-            "NATS": ("radio", True),
-        },
-        (
-            ("Migration Job", "Postgres", "brings the tables to the shape this image needs, all of it or nothing"),
-            ("Model Job", "OpenFGA", "writes the rules for who may do what, from the same image"),
-            ("Stream Job", "NATS", "declares the streams the events lie in and who reads them"),
-            ("Catalog pod", "Postgres", "has waited all along: starts when the tables have that shape"),
-            ("Retire Job", "NATS", "after all else, removes readers git no longer names"),
-        ),
-    )
-
-
-def _the_estates_grants(path: Path) -> None:
-    steps(
-        path,
-        {
-            "You": ("user", True),
-            "Argo CD": ("refresh-cw", True),
-            "Catalog": ("door-open", False),
-            "OpenFGA": ("shield-check", True),
-        },
-        (
-            ("You", "Argo CD", "commit a new administrator in the values: dex~bob in place of dex~alice"),
-            ("Argo CD", "Catalog", "renders the list to a file the running pods can already see"),
-            ("Catalog", "Catalog", "one of its pods compares the file with what stands, every minute"),
-            ("Catalog", "OpenFGA", "gives dex~bob the role, and only then takes it from dex~alice"),
-            ("Catalog", "Catalog", "leaves alone what people were granted at a door"),
-        ),
-    )
-
-
-def _the_operator(path: Path) -> None:
-    d = Diagram(1450, 510)
-    d.group(24, 16, 480, 478, "Tenant files, in the cluster", "files", outside=True)
-    for index, (title, sub, name) in enumerate(
-        (
-            ("Project", "people and storage", "folder"),
-            ("Warehouse", "a bucket", "warehouse"),
-            ("Role", "a group of people", "users"),
-            ("Grant", "who may do what", "key-round"),
-        )
-    ):
-        d.card(48, 64 + index * 106, 432, title, sub, name, outside=True)
-    d.tall(664, 150, 300, "The operator", "reads the files,\nkeeps no state", "refresh-cw", strong=True)
-    d.tall(1124, 150, 300, "The catalog", "makes and\nchanges them", "door-open")
-    d.arrow([(504, 222), (664 - GAP, 222)], "watches", (582, 222))
-    d.arrow([(664, 292), (504 + GAP, 292)], "status", (584, 292), dashed=True)
-    d.arrow([(964, 253), (1124 - GAP, 253)], "its doors", (1040, 253))
-    d.save(path)
-
-
-def _reconcile(path: Path) -> None:
-    steps(
-        path,
-        {
-            "The operator": ("refresh-cw", False),
-            "The catalog": ("door-open", False),
-            "The file": ("file-text", True),
-        },
-        (
-            ("The file", "The operator", "is new or changed, or five minutes or so have passed"),
-            ("The operator", "The operator", "may this namespace declare the id research? If not: stop, and say so"),
-            ("The operator", "The catalog", "reads the project, and creates it if there is none"),
-            ("The operator", "The file", "writes down what differed, if it had once been right"),
-            ("The operator", "The catalog", "corrects it: gives what is missing, then takes what is too much"),
-            ("The operator", "The file", "marks it Ready"),
-        ),
-    )
-
-
-def _a_name_not_a_password(path: Path) -> None:
-    d = Diagram(1600, 480)
-    d.tall(24, 130, 280, "Kubernetes", "signs what each\npod is called", "server", outside=True)
-    d.tall(448, 130, 300, "A pod", "holds short-lived\ntokens", "boxes", strong=True)
-    d.arrow([(304, 233), (448 - GAP, 233)], "10 min", (374, 233))
-    d.arrow([(748, 233), (860, 233)], head=False)
-    d.arrow([(860, 64), (860, 408)], head=False)
-    for index, (title, sub, name) in enumerate(
-        (
-            ("Secret store", "its token says sjobod-openbao", "key-round"),
-            ("S3 store", "its token says sjobod-object-store", "archive"),
-            ("Bus", "its token says sjobod-bus", "radio"),
-            ("OpenFGA", "its token says sjobod-openfga", "shield-check"),
-        )
-    ):
-        y = 16 + index * 112
-        if 0 < index < 3:
-            d.arrow([(860, y + 48), (960 - GAP, y + 48)])
-        elif index:
-            d.arrow([(860, 408), (960 - GAP, 408)])
-        else:
-            d.arrow([(860, 64), (960 - GAP, 64)])
-        d.card(960, y, 616, title, sub, name, outside=True)
-    d.save(path)
-
-
-def _to_each_service(path: Path) -> None:
-    steps(
-        path,
-        {
-            "Catalog pod": ("door-open", False),
-            "Secret store": ("key-round", True),
-            "S3 store": ("archive", True),
-            "Secrets Operator": ("refresh-cw", True),
-            "Postgres": ("database", True),
-        },
-        (
-            ("Catalog pod", "Secret store", "logs in with its token, and reads the signing key it may read into memory"),
-            ("Catalog pod", "S3 store", "exchanges another token for a session of one hour"),
-            ("Secrets Operator", "Secret store", "asks, as the catalog, for a new database login every 15 minutes"),
-            ("Secret store", "Postgres", "makes the login, and removes it after one hour"),
-            ("Catalog pod", "Postgres", "connects with the newest login, read from a file"),
-        ),
-    )
-
-
-def _bus_session(path: Path) -> None:
-    steps(
-        path,
-        {
-            "Catalog pod": ("door-open", False),
-            "NATS": ("radio", True),
-            "The signer": ("key-round", True),
-            "Kubernetes": ("server", True),
-        },
-        (
-            ("Catalog pod", "NATS", "encrypts the connection first, then shows its token and says it is catalog"),
-            ("NATS", "The signer", "asks: is this pod who it says?"),
-            ("The signer", "Kubernetes", "has the token checked by the cluster that signed it"),
-            ("The signer", "NATS", "grants a session of five minutes at most"),
-            ("NATS", "Catalog pod", "lets it send and read what the row for catalog lists, and nothing else"),
-        ),
-    )
-
-
-def _the_network(path: Path) -> None:
-    d = Diagram(1600, 500)
-    d.group(24, 16, 460, 468, "In", "globe", outside=True)
-    d.card(48, 84, 412, "The Gateway", "or any other pod", "door-open", outside=True)
-    d.group(580, 16, 440, 468, "Sjöbod", "warehouse")
-    d.card(604, 84, 392, "Catalog", "port 2333", "door-open", strong=True)
-    d.card(604, 228, 392, "Maintenance", "nobody dials it", "brush-cleaning")
-    d.card(604, 372, 392, "Console", "port 3000, dials nobody", "layout-dashboard")
-    d.group(1116, 16, 460, 468, "Out, to these addresses", "server", outside=True)
-    d.card(1140, 84, 412, "OpenFGA, sign-in", "the catalog alone", "shield-check", outside=True)
-    d.card(1140, 228, 412, "Postgres, S3, NATS …", "both of them", "database", outside=True)
-    d.card(1140, 372, 412, "Anything else", "refused", "ban", bad=True)
-    d.arrow([(460, 132), (604 - GAP, 132)])
-    d.arrow([(254, 180), (254, 420), (604 - GAP, 420)])
-    d.arrow([(996, 114), (1140 - GAP, 114)])
-    d.arrow([(996, 156), (1068, 156), (1068, 258), (1140 - GAP, 258)])
-    d.arrow([(996, 290), (1140 - GAP, 290)])
-    d.save(path)
-
-
-def _an_upgrade(path: Path) -> None:
-    steps(
-        path,
-        {
-            "You": ("user", True),
-            "Migration Job": ("database", False),
-            "Old pods": ("clock", False),
-            "New pod": ("door-open", False),
-            "Postgres": ("database", True),
-        },
-        (
-            ("You", "Migration Job", "commit the new version, and Argo CD starts it all together"),
-            ("Migration Job", "Postgres", "applies every pending change in one transaction"),
-            ("Old pods", "Old pods", "go on serving: a change must keep the previous image right"),
-            ("New pod", "Postgres", "waits until the tables are new enough for it"),
-            ("New pod", "Old pods", "is ready, and only then does an old one stop"),
-        ),
-    )
-
-
-def _a_laptop(path: Path) -> None:
-    d = Diagram(1600, 470)
-    d.card(500, 16, 600, "The chart", "one for both, with other values", "warehouse", strong=True)
-    for x, label, services in (
-        (
-            24,
-            "In production: your platform's",
-            (
-                ("Postgres", "with backups", "database"),
-                ("S3 store", "your own", "archive"),
-                ("Sign-in", "your people", "fingerprint"),
-                ("Secret store", "OpenBao, Vault", "key-round"),
-            ),
-        ),
-        (
-            816,
-            "On your machine: small stand-ins",
-            (
-                ("Postgres", "one server", "database"),
-                ("RustFS", "one server", "archive"),
-                ("Dex", "a few made-up people", "fingerprint"),
-                ("OpenBao", "one server", "key-round"),
-            ),
-        ),
-    ):
-        d.group(x, 176, 760, 278, label, "server", outside=True)
-        for index, (title, sub, name) in enumerate(services):
-            d.card(x + 24 + index % 2 * 364, 232 + index // 2 * 108, 348, title, sub, name, outside=True)
-    d.arrow([(500, 64), (404, 64), (404, 176 - GAP)])
-    d.arrow([(1100, 64), (1196, 64), (1196, 176 - GAP)])
-    d.save(path)
-
-
-def _follow_an_install(path: Path) -> None:
-    steps(
-        path,
-        {
-            "The script": ("file-code", False),
-            "Argo CD": ("refresh-cw", True),
-            "Cluster": ("server", True),
-            "Catalog": ("door-open", False),
-            "OpenFGA": ("shield-check", True),
-        },
-        (
-            ("The script", "Cluster", "starts from nothing, and puts in the stand-ins and Argo CD"),
-            ("The script", "Argo CD", "hands it one Application: this chart, these values"),
-            ("Argo CD", "Cluster", "applies it, until it reports Synced and Healthy and every pod is ready"),
-            ("The script", "Argo CD", "changes three values, and touches nothing else"),
-            ("Argo CD", "Cluster", "replaces the catalog's pods and runs the stream Job again"),
-            ("Catalog", "OpenFGA", "takes back the role of maintenance that the new values no longer declare"),
-        ),
-    )
+def _delete(path: Path) -> None:
+    actors = [("Bob", "user", True), ("Kubernetes", "boxes", True), ("Operator", "workflow", False), ("Catalog", "database", False)]
+    rows: list[Message | str] = [
+        Message("Bob", "Kubernetes", "delete the LakehouseGrant"),
+        Message("Kubernetes", "Kubernetes", "marks it, keeps it", "finalizer sjobod.dev/grant"),
+        Message("Kubernetes", "Operator", "deletionTimestamp is set"),
+        Message("Operator", "Catalog", "POST …/access/revoke", strong=True),
+        Message("Catalog", "Operator", "200", reply=True),
+        Message("Operator", "Kubernetes", "remove the finalizer"),
+        Message("Kubernetes", "Kubernetes", "the resource is gone"),
+    ]
+    sequence(path, actors, rows, row_height=50)
 
 
 def draw(out: Path) -> None:
-    """Write every diagram of the deck into `out`."""
-    _the_rule(out / "11-rule.svg")
-    _who_brings_what(out / "11-who-brings.svg")
-    _the_pods(out / "11-pods.svg")
-    _routes(out / "11-routes.svg")
-    _jobs(out / "11-jobs.svg")
-    _the_estates_grants(out / "11-grants.svg")
-    _the_operator(out / "11-operator.svg")
-    _reconcile(out / "11-reconcile.svg")
-    _a_name_not_a_password(out / "11-identity.svg")
-    _to_each_service(out / "11-services.svg")
-    _bus_session(out / "11-bus.svg")
-    _the_network(out / "11-network.svg")
-    _an_upgrade(out / "11-upgrade.svg")
-    _a_laptop(out / "11-laptop.svg")
-    _follow_an_install(out / "11-follow.svg")
+    """Write the deck's diagrams to `out`."""
+    _kinds(out / "11-kinds.svg")
+    _roll(out / "11-roll.svg")
+    _tokens(out / "11-tokens.svg")
+    _database_login(out / "11-database-login.svg")
+    _route(out / "11-route.svg")
+    _stopping(out / "11-stopping.svg")
+    _conditions(out / "11-conditions.svg")
+    _drift(out / "11-drift.svg")
+    _delete(out / "11-delete.svg")

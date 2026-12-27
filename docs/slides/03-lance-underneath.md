@@ -1,12 +1,13 @@
 ---
 marp: true
 theme: sjobod
-paginate: false
+paginate: true
 lang: en
 title: "Lance, underneath"
 ---
 
 <!-- _class: lead cover -->
+<!-- _paginate: false -->
 <!-- _footer: "How Sjöbod works · 3 of 13" -->
 
 # Lance, underneath
@@ -14,263 +15,398 @@ title: "Lance, underneath"
 ## A table is files, and one conditional write is the commit
 
 <!--
-What a Lance table is on disk, and how it changes. Sjöbod adds nothing to this format: every table in it is one that any
-Lance library can read. The deck needs deck 1 and nothing else.
+What a Lance table is on disk and how it changes. Sjöbod adds nothing to the format. The deck needs deck 1 and nothing else.
 
-The listings, sizes, versions, flags and errors were made on 2026-12-27 with pylance 15.0.0 on a local directory, except the race
-on "One conditional write decides", which ran against a stand-in S3 store. File names are shortened with ….
+Listings, manifests, sizes and errors were made on 2026-12-27 with pylance 15.0.0. Two tables are used: a small one of five recordings, whose
+every file is shown, and a large one of 200 000 rows with a vector of 128 floats in each. Both lie on a local disk. The race ran against the
+test suite's stand-in for S3 (moto). Milliseconds show order on one machine and nothing about production.
 
-Sources: `lance_docs/lance/format/table/index.md`, `lance_docs/lance/format/table/layout.md`, `lance_docs/PROVENANCE.md`, `docs/lance/index.md`
+File names are shortened with ….
+
+Sources: `lance_docs/lance/format/table/index.md`, `lance_docs/PROVENANCE.md`
 -->
 
 ---
 
-# Why not Parquet files in a folder?
+# Five promises, and the bytes that keep them
 
 <table class="plain">
-<tr><td></td><td><strong>files in a folder</strong></td><td><strong>a Lance table</strong></td></tr>
-<tr><td>which files are the table</td><td>whatever is there now</td><td>the ones its manifest names</td></tr>
-<tr><td>a job stops halfway</td><td>the finished half is read</td><td>none of it is read</td></tr>
-<tr><td>two jobs write at once</td><td>nobody notices</td><td>both land, or one is told</td></tr>
-<tr><td>one more column</td><td>every file is written again</td><td>one new file beside each old one</td></tr>
-<tr><td>one row, or one sound clip</td><td>a block of rows is read and unpacked</td><td>the file is laid out to fetch one</td></tr>
-<tr><td>yesterday's table</td><td>gone, unless you made a copy</td><td>an older version you can open</td></tr>
+<tr><td><strong>promise</strong></td><td><strong>kept by</strong></td><td><strong>what it costs</strong></td></tr>
+<tr><td>Nobody reads half a write</td><td>a reader starts at a manifest, and the manifest is put last</td><td>a dead writer's files stay until somebody deletes them</td></tr>
+<tr><td>One writer gets version <em>n</em></td><td><code>If-None-Match: *</code> on the manifest's name</td><td>the other compares, and sometimes plans again</td></tr>
+<tr><td>An old version still opens</td><td>no data file, deletion file or manifest is written over</td><td>space, until old versions are cleaned up</td></tr>
+<tr><td>A row keeps its identity</td><td><code>next_row_id</code> in the manifest, a list of ids for each fragment</td><td>decided at create; the lists travel in each manifest</td></tr>
+<tr><td>A library that cannot read a table says so</td><td>feature flags in the manifest</td><td>one careless append can lock older libraries out</td></tr>
 </table>
 
-**Parquet is a file format. Lance is a file format and a table format:** it also says which files make up the table.
+**There is no server in this list.** A directory and a store that can refuse a second put are all a Lance table needs.
 
 <!--
-A fair comparison would put a table format on top of Parquet, and several exist. They solve most of these rows. The fifth stays,
-because it comes from the file: a Parquet file is cut into row groups, and Lance's file format has none.
+Parquet is a file format. Lance is a file format and a table format: it also says which files make up the table. A table format on top of
+Parquet, such as Iceberg, makes most of these promises too. It keeps the pointer to the newest version in a catalog, so each commit is a
+change in the catalog's database. Lance keeps it in the store's listing.
 
-Sources: `lance_docs/lance/format/index.md`, `lance_docs/lance/format/file/index.md`
+Three kinds of file can be written over: `latest_version_hint.json`, which only saves a listing, a tag that is moved, and the transaction file of
+a commit that lost a race and is put again under its name.
+
+Cleaning up is deck 8.
+
+Sources: `lance_docs/lance/format/table/transaction.md`, `lance_docs/lance/format/table/versioning.md`, `docs/adr/0107-keep-the-catalog-diy-not-lakekeeper-gravitino-unity-or-ducklake.md`
 -->
 
 ---
 
-# A table is a directory
+# Nine versions, and the files each one names
 
-![w:1040](assets/03-directory.svg)
+![w:1160](assets/03-files-by-version.svg)
 
-**There is no server in this picture.** Copy the directory and you have copied the table.
+**A version is a list of files, and most of the list is the version before.** Version 5 names six of these files and wrote two. After the compaction one data file is left on the list, and the older ones stay for versions 1 to 6.
+
+<p class="src">pylance 15.0.0, the directory listed after each call; each version also has a manifest and a transaction file</p>
 
 <!--
-Each directory appears when it is first needed. A table that nobody has deleted from has no `_deletions/`, and one without
-an index has no `_indices/`. The files of a branch lie under `tree/<branch>/`.
+The calls: write_dataset with recordings 1 to 3, an append of 4 and 5, delete("id = 2"), add_columns({"minutes": "seconds / 60"}),
+update station to 'quay' where id = 3, compact_files(), create_scalar_index("station", "BITMAP"), drop_columns(["minutes"]).
 
-On a local disk pylance also writes `_versions/latest_version_hint.json`, which only saves a listing. The format makes it optional.
+The dark bars are what the newest version reads. Dropping the column wrote no data: the file still holds `minutes`, and the schema
+does not mention it any more.
 
-A copy keeps the table whole only when nothing in it points elsewhere. A clone does, as a later slide shows.
+Version 6 comes from compact_files too. It only reserves the fragment id that version 7 uses, and it names the same files as version 5.
 
-Sources: `lance_docs/lance/format/table/layout.md`
+All nine versions still open. They hold 3, 5, 4, 4, 4, 4, 4, 4 and 4 rows.
+
+Sources: `lance_docs/lance/format/table/layout.md`, `lance_docs/lance/format/table/transaction.md`
 -->
 
 ---
 
-# Rows come in fragments
+# The manifest, decoded
 
-![w:1040](assets/03-fragments.svg)
+<div class="cols wide-left">
+<div>
 
-**A fragment is a set of rows, and each of its files holds some of the columns.** An append makes a new fragment. A new column makes a new file in each.
+<p class="filename">_versions/18446744073709551610.manifest, 1 119 bytes</p>
+
+<pre><code>version 5   reader_flags 3   writer_flags 3<i>1</i>
+fields      0 id int64      1 station string
+            2 seconds double   3 minutes double<i>2</i>
+fragments
+  id 0  physical_rows 3
+    files  1110….lance   fields [0,1,2]  2.2   850 B
+           0101….lance   fields [3]      2.2   361 B<i>3</i>
+    deletion_file  read_version 4  num_deleted 2<i>4</i>
+    row_ids        range 0..3
+  id 1  physical_rows 2
+    files  0110….lance   fields [0,1,2]  2.2   850 B
+           10111….lance  fields [3]      2.2   351 B
+    row_ids        range 3..5
+  id 2  physical_rows 1
+    files  10110….lance  fields [0,1,2,3] 2.2  725 B
+    row_ids        range 2..3<i>5</i>
+max_fragment_id 2   next_row_id 5<i>6</i>
+transaction_file    4-0142aff6-….txn</code></pre>
+
+</div>
+<div>
+
+<ol class="marks">
+<li>What a library must understand to open this: deletion files (1) and stable row ids (2).</li>
+<li>Fields have numbers. Files name the number, so a rename writes no data.</li>
+<li>One fragment, two files: the column came later.</li>
+<li>Rows are marked as gone, not removed.</li>
+<li>Row id 2 lies here now. The update moved it.</li>
+<li>The next new row gets id 5. The next fragment gets id 3.</li>
+</ol>
+
+</div>
+</div>
+
+**Everything else in the directory is reachable from here, or it is not part of version 5.** A reader fetches this one file, then only the byte ranges it needs.
+
+<p class="src">decoded with packages/lakehouse/src/lakehouse/lancekit/manifest_wire.py · fields</p>
 
 <!--
-This is the table of the last slide of this deck, after its column `minute` was added. The recordings here are 4 KB of
-random bytes each.
+A manifest is a protobuf message. pylance shows most of it through its API, and not the flags, so Sjöbod reads those from the bytes with this small
+parser. The parser refuses a message that ends early: flags of 0 would pass every check.
 
-One append can make several fragments when it is large. Many small appends make many small fragments, and compaction joins
-them later.
+Left out on the slide: the timestamp, the writer's version (lance 15.0.0), the file format, the column index beside each field id, and for each fragment
+the version in which each row was created and last changed.
 
-Sources: `lance_docs/lance/format/table/index.md`
+The range of fragment 0 is still 0..3 although two of its rows are gone. The deletion file masks them.
+
+Sources: `lance_docs/lance/format/table/index.md`, `packages/lakehouse/src/lakehouse/lancekit/manifest_wire.py`, `packages/lakehouse/src/lakehouse/lancekit/features.py`
 -->
 
 ---
 
-# The manifest is the table
+# Why version 5 is called …610
 
-![w:1040](assets/03-manifest.svg)
+<div class="cols">
+<div>
 
-**A version is one manifest.** A reader opens the newest one, and reads the files that it names.
+<p class="filename">manifest_names.py</p>
+
+<pre><code>U64_MAX: Final = (1 &lt;&lt; 64) - 1
+_V2_DIGITS: Final = 20
+
+def committed_names(version: int):
+    """The names the committed manifest
+    of `version` may have, V2 first."""
+    return (
+        f"{U64_MAX - version:0{_V2_DIGITS}d}.manifest",<i>1</i>
+        f"{version}.manifest",<i>2</i>
+    )</code></pre>
+
+<ol class="marks">
+<li>V2, what pylance writes now. Counts down.</li>
+<li>V1, the older scheme. As text, <code>10</code> sorts before <code>2</code>.</li>
+</ol>
+
+</div>
+<div>
+
+<p class="filename">GET /lake?list-type=2&amp;prefix=recordings.lance/_versions/</p>
+
+```text
+18446744073709551612.manifest     version 3
+18446744073709551613.manifest     version 2
+18446744073709551614.manifest     version 1
+```
+
+<p class="filename">open the table and read it all, every request</p>
+
+```text
+GET  ?list-type=2&prefix=…/_versions/
+GET  _versions/18446744073709551612.manifest
+GET  data/1110….lance
+GET  data/0111….lance
+GET  data/1010….lance
+```
+
+</div>
+</div>
+
+**S3 lists names in order, so the newest version comes first.** Finding it takes one request, however many versions there are. There is no "current" pointer that a writer would have to change, and so nothing that can point to the wrong place.
+
+<p class="src">packages/lakehouse/src/lakehouse/lancekit/manifest_names.py · committed_names</p>
 
 <!--
-So a job that dies while writing leaves files that no manifest names. They cost space and can mislead nobody. Finding and deleting them
-is upkeep, and deck 8 is about that.
+The name is the largest 64-bit number minus the version, in 20 digits: 18446744073709551615 − 5 = …610.
 
-The manifest also holds the feature flags, the table's settings, its list of indexes and any other directories the table
-reads from.
+A listing is not always in order on a local disk. There pylance keeps `latest_version_hint.json` beside the manifests. In S3 it wrote none in this
+capture.
 
-Sources: `lance_docs/lance/format/table/index.md`
+These small data files were fetched whole, in one request each. A large one is read by range, as two slides on shows.
+
+Two other kinds of name exist in Sjöbod's tables for a moment: `<name>.manifest-<uuid>`, put by a client for the catalog to commit (deck 4), and
+`d<number>.manifest`, a version without a number (deck 5). Lance takes neither for the newest version.
+
+Sources: `lance_docs/lance/format/table/transaction.md`, `packages/lakehouse/src/lakehouse/lancekit/manifest_names.py`
 -->
 
 ---
 
-# One conditional write decides
+# Fragments cut rows, files cut columns
 
-![w:1000](assets/03-two-writers.svg)
+![w:1120](assets/03-grid.svg)
 
-**Each writer puts its manifest on one condition: that nobody has that name yet.** The store lets one of them have it, so the two need no lock.
+**A table grows in both directions without a rewrite.** More rows are a new fragment. A new column is one new file in each fragment. This is version 5.
+
+<p class="src">cells and files as read from version 5; a fragment has at most one deletion file for each version</p>
 
 <!--
-This is also called a put-if-absent. Captured: two appends held back until each was about to put its manifest. Both sent `If-None-Match: *` for the same key,
-and the store answered 200 to one and 412 to the other. Step 3 is several requests: a listing, then reading the manifest the other had put.
+The update wrote recording 3 again as a whole row, in fragment 2, and masked the old one. An update that rewrites a column in place exists in the
+format too (REWRITE_COLUMNS); pylance's `update` used REWRITE_ROWS here.
 
-The real name of manifest 2 is `18446744073709551613.manifest`: the largest 64-bit number minus the version. The newest
-version then sorts first, so finding it takes one listing.
+The deletion file holds positions in the fragment, counted from 0: [2, 1] are recordings 3 and 2. Recording 2 was
+already deleted when `minutes` was added, so the 0.025 in its masked cell is filler: the value of the row before it.
 
-Not every store can refuse a put this way. Lance needs one that can, or another way to rename without replacing.
+A field that no file of a fragment holds is read as null. That is how a new column that starts empty costs only a manifest.
+
+One large append can make several fragments, and many small appends make many small fragments.
+
+Sources: `lance_docs/lance/format/table/index.md`, `lance_docs/lance/guide/data_evolution.md`
+-->
+
+---
+
+# Inside one data file
+
+![w:1160](assets/03-data-file.svg)
+
+**The file has no row groups.** Parquet cuts all columns at the same rows, so a wide vector column decides how many ids lie together. Here each column has pages of its own size, and how a page is packed depends on the values:
+
+<table class="plain tight">
+<tr><td><strong>layout</strong></td><td><strong>for</strong></td><td><strong>to read one value</strong></td></tr>
+<tr><td>mini-block</td><td>small values: <code>id</code>, <code>station</code>, <code>seconds</code></td><td>unpack one small block; the first buffer says where each block is</td></tr>
+<tr><td>full-zip</td><td>values of about 256 bytes or more: <code>embedding</code></td><td>compute the address, read exactly those bytes</td></tr>
+</table>
+
+<p class="src">LanceFileReader(…).metadata() on a file of 200 000 rows, 104 487 527 bytes, format 2.2; widths not to scale</p>
+
+<!--
+A page can be larger than 8 MiB, as here: pylance got the rows as one large batch. The specification recommends 8 MB.
+
+`station` has five different values. Its third buffer is the dictionary, 56 bytes, and the rows hold numbers of three bits. `id` is packed to 17 bits a
+value or so: 1.6 MB became 422 KB.
+
+A vector has a fixed width, so its address is a multiplication. For large values of differing length one more small read finds the start.
+
+The manifest names each file's size, so the footer can be fetched without asking for the length first.
+
+Sources: `lance_docs/lance/format/file/index.md`, `lance_docs/lance/format/file/encoding.md`
+-->
+
+---
+
+# One row, without the rest
+
+![w:1050](assets/03-random-access.svg)
+
+**A row costs its own bytes and a little to find them.** That is what a search does last: it has 100 row ids and wants 100 rows. In Parquet a row comes with its row group.
+
+<div class="cols">
+<div>
+
+```python
+ds = lance.dataset(uri, session=lance.Session())
+ds.io_stats_incremental()          # reset
+ds.take(offsets)                   # 100 of 200 000
+s = ds.io_stats_incremental()
+s.read_iops, s.read_bytes          # 179, 999040
+```
+
+</div>
+<div>
+
+<table class="plain tight">
+<tr><td><strong>median, from a local disk</strong></td><td><strong>Lance</strong></td><td><strong>Parquet</strong></td></tr>
+<tr><td>1 row</td><td>0.9 ms</td><td>12.6 ms</td></tr>
+<tr><td>100 rows</td><td>3.4 ms</td><td>220 ms</td></tr>
+</table>
+
+</div>
+</div>
+
+<p class="src">200 000 rows with a vector of 128 floats; row groups of 10 000 rows, read with pyarrow</p>
+
+<!--
+The row itself is about 530 bytes. The rest of the 17 KB is what finds it: block positions and the dictionary.
+
+The Parquet file was written by pyarrow with row groups of 10 000 rows and read with `read_row_groups`. The 100 rows lay in all 20 groups. pyarrow's own
+default is far larger, and all 200 000 rows were then one group. A reader that uses Parquet's page index reads less than this, and it still unpacks
+whole pages.
+
+Many small reads are cheap on a disk. Against an object store each is a request with its own delay, and Lance sends them in parallel. When you want
+most of the rows, scan.
+
+Sources: `lance_docs/lance/format/file/index.md`, `lance_docs/lance/guide/performance.md`
+-->
+
+---
+
+# Two writers want version 2
+
+![w:1130](assets/03-race.svg)
+
+**The store decides, with one request, and nobody holds a lock.** The loser keeps its rows and builds only a new manifest.
+
+<p class="src">two write_dataset(mode="append"), captured at the store; both manifests were held until the other had come</p>
+
+<!--
+Until the conditional put the two know nothing of each other.
+
+The requests are in the order they arrived, and the two manifest puts in the order the store answered them. B's rebase: it listed the versions again, read A's manifest, and put its transaction file and a new
+manifest. Its data file was used as it was. B's row got row id 4 and not the 3 it would have had, because the ids are handed out from
+`next_row_id` when the manifest is built.
+
+Between the 412 and the second try pylance sent one delete, waited about 30 ms, and then put its transaction file again under the same name.
+
+A store without a conditional put needs something else to decide. Lance can use a rename that does not replace, or an external manifest store,
+which is what a namespace catalog is. Sjöbod's catalog is one, and still puts the final name with the same condition (deck 4).
 
 Sources: `lance_docs/lance/format/table/transaction.md`, `lance_docs/lance/guide/object_store.md`
 -->
 
 ---
 
-# That is why a commit needs no database
+# What the loser does next
 
-![w:1040](assets/03-no-database.svg)
+![w:1120](assets/03-states.svg)
 
-**The store already knows which version is newest.** Iceberg, another table format, keeps that in a catalog, which every commit must then change.
+**The 412 says that somebody was first. Their transaction says what they did:** the operation, and the fragments it touched. So the loser knows whether both can be true.
 
-<!--
-An Iceberg catalog holds a pointer to the table's current file, usually in a database, so it takes part in every commit.
+```text
+… This Rewrite transaction was preempted by concurrent transaction Delete at version 3. Please retry.
+… This Append transaction is incompatible with concurrent transaction Overwrite at version 3.
+```
 
-In Lance a catalog may stay out of the commit altogether. Sjöbod's chooses to be in it, to judge each write, and deck 4 shows how. The
-commit itself stays this one put. Sjöbod does have a database, for its own records: who owns a table, what is protected,
-what is in the trash.
-
-Sources: `docs/adr/0107-keep-the-catalog-diy-not-lakekeeper-gravitino-unity-or-ducklake.md`, `docs/adr/0230-the-catalogs-governance-records-live-in-postgres.md`
--->
-
----
-
-# Nothing is changed in place
-
-![w:1040](assets/03-in-place.svg)
-
-**A write adds files and a manifest. It never changes a file that is there.** A compaction writes the live rows into one new file, and version 1 still reads the same.
+<p class="src">LanceDataset.commit(…, max_retries=20) · "retryable" and "incompatible" are the specification's words</p>
 
 <!--
-From the table at the end of this deck. Version 7 is a compaction, which joins small files and leaves out deleted rows. The
-older files stay, because versions 1 to 6 still name them.
+A rebase of an append gives its fragments and rows new numbers. A rebase of a delete is more: two deletes in one fragment each wrote a deletion file, and
+only one can stand, so the loser reads the winner's and writes a third with both.
 
-That is also the price: space comes back only when old versions are cleaned up, and a deleted row's bytes stay on disk until
-then.
+`delete`, `update` and `merge_insert` go round the outer loop by themselves, up to 10 times (`conflict_retries`). `add_columns` and
+a compaction do not: they give you the error.
 
-A reader that opened version 2 goes on reading version 2, whatever is committed meanwhile.
+A small transaction is stored in the manifest as well as in its own file, so B in the race before this learned all it needed from one read.
 
-Sources: `lance_docs/lance/format/table/transaction.md`, `lance_docs/lance/guide/compaction.md`
--->
-
----
-
-# A delete is a mark
-
-![w:1040](assets/03-deletes.svg)
-
-**Deleting a row writes a small file that says which position to skip.** The data file still holds the row.
-
-<!--
-Measured: deleting one recording wrote a deletion file of 634 bytes and no data file.
-
-An update does both: it marks the old row and writes the new one in a new fragment. The whole row is written again, its
-audio included.
-
-The bytes are gone when the fragment has been compacted and the versions that name the old file have been cleaned up. For
-a person who asks to be erased that matters, and deck 9 is about it.
-
-Sources: `lance_docs/lance/format/table/index.md`, `docs/adr/0163-an-erasure-is-an-obligation-a-job-fulfils-and-the-catalog-verifies.md`
--->
-
----
-
-# Each commit says what it meant
-
-<table class="plain">
-<tr><td></td><td><strong>the call</strong></td><td><strong>what the commit records</strong></td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-table-2.svg" alt=""></td><td>write a new table</td><td><code>Overwrite</code></td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-files.svg" alt=""></td><td>add rows</td><td><code>Append</code></td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-trash-2.svg" alt=""></td><td>delete rows</td><td><code>Delete</code></td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-layers.svg" alt=""></td><td>add a column</td><td><code>Merge</code></td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-refresh-cw.svg" alt=""></td><td>change rows</td><td><code>Update</code></td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-boxes.svg" alt=""></td><td>compact</td><td><code>Rewrite</code></td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-search.svg" alt=""></td><td>build an index</td><td><code>CreateIndex</code></td></tr>
-</table>
-
-**The transaction file keeps the intent beside the result.** Two writers need it to find out whether they were in each other's way.
-
-<!--
-Read back from the commits of the table at the end of this deck, with `dataset.read_transaction(version)`. A first write is
-recorded as an overwrite of nothing. These are seven of the operations; the specification lists the rest.
-
-A commit can also carry properties of the writer's own, as text. Sjöbod uses that: a job writes its run and the tables it
-read there, so they are part of the commit and not a second message that can be lost. Deck 7 is about it.
+A writer that dies in any state but "committed" has left files and changed nothing.
 
 Sources: `lance_docs/lance/format/table/transaction.md`
 -->
 
 ---
 
-# When two writers meet
+# Forty-nine pairs, tried
 
-<table class="plain">
-<tr><td></td><td><strong>what happened</strong></td><td><strong>an example</strong></td><td><strong>what the second one gets</strong></td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-circle-check.svg" alt=""></td><td>no overlap</td><td>two appends</td><td>it lands, as the next version</td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-refresh-cw.svg" alt=""></td><td>the same rows</td><td>two updates of one row</td><td>the library does it again on the newest version, and it lands</td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-boxes.svg" alt=""></td><td>rows it was moving</td><td>a compaction, after a delete</td><td>"preempted … Please retry": start it again</td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-circle-x.svg" alt=""></td><td>the table is another</td><td>an append after an overwrite</td><td>"incompatible": it cannot be saved by trying again</td></tr>
-</table>
+![w:1120](assets/03-matrix.svg)
 
-**Lance compares the two transactions, and refuses what would undo the first.** An update or a delete is then run again for you; other calls you repeat.
+**"Lands" is about the format, not about what you meant.** An overwrite lands after an append, and the appended rows are gone from the newest version. What must hold between a read and a write, the writer has to check. The catalog's own overwrite is planned again on the new version instead (deck 5).
+
+<p class="src">49 pairs committed on pylance 15.0.0; deletes and updates of different rows, conflict_retries=0</p>
 
 <!--
-Lance's names for them are rebasable, retryable (the two in the middle) and incompatible. All were made for this deck:
+How each was made: two handles on version 2, the first commits, then the second commits what it had prepared. Two fragments, stable row ids, and
+each compaction rewrote both.
 
-- two appends from version 1 landed as versions 2 and 3, and so do two deletes of different rows in one fragment
-- `n + 1` and `n + 10` on one row, both from version 1, gave `n + 11`
-- `Retryable commit conflict for version 3: This Rewrite transaction was preempted by concurrent transaction Delete at version 3. Please retry.`
-- `Incompatible transaction: This Append transaction is incompatible with concurrent transaction Overwrite at version 2.`
+With the same row in both, delete and update are retryable: tried in all four combinations.
 
-A delete made from before a compaction is refused by the format too. `dataset.delete` hides that: it finds its rows again in the newest
-version and commits a new delete. The row was gone, once, with stable row ids and without. `delete`, `update` and `merge_insert` do this up to
-10 times (`conflict_retries`). With 0, or when you commit a prepared transaction yourself, you get the error, and nothing has changed.
+An append rebases over anything that leaves the columns alone and does not replace the table. A merge, which is what adding a column is, fits after hardly anything:
+its transaction lists all fragments, and new ones have no value for the column.
 
-After a refused compaction the deleted row stays deleted. Adding a column after somebody else's append must be started again too,
-because the new rows have no value for it.
+One cell differs from the specification. It says that an index build and a compaction go together on a table with stable row ids. pylance 15.0.0
+refused both orders for a BTREE index, which stores addresses (flag 262144).
 
-Sources: `lance_docs/lance/format/table/transaction.md`
+Sources: `lance_docs/lance/format/table/transaction.md`, `packages/lakehouse/src/lakehouse/lancekit/features.py`
 -->
 
 ---
 
-# A new column leaves the others alone
+# A row has an id and an address
 
-![w:1040](assets/03-add-a-column.svg)
+![w:1130](assets/03-addresses.svg)
 
-**Adding a column writes that column only.** The audio, which is most of the bytes, is not copied.
+**The address changes each time the row is written again. The id does not.** Without stable row ids the two are the same number, and an id kept in another table points at a different row after a compaction, or at none.
 
-<!--
-Measured: `minute` was computed from `recorded_at` and took 207 bytes in each of two fragments. This is what makes it cheap
-to add a transcript, a label or an embedding to a large table later.
+```python
+lance.write_dataset(rows, uri, data_storage_version="2.2", enable_stable_row_ids=True)   # both, on the first write
+```
 
-It is true for adding. Changing values in a column with an update writes whole rows again.
-
-Sources: `lance_docs/lance/guide/data_evolution.md`
--->
-
----
-
-# A row keeps its id when it moves
-
-![w:1040](assets/03-row-ids.svg)
-
-**With stable row ids, a row's id says which row it is, and never where it lies.** A compaction moves every row and changes no id.
+<p class="src">recording 3 of the small table, _rowid and _rowaddr in versions 1, 5 and 7</p>
 
 <!--
-Measured on the same table. Recording 3 lies last because it was updated, which wrote it into a new fragment. It kept id 2 then too.
-Id 1 belonged to recording 2, which was deleted.
+An ordinary write cannot turn stable row ids on later: an append with enable_stable_row_ids=True left the table without them and gave no error.
+Lance's documentation describes a migration, and pylance 15.0.0 has none.
 
-Without the setting a row's id is its address, so an id you kept points at another row, or at none, after a compaction.
+pylance writes format 2.2 by default and stable row ids not. Sjöbod's catalog sets both when it creates a table, and refuses a first version
+without them.
 
-You turn it on when you create the table. Afterwards an ordinary write cannot. Lance's documentation describes a migration for
-existing tables, which pylance 15.0.0 does not have.
+An append names neither: it takes what the table has. The slide on flags shows what happens otherwise.
+
+The price: the ids of each fragment lie in the manifest. A fragment from one append is a range, 6 to 8 bytes here. A fragment whose rows have been
+updated in many places needs more.
 
 Sources: `lance_docs/lance/format/table/row_id_lineage.md`, `lance_docs/lance/guide/row_ids.md`, `lance_docs/PROVENANCE.md`
 -->
@@ -279,264 +415,373 @@ Sources: `lance_docs/lance/format/table/row_id_lineage.md`, `lance_docs/lance/gu
 
 # What changed since version 4?
 
+<div class="cols wide-left">
+<div>
+
 ```python
-dataset.to_table(
-    columns=["id", "station", "_rowid", "_row_created_at_version", "_row_last_updated_at_version"],
+ds.to_table(
+    columns=["id", "station", "_rowid",
+             "_row_created_at_version",
+             "_row_last_updated_at_version"],
     filter="_row_last_updated_at_version > 4",
 )
 ```
 
 ```text
-{'id': 3, 'station': 'quay', '_rowid': 2, '_row_created_at_version': 1, '_row_last_updated_at_version': 5}
+{'id': 3, 'station': 'quay', '_rowid': 2,
+ '_row_created_at_version': 1,
+ '_row_last_updated_at_version': 5}
 ```
 
-**Every row knows the version that made it and the version that last changed it.** A job that remembers one number can ask for only what is new.
+</div>
+<div>
+
+<table class="plain tight">
+<tr><td></td><td><strong>filter</strong></td><td><strong>answer</strong></td></tr>
+<tr><td>v5</td><td><code>&gt; 4</code></td><td>3</td></tr>
+<tr><td>v5</td><td><code>&gt; 3</code></td><td>1, 3, 4, 5: the new column changed every row</td></tr>
+<tr><td>v7</td><td><code>&gt; 5</code></td><td>nothing: a compaction changes no row</td></tr>
+</table>
+
+A deleted row answers nothing, because it is not there. To follow deletes you compare the ids of two versions.
+
+</div>
+</div>
+
+**Each fragment keeps, for its rows, the version that made them and the version that last changed them.** A job that remembers one number can process only what is new, with no change log beside the table.
+
+<p class="src">stable row ids are required · in the catalog: POST /management/v1/table/{id}/changes</p>
 
 <!--
-Run on version 5 of the table at the end of this deck. Recording 3 was made in version 1 and moved to another station in version 5.
-`_row_created_at_version > 1` answers recordings 4 and 5.
+The two sequences lie in the manifest, run-length coded: "3 rows, version 1". They are why a compacted manifest can be larger than expected, two slides on.
 
-Two things to know. Adding a column counts as a change of every row: the same question with `> 3` answers all four. And a deleted row
-answers nothing, because it is not there.
+pylance has the same as a method: `ds.delta(compared_against=1)`, with get_inserted_rows, get_updated_rows and get_deleted_row_ids.
 
-These columns exist only on a table with stable row ids. Sjöbod serves the same question at `POST /management/v1/table/{id}/changes`.
+If the older version has been cleaned up, the filter still works, because it looks only at the newest. A comparison of two versions needs both.
 
 Sources: `lance_docs/lance/format/table/row_id_lineage.md`, `docs/API.md`
 -->
 
 ---
 
-# Finding rows by a value
+# What each version wrote
 
-<table class="plain">
-<tr><td><strong>the column</strong></td><td><strong>the question</strong></td><td><strong>the index</strong></td></tr>
-<tr><td>an id, a time</td><td>equal to, between</td><td><code>BTREE</code></td></tr>
-<tr><td>a station, a category: few values</td><td>equal to, one of</td><td><code>BITMAP</code></td></tr>
-<tr><td>a list of tags</td><td>has this tag, has all of these</td><td><code>LABEL_LIST</code></td></tr>
-<tr><td>a time that only grows</td><td>between</td><td><code>ZONEMAP</code></td></tr>
-<tr><td>text</td><td>contains these letters</td><td><code>NGRAM</code></td></tr>
-<tr><td>text</td><td>about these words, best first</td><td><code>INVERTED</code></td></tr>
-</table>
+![w:1010](assets/03-version-cost.svg)
 
-**An index is chosen by the question you ask.** It is more files in the table, and building one is a commit like any other.
+**Most changes cost what they change. Compaction costs the table.** It read and wrote all rows to join three fragments, and both copies now lie on disk: 213 MB for a table of 106 MB. The update shows what "changed" means here: one string in each of 202 rows, and each row was written again whole, about 540 bytes, vector included.
+
+<p class="src">bytes new in each version, its manifest included, of the large table: 200 000 rows, 104.5 MB</p>
 
 <!--
-Without an index a filter reads the whole column. That is fine for a small table, and for a column of numbers in a fairly large one.
+Exactly: 104 488 222, 1 047 264, 7 752, 1 577 311, 120 096, 106 096 038 and 28 087 bytes. A version for the reservation, 1 757 bytes, is left out.
 
-Lance has more kinds than these, and its guide compares them.
+The new column is a double computed from another one. The vector, which is 98 percent of the bytes, was not read for it.
 
-Sjöbod builds none of them. The catalog refuses to (406), and your own job builds an index with its own Lance library.
-Maintenance tells you which index has fallen behind.
+The old copy goes when old versions are cleaned up. Who decides when a compaction is worth it, and who runs it, is deck 8.
 
-Sources: `lance_docs/lance/guide/scalar_indexing.md`, `docs/adr/0162-the-lakehouse-builds-nothing-maintenance-decides.md`
+Sources: `lance_docs/lance/guide/data_evolution.md`, `lance_docs/lance/guide/performance.md`
 -->
 
 ---
 
-# Finding rows by likeness
+# A thousand appends of one row
 
-![w:1040](assets/03-search.svg)
+<div class="cols">
+<div>
 
-**An index covers the rows it was built on.** Newer rows are still found, by reading them, and that gets slower as they add up.
+```python
+for i in range(1000):
+    ds = lance.write_dataset(one_row(i), ds,
+                             mode="append")
+```
+
+<table class="plain tight">
+<tr><td><strong>after</strong></td><td><strong>fragments</strong></td><td><strong>this manifest</strong></td></tr>
+<tr><td>10 versions</td><td>10</td><td>1 516 B</td></tr>
+<tr><td>100</td><td>100</td><td>12 046 B</td></tr>
+<tr><td>500</td><td>500</td><td>60 714 B</td></tr>
+<tr><td>1 000</td><td>1 000</td><td>121 715 B</td></tr>
+</table>
+
+</div>
+<div>
+
+<table class="plain tight">
+<tr><td><strong>after 1 001 rows</strong></td><td><strong>as written</strong></td><td><strong>compacted</strong></td></tr>
+<tr><td>reads to scan the table</td><td>1 001</td><td>1</td></tr>
+<tr><td>bytes scanned</td><td>571 571</td><td>1 996</td></tr>
+<tr><td>fragments</td><td>1 001</td><td>1</td></tr>
+<tr><td>the manifest</td><td>121 838 B</td><td>165 503 B</td></tr>
+<tr><td>all manifests on disk</td><td colspan="2"><strong>60.9 MB</strong>, for 0.57 MB of data files</td></tr>
+</table>
+
+The compacted manifest is larger: it remembers for each row which of 1 001 versions made it.
+
+</div>
+</div>
+
+**A manifest repeats the whole list, so many small commits cost the square of their number.** That is the price of finding a version with one read. Collect rows and append them in batches, and the price stays small.
+
+<p class="src">measured on a local disk; an append took 2 to 3 ms at every size</p>
 
 <!--
-A vector is a list of numbers made from a sound, a picture or a text, so that things that are alike lie close together. Your own job makes
-them. The vector index groups them, and a search then looks in a few groups. It is approximate: it can miss a near one.
+The other design, a chain of small differences, makes commits cheap and opening a table expensive, because the chain must be followed.
 
-Measured on a table of made-up vectors and text: an index built on 2 000 rows, then 500 appended. Lance reported 2 000 indexed and 500 not,
-for the vector index and for the text one. A search for the word "gull" found all 1 250 rows that hold it.
+121 bytes for each fragment here: a file's name, its fields and sizes, the range of row ids and the two version runs.
 
-Sources: `lance_docs/lance/guide/vector_search.md`, `lance_docs/lance/guide/full_text_search.md`, `lance_docs/lance/guide/indexing.md`
+The format describes a tree for very large fragment lists. It is reserved, and pylance 15.0.0 does not write it.
+
+Sources: `lance_docs/lance/format/table/index.md`, `lance_docs/lance/format/table/versioning.md`, `lance_docs/lance/guide/performance.md`
 -->
 
 ---
 
 # Large values lie beside the rows
 
-![w:1040](assets/03-blobs.svg)
+![w:1080](assets/03-blobs.svg)
 
-**In a blob column the row holds a pointer, and the bytes lie where their size suits.** Listing a million recordings then reads no sound.
+**A blob column's row holds a descriptor, and the size decides where the bytes go.** Reading all four rows took 185 bytes: descriptors, no audio. `take_blobs("audio", indices=[3])` then gives a file object, and 1 000 bytes from the middle of the 6 MB value cost one read of 512 KiB.
+
+<table class="plain tight">
+<tr><td><strong>a value of</strong></td><td><strong>goes to</strong></td><td><strong>the limit is set by</strong></td></tr>
+<tr><td>up to 64 KiB</td><td>the data file</td><td><code>inline_size_threshold</code></td></tr>
+<tr><td>up to 4 MiB</td><td>a <code>.blob</code> file shared with others</td><td><code>dedicated_size_threshold</code></td></tr>
+<tr><td>more</td><td>a <code>.blob</code> file of its own</td><td></td></tr>
+</table>
+
+<p class="src">lance.blob_field("audio"), four values of 4 000, 200 000, 300 000 and 6 000 000 bytes, format 2.2</p>
 
 <!--
-Measured, with four values of 4 000, 300 000, 200 000 and 6 000 000 bytes. The data file took 5 053 bytes and holds the smallest value
-itself. The `.blob` files lie in a directory named for the data file. The two sizes where the choice changes can be set for each column.
+A plain binary column keeps every value in the data file's page, and any read of the column reads the audio. The same goes for a compaction or
+an update.
 
-A blob column can also point at bytes that lie outside the table. The catalog then has to approve the place, because it is the catalog
-that would read it.
+The limits are Lance's defaults and can be set for each column.
 
-Declare it with `lance.blob_field("audio")`. A plain binary column keeps every value in the data file: reading all
-columns of 200 rows of 200 KB read 40 MB, and 7 KB with a blob column. An update writes that row's bytes again in both.
+A value can also point at bytes outside the table (kind 3, external). Then the catalog has to approve the place, because it
+would read it.
+
+The files belong to one data file. When compaction replaces that file, live values are copied, and the old files go with the old versions.
 
 Sources: `lance_docs/lance/format/table/blob.md`, `lance_docs/lance/guide/blob.md`
 -->
 
 ---
 
-# A tag names a version, a branch leaves it
+# An index covers the fragments it was built on
 
-![w:1040](assets/03-tags-and-branches.svg)
+![w:1100](assets/03-index.svg)
 
-**A tag is a name for one version. A branch is a second line of versions that starts from one.** Neither copies data.
-
-<!--
-Measured: the tag is one small file, `_refs/tags/vetted.json`, and it makes no new version. The branch is
-`_refs/branches/try-louder.json` and a directory `tree/try-louder/` with its own manifests. The branch's first manifest is
-version 6, and it names the files of version 5.
-
-A tag can be moved to another version. Cleaning up old versions leaves a tagged one alone, which is why a tag is the way to keep one.
-
-There is no merge of a branch back into the main line, as there would be in git.
-
-Sources: `lance_docs/lance/format/table/branch_tag.md`, `lance_docs/lance/guide/tags_and_branches.md`
--->
-
----
-
-# A clone shares the bytes
-
-![w:1040](assets/03-clone.svg)
-
-**A clone is a new table that reads another table's files.** If the source cleans them up, the clone is broken.
-
-<!--
-Measured both ways. With the tag gone and the old versions of the source cleaned up, reading the clone failed with "Not found" for
-a data file of the source. With a tag on the version, the cleanup refused and named the tag, and the clone read its rows.
-
-Lance does not hold the source for you: the source knows nothing about its clones. In Sjöbod a clone is registered at the
-catalog, which puts a tag of its own on the version the clone reads.
-
-This is called a shallow clone. A deep one copies the files.
-
-Sources: `lance_docs/lance/format/table/layout.md`, `docs/adr/0198-maintenance-is-driven-by-commits-and-a-clone-keeps-its-source-by-a-tag.md`
--->
-
----
-
-# Which library can open it?
-
-<table class="plain">
-<tr><td></td><td><strong>the flag</strong></td><td><strong>it says</strong></td><td><strong>who must know it</strong></td></tr>
-<tr><td>1</td><td>deletion files</td><td>some rows are marked as gone</td><td>readers and writers</td></tr>
-<tr><td>2</td><td>stable row ids</td><td>an id is not an address</td><td>readers and writers</td></tr>
-<tr><td>16</td><td>base paths</td><td>some files lie in another directory</td><td>readers and writers</td></tr>
-<tr><td>256</td><td>mixed file versions</td><td>data files were written in more than one format</td><td>readers and writers</td></tr>
-<tr><td>262 144</td><td>address indexes</td><td>an index holds addresses</td><td>writers</td></tr>
-</table>
-
-**Each manifest carries flags for what a library must understand.** One that meets a flag it does not know must refuse, and not guess.
-
-<!--
-Imagine a library that knows nothing of deletion files. It would open the table and give you the deleted rows. The flag makes it stop instead.
-The last flag stops writers only: an older library may still read that table.
-
-The numbers are added: a table with stable row ids and deletions says 3. A clone of one says 19. These are five of the 27 that the format describes.
-
-Most flags come and go with what they describe. Compacting away the deletions took the table of this deck from 3 back to 2.
-
-Sources: `lance_docs/lance/format/table/versioning.md`, `packages/lakehouse/src/lakehouse/lancekit/features.py`
--->
-
----
-
-# One flag that never leaves
-
-![w:1040](assets/03-mixed-versions.svg)
-
-**An append that names a file version can lock older libraries out of the table.** So an append never names one.
-
-<!--
-Measured. A table was made at 2.2, and an append passed `data_storage_version="2.1"`. pylance 15.0.0 committed it with flag 256. After
-deleting the row and compacting, every file was at 2.2 again and the flag was still there.
-
-pylance 11.0.0 and lancedb 0.34.0 refuse that table: "This dataset cannot be read by this version of Lance". pylance 12.0.0 and 15.0.0, and lancedb
-0.41.0, open it.
-
-The catalog answers 400 to such a commit. Captured: "data files at 2.1 under a table whose data_storage_version is 2.2: committing them would set
-reader flag 256 (mixed data file versions), which no operation removes".
-
-Sources: `lance_docs/PROVENANCE.md`, `services/catalog/src/catalog/services/managed_versions.py`
--->
-
----
-
-# Two choices when you create a table
-
-```python
-dataset = lance.write_dataset(
-    rows,
-    uri,
-    data_storage_version="2.2",
-    enable_stable_row_ids=True,
-)
-```
+<div class="cols">
+<div>
 
 ```text
->>> dataset.version, dataset.data_storage_version, dataset.has_stable_row_ids
-(1, '2.2', True)
+LanceRead: full_filter=id = Int64(150000)
+           rows_scanned=40.00 K
+  ScalarIndexQuery: query=[id = 150000]@id_idx
 ```
 
-**Name both on the first write, and neither on any later one.** An append takes what the table has.
+</div>
+<div>
+
+<table class="plain tight">
+<tr><td>one row by id, just after the build</td><td>73 KB</td></tr>
+<tr><td>after two appends</td><td>5 652 KB</td></tr>
+<tr><td>after <code>optimize_indices()</code></td><td>73 KB</td></tr>
+</table>
+
+</div>
+</div>
+
+**The answer is right in all three cases, only slower.** An index is more files and one entry in the manifest, and an append does not wait for it. Sjöbod builds none: a job of yours does, and maintenance says which one has fallen behind (deck 8).
+
+<p class="src">BTREE on id; analyze_plan(), shortened; stats.index_stats: num_unindexed_rows 40000</p>
 
 <!--
-pylance 15.0.0 already writes 2.2 when you name nothing. It does not turn on stable row ids: a table made with the defaults answered
-`False`, and an append with `enable_stable_row_ids=True` left it so without an error.
+A vector search does the same: it searches the index for the old fragments, scans the new ones, and merges the two lists.
 
-Sjöbod's catalog sets both when it makes a table from rows you send it. When your own library makes the first version, the
-catalog refuses it unless both are there.
+Without an index the same question read 2.0 MB of the first 200 000 rows. The two unindexed fragments cost more than that, because here Lance read all
+their columns, the vector too.
 
-Changing the file version later means writing the whole table again with `mode="overwrite"`.
+The kinds: BTREE for ranges and equality, BITMAP for few values, LABEL_LIST for lists of tags, ZONEMAP for a column that is almost sorted, NGRAM for
+parts of a text, INVERTED for full-text search, and the IVF family for vectors.
 
-Sources: `lance_docs/PROVENANCE.md`, `lance_docs/lance/format/table/row_id_lineage.md`
+After an update the changed rows count as unindexed too.
+
+The catalog answers 406 to a request to build an index, ADR 0162.
+
+Sources: `lance_docs/lance/format/index/index.md`, `lance_docs/lance/guide/scalar_indexing.md`, `docs/adr/0162-the-lakehouse-builds-nothing-maintenance-decides.md`
 -->
 
 ---
 
-# Follow one table through five versions
+# A tag is a file, a branch is a directory
 
-![w:1090](assets/03-five-versions.svg)
+<div class="cols">
+<div>
 
-**Nothing was removed and nothing was changed: all five versions still open.** They hold 3, 5, 4, 4 and 4 recordings.
+<p class="filename">_refs/tags/vetted.json</p>
+
+```json
+{ "branch": null,
+  "version": 5,
+  "createdAt": "2026-12-27T11:01:37.831…Z",
+  "manifestSize": 1119, … }
+```
+
+<p class="filename">_refs/branches/try-louder.json</p>
+
+```json
+{ "parentBranch": null,
+  "parentVersion": 5,
+  "identifier": { "version_mapping":
+    [[5, "306a3ae4929f4034a9e8…"]] },
+  "manifestSize": 1119, … }
+```
+
+</div>
+<div>
+
+<p class="filename">what create_branch wrote, whole</p>
+
+```text
+_refs/branches/try-louder.json
+tree/try-louder/_transactions/5-91dd….txn   123 B
+tree/try-louder/_versions/…610.manifest     993 B
+tree/try-louder/_versions/latest_version_hint.json
+```
+
+<p class="filename">that manifest, against version 5 of main</p>
+
+<pre><code>  version 5   next_row_id 5
+- reader_flags 3
++ reader_flags 19<i>1</i>
++ base_paths  0: …/recordings.lance<i>2</i>
+- files  1110….lance
++ files  1110….lance  base 0<i>2</i></code></pre>
+
+</div>
+</div>
+
+**A branch is a clone in the same directory: a new manifest that reads the old files.** Neither a tag nor a branch copies a row, and Lance has no merge back as git has.
+
+<ol class="marks">
+<li>3 + 16. A library that does not know flag 16 stops here, and does not look for the files in the wrong directory.</li>
+<li>Where else files may lie, by number. Each data file and deletion file then names its base.</li>
+</ol>
+
+<p class="src">tags.create("vetted", 5) and create_branch("try-louder", (None, 5)) on the small table</p>
 
 <!--
-The directory was listed after each call. Each column shows only the files that were new.
+Cleaning up old versions leaves a tagged one alone, so a tag is the way to keep a version. On the branch, new files go under tree/try-louder/, and
+commits there race only with each other.
 
-- Delete wrote no data file.
-- The new column wrote one small file for each fragment.
-- The update wrote recording 3 again, whole, and marked the old one: the deletion file `0-4-…` replaces `0-2-…` and names two rows.
+A shallow clone is the same thing in another directory, and there is the trap: the source knows nothing about its clones. Measured: after the
+source had been cleaned up, the clone failed with "Not found". In Sjöbod a clone is registered, and the catalog puts a tag on the source for it.
 
-Left out: the hint file that pylance writes on a local disk, the one file that is written over. In S3 it was not there.
+The random part of the identifier tells this branch from a later one of the same name.
 
-A compaction then made versions 6 and 7: three fragments became one, and seven data and deletion files stayed for the older versions.
-
-Sources: `lance_docs/lance/format/table/layout.md`
+Sources: `lance_docs/lance/format/table/branch_tag.md`, `lance_docs/lance/format/table/layout.md`, `docs/adr/0198-maintenance-is-driven-by-commits-and-a-clone-keeps-its-source-by-a-tag.md`
 -->
 
 ---
 
-# What Lance does not do
+# Flags: what a library must know to open this
 
-![w:1040](assets/03-limits.svg)
+<div class="cols">
+<div>
 
-**Lance keeps a table whole. It does not know who you are.** That is what the catalog is for, and it is the next deck.
+<table class="plain tight">
+<tr><td><strong>after</strong></td><td><strong>reader</strong></td><td><strong>writer</strong></td></tr>
+<tr><td>create with stable row ids</td><td>2</td><td>2</td></tr>
+<tr><td>a delete</td><td>2 + <strong>1</strong></td><td>2 + 1</td></tr>
+<tr><td>a compaction</td><td>2</td><td>2</td></tr>
+<tr><td>a BITMAP or BTREE index</td><td>2</td><td>2 + <strong>262 144</strong></td></tr>
+<tr><td>a shallow clone</td><td>2 + <strong>16</strong></td><td>2 + 16</td></tr>
+<tr><td>an append at another file version</td><td>2 + <strong>256</strong></td><td>2 + 256, <strong>for good</strong></td></tr>
+</table>
+
+A flag it does not know stops the library, and that is the point: one that had never heard of deletion files would hand out deleted rows.
+
+</div>
+<div>
+
+<p class="filename">features.py, the check before a write</p>
+
+```python
+SUPPORTED = (FLAG_DELETION_FILES | FLAG_STABLE_ROW_IDS
+    | FLAG_USE_V2_FORMAT_DEPRECATED | FLAG_TABLE_CONFIG
+    | FLAG_ROW_ADDR_INDICES)
+
+def describe_unsupported_flags(reader, writer):
+    unknown = (reader | writer) & ~SUPPORTED
+    if not unknown:
+        return None
+    return f"unsupported manifest feature flags: …"
+```
+
+<p class="filename">the catalog, to an append with 2.1 files</p>
+
+```text
+400  data files at 2.1 under a table whose
+data_storage_version is 2.2: committing them would set
+reader flag 256 (mixed data file versions), which no
+operation removes
+```
+
+</div>
+</div>
+
+**Flag 256 is the one to remember.** pylance commits it without a word. Compacting every file back to 2.2 does not take it away, and pylance 11 can no longer open the table. So an append never names a file version.
+
+<p class="src">packages/lakehouse/src/lakehouse/lancekit/features.py · describe_unsupported_flags</p>
 
 <!--
-The four in red are the ones a catalog can do something about.
+Measured on pylance 15.0.0: a table at 2.2, an append with data_storage_version="2.1", then the row deleted and the table compacted. All files were at 2.2 again,
+and the flags still said 258.
 
-- Lance has no users. A commit's properties can say a name, and nobody has checked it.
-- A write is a conditional put for a manifest. For a data file no rule of the store stops a writer from putting other bytes at the same key.
-- A clone's source is cleaned up without a question.
+pylance 11.0.0 and lancedb 0.34.0 answered "This dataset cannot be read by this version of Lance". pylance 12.0.0, 15.0.0 and lancedb 0.41.0 open it.
 
-In Sjöbod the catalog signs people in, records who committed, holds what a clone needs, and maintenance looks for files that were overwritten.
+The format's documentation lists 27 flags. pylance 15.0.0 knows 23 of them. This check is the strictest of those in the file: cleaning up versions
+also accepts 16, since it touches only the table's own directory.
 
-Sources: `docs/adr/0184-a-committed-file-overwritten-in-place-is-found-by-the-sweep.md`, `docs/adr/0157-stock-clients-commit-through-managed-versioning.md`
+The writer flag of a scalar index lets older libraries read the table and stops them from writing: they would take the addresses in the index for row ids.
+
+Sources: `lance_docs/lance/format/table/versioning.md`, `lance_docs/PROVENANCE.md`, `packages/lakehouse/src/lakehouse/lancekit/features.py`, `services/catalog/src/catalog/services/managed_versions.py`
+-->
+
+---
+
+# What Lance leaves to others
+
+<table class="plain">
+<tr><td><strong>Lance does not</strong></td><td><strong>so this can happen</strong></td><td><strong>in Sjöbod</strong></td></tr>
+<tr><td>know who you are</td><td>a commit can carry any name as its author</td><td>the catalog signs people in and records the committer: decks 4, 5</td></tr>
+<tr><td>ask before a commit</td><td>whoever has the bucket's key drops a column others rely on</td><td>only the catalog can put a final manifest: deck 4</td></tr>
+<tr><td>protect a data file</td><td>its put has no condition, so a second put to the same key wins</td><td>maintenance looks for files that were replaced: deck 8</td></tr>
+<tr><td>tell a source about its clones</td><td>cleaning up the source breaks the clone</td><td>a tag of the catalog's holds the version</td></tr>
+<tr><td>delete a row's bytes</td><td>a deleted person is still in the old files</td><td>an erasure is followed until no version holds them: deck 9</td></tr>
+<tr><td>commit two tables at once</td><td>one lands and the other does not</td><td>not solved: each table is judged and announced by itself</td></tr>
+</table>
+
+**Lance keeps one table whole. The rest is what a catalog is for**, and the next deck is about it.
+
+<!--
+The data file's name is random, so two honest writers do not meet there. The row is about somebody with a key who puts other bytes at a name that a version
+already uses.
+
+"Drops a column others rely on" is legal in the format. Sjöbod's data contract refuses it, deck 5.
+
+Sources: `docs/adr/0184-a-committed-file-overwritten-in-place-is-found-by-the-sweep.md`, `docs/adr/0157-stock-clients-commit-through-managed-versioning.md`, `docs/adr/0163-an-erasure-is-an-obligation-a-job-fulfils-and-the-catalog-verifies.md`
 -->
 
 ---
 
 <!-- _class: lead -->
+<!-- _paginate: false -->
 
 # Any questions?
 
 <!--
-Good to have at hand: the bytes of a deleted row stay until the old versions are cleaned up; deck 8 is about when that happens.
+Worth trying live: list a table's directory, append a row, list it again. Three new files (data, transaction, manifest), and on a disk
+`latest_version_hint.json` is written over. Nothing else has changed.
 -->

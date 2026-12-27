@@ -1,12 +1,13 @@
 ---
 marp: true
 theme: sjobod
-paginate: false
+paginate: true
 lang: en
 title: "How a table ages"
 ---
 
 <!-- _class: lead cover -->
+<!-- _paginate: false -->
 <!-- _footer: "How Sjöbod works · 8 of 13" -->
 
 # How a table ages
@@ -14,473 +15,775 @@ title: "How a table ages"
 ## Sjöbod decides what is due and cleans up; your compute does the heavy jobs
 
 <!--
-What happens to a table after it is written, and who looks after it. The listener knows deck 1, and from deck 3 what a
-version, a fragment, a tag and a branch are.
+What happens to a table after it is written, and who looks after it. From deck 3 the listener knows what a fragment, a manifest, a tag and a branch are.
 
-The measurements were taken on 2026-12-27 with pylance 15.0.0 on a local disk. The requests and answers were captured
-the same day from the catalog itself, with a real Postgres and a real OpenFGA behind it and a stand-in object store. The
-passes of maintenance ran as its own code runs them, started by hand and not by the queue.
+Requests, answers, rows, file listings and traces were captured on 2026-12-27 from the catalog and maintenance's own code, with a real
+Postgres 19 and a real OpenFGA. The object store and the bus are the test suite's stand-ins, so milliseconds show the order of steps and what
+overlaps, not what production takes. The passes were started by the test and not by the queue; the queue's slide is from the code.
+The measurements are pylance 15.0.0 on a local disk, the same day.
 
-Sources: `docs/MAINTENANCE-JOBS.md`, `docs/FLOW.md`, `docs/adr/0162-the-lakehouse-builds-nothing-maintenance-decides.md`
+Sources: `docs/MAINTENANCE-JOBS.md`, `docs/adr/0162-the-lakehouse-builds-nothing-maintenance-decides.md`
 -->
 
 ---
 
-# Every write leaves something behind
+# Who does what
 
-![w:1040](assets/08-leftovers.svg)
+![w:1090](assets/08-loop.svg)
 
-**Nothing is wrong with the table; it is only getting older.** A write never changes an old file, so each one adds a little to read past and a little to keep.
+**No pod of Sjöbod compacts a table or builds an index.** A maintenance pod is limited to 512 MiB, and a build needs as much memory as the table asks for. The alternative, a bounded build in the catalog's pods, was turned down: one large table could take down the service that answers every request.
+
+<p class="src">services/maintenance · ADR 0162 · chart/values.yaml, resources.maintenanceWorker</p>
 
 <!--
-A data file and its rows are a fragment in Lance's words. An index is a ready-made answer to "which rows have this
-value"; it holds the rows that were there when it was built or last updated. Lance still finds the others, by reading them.
+"Your compute" is anything that runs Python and holds a token: a cron job, a notebook, a workflow engine.
+The catalog's own data doors do write rows, and those pods have a memory limit of their own. What they do not do is rewrite a table to make it faster.
+The price of this split: a table whose jobs nobody runs keeps growing fragments. The due list shows it, and nothing fixes it.
 
-Sources: `lance_docs/lance/guide/performance.md`, `lance_docs/lance/guide/read_and_write.md`
+Sources: `docs/adr/0162-the-lakehouse-builds-nothing-maintenance-decides.md`, `chart/values.yaml`
 -->
 
 ---
 
-# What it costs to do nothing
+# What small appends cost a reader
 
-<table class="plain">
-<tr><td><strong>the same 200 000 rows</strong></td><td><strong>written 500 times</strong></td><td><strong>after the two jobs</strong></td></tr>
-<tr><td>data files</td><td>500</td><td>1</td></tr>
-<tr><td>reads to fetch one column</td><td>1 503</td><td>6</td></tr>
-<tr><td>reads to find one row by its id</td><td>1 507</td><td>19</td></tr>
-<tr><td>bytes read to find that row</td><td>5.4 MB</td><td>0.08 MB</td></tr>
-</table>
+![w:1130](assets/08-scan-cost.svg)
 
-<table class="plain">
-<tr><td><strong>another table, every row updated 20 times</strong></td><td><strong>all versions kept</strong></td><td><strong>old ones removed</strong></td></tr>
-<tr><td>bytes in the store</td><td>1 121 MB</td><td>53 MB</td></tr>
-</table>
+**About three read requests per fragment, whatever the fragment holds.** It is the same 200,000 rows each time, and the bytes only grow from 1.6 to 3.7 MB. On a local disk a request is nearly free; on an object store it is a round trip, though many run at once.
 
-**On an object store, each of these reads is a request.** The rows are the same; what grows is the number of times you have to ask.
+<p class="src">measured: pylance 15.0.0, cold session, median of 7 runs, local disk, no index</p>
 
 <!--
-Measured on a table of an id, a station, a length in seconds and 64 numbers a row, with an index on the id built after
-the first of 500 appends of 400 rows. "The two jobs" are an index update and a compaction. Reads are what Lance itself
-counted (`io_stats_incremental`), with its caches empty. The time went from 46 ms to 3 ms for the column and from 49 ms to 3 ms for the row, on a
-local disk where a read costs almost nothing.
-
-One update rewrites the rows it touches into new files. The old files stay for as long as an old version names them.
+The table has an id, a station, a length in seconds and an embedding of 64 numbers. The scan reads one column of it.
+Finding one row by its id, without an index, costs the same: 8 reads in one fragment, 1,506 in 500.
+The time axis would look steeper on an object store, but we have not measured that, so the slide says only what a disk showed.
 
 Sources: `lance_docs/lance/guide/performance.md`, `docs/MAINTENANCE-JOBS.md`
 -->
 
 ---
 
-# Two kinds of work
+# Compaction makes storage grow first
 
-![w:1040](assets/08-two-kinds.svg)
+![w:980](assets/08-storage.svg)
 
-**Deleting needs a judge; writing again needs a machine.** Sjöbod does the first kind by itself. For the second it gives you a list.
+<div class="cols">
+<div>
 
-<!--
-Deleting is a decision: is there a policy, a tag, a clone, a reader that still needs this? The catalog has those answers.
-Compaction reads and writes the whole of the small files, so its size is the size of your data.
+**A compaction copies rows into new files.** The old files stay, because the old versions still name them. Both jobs together took 0.22 seconds; the storage came back only when the old versions went.
 
-Sources: `docs/adr/0162-the-lakehouse-builds-nothing-maintenance-decides.md`, `services/maintenance/src/maintenance/services/table_pass.py`
--->
+</div>
+<div>
 
----
+**500 versions are not free either.** Here their manifests alone were 16.4 MB, because each one lists every fragment. Updating every row 20 times left 1,121 MB for a table of 53 MB.
 
-# Why Sjöbod builds nothing itself
+</div>
+</div>
 
-<table class="plain">
-<tr><td class="icon"><img class="ticon" src="assets/icon-scale.svg" alt=""></td><td>The size is yours</td><td>One table needs a laptop, the next one forty machines. You already choose that for your pipelines.</td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-server.svg" alt=""></td><td>No engine to depend on</td><td>A job is a few lines with the ordinary Lance library, under any scheduler.</td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-clock.svg" alt=""></td><td>You know when</td><td>At night, after the last load, or never for a table nobody reads.</td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-shield-check.svg" alt=""></td><td>The same checks</td><td>The job commits through the catalog, like any other write.</td></tr>
+<table class="plain tight">
+<tr><td><strong>finding one row by its id</strong></td><td><strong>reads</strong></td><td><strong>bytes</strong></td><td><strong>time</strong></td></tr>
+<tr><td>500 fragments, index covers the first</td><td>1,507</td><td>5.4 MB</td><td>48.9 ms</td></tr>
+<tr><td>index updated, one fragment</td><td>19</td><td>0.08 MB</td><td>3.1 ms</td></tr>
 </table>
 
-**Asked to build an index, the catalog answers no.** It says where to do it instead.
+<p class="src">measured: 200,000 rows in 500 appends, one BTree index on the first, pylance 15.0.0, local disk</p>
 
 <!--
-The answer to CreateTableScalarIndex, captured, status 406:
-"the catalog builds no index. Build it on your own compute: open the table through this catalog and call pylance's
-create_index or create_scalar_index; the commit goes through version/create, which judges it"
+So there are two different kinds of work. Compaction and index updates make reads cheap; cleanup makes storage small. Neither replaces the other.
+Cleanup without compaction removed the 16.4 MB of manifests and not one data file, because the latest version still named all 500.
+Order matters too: with the index updated first the table compacted to one fragment, and with the compaction first to two, because Lance merges
+only fragments that the same index segments cover.
 
-The price is honest to name: a table that nobody runs the jobs for keeps its small files. It stays correct, and it gets slower.
-
-Sources: `docs/adr/0162-the-lakehouse-builds-nothing-maintenance-decides.md`
+Sources: `docs/MAINTENANCE-JOBS.md`, `lance_docs/lance/guide/read_and_write.md`
 -->
 
 ---
 
-# A commit starts it
+# One policy governs a table, whole
 
-![w:1010](assets/08-starts.svg)
-
-**Nobody has to plan it.** A table that changes is looked at soon after, and one that does not is looked at once a day.
-
-<!--
-The five minutes are `maintenance.queue.commitPassDelaySeconds` (300), counted from the first write of a burst. The
-daily look is `maintenance.queue.recheckHours` (24).
-
-If an event is lost, the daily visit still comes: it is a schedule of the table's own and does not depend on the event.
-
-Sources: `services/maintenance/src/maintenance/services/arrival.py`, `services/maintenance/src/maintenance/services/queue.py`, `chart/values.yaml`
--->
-
----
-
-# One queue, one table at a time
-
-![w:1040](assets/08-queue.svg)
-
-**A busy table does not crowd out a quiet one.** Its writes share one task, and two workers never clean the same table at once.
-
-<!--
-The queue is a stream on NATS JetStream with one message kept for each table. The chart runs two workers
-(`maintenance.worker.replicas`).
-
-A worker says every 20 seconds that it is still at work. If it dies, its task goes to another after a minute. A task that
-fails ten times is set aside, and an alert says so. A pass that runs for half an hour raises an
-alert, and after an hour its worker stops and the task is handed out again.
-
-Sources: `services/maintenance/src/maintenance/services/queue.py`, `services/maintenance/src/maintenance/services/queue_wire.py`, `docs/adr/0198-maintenance-is-driven-by-commits-and-a-clone-keeps-its-source-by-a-tag.md`, `chart/values.yaml`
--->
-
----
-
-# What one pass does
-
-![w:1000](assets/08-pass.svg)
-
-**A pass looks first and deletes second.** It never rewrites a data file and never makes a new version of the table.
-
-<!--
-Step 1 is asked only when a look with maintenance's own reading right finds something that could be deleted. Most visits
-to a quiet table end without a key.
-
-One thing makes a version during a pass: if a table still carries Lance's own cleanup setting, the pass asks the catalog
-to remove it, and the catalog commits that.
-
-Sources: `services/maintenance/src/maintenance/services/table_pass.py`, `services/maintenance/src/maintenance/services/expiry.py`
--->
-
----
-
-# What is due, and why
-
-<p class="filename">GET /management/v1/maintenance/due, asked by Bob</p>
-
-```json
-{"table": "research$bronze$recordings", "version": 74,
- "compaction": {"fragments": 73, "candidate_fragments": 72, "tasks": 1, …},
- "indices": [{"name": "id_idx", "index_type": "BTree",
-              "unindexed_rows": 7200, "segments": 1}],
- "jobs": [{"operation": "optimize_indices", "options": {"index_names": ["id_idx"]}, …},
-          {"operation": "compact", "options": {}, …}],
- "policy": "research$bronze$recordings", …}
-```
-
-**The entry says what is wrong and what to run.** 73 files that could be one, and 7 200 rows the index has never seen.
-
-<!--
-Captured. Left out with …: the table's id, when it was measured, the target size, and the table's name repeated in each job.
-
-Bob sees this table because he may maintain it (`can_maintain`). The list holds nobody else's tables, and shows no names
-of others. Lance's own planner decides whether a compaction is worth it, so the list and the job agree.
-
-Sources: `services/maintenance/src/maintenance/services/due.py`, `docs/MAINTENANCE-JOBS.md`
--->
-
----
-
-# The order matters
-
-![w:1040](assets/08-order.svg)
-
-**A compaction only joins files that the same index covers.** So the index goes first, and the list is written in that order.
-
-<!--
-Measured with pylance 15.0.0: 32 files of 100 rows, an index, then 8 files more. Index first gave 1 file, compact first
-gave 2.
-
-A few kinds of index lose the rows a compaction moves (ZoneMap, BloomFilter, Fm, Json, RTree). For those the list ends
-with one more index update, so it reads index, compact, index.
-
-If a job fails, stop there: each job assumes that the ones before it ran.
-
-Sources: `docs/MAINTENANCE-JOBS.md`, `services/maintenance/src/maintenance/services/due.py`
--->
-
----
-
-# Run it on your own compute
-
-<p class="filename">the two jobs of that entry</p>
+<div class="cols wide-left">
+<div>
 
 ```python
-def opened():
-    return lance.dataset(namespace_client=catalog, table_id=["research", "bronze", "recordings"])
-
-opened().optimize.optimize_indices(index_names=["id_idx"])
-
-table = opened()
-plan = Compaction.plan(table, {})
-Compaction.commit(table, [task.execute(table) for task in plan.tasks])
+rows = {(row.kind, row.key): row
+        for row in await session.exec(
+            select(PolicyRow).where(or_(*wanted)))}
+if (own := rows.get(("table", table_uuid))) is not None:
+    return policy_record(own)
+for namespace_uuid in reversed(namespace_uuids):
+    if (nearest := rows.get(("namespace", namespace_uuid))) …:
+        return policy_record(nearest)
+tenant = next((row for (kind, _), row in rows.items()
+               if kind == "project"), None)
+return policy_record(tenant) if tenant … else None
 ```
 
-**It is the ordinary Lance library, opened through the catalog.** Each `task` can run on a machine of its own; one of them commits.
+<p class="filename">POST /management/v1/table/research$bronze$recordings/policy/describe</p>
 
-<!--
-`catalog` is `lance_namespace.connect("rest", …)` with Bob's token. These calls were run against the catalog as
-dex~bob, who may read and maintain the table and may not write to it: 73 files became 1, and the entry left the list.
+```json
+{"set": false, "effective": {
+   "kind": "namespace", "id": "research$bronze",
+   "retention_days": 14, "cleanup_enabled": true, …}}
+```
 
-Never open the table by its address in the store for this: such a commit goes past the catalog, and the store refuses it.
-
-A working example that reads the list and runs every job is `scripts/maintain_due_tables.py` (`make maintain-due` in
-development).
-
-Sources: `docs/MAINTENANCE-JOBS.md`, `scripts/maintain_due_tables.py`
--->
-
----
-
-# Policies: who decides what is kept
-
-<table class="plain">
-<tr><td><strong>a policy can say</strong></td><td><strong>if nobody says it</strong></td></tr>
-<tr><td>how many days an old version is kept</td><td>7 days</td></tr>
-<tr><td>how many versions are kept</td><td>no count, only the days</td></tr>
-<tr><td>keep everything, delete nothing</td><td>off</td></tr>
-<tr><td>do not list compaction, or index updates</td><td>both are listed</td></tr>
-<tr><td>how many rows a file should hold</td><td>Lance decides</td></tr>
-<tr><td>at least this many hours between two passes</td><td>no limit</td></tr>
+</div>
+<div>
+<table class="plain tight">
+<tr><td><strong>set on</strong></td><td><strong>settings</strong></td></tr>
+<tr><td>project <code>research</code></td><td><code>retention_days: 30</code><br><code>compact_interval_hours: 24</code></td></tr>
+<tr><td>namespace <code>research$bronze</code></td><td><code>retention_days: 14</code></td></tr>
+<tr><td>the table</td><td>nothing yet</td></tr>
+<tr><td>chart default</td><td>7 days, all three on</td></tr>
 </table>
 
-**One policy governs a table: the nearest one.** Its own, or else its namespace's, or else its project's. Two policies are never mixed.
+**Look at what is missing.** The project's 24 hours do not reach the table. The nearest policy supplies every setting, and nothing is merged in from above.
+
+</div>
+</div>
+
+So a table owner's own policy governs that table, whatever is set above it. The cost: whoever sets one value on a table takes over all of them, and gets the chart's defaults for the rest.
+
+<p class="src">packages/lakehouse/src/lakehouse/records/maintenance_policies.py · governing_policy</p>
 
 <!--
-"Never mixed" surprises people: a table policy that sets only the number of versions does not take the days from the
-project. It takes the platform's default, or for a count alone, no limit in days.
+One SELECT reads the candidates for the table, every namespace above it, and the project that holds the bucket.
+Setting a policy needs the right to drop the table, because a short retention deletes history. Bob, a maintainer, was refused with 403.
+A policy can name the settings retention_days, retain_versions, cleanup_enabled, compact_enabled, optimize_indices_enabled,
+target_rows_per_fragment and compact_interval_hours.
+cleanup_enabled: false keeps every version, for a table that must keep its history.
 
-It also means that the owner of a table can set a policy that wins over one above it that keeps everything. Setting a
-table's policy needs `can_drop`. Bob, who may only maintain, was answered 403.
-
-Sources: `packages/lakehouse/src/lakehouse/records/maintenance_policies.py`, `services/catalog/src/catalog/schemas.py`, `chart/values.yaml`
+Sources: `packages/lakehouse/src/lakehouse/records/maintenance_policies.py`, `services/maintenance/src/maintenance/services/plan.py`
 -->
 
 ---
 
-# Reclaiming old versions
+# A commit wakes a pass
 
-![w:1040](assets/08-reclaim.svg)
+![w:1000](assets/08-wake.svg)
 
-**A tag is how you say "keep this one".** The others go once they are old enough and at least 20 can go together. The newest never does.
+**A burst of commits makes one pass**, because a second follow-up for the same table is refused while one is held. When a pass ends it schedules the next one, for the time when 20 versions will be old enough to go, and no later than 24 hours. The older design walked every table on a clock, and paid for the size of the estate whatever had changed.
+
+<p class="src">services/maintenance/src/maintenance/services/arrival.py, queue.py, queue_worker.py · from the code, not a capture</p>
 
 <!--
-The picture shows the default of seven days. A version also stays while a key that was given out when it was the current one
-still works, 15 minutes at most: somebody may be reading it.
+Two workers by default. Each runs one task at a time.
+The next pass also comes earlier when a manifest that no commit can use any more has waited out its grace.
+A pass covers the table and each of its branches, since each branch is a dataset with versions of its own.
+MAINTENANCE_TASKS keeps one message per subject, and the subject carries the table's uuid. That is what refuses the second task of a table.
+The worker checks the signature of the event before it acts on it: the bus says who may publish, not who wrote it. Deck 7 has the signature.
 
-The 20 is `maintenance.minVersionsToExpire`, counted on main and on each branch apart, so that a pass is worth its requests; the picture shows only two of them. No
-amount of time makes up for it: a table with 19 old versions keeps them until one more joins, or until somebody who may
-drop the table asks for a cleanup (`POST /management/v1/table/{id}/maintenance/run`).
-
-Once a version is gone it cannot be opened again. Tag what a report or a model was made from.
-
-Sources: `services/maintenance/src/maintenance/services/expiry.py`, `chart/values.yaml`, `lance_docs/lance/guide/tags_and_branches.md`
+Sources: `services/maintenance/src/maintenance/services/queue_wire.py`, `services/maintenance/src/maintenance/services/arrival.py`, `docs/adr/0198-maintenance-is-driven-by-commits-and-a-clone-keeps-its-source-by-a-tag.md`
 -->
 
 ---
 
-# Only one of them cleans
+# One pass, as it ran
 
-![w:1040](assets/08-one-reclaimer.svg)
+![w:1130](assets/08-pass.svg)
 
-**Lance can clean up as part of a commit, and here it may not.** The writer who triggers it knows nothing of your policy.
+<div class="cols">
+<div>
+
+**346 calls, and 42 of them delete.** 267 are reads from the store, 31 are SQL and one is an authorization check. The table had 25 versions and a policy of `retain_versions: 4`, so 21 went: 77 objects became 35, and no data file was among the 42, since the table had only grown.
+
+</div>
+<div>
+
+**The reading is done twice on purpose.** The first count uses maintenance's own login, which can only read. Only a pass that has something to delete asks the catalog for a credential of that one table.
+
+</div>
+</div>
+
+<p class="src">trace of run_table_pass · services/maintenance/src/maintenance/services/table_pass.py</p>
 
 <!--
-The setting is `lance.auto_cleanup.*` in the table's own configuration. The catalog refuses a commit that turns it on, and
-the pass has it removed from a table that arrives with it, such as one registered from elsewhere.
+The 42 files were 21 manifests and 21 transaction files, 46,443 bytes in all.
+Of 314 store requests, 267 are GET, 42 POST with ?delete and 5 HEAD.
+Asking for a credential on every pass filled an identity store once: it could not restart at 107,485 vended identities. Hence the probe.
+The hold covers 269 of 1,033 milliseconds. It is taken just before the deletes and given back right after.
+Three more reads follow the deletes: the due measurement, the recorded files against a listing, and the bases the table names.
 
-Lance's cleanup respects tags. What it cannot know is a policy that keeps everything, or a key that was given out and may
-still be reading an old version.
-
-Sources: `docs/adr/0102-the-sweep-is-the-one-reclaimer-lance-s-commit-path-auto.md`, `packages/lakehouse/src/lakehouse/lancekit/auto_cleanup.py`
+Sources: `services/maintenance/src/maintenance/services/table_pass.py`, `services/maintenance/src/maintenance/services/credentials.py`
 -->
 
 ---
 
-# A drop is not the end
+# The part that deletes
 
-![w:1010](assets/08-trash.svg)
+<div class="cols wide-left">
+<div>
 
-**You have seven days to change your mind.** After that nobody can bring the table back, and the bytes may still be there.
+<pre><code>opened = _open(target, …)
+if (refused := _refusal(opened, target)) is not None:<i>1</i>
+    return refused
+_count(opened, result=result, …)
+if not policy.cleanup_enabled:
+    return result
+if (vend := target.write_options) is None:<i>2</i>
+    return result
+with _history_held(result, target, policy) as hold:<i>3</i>
+    if _dropped_since(target):<i>4</i>
+        result.trashed = target.table_uuid
+        return result
+    if _policy_changed_since(target, policy):<i>4</i>
+        result.skipped = POLICY_CHANGED
+        return result
+    _reclaim_versions(opened, …, vend=vend, policy=policy)
+    if hold is not None and hold.lost:<i>5</i>
+        return result
+    _reclaim_data_directories(opened.ds, …)
+_reclaim_staged_manifests(opened.ds, …)</code></pre>
+
+</div>
+<div>
+<ol class="marks">
+<li>A table with features this version of Lance cannot be trusted to clean is left alone, and counted.</li>
+<li>No credential of this table means that nothing is deleted.</li>
+<li>From here no tag and no branch can be written.</li>
+<li>Asked again <strong>inside</strong> the hold. Minutes may have passed since the pass was planned, and somebody may have lengthened the retention.</li>
+<li>The hold could not be renewed, so a tag may have been written meanwhile. Stop.</li>
+</ol>
+</div>
+</div>
+
+**What may have changed is asked again right next to the delete.** A pass that stops here costs one repeat; a wrong delete costs a version that nobody can bring back.
+
+<p class="src">services/maintenance/src/maintenance/services/expiry.py · expire_versions · shortened: logging and the except clauses left out</p>
 
 <!--
-Seven days is `catalog.trashGraceDays`; a warehouse can set its own number, or none at all, which makes a drop final at
-once. A drop can also ask for the bytes to go at once.
+The function never raises: a failure is in the result, and the pass goes on with the table's branches.
+"Skipped" outcomes are POLICY_CHANGED and HISTORY_FENCED; both are tried again later.
+A drop does not take the hold. It was considered: a drop refused while maintenance cleans costs more than one cleanup under the table's own policy.
 
-Step 5 is the point people miss. `maintenance.trashPurge` is off as shipped, so the store keeps the bytes of
-dropped tables until your platform turns it on. It is off because a deletion on that scale should be somebody's choice. When on, it
-also waits for a scan that found nothing it could not explain.
-
-Sources: `packages/lakehouse/src/lakehouse/records/trash.py`, `services/maintenance/src/maintenance/services/audit.py`, `chart/values.yaml`
+Sources: `services/maintenance/src/maintenance/services/expiry.py`, `docs/adr/0198-maintenance-is-driven-by-commits-and-a-clone-keeps-its-source-by-a-tag.md`
 -->
 
 ---
 
-# A deleted branch waits too
+# Which versions stay
 
-![w:1040](assets/08-branch.svg)
+![w:1130](assets/08-versions.svg)
 
-**Deleting a branch hides it first.** A branch can hold weeks of somebody's work, so it gets the same time to come back as a table.
+<div class="cols wide-left">
+<div>
+
+```python
+if not _versions_due(result, policy):   # fewer than 20
+    return
+opened.ds.cleanup_old_versions(
+    older_than=policy.older_than,
+    retain_versions=policy.retain_versions,
+    versions=cleanup_candidates(opened.versions,
+        readable_for=policy.readable_for, now=target.now),
+    error_if_tagged_old_versions=False)
+```
+
+</div>
+<div>
+
+**"In use" is Sjöbod's own rule.** A credential the catalog lent lives 15 minutes, so a version replaced less than 15 minutes ago may still be read. Lance alone would delete it under the reader.
+
+</div>
+</div>
+
+<p class="src">expiry.py · _reclaim_versions; packages/lakehouse/src/lakehouse/lancekit/versions.py · cleanup_candidates</p>
 
 <!--
-Captured when somebody tried to use the name again, status 409:
-"a deleted branch 'relabel' is kept until 2027-01-03T…: restore it at branches/restore, or create the name after that"
+The drawing is an example with a policy of retain_versions: 2 and no age. With both an age and a count, a version goes only if both let it.
+By default Lance raises an error as soon as any tagged version is older than the limit. One tag kept for years would then stop every cleanup, hence the last argument.
+The 20 is minVersionsToExpire in the chart. The cost of it is on the limits slide.
 
-Restoring needs `can_drop`, and answered {"restored": ["relabel"]}. The delete can also be told to destroy at once.
-
-While it is hidden, the version it was cut from is kept with a tag of the catalog's.
-
-Sources: `docs/adr/0229-a-deleted-branch-is-hidden-whole-until-its-deadline.md`, `chart/values.yaml`
+Sources: `services/maintenance/src/maintenance/services/expiry.py`, `packages/lakehouse/src/lakehouse/lancekit/versions.py`, `chart/values.yaml`
 -->
 
 ---
 
-# A clone holds its source by a tag
+# A tag against a cleanup
 
-![w:1040](assets/08-clone.svg)
+![w:1120](assets/08-tag-race.svg)
 
-**A shallow clone is a table that borrows another table's files.** The source does not know, so the catalog ties a tag to the version that is read.
+**Lance reads the tags once, when a cleanup starts.** Measured with a tag or branch written a few milliseconds into a cleanup, 60 races each: the tag named a deleted version in 20, and the branch could not be read in 9. Lance has no lock to take, so the catalog, which every tag write passes, supplies one.
+
+<p class="src">ADR 0176 · measured on pylance 13.0.0</p>
 
 <!--
-Lance writes nothing in the source when it is cloned. Without the tag, version 42 would grow old and be removed, and the
-clone would break weeks later.
+The whole answer in the lower half is: "table research$bronze$recordings: a reclaim holds this table's history until
+2026-12-27T11:21:32.970582+00:00, so no refs may start; retry once it ends".
+"Decided anew" means that the version is either still there and gets its tag, or gone and the answer says so. Neither is a tag on nothing.
+The catalog never lends a credential that can write under _refs/, so no client can go round the door.
+The reclaims are maintenance's own cleanup, maintenance/run, version/delete and the verification of an erasure.
 
-The tag is made when the clone is registered with the catalog, and removed when the clone ends. A clone
-that was never registered is not known, and nothing holds its source.
+Sources: `docs/adr/0176-a-tables-history-is-fenced-between-reclaims-and-ref-writes.md`, `packages/lakehouse/src/lakehouse/records/history_holds.py`
+-->
 
-The version numbers are only an example.
+---
 
-Sources: `docs/adr/0198-maintenance-is-driven-by-commits-and-a-clone-keeps-its-source-by-a-tag.md`, `packages/lakehouse/src/lakehouse/records/clone_sources.py`
+# The hold is a row, and a lock guards it
+
+<div class="cols wide-left">
+<div>
+
+<pre><code>SET LOCAL lock_timeout = '10s'
+SELECT pg_advisory_xact_lock(
+         hashtextextended('sjobod.history:' || uuid, 0))<i>1</i>
+DELETE FROM sjobod.history_holds
+ WHERE table_uuid = … AND expires_at &lt;= clock_timestamp()<i>2</i>
+SELECT … FROM sjobod.history_holds
+ WHERE table_uuid = …<i>3</i>
+SELECT clock_timestamp()
+INSERT INTO sjobod.history_holds
+  (token, table_uuid, work, taken_at, expires_at) …
+COMMIT</code></pre>
+
+<p class="filename">sjobod.history_holds, while the pass deleted</p>
+
+```text
+work        reclaim
+held_by     sjobod-maintenance
+taken_at    2026-12-27 11:06:32.970582+00:00
+expires_at  2026-12-27 11:21:32.970582+00:00
+```
+
+</div>
+<div>
+<ol class="marks">
+<li>Without the lock, two transactions could each insert a row and not see the other's.</li>
+<li>A holder that died is out after 15 minutes. A live one renews every 5.</li>
+<li>Any row that excludes this work refuses it: 409.</li>
+</ol>
+<table class="plain tight">
+<tr><td><strong>may not overlap</strong></td></tr>
+<tr><td>a reclaim and a tag write or branch move</td></tr>
+<tr><td>a reclaim and a branch create</td></tr>
+<tr><td>two branch creates</td></tr>
+<tr><td>work on a hidden branch and anything</td></tr>
+</table>
+</div>
+</div>
+
+**Two reclaims may overlap, and so may two tag writes.** The race is between the two kinds. The lock lasts for one short transaction and the row for the whole cleanup, so no database connection waits for the store.
+
+<p class="src">packages/lakehouse/src/lakehouse/records/history_holds.py · _take, _EXCLUSIVE</p>
+
+<!--
+The SQL is what ran, from the trace, with parameters filled in as words. It took 7 milliseconds on the test stack.
+The transaction is short; the row outlives it. That is the difference between a lock and a hold.
+A hold that cannot be renewed is reported as lost to the work under it, which then stops deleting.
+Time is the database's clock_timestamp(), so two pods with different clocks agree.
+
+Sources: `packages/lakehouse/src/lakehouse/records/history_holds.py`, `docs/adr/0179-branch-creates-take-turns-and-leases-run-on-the-stores-clock.md`
+-->
+
+---
+
+# The due list
+
+<div class="cols wide-left">
+<div>
+
+<p class="filename">GET /management/v1/maintenance/due</p>
+
+<pre><code>{"tables": [{
+  "table": "research$bronze$recordings",
+  "version": 25,
+  "compaction": {"fragments": 24,
+                 "candidate_fragments": 23, "tasks": 1},<i>1</i>
+  "indices": [{"name": "id_idx", "index_type": "BTree",
+               "unindexed_rows": 2300, "segments": 1}],<i>2</i>
+  "jobs": [
+    {"operation": "optimize_indices",
+     "options": {"index_names": ["id_idx"]}, …},<i>3</i>
+    {"operation": "compact", "options": {}, …}],
+  "policy": "research$bronze$recordings",
+  "evaluated_at": "2026-12-27T12:18:27.438250Z"}],
+ "page_token": null}</code></pre>
+
+</div>
+<div>
+<ol class="marks">
+<li>From Lance's own planner, <code>Compaction.plan</code>. Sjöbod has no rule of its own for what a small fragment is.</li>
+<li>Rows no index segment covers yet. More than 4 segments also makes an index due.</li>
+<li>In the order to run them. An index update after the compaction would leave two fragments where one was possible.</li>
+</ol>
+
+One row per table in `sjobod.maintenance_due`, written by the pass and deleted with the table.
+
+</div>
+</div>
+
+**A job is Lance's own call and its options, not a format of ours.** You see the tables on which you hold `can_maintain`. The list measures `main` only: a branch's own fragments are not in it.
+
+<p class="src">services/maintenance/src/maintenance/services/due.py · compaction_due, due_jobs, evaluate_due</p>
+
+<!--
+Captured; "uuid", "target_rows_per_fragment" and each job's "table" are left out of the slide.
+ZoneMap, BloomFilter, RTree, Fm and Json indices lose the rows a compaction rewrites, so for them a third job updates them afterwards.
+A product-quantized vector index is not due before its table has the 256 rows needed to train it.
+The list is a measurement at a version, not a lock: two clients may take the same job. The next slides show what then happens.
+
+Sources: `services/maintenance/src/maintenance/services/due.py`, `services/maintenance/src/maintenance/services/index_health.py`, `docs/MAINTENANCE-JOBS.md`
+-->
+
+---
+
+# Doing a job
+
+<div class="cols wide-left">
+<div>
+
+<pre><code>def run_job(namespace, job):
+    dataset = lance.dataset(
+        namespace_client=namespace,<i>1</i>
+        table_id=job.table.split(_DELIMITER))
+    match job:
+        case CompactJob():
+            plan = Compaction.plan(dataset, job.options)
+            if plan.tasks:
+                Compaction.commit(dataset,<i>3</i>
+                    [task.execute(dataset)<i>2</i>
+                     for task in plan.tasks])
+        case OptimizeIndicesJob():
+            dataset.optimize.optimize_indices(
+                **job.options.model_dump(exclude_none=True))</code></pre>
+
+<p class="filename">sjobod.commit_authors, after Bob ran both jobs</p>
+
+```text
+version  author      
+27       dex~alice   an append that landed meanwhile
+28       dex~bob     ReserveFragments
+29       dex~bob     Rewrite: 25 fragments are now 2
+```
+
+</div>
+<div>
+<ol class="marks">
+<li>The stock Lance library, connected to the catalog. Credentials for the files come with it.</li>
+<li>Each task can run on a different machine.</li>
+<li>The commit goes to <code>version/create</code>, where the catalog judges it.</li>
+</ol>
+
+**Bob may compact and may not write rows.** A commit that is a `Rewrite` needs `can_maintain`; an append needs `can_write_data`. And the catalog compares the rewrite with what it replaces, because Lance itself commits a rewrite that loses rows.
+
+</div>
+</div>
+
+<p class="src">scripts/maintain_due_tables.py · run_job · make maintain-due</p>
+
+<!--
+Types are left out of the excerpt. The comments beside the authors are ours; version 26 was the index update.
+The judge of a rewrite is _refuse_a_rewrite_that_changes_rows. That Lance accepts such a rewrite was seen on pylance 13.
+Creating the first index on a table needs can_write_data: Bob got 403 for that and 200 for updating it.
+What the judge cannot see: a maintainer's credential may write data files, so it could overwrite one. A later slide shows how that is found.
+Doors of our own for compaction plans were turned down: they would be a second judge beside version/create.
+
+Sources: `scripts/maintain_due_tables.py`, `services/catalog/src/catalog/services/managed_versions.py`, `services/catalog/src/catalog/api/authz/rungs.py`
+-->
+
+---
+
+# Compacting while others write
+
+![w:1120](assets/08-conflict.svg)
+
+**An append does not disturb a compaction; a delete in the same fragments does.** The second commit got `OSError: Retryable commit conflict for version 33: This Rewrite transaction was preempted by concurrent transaction Delete at version 33`. The work is lost, and the client plans again on the new version.
+
+<table class="plain tight">
+<tr><td><strong>lands between plan and commit</strong></td><td><strong>the compaction</strong></td></tr>
+<tr><td>an append; a merge that only inserts</td><td>commits</td></tr>
+<tr><td>a delete, an update, a merge with matches, another compaction</td><td>is refused, if it changed a fragment the job rewrote</td></tr>
+<tr><td>a new index or an index update</td><td>is refused, if the index covers a fragment the job rewrote</td></tr>
+</table>
+
+<p class="src">captured through the catalog · order and versions are real, the distances are not</p>
+
+<!--
+The table was measured on plain pylance 15.0.0. A delete in a fragment the job did not touch let the compaction through; that was tried through the catalog.
+For the other rows, that other fragments do not matter is Lance's documentation and not a measurement of ours: there everything overlapped.
+That page also says that a new index does not conflict on a table with stable row ids. On pylance 15.0.0 it did.
+The other way round is kinder: a writer that read before the compaction landed can still commit its append, delete, update or merge.
+So compaction gives way to writers, and never the reverse.
+v34 is the half that did land: a compaction first reserves fragment numbers in a commit of its own. It changes no rows.
+The files Bob wrote for the refused attempt are left in data/. Lance's cleanup takes them once they are 7 days old.
+
+Sources: `lance_docs/lance/format/table/transaction.md`, `services/catalog/src/catalog/services/managed_versions.py`
+-->
+
+---
+
+# A dropped table waits in the trash
+
+![w:1060](assets/08-trash.svg)
+
+<div class="cols">
+<div>
+
+```text
+409 cannot undrop 'research$bronze$recordings':
+its grace period ended at 2026-12-27T11:05:37…,
+so the drop is final and the trash purge reclaims
+its bytes
+```
+
+</div>
+<div>
+
+**The clock decides, not the purge.** Past the deadline an undrop is refused even if every file is still there. The estate's grace is 7 days, and a warehouse may set its own, or none.
+
+</div>
+</div>
+
+<p class="src">columns of sjobod.governed_objects · packages/lakehouse/src/lakehouse/records/trash.py; trash_task.py</p>
+
+<!--
+The captured row: dropped_at 2026-12-27 11:06:37, deadline 2027-01-03 11:06:37, dropped_by user:dex~alice, dropped_as research$bronze$recordings.
+For the refusal the test moved the deadline back with SQL.
+A release revokes the table's grants and deletes no byte. The purge deletes bytes, signed with a credential for that one record, and takes _versions/ last,
+so that a purge that stops half way can still be recognized as a table and finished.
+Owed steps are deck 10's mechanism.
+
+Sources: `services/maintenance/src/maintenance/services/trash_task.py`, `services/maintenance/src/maintenance/services/purge.py`, `packages/lakehouse/src/lakehouse/records/governed_objects.py`
 -->
 
 ---
 
 # Files that no version names
 
-![w:1040](assets/08-orphans.svg)
+![w:1090](assets/08-orphans.svg)
 
-**A writer that dies halfway leaves files nobody will ever read.** They are deleted once they are seven days old, and never on a guess.
+<div class="cols">
+<div>
+
+```json
+{"event": "maintenance_orphan_check",
+ "outcome": "stranded",
+ "orphans": {
+   "stranded":           {"files": 1, "bytes": 512},
+   "lance_will_reclaim": {"files": 2, "bytes": 8981}},
+ "removed": 0, "next_check_hours": 24}
+```
+
+</div>
+<div>
+
+**Lance's cleanup never looks above the floor.** A writer that dies there leaves a file no cleanup finds. Sjöbod waits 7 days, since the file may belong to a commit still in progress, and then deletes it.
+
+</div>
+</div>
+
+<p class="src">services/maintenance/src/maintenance/services/orphan_check.py · _decide, _delete_aged; orphans.py · _classify_against_floor</p>
 
 <!--
-Lance's own cleanup removes most of them, whenever a pass has old versions to remove. It does not look at some transaction and deletion files, and those would stay for
-ever. A task of its own for each table finds them, first after a day, then after two, four, and so on up to 30 days.
-
-If any file of the table cannot be judged, the check deletes nothing. It also leaves alone a table with branches, and one
-whose policy keeps everything.
+Captured with a file _deletions/3-7-1.arrow put there by the test. With the grace set to 0 the same check answered "reclaimed", removed 1, and set the next check to 48 hours.
+The interval doubles from one day up to 30 while a table is clean, and falls back to a day when something is stranded.
+Only two directories are ever deleted from. An unreferenced data file is Lance's to reclaim, and an unknown key is only reported.
+Not checked at all: a table with branches, a shallow clone, a table with write-ahead-log shards or unknown features, and one with more than 500 versions,
+50,000 referenced files or 100,000 listed files. There a listing cannot prove that a file is unused.
+Turned down: a commit without data that raises the floor. It costs a version each time, and frees nothing until the older versions go.
 
 Sources: `services/maintenance/src/maintenance/services/orphan_check.py`, `services/maintenance/src/maintenance/services/orphans.py`, `docs/adr/0238-each-tables-orphan-check-deletes-the-residue-above-its-listing-floor.md`
 -->
 
 ---
 
-# Files changed behind our back
+# A file that changed after its commit
 
-![w:1040](assets/08-overwritten.svg)
+<div class="cols">
+<div>
+<p class="filename">sjobod.committed_files, written with the commit</p>
 
-**A committed file must never change.** The store cannot promise that alone, so the catalog writes down what each commit added and every pass looks again.
+```text
+path   data/00000000011101110111001018cc….lance
+size   2511
+etag   5f5c02270b1147e606afe5a444fc38c1
+```
+
+<p class="filename">the pass, after the test flipped one byte</p>
+
+```json
+{"event": "committed_file_overwritten",
+ "path": "data/00000000011101110111001018cc….lance",
+ "recorded": {"size": 2511,
+   "etag": "5f5c02270b1147e606afe5a444fc38c1"},
+ "found":    {"size": 2511,
+   "etag": "3de2a399c5f21321d66573153bcd8153"}}
+```
+
+</div>
+<div>
+
+```python
+now = held.get(file.path)      # from a listing
+if now == file.identity or (
+        now is None and file.path not in named):
+    continue
+overwritten.append(file.path)
+log.error("committed_file_overwritten", …)
+```
+
+A file that is gone is fine if no version left names it: a cleanup took it. If one does, it is reported too.
+
+</div>
+</div>
+
+**The size is the same, so no reader would have noticed.** Lance takes a published file for immutable and stores no checksum of it. Anybody who may write to the table can put a new object over an old key, because a credential policy cannot refuse that. So Sjöbod finds it afterwards: alert `CommittedFileOverwritten`.
+
+<p class="src">services/maintenance/src/maintenance/services/committed_files.py · check</p>
 
 <!--
-A key to write into a table's folder can also write over a file that is there. Lance reads a file of the same size without
-noticing.
+The object store has the older copy only if the bucket keeps versions, and those expire. That is why the alert does not wait before it fires.
+Prevention would need If-None-Match on every put, and the stock Lance library sends it only for manifests. Requiring it would refuse every ordinary write.
+The store's change event brings the table's pass forward; without it the daily pass finds the overwrite. It is one listing per pass and not one request per file. ADR 0184 still says a HEAD per recorded file; the code lists.
+An append without an idempotency key records its files just after the commit. If that fails, CommittedFilesUnrecorded fires.
 
-Fingerprint here is the store's own ETag. The alert is `CommittedFileOverwritten`. This detects, and does not prevent: the
-file is put back from the store's older copy, if your store keeps older copies.
-
-A registered table's files from before it was registered are not on record.
-
-Sources: `docs/adr/0184-a-committed-file-overwritten-in-place-is-found-by-the-sweep.md`, `services/maintenance/src/maintenance/services/committed_files.py`, `deploy/alerting/rules.yml`
+Sources: `services/maintenance/src/maintenance/services/committed_files.py`, `docs/adr/0184-a-committed-file-overwritten-in-place-is-found-by-the-sweep.md`
 -->
 
 ---
 
-# Maintenance has no key either
+# The drift report
 
-![w:1040](assets/08-no-key.svg)
+<div class="cols">
+<div>
+<p class="filename">the hourly audit, no bucket walk</p>
 
-**The part that deletes asks permission like everybody else.** Its own identity can read the store, and nothing more.
+```json
+{"counts": {"unreachable_namespaces": 0,
+            "orphan_buckets": 0, "orphaned_trash": 0},
+ "unavailable": [
+   {"category": "ghost_tables",
+    "reason": "fga:tuples: VendUndecided: the
+      catalog's door could not be asked …"}, …],
+ "skipped": [
+   {"category": "unregistered_datasets",
+    "reason": "this run walks no storage: …"}, …]}
+```
 
-<!--
-In the store's own words the key holds GetObject and DeleteObject for one table. It has no PutObject, so it cannot fake a
-file, and it may not delete under the folder where tags live.
+<p class="filename">sjobod.drift_counts, after the daily scan</p>
 
-If the catalog is away, maintenance deletes nothing.
+```text
+unregistered_datasets   1
+absent_datasets         0
+```
 
-Sources: `docs/adr/0197-maintenance-writes-only-under-a-vend-and-no-workload-holds-a-store-key.md`, `services/maintenance/src/maintenance/services/credentials.py`, `services/catalog/src/catalog/core/vending.py`
--->
-
----
-
-# Two rounds besides the tables
-
-<table class="plain">
-<tr><td></td><td></td><td><strong>every hour: the audit</strong></td><td><strong>every night: the scan</strong></td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-git-compare.svg" alt=""></td><td>compares</td><td>the catalog's records and the rights</td><td>the same, and the files in the store</td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-activity.svg" alt=""></td><td>costs</td><td>no walk through a bucket</td><td>a walk through every bucket</td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-circle-check.svg" alt=""></td><td>finishes</td><td>drops past their deadline, tables that lost their schedule</td><td>the bytes of old drops, if switched on</td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-circle-help.svg" alt=""></td><td>a difference it finds</td><td colspan="2">is reported; repairing it is off until you turn it on</td></tr>
+</div>
+<div>
+<table class="plain tight">
+<tr><td><strong>category</strong></td><td><strong>means</strong></td></tr>
+<tr><td><code>ghost_tables</code></td><td>grants for a table that is gone</td></tr>
+<tr><td><code>ungoverned_tables</code></td><td>a table without its grants</td></tr>
+<tr><td><code>unregistered_datasets</code></td><td>a dataset in a bucket that no name points to</td></tr>
+<tr><td><code>absent_datasets</code></td><td>a name whose files are gone</td></tr>
+<tr><td><code>orphan_buckets</code></td><td>a bucket no warehouse holds</td></tr>
 </table>
 
-**A pass looks at one table. These look for what no table would tell.** A folder nobody owns, or a right to a table that is gone.
+Five of thirteen. They compare three things that no transaction joins: the store, Postgres and OpenFGA.
+
+</div>
+</div>
+
+**"Not checked" is never written as 0.** Here the test left the catalog's door unreachable, and eight categories say so by name. The purge of the trash depends on it: it runs only after a scan that walked every bucket and found the stores in agreement.
+
+<p class="src">services/maintenance/src/maintenance/services/reconcile.py · CATEGORIES; purge.py · report_is_clean</p>
 
 <!--
-The audit runs at the full hour (`maintenance.queue.auditSchedule`), the scan at 00:30 UTC (`scanSchedule`). The
-repairs are `driftRepair`, `tupleRebuild` and `tombstoneSweep`, all off as shipped.
+The report repairs nothing by default. Rebuilding missing grants, revoking stray ones and sweeping leftovers are three switches in the chart, all off, each with a dry run first.
+Of the thirteen, a finding in ghost_projects, ghost_warehouses, unreferenced_projects or orphan_buckets stops the purge. For the others a finding does not,
+though most of them must at least have been checked.
+Why so strict: the purge looks for live tables only in the buckets it knows. A live table in a bucket nobody registered could otherwise lose its files.
+MaintenanceDriftRising fires when a category grows.
 
-Sources: `services/maintenance/src/maintenance/services/audit.py`, `services/maintenance/src/maintenance/services/reconcile.py`, `chart/values.yaml`
+Sources: `services/maintenance/src/maintenance/services/reconcile.py`, `services/maintenance/src/maintenance/services/purge.py`, `services/maintenance/src/maintenance/services/drift_counts.py`
 -->
 
 ---
 
-# Follow one table for a week
+# When something stops half way
 
-![w:1040](assets/08-week.svg)
+<table class="plain tight">
+<tr><td><strong>what happens</strong></td><td><strong>what the system does</strong></td><td><strong>what tells you</strong></td></tr>
+<tr><td>a worker dies in a pass</td><td>its lease of 60 s runs out, and another worker gets the task; its hold ends within 15 min</td><td><code>MaintenanceTasksEnded</code>, if every delivery died</td></tr>
+<tr><td>a worker loses the bus</td><td>with no answer it ends its own process before the lease runs out, so no second pass runs beside it</td><td>the pod restarts</td></tr>
+<tr><td>the commit event is lost</td><td>the table's next scheduled pass finds the commit within 24 h</td><td>nothing: the pass is late</td></tr>
+<tr><td>the store refuses a pass's reads</td><td>the failure is recorded, and the table is tried again in 15 min</td><td><code>MaintenanceDatasetsFailing</code></td></tr>
+<tr><td>a pass takes over 30 min</td><td>counted; after 60 min the process ends</td><td><code>MaintenancePassesOverran</code></td></tr>
+<tr><td>the catalog refuses the pass a credential</td><td>nothing is deleted from that table</td><td><code>MaintenanceTableParked</code></td></tr>
+<tr><td>an orphan check cannot finish</td><td>it decides nothing and runs again</td><td><code>MaintenanceOrphanChecksFailing</code></td></tr>
+<tr><td>nobody runs the due jobs</td><td>the table gets slower</td><td><strong>no alert</strong>: look at the due list</td></tr>
+</table>
 
-**Two short jobs a week keep it young.** The versions are cleaned without you; the files and the index wait for your jobs.
+**A pass can be repeated at any point**, because it measures the table again and does not rely on what an earlier one had done. That is why a dead worker needs no recovery step of its own.
+
+<p class="src">queue_worker.py · Worker; deploy/alerting/rules.yml · from the code, not provoked on a cluster</p>
 
 <!--
-Real numbers from recordings: 24 writes of 100 rows a day, a policy that keeps 24 versions, one pass at the end of each day, and Bob's
-two jobs on day 3 and day 6. The week was run in half a minute, one day after the other, and each pass was told that
-an hour had gone by since the last write, so that no key was still in use.
+A task that fails altogether is delivered again, at most 10 times, after a random delay that is at most 900 seconds. Then a worker ends it, MaintenanceTasksEnded fires, and the table is tried again a day later.
+A table that has neither a schedule nor a task, such as a new one whose first event was lost, is queued by the hourly audit. If the audit itself stops, MaintenanceAuditNotCompleting fires.
+A worker survives a short cut of the bus: only silence for nearly the whole lease ends it.
+The claim in MAINTENANCE_CLAIMS covers one gap the lease leaves: an acknowledgement held up in the network and applied after the lease ran out.
+Parked: maintenance lost its grant on the table, or the table's own state forbids the credential, for example a base path nobody approved.
+Outages of Postgres, OpenFGA and the store are deck 12.
 
-Day 1: 26 versions stay, since only two could go and a pass waits for 20.
-Day 3: 27 versions and not 24, since the jobs themselves made three.
-Day 7: 24 writes behind again, and that is fine. Nothing here has to be at zero.
-
-Sources: `services/maintenance/src/maintenance/services/table_pass.py`, `docs/MAINTENANCE-JOBS.md`
+Sources: `services/maintenance/src/maintenance/services/queue_worker.py`, `deploy/alerting/rules.yml`, `services/maintenance/src/maintenance/services/audit.py`
 -->
 
 ---
 
 # What this does not do
 
+<div class="cols">
+<div>
 <table class="plain">
-<tr><td class="icon"><img class="ticon" src="assets/icon-workflow.svg" alt=""></td><td>It does not compact</td><td>If nobody runs the listed jobs, the table keeps its small files.</td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-git-branch.svg" alt=""></td><td>It does not list branches</td><td>Old versions on a branch are removed; its small files are for you to notice.</td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-trash-2.svg" alt=""></td><td>It does not empty the trash as shipped</td><td>The bytes of a dropped table stay until your platform turns that on.</td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-clock.svg" alt=""></td><td>It does not clear the last few</td><td>Fewer than 20 old versions stay, however old, until more join them or you ask.</td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-archive.svg" alt=""></td><td>It is not a backup</td><td>A removed version is gone, and a lost bucket is your store's to restore.</td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-lock.svg" alt=""></td><td>It cannot stop an overwrite</td><td>It notices one afterwards.</td></tr>
+<tr><td><strong>limit</strong></td><td><strong>so</strong></td></tr>
+<tr><td>Nobody compacts for you</td><td>run <code>make maintain-due</code>, or your own client, on a schedule</td></tr>
+<tr><td>A branch's fragments and indices are not on the due list</td><td>look after a long-lived branch yourself</td></tr>
+<tr><td>Up to 19 old versions stay for as long as nothing more is written</td><td>ask for a run by hand if the space or the content matters</td></tr>
+<tr><td>The trash is not emptied by default</td><td>set <code>trashPurge</code> after a clean scan</td></tr>
 </table>
+</div>
+<div>
+<p class="filename">delete old versions now, without the minimum of 20</p>
 
-**Look at the list now and then.** An empty list means that nothing is due on the tables you maintain.
+```http
+POST /management/v1/table/{id}/maintenance/preview
+POST /management/v1/table/{id}/maintenance/run
+{"retain_versions": 1}
+```
+
+```json
+{"ok": true, "old_versions_removed": 1, "bytes_removed": 2722}
+```
+
+**The third limit matters most for deck 9.** An old version can hold a deleted row. If only a few versions are old, the pass finds them, counts them, and leaves them, every day, with no alert.
+
+</div>
+</div>
+
+A run by hand needs `can_drop`, not `can_maintain`: it deletes history. Two more limits: the numbers in this deck come from small tables on one machine, and the disk figures say nothing exact about an object store.
+
+<p class="src">services/catalog · maintenance/preview, maintenance/run; chart/values.yaml, minVersionsToExpire</p>
 
 <!--
-An empty page is not an empty list: read on while the answer carries a `page_token`.
+The rule of 20 was checked: with 1 to 19 reclaimable versions a pass removed none, and with 20 it removed all 20.
+The answer is captured, from deck 9's table. maintenance/run takes the same history hold as a pass, so a tag write meanwhile gets 409.
+A run by hand still leaves tagged versions.
 
-Sources: `docs/MAINTENANCE-JOBS.md`, `docs/DURABILITY.md`, `chart/values.yaml`
+Sources: `chart/values.yaml`, `docs/OPERATORS.md`, `docs/MAINTENANCE-JOBS.md`
 -->
 
 ---
 
 <!-- _class: lead -->
+<!-- _paginate: false -->
 
 # Any questions?
+
+<!--
+Likely ones.
+Why not compact on a schedule inside the cluster? See the second slide: memory. A chart that ran your engine would also choose it for you.
+Does compaction change row ids? Not the stable ones Sjöbod creates tables with; deck 3 has them.
+Can two clients take the same job? Yes. Both work, one commits, the other gets the conflict and finds nothing left to do.
+Can I keep every version of one table? Yes: set cleanup_enabled to false in its policy, or tag the versions you want.
+
+Sources: `docs/MAINTENANCE-JOBS.md`
+-->
