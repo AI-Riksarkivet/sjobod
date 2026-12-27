@@ -1,6 +1,6 @@
 """Every container the chart's own templates render, in a Job or an init container too, runs under the hardened security
-context `lance.securityContext` writes, and so does every container of a development fixture. A subchart's workloads are
-left out.
+context `lance.securityContext` writes, and so does every container of a development fixture, whose scratch volumes are
+bounded too. A subchart's workloads are left out.
 """
 
 import re
@@ -127,3 +127,15 @@ def test_every_container_of_a_development_fixture_holds_the_baseline(fixture: st
 
     unhardened = {f"{name}/{c['name']}": missing for name, pod in pods for slot in SLOTS for c in pod.get(slot) or [] if (missing := _missing(pod, c))}
     assert not unhardened, f"containers of {fixture} without the baseline: {unhardened}"
+
+
+@pytest.mark.parametrize("fixture", FIXTURES)
+def test_every_scratch_volume_of_a_development_fixture_has_a_size_limit(fixture: str) -> None:
+    """A full scratch volume without a limit fills the node's disk, and the kubelet evicts other pods for it."""
+    pods = _fixture_pods(fixture)
+    assert pods, f"{fixture} renders no workload"
+
+    unbounded = [
+        f"{name}/{v['name']}" for name, pod in pods for v in pod.get("volumes") or [] if "emptyDir" in v and not (v["emptyDir"] or {}).get("sizeLimit")
+    ]
+    assert not unbounded, f"scratch volumes of {fixture} without a size limit: {unbounded}"
