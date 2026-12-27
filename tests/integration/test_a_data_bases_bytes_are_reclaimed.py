@@ -99,9 +99,9 @@ class _Estate:
         headers = {"Content-Type": ARROW_STREAM_MEDIA_TYPE, **({"Idempotency-Key": key} if key else {})}
         return self.client.post(f"/v1/table/{quote(table, safe='$')}/create", params=params, content=encode_arrow_stream(rows), headers=headers)
 
-    def create(self, table: str, rows: pa.Table, *, mode: str | None = None) -> str:
-        """Creates `table` with its data files on the data base, and returns its location."""
-        answer = self.creating(table, rows, mode=mode)
+    def create(self, table: str, rows: pa.Table, *, mode: str | None = None, based: bool = True) -> str:
+        """Creates `table` with its data files on the data base if `based`, and returns its location."""
+        answer = self.creating(table, rows, mode=mode, based=based)
         assert answer.status_code == 200, answer.text
         return str(answer.json()["location"])
 
@@ -976,22 +976,24 @@ _STORE_REFUSES = (data_directories, "delete_objects", OSError("the store refused
             (table_rows, "hold_unidentified", ConcurrentModificationError("another claim held the place")),
             id="after-a-record-went-and-no-file-did",
         ),
-        pytest.param("drop", (object_endings, "_end_rows", TransactionRolledBackError()), id="after-a-trashed-table-left-its-directory-to-another-record"),
+        pytest.param(
+            "drop a table without a data directory",
+            (object_endings, "_end_rows", TransactionRolledBackError()),
+            id="after-a-trashed-tables-record-went-and-no-file-did",
+        ),
     ],
 )
 def test_a_purging_warehouse_cascade_that_fails_at_the_data_directory_finishes_when_reissued(
     warehoused: _Warehoused, before: str | None, fault: tuple[ModuleType, str, Exception], catalog_database: PostgresDatabase
 ) -> None:
-    """Every error but the first is a 409 of its own. Once a directory or a record is gone, or a trashed table has given
-    its directory up, the answer must say that part of the delete landed: a 409 would let an undrop follow."""
-    table = f"{warehoused.namespace}$t"
-    location = warehoused.create(table, _ids(0, 3))
-    directory = warehoused.directory(location)
-    created = warehoused.files(directory)
-    needed = created if before == "drop" else {}
-    if before == "drop":
-        warehoused.door(table, before)
-        seeding.put_base_record(catalog_database.url, f"{warehoused.root}/copy", [_data_at(f"s3://{directory}")])
+    """Every error but the first is a 409 of its own. Once a directory or a record is gone, the answer must say that part of
+    the delete landed: a 409 would let an undrop follow."""
+    table, based = f"{warehoused.namespace}$t", before != "drop a table without a data directory"
+    location = warehoused.create(table, _ids(0, 3), based=based)
+    created = warehoused.keys(warehoused.second, "")
+    assert bool(created) is based, "precondition: only a table made on the data base has files there"
+    if not based:
+        warehoused.door(table, "drop")
     if before is not None and before.startswith("delete"):
         assert warehoused.delete(purge=False).status_code == 200
     if before == "delete beside a record without a directory":
@@ -1000,13 +1002,13 @@ def test_a_purging_warehouse_cascade_that_fails_at_the_data_directory_finishes_w
     with _failing(*fault):
         refused = warehoused.delete(purge=True)
     told = (refused.status_code, refused.json().get("partial"), refused.json().get("objects_purged"))
-    assert told == (503, True, len(created) - len(warehoused.files(directory))), refused.text
+    assert told == (503, True, len(created) - len(warehoused.keys(warehoused.second, ""))), refused.text
     assert seeding.owed_tables(catalog_database.url) == [], "the failed delete kept its hold"
 
     answer = warehoused.delete(purge=True)
 
     assert answer.status_code == 200, answer.text
-    assert warehoused.files(directory) == needed, "the re-issued cascade left the data directory the failed one did not delete, or took another table's"
+    assert warehoused.keys(warehoused.second, "") == {}, "the re-issued cascade left the data directory the failed one did not delete"
     assert base_registry.read_base_record(warehoused.database, location) is None
 
 
