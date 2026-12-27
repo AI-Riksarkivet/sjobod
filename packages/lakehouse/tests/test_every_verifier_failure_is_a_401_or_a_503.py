@@ -557,6 +557,16 @@ def test_a_request_whose_wait_for_a_refetch_runs_out_is_told_the_idp_is_away(
     assert idp.fetches[JWKS_PATH] == 2
 
 
+def test_a_provider_that_ends_its_issuer_in_a_slash_signs_people_in(idp: _IdP, rsa_key: rsa.RSAPrivateKey) -> None:
+    """Its tokens name the issuer as its document does, and the deployment may name it without the slash."""
+    slashed = f"{idp.issuer}/"
+    idp.documents[DISCOVERY_PATH] = _discovery(slashed, jwks_path=JWKS_PATH.removeprefix("/"))
+
+    status, body = _call(idp, _token(idp, rsa_key, "RS256", iss=slashed))
+
+    assert status == 200, body
+
+
 # ── the caller's fault ──────────────────────────────────────────────────────────────────────────────
 
 
