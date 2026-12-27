@@ -27,6 +27,7 @@ from catalog.services.idempotency_records import Captured, InFlightError, Intent
 from lakehouse.database import Database, open_database
 from lakehouse.governed.audit import AUDIT_LOGGER
 from lakehouse.naming import UUID_PROPERTY
+from tests import seeding
 from tests.catalog_sessions import until_waiting_on_a_lock
 from tests.database_credentials import IssuedCredential
 from tests.postgres_fixtures import pool_settings
@@ -399,6 +400,41 @@ def test_a_keyed_resend_is_answered_as_its_door_declares_its_takeover(
         assert _seen(again) == _seen(_keyed(catalog, who, None, door, query, body, table=table)), "the refusal must be the one any missing name gets"
         sees_nothing_above = case in ("another-caller", "revoked")
         assert again.status_code == (403 if sees_nothing_above else 404), again.text
+
+
+def test_a_resend_waits_under_its_key_until_the_catalog_settles_what_the_first_left(
+    governed_catalog: Any,  # noqa: ANN401 — the conftest's GovernedCatalog
+    catalog_database: PostgresDatabase,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The first create wrote its rows and died before it confirmed its table. A resend is told to keep the key, since the
+    catalog will settle the table and the key then answers what the first create would have."""
+    from catalog.api import idempotency as keyed_doors
+    from catalog.api import owed_steps
+    from catalog.api.ticks import Tick
+    from catalog.core.config import get_settings
+    from catalog.services import table_claims
+
+    catalog = governed_catalog
+    assert catalog.create_in_the_estate("alice", "db").status_code == 200
+
+    async def lost(*_args: object, **_kwargs: object) -> None:
+        raise RuntimeError("the pod ended before the answer was recorded")
+
+    with monkeypatch.context() as during:
+        during.setattr(table_claims, "settle_the_create", lambda *_args: None)
+        during.setattr(keyed_doors.Converge, "remember", lost)
+        with pytest.raises(RuntimeError, match="the pod ended"):
+            _keyed(catalog, "alice", FIRST_KEY, "create", {}, None)
+    early = _keyed(catalog, "alice", FIRST_KEY, "create", {}, None)
+    uuid = catalog.client.post(f"{TABLE}/describe", json={}, headers=catalog.bearer("alice")).json()["properties"][UUID_PROPERTY]
+    seeding.age_table_step(catalog_database.url, uuid, by=timedelta(hours=1))
+    catalog.client.portal.call(owed_steps.tick, Tick(catalog.client.app, get_settings()))
+    settled = _keyed(catalog, "alice", FIRST_KEY, "create", {}, None)
+
+    assert (early.status_code, early.json().get("code")) == (409, 14), early.text
+    assert "under the same key" in early.json()["detail"], early.text
+    assert (settled.status_code, settled.json().get("version")) == (200, 1), settled.text
 
 
 class TestARequestIsDigestedWithoutACopy:

@@ -235,8 +235,10 @@ there or nothing was intended; the recoverable drop, whose row carries the id th
 release refuses while a filing on the object stands, so no purge ends a row before its drop is told; a table's create
 (not Overwrite), declare, register, undrop, rename and deregister and a namespace's create and undrop are judged too,
 a create on the uuid it minted before it wrote and passes to `creation.create_table`, landed once the name resolves,
-written, to it) or `"unknown"` (refused 409 code 14, the claim kept: restore, an undrop still owed, which the catalog
-may take back, a create with mode=Overwrite, a namespace's drop, a project's and a warehouse's delete).
+written, to it) or `"unknown"` (refused 409 code 14, the claim kept: restore, a create with mode=Overwrite, a
+namespace's drop, a project's and a warehouse's delete). Where the lost attempt's row still owes its create, register,
+rename or undrop, which the catalog may yet take back, the judge raises `DropAtWorkError`: the resend is refused 409 code
+14 with the claim kept and is told to send the same key again, and once the step is settled the key answers or runs.
 
 A second run is refused as unknown too when the name now names another object than the claim captured, and a judge
 whose read fails (a store or database that does not answer) is. A drop, a deregister and a rename keep on their claim

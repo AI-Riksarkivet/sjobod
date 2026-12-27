@@ -32,6 +32,7 @@ from catalog.services import announcement_intents, events_owed, principals, proj
 from catalog.services.announcement_intents import (
     Announcement,
     ControlMessage,
+    DropAtWorkError,
     Evidence,
     Filed,
     LineageMarker,
@@ -126,10 +127,6 @@ class FilingsSettled(BaseModel):
 
 #: Steps the catalog may still undo when their request stopped, so a name that resolves now may not stay.
 _UNDONE_BY_THE_CATALOG: Final = frozenset({"create", "register", "rename", "undrop"})
-
-
-class DropAtWorkError(Exception):
-    """A request is still changing the object, so whether the filed change landed cannot be told yet."""
 
 
 class LocationUnreadError(ServiceUnavailableError):
