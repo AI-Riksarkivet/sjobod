@@ -78,6 +78,7 @@ test('renders the header, table roster, and policy chips from the mocked list + 
 	page,
 }) => {
 	await seed(page, {
+		'GET /management/v1/tables': { tables: [...TABLES.tables, 'gold$Zinc'] },
 		'GET /v1/namespace/gold/list': { namespaces: ['Zone', 'deep'] },
 		'GET /management/v1/table/gold%24catalog/size': tableSize(2048),
 		'GET /management/v1/table/gold%24catalog/history?limit=1': {
@@ -87,14 +88,20 @@ test('renders the header, table roster, and policy chips from the mocked list + 
 	});
 	await page.goto('/projects/acme/namespaces/gold');
 	await expect(page.getByRole('heading', { name: 'gold', exact: true })).toBeVisible();
-	// Two tables of its own and one in the namespace `deep`.
-	await expect(page.getByTestId('namespace-count')).toHaveText('3 tables');
+	// Three tables of its own and one in the namespace `deep`.
+	await expect(page.getByTestId('namespace-count')).toHaveText('4 tables');
 	const main = page.locator('#main-content');
 	await expect(await cellUnder(page, 'deep', 'Tables, nested included')).toHaveText('1');
 	const linksIn = (table: Locator) => table.getByRole('cell').getByRole('link');
 	await expect(linksIn(page.getByRole('table', { name: 'Namespaces in this one' }))).toHaveText([
 		'deep',
 		'Zone',
+	]);
+	const rows = page.getByRole('columnheader', { name: 'Rows', exact: true });
+	await expect(linksIn(page.getByRole('table').filter({ has: rows }))).toHaveText([
+		'catalog',
+		'metrics',
+		'Zinc',
 	]);
 	const catalog = page.getByRole('cell').getByRole('link', { name: 'catalog', exact: true });
 	await expect(catalog).toHaveAttribute('href', '/projects/acme/tables/gold%24catalog');

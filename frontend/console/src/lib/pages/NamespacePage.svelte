@@ -80,7 +80,7 @@
 		tablesAnswer?.ok
 			? tablesAnswer.data.tables
 					.filter((t) => parentNamespace(t.name) === ns)
-					.sort((a, b) => (a.name < b.name ? -1 : 1))
+					.sort((a, b) => a.name.localeCompare(b.name))
 			: null,
 	);
 
