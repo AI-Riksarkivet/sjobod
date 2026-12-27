@@ -174,7 +174,8 @@ emptied deepest-first then dropped; tuples kept, the same rule) and confirms (`n
 `POST /management/v1/namespace/{id}/undrop` is the PLURAL undrop: it restores the rows one cascade marked
 (`trash.of_cascade`: `cascade` equal to the chosen namespace's uuid), each claimed for the undrop, rebuilding every
 namespace shallowest-first and re-registering every table (relative-location form), resumable (an object already there
-is recovered under the uuid it was dropped with, and refused 409 under another);
+is recovered under the uuid it was dropped with, and refused 409 under another). An undrop of either kind whose parent
+namespace does not exist is refused 404 (code 1) and gives its claim back, so the parent can be undropped at once;
 `GET /management/v1/namespace/{id}/tasks` shows the subtree's deadline; `purge=true` is the same explicit opt-out.
 
 A RESTRICT drop and an Overwrite are not recorded; while the trash holds an object an undrop would restore into the

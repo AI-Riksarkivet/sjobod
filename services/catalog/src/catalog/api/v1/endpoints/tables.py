@@ -27,6 +27,7 @@ from lance_namespace import (
     LanceNamespace,
     LanceNamespaceError,
     ListTablesResponse,
+    NamespaceNotFoundError,
     PermissionDeniedError,
     RegisterTableRequest,
     RegisterTableResponse,
@@ -1259,7 +1260,8 @@ async def undrop_table(
     the first response. The key is refused with 400 for any other request.
 
     Refused with 404 when no dropped table has the name or the caller can see none that had it (403 where the caller sees
-    nothing above it). It is refused with 409 after the recovery window ended, when several
+    nothing above it), and when its namespace does not exist (code 1): restore the namespace, which brings back the tables
+    dropped with it. It is refused with 409 after the recovery window ended, when several
     tables were dropped under the name and `uuid` is not sent (the error lists them), when another table holds the
     name, and when the namespace was replaced or is being dropped. A refused restore leaves the table in the trash.
     """
@@ -1327,6 +1329,7 @@ async def _reattach_claimed(ns: LanceNamespace, database: Database, *, claimed: 
     A failure that leaves that unknown keeps the claim, which the catalog settles later.
 
     Raises:
+        NamespaceNotFoundError: The table's namespace does not exist.
         TableAlreadyExistsError: Another object took the name.
     """
     try:
@@ -1338,6 +1341,11 @@ async def _reattach_claimed(ns: LanceNamespace, database: Database, *, claimed: 
     try:
         registered = await run_in_threadpool(native.call, ns, "register_table", body)
         return cast("RegisterTableResponse", registered)  # typed by the method's name
+    except NamespaceNotFoundError:
+        # Lance looks the namespace up before it registers anything.
+        async with database.writing() as session:
+            await trashing.withdraw_step(session, [claimed.table], step="undrop", by=claimed.by)
+        raise
     except TableAlreadyExistsError as taken:
         if (await run_in_threadpool(table_claims.resolve, ns, database, parse_identifier(claimed.canonical))).uuid != claimed.table:
             async with database.writing() as session:

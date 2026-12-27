@@ -1256,7 +1256,8 @@ export interface paths {
          *     the first response. The key is refused with 400 for any other request.
          *
          *     Refused with 404 when no dropped namespace has the name or the caller can see none that had it (403 where the caller
-         *     sees nothing above it); with 409 when its time to be restored has ended, when several held the
+         *     sees nothing above it), and when the namespace above it does not exist: restore that one, which brings back what was
+         *     dropped with it; with 409 when its time to be restored has ended, when several held the
          *     name and `uuid` is missing (the answer lists them), when another object has taken the name of the namespace, of its
          *     parent or of something in it, or when a namespace above it is being dropped.
          */
@@ -2955,7 +2956,8 @@ export interface paths {
          *     the first response. The key is refused with 400 for any other request.
          *
          *     Refused with 404 when no dropped table has the name or the caller can see none that had it (403 where the caller sees
-         *     nothing above it). It is refused with 409 after the recovery window ended, when several
+         *     nothing above it), and when its namespace does not exist (code 1): restore the namespace, which brings back the tables
+         *     dropped with it. It is refused with 409 after the recovery window ended, when several
          *     tables were dropped under the name and `uuid` is not sent (the error lists them), when another table holds the
          *     name, and when the namespace was replaced or is being dropped. A refused restore leaves the table in the trash.
          */

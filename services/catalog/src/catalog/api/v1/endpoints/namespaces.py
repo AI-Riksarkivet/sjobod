@@ -890,7 +890,8 @@ async def undrop_namespace(
     the first response. The key is refused with 400 for any other request.
 
     Refused with 404 when no dropped namespace has the name or the caller can see none that had it (403 where the caller
-    sees nothing above it); with 409 when its time to be restored has ended, when several held the
+    sees nothing above it), and when the namespace above it does not exist: restore that one, which brings back what was
+    dropped with it; with 409 when its time to be restored has ended, when several held the
     name and `uuid` is missing (the answer lists them), when another object has taken the name of the namespace, of its
     parent or of something in it, or when a namespace above it is being dropped.
     """
@@ -1065,6 +1066,7 @@ class _Undrop:
         """Create the dropped namespaces again, in the order given, and return the answer for the one named `canonical`.
 
         Raises:
+            NamespaceNotFoundError: The namespace above does not exist.
             NamespaceAlreadyExistsError: Another namespace took the first one's name; nothing was restored.
             UndropLeftStandingError: Another namespace took a later one's name.
         """
@@ -1073,7 +1075,12 @@ class _Undrop:
             # One already there under the record's uuid was restored by an earlier undrop, and counts as restored.
             n_segments = parse_identifier(n_rec.id)
             self._recording = n_rec.uuid
-            created, kept = await create_or_keep_namespace(self._ns, n_segments, CreateNamespaceRequest(id=n_segments, properties=n_rec.properties))
+            try:
+                created, kept = await create_or_keep_namespace(self._ns, n_segments, CreateNamespaceRequest(id=n_segments, properties=n_rec.properties))
+            except NamespaceNotFoundError:
+                # Lance looks the parent up before it creates anything.
+                self._recording = None
+                raise
             self._recording = None
             if kept and (created.properties or {}).get(UUID_PROPERTY) != n_rec.uuid:
                 taken = f"cannot undrop namespace {n_rec.id}: another namespace took the name"
