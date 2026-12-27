@@ -1,9 +1,8 @@
 <script lang="ts">
 	// Who is in a role, in one line: `alice, bob and 3 more`.
-	import { principalKey } from '#lib/access/principal.ts';
 	import { figure } from '#lib/plural.ts';
-	import { fetchProjectRole, roleIdOf, type ProjectRole } from '#lib/remote/people.api.ts';
-	import { principalLabel } from '#lib/remote/principal-names.svelte.ts';
+	import { fetchProjectRole, type ProjectRole } from '#lib/remote/people.api.ts';
+	import { holderName } from './holder-name.ts';
 
 	let {
 		project,
@@ -23,12 +22,7 @@
 		if (answer === undefined) return read.error === undefined ? 'Reading…' : 'Not read';
 		if (!answer.ok) return 'Not read';
 		const names = (answer.data.assignees ?? [])
-			.map(({ user }) => {
-				const nested = roleIdOf(user);
-				return nested === null
-					? principalLabel(principalKey(user)).text
-					: `role ${roles.find((r) => r.id === nested)?.name ?? nested}`;
-			})
+			.map(({ user }) => holderName(user, roles))
 			.sort((a, b) => a.localeCompare(b));
 		if (names.length === 0) return 'Nobody yet';
 		const shown = names.length > 3 ? names.slice(0, 2) : names;

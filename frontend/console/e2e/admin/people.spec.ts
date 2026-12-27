@@ -247,21 +247,31 @@ test('a member git declares is marked so and offers no write control', async ({ 
 	await expect(gina.getByRole('button', { name: `Remove ${GINA} as member` })).toBeVisible();
 });
 
-test('a closed role says who is in it, and its link opens it', async ({ page }) => {
-	const crowd = ['dex~a', 'dex~b', 'dex~c', 'dex~d', GINA].map((key) => holder(key));
+test('a closed role says who is in it, and its link opens it on the same people in the same order', async ({
+	page,
+}) => {
+	const crowd = ['dex~a', 'dex~b', 'dex~c', GINA, ANNA].map((key) => holder(key));
 	await seed(page, {
 		[`GET /management/v1/projects/acme/roles/${ROLE}`]: role(ROLE, 'stewards', 'self', {
 			assignees: crowd,
+			owners: [holder(GINA), holder(ANNA)],
 		}),
 		[`GET /management/v1/projects/acme/roles/${GIT_ROLE}`]: role(GIT_ROLE, 'platform', 'git'),
 	});
 	await page.goto('/projects/acme/roles');
 	const row = (name: string) => page.getByTestId('role-row').filter({ hasText: name });
-	await expect(row('stewards').getByTestId('role-line')).toHaveText('dex~a, dex~b and 3 more');
+	await expect(row('stewards').getByTestId('role-line')).toHaveText('Anna Bo, dex~a and 3 more');
 	await expect(row('platform').getByTestId('role-line')).toHaveText('Nobody yet');
 	await expect(page.getByTestId('assignee').first()).toBeHidden();
 	await page.goto(`/projects/acme/roles?role=${ROLE}`);
-	await expect(row('stewards').getByTestId('assignee').first()).toBeVisible();
+	await expect(names(row('stewards').getByTestId('assignee'))).toHaveText([
+		'Anna Bo',
+		'dex~a',
+		'dex~b',
+		'dex~c',
+		'Gina Ek',
+	]);
+	await expect(names(row('stewards').getByTestId('role-owner'))).toHaveText(['Anna Bo', 'Gina Ek']);
 	await expect(row('platform').getByRole('button').first()).toHaveAttribute(
 		'aria-expanded',
 		'false',
