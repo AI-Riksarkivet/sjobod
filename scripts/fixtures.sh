@@ -3,6 +3,7 @@
 #
 #   scripts/fixtures.sh <name>... [-- <extra helm args for every fixture named>]
 #   scripts/fixtures.sh --vendor [<name>...]   vendor each local fixture chart's dependencies (all by default), no cluster
+#   scripts/fixtures.sh --images [<name>...]   print every image the fixtures run (all by default), no cluster
 #
 # Not for production: a fixture stands in for what a platform team runs (deploy/fixtures/README.md).
 set -euo pipefail
@@ -14,20 +15,20 @@ MARK="sjobod.dev/fixture=not-for-production"
 
 fixture_names() { local d; for d in "$ROOT"/deploy/fixtures/*/; do d="${d%/}"; printf '%s\n' "${d##*/}"; done; }
 
-VENDOR_ONLY=false
-if [ "${1:-}" = "--vendor" ]; then
-  VENDOR_ONLY=true; shift
+MODE=install
+if [ "${1:-}" = "--vendor" ] || [ "${1:-}" = "--images" ]; then
+  MODE="${1#--}"; shift
   if [ "$#" -eq 0 ]; then mapfile -t ALL_FIXTURES < <(fixture_names); set -- "${ALL_FIXTURES[@]}"; fi
 fi
 
 # The kubectl calls below must reach the cluster scripts/helm.sh picks, so this repeats its choice.
 K3S="$HOME/.kube/k3s.yaml"
-if ! "$VENDOR_ONLY" && [ -z "${KUBECONFIG:-}" ] && [ -r "$K3S" ]; then
+if [ "$MODE" = install ] && [ -z "${KUBECONFIG:-}" ] && [ -r "$K3S" ]; then
   if [ -z "${SJOBOD_EXPECT_CONTEXT:-}" ] || [ "$(KUBECONFIG="$K3S" kubectl config current-context 2>/dev/null || true)" = "$SJOBOD_EXPECT_CONTEXT" ]; then
     export KUBECONFIG="$K3S"
   fi
 fi
-if ! "$VENDOR_ONLY" && [ -n "${SJOBOD_EXPECT_CONTEXT:-}" ] && [ "$(kubectl config current-context)" != "$SJOBOD_EXPECT_CONTEXT" ]; then
+if [ "$MODE" = install ] && [ -n "${SJOBOD_EXPECT_CONTEXT:-}" ] && [ "$(kubectl config current-context)" != "$SJOBOD_EXPECT_CONTEXT" ]; then
   echo "kubectl's context is $(kubectl config current-context), not $SJOBOD_EXPECT_CONTEXT" >&2; exit 2
 fi
 
@@ -66,7 +67,7 @@ for name in "$@"; do
       "$HELM" dependency build "$dir/$CHART" >/dev/null
     fi
   fi
-  "$VENDOR_ONLY" && continue
+  [ "$MODE" = vendor ] && continue
   VALUES=()
   [ -f "$dir/values.yaml" ] && VALUES+=(-f "$dir/values.yaml")
   # SET_FILES names files outside the fixture's chart that a value is read from, as `<key>=<path from the repo root>`,
@@ -75,6 +76,11 @@ for name in "$@"; do
     [ -f "$ROOT/${pair#*=}" ] || { echo "deploy/fixtures/$name/fixture.env: SET_FILES names ${pair#*=}, which does not exist" >&2; exit 2; }
     VALUES+=(--set-file "${pair%%=*}=$ROOT/${pair#*=}")
   done
+  if [ "$MODE" = images ]; then
+    "$HELM" template "$RELEASE" "${SOURCE[@]}" --namespace "$NAMESPACE" --skip-tests "${VALUES[@]}" \
+      | sed -nE 's/^[ -]*image: *"?([^" ]+)"? *$/\1/p'
+    continue
+  fi
 
   # Take over the objects this fixture renders that exist already, under another Helm release or none. Each is annotated
   # helm.sh/resource-policy=keep first, or the old release's next upgrade would delete it.

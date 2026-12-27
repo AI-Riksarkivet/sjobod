@@ -7,7 +7,7 @@ endif
 export TOOLS_PATH
 export PATH := $(TOOLS_PATH):$(PATH)
 
-.PHONY: audit-schema audit-schema-check openlineage-models openlineage-models-check k3s-extra-values-check sbom registry-gc dagger-gc dev-gc help install build test lint lint-imports fmt clean typecheck knip comment-gate check coverage fga-test ci dev dev-k3s frontend-build frontend-check docs-pictures console-image claude-bootstrap k3s-install k3s-fixtures k3s-deps k3s-build k3s-up k3s-values k3s-values-check helm-history helm-rollback k3s-down k9s dev-registry prod-render-check chart-docs chart-docs-check alert-rules-check alert-rules-drill audit rustfs-lifecycle rustfs-provisioning schema-compat upgrade-from-previous backup-restore governance-chain nats-auth release-handoff go-fmt operator-check operator-lane k3s-operator k3s-tenants scan-config scan-secrets scan-image maintain-due e2e-isolation e2e-container-deletes e2e-fga-model
+.PHONY: scan-fixtures audit-schema audit-schema-check openlineage-models openlineage-models-check k3s-extra-values-check sbom registry-gc dagger-gc dev-gc help install build test lint lint-imports fmt clean typecheck knip comment-gate check coverage fga-test ci dev dev-k3s frontend-build frontend-check docs-pictures console-image claude-bootstrap k3s-install k3s-fixtures k3s-deps k3s-build k3s-up k3s-values k3s-values-check helm-history helm-rollback k3s-down k9s dev-registry prod-render-check chart-docs chart-docs-check alert-rules-check alert-rules-drill audit rustfs-lifecycle rustfs-provisioning schema-compat upgrade-from-previous backup-restore governance-chain nats-auth release-handoff go-fmt operator-check operator-lane k3s-operator k3s-tenants scan-config scan-secrets scan-image maintain-due e2e-isolation e2e-container-deletes e2e-fga-model
 
 help:
 	@echo "Targets:"
@@ -244,6 +244,9 @@ scan-secrets:
 scan-image:
 	@test -n "$(NAME)" || { echo "  !! usage: make scan-image NAME=rest-catalog"; exit 1; }
 	$(DAGGER) call scan-image --name=$(NAME)
+
+scan-fixtures: ## trivy over the images the development services run
+	$(DAGGER) call scan-fixtures
 
 sbom: ## Write one image's CycloneDX SBOM (NAME=rest-catalog) to ./sbom-<name>.cdx.json
 	@test -n "$(NAME)" || { echo "  !! usage: make sbom NAME=rest-catalog"; exit 1; }

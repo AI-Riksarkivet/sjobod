@@ -171,6 +171,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | Scan dockerfiles + chart     | `make scan-config` (trivy misconfig + secret detection)                  |
 | Scan git history for secrets | `make scan-secrets` (trufflehog; gates on VERIFIED credentials only)     |
 | Scan a built image           | `make scan-image NAME=rest-catalog` (`NAME=frontend` is the console)     |
+| Scan the development services | `make scan-fixtures` (their images; `deploy/fixtures/trivyignore.yaml` holds the exceptions) |
 | Frontend gates               | `make frontend-check` (check, lint, fmt:check, unit tests, knip); e2e `bun --cwd=frontend run test:e2e` |
 | Documentation site           | `make docs` (builds it into `site/`, fails on a dead link or a missing picture); `make docs-pictures` (the console's pictures in it) |
 | Bootstrap Claude Code config | `make claude-bootstrap`                                                  |

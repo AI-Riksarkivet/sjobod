@@ -43,11 +43,19 @@ func (m *Sjobod) trivyBase() *dagger.Container {
 		WithMountedCache("/root/.cache/trivy", dag.CacheVolume("sjobod-trivy-cache"))
 }
 
+// scanAgain makes the steps after it run in every call. Dagger answers a step whose inputs are the same from its cache, and an
+// advisory published since would stay unread. A scan's function carries `+cache="never"` for the same reason.
+func scanAgain(c *dagger.Container) *dagger.Container {
+	return c.WithEnvVariable("SJOBOD_SCAN_RUN", runToken())
+}
+
 // Audit scans every lockfile in the tree against the OSV database and fails on any advisory, whatever its severity, that
 // osv-scanner.toml does not name.
 //
 // Go call analysis is off: it loads the packages of .dagger, which import bindings `dagger develop` generates and git
 // ignores, and without them osv-scanner exits 127.
+//
+// +cache="never"
 func (m *Sjobod) Audit(
 	ctx context.Context,
 	// +ignore=["**/.venv", "**/node_modules", ".git", "**/.svelte-kit", "**/.turbo",
@@ -62,6 +70,7 @@ func (m *Sjobod) Audit(
 		From(OsvScannerImage).
 		WithMountedDirectory("/src", src).
 		WithWorkdir("/src").
+		With(scanAgain).
 		WithExec([]string{"/osv-scanner", "scan", "source", "--config", "/src/osv-scanner.toml", "--no-call-analysis=go", "--recursive", "/src"}).
 		Stdout(ctx)
 }
@@ -163,11 +172,14 @@ func (m *Sjobod) scanContainer(
 	}
 	return m.trivyBase().
 		WithMountedFile("/img.tar", img.AsTarball()).
+		With(scanAgain).
 		WithExec(args).
 		Stdout(ctx)
 }
 
 // ScanImage builds a deployable from .docker/<name>.dockerfile and scans the image with trivy.
+//
+// +cache="never"
 func (m *Sjobod) ScanImage(
 	ctx context.Context,
 	// +defaultPath="/"
@@ -188,6 +200,46 @@ func (m *Sjobod) ScanImage(
 		return "", fmt.Errorf("scan-image: --name is required (the .docker/<stem>.dockerfile stem)")
 	}
 	return m.scanContainer(ctx, m.Image(src, name, "", "", "", nil, ""), severity, ignoreUnfixed)
+}
+
+// fixtureScan reads /images.txt. For each image, the first pass lists what has a fix and the second is the gate.
+const fixtureScan = `rc=0
+scan() { trivy image --quiet --scanners vuln --ignore-unfixed --ignorefile /trivyignore.yaml "$@"; }
+while read -r image; do
+  echo "=== $image"
+  scan --severity HIGH,CRITICAL "$image" || rc=1
+  scan --severity CRITICAL --exit-code 1 "$image" >/dev/null || { echo "!! $image fails the gate"; rc=1; }
+done </images.txt
+exit $rc`
+
+// ScanFixtures scans the images the development services run (deploy/fixtures), none of which is built here.
+//
+// It fails on a CRITICAL advisory that has a fix and that deploy/fixtures/trivyignore.yaml does not excuse. The HIGH ones are
+// only listed: the newest releases carry them too, until their publishers take the fix.
+//
+// +cache="never"
+func (m *Sjobod) ScanFixtures(
+	ctx context.Context,
+	// +ignore=["**/.venv", "**/node_modules", ".git", "**/.svelte-kit", "**/.turbo",
+	//          ".localbin", "**/test-results", "**/playwright-report", "**/coverage",
+	//          "**/storybook-static", "**/build",
+	//          "**/.pytest_cache", "**/__pycache__", "**/.ruff_cache", ".claude/worktrees"]
+	// +defaultPath="/"
+	// +optional
+	src *dagger.Directory,
+) (string, error) {
+	images, err := m.chartsBase(src).
+		WithExec([]string{"bash", "-c", "set -o pipefail; bash scripts/fixtures.sh --images | sort -u"}).
+		Stdout(ctx)
+	if err != nil {
+		return "", err
+	}
+	return m.trivyBase().
+		WithNewFile("/images.txt", images).
+		WithMountedFile("/trivyignore.yaml", src.File("deploy/fixtures/trivyignore.yaml")).
+		With(scanAgain).
+		WithExec([]string{"sh", "-c", fixtureScan}).
+		Stdout(ctx)
 }
 
 // sbomContainer is the CycloneDX SBOM of a built image.

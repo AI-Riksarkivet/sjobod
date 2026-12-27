@@ -1,0 +1,9 @@
+# The CRITICAL advisories `dagger call scan-fixtures` finds and does not fail on, each with the reason and the date it is
+# judged again. `expired_at` ends the exception.
+vulnerabilities:
+  - id: CVE-2025-68121
+    paths: ["usr/local/bin/gosu"]
+    statement: >-
+      Certificate checks when a TLS session is resumed. gosu changes the user the postgres image starts as, and opens no
+      connection.
+    expired_at: 2027-06-30

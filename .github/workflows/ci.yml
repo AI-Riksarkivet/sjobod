@@ -104,7 +104,7 @@ jobs:
         run: dagger call scan-secrets
 
   # Nightly, because each image must be built first. It finds the advisories no lockfile shows, those of the base image's own
-  # packages. An advisory with no fix yet does not fail it. The development fixture's image, bus-signer, is not scanned.
+  # packages. An advisory with no fix yet does not fail it.
   supply-chain-images:
     name: supply-chain-image-${{ matrix.image }}
     if: github.event_name == 'schedule'
@@ -112,7 +112,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [rest-catalog, frontend, operator]
+        image: [rest-catalog, frontend, operator, bus-signer]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/dagger
@@ -123,6 +123,18 @@ jobs:
         env:
           DAGGER_NO_NAG: "1"
         run: dagger call scan-image --name=${{ matrix.image }}
+
+  # The images the development services run, which others build. Nightly, because an advisory comes without a change here.
+  supply-chain-fixtures:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/dagger
+      - name: dagger call scan-fixtures
+        env:
+          DAGGER_NO_NAG: "1"
+        run: dagger call scan-fixtures
 
   ms-authz:
     runs-on: ubuntu-latest
