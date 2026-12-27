@@ -140,7 +140,7 @@
 	{:else}
 		<ul class="m-0 flex list-none flex-col gap-1 p-0" aria-label={`Assignees of role ${role.name}`}>
 			{#each assignees as { user, since } (user)}
-				{@const nested = roleIdOf(user)}
+				{const nested = $derived(roleIdOf(user))}
 				<li class="flex flex-wrap items-center gap-2 text-sm" data-testid="assignee">
 					{#if nested !== null}<span>role {roleName(nested)}</span>{/if}
 					<Subject value={user} />
@@ -205,7 +205,7 @@
 	onconfirm={remove}
 >
 	{#snippet children(user)}
-		{@const nested = roleIdOf(user)}
+		{const nested = $derived(roleIdOf(user))}
 		{#if nested === null}<Subject value={user} />{:else}Everyone in role {roleName(nested)}{/if} loses
 		every grant made to the role. Access given to them another way stays.
 	{/snippet}

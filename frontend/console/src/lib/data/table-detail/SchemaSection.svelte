@@ -51,8 +51,8 @@
 			</Table.Header>
 			<Table.Body>
 				{#each lines as { field, path, depth, holds } (path)}
-					{@const description = field.metadata?.description}
-					{@const classification = classificationOf(field)}
+					{const description = $derived(field.metadata?.description)}
+					{const classification = $derived(classificationOf(field))}
 					<Table.Row>
 						<Table.Cell class="whitespace-normal [overflow-wrap:anywhere]">
 							<div class="flex items-start gap-1" style:padding-left="{depth * 1.25}rem">

@@ -302,7 +302,7 @@
 	>
 {/snippet}
 {#snippet figureCell({ row, of }: { row: Row; of: 'rows' | 'size' | 'modified' })}
-	{@const known = figures.get(row.id)?.current}
+	{const known = $derived(figures.get(row.id)?.current)}
 	{#if known === undefined && !read.has(row.id)}
 		<span class="text-muted-foreground">Not read</span>
 	{:else if known === undefined}

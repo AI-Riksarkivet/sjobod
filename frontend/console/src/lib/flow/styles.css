@@ -1,6 +1,6 @@
 /* Svelte Flow's colours, taken from the design system's tokens. Without this sheet its controls and edge labels are
- * white on a dark page. Import it after `@xyflow/svelte/dist/style.css`, both under `layer(base)`, so that Tailwind's
- * utilities win over them.
+ * white on a dark page. Import it after `@xyflow/svelte/style.css`, into that sheet's own layer, `xyflow`, which stands
+ * between Tailwind's `base` and its utilities.
  */
 
 :root {

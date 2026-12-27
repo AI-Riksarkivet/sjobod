@@ -37,7 +37,7 @@
 </script>
 
 {#snippet place(level: Place | undefined, at: number)}
-	{@const href = level && accessHref(scopeOf(page.params), level.kind, level.id)}
+	{const href = $derived(level && accessHref(scopeOf(page.params), level.kind, level.id))}
 	{#if level === undefined || at === 0}
 		this {kind}
 	{:else if href}
@@ -63,7 +63,7 @@
 				</Table.Header>
 				<Table.Body>
 					{#each reach.facts.grants as grant (grant)}
-						{@const ends = endsInWords(grant.expiresAt, Date.now())}
+						{const ends = $derived(endsInWords(grant.expiresAt, Date.now()))}
 						<!-- The flex box goes inside the cell: a cell made a flex box itself is no table cell, and
 									     the row's baselines no longer line up. -->
 						<Table.Row class="hover:bg-transparent">

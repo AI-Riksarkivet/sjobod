@@ -53,12 +53,12 @@
 		>
 			<ul class="m-0 flex min-w-0 list-none flex-col p-0" style:gap="{GAP}px">
 				{#each inputs as input (input.uuid)}
-					{@const chip = {
+					{const chip = $derived({
 						kind: 'table',
 						name: names.get(input.name) ?? input.name,
 						title: catalogPath(input.name),
 						oneLine: true,
-					}}
+					})}
 					<li class="min-w-0">
 						{#if input.standing}
 							<Link
@@ -94,7 +94,7 @@
 				aria-hidden="true"
 			>
 				{#each { length: boxes }, i (i)}
-					{@const y = i * (ROW + GAP) + ROW / 2}
+					{const y = $derived(i * (ROW + GAP) + ROW / 2)}
 					<path
 						d="M0 {y} C {ACROSS / 2} {y} {ACROSS / 2} {height / 2} {ACROSS} {height / 2}"
 						fill="none"

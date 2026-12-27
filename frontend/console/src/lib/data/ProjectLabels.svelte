@@ -347,7 +347,7 @@
 </ConfirmByName>
 
 {#if renaming}
-	{@const label = renaming}
+	{const label = $derived(renaming)}
 	<OneFieldDialog
 		title="Rename label {label.name}"
 		explanation="The tables and namespaces that carry it keep it, and show the new name."

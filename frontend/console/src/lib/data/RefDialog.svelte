@@ -147,7 +147,7 @@
 				</Field.Root>
 			{/if}
 			{#if fixedVersion === undefined}
-				{@const label = mode.kind === 'branch' ? 'From version' : 'Version'}
+				{const label = $derived(mode.kind === 'branch' ? 'From version' : 'Version')}
 				<Field.Root {label}>
 					{#snippet children({ id })}
 						<Select

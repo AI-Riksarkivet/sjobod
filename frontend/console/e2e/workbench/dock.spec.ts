@@ -162,7 +162,7 @@ test('a popped-out panel opens styled in its own window, and comes back when it 
 	page,
 	context,
 }) => {
-	// No `page.route` here: with one, Playwright 1.65 holds back the stylesheets of a window opened as `about:blank`, which
+	// No `page.route` here: with one, Playwright 1.66 holds back the stylesheets of a window opened as `about:blank`, which
 	// would then look unstyled.
 	const refused: string[] = [];
 	const watch = (m: { text: () => string }) => {

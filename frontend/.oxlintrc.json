@@ -27,8 +27,9 @@
 		// Every hit is a geometry value computed at runtime, which no utility class can express.
 		"svelte/no-inline-styles": "off",
 		"svelte/require-optimized-style-attribute": "off",
-		// Prefers `{const …}`, newer than the `{@const …}` this repo's Svelte compiles.
-		"svelte/no-at-const-tags": "off",
+		// The plugin's compiler is older than this repo's Svelte and reports its newer codes as unknown. `svelte-check` reports
+		// a code that Svelte itself does not know.
+		"svelte/unknown_code": "off",
 		// Wants the <script> lang attribute omitted; every component here is lang="ts".
 		"svelte/block-lang": "off",
 		"svelte/prefer-svelte-reactivity": "off",

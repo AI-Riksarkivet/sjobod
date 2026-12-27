@@ -5,7 +5,6 @@
 		"interface": true
 	},
 	"ignoreIssues": {
-		"console/tsconfig.json": ["unlisted"],
 		"console/src/lib/api/generated/**": ["types"]
 	},
 	"ignoreBinaries": [
@@ -21,8 +20,7 @@
 			],
 			"playwright": {
 				"config": ["playwright.config.ts", "playwright.live.config.ts", "playwright.pictures.config.ts"]
-			},
-			"includeEntryExports": true
+			}
 		}
 	}
 }

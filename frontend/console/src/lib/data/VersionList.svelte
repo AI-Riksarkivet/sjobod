@@ -58,8 +58,8 @@
 	{@attach showChosen}
 >
 	{#each rows as row (row.version)}
-		{@const tags = tagsOf(row.version)}
-		{@const changed = rowsChanged(row)}
+		{const tags = $derived(tagsOf(row.version))}
+		{const changed = $derived(rowsChanged(row))}
 		<ListRow
 			class="items-start"
 			label={didWords(row)}

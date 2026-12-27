@@ -3,7 +3,7 @@
 # with CONSOLE_CONFIG_FILE.
 
 # Keep this bun at the version of `packageManager` in frontend/package.json and of .dagger/frontend.go.
-FROM oven/bun:1.4.4-debian@sha256:93d5032fe06d163427822dc1598f420363759bb18155c9cc90eb1be05a64a19e AS builder
+FROM oven/bun:1.5.0-debian@sha256:5093ee12bc622d7a9bff71ead39a6f248e68d4161646ed6a208daa9464464709 AS builder
 
 # tini-static, for the runtime stage.
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \

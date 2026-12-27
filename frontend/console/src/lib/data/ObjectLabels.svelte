@@ -126,7 +126,7 @@
 		{#if carried && !carried.ok}
 			<ReadFailed what="The labels" failure={carried} onretry={() => void labelsRead.refresh()} />
 		{:else if carried?.ok}
-			{@const names = Object.keys(carried.data.labels).sort()}
+			{const names = $derived(Object.keys(carried.data.labels).sort())}
 			{#if names.length === 0}
 				<NothingHere>This {kind} carries no label.</NothingHere>
 			{:else}

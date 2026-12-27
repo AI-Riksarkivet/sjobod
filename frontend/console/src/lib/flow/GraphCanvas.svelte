@@ -1,10 +1,3 @@
-<script lang="ts" module>
-	import type { Node } from '@xyflow/svelte';
-
-	/** A node with its size in pixels. A node made anew without it is hidden until Svelte Flow has measured it again. */
-	export type Sized<N extends Node = Node> = N & { measured: { width: number; height: number } };
-</script>
-
 <script lang="ts">
 	// A graph drawn with Svelte Flow, with zoom controls. It fills its parent, which must have a height, or nothing shows.
 	// Declare `nodeTypes` and `edgeTypes` once, because Svelte Flow needs the same object on every render.
@@ -13,7 +6,7 @@
 	import FlowAutoFit from './FlowAutoFit.svelte';
 	import FlowFocus from './FlowFocus.svelte';
 	import FlowKeepInView from './FlowKeepInView.svelte';
-	import { appearance } from '@ui-kit/core/appearance';
+	import type { Sized } from './sized.ts';
 
 	type Props = {
 		nodes: Sized[];
@@ -44,23 +37,19 @@
 		controls = true,
 		...rest
 	}: Props & Record<string, unknown> = $props();
-
-	// Svelte Flow puts the mode on its root as a class, `light` when none is given, and the design system's light colours
-	// follow that class even on a dark page.
-	const colorMode = $derived(appearance.dark ? 'dark' : 'light');
 </script>
 
 <div class="relative h-full w-full" data-slot="graph-canvas">
 	<!-- The Tab key would stop at every node and edge, which Svelte Flow names by their ids; a node that opens something
-	     holds its own link or button. -->
+	     holds its own link or button. A drawing is not edited, so no key deletes the node that was clicked. -->
 	<SvelteFlow
 		bind:nodes
 		bind:edges
 		{nodeTypes}
 		{edgeTypes}
-		{colorMode}
 		nodesFocusable={false}
 		edgesFocusable={false}
+		deleteKey={null}
 		{...rest}
 	>
 		<Background variant={BackgroundVariant.Dots} gap={16} />

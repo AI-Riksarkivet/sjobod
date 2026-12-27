@@ -84,7 +84,7 @@
 	{:else}
 		<ul class="m-0 list-none p-0 text-sm">
 			{#each shown as p (p.project)}
-				{@const at = changed.get(p.project)}
+				{const at = $derived(changed.get(p.project))}
 				<li class="border-border/50 flex items-center gap-3 border-b py-2">
 					<KIND_ICONS.project size={14} class="text-muted-foreground shrink-0" aria-hidden="true" />
 					<Link

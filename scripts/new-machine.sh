@@ -17,7 +17,7 @@ have() { command -v "$1" >/dev/null 2>&1; }
 # This runs before the repository is cloned, so it carries its own pins. bun's version is the packageManager of
 # frontend/package.json, and its digests come from that release's SHASUMS256.txt. uv's digest is that of
 # https://astral.sh/uv/<version>/install.sh.
-BUN_VERSION="1.4.4"
+BUN_VERSION="1.5.0"
 UV_VERSION="0.14.0"
 PREK_VERSION="0.6.2"
 UV_INSTALLER_SHA256="1cf969be5fcc047c827961e3d01261692caa370a456a3c422cdb1e8baed247f3"
@@ -36,8 +36,8 @@ export PATH="$HOME/.local/bin:$HOME/.bun/bin:$PATH"
 # bun_archive: bun's archive name and digest for this machine, or nothing on an architecture no digest is pinned for.
 bun_archive() {
   case "$(uname -m)" in
-    x86_64) echo "bun-linux-x64 bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c" ;;
-    aarch64) echo "bun-linux-aarch64 baa6bb36f51d6e58561e02bbea825038a9df454f673d6d776e8bbf86f8c7850e" ;;
+    x86_64) echo "bun-linux-x64 a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e" ;;
+    aarch64) echo "bun-linux-aarch64 24f0230bcb70747cf48920197a22ba4e057d67636381a3a764b6a77f7062f159" ;;
   esac
 }
 # fetch_pinned URL SHA256 FILE: save URL as FILE if its digest is SHA256; otherwise remove FILE, say so and fail.

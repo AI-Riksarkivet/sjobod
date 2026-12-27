@@ -8,7 +8,7 @@ import (
 
 // bunImage is the bun the frontend gates run. A bump also moves `packageManager` in frontend/package.json and the
 // builder stage of .docker/frontend.dockerfile.
-const bunImage = "oven/bun:1.4.4-slim@sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4"
+const bunImage = "oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d"
 
 // frontendBase is the bun image with the source and the frontend workspace installed from its lockfile.
 func (m *Sjobod) frontendBase(src *dagger.Directory) *dagger.Container {

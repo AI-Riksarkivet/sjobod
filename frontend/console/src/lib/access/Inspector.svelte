@@ -150,7 +150,7 @@
 			{:else}
 				<ul class="m-0 flex list-none flex-col gap-1 p-0">
 					{#each grants as grant (`${grant.user} ${grant.relation}`)}
-						{@const window = timeBoxLabel(grant.condition, conditions)}
+						{const window = $derived(timeBoxLabel(grant.condition, conditions))}
 						<li class="flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5">
 							<div class="min-w-0">
 								<HolderName user={grant.user} />

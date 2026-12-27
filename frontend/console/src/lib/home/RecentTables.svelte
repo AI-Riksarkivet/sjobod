@@ -39,7 +39,7 @@
 	{:else}
 		<ul class="m-0 list-none p-0 text-sm" aria-label="Recently changed tables">
 			{#each read.passes as { table, commit } (table)}
-				{@const author = commit.author === null ? null : principalLabel(commit.author)}
+				{const author = $derived(commit.author === null ? null : principalLabel(commit.author))}
 				<li class="border-border/50 flex items-start gap-3 border-b py-2">
 					<KIND_ICONS.table
 						size={14}

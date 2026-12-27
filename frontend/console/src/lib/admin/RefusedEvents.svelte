@@ -144,10 +144,10 @@
 	{#if events.length > 0}
 		<ul class="border-border m-0 list-none border-t p-0" aria-label="Refused events">
 			{#each events as event (event.event_id)}
-				{@const pieces = sentence(event)}
-				{@const shown = { eventId: event.event_id, name: textOf(pieces) }}
-				{@const busy = out.has(event.event_id)}
-				{@const sending = out.get(event.event_id) === 'send'}
+				{const pieces = $derived(sentence(event))}
+				{const shown = $derived({ eventId: event.event_id, name: textOf(pieces) })}
+				{const busy = $derived(out.has(event.event_id))}
+				{const sending = $derived(out.get(event.event_id) === 'send')}
 				<li class="border-border/50 flex items-start gap-4 border-b px-1 py-2 text-sm">
 					<div class="text-muted-foreground min-w-0 flex-1 [overflow-wrap:anywhere]">
 						<p class="m-0 [&_strong]:font-medium"><Sentence {pieces} /></p>

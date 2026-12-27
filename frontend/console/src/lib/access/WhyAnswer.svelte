@@ -37,12 +37,12 @@
 {:else if !answer.ok}
 	<AnswerFailed failure={answer} onretry={() => void read.refresh()} />
 {:else}
-	{@const why = answer.data}
-	{@const { key, role } = why.who}
-	{@const name = role ?? principalLabel(key).text}
-	{@const kind = kindWords(why.place.kind)}
-	{@const href = accessHref(null, why.place.kind, why.place.id)}
-	{@const yaml = yamlOf(why)}
+	{const why = $derived(answer.data)}
+	{const { key, role } = $derived(why.who)}
+	{const name = $derived(role ?? principalLabel(key).text)}
+	{const kind = $derived(kindWords(why.place.kind))}
+	{const href = $derived(accessHref(null, why.place.kind, why.place.id))}
+	{const yaml = $derived(yamlOf(why))}
 	<div class="flex items-start gap-2.5">
 		{#if why.allowed}
 			<CircleCheck class="text-success mt-1 shrink-0" size={20} aria-label="Yes" />

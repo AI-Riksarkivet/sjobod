@@ -1,13 +1,14 @@
+/* Svelte Flow's sheet comes with its own layer, `xyflow`: over Tailwind's reset, and under its utilities. */
+@layer theme, base, xyflow, components, utilities;
 @import 'tailwindcss';
 /* Carries its own `@source`, so Tailwind finds the package's classes in node_modules. */
 @import '@ui-kit/core/styles.css';
-/* Vendor sheets go under `base` so Tailwind utilities win over them. */
-@import '@xyflow/svelte/dist/style.css' layer(base);
-/* After the vendor sheet, whose `--xy-*` defaults it overrides. */
-@import './lib/flow/styles.css' layer(base);
+@import '@xyflow/svelte/style.css';
+/* In the same layer and after the vendor sheet, so that its rules win over the vendor's. */
+@import './lib/flow/styles.css' layer(xyflow);
 
-/* Imported here and not by the workbench's route, so a popout window, which copies the page's stylesheets
-   when it opens, finds them loaded. */
+/* Under `base`, so that Tailwind's utilities win over it. Imported here and not by the workbench's route, so a popout
+   window, which copies the page's stylesheets when it opens, finds them loaded. */
 @import 'horizon-layout/horizon-layout.css' layer(base);
 @import '@ui-kit/core/styles/horizon-layout.css' layer(base);
 

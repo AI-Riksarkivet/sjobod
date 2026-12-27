@@ -114,6 +114,8 @@
 				>
 			</div>
 		{:else if shows === 'sound'}
+			<!-- The reader opened this file to hear or see it. -->
+			<!-- svelte-ignore a11y_autoplay -->
 			<audio
 				controls
 				autoplay
@@ -124,7 +126,7 @@
 				onerror={() => (broken = true)}
 			></audio>
 		{:else}
-			<!-- svelte-ignore a11y_media_has_caption -->
+			<!-- svelte-ignore a11y_media_has_caption, a11y_autoplay -->
 			<video
 				controls
 				autoplay

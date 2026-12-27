@@ -62,14 +62,14 @@
 	onconfirm={takeBack}
 >
 	{#snippet children(grant)}
-		{@const holders = listUsers({ object: grant.object, relation: grant.relation })}
+		{const holders = $derived(listUsers({ object: grant.object, relation: grant.relation }))}
 		<HolderName user={grant.user} /> loses what this grant gives. What another grant, a role or a level
 		above gives them stays.
 		<span class="mt-2 block">
 			{#if holders.current === undefined}
 				Counting who holds it here…
 			{:else if holders.current.ok}
-				{@const { users, truncated } = holders.current.data}
+				{const { users, truncated } = $derived(holders.current.data)}
 				{truncated ? 'At least ' : ''}{plural(
 					users.length,
 					'person or account',

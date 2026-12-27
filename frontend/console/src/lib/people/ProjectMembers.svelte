@@ -150,7 +150,7 @@
 </script>
 
 {#snippet who(user: string)}
-	{@const role = roleIdOf(user)}
+	{const role = $derived(roleIdOf(user))}
 	{#if role === null}
 		<Subject value={user} />
 	{:else}
@@ -186,8 +186,8 @@
 			</Table.Header>
 			<Table.Body>
 				{#each members as m (`${m.user} ${m.relation}`)}
-					{@const git = managedByGit(m)}
-					{@const to = other(m.relation)}
+					{const git = $derived(managedByGit(m))}
+					{const to = $derived(other(m.relation))}
 					<Table.Row data-testid="member-row">
 						<Table.Cell>{@render who(m.user)}</Table.Cell>
 						<Table.Cell>{capitalised(m.relation)}</Table.Cell>
@@ -275,7 +275,7 @@
 	onconfirm={makeAsked}
 >
 	{#snippet children({ member, to })}
-		{@const role = roleIdOf(member.user)}
+		{const role = $derived(roleIdOf(member.user))}
 		{#if role === null}<Subject value={member.user} />{:else}Everyone in role {roleNames.get(role) ?? role}{/if}
 		{#if to === 'admin'}
 			can then manage its people, roles and warehouses, and read, change and drop every table in it.

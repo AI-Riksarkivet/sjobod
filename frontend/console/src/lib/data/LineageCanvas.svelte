@@ -28,7 +28,7 @@
 	import { page } from '$app/state';
 	import { leafSegment, parentNamespace } from '#lib/api/identifiers.ts';
 	import { catalogPath } from '#lib/catalog-trail.ts';
-	import { arrange, GraphCanvas, type Sized } from '#lib/flow/index.ts';
+	import { arrange, GraphCanvas, sized, type Sized } from '#lib/flow/index.ts';
 	import { shortMoment } from '#lib/moment.ts';
 	import { principalLabel } from '#lib/remote/principal-names.svelte.ts';
 	import { scopeOf, type tableHref } from '#lib/scope.ts';
@@ -178,7 +178,7 @@
 			...node,
 			type: 'lineage' as const,
 			position: placed.at.get(node.id) ?? { x: 0, y: 0 },
-			measured: { width: node.data.width, height: CHIP_HEIGHT },
+			...sized({ width: node.data.width, height: CHIP_HEIGHT }),
 		})),
 	);
 

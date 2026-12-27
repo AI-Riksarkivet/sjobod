@@ -194,7 +194,7 @@
 				</ToggleGroup.Root>
 			{/if}
 			{#if span}
-				{@const words = spanInWords(span, now)}
+				{const words = $derived(spanInWords(span, now))}
 				<Button variant="secondary" aria-label="Remove {words}" onclick={() => ask({ at: null })}
 					>{words} <X aria-hidden="true" size={14} /></Button
 				>
