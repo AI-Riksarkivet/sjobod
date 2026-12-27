@@ -117,6 +117,7 @@ spec:
       containers:
         - name: openbao
           image: {{ .Values.image }}
+          securityContext: {{- toYaml $rootless | nindent 12 }}
           # The image's entrypoint adds `-config=/openbao/config`.
           args: ["server"]
           env:
