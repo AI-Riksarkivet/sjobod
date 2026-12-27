@@ -173,12 +173,12 @@ def answer_to_the_staged_commit(served: Served, table: str, version: int, *, bra
     """
     ref = f"tree/{branch}/" if branch is not None else ""
     if location is None:
-        location = httpx.post(f"{served.url}/v1/table/{table}/describe", json={"vend_credentials": False}, headers=TOKEN).json()["location"]
+        location = httpx.post(f"{served.url}/v1/table/{table}/describe", json={"vend_credentials": False}, headers=TOKEN, timeout=60).json()["location"]
     pending = staged_manifests(served, location, ref)
     assert len(pending) == 1, f"one staged manifest of {table} awaits its answer, found {pending}: none means the commit landed"
     (staged,) = pending
     request = {"version": version, "manifest_path": staged, **({"branch": branch} if branch is not None else {})}
-    again = httpx.post(f"{served.url}/v1/table/{table}/version/create", json=request, headers=TOKEN)
+    again = httpx.post(f"{served.url}/v1/table/{table}/version/create", json=request, headers=TOKEN, timeout=60)
     body = again.json()
     return again.status_code, body.get("code"), body.get("detail", "")
 
