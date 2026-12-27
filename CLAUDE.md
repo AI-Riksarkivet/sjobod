@@ -82,8 +82,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   finding that adds a guard, wrapper or shim names the failure observed: every finding is fixed, so a false one becomes
   code.
 - **Four facts judge every design, GitOps first (owner, 2026-10-12 and 2026-10-18): GitOps, cloud native,
-  Lance-namespace/table-idiomatic, zero trust, always.** Put them in every agent brief, every mattpocock skill step
-  (`/grill-with-docs`, `/to-spec`, `/to-tickets`, `/implement`, `/tdd`, `/code-review`) and every option, naming the fact
+  Lance-namespace/table-idiomatic, zero trust, always.** Put them in every agent brief, every step of the
+  workflow (§ Agent skills: the interview, the spec, the plan, the build, the review) and every option, naming the fact
   each one meets or breaks, before offering it. **GitOps**: the estate is what git declares. Every object, value,
   identity and policy is rendered from the repo and converges when a reconciler re-applies it (Argo CD applies the
   chart and the tenant resources; the catalog converges the estate's own grants the chart declares, and the Sjöbod
@@ -105,8 +105,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   answer is researched and decided, with the evidence reported; only product scope, risk appetite, priority, facts
   outside the repo and outward-facing actions go to the owner. Justify a design from `lance_docs/`, never from what
   Lakekeeper chose (owner, 2026-10-10). When the owner asks how or whether, answer in plain prose with one
-  recommendation and the next command, not a menu. `/implement`, `/to-spec`, `/to-tickets`, `/grill-with-docs` and
-  `/wayfinder` are started by the owner only.
+  recommendation and the next command, not a menu. An interview, a spec, a plan and a build (§ Agent skills) are
+  started by the owner only, also where the skill behind the step would start by itself.
 - **Delegation** (owner, 2026-10-05): implementer, reviewer and workflow agents run Opus at medium effort
   (no `opus-medium` agent type is defined: `general-purpose` with model `opus` at medium effort); read-only sweeps may use Sonnet. A review round fixes every finding in code the row
   added or changed, LOWs included (owner, 2026-10-26: a LOW parked in a row's own code costs a row later), and parks
@@ -157,7 +157,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 | Goal                         | Command                                                                  |
 | ---------------------------- | ------------------------------------------------------------------------ |
-| First-time setup             | `make install` (= `bun --cwd=frontend install` + `uv sync --all-packages` + git hooks + `make k3s-deps` (subcharts) + `make claude-bootstrap`, which installs the ra-skills and mattpocock plugins) |
+| First-time setup             | `make install` (= `bun --cwd=frontend install` + `uv sync --all-packages` + git hooks + `make k3s-deps` (subcharts) + `make claude-bootstrap`, which installs the plugins `.claude/settings.json` enables) |
 | Build everything             | `make build`                                                             |
 | Run tests (excludes e2e)     | `make test` (= `uv run pytest -m "not e2e" -n 16`)                       |
 | Single Python test           | `uv run pytest services/catalog/tests/<file>.py::test_name`             |
@@ -475,17 +475,30 @@ Key facts that aren't obvious from any single file:
 
 GitHub Issues of this repository, one issue per row (`LH-243: …`), ordered by the pinned `Phase 1 map` issue. See `docs/agents/issue-tracker.md`.
 
-### Workflow (the mattpocock skills, plugin `mattpocock-skills`)
+### Workflow (Addy Osmani's skills, plugin `agent-skills`)
 
-Work moves idea → ship along one path, and `/ask-matt` explains any step. Every step holds its output to the four
-facts in § Engineering principles, GitOps first (GitOps, cloud native, Lance-namespace/table-idiomatic, zero trust):
+Work moves idea → ship along one path. Every step holds its output to the four facts in § Engineering principles, GitOps
+first (GitOps, cloud native, Lance-namespace/table-idiomatic, zero trust). The commands keep their `/agent-skills:`
+prefix: a bare `/plan`, `/review` or `/ship` is Claude Code's own, and its `/ship` opens a pull request.
 
-1. `/grill-with-docs` sharpens an idea by interview and records terms in `CONTEXT.md` and decisions as ADRs.
-2. `/to-spec` writes the spec as an issue; `/to-tickets` splits it into rows with native blocking edges.
-3. `/implement <#row>` builds one row: `/tdd` red-green slices at the seams, the type checker and single test
-   files as it goes, the full suite once, then `/code-review` (Standards and Spec reviewers in parallel; one
-   round, every finding in the row's own code fixed), then a commit. `/clear` between rows.
-4. `/triage` admits rows nobody on the team wrote; `/diagnosing-bugs` takes a hard bug to a red test first.
+1. `/agent-skills:interview-me` sharpens an idea by interview. A term it settles goes into `CONTEXT.md` and a decision
+   into an ADR before the session ends.
+2. `/agent-skills:spec` writes the spec as an issue; `/agent-skills:plan` splits it into rows with native blocking edges.
+3. `/agent-skills:build <#row>` builds one row: red-green slices at the seams, the type checker and single test files as
+   it goes, the full suite once, then `/agent-skills:review` against the row and this file (one round, every finding in
+   the row's own code fixed), then a commit. `/clear` between rows.
+4. Rows nobody on the team wrote come in by `docs/agents/issue-tracker.md` § Triage, and
+   `/agent-skills:debugging-and-error-recovery` takes a hard bug to a red test first.
+
+These skills are written for any project. Where one of them says otherwise, this repository's rule holds:
+
+| The skill says | Here |
+| --- | --- |
+| Write `SPEC.md`, `tasks/plan.md` and `tasks/todo.md` | The spec and its rows are GitHub issues, and the order is the pinned map's. `/agent-skills:build auto`, which needs those files, is not used |
+| A commit per task, a short-lived branch, a pull request | Coherent rows in one commit, straight to `main` (below) |
+| About 80 % unit tests, and a test for every new behaviour | `testing-python` and `sjobod-testing`: integration tests are the keepers, and at most one test per closes-when clause |
+| Report `Nit`, `Optional` and `FYI` findings too | A reviewer lists only what it would block the merge for |
+| Its own way for the frontend, CI, telemetry, security or an API | The skill § Claude Code project config names for that plane comes first, then the `ra-skills` one |
 
 **Every row, whoever works it, follows the collaboration rules in `docs/agents/issue-tracker.md`:**
 

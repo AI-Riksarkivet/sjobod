@@ -30,7 +30,7 @@ Three questions then test its shape:
 
 When your output names a domain concept (in an issue title, a refactor proposal, a hypothesis, a test name), use the term as defined in `CONTEXT.md`. Don't drift to synonyms the glossary explicitly avoids.
 
-If the concept you need isn't in the glossary yet, that's a signal: either you're inventing language the project doesn't use (reconsider) or there's a real gap (note it for `/domain-modeling`).
+If the concept you need isn't in the glossary yet, that's a signal: either you're inventing language the project doesn't use (reconsider) or there's a real gap (propose the term, and write it into `CONTEXT.md` once the owner has settled it). `CONTEXT.md` is a glossary and nothing else: no implementation, no decision.
 
 ## Flag ADR conflicts
 
