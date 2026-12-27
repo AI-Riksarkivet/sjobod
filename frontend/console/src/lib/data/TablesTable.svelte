@@ -150,7 +150,9 @@
 
 	/** Those of the tables listed, and those picked, which may hold no table any more. */
 	const namespaces = $derived(
-		[...new Set([...all.map((r) => r.namespace), ...wantedNamespaces])].sort(),
+		[...new Set([...all.map((r) => r.namespace), ...wantedNamespaces])].sort((a, b) =>
+			a.localeCompare(b),
+		),
 	);
 	/** Whether they are all in one warehouse, which their names then need not say. */
 	const oneWarehouse = $derived(!more && new Set(namespaces.map(warehouseOf)).size === 1);
