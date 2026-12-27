@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mockMe, signIn, takeRights, TOKEN } from './session';
 import { MOCK_CATALOG } from './ports';
 import { pasteSubject } from '../principal-field';
@@ -12,6 +12,8 @@ type Body = Record<string, unknown>;
 
 const GINA = 'dex~gina';
 const OLLE = 'dex~olle';
+/** Last by key, first by name. */
+const ANNA = 'dex~zz';
 const SA = 'kubernetes~system:serviceaccount:sjobod:sjobod-operator';
 const ROLE = '6f1c2b8e-1d2a-4c3b-9e8f-0a1b2c3d4e5f';
 const GIT_ROLE = '0e9d8c7b-6a5f-4e3d-8c2b-1a0f9e8d7c6b';
@@ -39,6 +41,7 @@ const MEMBERS = {
 			since: '2023-12-03T10:15:00Z',
 		},
 		{ user: `user:${OLLE}`, relation: 'admin', managed_by: 'git' },
+		{ user: `user:${ANNA}`, relation: 'member', managed_by: 'git' },
 		{
 			user: 'user:kubernetes~system%3Aserviceaccount%3Asjobod%3Asjobod-operator',
 			relation: 'member',
@@ -48,6 +51,8 @@ const MEMBERS = {
 };
 
 let token: string;
+
+const names = (rows: Locator): Locator => rows.locator('[data-slot="subject-id"]');
 
 const seed = async (page: Page, routes: Record<string, unknown>): Promise<void> => {
 	await page.request.post(`${MOCK_CATALOG}/__mock/seed`, { data: { bearer: token, routes } });
@@ -111,6 +116,7 @@ test.beforeEach(async ({ context, page }, testInfo) => {
 			names: {
 				[GINA]: { display_name: 'Gina Ek', email: 'gina@x.se' },
 				[OLLE]: { display_name: 'Olle Ås', email: null },
+				[ANNA]: { display_name: 'Anna Bo', email: null },
 			},
 		},
 	});
@@ -125,6 +131,7 @@ test('Members lists each principal by name with its key to copy, and adds, chang
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('Members');
 
 	const rows = page.getByTestId('member-row');
+	await expect(names(rows)).toHaveText(['Anna Bo', 'Gina Ek', 'Olle Ås', 'sjobod-operator']);
 	const gina = rows.filter({ hasText: 'Gina Ek' });
 	await expect(gina).toContainText('Member');
 	await expect(

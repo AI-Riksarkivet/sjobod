@@ -52,7 +52,10 @@
 	const members = $derived(
 		answer?.ok
 			? [...answer.data].sort(
-					(a, b) => a.user.localeCompare(b.user) || a.relation.localeCompare(b.relation),
+					(a, b) =>
+						named(a.user).localeCompare(named(b.user)) ||
+						a.user.localeCompare(b.user) ||
+						a.relation.localeCompare(b.relation),
 				)
 			: [],
 	);
