@@ -2,7 +2,15 @@
 # Install the governed stack and its platform fixtures on a kind cluster, then run the e2e suites against it. `make e2e-ci`
 # and the CI job both run this.
 #
-# Safe to run again on an existing cluster. Env overrides: CLUSTER, RELEASE, KEEP_STACK=1.
+# Safe to run again on an existing cluster. What a caller may set:
+#   CLUSTER, RELEASE    the kind cluster and the Helm release, both `sjobod` by default
+#   CATALOG_IMG         the catalog's image as <name>:<tag>, whose tag the operator's image takes too
+#   PUBLISHED_VERSION   install this published release and build nothing; it needs PUBLISHED_CHARTS
+#   PUBLISHED_CHARTS    the registry that release's charts are in, read only with PUBLISHED_VERSION
+#   E2E_SESSIONS        `all` (default: lane, then phase1), `lane`, `phase1` or `cleanup`
+#   E2E_CHAOS           `0` leaves the drills out of the phase1 session
+#   CI                  `true` deletes the cluster when the run ends
+#   KEEP_STACK          `1` keeps the cluster where CI is `true`; elsewhere it is always kept
 set -euo pipefail
 
 CLUSTER="${CLUSTER:-sjobod}"
@@ -310,7 +318,6 @@ echo "   catalog=$c dex=$d"
 [ "$c" = "200" ] && [ "$d" = "200" ] || { echo "!! services never became ready"; exit 1; }
 
 step "6/8 mint the suites' own store identity"
-. "$(dirname "$0")/suites_store_token.sh"
 STORE_TOKEN="$(suites_store_token "$RELEASE")" || { echo "!! could not mint a store token for sjobod-e2e-suites"; exit 1; }
 keep store-token "$STORE_TOKEN"
 

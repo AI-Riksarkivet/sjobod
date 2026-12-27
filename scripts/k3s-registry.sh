@@ -57,4 +57,4 @@ else
   echo "!! the registry fixture is installed but http://localhost:${REG_PORT}/v2/ did not answer"; exit 1
 fi
 
-echo ">> done. Push to localhost:${REG_PORT}/<image>:<tag>; k3s will pull it."
+echo ">> done. Push to 172.17.0.1:${REG_PORT}/<image>:<tag>; k3s pulls it as localhost:${REG_PORT}/<image>:<tag>."

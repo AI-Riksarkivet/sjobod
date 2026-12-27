@@ -17,8 +17,7 @@ dependencies = [
     "aiohttp>=3.14.4",
     "tenacity>=9.1.4",
     "httpx>=0.27",
-    # The S3 client, STS and URI seam (`lakehouse.storage`), which also calls `urllib3` itself for an endpoint whose
-    # certificate it does not verify.
+    # The S3 client, STS and URI seam (`lakehouse.storage`).
     "boto3>=1.35",
     # Floored at the versions the lock carries, so a re-resolution cannot land an older HTTP stack or trust store.
     "urllib3>=2.8.0",

@@ -148,7 +148,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: ./.github/actions/dagger
-      - name: Frontend bun gate — svelte-check + unit + lint + fmt (Dagger)
+      - name: The console's checks (scripts/frontend_check.sh, in Dagger)
         env:
           DAGGER_NO_NAG: "1"
         run: dagger call frontend
@@ -262,7 +262,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: [governance-chain, rustfs-lifecycle, rustfs-provisioning, smoke-rustfs, operator-lane, schema-compat, upgrade-from-previous]
+        lane: [governance-chain, rustfs-lifecycle, rustfs-provisioning, operator-lane, schema-compat, upgrade-from-previous]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:

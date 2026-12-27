@@ -169,7 +169,7 @@ func governedBy(t *testing.T, project, warehouse string) (maintained, bool) {
 	return policy, access.ManagedAccess
 }
 
-func TestManagedAccessAndAProjectsMaintenancePolicyAreGitsToSetAndToTakeAway(t *testing.T) {
+func TestManagedAccessAndTheProjectsMaintenancePolicyAreGitsToSetAndToTakeAway(t *testing.T) {
 	t.Parallel()
 
 	const id = "lane-wh-governed"

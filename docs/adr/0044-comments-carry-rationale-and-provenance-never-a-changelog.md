@@ -33,4 +33,4 @@ cannot catch a changelog of past code decisions, since nothing in the wording se
 ```
 
 Only a reader can tell them apart, so passing the gate is a floor, not conformance. It also has false positives, at least
-one in twenty of what it flags over the whole tree, so its whole-tree count (`--report`) never gates anything.
+one in twenty of what it flags over the whole tree, so it judges only the lines a change adds.

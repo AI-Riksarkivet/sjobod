@@ -467,7 +467,7 @@ Key facts that aren't obvious from any single file:
 - **The code names no reference product** (owner, 2026-11-07: "I don't like you mentioning lakekeeper in code"). A
   comment, docstring, test, chart value or script states the rationale itself; the comparison with Lakekeeper (or any
   catalog the research reads) stays in questions, ADRs, `docs/`, issue bodies and commit messages.
-  `scripts/code_names_no_reference_product.py` enforces it in `make lint` and `dagger call lint`.
+  `scripts/refused_names.py` enforces it in `make lint` and `dagger call lint`.
 
 ## Agent skills
 

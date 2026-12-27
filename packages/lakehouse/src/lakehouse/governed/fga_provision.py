@@ -135,13 +135,13 @@ def _body_changes(incoming: dict[str, str], current: dict[str, str]) -> list[str
 
 
 #: The most models OpenFGA v1.18.3 serves in one page.
-MODEL_PAGE_SIZE: Final = 100
+_MODEL_PAGE_SIZE: Final = 100
 #: A longer history is refused: read as "absent", it would make a writer write.
-MODEL_MAX_PAGES: Final = 400
+_MODEL_MAX_PAGES: Final = 400
 
 
 class ModelHistoryTooLongError(Exception):
-    """The store's model history runs past `MODEL_MAX_PAGES`, so whether it holds a model is unknown.
+    """The store's model history is longer than what is read of it, so whether it holds a model is unknown.
 
     Not an outage: `resolve` waits an outage out, and waiting does not shorten a history.
     """
@@ -279,14 +279,14 @@ async def model_history(
 
     Raises:
         ServiceUnavailableError: The history could not be read, which says nothing about whether the model is there.
-        ModelHistoryTooLongError: The history runs past `MODEL_MAX_PAGES`.
+        ModelHistoryTooLongError: The history is longer than what is read of it.
     """
     wanted = canonical_model(desired)
 
     async def _do_read() -> ModelHistory[AuthorizationModel]:
         history, token = ModelHistory[AuthorizationModel](), ""
-        for _ in range(MODEL_MAX_PAGES):
-            options: dict[str, int | str | dict[str, int | str]] = {"page_size": MODEL_PAGE_SIZE}
+        for _ in range(_MODEL_MAX_PAGES):
+            options: dict[str, int | str | dict[str, int | str]] = {"page_size": _MODEL_PAGE_SIZE}
             if token:
                 options["continuation_token"] = token
             response = await client.read_authorization_models(options=options)
@@ -297,7 +297,7 @@ async def model_history(
             token = response.continuation_token or ""
             if history.carrying is not None or reached or not token:
                 return history
-        raise ModelHistoryTooLongError(f"the store's model history exceeded {MODEL_MAX_PAGES} pages; refusing to read it as absent")
+        raise ModelHistoryTooLongError(f"the store's model history exceeded {_MODEL_MAX_PAGES} pages; refusing to read it as absent")
 
     return await guarded(
         client,
@@ -506,8 +506,6 @@ async def dispose(app: object) -> None:
 
 __all__ = [
     "DEFAULT_TIMEOUT_SECONDS",
-    "MODEL_MAX_PAGES",
-    "MODEL_PAGE_SIZE",
     "RESOLVE_DEADLINE_SECONDS",
     "ModelHistory",
     "ModelHistoryTooLongError",

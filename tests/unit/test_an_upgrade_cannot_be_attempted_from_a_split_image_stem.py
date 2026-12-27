@@ -49,11 +49,13 @@ def test_a_split_stem_is_refused_with_both_tags_named(tmp_path: Path) -> None:
 def test_a_converged_estate_passes_and_says_so(tmp_path: Path) -> None:
     """Two workloads may run `rustfs/rustfs` under different tags, because it is not one of this repository's images.
 
-    The script tells its own images by the registry in front of the name, and `rustfs/` is not one.
+    The script tells its own images by the registry in front of the name, and `rustfs/` is not one. It asks the estate it
+    names, whatever context kubectl has selected: another cluster would pass the check for it.
     """
     fake = tmp_path / "_fake_kubectl_converged.sh"
     fake.write_text(
         "#!/usr/bin/env bash\n"
+        '[ "$1 $2" = "--context default" ] || { echo "asked the selected context: $*" >&2; exit 9; }\n'
         "cat <<'JSON'\n"
         '{"items":[\n'
         '{"metadata":{"name":"sjobod-catalog"},"spec":{"template":{"spec":{"containers":['

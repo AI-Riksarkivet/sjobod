@@ -50,8 +50,8 @@ def test_s3_client_signs_for_the_region_its_caller_names_and_never_the_environme
 
     monkeypatch.setenv("AWS_REGION", "eu-west-1")
 
-    assert s3_client(key_pair=_PASSED, region="eu-north-1").meta.region_name == "eu-north-1"
-    assert s3_client(key_pair=_PASSED).meta.region_name == "us-east-1"
+    assert s3_client(None, key_pair=_PASSED, region="eu-north-1").meta.region_name == "eu-north-1"
+    assert s3_client(None, key_pair=_PASSED).meta.region_name == "us-east-1"
 
 
 #: A pair the environment names, so a request signed with it is told apart from the one the caller passed.
@@ -121,18 +121,6 @@ def test_a_store_client_signs_with_the_pair_it_is_given_and_no_other(
     assert headers["X-Amz-Security-Token"] == "passed-token"
     with pytest.raises(MissingStoreCredentialError, match="key pair"):
         object_client(StorageOptions(options=options))
-
-
-@pytest.mark.parametrize(
-    ("value", "expected"),
-    [pytest.param("http://sjobod", "http://sjobod", id="set"), pytest.param("", "https://s3.eu-north-1.amazonaws.com", id="empty-is-unset")],
-)
-def test_a_client_given_no_endpoint_reads_the_deployments_one_name_and_takes_empty_as_unset(monkeypatch: pytest.MonkeyPatch, value: str, expected: str) -> None:
-    from lakehouse.storage.client import s3_client
-
-    monkeypatch.setenv("SJOBOD_S3_ENDPOINT_URL", value)
-
-    assert s3_client(key_pair=_PASSED, region="eu-north-1").meta.endpoint_url == expected
 
 
 def test_a_store_client_is_built_from_a_key_pair_holding_both_halves_and_from_nothing_else() -> None:

@@ -16,32 +16,6 @@ const rustfsImage = "rustfs/rustfs:1.0.3@sha256:9ca9559533b537d10482fe923288b676
 // with `Permission denied (os error 13)`.
 const rustfsUser = "rustfs"
 
-// SmokeRustfs runs scripts/smoke_rustfs.py, `lakehouse.storage` configured by environment variables alone, against a
-// RustFS service.
-func (m *Sjobod) SmokeRustfs(
-	ctx context.Context,
-	// +defaultPath="/"
-	// +optional
-	src *dagger.Directory,
-) (string, error) {
-	rustfs := dag.Container().
-		From(rustfsImage).
-		WithEnvVariable("RUSTFS_ACCESS_KEY", "rustfsadmin").
-		WithEnvVariable("RUSTFS_SECRET_KEY", "rustfsadmin").
-		WithExposedPort(9000).
-		AsService()
-
-	return m.base(src).
-		WithServiceBinding("rustfs", rustfs).
-		WithEnvVariable("SJOBOD_S3_ENDPOINT_URL", "http://rustfs:9000").
-		WithEnvVariable("AWS_ACCESS_KEY_ID", "rustfsadmin").
-		WithEnvVariable("AWS_SECRET_ACCESS_KEY", "rustfsadmin").
-		WithEnvVariable("SJOBOD_S3_INSECURE", "1").
-		WithEnvVariable("SJOBOD_SMOKE_BUCKET", "sjobod-rustfs-smoke").
-		WithExec([]string{"uv", "run", "--no-sync", "python", "scripts/smoke_rustfs.py"}).
-		Stdout(ctx)
-}
-
 // RustfsProvisioning runs the `rustfs_provisioning` tests, which need what moto does not enforce (policies, sessions,
 // quotas, bucket events), against a RustFS service that takes its root pair from files, as the fixture's does.
 func (m *Sjobod) RustfsProvisioning(

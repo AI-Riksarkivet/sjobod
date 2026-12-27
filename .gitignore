@@ -13,9 +13,8 @@ build/
 uv-cache/
 .python-version-local
 .env
-# Secrets that must never be committed: any env file but the documented example, and key material.
+# Secrets that must never be committed: env files and key material.
 .env.*
-!.env.example
 *.pem
 *.key
 
@@ -26,19 +25,11 @@ node_modules/
 # Zensical docs build output
 site/
 
-# Local SQLite catalog + manifest dump (built by scripts/{build,sync,count}_*.py)
-.cache/
-batches.db
-scripts/batch_ids.txt
-
 .localbin
 
 # playwright-cli skill scratch logs (tool artifacts, not source)
 .playwright-cli/
 test-results/
-
-# Browser-verification screenshots (scripts/verify_*.mjs) — evidence, not source
-docs/audits/shots/
 
 # Turborepo
 .turbo

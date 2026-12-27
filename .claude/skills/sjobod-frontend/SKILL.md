@@ -107,9 +107,9 @@ fetched from GitHub at the commit `bun.lock` records, compiled from source), the
 | `bun --cwd=frontend run lint` / `fmt:check` | oxlint / rsvelte-fmt in the console |
 | `bun --cwd=frontend run knip` | the whole JS graph at once (`knip.json`) |
 | `bun --cwd=frontend run test:e2e` | the console's Playwright suite, which builds the app |
-| `make frontend-check` | check, lint, fmt:check, test and knip |
+| `make frontend-check` | check, lint, fmt:check, test and knip (`scripts/frontend_check.sh`): every one runs, and it fails if any did |
 | `bunx playwright test --config playwright.live.config.ts` in `frontend/console` | the console of an installed lakehouse, with nothing mocked (`e2e/live/`): two people of the development Dex sign in, and one shares a table with the other. `scripts/e2e_stack.sh` runs it at the end of its `lane` sessions |
-| CI | `dagger call frontend` (check, test, lint, fmt:check, every one run and the job failing if any did), `web-e2e` (`test:e2e`) and `e2e-stack (lane)` |
+| CI | `dagger call frontend` (the same script), `web-e2e` (`test:e2e`) and `e2e-stack (lane)` |
 
 Lint is **oxlint** (`svelte/require-each-key: error`, `svelte/no-reactive-reassign: error`,
 `svelte/no-navigation-without-resolve: error`, via `@rsvelte/oxlint-plugin`);

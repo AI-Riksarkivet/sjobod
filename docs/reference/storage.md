@@ -13,7 +13,8 @@ from: a workload's sources and sinks live in that workload, outside the lakehous
 
 ## S3 client (`s3_client`)
 
-`s3_client(endpoint=None, *, key_pair)` builds a boto3 client for any S3-compatible store:
+`s3_client(endpoint, *, key_pair, region=None)` builds a boto3 client for any S3-compatible store; an `endpoint` of
+`None` is AWS's own for the region, whatever endpoint the environment names:
 
 - **path-style addressing** (required by RustFS unless its server domains are set),
 - s3v4 signing, adaptive retries,
@@ -27,8 +28,8 @@ because botocore and pyarrow would otherwise sign with their default chain (envi
 profiles, a credential process, container or instance metadata). Every client is built from one boto3 session that reads
 no profile and no shared file, so no `AWS_PROFILE` or config file the environment names changes what a client is.
 
-**TLS precedence:** a custom CA (`SJOBOD_S3_CA_BUNDLE`) wins; else insecure (`SJOBOD_S3_INSECURE` set to
-`1`/`true`/`yes`) sets `verify=False` and silences urllib3 warnings; else system trust.
+**TLS:** the store and its STS are verified against the CA file `SJOBOD_S3_CA_BUNDLE` names. Where it names none, botocore
+takes the file `AWS_CA_BUNDLE` or `REQUESTS_CA_BUNDLE` names, or else its own roots. No setting turns the check off.
 
 ## Listing and errors
 

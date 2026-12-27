@@ -128,8 +128,7 @@ The lakehouse runs no workflow engine and no sidecar (ADR 0154, ADR 0207). A nee
 
 A new capability that seems to need a framework is built on one of these seams, or on a library that solves it, never
 on a sidecar.
-Code that names Dapr fails `make lint` (`scripts/the_lakehouse_runs_no_dapr.py`), and ruff `TID251` and `.importlinter` refuse
-its import.
+Code that names Dapr fails `make lint` (`scripts/refused_names.py`), and ruff `TID251` and `.importlinter` refuse its import.
 
 ## Hard invariants (the gotchas)
 

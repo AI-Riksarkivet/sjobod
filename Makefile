@@ -1,4 +1,4 @@
-.PHONY: audit-schema audit-schema-check openlineage-models openlineage-models-check k3s-extra-values-check fga-store-check sbom registry-gc dagger-gc dev-gc help install build test lint lint-imports fmt clean typecheck knip comment-gate check coverage fga-test ci dev dev-k3s frontend-build frontend-check docs-pictures console-image claude-bootstrap k3s-install k3s-fixtures k3s-deps k3s-build k3s-up k3s-values k3s-values-check helm-history helm-rollback k3s-down k9s bootstrap dev-registry prod-render-check chart-docs chart-docs-check alert-rules-check alert-rules-drill audit smoke-rustfs rustfs-lifecycle rustfs-provisioning schema-compat upgrade-from-previous backup-restore governance-chain nats-auth release-handoff go-fmt operator-check operator-lane k3s-operator k3s-tenants scan-config scan-secrets scan-image seed-dev maintain-due e2e-isolation e2e-container-deletes e2e-fga-model
+.PHONY: audit-schema audit-schema-check openlineage-models openlineage-models-check k3s-extra-values-check sbom registry-gc dagger-gc dev-gc help install build test lint lint-imports fmt clean typecheck knip comment-gate check coverage fga-test ci dev dev-k3s frontend-build frontend-check docs-pictures console-image claude-bootstrap k3s-install k3s-fixtures k3s-deps k3s-build k3s-up k3s-values k3s-values-check helm-history helm-rollback k3s-down k9s bootstrap dev-registry prod-render-check chart-docs chart-docs-check alert-rules-check alert-rules-drill audit rustfs-lifecycle rustfs-provisioning schema-compat upgrade-from-previous backup-restore governance-chain nats-auth release-handoff go-fmt operator-check operator-lane k3s-operator k3s-tenants scan-config scan-secrets scan-image maintain-due e2e-isolation e2e-container-deletes e2e-fga-model
 
 help:
 	@echo "Targets:"
@@ -87,17 +87,7 @@ test: $(OPENFGA_BIN) $(POSTGRES_STAMP) $(OPENBAO_BIN)
 	uv run pytest -m "not e2e" $(PYTEST_PARALLEL)
 
 lint: $(SHELLCHECK_BIN)
-	uv run ruff check .
-	SHELLCHECK=$(SHELLCHECK_BIN) bash scripts/shellcheck.sh
-	uv run python scripts/lakehouse_names_no_client.py
-	uv run python scripts/code_names_no_reference_product.py
-	uv run python scripts/the_repository_names_no_institution.py
-	uv run python scripts/the_former_name_is_gone.py
-	uv run python scripts/the_lakehouse_runs_no_dapr.py
-	uv run python scripts/one_audit_writer.py
-	uv run yamllint --strict chart deploy operator/charts
-	uv run python scripts/every_ci_lane_has_a_make_target.py
-	uv run python scripts/every_e2e_suite_runs_in_a_lane.py
+	SHELLCHECK=$(SHELLCHECK_BIN) bash scripts/lint.sh
 	bun --cwd=frontend run lint
 
 # The import contracts in `.importlinter`, then those a workspace member declares in its own pyproject.toml.
@@ -191,9 +181,6 @@ chart-docs: ## Regenerate chart/README.md and chart/values.schema.json from valu
 
 chart-docs-check: ## Fail when chart/README.md or values.schema.json is stale, or a chart value has no `# --` description
 	@bash scripts/chart_docs.sh --check
-
-fga-store-check: ## Check that the running store holds this repository's authorization model (needs a cluster)
-	@bash scripts/fga-store-check.sh
 
 # `model.fga` is the source, `model.fga.yaml` holds its tests, and the services read `model.json`. Validation comes first,
 # because `model transform` writes JSON for an invalid model too (fga v0.9.0).
@@ -328,25 +315,18 @@ frontend-build:       # production-build the console
 	bun --cwd=frontend run build
 
 frontend-check:       # svelte-check, lint, format, unit tests and knip over the console
-	bun --cwd=frontend run check && bun --cwd=frontend run lint && bun --cwd=frontend run fmt:check && \
-	  bun --cwd=frontend run test && bun --cwd=frontend run knip
+	bash scripts/frontend_check.sh
 
 # On the ports of the console's browser suite, so the two cannot run at once.
 docs-pictures: frontend-build ## Take the documentation's pictures of the built console, on the browser suite's mocks (docs/assets/console)
 	cd frontend/console && bunx playwright test --config playwright.pictures.config.ts
 
-# ---- dev seeding -----------------------------------------------------------
-seed-dev: ## Seed the dev estate's projects, warehouses, namespaces and grants through the catalog (needs a running cluster; TOKEN_FILE=<bearer file> when auth is on)
-	uv run python scripts/seed_estate.py $(if $(TOKEN_FILE),--token-file $(TOKEN_FILE),)
-
+# ---- due maintenance -------------------------------------------------------
 # For an estate with no scheduled maintenance job, which its operators bring themselves (docs/MAINTENANCE-JOBS.md).
 maintain-due: ## Run every due table's maintenance jobs in order, as the person whose bearer TOKEN_FILE holds (ONLY=<namespace> to narrow)
 	uv run python scripts/maintain_due_tables.py $(if $(TOKEN_FILE),--token-file $(TOKEN_FILE),) $(if $(ONLY),--only $(ONLY),)
 
-# ---- rustfs (S3-compatible object storage) smoke ---------------------------
-smoke-rustfs: ## lakehouse.storage and pylance against a RustFS server
-	$(DAGGER) call smoke-rustfs
-
+# ---- Dagger lanes over the store, the schema and the release ---------------
 rustfs-lifecycle: ## The catalog's lifecycle e2e with its tables on RustFS
 	$(DAGGER) call rustfs-lifecycle
 
@@ -364,7 +344,6 @@ backup-restore: ## The estate backed up, its stores lost, and restored by script
 rustfs-provisioning: ## The store's identities and policies against a RustFS server: the provisioning hook, a reclaim session and a writer's session
 	$(DAGGER) call rustfs-provisioning
 
-# `dagger call governance-chain --demo` prints a walkthrough on the same stack.
 governance-chain: ## Authorization, provenance and lineage e2e, with tokens from Dex
 	$(DAGGER) call governance-chain
 
@@ -521,7 +500,7 @@ k3s-images-check: ## Check that every running pod's own images are the ones depl
 k3s-stem-check: ## Refuse an upgrade while any image stem runs more than one tag
 	@# The chart takes one tag per image stem, so an upgrade would silently revert a workload that `kubectl set image` had
 	@# moved to another tag.
-	@KUBECONFIG=$(KUBECONFIG) RELEASE_NAMESPACE=$(RELEASE_NAMESPACE) ./scripts/k3s-pins.sh --check-only
+	@KUBECONFIG=$(KUBECONFIG) SJOBOD_EXPECT_CONTEXT=$(K3S_CONTEXT) RELEASE_NAMESPACE=$(RELEASE_NAMESPACE) ./scripts/k3s-pins.sh --check-only
 
 k3s-pins: ## Set TAGS="<stem>=<tag> ..." in the committed deploy/values-live-pins.yaml, the images the estate runs
 	@# Do not pass $(KUBECTL) here: it holds an assignment and a command, and the script takes one program name.
@@ -535,7 +514,7 @@ k3s-converge: k3s-values-check ## Move every workload of an image stem to one ta
 	$(HELM) upgrade --install sjobod ./chart --wait --wait-for-jobs --timeout 20m --take-ownership $(K3S_VALUES)
 	@# The check reads every stem, and another one being split does not make this upgrade a failure, so it only reports.
 	@# No backticks in these messages: the shell would run what they hold.
-	@if KUBECONFIG=$(KUBECONFIG) ./scripts/k3s-pins.sh --check-only; then \
+	@if KUBECONFIG=$(KUBECONFIG) SJOBOD_EXPECT_CONTEXT=$(K3S_CONTEXT) RELEASE_NAMESPACE=$(RELEASE_NAMESPACE) ./scripts/k3s-pins.sh --check-only; then \
 	  echo ">> every stem converged — 'make k3s-up' will now pass its own check"; \
 	else \
 	  echo ">> this deploy SUCCEEDED, but another stem is still split (named above)."; \

@@ -59,7 +59,7 @@ def test_a_record_write_on_a_root_naming_no_endpoint_addresses_aws_and_no_endpoi
     """A store the pod's environment names would otherwise receive the record and a request signed with the key pair."""
     from lakehouse.storage.options import object_client
 
-    for name in ("AWS_ENDPOINT_URL", "AWS_ENDPOINT_URL_S3", "SJOBOD_S3_ENDPOINT_URL"):
+    for name in ("AWS_ENDPOINT_URL", "AWS_ENDPOINT_URL_S3"):
         monkeypatch.setenv(name, "http://ambient.example:9000")
     options = StorageOptions(key_pair=S3KeyPair(access_key_id="PAIR", secret_access_key=SecretStr("pair-secret")), options={REGION: "eu-north-1"})
 

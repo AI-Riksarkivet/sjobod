@@ -60,14 +60,17 @@ gave them. [The console](console.md) shows what each page is for.
 
 ### Fill it with something to look at
 
-More demo projects, warehouses, namespaces and grants are optional. The seed goes through the catalog's doors, and the
-estate requires a sign-in, so it needs the estate admin's Dex `id_token` in a file only you can read. Forward the catalog's
-port in another terminal (`SEED_CATALOG_URL` names another address):
+In the console, open the project `default`, then **Warehouses**, and make one with **New warehouse**. On its **Connect** tab
+press **Copy token**, and put the token in a file only you can read. Then run the first three parts of
+[Use Sjöbod from Python](python.md), up to and including "Name the run and its inputs", with these set:
 
 ```bash
-kubectl port-forward svc/sjobod-catalog 2333:2333
-make seed-dev TOKEN_FILE=<file holding the id_token>
+export SJOBOD_CATALOG_URL=http://localhost:8080/api/catalog
+export SJOBOD_TOKEN_FILE=<file holding the token> SJOBOD_WAREHOUSE=<your warehouse>
 ```
+
+The tables `orders` and `totals` then stand under `sales` in your warehouse. The page of `totals` shows its rows, its
+versions, and the job and the table it was made from.
 
 See [Deployment](../architecture/deployment.md) for the prerequisites, the images, how a new build reaches the release
 and the in-cluster loop.

@@ -32,8 +32,8 @@ func (m *Sjobod) frontendBase(src *dagger.Directory) *dagger.Container {
 		WithExec([]string{"bun", "install", "--frozen-lockfile"})
 }
 
-// Frontend runs the console's svelte-check, unit tests, lint and format check. Every gate runs, and the exit is non-zero
-// if any failed. The Playwright suite needs a browser and has a CI job of its own.
+// Frontend runs scripts/frontend_check.sh, as `make frontend-check` does. The Playwright suite needs a browser and has a
+// CI job of its own.
 func (m *Sjobod) Frontend(
 	ctx context.Context,
 	// +defaultPath="/"
@@ -41,11 +41,6 @@ func (m *Sjobod) Frontend(
 	src *dagger.Directory,
 ) (string, error) {
 	return m.frontendBase(src).
-		WithExec([]string{"sh", "-c", `rc=0
-for task in check test lint fmt:check; do
-  echo "== bun run $task"
-  bun run "$task" || { echo "!! $task failed"; rc=1; }
-done
-exit $rc`}).
+		WithExec([]string{"bash", "../scripts/frontend_check.sh"}).
 		Stdout(ctx)
 }

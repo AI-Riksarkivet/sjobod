@@ -6,9 +6,7 @@ import (
 	"dagger/sjobod/internal/dagger"
 )
 
-// Lint runs what `make lint` runs: ruff over the whole tree, the repository's own gates, yamllint and shellcheck.
-//
-// `uv run`, not `uvx`, which resolves the newest ruff instead of the locked one.
+// Lint runs scripts/lint.sh, as `make lint` does.
 func (m *Sjobod) Lint(
 	ctx context.Context,
 	// +defaultPath="/"
@@ -16,19 +14,9 @@ func (m *Sjobod) Lint(
 	src *dagger.Directory,
 ) (string, error) {
 	return m.base(src).
-		WithExec([]string{"uv", "run", "--no-sync", "ruff", "check", "."}).
-		WithExec([]string{"uv", "run", "--no-sync", "ruff", "format", "--check", "."}).
-		WithExec([]string{"uv", "run", "--no-sync", "python", "scripts/lakehouse_names_no_client.py"}).
-		WithExec([]string{"uv", "run", "--no-sync", "python", "scripts/code_names_no_reference_product.py"}).
-		WithExec([]string{"uv", "run", "--no-sync", "python", "scripts/the_repository_names_no_institution.py"}).
-		WithExec([]string{"uv", "run", "--no-sync", "python", "scripts/the_former_name_is_gone.py"}).
-		WithExec([]string{"uv", "run", "--no-sync", "python", "scripts/the_lakehouse_runs_no_dapr.py"}).
-		WithExec([]string{"uv", "run", "--no-sync", "python", "scripts/one_audit_writer.py"}).
-		WithExec([]string{"uv", "run", "--no-sync", "yamllint", "--strict", "chart", "deploy", "operator/charts"}).
-		WithExec([]string{"uv", "run", "--no-sync", "python", "scripts/every_ci_lane_has_a_make_target.py"}).
-		WithExec([]string{"uv", "run", "--no-sync", "python", "scripts/every_e2e_suite_runs_in_a_lane.py"}).
+		WithEnvVariable("UV_NO_SYNC", "1").
 		WithFile("/usr/local/bin/shellcheck", dag.Container().From(shellcheckImage).File("/bin/shellcheck")).
-		WithExec([]string{"bash", "scripts/shellcheck.sh"}).
+		WithExec([]string{"bash", "scripts/lint.sh"}).
 		Stdout(ctx)
 }
 

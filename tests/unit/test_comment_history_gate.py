@@ -115,8 +115,8 @@ def test_the_worktree_mode_judges_an_untracked_file_whole(gate: ModuleType, repo
     assert gate.main(["--worktree"]) == 1
 
 
-def test_a_path_that_is_not_a_file_is_refused_rather_than_passed(gate: ModuleType, repo: Path) -> None:
-    assert gate.main(["--paths", str(repo / "absent.py")]) == 2
+def test_a_diff_that_does_not_exist_is_refused_rather_than_passed(gate: ModuleType, repo: Path) -> None:
+    assert gate.main(["--diff", str(repo / "absent.diff")]) == 2
 
 
 @pytest.mark.parametrize(
