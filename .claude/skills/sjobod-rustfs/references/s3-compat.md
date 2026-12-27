@@ -1,7 +1,6 @@
 # The S3 surface Sjöbod uses on RustFS
 
-Status words: **measured** (Sjöbod's live runs, on 1.0.7 where a row names no version;
-`scripts/rustfs_sts_measure.py`), **gated** (in RustFS's own s3-tests list at
+Status words: **measured** (Sjöbod's live runs, on 1.0.7 where a row names no version), **gated** (in RustFS's own s3-tests list at
 `rustfs@1.0.7:scripts/s3-tests/implemented_tests.txt`), **source** (read, not run), **open** (neither).
 
 | Operation | Who uses it in Sjöbod | Status | Evidence |
@@ -17,7 +16,7 @@ Status words: **measured** (Sjöbod's live runs, on 1.0.7 where a row names no v
 | DeleteObjects (≤1,000 keys) | warehouse purge, each key with its `VersionId` off ListObjectVersions (`lakehouse.storage.stored_objects.delete_every_version`), maintenance's purge, version expiry and base reclaim (`lakehouse.storage.stored_objects.delete_objects`) | gated; purge not measured | limit `rustfs@1.0.7:rustfs/src/app/object/delete.rs:546-549` |
 | CreateBucket / DeleteBucket | warehouse lifecycle | open (purge path not traced) | `rustfs@1.0.7:crates/ecstore/src/store/bucket.rs:36-86` |
 | STS AssumeRole + session token on every call | no Sjöbod caller (ADR 0170) | measured | `rustfs@1.0.7:rustfs/src/admin/handlers/sts.rs:226-352` |
-| AssumeRoleWithWebIdentity for a ServiceAccount token, the canned policy its `sub` names, an inline session policy | the catalog's own IO and every vend (`vending.mode: web_identity`, ADR 0170) | measured on 1.0.7 (stand-in issuer, `scripts/rustfs_web_identity_measure.py`) | `sts.rs:418-460`; `rustfs@1.0.7:crates/iam/src/federation/mapper.rs:267-308` |
+| AssumeRoleWithWebIdentity for a ServiceAccount token, the canned policy its `sub` names, an inline session policy | the catalog's own IO and every vend (`vending.mode: web_identity`, ADR 0170) | measured by the `rustfs-provisioning` lane (stand-in issuer) | `sts.rs:418-460`; `rustfs@1.0.7:crates/iam/src/federation/mapper.rs:267-308` |
 | HEAD of a missing key under a prefix-scoped policy | Lance probes | measured: 404, where AWS answers 403 to a caller that may not list the whole bucket; `test_head_object_404_with_policy_prefix` is unimplemented | `rustfs@1.0.7:scripts/s3-tests/unimplemented_tests.txt` |
 | Conditional DeleteObject (`If-Match`) | no Sjöbod caller | excluded from the gate | `rustfs@1.0.7:scripts/s3-tests/excluded_tests.txt:138-156` |
 | CopyObject with destination conditions | none | source: parsed and checked; atomicity under contention not traced | `rustfs@1.0.7:rustfs/src/storage/options.rs:491-510` |

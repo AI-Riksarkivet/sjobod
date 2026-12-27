@@ -67,7 +67,7 @@ ALL, read-only root, no privilege escalation, `values.yaml:292-303`). Its README
 The product chart selects the store by `app.kubernetes.io/component: rustfs` on the pod
 (`chart/templates/network-policy.yaml`), dials it at `lance.objectStoreHost` (`<fullname>-rustfs`), and provisions its
 buckets and canned policies through the native admin API from Sjöbod's own image
-(`chart/templates/object-store-provisioning.yaml`, `scripts/rustfs_admin.py`; `provisioning.md`). No `MINIO_*` env in
+(`chart/templates/object-store-provisioning.yaml`, `catalog.object_store`; `provisioning.md`). No `MINIO_*` env in
 the pod: RustFS maps an allowlist of them silently when the canonical name is unset
 (`rustfs@1.0.7:crates/utils/src/envs.rs:715-730`).
 

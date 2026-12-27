@@ -98,8 +98,8 @@ GitOps first: GitOps, cloud native, Lance-namespace/table-idiomatic, zero trust 
   no `authorization_endpoint` (`rustfs@1.0.7:crates/iam/src/oidc/provider.rs:111-160,450-461`). With an explicit
   `..._ISSUER`, discovery is fetched from `..._CONFIG_URL` and the discovered `issuer` must equal the explicit one
   (`provider.rs:573-663`), which is how the store reads Sjöbod's issuer mirror (k3s answers discovery only to a bearer)
-  while verifying tokens whose `iss` is the cluster's. Measured on 1.0.7 with a stand-in issuer, 20 of 20
-  (`scripts/rustfs_web_identity_measure.py`): the catalog-subject token is issued a session bounded by
+  while verifying tokens whose `iss` is the cluster's. The `rustfs-provisioning` lane proves it with a
+  stand-in issuer (`tests/e2e-py/test_the_store_grants_a_session_only_to_a_token_it_was_told_to_trust.py`): the catalog-subject token is issued a session bounded by
   its canned policy and the session policy; another account's, a same-named account in another namespace, another
   audience's, an expired, a forged and another issuer's token are refused.
 - Outbound OIDC discovery/JWKS goes through an egress guard that refuses loopback, private, shared and reserved

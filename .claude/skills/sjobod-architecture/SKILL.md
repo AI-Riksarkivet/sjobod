@@ -44,7 +44,8 @@ service, and `.importlinter` forbids the library from importing any service (ADR
 **Python services** (2): `catalog` (`:2333`) and `maintenance` (`:8001`, its probes; one process, `python -m
 maintenance.worker`) — the lakehouse, one image (`.docker/rest-catalog.dockerfile`) run with two commands; the same
 image runs the catalog's schema command, `python -m catalog.schema migrate` (the release's migration Job, as the
-migrator role) and `python -m catalog.schema wait` (each catalog pod's init step).
+migrator role) and `python -m catalog.schema wait` (each catalog pod's init step), and the store's provisioning,
+`python -m catalog.object_store` (the chart's `object-store-provisioning` hook).
 
 **JS workspace members** (1): the console. Its design system, `@ui-kit/core` (`sjobod-styling`), is a dependency read
 from source, not a member. Code with one consumer lives in that consumer (ADR 0201): the console holds its shell
@@ -105,7 +106,7 @@ and maintenance both open one (ADR 0224, ADR 0230); the schema is the catalog's,
 SQLModel tables of schema `sjobod`) and `catalog.core.schema` (the image's revision, the start check, `migrate` and
 `wait`), with a table maintenance reads too (`lakehouse.records.maintenance_policies.PolicyRow`) in the library; the
 Alembic revisions are `catalog.migrations.versions.r<NNNN>_<what>` (a module name import-linter can read) and the
-command is `catalog.schema`. A new top-level module names its layer there, and a type two layers share lives in the
+command is `catalog.schema`, beside `catalog.object_store`, which provisions the development store. A new top-level module names its layer there, and a type two layers share lives in the
 lower one. A subpackage that holds one module per job (the catalog's `services.tables` and `api.authz`) keeps its own
 order in a `containers` contract beside it, and its `__init__` re-exports nothing: a caller imports the module that
 defines the name.

@@ -17,7 +17,8 @@ const rustfsImage = "rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085
 const rustfsUser = "rustfs"
 
 // RustfsProvisioning runs the `rustfs_provisioning` tests, which need what moto does not enforce (policies, sessions,
-// quotas, bucket events), against a RustFS service that takes its root pair from files, as the fixture's does.
+// quotas, bucket events), against a RustFS service that takes its root pair from files and trusts an issuer, as the
+// fixture's does. The tests mint the tokens the store must refuse, so they hold the stand-in issuer's key.
 func (m *Sjobod) RustfsProvisioning(
 	ctx context.Context,
 	// +defaultPath="/"
@@ -35,8 +36,8 @@ func (m *Sjobod) RustfsProvisioning(
 	}
 	// RustFS 1.0.7 refuses a bucket's event configuration while it has no notify target.
 	bus := dag.Container().From(natsImage).WithExposedPort(4222).AsService()
-	store := dag.Container().
-		From(rustfsImage).
+	identity := m.laneIdentity(src)
+	store := trustingLaneIssuer(dag.Container().From(rustfsImage), identity.Issuer).
 		WithServiceBinding("bus", bus).
 		WithNewFile("/run/secrets/rustfs/access_key", "rustfsadmin").
 		WithMountedSecret("/run/secrets/rustfs/secret_key", rootSecret, dagger.ContainerWithMountedSecretOpts{Owner: rustfsUser}).
@@ -58,6 +59,9 @@ func (m *Sjobod) RustfsProvisioning(
 		WithEnvVariable("SJOBOD_RUSTFS_PROVISIONING_ENDPOINT", "http://rustfs:9000").
 		WithEnvVariable("SJOBOD_RUSTFS_PROVISIONING_ROOT_ACCESS_KEY", "rustfsadmin").
 		WithEnvVariable("SJOBOD_RUSTFS_PROVISIONING_ROOT_SECRET_FILE", "/run/secrets/rustfs/secret_key").
+		WithDirectory("/issuer-keys", identity.Keys).
+		WithEnvVariable("SJOBOD_RUSTFS_PROVISIONING_ISSUER_KEYS", "/issuer-keys").
+		WithEnvVariable("SJOBOD_RUSTFS_PROVISIONING_ISSUER", laneIssuer).
 		// `--require-live` fails the lane on a skipped test.
 		WithExec([]string{
 			"uv", "run", "--no-sync", "pytest",
@@ -65,6 +69,7 @@ func (m *Sjobod) RustfsProvisioning(
 			"tests/e2e-py/test_a_reclaim_session_deletes_one_tables_bytes_and_nothing_else.py",
 			"tests/e2e-py/test_the_storage_probe_finds_rustfs_refusing_a_writer_the_final_manifest.py",
 			"tests/e2e-py/test_a_writers_session_rewrites_a_table_holding_external_blob_pointers.py",
+			"tests/e2e-py/test_the_store_grants_a_session_only_to_a_token_it_was_told_to_trust.py",
 			"tests/e2e-py/test_the_store_answers_maintenance_which_buckets_send_store_events.py",
 			"tests/e2e-py/test_the_catalog_takes_only_a_bucket_marked_for_its_warehouse.py",
 			"tests/e2e-py/test_maintenance_s3_e2e.py",

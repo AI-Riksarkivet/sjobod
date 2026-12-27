@@ -1,4 +1,4 @@
-"""Create Sjöbod's buckets and store policies on RustFS, as the store's root.
+r"""The command `python -m catalog.object_store`: create Sjöbod's buckets and store policies on RustFS, as the store's root.
 
 The chart's `object-store-provisioning` hook runs this. Each policy is named after a ServiceAccount, and RustFS grants it
 to the token that account projects (ADR 0170), so no user is made. The policies come as arguments, because a mounted
@@ -12,8 +12,8 @@ bucket, and keeps the buckets. Run it only after the pods are replaced: an old p
 
 The root secret is read from a file, since a pod spec or `ps` would show it in the environment or an argument.
 
-    python scripts/rustfs_admin.py --endpoint http://sjobod-rustfs:9000 --root-access-key rustfsadmin \\
-        --root-secret-file /store-root/object-store-secret-key --bucket lance-catalog \\
+    python -m catalog.object_store --endpoint http://sjobod-rustfs:9000 --root-access-key rustfsadmin \
+        --root-secret-file /store-root/object-store-secret-key --bucket lance-catalog \
         --policy 'system:serviceaccount:default:sjobod-sa-catalog={"Version": "2012-10-17", "Statement": [...]}' --prune
 """
 
@@ -24,22 +24,24 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
+from http import HTTPStatus
+from http.client import HTTPException
 from pathlib import Path
-from typing import TYPE_CHECKING
 
-from pydantic import BaseModel, ConfigDict
+from botocore.auth import S3SigV4Auth
+from botocore.awsrequest import AWSRequest
+from botocore.credentials import Credentials
+from pydantic import BaseModel, ConfigDict, SecretStr
 
-
-if TYPE_CHECKING:
-    from collections.abc import Sequence
-
-    from lakehouse.storage.client import S3Client
+from lakehouse.storage.client import DEFAULT_REGION, S3Client, s3_client
+from lakehouse.storage.credential import S3KeyPair
+from lakehouse.storage.errors import BucketExistsError, BucketNotFoundError, ObjectNotFoundError, StorageError, store_call
 
 
 #: Takes plain JSON bodies. The admin API's compatibility alias wants encrypted ones.
 ADMIN_PREFIX = "/rustfs/admin/v3"
-#: RustFS's default signing region.
-REGION = "us-east-1"
 ATTEMPTS = 60
 DELAY_SECONDS = 2.0
 #: RustFS can answer S3 before its IAM store has loaded, and answers admin calls 5xx until then.
@@ -96,6 +98,10 @@ class Plan(BaseModel):
         return documents
 
 
+def _say(line: str) -> None:
+    sys.stdout.write(f"object_store: {line}\n")
+
+
 def _read_secret(path: Path) -> str:
     secret = path.read_text(encoding="utf-8").strip()
     if not secret:
@@ -111,11 +117,9 @@ def _pair(raw: str, flag: str) -> tuple[str, str]:
 
 
 class AdminClient:
-    """RustFS's admin API, signed with the root pair. A 5xx is retried and any other refusal raises `ProvisionError`."""
+    """RustFS's admin API, signed with the root pair. A 5xx or a lost answer is retried, and any other refusal raises `ProvisionError`."""
 
     def __init__(self, endpoint: str, access_key: str, secret_key: str) -> None:
-        from botocore.credentials import Credentials
-
         self._endpoint = endpoint.rstrip("/")
         self._credentials = Credentials(access_key, secret_key)
 
@@ -128,7 +132,7 @@ class AdminClient:
         listing = json.loads(self._call("GET", operation, {}, body=b""))
         if not isinstance(listing, dict):
             raise ProvisionError(f"{operation} answered {type(listing).__name__}, not an object keyed by name")
-        return listing
+        return {str(name): entry for name, entry in listing.items()}
 
     def delete(self, operation: str, query: dict[str, str]) -> None:
         """DELETE one object. One already gone is no error."""
@@ -138,73 +142,75 @@ class AdminClient:
             return
 
     def _call(self, method: str, operation: str, query: dict[str, str], *, body: bytes) -> bytes:
-        from botocore.auth import S3SigV4Auth
-        from botocore.awsrequest import AWSRequest
-
         # RustFS 1.0.7 answers a bare `?` with 400 "failed to decode query".
         url = f"{self._endpoint}{ADMIN_PREFIX}/{operation}" + (f"?{urllib.parse.urlencode(query)}" if query else "")
         for attempt in range(1, ADMIN_ATTEMPTS + 1):
             request = AWSRequest(method=method, url=url, data=body, headers={"Content-Type": "application/json"})
-            S3SigV4Auth(self._credentials, "s3", REGION).add_auth(request)
+            S3SigV4Auth(self._credentials, "s3", DEFAULT_REGION).add_auth(request)
             prepared = urllib.request.Request(url, data=body or None, headers=dict(request.headers.items()), method=method)  # noqa: S310 - the endpoint is the chart's own store
             try:
                 with urllib.request.urlopen(prepared, timeout=30) as response:  # noqa: S310 - as above
-                    return response.read()
+                    return bytes(response.read())
             except urllib.error.HTTPError as exc:
                 # Safe to log: the store's error body does not repeat the request's.
                 detail = exc.read().decode("utf-8", "replace")[:500]
-                if exc.code == 404:
+                if exc.code == HTTPStatus.NOT_FOUND:
                     raise AdminObjectAbsentError(f"{operation} {query} refused: HTTP {exc.code} {detail}") from exc
-                if exc.code < 500 or attempt == ADMIN_ATTEMPTS:
+                if exc.code < HTTPStatus.INTERNAL_SERVER_ERROR or attempt == ADMIN_ATTEMPTS:
                     raise ProvisionError(f"{operation} {query} refused: HTTP {exc.code} {detail}") from exc
-            except urllib.error.URLError as exc:
+            except (OSError, HTTPException) as exc:
                 if attempt == ADMIN_ATTEMPTS:
-                    raise ProvisionError(f"{operation} {query} unreachable: {exc.reason}") from exc
+                    raise ProvisionError(f"{operation} {query} unreachable: {exc}") from exc
             time.sleep(DELAY_SECONDS)
         raise ProvisionError(f"{operation} {query} was not attempted")
 
 
 def _s3(plan: Plan, secret: str) -> S3Client:
-    from pydantic import SecretStr
+    return s3_client(plan.endpoint, key_pair=S3KeyPair(access_key_id=plan.root_access_key, secret_access_key=SecretStr(secret)))
 
-    from lakehouse.storage.client import s3_client
-    from lakehouse.storage.credential import S3KeyPair
 
-    return s3_client(plan.endpoint, key_pair=S3KeyPair(access_key_id=plan.root_access_key, secret_access_key=SecretStr(secret)), region=REGION)
+def _refused(operation: str, exc: StorageError) -> ProvisionError:
+    code = exc.response.get("Error", {}).get("Code")
+    return ProvisionError(f"{operation} refused: {code}" if code else str(exc))
+
+
+@contextmanager
+def _required(operation: str) -> Generator[None]:
+    """Raise every failure of the store inside the block as `ProvisionError`."""
+    try:
+        with store_call(operation):
+            yield
+    except StorageError as exc:
+        raise _refused(operation, exc) from exc
 
 
 def _await_store(client: S3Client) -> None:
     """Wait up to two minutes for a store that is unreachable or answers 5xx. A refusal below 500 fails at once."""
-    from botocore.exceptions import ClientError, HTTPClientError
-    from botocore.exceptions import ConnectionError as StoreUnreachableError
-
     for attempt in range(1, ATTEMPTS + 1):
         try:
-            client.list_buckets()
+            with store_call("ListBuckets"):
+                client.list_buckets()
             return
-        except ClientError as exc:
-            if exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode", 0) < 500:
+        except StorageError as exc:
+            if exc.response and exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode", 0) < HTTPStatus.INTERNAL_SERVER_ERROR:
                 raise ProvisionError(f"the object store refused the root pair: {exc}") from exc
-            failure: Exception = exc
-        except (StoreUnreachableError, HTTPClientError) as exc:
-            failure = exc
-        if attempt == ATTEMPTS:
-            raise ProvisionError(f"the object store never answered after {ATTEMPTS * DELAY_SECONDS:.0f}s: {failure}") from failure
+            if attempt == ATTEMPTS:
+                raise ProvisionError(f"the object store never answered after {ATTEMPTS * DELAY_SECONDS:.0f}s: {exc}") from exc
         time.sleep(DELAY_SECONDS)
 
 
 def _ensure_buckets(client: S3Client, buckets: Sequence[str]) -> None:
-    from botocore.exceptions import ClientError
-
     for bucket in dict.fromkeys(buckets):
+        operation = f"CreateBucket {bucket}"
         try:
-            client.create_bucket(Bucket=bucket)
-            print(f"rustfs_admin: created bucket {bucket}")
-        except ClientError as exc:
-            code = exc.response.get("Error", {}).get("Code")
-            if code not in {"BucketAlreadyOwnedByYou", "BucketAlreadyExists"}:
-                raise ProvisionError(f"CreateBucket {bucket} refused: {code}") from exc
-            print(f"rustfs_admin: bucket {bucket} already exists")
+            with store_call(operation):
+                client.create_bucket(Bucket=bucket)
+        except BucketExistsError:
+            _say(f"bucket {bucket} already exists")
+        except StorageError as exc:
+            raise _refused(operation, exc) from exc
+        else:
+            _say(f"created bucket {bucket}")
 
 
 def _ensure_client_buckets(client: S3Client, owners: dict[str, str]) -> None:
@@ -212,41 +218,60 @@ def _ensure_client_buckets(client: S3Client, owners: dict[str, str]) -> None:
 
     RustFS 1.0.7 answers CreateBucket on an existing bucket with success, so HeadBucket is asked first.
     """
-    from botocore.exceptions import ClientError
-
     for bucket, owner in owners.items():
+        operation = f"HeadBucket {bucket}"
         try:
-            client.head_bucket(Bucket=bucket)
-        except ClientError as exc:
-            if exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode") != 404:
-                raise ProvisionError(f"HeadBucket {bucket} refused: {exc.response.get('Error', {}).get('Code')}") from exc
+            with store_call(operation):
+                client.head_bucket(Bucket=bucket)
+        except BucketNotFoundError, ObjectNotFoundError:
             _create_marked(client, bucket, owner)
             continue
-        try:
-            tags = {tag["Key"]: tag["Value"] for tag in client.get_bucket_tagging(Bucket=bucket)["TagSet"]}
-        except ClientError as exc:
-            if exc.response.get("Error", {}).get("Code") != "NoSuchTagSet":
-                raise ProvisionError(f"GetBucketTagging {bucket} refused: {exc.response.get('Error', {}).get('Code')}") from exc
-            tags = {}
-        if tags.get(CLIENT_TAG) != owner:
+        except StorageError as exc:
+            raise _refused(operation, exc) from exc
+        if _tags(client, bucket).get(CLIENT_TAG) != owner:
             raise ProvisionError(
                 f"bucket {bucket} exists and is not marked as client {owner}'s, so no identity of that client is granted it; "
                 f"if it holds no warehouse and is that client's, its operator removes it or tags it {CLIENT_TAG}={owner} as the root"
             )
-        print(f"rustfs_admin: bucket {bucket} is client {owner}'s")
+        _say(f"bucket {bucket} is client {owner}'s")
 
 
 def _create_marked(client: S3Client, bucket: str, owner: str) -> None:
-    """Create a client's bucket and mark it. It is removed when the mark is refused, or every later run would stop on it."""
-    from botocore.exceptions import ClientError
-
-    client.create_bucket(Bucket=bucket)
+    """Create a client's bucket and mark it. One that cannot be marked is removed, or every later run would stop on it."""
+    with _required(f"CreateBucket {bucket}"):
+        client.create_bucket(Bucket=bucket)
     try:
-        client.put_bucket_tagging(Bucket=bucket, Tagging={"TagSet": [{"Key": CLIENT_TAG, "Value": owner}]})
-    except ClientError as exc:
-        client.delete_bucket(Bucket=bucket)
-        raise ProvisionError(f"PutBucketTagging {bucket} refused: {exc.response.get('Error', {}).get('Code')}") from exc
-    print(f"rustfs_admin: created bucket {bucket} for client {owner}")
+        _put_tags(client, bucket, {CLIENT_TAG: owner})
+    except ProvisionError as unmarked:
+        try:
+            with _required(f"DeleteBucket {bucket}"):
+                client.delete_bucket(Bucket=bucket)
+        except ProvisionError as standing:
+            raise ProvisionError(
+                f"bucket {bucket} could be neither marked as client {owner}'s nor removed, and every later run stops on it until "
+                f"its operator removes it or tags it {CLIENT_TAG}={owner} as the root: {unmarked}; {standing}"
+            ) from standing
+        raise
+    _say(f"created bucket {bucket} for client {owner}")
+
+
+def _tags(client: S3Client, bucket: str) -> dict[str, str]:
+    """The tags on `bucket`. The store answers a bucket without any with the code `NoSuchTagSet`."""
+    operation = f"GetBucketTagging {bucket}"
+    try:
+        with store_call(operation):
+            answered = client.get_bucket_tagging(Bucket=bucket)
+    except StorageError as exc:
+        if exc.response.get("Error", {}).get("Code") != "NoSuchTagSet":
+            raise _refused(operation, exc) from exc
+        return {}
+    return {tag["Key"]: tag["Value"] for tag in answered["TagSet"]}
+
+
+def _put_tags(client: S3Client, bucket: str, tags: dict[str, str]) -> None:
+    """Replace all of the bucket's tags with `tags`."""
+    with _required(f"PutBucketTagging {bucket}"):
+        client.put_bucket_tagging(Bucket=bucket, Tagging={"TagSet": [{"Key": key, "Value": value} for key, value in tags.items()]})
 
 
 def _unmark_undeclared(client: S3Client, declared: dict[str, str]) -> None:
@@ -255,23 +280,18 @@ def _unmark_undeclared(client: S3Client, declared: dict[str, str]) -> None:
     A warehouse may later be created over such a bucket. A mark left on it would hand the warehouse's data to that client
     if it declared the bucket again.
     """
-    from botocore.exceptions import ClientError
-
-    for bucket in sorted({entry["Name"] for entry in client.list_buckets()["Buckets"]} - set(declared)):
-        try:
-            tags = client.get_bucket_tagging(Bucket=bucket)["TagSet"]
-        except ClientError as exc:
-            if exc.response.get("Error", {}).get("Code") != "NoSuchTagSet":
-                raise ProvisionError(f"GetBucketTagging {bucket} refused: {exc.response.get('Error', {}).get('Code')}") from exc
+    with _required("ListBuckets"):
+        standing = {entry["Name"] for entry in client.list_buckets()["Buckets"]}
+    for bucket in sorted(standing - set(declared)):
+        tags = _tags(client, bucket)
+        if tags.pop(CLIENT_TAG, None) is None:
             continue
-        kept = [tag for tag in tags if tag["Key"] != CLIENT_TAG]
-        if len(kept) == len(tags):
-            continue
-        if kept:
-            client.put_bucket_tagging(Bucket=bucket, Tagging={"TagSet": kept})
+        if tags:
+            _put_tags(client, bucket, tags)
         else:
-            client.delete_bucket_tagging(Bucket=bucket)
-        print(f"rustfs_admin: bucket {bucket} is no client's any more; its mark is removed and the bucket kept")
+            with _required(f"DeleteBucketTagging {bucket}"):
+                client.delete_bucket_tagging(Bucket=bucket)
+        _say(f"bucket {bucket} is no client's any more; its mark is removed and the bucket kept")
 
 
 def prune(admin: AdminClient, plan: Plan) -> None:
@@ -281,11 +301,11 @@ def prune(admin: AdminClient, plan: Plan) -> None:
     """
     for access_key in sorted(set(admin.get("list-users")) - {plan.root_access_key}):
         admin.delete("remove-user", {"accessKey": access_key})
-        print(f"rustfs_admin: removed user {access_key}, which no workload signs as")
+        _say(f"removed user {access_key}, which no workload signs as")
     for name in sorted(set(admin.get("list-canned-policies")) - set(plan.policies)):
         if name.startswith(OWNED_POLICY_PREFIXES):
             admin.delete("remove-canned-policy", {"name": name})
-            print(f"rustfs_admin: removed undeclared policy {name}")
+            _say(f"removed undeclared policy {name}")
 
 
 def provision(plan: Plan) -> None:
@@ -300,7 +320,7 @@ def provision(plan: Plan) -> None:
     admin = AdminClient(plan.endpoint, plan.root_access_key, root_secret)
     for name, body in documents.items():
         admin.put("add-canned-policy", {"name": name}, body)
-        print(f"rustfs_admin: policy {name} set")
+        _say(f"policy {name} set")
     if plan.prune:
         prune(admin, plan)
         _unmark_undeclared(s3, plan.client_buckets)
@@ -334,10 +354,11 @@ def _plan(argv: Sequence[str]) -> Plan:
 
 
 def main(argv: Sequence[str]) -> int:
+    """Run the plan `argv` names, and return the process's exit status."""
     try:
         provision(_plan(argv))
     except ProvisionError as exc:
-        print(f"!! rustfs_admin: {exc}", file=sys.stderr)
+        sys.stderr.write(f"!! object_store: {exc}\n")
         return 1
     return 0
 

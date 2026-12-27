@@ -96,7 +96,7 @@ def _job_by_component(rendered: str, component: str) -> str | None:
 
 
 def _hook_buckets(rendered: str) -> list[str]:
-    """The buckets the provisioning hook is told to create, in order (`rustfs_admin.py --bucket`).
+    """The buckets the provisioning hook is told to create, in order (`python -m catalog.object_store --bucket`).
 
     The step makes each one on the store it provisions (the `rustfs-provisioning` lane runs it against a real RustFS),
     so what is left to hold offline is the render: which names reach it.

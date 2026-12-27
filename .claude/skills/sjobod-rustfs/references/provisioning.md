@@ -19,7 +19,7 @@ measurement drove exactly these:
 **The store's identities are what git declares** (ADR 0170). The hook's install run and its post-upgrade run
 (`<release>-object-store-provisioning-prune-<rev>`) pass `--prune`: every regular user is removed (the root aside),
 since no workload signs as one, then every canned policy Sjöbod owns (`sjobod-*`, or named after a ServiceAccount,
-`scripts/rustfs_admin.py` `OWNED_POLICY_PREFIXES`) that it does not create; a policy Sjöbod does not own is never
+`catalog.object_store` `OWNED_POLICY_PREFIXES`) that it does not create; a policy Sjöbod does not own is never
 touched. The pre-upgrade run prunes nothing, because the previous release's pods still present what it would remove. A
 user or policy made by hand on the dev store is therefore gone at the next upgrade.
 
@@ -30,8 +30,9 @@ lakehouse owns or declares, the prefixes inside its own buckets, and only object
 bucket (`lance.storeClients`, which refuses anything else at the render). The prune removes a client's policy once its
 values drop it, and never its bucket; it takes the bucket's mark off, since the catalog stops reserving the bucket then
 and a warehouse may be created over it, so declaring the bucket again is refused until its operator removes it or tags
-it as the root. A bucket the run cannot mark it removes
-(`tests/integration/test_a_client_bucket_the_hook_cannot_mark_is_not_left_standing.py`). The run makes a client's bucket
+it as the root. A bucket the run cannot mark it removes; when the removal fails too, the run's last line names the bucket
+and says what its operator does
+(`services/catalog/tests/test_a_client_bucket_the_hook_cannot_mark_is_not_left_standing.py`). The run makes a client's bucket
 and marks it with the bucket tag `sjobod.client=<id>`, which only the root may write, and refuses, before any policy, a
 client bucket that stands without its client's mark (a warehouse's the catalog made, measured: RustFS 1.0.7 answers
 CreateBucket on a standing bucket with success, so the run reads existence with HeadBucket); the catalog reserves every
@@ -67,6 +68,6 @@ replaced store gets them from git at the next sync (the provisioning hook), and 
 - `GET export-iam` (`rustfs@1.0.7:rustfs/src/admin/route_registration_test.rs:201`).
 - `GET list-canned-policies` answers a plain JSON map of name to policy (`policies.rs:59`). The same routes answer under
   `/minio/admin` with madmin's body encryption (`rustfs@1.0.7:rustfs/src/admin/utils.rs:39-83`), which is what `mc
-  admin` would hit; that is unmeasured. `scripts/rustfs_admin.py` signs with botocore's SigV4 signer and makes buckets
+  admin` would hit; that is unmeasured. `catalog.object_store` signs with botocore's SigV4 signer and makes buckets
   with boto3, so it needs no new tool. Admin request bodies are capped at 1 MiB
   (`rustfs@1.0.7:crates/config/src/constants/body_limits.rs:24`).

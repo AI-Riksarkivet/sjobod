@@ -78,8 +78,6 @@ ENV LANCE_LOG=warn,lance::error=off
 WORKDIR /srv
 # Root owns the venv, so the app's user cannot change its own code.
 COPY --from=builder --link /opt/venv /opt/venv
-# The chart's object-store provisioning hook runs this.
-COPY --link scripts/rustfs_admin.py /srv/rustfs_admin.py
 
 # ── the import gate ──────────────────────────────────────────────────────────
 # Fails the build when a module imports a package this image does not install (.docker/import-gate.py). `lakehouse` is named

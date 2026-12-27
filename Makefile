@@ -341,7 +341,7 @@ upgrade-from-previous: ## The previous release upgraded to this tree, every kind
 backup-restore: ## The estate backed up, its stores lost, and restored by scripts/estate_backup.sh
 	$(DAGGER) call backup-restore
 
-rustfs-provisioning: ## The store's identities and policies against a RustFS server: the provisioning hook, a reclaim session and a writer's session
+rustfs-provisioning: ## The store's identities and policies against a RustFS server: the provisioning hook, the tokens the store trusts, a reclaim session and a writer's session
 	$(DAGGER) call rustfs-provisioning
 
 governance-chain: ## Authorization, provenance and lineage e2e, with tokens from Dex

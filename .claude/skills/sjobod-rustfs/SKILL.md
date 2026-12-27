@@ -17,8 +17,8 @@ Every factual line cites RustFS source as `rustfs@1.0.7:<path>:<line>` (tag `1.0
 content/en>`, or a Sjöbod file by its repo path. **Where the docs and the source disagree, the source wins**, and the
 contradiction is listed in the reference that covers it. The evidence for Sjöbod's own requirements (R1-R20) (called
 "the audit" in this skill) is `docs/audits/2026-10-18/rustfs-zero-trust.md`, in git history at `64ef118a9`, which also
-holds the first live measurement, on 1.0.1 and 1.0.3; its two measurement scripts are `scripts/rustfs_sts_measure.py` and
-`scripts/rustfs_web_identity_measure.py`.
+holds the first live measurement, on 1.0.1 and 1.0.3. §2 says which of it a
+lane proves again.
 
 ## 1. Read the source, not the integration pages
 
@@ -36,25 +36,25 @@ holds the first live measurement, on 1.0.1 and 1.0.3; its two measurement script
 
 ## 2. What Sjöbod relies on, and its measured status
 
-Measured live on `rustfs/rustfs:1.0.7` (the pin), a fresh single node (`scripts/rustfs_sts_measure.py`): 26 checks, all
-as Sjöbod needs them. Summary (details and the full list in `references/s3-compat.md`):
+Measured live on `rustfs/rustfs:1.0.7` (the pin), a fresh single node. A row that names a lane or a test is proven again by
+it; "measured" alone was seen once and nothing repeats it. Details in `references/s3-compat.md`.
 
 | Need | Status |
 |---|---|
 | A non-root, policy-scoped user calls STS `AssumeRole` with an inline session policy (R1; no Sjöbod caller since ADR 0170) | measured |
-| The session policy is intersected with the parent's on every request; a session cannot widen its parent (R2) | measured |
+| The session policy is intersected with the parent's on every request; a session cannot widen its parent (R2) | the `rustfs-provisioning` lane (`tests/e2e-py/test_the_store_grants_a_session_only_to_a_token_it_was_told_to_trust.py`) |
 | An explicit Deny on `sts:AssumeRole` refuses the user's AssumeRole; `s3:prefix` `StringLike` gates ListBucket (R4) | measured |
 | A session policy's explicit Deny beats an Allow (R3, Sjöbod's `NeverAFinalManifest`) | measured on 1.0.7 by the `rustfs-provisioning` lane (`tests/e2e-py/test_the_storage_probe_finds_rustfs_refusing_a_writer_the_final_manifest.py`), and asked of every warehouse's store by the storage probe (§7); source `rustfs@1.0.7:crates/policy/src/policy/policy.rs:70-76` |
-| `DurationSeconds=900` honoured (R6) | measured |
-| `If-None-Match: *` → 412 for the loser; 16 racing writers × 20 rounds, one winner each round (R9) | measured |
+| `DurationSeconds=900` honoured (R6) | the `rustfs-provisioning` lane (`tests/e2e-py/test_the_store_grants_a_session_only_to_a_token_it_was_told_to_trust.py`) |
+| `If-None-Match: *` → 412 for the loser; one winner among racing writers (R9) | the storage probe in the `rustfs-provisioning` lane refuses the second put; the race is `make e2e-cas` (8 writers × 5 rounds, on a deployed store); 16 × 20 measured once |
 | `If-Match` with a stale ETag → 412 (R10) | measured |
-| Lance creates and appends through a vended session credential; writing outside the prefix is refused (R15) | measured |
+| Lance creates and appends through a web-identity session; a vended session is refused a write outside its prefix (R15) | the `rustfs-lifecycle` and `rustfs-provisioning` lanes |
 | pyarrow multipart (a service's own pyarrow writes, on its own session) (R12) | measured with pyarrow 25 on 1.0.1 and 1.0.3; refused by 1.0.0-alpha.60 |
 | A prefix-scoped session is refused `HeadBucket` (an unprefixed `s3:ListBucket`) | measured (`rustfs@1.0.7:rustfs/src/storage/access.rs:3363-3368`) |
 | Conditional CompleteMultipartUpload (R11) | source only (`rustfs@1.0.7:crates/ecstore/src/set_disk/ops/multipart.rs:3484-3524`) |
 | Warehouse purge: ListObjectVersions, DeleteObjects by version, then DeleteBucket (R13) | not measured |
 | Session policy at the 2,048-byte boundary (R5) | source only (`rustfs@1.0.7:rustfs/src/admin/service/session_policy.rs:53-58`) |
-| AssumeRoleWithWebIdentity for a Kubernetes-shaped token, granted the canned policy its `sub` names; another account's, another audience's, an expired, forged or other-issuer token refused (R18) | measured on 1.0.7 with a stand-in issuer, 20 of 20 (`scripts/rustfs_web_identity_measure.py`) |
+| AssumeRoleWithWebIdentity for a Kubernetes-shaped token, granted the canned policy its `sub` names; another account's, another audience's, an expired, forged or other-issuer token refused (R18) | the `rustfs-provisioning` lane, whose store trusts a stand-in issuer (`tests/e2e-py/test_the_store_grants_a_session_only_to_a_token_it_was_told_to_trust.py`) |
 | `GetBucketNotificationConfiguration` answers a bucket's event configuration as it was put (empty for none), checked as `s3:GetBucketNotification` on the bucket; a rule naming a target the store lacks is taken and answered back, and no rule is taken while the store has no notify target (maintenance's hourly audit, ADR 0198) | measured on 1.0.7; the `rustfs-provisioning` lane reads it under maintenance's rendered policy |
 | Conditional writes exclusive across nodes (multi-node) | source only: the precondition is re-checked under a namespace write lock that, on a distributed store, needs a majority of the set's lockers (`rustfs@1.0.7:crates/ecstore/src/set_disk/ops/locking.rs:66-81`); not measured |
 
@@ -98,7 +98,7 @@ as Sjöbod needs them. Summary (details and the full list in `references/s3-comp
 - **Session policies**: `Version` must be present and `2012-10-17` (`session_policy.rs:49-51`;
   `rustfs@1.0.7:crates/policy/src/policy/policy.rs:25,170`), at most 2,048 bytes after re-serialisation
   (`session_policy.rs:53-58`). A canned policy needs `Version` too: the admin API refuses one without it
-  (`policies.rs:229-231`), so `scripts/rustfs_admin.py` parses every policy before its first write.
+  (`policies.rs:229-231`), so `catalog.object_store` parses every policy before its first write.
 - **A session cannot mint an escape hatch.** Creating a service account needs an explicit Allow on
   `admin:CreateServiceAccount`, never deny-only, and a temporary credential also needs its session policy to allow it
   (`rustfs@1.0.7:rustfs/src/admin/handlers/service_account.rs:401-423`). This closes the shape of MinIO's
@@ -137,7 +137,7 @@ as Sjöbod needs them. Summary (details and the full list in `references/s3-comp
 
 ## 4. Provisioning buckets and policies
 
-Sjöbod's runtime makes no admin call (R17). Buckets and canned policies are made by a hook (`chart/templates/object-store-provisioning.yaml`, `scripts/rustfs_admin.py`) with the root pair, and it makes no
+Sjöbod's runtime makes no admin call (R17). Buckets and canned policies are made by a hook (`chart/templates/object-store-provisioning.yaml`, `catalog.object_store`) with the root pair, and it makes no
 user. Each policy is passed inline (`--policy NAME=JSON`): a pre-upgrade hook runs before the manifest applies, so a mounted
 `<release>-object-store-identities` would be the previous revision's or absent.
 
@@ -186,7 +186,7 @@ The fixture is **a local chart** (`deploy/fixtures/rustfs/chart`, `CHART=chart`,
   (`packages/lakehouse/src/lakehouse/storage/objectfs.py`, `lance_storage_options`); keep vended options path-style too.
 - **A pre-GA image refused pyarrow 25's multipart.** 1.0.0-alpha.60 answered `UploadPart` with
   `XAmzContentSHA256Mismatch`; 1.0.1 and 1.0.3 take it (`docs/agents/lessons.md`, "A pinned pre-release store"). Pin a
-  GA tag, by digest, and re-run Sjöbod's own writer and `scripts/rustfs_sts_measure.py` on every bump.
+  GA tag, by digest, and re-run every RustFS lane on every bump.
 - **1.1.0 refuses every Lance client a path with a space**, 403 `SignatureDoesNotMatch` on the list request, which
   carries the space as `+` (measured). The `rustfs-lifecycle` lane's root holds a space, so a bump is judged on it.
 - **`HeadBucket` is refused to a vended credential.** RustFS authorizes it as an unprefixed `s3:ListBucket`
@@ -221,7 +221,7 @@ The fixture is **a local chart** (`deploy/fixtures/rustfs/chart`, `CHART=chart`,
   It refuses a CreateBucket whose `LocationConstraint` is not its own, 400 `InvalidLocationConstraint` (measured). Sjöbod
   signs for `us-east-1` where a warehouse names no region (`lakehouse.storage.client.DEFAULT_REGION`).
 - **An admin route refuses a bare `?`.** A call with an empty query string answers 400 "failed to decode query"
-  (measured); `scripts/rustfs_admin.py` sends no `?` without parameters.
+  (measured); `catalog.object_store` sends no `?` without parameters.
 - **A token of a bad signature costs a round trip to the issuer.** It makes the store fetch discovery and the key set
   again, once, before it refuses; an expired token or another audience's is refused at once
   (`rustfs@1.0.7:crates/iam/src/oidc/runtime.rs:742-802`): on the estate a request to the issuer mirror and
@@ -237,14 +237,15 @@ The fixture is **a local chart** (`deploy/fixtures/rustfs/chart`, `CHART=chart`,
 ## 7. Testing against RustFS
 
 Load `sjobod-testing` first. The proofs that matter run against a real RustFS, never moto: the CAS harness
-(`tests/e2e-py/test_object_store_cas_e2e.py`), the STS/session-policy checks (`scripts/rustfs_sts_measure.py`),
-a Lance write through a vended credential, and the `dagger call rustfs-provisioning` lane (`make rustfs-provisioning`),
-whose store boots from files as the fixture's does (`tests/e2e-py/throwaway_rustfs.py`, fixture `rustfs_store` in
+(`tests/e2e-py/test_object_store_cas_e2e.py`), the vended tiers against a deployed estate
+(`tests/e2e-py/test_credential_isolation_e2e.py`, `make e2e-isolation`), and the `dagger call rustfs-provisioning` lane (`make rustfs-provisioning`),
+whose store boots from files and trusts a stand-in ServiceAccount issuer, as the fixture's does (`tests/e2e-py/throwaway_rustfs.py`, fixture `rustfs_store` in
 `tests/e2e-py/conftest.py`): the provisioning hook's refusal and pruning paths
-(`tests/e2e-py/test_a_policy_the_store_refuses_fails_the_provisioning_hook.py`) and a reclaim session ending one trash
+(`tests/e2e-py/test_a_policy_the_store_refuses_fails_the_provisioning_hook.py`), the tokens the store refuses
+(`tests/e2e-py/test_the_store_grants_a_session_only_to_a_token_it_was_told_to_trust.py`) and a reclaim session ending one trash
 record and nothing else (`tests/e2e-py/test_a_reclaim_session_deletes_one_tables_bytes_and_nothing_else.py`). A Dagger lane brings RustFS up as a service bound to one exec
-(`.dagger/storage.go`); never `docker run` it (CLAUDE.md toolchain rule). A store-version bump re-runs the measurement
-script and every RustFS lane in the same commit; the provisioning test's refusal assert (a refused update leaves the
+(`.dagger/storage.go`); never `docker run` it (CLAUDE.md toolchain rule). A store-version bump re-runs every RustFS
+lane in the same commit; the provisioning test's refusal assert (a refused update leaves the
 stored policy) can go red only on such a bump, since RustFS refuses a document before writing it and refuses
 removing a bound policy (`rustfs@1.0.7:rustfs/src/admin/handlers/policies.rs:216-226`;
 `rustfs@1.0.7:crates/iam/src/manager.rs:578-580`).

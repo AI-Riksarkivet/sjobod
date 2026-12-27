@@ -75,7 +75,8 @@ origin is the one outbound address the store may call (`RUSTFS_OUTBOUND_ALLOW_OR
 The token's subject chooses the policy. With `CLAIM_NAME=sub` and no `ROLE_POLICY`, a verified token gets the policy its
 subject names, and a token whose subject names none is refused, so only an account Sjöbod's provisioning hook wrote a policy
 for is let in. A `ROLE_POLICY` would be granted to every token the issuer signs for the audience, and any pod of the
-cluster can ask for one. `scripts/rustfs_web_identity_measure.py` measures this against a stand-in issuer.
+cluster can ask for one. The `rustfs-provisioning` lane proves each refusal
+against a stand-in issuer (`tests/e2e-py/test_the_store_grants_a_session_only_to_a_token_it_was_told_to_trust.py`).
 
 When the issuer's document cannot be read at start, RustFS tries again in the background, so the store starts before
 Sjöbod's mirror does.
