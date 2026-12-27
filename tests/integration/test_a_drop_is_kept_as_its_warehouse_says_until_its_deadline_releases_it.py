@@ -286,6 +286,23 @@ def test_a_release_or_end_asked_at_the_catalog_is_on_the_audit_trail_as_it_lands
     assert trail == {(action.value, outcome.value, resource)}, sorted(trail)
 
 
+@pytest.mark.parametrize("spell", [pytest.param(str.upper, id="in-capitals"), pytest.param(lambda _: "0", id="no-uuid")])
+def test_a_trash_door_answers_only_to_the_id_the_catalog_wrote(estate: _Estate, spell: Callable[[str], str]) -> None:
+    """The grants are held under that spelling, so a release that took another would report success and leave them all."""
+    drops = _PastDeadline(estate)
+    held = estate.store.naming([f"table:{drops.expired}"])
+    entry = f"/management/v1/trash/table/{spell(drops.expired)}"
+
+    asked = [estate.catalog.post(f"{entry}/{door}", json=body) for door, body in (("release", {}), ("credentials", {}), ("refusals", {"reason": "x"}))]
+    told = _told("table_purged", spell(drops.expired))
+    asked.append(estate.catalog.request("DELETE", entry, json={"event": told}))
+
+    assert [answer.status_code for answer in asked] == [404] * 4, [answer.text for answer in asked]
+    record = estate.record(drops.expired)
+    assert record is not None and (record["released_at"], record["refusals"]) == (None, 0), record
+    assert held and estate.store.naming([f"table:{drops.expired}"]) == held
+
+
 class _Signing(ControlEmitterDouble):
     """Signs an event with a mark the test can read back."""
 
