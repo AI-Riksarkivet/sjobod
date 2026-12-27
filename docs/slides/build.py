@@ -60,15 +60,17 @@ def main() -> int:
     """Write everything Marp needs to the directory named, and answer 1 when a deck names a file that is not there."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("out", type=Path, help="an empty or new directory")
-    out = Path(parser.parse_args().out)
+    parser.add_argument("--only", metavar="NN", default="", help="the number of the one deck to prepare")
+    arguments = parser.parse_args()
+    out, only = Path(arguments.out), str(arguments.only)
     assets = out / "assets"
     assets.mkdir(parents=True, exist_ok=True)
     (out / "sjobod.css").write_text(inlined(HERE / "theme" / "sjobod.css"))
-    for module in sorted((HERE / "diagrams").glob("deck_*.py")):
+    for module in sorted((HERE / "diagrams").glob(f"deck_{only}*.py")):
         importlib.import_module(module.stem).draw(assets)
 
     problems: list[str] = []
-    for deck in sorted(path for path in HERE.glob("*.md") if DECK.fullmatch(path.name)):
+    for deck in sorted(path for path in HERE.glob(f"{only}*.md") if DECK.fullmatch(path.name)):
         text = deck.read_text()
         problems += [f"{deck.name}: no assets/{name}" for name in sorted(set(re.findall(r"assets/([\w.-]+)", text))) if not place(name, assets)]
         problems += [f"{deck.name}: no source {path}" for path in missing_sources(text)]

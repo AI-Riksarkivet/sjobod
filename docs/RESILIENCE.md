@@ -31,7 +31,7 @@ nothing once the dependency is back. The durations are each drill's whole run in
 | Object store (`sjobod-rustfs`) | scaled to zero | A write through the catalog's insert door is refused 503 code 17, or gets no answer within the bound the catalog's own store timeouts set (2 × 6 listings × (retries + 1) × max(connect, request): 60 s at the defaults). It never lands while the store is gone. | 30 s |
 | OpenFGA | scaled to zero | A governed write answers 503 code 17 at its authorization check: never an allow, and never a deny that would read as a missing grant. | 31 s |
 | The bus (`sjobod-nats`, three nodes) | scaled 3 → 0 for 70 s | Commits and grants land, and their announcements wait as rows the catalog owes the bus, which its relay sends once the bus is back. Each service's own connection is opened again by its own loop (`lakehouse.events.bus`), and its consumers are pulled or followed again on it (below). | 131 s |
-| Dex | its Service cut from its pod | A door holding the issuer's key set (300 s) accepts an existing token. A door that must fetch the key set answers 503 code 17, never 401, and accepts the token again once Dex is back, with no restart. | 135 s |
+| Dex | its Service cut from its pod | A door holding the issuer's key set accepts an existing token; it reads the set again every 300 s, and a failed read leaves the held set in use. A door that must fetch the key set answers 503 code 17, never 401, and accepts the token again once Dex is back, with no restart. | 135 s |
 | The secret store (`sjobod-openbao`) | sealed in place | The catalog goes on signing with the key it holds for as long as the login the store last admitted it under stands (`openbao.identity.tokenTtl`, 15m by default; ADR 0203), so a write it can still announce lands. Once that login has run out it drops the key at its next re-read (300 s), then refuses every write it would announce with 503 code 17 before committing it. The store's contents survive the seal, so nothing is minted again. | 294 s on a 2-minute login |
 | The catalog | its uvicorn SIGKILLed, four writers committing through `version/create` | Every acknowledged commit lands once, a commit whose answer the kill lost lands at most once, and no run lands twice: Lance's put-if-not-exists of each `_versions/` manifest keeps one history. | 53 s |
 
@@ -115,8 +115,8 @@ asked for again by the lane that met it, on the numbers that lane names:
      login the store last admitted it under has run out (`openbao.identity.tokenTtl`, 15m by default), drops the key at
      its next re-read (300 s), and from then the catalog refuses every write it would announce; the bus is dialled with
      the pod's own token, not a credential read from the store. OpenFGA down: every governed door answers 503 code 17.
-     Dex down: a door that still holds its key set accepts the tokens it verifies for up to 300 s, and one that must
-     fetch the key set answers 503 code 17.
+     Dex down: a door that holds its key set goes on accepting the tokens it verifies, since a failed refresh leaves
+     the held set in use, and one that must fetch the key set answers 503 code 17.
    *In production* each of these is the platform's, whose availability is its own; the lakehouse's services are stateless
    and run several replicas with disruption budgets.
 
@@ -158,8 +158,9 @@ What the chart sets on the deployment itself.
 - **A background loop that ends ends its process.** One that ends while the process serves ends it (exit 70) so
   Kubernetes starts the container again, rather than leaving a Ready pod that does nothing (ADR 0203).
 - **Every request has a deadline and a panic catcher.** A request with no answer begun after
-  `requestDeadlineSeconds` (300 s) is answered 503 code 17 and its door runs on to its commit or its undo; a native
-  panic inside one is a 500 problem body, and the process serves on (ADR 0203).
+  `requestDeadlineSeconds` (300 s) is answered 503 code 17, or 500 with the commit's outcome unknown once its write has
+  begun a commit, and its door runs on to its commit or its undo; a native panic inside one is a 500 problem body, and
+  the process serves on (ADR 0203).
 - **Restricted container securityContext on every app pod.** `runAsNonRoot` (images ship a numeric
   `USER` — uid 10001 — so the kubelet can verify non-root at admission), drop **ALL**
   capabilities, no privilege escalation, `seccompProfile: RuntimeDefault`, and `readOnlyRootFilesystem`

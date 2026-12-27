@@ -469,7 +469,8 @@ Every later release publishes into them as they stand.
 
 Each architecture's images are built natively on a runner of their own (`dagger call publish-image`): under emulation
 the catalog image's import gate dies of SIGILL in a native wheel. Every image passes a scan gate before it is pushed: a
-HIGH or CRITICAL finding a fixed release exists for refuses the release.
+HIGH, CRITICAL or UNKNOWN finding a fixed release exists for refuses the release (Trivy rates a Debian LTS advisory
+UNKNOWN).
 `dagger call publish --pushed <file of those references>` then joins exactly the pushed digests into one index per
 image, and refuses an index the registry then holds with any other child; it never resolves a tag, so an image pushed
 over one after the scan is not what is signed. It pushes the product chart with `scripts/pin_chart_release.py`'s pin,

@@ -568,3 +568,11 @@ footer {
   max-width: none;
   margin: 0;
 }
+
+/* No last line of one word. */
+p,
+li,
+td,
+h2 {
+  text-wrap: pretty;
+}

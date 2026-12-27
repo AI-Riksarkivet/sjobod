@@ -53,6 +53,9 @@ that is halfway through writing leaves a folder that looks finished.
 **The files stay in your own bucket, in an open format.** What is added is somebody who keeps track.
 
 <!--
+The author is whoever signed in for the write. In one rare case, an insert cut short in the wrong moment, the catalog
+cannot say who it was; deck 12 has it.
+
 "What it was made from" is as good as what the jobs say: a job names its inputs. A namespace can require that, which is
 a few slides on.
 
@@ -121,8 +124,9 @@ kind of data, it belongs in the pipeline that writes it.
 Read it from the top. A person uses the console, a pipeline calls the catalog, and git says what should exist.
 
 Left out to keep the picture readable: the secret store and the telemetry that your platform runs, and that a pipeline
-reads and writes a table's files in the store directly, with a key the catalog gives it. "The catalog is a door, not a pipe" shows
-that.
+reads and writes a table's files in the store directly, with a key the catalog gives it. "The catalog is a door, not a
+pipe" shows that. Maintenance also has lines of its own to the database, the store and the bus. It asks the catalog for a
+key to one table before it deletes any of that table's old versions.
 
 The bottom row is not installed by Sjöbod in production. On a developer's machine a small stand-in runs for each.
 -->
@@ -153,7 +157,7 @@ The bottom row is not installed by Sjöbod in production. On a developer's machi
 <figure><img src="assets/icon-activity-muted.svg" alt=""><figcaption>OpenTelemetry<span>optional</span></figcaption></figure>
 </div>
 
-**We built four parts.** Everything below them is an existing project, used as it is, and run by your platform.
+**We built four parts.** Everything below them is an existing project, used as it is. Lance is a library, and your platform runs the rest.
 
 ---
 
@@ -162,7 +166,7 @@ The bottom row is not installed by Sjöbod in production. On a developer's machi
 <table class="plain">
 <tr><td class="icon"><img class="ticon" src="assets/icon-door-open.svg" alt=""></td><td>Catalog</td><td>The one door to every table. It speaks the Lance Namespace API, so the ordinary Lance libraries work with it as they are.</td></tr>
 <tr><td class="icon"><img class="ticon" src="assets/icon-brush-cleaning.svg" alt=""></td><td>Maintenance</td><td>The housekeeping, without anybody asking: old versions, the trash, files no table names, and whether the stores still agree.</td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-layout-dashboard.svg" alt=""></td><td>Console</td><td>The website. It has no server of its own: your browser asks the catalog, with your token, and gets what you would get.</td></tr>
+<tr><td class="icon"><img class="ticon" src="assets/icon-layout-dashboard.svg" alt=""></td><td>Console</td><td>The website. It has no backend of its own: your browser asks the catalog with your token, and gets what you may have.</td></tr>
 <tr><td class="icon"><img class="ticon" src="assets/icon-refresh-cw.svg" alt=""></td><td>Operator</td><td>Reads projects, warehouses, roles and grants written as files in git, and keeps the catalog that way.</td></tr>
 </table>
 
@@ -182,7 +186,7 @@ that only check permissions. Deck 4 has that.
 <tr><td class="icon"><img class="ticon" src="assets/icon-git-branch.svg" alt=""></td><td>GitOps</td><td>What is installed is what git says. No step somebody ran by hand and forgot.</td></tr>
 <tr><td class="icon"><img class="ticon" src="assets/icon-boxes.svg" alt=""></td><td>Cloud native</td><td>The database, the store and the bus are the platform's. Sjöbod names them and bundles none of them.</td></tr>
 <tr><td class="icon"><img class="ticon" src="assets/icon-table-2.svg" alt=""></td><td>Lance's own way</td><td>What Lance already does is used and not built again: versions, tags, branches, the commit.</td></tr>
-<tr><td class="icon"><img class="ticon" src="assets/icon-lock.svg" alt=""></td><td>Zero trust</td><td>Nobody is trusted for where they sit. Every key is narrow and expires, and the store itself refuses the rest.</td></tr>
+<tr><td class="icon"><img class="ticon" src="assets/icon-lock.svg" alt=""></td><td>Zero trust</td><td>Nobody is trusted for where they sit. A key to the store is narrow and expires, and the store itself refuses the rest.</td></tr>
 </table>
 
 **When two of us disagree, this list decides.** Most of the "why" in this series is one of the four.
@@ -249,7 +253,7 @@ Sources: `docs/adr/0157-stock-clients-commit-through-managed-versioning.md`, `do
 
 ![w:1080](assets/01-names.svg)
 
-**The project is about people, the warehouse is about storage.** A project has members, roles and rules. A warehouse is one bucket, and names in it are its own.
+**The project is about people, the warehouse is about storage.** A project has members, roles and rules. A warehouse is one bucket, and two warehouses can each have a namespace called bronze.
 
 <!--
 Underneath, a table is known by an id the catalog makes when the table is created, and not by its name. A rename
@@ -267,14 +271,16 @@ Sources: `docs/adr/0173-tables-and-namespaces-are-keyed-by-a-minted-uuid.md`
 
 ![w:1080](assets/01-sign-in.svg)
 
-**Sjöbod keeps no passwords.** Your sign-in service says who somebody is; a person and a pod come in the same way.
+**Sjöbod keeps no passwords.** Your sign-in service says who a person is, and Kubernetes says who a pod is. The catalog checks both tokens in the same way.
 
 <!--
+The picture shows a person. A pod skips the first two steps: Kubernetes gives it a token in a file.
+
 dex~alice is a principal: the name of the sign-in service, then that service's own id for the person. An e-mail address
 is never used as the key, since it can change hands.
 
-The catalog keeps the published keys for five minutes, so a sign-in service that is briefly away does not lock out
-everybody who already has a token.
+The catalog fetches the published keys every five minutes and keeps the ones it has when that fails, so a sign-in service
+that is away does not lock out those who already have a token.
 -->
 
 ---
@@ -303,18 +309,18 @@ A service that answers one question: **may this caller do this to that thing?** 
 </div>
 </div>
 
-<p class="filename">Bob asks about a table nobody gave him</p>
+<p class="filename">Bob asks about a table without a right to it</p>
 
 ```json
 {"title": "PermissionDeniedError", "status": 403, "code": 15,
  "detail": "can_get_metadata required on table:research$bronze$recordings"}
 ```
 
-**Why:** the rules stand in one model that can be read and tested, not in the code of each door. No answer from it means no.
+**Why:** the rules stand in one model that can be read and tested, not in the code of each door. With no answer from it, a request is refused.
 
 <!--
-"No answer means no" is a real case: with OpenFGA away a governed write answers 503. It is never let through, and never
-answered as though a right were missing.
+The last line is a real case: with OpenFGA away a governed write answers 503. It is never let through, and never answered
+as though a right were missing.
 
 Sources: `packages/lakehouse/src/lakehouse/governed/auth/model.fga`, `docs/RESILIENCE.md`
 -->
@@ -421,8 +427,9 @@ Sources: `docs/LINEAGE.md`
 <div>
 
 ```text
-GET /management/v1/commit-events?since=1
+GET /management/v1/commit-events?since=0…
 
+…
 seq      2
 subject  table:837646ad-c305-…
 job      insert.research$bronze$recordings
@@ -435,17 +442,17 @@ author   dex~alice
 
 **Ask what is new, and remember where you were.** The feed keeps seven days. An event may come twice, and never lacks the version to read.
 
-You see the events of tables you may see.
+You get the events of tables you may see.
 
 </div>
 </div>
 
 <!--
-The answer above is shortened: a real one is an OpenLineage event in a CloudEvents envelope, signed by the catalog. Deck 7
+The answer above is shortened to a few fields of its second event: a real one is an OpenLineage event in a CloudEvents envelope, signed by the catalog. Deck 7
 shows one whole.
 
 "Never lacks the version" holds for a write of rows. A change of the table's definition, such as a rename, is another
-kind of event.
+kind of event. The seven days are the setting nats.streamMaxAgeSeconds.
 
 Sources: `docs/COMMIT-EVENTS.md`
 -->

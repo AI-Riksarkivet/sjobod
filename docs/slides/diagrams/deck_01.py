@@ -188,7 +188,7 @@ def draw(out: Path) -> None:
         out / "01-sign-in.svg",
         actors,
         (
-            ("Your program", "Sign-in", "shows who it is: a person's password, or a pod's own identity"),
+            ("Your program", "Sign-in", "proves who it is, with a password for instance"),
             ("Sign-in", "Your program", "answers a signed token that soon expires"),
             ("Your program", "Catalog", "sends the token with every request"),
             ("Catalog", "Catalog", "checks the signature against the sign-in service's published keys"),
@@ -215,7 +215,7 @@ def draw(out: Path) -> None:
             ("Your program", "Catalog", "reads the feed: recordings is at version 2"),
             ("Your program", "S3 store", "reads version 2 and cuts it into segments"),
             ("Your program", "Catalog", "writes segments and names no run: refused, 400"),
-            ("Your program", "Catalog", "writes it again, naming the run split-recordings and its input: version 1"),
+            ("Your program", "Catalog", "writes it again, naming its run, its job split-recordings and its input: version 1"),
             ("You", "Catalog", "ask what segments was made from: recordings, version 2, by split-recordings"),
         ),
     )
