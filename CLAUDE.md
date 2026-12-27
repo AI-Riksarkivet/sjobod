@@ -513,6 +513,9 @@ then the `ra-skills` one.
 - **Reference a row with `Refs #n`, never a closing keyword.** `Closes`/`Fixes` in a commit or a PR body closes the
   issue on push or merge, and a row closes only when its fix is deployed and read back live: close it by hand
   with a comment naming the helm revision.
+- **Publish the finding, never what found it** (owner, 2026-12-27: "just findings", "make this a hard rule"). An issue,
+  a commit, a comment or a doc says what is wrong, where, and how to show that it fails. It names no tool, scanner,
+  model or rule id that turned the problem up, and does not say that one did.
 
 ### Triage labels
 
