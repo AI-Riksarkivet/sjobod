@@ -127,7 +127,8 @@ def test_the_door_records_an_obligation_and_commits_nothing(tmp_path: Path, cata
     ("steps", "named"),
     [
         pytest.param(("compact", "drop_indices"), "main", id="the-delete"),
-        pytest.param(("delete", "drop_indices"), "compact:main", id="the-compaction"),
+        # An index built after the delete does not have the deleted row, so a scan through it would miss the row.
+        pytest.param(("delete", "rebuild_indices"), "compact:main", id="the-compaction"),
         pytest.param(("delete", "compact"), "index:main", id="the-index-drop"),
         pytest.param(("delete", "compact", "rebuild_indices"), "index:main", id="an-index-rebuilt-rather-than-dropped"),
     ],

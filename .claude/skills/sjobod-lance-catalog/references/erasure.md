@@ -16,6 +16,24 @@ rebuilds its indexes after the release. The drop comes before the compaction: a 
 finds, and on a branch that inherited one pylance 14.0.3 commits the rewritten index naming the parent's base path
 while its files lie under the branch, which no reader can open and `version/create` refuses.
 
+A retyped, or dropped, column keeps its old values in the data file the version still reads its other columns from, and
+no scan returns them. A default compaction rewrites a fragment only for its size or its deleted rows, so the job updates the
+rows of such a fragment (`update({"id": "id"})` will do) before it compacts. On each ref these are the fragments with a data
+file that names a field id the ref's newest version does not have (`-2` is one too):
+
+```python
+def ids(fields):
+    return {i for f in fields for i in (f.id(), *ids(f.children()))}
+
+
+known = ids(ds.lance_schema.fields())
+old = [f.fragment_id for f in ds.get_fragments() if any(not known.issuperset(file.fields) for file in f.data_files())]
+```
+
+The verification names at most 20 of those that hold the subject. A filter on a field of a packed struct reads another field,
+and misses rows, unless the whole struct is read before it (pylance 15.0.0). So the job finds the row ids with
+`ds.scanner(columns=[<struct>], filter=<predicate>, with_row_id=True, late_materialization=False, use_scalar_index=False)`.
+
 ## The verification
 
 `POST .../erasure/{obligation_id}/verify` (`can_maintain`) refuses a predicate whose digest differs (400) and another
@@ -23,12 +41,73 @@ table's or a released obligation (409), then `erasure.verify` judges every head 
 `compact:<ref>`, `index:<ref>` are what the job owes). It reads `CreateIndex` provenance only up to each ref's
 recorded head: a segment committed since is the job's own claim (a copied or crafted one could hold the subject's key)
 and is never proof. It proves each clean head's segments BEFORE any reclaim (a reclaim deletes the transactions that
-prove them), drops the tags pinning the subject once every head is clean, reclaims each clean ref deepest first and
-verifies every retained version.
+prove them), drops the tags whose version answers the predicate or is damaged once every head is clean, reclaims each clean
+ref deepest first and verifies every retained version. A store that does not answer never leads to a delete: the tag it
+was asked about stays, its surface `failed`, and where files outside the table are looked up the door answers 503 before
+anything is deleted, since the cleanup can delete the last version that names such a file.
 
 Every predicate probe reads the data with `use_scalar_index=False`: measured on pylance 13.0.0, a BTREE rebuilt after
-the delete answers 0 rows behind the deletion vector where the data answers 1. The obligation is released (digest
-wiped) only when every head is clean and every residual is held by `pinned_by` alone; else it stays open naming each
+the delete answers 0 rows behind the deletion vector where the data answers 1. A predicate that names one of
+Lance's own row columns (`lance_refusals.ROW_COLUMNS`) is refused 400 at both doors: a deleted row has a null `_rowid`.
+
+What a query of a version returns is the requester's to name in the predicate, and what no query returns is the
+check's to find. Old columns are `catalog.services.erasure_columns`' (`OldColumns.judge`). The predicate's columns are
+the ones the ref's head has. In each version, a file's column is asked in the place of one of them when it has that
+column's field id, when the version calls it so, when it was written so, or when the head has no column with its id,
+name and type, at any depth, Lance can compare its type with that column's, and nothing shows that it was another
+column all along (the predicate's own column stands beside it under its own name, in the same file or in an earlier
+one with a smaller id). Lance scans these columns itself: an in-memory manifest names the table's own files, so
+nothing is copied and deleted rows are read. A fragment without deleted rows whose files hold only columns of the head
+opens no file, as long as the version calls the predicate's columns what the head does. A column that a version does
+not have counts as null there, so `consent IS NOT TRUE` finds every row from before `consent` was added.
+
+What cannot be read or afforded counts as holding the subject, and so does a column that is tied to the predicate's by its
+id or a name and whose type Lance cannot cast to that column's, and an old column where the predicate names a field of a
+packed struct. A list, struct or map with other fields cannot be cast. If it only gained fields since, at any depth, and the
+version takes the predicate, the version's scan is believed and nothing stays open. If it lost a field, or one was retyped
+or renamed, or the predicate needs a gained field, which the version refuses, the version counts as holding the subject
+until the job has written those fragments anew (`OldColumns.lacks_only_later_fields`). After its values were updated in place
+(`fragment.update_columns`), every version since counts as holding until then, the head included: the manifest blanks the ids of
+the old file, and nothing ties its names to those of today. A field counts as renamed if the
+file, the version and the head do not all call it the same, because a predicate finds it by its name and only its id tells
+which one it is. If the version and the head agree, the scan is believed for that name, and the one in the file is not
+asked. A store that does not answer makes the version `could not be read` instead, and only then does the surface say to
+verify again: a damaged file, or a column whose type the predicate cannot be asked of, waits for the job.
+
+It does not find:
+
+- a column that had the predicate's name at another time than when its file was written, if the head has it as the version does
+  or the predicate's own column stands beside it as above. A compaction writes files anew with the names of that day, so after
+  `pii` is renamed to `pii_old`, a masked `pii` is added and the table is compacted, no file shows what `pii_old` was;
+- a column that no name or id ties to the predicate's, and whose type Lance cannot compare with it. It counts as
+  holding instead if an update in place blanked its ids, Lance can have made the one type of the other
+  (`erasure_columns._may_have_become`) and nothing shows that it was another column;
+- a value whose cast fails: it becomes null and matches only what null does (the old text `070-1234567` of a column
+  that is a number now);
+- a row that matched while a column of the predicate was null, in a fragment whose files have a value for it in that row now;
+- a row from before a column was added, if the predicate asks that column for a value: `name = 'alice' AND city = 'Y1'` finds
+  none in a version without `city`;
+- in the versions before an overwrite, a column that the overwrite moved;
+- a value in a packed struct that lost a field: every read of it returns another field's values (pylance 15.0.0).
+
+`report.unasked_columns` names the columns of the first two kinds that remaining versions' files hold and the head
+does not have with that id, name and type: one that was renamed since is listed under its old name, and one from
+before an overwrite can have a name that the head has too. It keeps no erasure open: whoever knows that one of them
+held the subject updates the rows of its fragments and verifies again, or records a new erasure once this one is
+released.
+
+`report.absent_columns` names the predicate's columns that a remaining version does not have and that no id or name ties to
+anything in some of its files. It keeps no erasure open either. The check does not guess which condition names the person:
+without the one on `city` every old tag with a row that fits the rest would be released. The requester decides, and records an
+erasure whose predicate allows for it: `name = 'alice' AND (city = 'Y1' OR city IS NULL)`.
+
+A dropped or renamed column with a chance match can cost a clean version its tag, and so can more old columns than the check
+tries in one fragment (`_MOST_CHOICES`): such a version cannot be proved free of the subject, and counts as holding them.
+
+A ref whose head lacks a column of the predicate stays open, since nobody can tell whether the subject's rows were deleted
+there: add the column again, or delete the branch. On main the predicate is refused 400 until the column is back.
+
+The obligation is released (digest wiped) only when every head is clean and every residual is held by `pinned_by` alone; else it stays open naming each
 open surface. The verification settles the row under its lock, so a released obligation never goes back to open and of
 two verifications at once one releases it.
 

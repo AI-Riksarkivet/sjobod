@@ -1,6 +1,6 @@
 """Refuses an expression over a table's large values that would hold more memory than one request may, before Lance reads them."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from typing import Final
 
 import lance
@@ -8,10 +8,19 @@ import pyarrow as pa
 from lance_namespace import InvalidInputError
 
 from catalog.core.expression_bounds import Built
-from catalog.core.scan_bounds import PROCESS_BATCH_ROWS, ROWS_READ_AHEAD, holds_a_text, path_widths, request_budget_bytes, rows_a_batch
+from catalog.core.scan_bounds import (
+    PROCESS_BATCH_ROWS,
+    ROWS_READ_AHEAD,
+    columns_at,
+    holds_a_text,
+    path_widths,
+    request_budget_bytes,
+    row_width,
+    rows_a_batch,
+)
 
 
-__all__ = ["built_row_bytes", "copies_at", "refuse_a_scan_past_the_budget", "rows_a_batch_building"]
+__all__ = ["built_row_bytes", "copies_at", "matching_rows", "refuse_a_scan_past_the_budget", "rows_a_batch_building"]
 
 
 #: How many batches of what an expression builds are taken to be held at once. At one row a batch, expressions that build 2
@@ -53,6 +62,47 @@ def rows_a_batch_building(source: lance.LanceDataset | lance.LanceFragment, fiel
             f"and one request may take {budget}. Build less of a large column, or run it on your own compute with vended credentials."
         )
     return rows_a_batch(row_bytes)
+
+
+def matching_rows(
+    source: lance.LanceDataset | lance.LanceFragment,
+    predicate: str,
+    built: Built,
+    *,
+    include_deleted_rows: bool = False,
+    with_row_address: bool = False,
+    limit: int | None = None,
+) -> Iterator[pa.RecordBatch]:
+    """Yield the rows of `source` that a caller's predicate matches, with the columns it names.
+
+    The columns are read whole and before the filter runs: otherwise a filter on a field of a packed struct reads another field
+    and misses rows (pylance 15.0.0). No scalar index is used, because one that was built after a delete has no key for the
+    deleted rows (pylance 13.0.0).
+
+    Args:
+        source: What is scanned.
+        predicate: The filter.
+        built: What the filter builds, from `refuse_unbounded_expressions`.
+        include_deleted_rows: Whether to yield the deleted rows that are still in the data files.
+        with_row_address: Whether to add `_rowaddr`.
+        limit: The most rows to yield.
+
+    Raises:
+        InvalidInputError: As `rows_a_batch_building`.
+    """
+    columns = columns_at(source.schema, built.copies)
+    batch_rows = min(rows_a_batch_building(source, "predicate", [built]), rows_a_batch(row_width(source, columns).plain))
+    yield from source.scanner(
+        columns=columns,
+        filter=predicate,
+        limit=limit,
+        batch_size=batch_rows,
+        with_row_id=include_deleted_rows,  # Lance yields no deleted row without it
+        with_row_address=with_row_address,
+        include_deleted_rows=include_deleted_rows,
+        late_materialization=False,
+        use_scalar_index=False,
+    ).to_batches()
 
 
 def _row_bytes(built: Built, schema: pa.Schema, widths: Mapping[str, int]) -> int:

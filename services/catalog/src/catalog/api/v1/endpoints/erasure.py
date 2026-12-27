@@ -95,21 +95,28 @@ async def erase_subject(
 ) -> ErasureObligationView:
     """Record the obligation to erase every row that matches a predicate, on main and every branch.
 
-    Requires `can_drop`. No row is deleted here: run your own job, which deletes the rows, compacts the fragments that held
-    them and drops the table's indexes, then call `POST /management/v1/table/{id}/erasure/{obligation_id}/verify`, and
-    rebuild the indexes once the obligation is released. The obligation keeps a digest of the predicate and never the
-    predicate itself, so keep it: the verification needs the same text. Open obligations are listed with their deadline at
-    `GET /management/v1/erasures`.
+    Requires `can_drop`. No row is deleted here: run your own job, which deletes the rows by their row ids, because the
+    table's history keeps the filter of a delete, compacts the fragments that held them and drops the table's indexes. Where
+    a column was retyped or dropped, the old values stay in the table's files, so the job also updates the rows of those
+    fragments, which writes them anew. Then call `POST /management/v1/table/{id}/erasure/{obligation_id}/verify`, which
+    names whatever the job still has to do, and rebuild the indexes once the obligation is released. The obligation keeps a
+    digest of the predicate and never the predicate itself, so keep it: the verification needs the same text. Open
+    obligations are listed with their deadline at `GET /management/v1/erasures`.
 
     Two things change at once. Every `lance.auto_cleanup.*` config key is removed from every branch, because the job's
     commits would be refused with one set. Every deleted branch that could still be restored is deleted for good, because
     its files may hold the rows.
 
+    In the predicate, name every column that holds the person by the name it has now, and allow for null where a column was
+    added later: an older version without the column counts as having null there, so write
+    `name = 'alice' AND (city = 'Y1' OR city IS NULL)`.
+
     `follows` names an obligation on a table this one was derived from, which stays open until every derived table has an
     obligation following it.
 
-    A predicate Lance cannot parse, and a `follows` that names no obligation, are refused with 400. If the store cannot be
-    read the answer is 503. Either way no obligation is recorded.
+    A predicate Lance cannot parse, one that names a column Lance adds to every read (such as `_rowid`), and a `follows`
+    that names no obligation, are refused with 400. If the store cannot be read the answer is 503. Either way no obligation
+    is recorded.
     """
     segments = parse_identifier(id)
     canonical = fga_ids.canonical_object_id(segments)
@@ -200,6 +207,28 @@ async def verify_erasure(
     Requires `can_maintain`. Send the predicate the obligation was recorded with; another one is refused with 400. An
     obligation of another table, or one already released, is refused with 409.
 
+    The predicate's columns are the ones each branch has now. An older version is also asked in the columns that were, or may
+    have been, one of these before a retype, a rename or a drop. So a version can count as holding the subject because of a
+    dropped or renamed column that happens to have a matching value, or because it has more such columns than can be tried.
+    Old values are cast to the type the column has now, and one that cannot be cast, such as the text `070-1234567` in a
+    column that is a number now, counts as null. So does a column that a version does not have: `consent IS NOT TRUE` finds
+    every row from before `consent` was added, and `name = 'alice' AND city = 'Y1'` finds none from before `city` was.
+    `report.absent_columns` names the columns where that happened.
+
+    A list, struct or map that only gained fields since is read as it was, unless another column of the predicate has old
+    values beside it. In that case, or if it lost a field, or one was retyped or renamed, or if the predicate needs a field
+    that it gained, the older version counts as holding the subject until the job has written the rows anew. If its values
+    were updated in place, so does every version since, the current one included.
+
+    A row that matched while a column was null may not be found once its files have a value for that column. A column that had
+    the predicate's name at another time than when its file was written may not be found either, since a compaction writes
+    files anew with the names of that day. Nor may a column that a later overwrite of the table moved, or a value in a packed
+    struct that lost a field, since every read of it returns another field's values (pylance 15.0.0).
+    `report.unasked_columns` names the old columns that were not searched.
+
+    A column of the predicate that was dropped since must be added again: without it the answer is 400 for main, and a branch
+    stays open until it has the column or is deleted.
+
     A 200 does not mean the erasure is done: read `report.settled`. It is true when no branch's current version holds the
     rows, deleted rows and indexes included, and whatever is left in older versions is held only by the tags and branches
     `report.pinned_by` names. The obligation is then released. If anything is still held, the release of what holds it is
@@ -207,8 +236,10 @@ async def verify_erasure(
     Otherwise the obligation stays open and `obligation.open_surfaces` names what is still owed. An index built after the
     obligation was recorded always keeps it open, so drop the table's indexes and rebuild them after the release.
 
-    The call deletes the tags that hold the rows, lists them in `report.untagged` and announces each as deleted. It also
-    deletes the old versions nothing holds any more.
+    The call deletes the tags that hold the rows, or whose version is damaged, lists them in `report.untagged` and announces
+    each as deleted. It also deletes the old versions nothing holds any more. If the store does not answer for a tag's
+    version, the tag stays and the obligation stays open. If it does not answer while the predicate is tried or files outside
+    the table are looked up, the answer is 503 and nothing was deleted.
 
     Each table derived from this one is a surface `derived:<uuid>`, open until an obligation recorded on that table
     follows this one. Derived tables the caller may not see are not named, only counted in one surface `derived`.

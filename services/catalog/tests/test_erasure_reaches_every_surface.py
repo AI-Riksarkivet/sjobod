@@ -7,13 +7,14 @@ would remove nothing.
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import lance
 import pyarrow as pa
 import pytest
 from erasure_rig import SUBJECT, Erase, verify_heads
 
+from catalog.services import erasure
 from catalog.services.erasure import Pin
 
 
@@ -140,14 +141,33 @@ def test_a_tag_that_never_held_the_subject_is_retained(tmp_path: Path, erase: Er
     assert any(s.surface == "tag:trained-on-this" and s.outcome == "retained" for s in report.surfaces)
 
 
-def test_an_unreadable_tag_is_dropped_rather_than_assumed_clean(table: str, monkeypatch: pytest.MonkeyPatch, erase: Erase) -> None:
-    """Otherwise an erasure would silently keep the very versions it could not inspect."""
-    import catalog.services.erasure as module
+@pytest.mark.parametrize(
+    ("said", "outcome", "detail", "kept"),
+    [
+        pytest.param("LanceError(IO): failed to decode Protobuf message: invalid varint", "untagged", "", False, id="damaged"),
+        pytest.param(
+            "LanceError(IO): Generic S3 error: error sending request for url (http://store/t)", "failed", "the store did not answer", True, id="no-answer"
+        ),
+    ],
+)
+def test_a_tag_on_a_version_that_cannot_be_read_is_dropped_unless_the_store_did_not_answer(
+    table: str, monkeypatch: pytest.MonkeyPatch, erase: Erase, said: str, outcome: str, detail: str, kept: bool
+) -> None:
+    """A version nobody can read may hold the subject. A store that is away says nothing of it, and the cleanup is final.
 
-    monkeypatch.setattr(module, "_answers", lambda *_args, **_kwargs: None)
+    The tagged version has the predicate's column with another type, so a refusal by Lance would keep the tag.
+    """
+    lance.dataset(table).alter_columns(cast("Any", {"path": "id", "data_type": pa.int32()}))
+
+    def _unread(*_: object, **__: object) -> bool:
+        raise OSError(said)
+
+    monkeypatch.setattr(erasure, "_visible", _unread)
     report = erase(table)
 
-    assert any(s.surface == "tag:pinned" and s.outcome == "untagged" for s in report.surfaces)
+    [surface] = [s for s in report.surfaces if s.surface == "tag:pinned"]
+    assert (surface.outcome, detail in surface.detail, 1 in [entry["version"] for entry in lance.dataset(table).versions()]) == (outcome, True, kept), surface
+    assert not (kept and report.complete)
 
 
 def test_a_retained_tag_does_not_break_reclamation(tmp_path: Path, erase: Erase) -> None:

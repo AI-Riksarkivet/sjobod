@@ -6904,7 +6904,7 @@
         "type": "object"
       },
       "DroppedTag": {
-        "description": "A tag that was deleted because its version had the subject's data or could not be read.",
+        "description": "A tag that was deleted because its version had the subject's data or was damaged.",
         "properties": {
           "branch": {
             "anyOf": [
@@ -7286,6 +7286,14 @@
       "ErasureReport": {
         "description": "How far the erasure of one subject has come, for every place in the table that can have its data.",
         "properties": {
+          "absent_columns": {
+            "description": "Columns of the predicate that a remaining version does not have, and that nothing in some of its files is tied to by an id or a name. They counted as null there, so `name = 'alice' AND city = 'Y1'` finds no row of a version from before `city` was added. If such a version can have the subject's data, record a new erasure whose predicate allows for it: `name = 'alice' AND (city = 'Y1' OR city IS NULL)`. A version that a query or its deleted rows already show to hold the subject, or that could not be read, is not searched for these. This list alone keeps no erasure open.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Absent Columns",
+            "type": "array"
+          },
           "bytes_reclaimed": {
             "default": 0,
             "description": "How many bytes were freed.",
@@ -7337,7 +7345,7 @@
             "description": "The scheduled release, if this verification settled the erasure and `pinned_by` is not empty. Null otherwise."
           },
           "residual_versions": {
-            "description": "The versions that still have the subject's data, in visible rows, in deleted rows or in an index, or that could not be read. Each is `<ref>@<version>`, with `main` for main. The erasure is not complete while there are any.",
+            "description": "The versions that still have the subject's data, in visible rows, in deleted rows, in a column that was retyped, renamed or dropped, or in an index, or that cannot be proved free of it, because they could not be read or have too many old columns to try. Each is `<ref>@<version>`, with `main` for main. The erasure is not complete while there are any.",
             "items": {
               "type": "string"
             },
@@ -7362,6 +7370,14 @@
             "description": "The id of the table.",
             "title": "Table",
             "type": "string"
+          },
+          "unasked_columns": {
+            "description": "Columns that data files of the remaining versions still have, that the newest version of the same branch does not have as they are, and in which the subject was not looked for, or not for every column that the predicate names. Nothing in the files ties them to the predicate's columns, but one of them can have had such a name for a time, which a compaction or a rename leaves no trace of. Names are as in the files, with dots for nested columns, so a column that was renamed since is here under its old name, and one from before an overwrite can have a name that the newest version has too. If one of them had the subject's data, update every row of the fragments that hold it, which writes them anew, and verify again, or record a new erasure if this one was released. A version that a query or its deleted rows already show to hold the subject, or that could not be read, is not searched for these. This list alone keeps no erasure open.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Unasked Columns",
+            "type": "array"
           },
           "untagged": {
             "description": "Every tag that this verification deleted. Each one is announced as a `table_tag_deleted` control event.",
@@ -13496,7 +13512,7 @@
             "type": "string"
           },
           "surface": {
-            "description": "The place. In these names `<ref>` is `main` or the name of a branch. The newest version of a ref: `main` or `branch:<name>` (its rows), `compact:<ref>` (rows that are deleted but still in its files) and `index:<ref>` (its user indexes). The history: `tag:<name>`, `history:<ref>` and `dangling:<ref>@<version>`. Data outside the table's own files: `data_base:<name>`, `external_base:<name>`, `mem_wal`, and `bases:<ref>` where that data could not be looked up. Tables whose writes declared this table as an input: `derived:<uuid>`, and `derived` for those that could not be read or that you may not see. The verification itself: `branches` and `tags` (listing them) and `verify`. `notice` is telling the table's owners about a scheduled release.",
+            "description": "The place. In these names `<ref>` is `main` or the name of a branch. The newest version of a ref: `main` or `branch:<name>` (its rows), `compact:<ref>` (data still in its files that no query returns) and `index:<ref>` (its user indexes). The history: `tag:<name>`, `history:<ref>` and `dangling:<ref>@<version>`. Data outside the table's own files: `data_base:<name>`, `external_base:<name>`, `mem_wal`, and `bases:<ref>` where that data could not be looked up. Tables whose writes declared this table as an input: `derived:<uuid>`, and `derived` for those that could not be read or that you may not see. The verification itself: `branches` and `tags` (listing them) and `verify`. `notice` is telling the table's owners about a scheduled release.",
             "title": "Surface",
             "type": "string"
           }
@@ -26017,7 +26033,7 @@
     },
     "/management/v1/table/{id}/erasure": {
       "post": {
-        "description": "Record the obligation to erase every row that matches a predicate, on main and every branch.\n\nRequires `can_drop`. No row is deleted here: run your own job, which deletes the rows, compacts the fragments that held\nthem and drops the table's indexes, then call `POST /management/v1/table/{id}/erasure/{obligation_id}/verify`, and\nrebuild the indexes once the obligation is released. The obligation keeps a digest of the predicate and never the\npredicate itself, so keep it: the verification needs the same text. Open obligations are listed with their deadline at\n`GET /management/v1/erasures`.\n\nTwo things change at once. Every `lance.auto_cleanup.*` config key is removed from every branch, because the job's\ncommits would be refused with one set. Every deleted branch that could still be restored is deleted for good, because\nits files may hold the rows.\n\n`follows` names an obligation on a table this one was derived from, which stays open until every derived table has an\nobligation following it.\n\nA predicate Lance cannot parse, and a `follows` that names no obligation, are refused with 400. If the store cannot be\nread the answer is 503. Either way no obligation is recorded.",
+        "description": "Record the obligation to erase every row that matches a predicate, on main and every branch.\n\nRequires `can_drop`. No row is deleted here: run your own job, which deletes the rows by their row ids, because the\ntable's history keeps the filter of a delete, compacts the fragments that held them and drops the table's indexes. Where\na column was retyped or dropped, the old values stay in the table's files, so the job also updates the rows of those\nfragments, which writes them anew. Then call `POST /management/v1/table/{id}/erasure/{obligation_id}/verify`, which\nnames whatever the job still has to do, and rebuild the indexes once the obligation is released. The obligation keeps a\ndigest of the predicate and never the predicate itself, so keep it: the verification needs the same text. Open\nobligations are listed with their deadline at `GET /management/v1/erasures`.\n\nTwo things change at once. Every `lance.auto_cleanup.*` config key is removed from every branch, because the job's\ncommits would be refused with one set. Every deleted branch that could still be restored is deleted for good, because\nits files may hold the rows.\n\nIn the predicate, name every column that holds the person by the name it has now, and allow for null where a column was\nadded later: an older version without the column counts as having null there, so write\n`name = 'alice' AND (city = 'Y1' OR city IS NULL)`.\n\n`follows` names an obligation on a table this one was derived from, which stays open until every derived table has an\nobligation following it.\n\nA predicate Lance cannot parse, one that names a column Lance adds to every read (such as `_rowid`), and a `follows`\nthat names no obligation, are refused with 400. If the store cannot be read the answer is 503. Either way no obligation\nis recorded.",
         "operationId": "EraseSubject",
         "parameters": [
           {
@@ -26139,7 +26155,7 @@
     },
     "/management/v1/table/{id}/erasure/{obligation_id}/verify": {
       "post": {
-        "description": "Check the table's stored files for the erased rows, and release the obligation when they are gone.\n\nRequires `can_maintain`. Send the predicate the obligation was recorded with; another one is refused with 400. An\nobligation of another table, or one already released, is refused with 409.\n\nA 200 does not mean the erasure is done: read `report.settled`. It is true when no branch's current version holds the\nrows, deleted rows and indexes included, and whatever is left in older versions is held only by the tags and branches\n`report.pinned_by` names. The obligation is then released. If anything is still held, the release of what holds it is\nscheduled, and the requester and each owner of the table are named in an `erasure_release_scheduled` event.\nOtherwise the obligation stays open and `obligation.open_surfaces` names what is still owed. An index built after the\nobligation was recorded always keeps it open, so drop the table's indexes and rebuild them after the release.\n\nThe call deletes the tags that hold the rows, lists them in `report.untagged` and announces each as deleted. It also\ndeletes the old versions nothing holds any more.\n\nEach table derived from this one is a surface `derived:<uuid>`, open until an obligation recorded on that table\nfollows this one. Derived tables the caller may not see are not named, only counted in one surface `derived`.\n\n`report.complete` covers every version kept on every branch. A data file that no version names and that is younger\nthan 7 days is not checked, because it may belong to a write still running.",
+        "description": "Check the table's stored files for the erased rows, and release the obligation when they are gone.\n\nRequires `can_maintain`. Send the predicate the obligation was recorded with; another one is refused with 400. An\nobligation of another table, or one already released, is refused with 409.\n\nThe predicate's columns are the ones each branch has now. An older version is also asked in the columns that were, or may\nhave been, one of these before a retype, a rename or a drop. So a version can count as holding the subject because of a\ndropped or renamed column that happens to have a matching value, or because it has more such columns than can be tried.\nOld values are cast to the type the column has now, and one that cannot be cast, such as the text `070-1234567` in a\ncolumn that is a number now, counts as null. So does a column that a version does not have: `consent IS NOT TRUE` finds\nevery row from before `consent` was added, and `name = 'alice' AND city = 'Y1'` finds none from before `city` was.\n`report.absent_columns` names the columns where that happened.\n\nA list, struct or map that only gained fields since is read as it was, unless another column of the predicate has old\nvalues beside it. In that case, or if it lost a field, or one was retyped or renamed, or if the predicate needs a field\nthat it gained, the older version counts as holding the subject until the job has written the rows anew. If its values\nwere updated in place, so does every version since, the current one included.\n\nA row that matched while a column was null may not be found once its files have a value for that column. A column that had\nthe predicate's name at another time than when its file was written may not be found either, since a compaction writes\nfiles anew with the names of that day. Nor may a column that a later overwrite of the table moved, or a value in a packed\nstruct that lost a field, since every read of it returns another field's values (pylance 15.0.0).\n`report.unasked_columns` names the old columns that were not searched.\n\nA column of the predicate that was dropped since must be added again: without it the answer is 400 for main, and a branch\nstays open until it has the column or is deleted.\n\nA 200 does not mean the erasure is done: read `report.settled`. It is true when no branch's current version holds the\nrows, deleted rows and indexes included, and whatever is left in older versions is held only by the tags and branches\n`report.pinned_by` names. The obligation is then released. If anything is still held, the release of what holds it is\nscheduled, and the requester and each owner of the table are named in an `erasure_release_scheduled` event.\nOtherwise the obligation stays open and `obligation.open_surfaces` names what is still owed. An index built after the\nobligation was recorded always keeps it open, so drop the table's indexes and rebuild them after the release.\n\nThe call deletes the tags that hold the rows, or whose version is damaged, lists them in `report.untagged` and announces\neach as deleted. It also deletes the old versions nothing holds any more. If the store does not answer for a tag's\nversion, the tag stays and the obligation stays open. If it does not answer while the predicate is tried or files outside\nthe table are looked up, the answer is 503 and nothing was deleted.\n\nEach table derived from this one is a surface `derived:<uuid>`, open until an obligation recorded on that table\nfollows this one. Derived tables the caller may not see are not named, only counted in one surface `derived`.\n\n`report.complete` covers every version kept on every branch. A data file that no version names and that is younger\nthan 7 days is not checked, because it may belong to a write still running.",
         "operationId": "VerifyErasure",
         "parameters": [
           {

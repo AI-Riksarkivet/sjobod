@@ -555,7 +555,9 @@ class MaintenanceDueResponse(BaseModel):
 class ErasureRequest(RequestBody):
     """Which rows to erase, and how much version history to keep."""
 
-    #: The rows to remove, as a Lance filter expression.
+    #: The rows to remove, as a Lance filter expression over the table's own columns. One that names a column Lance adds to
+    #: every read, such as `_rowid`, is refused, because deleted rows have no row id. Name every column that holds the person:
+    #: a renamed column is looked for only under the name it has now.
     predicate: str
     #: The days of version history to keep. The default keeps none, since an older version would still show the erased rows.
     retain_days: Annotated[int, Field(ge=0, le=36500)] = 0

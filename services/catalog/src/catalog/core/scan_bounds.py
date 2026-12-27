@@ -18,6 +18,7 @@ __all__ = [
     "PROCESS_BATCH_ROWS",
     "ROWS_READ_AHEAD",
     "RowWidth",
+    "columns_at",
     "columns_named_in",
     "holds_a_text",
     "path_widths",
@@ -127,6 +128,11 @@ def columns_named_in(schema: pa.Schema, *expressions: str) -> list[str]:
     """The columns of `schema` whose name occurs in one of the `expressions`, which is every one they read and maybe more."""
     text = "\n".join(expressions).casefold()
     return [name for name in schema.names if name.casefold() in text]
+
+
+def columns_at(schema: pa.Schema, paths: Iterable[str]) -> list[str]:
+    """The columns of `schema` that the dotted `paths` lie in, found in any case as `path_widths` finds them."""
+    return list(dict.fromkeys(fields[0].name for path in paths if (fields := _fields_at(schema, path))))
 
 
 def _fields_at(fields: Iterable[pa.Field], path: str) -> list[pa.Field]:

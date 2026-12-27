@@ -11,7 +11,7 @@ and the door that opens the table picks by the column's type.
 
 import re
 from collections import Counter
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Final
 
 import numpy as np
@@ -28,6 +28,7 @@ __all__ = [
     "LoneOperand",
     "lone_literal_or_column",
     "refuse_unbounded_expressions",
+    "with_columns",
 ]
 
 
@@ -134,6 +135,24 @@ def refuse_unbounded_expressions(expressions: Sequence[tuple[str, str | None]]) 
                     "send the expressions in more than one request"
                 )
     return built
+
+
+def with_columns(sql: str, replacements: Mapping[str, str]) -> str:
+    """Put another expression in the place of columns, wherever `sql` names them.
+
+    Args:
+        sql: An expression that `refuse_unbounded_expressions` has accepted. The answer needs that check again.
+        replacements: SQL by the column's path, as `Built.copies` spells it. Other columns stay as they are.
+    """
+    reader = _Reader(_tokens(sql), _Request(), column_item_bytes=1)
+    reader.whole()
+    written: list[str] = []
+    end = 0
+    for token in reader.columns:
+        if (replacement := replacements.get(_path(token.text))) is not None:
+            written += [sql[end : token.start], replacement]
+            end = token.start + len(token.text)
+    return "".join([*written, sql[end:]])
 
 
 def _shown(name: str) -> str:
@@ -317,6 +336,8 @@ class _Token(BaseModel):
 
     kind: str
     text: str
+    #: Where it begins in the expression.
+    start: int
 
 
 def _tokens(sql: str) -> list[_Token]:
@@ -324,7 +345,7 @@ def _tokens(sql: str) -> list[_Token]:
     for match in _TOKEN.finditer(sql):
         if len(found) == _MAX_TOKENS:
             raise _UnboundedError(f"is too long: at most {_MAX_TOKENS} words, numbers and signs are accepted, and a list of literals counts as one")
-        token = _Token(kind=match.lastgroup or "symbol", text=match[0])
+        token = _Token(kind=match.lastgroup or "symbol", text=match[0], start=match.start())
         if token.kind in {"text", "listed"} and _nests_deeper(token.text, _MAX_TEXT_NESTING):
             raise _UnboundedError(f"holds a text that nests brackets over {_MAX_TEXT_NESTING} deep, which is the most accepted")
         found.append(token)
@@ -376,6 +397,8 @@ class _Reader:
         self._at = 0
         self._largest = _Size()
         self._parameter: str | None = None
+        #: The words read so far that name a column of the table.
+        self.columns: list[_Token] = []
 
     def whole(self) -> _Size:
         while self._at < len(self._tokens):
@@ -503,6 +526,7 @@ class _Reader:
         column = _Size({path: 1})
         if self._parameter is None:  # a lambda's parameter is an item of a list, whatever the column holds
             column.item_bytes = self._column_item_bytes
+            self.columns.append(self._tokens[self._at - 1])
         self._keep(column)
         return column
 
