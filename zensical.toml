@@ -13,6 +13,9 @@ nav = [
     { "The console" = "getting-started/console.md" },
     { "Use Sjöbod from Python" = "getting-started/python.md" },
   ]},
+  { "Presentations" = [
+    "presentations.md",
+  ]},
   { "Use it" = [
     { "What happens to a write" = "FLOW.md" },
     { "Write governance" = "WRITE-GOVERNANCE.md" },

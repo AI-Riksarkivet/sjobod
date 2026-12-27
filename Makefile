@@ -214,7 +214,7 @@ ci: check test
 # Every `dagger call` in .github/workflows/ci.yml has a target here, which `make lint` checks. It is `ci-<function>` where a
 # target that runs on this host has the plain name. `ci-comment-gate` reads the lines added since BASE.
 BASE ?= origin/main
-.PHONY: k3s-images-check ci-test ci-lint ci-typecheck ci-openapi ci-alert-rules-drill ci-comment-gate docs charts chart-tests frontend install-from-empty gitops-from-empty
+.PHONY: k3s-images-check ci-test ci-lint ci-typecheck ci-openapi ci-alert-rules-drill ci-comment-gate docs slides charts chart-tests frontend install-from-empty gitops-from-empty
 ci-test: ## The offline suite as CI runs it (dagger call test)
 	$(DAGGER) call test
 ci-lint: ## The lint gates as CI runs them (dagger call lint)
@@ -231,6 +231,8 @@ ci-comment-gate: ## The comment rule on the lines this tree adds since BASE, as 
 	$(DAGGER) call comment-gate --changes=.localbin/changes.diff
 docs: ## Build the documentation site into site/, and fail on a dead link or a missing picture (dagger call docs)
 	$(DAGGER) call docs export --path=site
+slides: ## Build the decks of docs/slides into site/slides, as HTML and PDF (dagger call slides)
+	$(DAGGER) call slides export --path=site/slides
 charts: ## The chart gate: lint, render checks, chart docs and promtool (dagger call charts)
 	$(DAGGER) call charts
 chart-tests: ## The chart's render tests (dagger call chart-tests)

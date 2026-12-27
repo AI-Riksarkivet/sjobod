@@ -1,0 +1,570 @@
+/* @theme sjobod */
+
+/*
+ * Slide kinds
+ *   (default)                    white slide, dark title over a short magenta rule
+ *   <!-- _class: lead -->        magenta slide, white text
+ *   <!-- _class: lead cover -->  the same, with a dark bar along the bottom for the footer
+ *
+ * Layout helpers, written as HTML in a deck
+ *   <div class="cols">           two columns; `wide-left`, `wide-right`, `three`
+ *   <p class="filename">         what the code block under it is
+ *   <p class="note">             an aside
+ *   <div class="dense">          a smaller code block
+ *   <div class="shot">           a picture of the console
+ *   <table class="plain">        a table whose first column is text and not code
+ *
+ * `build.py` replaces each relative url() by the file's bytes, so a rendered deck needs no file beside it for its look.
+ */
+
+@font-face {
+  font-family: "Open Sans";
+  font-style: normal;
+  font-weight: 300;
+  font-display: block;
+  src: url("fonts/OpenSans-Light.woff2");
+}
+
+@font-face {
+  font-family: "Open Sans";
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url("fonts/OpenSans-Regular.woff2");
+}
+
+@font-face {
+  font-family: "Open Sans";
+  font-style: normal;
+  font-weight: 600;
+  font-display: block;
+  src: url("fonts/OpenSans-SemiBold.woff2");
+}
+
+@font-face {
+  font-family: "Open Sans";
+  font-style: normal;
+  font-weight: 700;
+  font-display: block;
+  src: url("fonts/OpenSans-Bold.woff2");
+}
+
+@font-face {
+  font-family: "Open Sans";
+  font-style: italic;
+  font-weight: 400;
+  font-display: block;
+  src: url("fonts/OpenSans-Italic.woff2");
+}
+
+@font-face {
+  font-family: "DejaVu Sans Mono";
+  font-style: normal;
+  font-weight: 400;
+  font-display: block;
+  src: url("fonts/DejaVuSansMono.woff2");
+}
+
+:root {
+  --sj-magenta: #b44b6f;
+  --sj-magenta-deep: #8e3b57;
+  --sj-ink: #212121;
+  --sj-paper: #ffffff;
+  --sj-panel: #f5f2f3;
+  --sj-muted: #6d6265;
+  --sj-mark: url("../../assets/sjobod.svg");
+  --sj-sans: "Open Sans", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --sj-mono: "DejaVu Sans Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+section {
+  width: 1280px;
+  height: 720px;
+  padding: 58px 78px 70px;
+  background-color: var(--sj-paper);
+  background-image: var(--sj-mark);
+  background-repeat: no-repeat;
+  background-position: right 44px bottom 30px;
+  background-size: auto 58px;
+  color: var(--sj-ink);
+  font-family: var(--sj-sans);
+  font-size: 22px;
+  font-weight: 400;
+  line-height: 1.45;
+  letter-spacing: 0.002em;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  overflow: hidden;
+}
+
+/* ---------------------------------------------------------------- headings */
+
+section > h1 {
+  margin: 0 0 26px;
+  font-size: 40px;
+  font-weight: 400;
+  line-height: 1.16;
+  letter-spacing: -0.012em;
+  max-width: 38ch;
+}
+
+section > h1::after {
+  content: "";
+  display: block;
+  width: 52px;
+  height: 4px;
+  margin-top: 16px;
+  background: var(--sj-magenta);
+}
+
+h2 {
+  margin: 0 0 8px;
+  font-size: 23px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+h3 {
+  margin: 0 0 6px;
+  font-size: 19px;
+  font-weight: 600;
+  color: var(--sj-magenta-deep);
+}
+
+/* ------------------------------------------------------------------- lists */
+
+ul,
+ol {
+  margin: 0 0 16px;
+  padding-left: 26px;
+  max-width: 68ch;
+}
+
+li {
+  margin-bottom: 10px;
+}
+
+li::marker {
+  color: var(--sj-ink);
+  font-size: 0.8em;
+}
+
+ul ul,
+ol ol,
+ul ol,
+ol ul {
+  margin: 8px 0 0;
+  font-size: 0.9em;
+}
+
+ul ul > li::marker {
+  color: var(--sj-muted);
+}
+
+p {
+  margin: 0 0 16px;
+  max-width: 68ch;
+}
+
+strong {
+  font-weight: 600;
+}
+
+em {
+  font-style: italic;
+}
+
+a {
+  color: var(--sj-magenta-deep);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.note {
+  color: var(--sj-muted);
+  font-size: 18px;
+  line-height: 1.4;
+}
+
+.lede {
+  font-size: 25px;
+  font-weight: 300;
+  line-height: 1.35;
+  max-width: 44ch;
+}
+
+/* -------------------------------------------------------------------- code */
+
+code {
+  font-family: var(--sj-mono);
+  font-size: 0.86em;
+  background: var(--sj-panel);
+  padding: 1px 5px;
+  color: var(--sj-magenta-deep);
+}
+
+pre {
+  margin: 0 0 16px;
+  padding: 14px 18px;
+  background: var(--sj-panel);
+  font-size: 16px;
+  line-height: 1.45;
+  overflow: hidden;
+}
+
+pre code {
+  display: block;
+  background: none;
+  padding: 0;
+  color: var(--sj-ink);
+  font-size: 1em;
+  white-space: pre;
+}
+
+/* A restrained highlight: keys and comments only, so a YAML block reads as
+   structure rather than as a colour chart. */
+.hljs-attr,
+.hljs-attribute,
+.hljs-keyword,
+.hljs-section,
+.hljs-built_in {
+  color: var(--sj-magenta-deep);
+}
+
+.hljs-comment,
+.hljs-quote {
+  color: var(--sj-muted);
+  font-style: italic;
+}
+
+.hljs-string,
+.hljs-number,
+.hljs-literal,
+.hljs-bullet {
+  color: var(--sj-ink);
+}
+
+.filename {
+  margin: 0 0 6px;
+  font-family: var(--sj-mono);
+  font-size: 15px;
+  color: var(--sj-muted);
+  max-width: none;
+}
+
+/* ------------------------------------------------------------------ tables */
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 19px;
+  margin: 0 0 16px;
+}
+
+th {
+  text-align: left;
+  font-weight: 600;
+  padding: 0 18px 8px 0;
+  border-bottom: 2px solid var(--sj-magenta);
+}
+
+td {
+  padding: 9px 18px 9px 0;
+  border-bottom: 1px solid #e4dee0;
+  vertical-align: top;
+}
+
+td:first-child {
+  font-family: var(--sj-mono);
+  font-size: 0.92em;
+  white-space: nowrap;
+  color: var(--sj-magenta-deep);
+}
+
+table.plain td:first-child {
+  font-family: var(--sj-sans);
+  font-size: 1em;
+  white-space: normal;
+  color: var(--sj-ink);
+  font-weight: 600;
+}
+
+/* Code inside a two-column comparison has half the width to live in. */
+.cols pre {
+  font-size: 14px;
+  padding: 12px 14px;
+}
+
+/* A listing too long to set at the body size — a settings file read down
+   rather than read out. Full width, two points smaller. */
+.dense pre {
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+/* ----------------------------------------------------------- column layout */
+
+.cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 34px;
+  align-items: start;
+  margin-bottom: 18px;
+}
+
+.cols.wide-left {
+  grid-template-columns: 1.45fr 1fr;
+}
+
+.cols.wide-right {
+  grid-template-columns: 1fr 1.45fr;
+}
+
+/* A row of labelled icons: the "what it is made of" layers. */
+.layer {
+  margin: 4px 0 2px;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--sj-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.icons {
+  display: grid;
+  gap: 14px;
+  margin: 0 0 22px;
+}
+
+.icons.four { grid-template-columns: repeat(4, 1fr); }
+.icons.eight { grid-template-columns: repeat(8, 1fr); }
+
+.icons figure {
+  margin: 0;
+  text-align: center;
+}
+
+.icons img {
+  height: 58px;
+  width: 58px;
+  object-fit: contain;
+}
+
+.icons.eight img {
+  height: 46px;
+  width: 46px;
+}
+
+.icons figcaption {
+  margin-top: 6px;
+  font-size: 18px;
+  line-height: 1.2;
+}
+
+.icons figcaption span {
+  display: block;
+  font-size: 14px;
+  color: var(--sj-muted);
+}
+
+.icons.ours {
+  padding: 14px 10px;
+  border: 2px solid var(--sj-magenta);
+  border-radius: 8px;
+}
+
+.ticon {
+  height: 30px;
+  width: 30px;
+  vertical-align: middle;
+  margin-right: 8px;
+}
+
+/* A table whose rows start with an icon of their own: the icon keeps its
+   size, and the label beside it reads as the row's name. */
+table.plain td.icon {
+  width: 38px;
+  padding-right: 0;
+}
+
+table.plain td.icon .ticon {
+  min-width: 30px;
+  margin-right: 0;
+}
+
+table.plain td.icon + td {
+  font-weight: 600;
+}
+
+.ticon.block {
+  display: block;
+  height: 40px;
+  width: 40px;
+  margin: 0 0 6px;
+}
+
+/* Two column rows in a row need air between them. */
+.cols + .cols {
+  margin-top: 28px;
+}
+
+.cols.three {
+  grid-template-columns: 1fr 1fr 1fr;
+  gap: 28px;
+}
+
+.cols > div > :last-child {
+  margin-bottom: 0;
+}
+
+.cols ul,
+.cols p,
+.cols ol {
+  max-width: none;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 24px;
+  align-items: center;
+}
+
+.grid img {
+  width: 100%;
+  display: block;
+}
+
+/* A rendered diagram: centred, never wider than the text column. */
+.diagram {
+  text-align: center;
+}
+
+.diagram img {
+  max-height: 440px;
+  width: auto;
+}
+
+section > p:has(> img) {
+  text-align: center;
+  max-width: none;
+}
+
+img {
+  max-width: 100%;
+}
+
+/* ------------------------------------------------------- lead and cover */
+
+section.lead {
+  background-color: var(--sj-magenta);
+  color: var(--sj-paper);
+  justify-content: center;
+  padding: 58px 96px 70px;
+}
+
+section.lead h1 {
+  font-size: 58px;
+  font-weight: 300;
+  letter-spacing: -0.018em;
+  margin: 0 0 18px;
+  max-width: 21ch;
+}
+
+section.lead h1::after {
+  display: none;
+}
+
+section.lead h2 {
+  font-size: 29px;
+  font-weight: 400;
+  font-style: italic;
+  line-height: 1.3;
+  max-width: 36ch;
+  margin: 0;
+}
+
+section.lead p,
+section.lead ul {
+  color: var(--sj-paper);
+}
+
+section.lead a {
+  color: var(--sj-paper);
+}
+
+section.lead code {
+  background: rgba(255, 255, 255, 0.16);
+  color: var(--sj-paper);
+}
+
+/* The footer lies in the bar the next rule paints. */
+section.cover {
+  justify-content: center;
+  padding-bottom: 130px;
+}
+
+section.cover footer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 76px;
+  margin: 0;
+  padding: 0 78px;
+  display: flex;
+  align-items: center;
+  color: var(--sj-paper);
+  font-size: 20px;
+  font-weight: 400;
+  letter-spacing: 0.01em;
+}
+
+/* The bar is a background layer and not the footer's own, so that the mark can lie on top of it. */
+section.cover {
+  background-image: var(--sj-mark),
+    linear-gradient(var(--sj-ink), var(--sj-ink));
+  background-repeat: no-repeat, no-repeat;
+  background-position: right 44px bottom 9px, left bottom;
+  background-size: auto 58px, 100% 76px;
+}
+
+/* A section divider carries only its title. */
+section.lead.section h1 {
+  font-size: 46px;
+  font-weight: 700;
+}
+
+/* ------------------------------------------------------------------ footer */
+
+footer {
+  color: var(--sj-muted);
+  font-size: 16px;
+}
+
+
+/* A picture of the console, dark on a white slide. */
+.shot img {
+  display: block;
+  max-height: 440px;
+  width: auto;
+  margin: 0 auto 18px;
+  border-radius: 10px;
+  box-shadow: 0 4px 18px rgba(58, 31, 42, 0.22);
+}
+
+/* Across the slide, and cut at the bottom so that its text can be read. */
+.shot.wide img {
+  width: 100%;
+  height: 420px;
+  max-height: none;
+  object-fit: cover;
+  object-position: top;
+}
+
+.shot p {
+  max-width: none;
+  margin: 0;
+}

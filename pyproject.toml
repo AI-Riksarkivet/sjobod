@@ -92,6 +92,8 @@ max-nested-blocks = 3
 "scripts/gen_openapi.py" = ["A002", "ANN401", "ANN201", "ANN202", "ANN002", "RUF001", "RUF002", "RUF003", "RUF005", "RUF012", "RUF043", "RUF100", "C901", "PERF401", "SIM108", "S110", "S112", "S310", "S324", "S608", "E501"]
 "scripts/**" = ["TID251", "T20", "ASYNC240", "D", "ARG", "FBT", "PLC", "PLW", "PTH", "EXE", "N", "RET504"]
 ".docker/*.py" = ["T20", "D", "PLC", "PLW", "PTH"]
+# A drawing is a list of positions and sizes.
+"docs/slides/**" = ["T20", "PLR0917"]
 ".claude/hooks/*.py" = ["T20", "D", "PLC", "PLW", "PTH", "FBT", "ARG"]
 # Only the module a ban sends callers to is listed here: a per-file ignore lifts every ban in the file. Any other use takes a
 # line-level `# noqa: TID251`.
@@ -168,6 +170,8 @@ max-nested-blocks = 3
 max-complexity = 15
 
 [tool.ruff.format]
+# A listing on a slide is broken by hand to fit its column.
+exclude = ["docs/slides/*.md"]
 quote-style = "double"
 indent-style = "space"
 
@@ -185,8 +189,8 @@ error-on-warning = true
 
 [tool.ty.environment]
 python-version = "3.15"
-# The live suites import their helpers by bare name, as their conftest puts that directory on `sys.path`.
-extra-paths = ["tests/e2e-py"]
+# The live suites and the decks' diagrams import their helpers by bare name, from a directory put on `sys.path`.
+extra-paths = ["tests/e2e-py", "docs/slides/diagrams"]
 
 [tool.ty.rules]
 all = "error"

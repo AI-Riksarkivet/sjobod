@@ -20,9 +20,15 @@ diagram and its pictures along, in the same commit:
 | what a client of the catalog meets | `docs/getting-started/python.md`, whose code the tests run, and `docs/API.md` |
 | a chart value | its `# --` line in `chart/values.yaml`, then `make chart-docs` |
 | a decision | a record in `docs/adr/`, with its row in the index |
+| what a slide says or draws | that deck in `docs/slides/`, whose notes name the files it is about |
 
 `make docs` builds the site into `site/` as CI does, and fails on a dead link or a missing picture. To read a page while you
 write it: `uvx --with-requirements .github/docs-requirements.txt zensical serve`.
+
+The [presentations](../presentations.md) are Marp decks, `docs/slides/<nn>-<name>.md`. `make slides` builds them into
+`site/slides/`, and fails when a slide overflows or a deck names a file that is not there. The diagrams of deck `<nn>` are drawn by
+`docs/slides/diagrams/deck_<nn>.py` with the kit in `svgkit.py`, and no drawing is committed. `docs/slides/PLAN.md` says what each
+deck covers and the rules of its style.
 
 ## Adding a UI component
 

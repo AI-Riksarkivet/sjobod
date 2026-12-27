@@ -1,6 +1,6 @@
 # Plan: a series of decks on how Sjöbod works
 
-Status: a plan. No deck is written yet.
+Status: deck 1 is written, with the kit and the build it needs. The other twelve are planned.
 
 Thirteen decks cover every part of Sjöbod, from what it is to how it is released. They follow the shape of the decks in
 [htrflow-batch](https://github.com/AI-Riksarkivet/htrflow-batch/tree/main/docs/slides): Marp Markdown, one idea per slide,
@@ -76,8 +76,8 @@ Sources: `README.md`, `docs/architecture/index.md`, `docs/FLOW.md`, `docs/gettin
 4. **What it is not** (T): no ingest, no scheduler, no engine, no training. Those are yours
 5. **Any modality** (D): sound, image, text, vectors. Swap the example and no shared part changes
 6. **The rough architecture** (D): clients, the catalog, the store, and what stands around them
-7. **What it is made of: ours** (D): catalog, maintenance, console, operator
-8. **What it stands on** (D): S3, Postgres, OpenFGA, OIDC, NATS JetStream, OpenBao or Vault, OpenTelemetry, Gateway API
+7. **What it is made of** (D): our four parts, and the projects they stand on
+8. **The four parts, one line each** (T)
 9. **Four facts decide every design** (T): GitOps, cloud native, Lance's own primitives, zero trust
 10. **Lance: the table** (T, tool slide): versions, vectors and large objects in one format
 11. **The catalog: the door** (D): bytes go straight to the store, decisions go through the catalog
@@ -92,7 +92,7 @@ Sources: `README.md`, `docs/architecture/index.md`, `docs/FLOW.md`, `docs/gettin
 20. **NATS JetStream: the events inside** (T, tool slide)
 21. **Maintenance: small files, old versions, trash** (D)
 22. **The operator: tenants from git** (C: a `LakehouseProject` and its `LakehouseWarehouse`)
-23. **The console** (P: `home.webp`, `table.webp`)
+23. **The console** (P: `table.webp`)
 24. **Where the state lives** (T): what holds it, and what is lost if it goes
 25. **Follow one table, bronze to silver** (S): sign in, create, write, read the feed, derive, see the lineage
 26. **Where to go next** (T): the four tracks
@@ -432,26 +432,27 @@ written last, if at all.
 ```text
 docs/slides/
   01-a-governed-lakehouse.md … 13-the-console-and-the-code.md
-  theme/sjobod.css
-  assets/            icons with their licences, fonts, captured answers
-  diagrams/          the drawing kit, and one Python file per deck
+  theme/             the stylesheet and its fonts
+  diagrams/          the drawing kit, its icons, and one Python file per deck
+  build.py           draws, and lays each deck out beside its files
+  overflow.js        finds what does not fit a slide
 docs/presentations.md   the index: deck, what it covers, slides, PDF
 ```
 
-**Build.** One Dagger function renders HTML and PDF, and `dagger call docs` puts them in the site at `site/slides/`. No
-host script. The site's build must leave `docs/slides/` out of its own pages, since it would otherwise publish each source as
-one long page. CI runs the same function, so a deck that does not build fails like a page does.
+**Build.** `dagger call slides` renders HTML and PDF, and `dagger call docs` puts them in the site at `site/slides/` in place of
+their sources. A deck that does not build fails the site as a page does.
 
 **Diagrams are code.** A small kit draws SVG cards, arrows and groups on one grid, and refuses text that does not fit its
-card. The parts of the system are defined once and shared, so a renamed component changes in every deck.
+card. The build draws them, so none is committed and none can be older than its code.
 
-**Five checks**, all in the same build:
+**What the build refuses:**
 
-1. Every file a deck names exists.
-2. Every diagram regenerates to the bytes that are committed.
-3. No text overflows its slide, measured in the browser.
-4. Pictures of the console come only from `docs/assets/console/`, which `make docs-pictures` writes.
-5. Captured answers are marked with the release they were taken from.
+1. A deck that names a file or a source that does not exist.
+2. A diagram whose text does not fit its card.
+3. A slide whose content does not fit, measured in the browser.
+4. A picture of the console from anywhere but `docs/assets/console/`, which `make docs-pictures` writes.
+
+Captured answers cannot be checked that way: the first note of a deck says when and from what they were taken.
 
 **Numbers go stale first.** Counts, timings and limits stand in the notes with their source beside them, and on a slide only
 where the number is the point.
@@ -463,7 +464,7 @@ documented part updates its deck in the same commit.
 
 | Step | What | Done when |
 | --- | --- | --- |
-| 0 | Theme, drawing kit, Dagger function, index page, and three sample slides: a diagram, a sequence, a config | The three build in CI and sit beside htrflow-batch's without looking foreign |
+| 0 | Theme, drawing kit, Dagger function, index page | Done with deck 1 |
 | 1 | **Deck 1**, complete, with notes | Shown once to somebody new to Sjöbod, and corrected after |
 | 2 | Decks 3, 4, 5 | The write path is told once, correctly, before others lean on it |
 | 3 | Decks 2, 6, 7 | A pipeline author can take their track |
@@ -476,9 +477,6 @@ mind.
 
 ## To decide
 
-1. **Reusing the drawing kit and the theme.** htrflow-batch is EUPL-1.2 and Sjöbod is Apache-2.0. Recommended: the rights
-   holder agrees to license `svgkit.py`, `seqkit.py` and the theme's layout under Apache-2.0 too. Otherwise they are written
-   again, which adds work to step 0 and changes nothing else in this plan.
-2. **Language.** Recommended: English, as this repository's documentation and htrflow-batch's decks are.
-3. **How many.** Recommended: approve thirteen, but judge again after deck 1. If fewer are wanted, 9 folds into 8 and 10 into
+1. **Language.** Recommended: English, as this repository's documentation and htrflow-batch's decks are.
+2. **How many.** Recommended: approve thirteen, but judge again after deck 1. If fewer are wanted, 9 folds into 8 and 10 into
    5, each losing about half its slides.
