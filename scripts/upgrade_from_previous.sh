@@ -204,7 +204,7 @@ upgrade() {
   kubectl wait --for=delete pod -l "$(rs_selector "$MAINTENANCE_COMPONENT" "$old_mrs")" --timeout=300s
   local component
   for component in "$CATALOG_COMPONENT" "$ROWS_COMPONENT" "$MAINTENANCE_COMPONENT"; do
-    if kubectl get pods -l "$component" -o jsonpath='{range .items[*]}{.spec.containers[0].image}{"\n"}{end}' | grep -vqx "$NEW_IMAGE"; then
+    if grep -vqx "$NEW_IMAGE" < <(kubectl get pods -l "$component" -o jsonpath='{range .items[*]}{.spec.containers[0].image}{"\n"}{end}'); then
       echo "!! a pod of $component still runs another image after the rollout" >&2
       kubectl get pods -l "$component" -o wide >&2
       return 1

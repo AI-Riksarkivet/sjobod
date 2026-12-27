@@ -179,7 +179,7 @@ lance-operator:$TAG operator"
 PF_PIDS+=("$BUILD_PID")
 
 step "2/8 cluster + platform fixtures"
-kind get clusters 2>/dev/null | grep -qx "$CLUSTER" || kind create cluster --name "$CLUSTER" --config deploy/kind/kind-config.yaml --wait 180s
+grep -qx "$CLUSTER" < <(kind get clusters 2>/dev/null) || kind create cluster --name "$CLUSTER" --config deploy/kind/kind-config.yaml --wait 180s
 # Without this, helm and kubectl act on whatever cluster the environment names, the live estate included.
 # SJOBOD_EXPECT_CONTEXT makes scripts/helm.sh refuse any other context.
 kind export kubeconfig --name "$CLUSTER"
@@ -192,8 +192,8 @@ export SJOBOD_EXPECT_CONTEXT="kind-$CLUSTER"
 step "3/8 side-load the images"
 wait "$BUILD_PID" || { cat "$IMAGE_DIR/build.log"; echo "!! an image build failed (log above)" >&2; exit 1; }
 grep '^>> ' "$IMAGE_DIR/build.log" || true
-# A rebuilt `:dev` image does not reach a running pod, so each archive's config and manifest digests are recorded here and
-# check_fresh holds every running container to them.
+# A rebuilt `:dev` image does not reach a running pod, so each archive's config, manifest and index digests are recorded here
+# and check_fresh holds every running container to them.
 FRESH="$(mktemp)"
 while read -r img stem; do
   [ -n "$img" ] || continue
@@ -204,7 +204,7 @@ with tarfile.open(sys.argv[1]) as archive:
     manifest = json.load(archive.extractfile("index.json"))["manifests"][0]["digest"].split(":", 1)[1]
 print(config, manifest)' "$IMAGE_DIR/$stem.tar")"
   kind load image-archive "$IMAGE_DIR/$stem.tar" --name "$CLUSTER" >/dev/null
-  echo "$img $digests" >>"$FRESH"
+  echo "$img $digests $(tar -xOf "$IMAGE_DIR/$stem.tar" index.json | sha256sum | cut -d' ' -f1)" >>"$FRESH"
   echo "   loaded $img (image id ${digests:0:12}…)"
 done <<<"$SIDE_LOADED"
 rm -rf "$IMAGE_DIR"
@@ -255,7 +255,7 @@ kubectl apply -f deploy/tenants/local.yaml -f deploy/tenants/e2e-suites.yaml
 kubectl wait --for=condition=Ready --timeout=300s -f deploy/tenants/local.yaml -f deploy/tenants/e2e-suites.yaml
 
 # check_fresh: fail unless every running container of a side-loaded image serves the archive this run built. `imageID`
-# names the config or the manifest digest, depending on how containerd recorded the import.
+# names the config, the manifest or the index digest, depending on how containerd recorded the import.
 check_fresh() {
 kubectl get pods -o json >"$FRESH.pods" || return 1
 python3 -c '
@@ -295,7 +295,7 @@ forward() {
       pod="$(ready_pods "$service" | awk '{print $1}')"
       if [ -z "$pod" ]; then sleep 1; continue; fi
       kubectl port-forward "pod/$pod" "$ports" >>"$log" 2>&1 & child=$!
-      while kill -0 "$child" 2>/dev/null && ready_pods "$service" | tr ' ' '\n' | grep -qx "$pod"; do sleep 2; done
+      while kill -0 "$child" 2>/dev/null && grep -qx "$pod" < <(ready_pods "$service" | tr ' ' '\n'); do sleep 2; done
       kill "$child" 2>/dev/null || true
       wait "$child" 2>/dev/null || true
     done ) & PF_PIDS+=($!)

@@ -14,7 +14,6 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/apimachinery/pkg/types"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
@@ -62,7 +61,7 @@ func TestTheSpanOfAReconcileNamesItsFailureAndQuotesNothingOfIt(t *testing.T) {
 			panicked := func() (panicked bool) {
 				defer func() { panicked = recover() != nil }()
 
-				request := ctrl.Request{NamespacedName: types.NamespacedName{Namespace: "team", Name: tt.name}}
+				request := ctrl.Request{Namespace: "team", Name: tt.name}
 
 				again, err := reconciler.Reconcile(t.Context(), request)
 				if !errors.Is(err, tt.err) || again.RequeueAfter != time.Minute {

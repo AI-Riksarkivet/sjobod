@@ -59,7 +59,7 @@ type project struct {
 func apply(t *testing.T, ns, name string, spec sjobodv1alpha1.LakehouseProjectSpec) client.ObjectKey {
 	t.Helper()
 
-	resource := &sjobodv1alpha1.LakehouseProject{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}, Spec: spec}
+	resource := &sjobodv1alpha1.LakehouseProject{Name: name, Namespace: ns, Spec: spec}
 	if err := admin.Create(t.Context(), resource); err != nil {
 		t.Fatalf("applying %s/%s: %v", ns, name, err)
 	}
@@ -550,7 +550,7 @@ func TestANamespaceDeletedBeforeItsResourcesIsFinishedUnderATemporaryClusterRole
 
 	role := metav1.ObjectMeta{Name: operatorAccount, Namespace: leaving}
 	for _, o := range []client.Object{
-		&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: leaving}},
+		&corev1.Namespace{Name: leaving},
 		&rbacv1.RoleBinding{ObjectMeta: role},
 		&rbacv1.Role{ObjectMeta: role},
 	} {
@@ -650,7 +650,7 @@ func (l *operatorLog) count(message string) int {
 func layOutNamespace(t *testing.T, name string) {
 	t.Helper()
 
-	if err := admin.Create(t.Context(), &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name}}); err != nil {
+	if err := admin.Create(t.Context(), &corev1.Namespace{Name: name}); err != nil {
 		t.Fatal(err)
 	}
 

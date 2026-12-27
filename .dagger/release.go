@@ -76,7 +76,7 @@ func releaseChartNamed(name string) (releaseChart, error) {
 
 const (
 	// cosignImage signs and verifies a release, so it is pinned by digest: a tag can be moved.
-	cosignImage = "ghcr.io/sigstore/cosign/cosign:v3.1.4@sha256:0f06154836d2de34f887a5c273506d52ca43edaa1d9e53e6510fa78a48f69c2d"
+	cosignImage = "ghcr.io/sigstore/cosign/cosign:v3.1.7@sha256:14c59b6bf8c81a92558aef3628978860e0ca4997797cff8d1bb363d61266134d"
 	// releaseIssuer is GitHub Actions' OIDC issuer, which a release's signing certificate names.
 	releaseIssuer = "https://token.actions.githubusercontent.com"
 	// releaseScanSeverity are the severities no fixable finding in a release image may have. Trivy rates a Debian LTS

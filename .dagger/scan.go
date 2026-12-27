@@ -9,12 +9,9 @@ import (
 )
 
 const (
-	OsvScannerImage = "ghcr.io/google/osv-scanner:v2.4.0"
-	TrivyImage      = "ghcr.io/aquasecurity/trivy:0.73.0@sha256:7cced7cae583819fc7806d4cbc0dbbc7cad18b99f7d3e235192e6da8c091045c"
-	TruffleHogImage = "ghcr.io/trufflesecurity/trufflehog:3.96.0"
-	// ExcludedDetectors are the trufflehog detectors whose "verified" means nothing: Lob's test keys start with `test_`,
-	// and it verifies this repository's pytest function names as live keys.
-	ExcludedDetectors = "Lob"
+	OsvScannerImage = "ghcr.io/google/osv-scanner:v2.8.1"
+	TrivyImage      = "ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36"
+	TruffleHogImage = "ghcr.io/trufflesecurity/trufflehog:3.101.0"
 )
 
 // The scans leave out installed trees such as `.venv` and `node_modules`: a scanner reports their bundled test keys as
@@ -72,7 +69,7 @@ func (m *Sjobod) Audit(
 // ScanConfig runs trivy's misconfiguration scanner over the dockerfiles and the chart's production render, and its
 // secret scanner over the tree.
 //
-// The chart is scanned as a render, because trivy (0.73) renders `chart/` with no values, which the chart refuses, and
+// The chart is scanned as a render, because trivy (0.77) renders `chart/` with no values, which the chart refuses, and
 // then skips it with a warning and passes.
 func (m *Sjobod) ScanConfig(
 	ctx context.Context,
@@ -142,10 +139,10 @@ func (m *Sjobod) ScanSecrets(
 		// The first pass prints every match and the second is the gate.
 		WithExec([]string{"sh", "-c", fmt.Sprintf(
 			"echo '=== all findings (verified + unverified) — REPORT ONLY ==='; "+
-				"trufflehog git file:///src --no-update --exclude-detectors=%[2]s --results=verified,unknown,unverified || true; "+
+				"trufflehog git file:///src --no-update --results=verified,unknown,unverified || true; "+
 				"echo '=== gate: %[1]s — a hit here FAILS the build ==='; "+
-				"trufflehog git file:///src --no-update --exclude-detectors=%[2]s --results=%[1]s --fail",
-			gate, ExcludedDetectors,
+				"trufflehog git file:///src --no-update --results=%[1]s --fail",
+			gate,
 		)}).
 		Stdout(ctx)
 }

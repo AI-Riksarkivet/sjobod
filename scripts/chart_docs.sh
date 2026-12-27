@@ -19,7 +19,7 @@ schema="$(mktemp)"
 trap 'rm -f "$generated" "$schema"' EXIT
 # The schema refuses, at every depth, a key values.yaml does not declare, so a misspelt value fails the render. A map
 # whose keys the installer chooses opens itself with a `# @schema` annotation in values.yaml.
-"$HELM_SCHEMA" --use-helm-docs --schema-root.additional-properties=false --no-additional-properties --values "$CHART/values.yaml" --output "$schema" >/dev/null
+"$HELM_SCHEMA" --use-helm-docs --nullable=none --schema-root.additional-properties=false --no-additional-properties --values "$CHART/values.yaml" --output "$schema" >/dev/null
 # Naming the one chart keeps helm-docs off the subcharts under chart/charts.
 "$HELM_DOCS" --chart-search-root "$CHART" --chart-to-generate "$CHART" --dry-run --log-level error > "$generated"
 [ -s "$generated" ] || { echo "!! helm-docs generated nothing for $CHART" >&2; exit 1; }

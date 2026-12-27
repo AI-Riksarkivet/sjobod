@@ -537,13 +537,13 @@ KIND_CLUSTER := sjobod
 # A shell `case` would not work here: its `)` closes make's $(shell …).
 HOST_OS   := $(shell uname -s | tr '[:upper:]' '[:lower:]')
 HOST_ARCH := $(shell uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')
-KIND_V    := v0.25.0
-KUBECTL_V := v1.31.3
+KIND_V    := v0.33.0
+KUBECTL_V := v1.37.4
 FGA_V     := 0.9.0
-K9S_V     := v0.32.7
-HELM_DOCS_V := 1.14.2
+K9S_V     := v0.60.0
+HELM_DOCS_V := 1.16.1
 # The `schema` binary of helm-values-schema-json.
-HELM_SCHEMA_V := 2.6.0
+HELM_SCHEMA_V := 3.0.1
 # A new version needs its digest in scripts/toolchain.sha256.
 FETCH := bash scripts/fetch_pinned.sh
 # helm-docs names its assets Linux/Darwin and x86_64/arm64.

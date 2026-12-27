@@ -16,40 +16,40 @@ const greptimeImage = "docker.io/greptime/greptimedb:v1.3.3"
 
 // helmVersion is also the helm scripts/k3s-install.sh puts on a new computer, where `make k3s-up` passes
 // --take-ownership: helm has that flag from 3.17.0.
-const helmVersion = "3.22.2"
+const helmVersion = "4.3.3"
 
 // helmSHA256 is the digest of helmVersion's archive per architecture, from get.helm.sh's `.sha256sum` files.
 var helmSHA256 = map[string]string{
-	"amd64": "ceb5ab7ba9f8e973a79c23fe68b5932dbf4f943cb2de0679aaf54e68794a9ffd",
-	"arm64": "1206981b10ab2ec836a94c9b9041712baf465d58bf89841d57366d4e04c80e7d",
+	"amd64": "6cdf79e68da335e67f615c89c9ff090ff4733dbfef5ee8fd5f93ffbdd7460656",
+	"arm64": "4df87b2eb63600185b960efb3eb16524e4cc50a0165555943639fae4ca462637",
 }
 
 // helmDocsVersion must equal the Makefile's HELM_DOCS_V: another version renders another chart/README.md, which the
 // staleness check refuses.
-const helmDocsVersion = "1.14.2"
+const helmDocsVersion = "1.16.1"
 
 // helmDocsSHA256 is the archive's digest per architecture, from the release's `checksums.txt`.
 var helmDocsSHA256 = map[string]string{
-	"amd64": "a8cf72ada34fad93285ba2a452b38bdc5bd52cc9a571236244ec31022928d6cc",
-	"arm64": "c3787212332386dcd122debef7848feb165aa701467ae3e3442df7638f3ac4e4",
+	"amd64": "cb5c16ef31b591c4cfe9c11ff164ec4df9edb9f62c479bfac32749a6af496f8a",
+	"arm64": "22775fcd3853585d6c7b34fd081212f97092f530e0f0f2a41b1b73492cae92a7",
 }
 
 // helmSchemaVersion is the helm-values-schema-json that writes chart/values.schema.json, and must equal the Makefile's
 // HELM_SCHEMA_V.
-const helmSchemaVersion = "2.6.0"
+const helmSchemaVersion = "3.0.1"
 
 // helmSchemaSHA256 is the archive's digest per architecture, from the release's `helm-values-schema-json-checksum.sha`.
 var helmSchemaSHA256 = map[string]string{
-	"amd64": "c3447c1be91b987678e70996451b6cf2169b9f44fea8fe670dc0f340281f11e8",
-	"arm64": "baf7c867fb4cb6903f49e5698b74a850912b6af9c84108668351e312b59e0e4f",
+	"amd64": "1d902510b4ef2c59e554005f2b6031f7fb48edf874916459d874732785e6035b",
+	"arm64": "6a012666bdd56356a195d15015e67a70c0d8fe5a7c0f1d2b4406ffccfb6e2e7a",
 }
 
-const promVersion = "2.55.1"
+const promVersion = "3.17.0"
 
 // promSHA256 is the archive's digest per architecture, from the release's `sha256sums.txt`.
 var promSHA256 = map[string]string{
-	"amd64": "19700bdd42ec31ee162e4079ebda4cd0a44432df4daa637141bdbea4b1cd8927",
-	"arm64": "af43368bc6379c3c8bd5ac0b82208060bba22267bf01ad3ab5df56ad5725bf88",
+	"amd64": "9a73a05033c76ccec9dba2285eabdd897d347186908fa79417356f915fdb9427",
+	"arm64": "149efa3659ecb9b656f49ed1c3f6527e5d069730a0f7f54e072afa8f2377ae04",
 }
 
 // fetchPinned is the shell that reads the container's architecture into $a, downloads `url` (which may name ${a}) to

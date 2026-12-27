@@ -24,7 +24,7 @@ sudo sysctl -q --load=/etc/sysctl.d/90-sjobod-inotify.conf
 
 echo ">> [1/2] k3s"
 # The installer checks the k3s binary it fetches against that release's published sha256sum.
-K3S_VERSION="v1.36.4+k3s1"
+K3S_VERSION="v1.36.8+k3s1"
 K3S_INSTALLER_SHA256="46177d4c99440b4c0311b67233823a8e8a2fc09693f6c89af1a7161e152fbfad"
 if ! command -v k3s >/dev/null 2>&1; then
   installer="$(mktemp)"
@@ -64,7 +64,7 @@ else
   esac
   pins="$(dirname "$0")/../.dagger/charts.go"
   HELM_VERSION="$(sed -n 's/^const helmVersion = "\(.*\)"$/\1/p' "$pins")"
-  sum="$(sed -n "s/^[[:space:]]*\"$arch\": \"\([0-9a-f]\{64\}\)\",\$/\1/p" "$pins")"
+  sum="$(sed -n "/^var helmSHA256 /,/^}/s/^[[:space:]]*\"$arch\": \"\([0-9a-f]\{64\}\)\",\$/\1/p" "$pins")"
   [ -n "$HELM_VERSION" ] && [ -n "$sum" ] || { echo "!! no helm pin for $arch in $pins" >&2; exit 1; }
   archive="$(mktemp)"
   curl -fsSL -o "$archive" "https://get.helm.sh/helm-v${HELM_VERSION}-linux-${arch}.tar.gz"

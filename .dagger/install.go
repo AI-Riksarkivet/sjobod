@@ -10,16 +10,16 @@ import (
 )
 
 const (
-	k3sImage       = "rancher/k3s:v1.31.2-k3s1"
 	registryImage  = "registry:3.1.5"
-	craneImage     = "gcr.io/go-containerregistry/crane:v0.20.3@sha256:fc86bcad43a000c2a1ca926a1e167db26c053cebc3fa5d14285c72773fb8c11d"
-	kubectlVersion = "v1.31.2"
+	k3sImage       = "rancher/k3s:v1.36.8-k3s1"
+	craneImage     = "gcr.io/go-containerregistry/crane:v0.22.1@sha256:1f968817b95790bed063f71175aa6b8ff879fa17064020415f3e18bb6e6a36e1"
+	kubectlVersion = "v1.36.8"
 )
 
 // kubectlSHA256 is the digest of kubectlVersion's binary per architecture, from dl.k8s.io's `kubectl.sha256` files.
 var kubectlSHA256 = map[string]string{
-	"amd64": "399e9d1995da80b64d2ef3606c1a239018660d8b35209fba3f7b0bc11c631c68",
-	"arm64": "bb9fd6e5a92c2e2378954a2f1a8b4ccb2e8ba5a3635f870c3f306a53b359f971",
+	"amd64": "ce77dd448bc306a1dee7b5913fa805b2dd1d6039340b8032b17be1b1c0c79f4d",
+	"arm64": "3ad73beb978d0457a1f5368c79dd8bbc0b2205bce24ed74c7a14c305bb7b7beb",
 }
 
 // k3sEntrypoint moves the container's processes out of the root cgroup before k3s starts. Under cgroup v2 the kubelet
@@ -156,6 +156,8 @@ func emptyCluster(registry *dagger.Service, kubeconfig *dagger.CacheVolume, run 
 	if metrics == withoutMetrics {
 		disabled += ",metrics-server"
 	}
+	// The kubelet's directory is in memory here, so what a pod writes to an emptyDir counts against its container's memory limit.
+	// On a node's disk it does not.
 	return dag.Container().From(k3sImage).
 		WithNewFile("/usr/bin/entrypoint.sh", k3sEntrypoint, dagger.ContainerWithNewFileOpts{Permissions: 0o755}).
 		WithNewFile("/etc/rancher/k3s/registries.yaml", k3sRegistries).

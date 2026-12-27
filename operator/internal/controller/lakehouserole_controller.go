@@ -341,7 +341,7 @@ func roleGranted(_ context.Context, o client.Object) []reconcile.Request {
 		return nil
 	}
 
-	return []reconcile.Request{{NamespacedName: client.ObjectKey{Namespace: grant.Namespace, Name: grant.Spec.RoleRef.Name}}}
+	return []reconcile.Request{{Namespace: grant.Namespace, Name: grant.Spec.RoleRef.Name}}
 }
 
 // sameRole are the other resources that declare the role o declares.

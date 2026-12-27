@@ -21,7 +21,7 @@ func (m *Sjobod) Lint(
 }
 
 // shellcheckImage is the shellcheck both lint gates run. `make shellcheck` reads the pin off this line with sed.
-const shellcheckImage = "koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d"
+const shellcheckImage = "koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149"
 
 // CommentGate checks the comments on the lines a change adds (scripts/comment_history_gate.py). The caller makes the
 // diff, because a tree handed to a Dagger function carries no `.git`.
@@ -50,7 +50,7 @@ func (m *Sjobod) Typecheck(
 }
 
 // goImage is the Go toolchain of the gates, at the release operator/go.mod's `go` directive names.
-const goImage = "golang:1.26.12-trixie@sha256:b2c8c53becd3d01a624909c470eb30447fd04bbdd6785b24dfc6ec9842f73045"
+const goImage = "golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50"
 
 // GoFmt fails where a file of `.dagger` is not gofmt-formatted; GoFmtFixed formats them.
 func (m *Sjobod) GoFmt(

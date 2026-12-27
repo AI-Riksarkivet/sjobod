@@ -445,5 +445,5 @@ func projectNamed(_ context.Context, o client.Object) []reconcile.Request {
 		return nil
 	}
 
-	return []reconcile.Request{{NamespacedName: client.ObjectKey{Namespace: o.GetNamespace(), Name: ref.Name}}}
+	return []reconcile.Request{{Namespace: o.GetNamespace(), Name: ref.Name}}
 }

@@ -35,7 +35,7 @@ spec:
           resources:
             requests: { cpu: "10m", memory: "16Mi" }
             limits: { cpu: "100m", memory: "64Mi" }
-          command: ["sh", "-c", "until nc -z {{ include "lance.postgresHost" . }} {{ .Values.postgres.port }}; do echo wait-postgres; sleep 3; done"]
+          command: ["sh", "-c", "until nc -z -w 5 {{ include "lance.postgresHost" . }} {{ .Values.postgres.port }}; do echo wait-postgres; sleep 3; done"]
           {{- include "lance.rootlessSecurityContext" 65532 | nindent 10 }}
       serviceAccountName: {{ include "lance.fullname" . }}-sa-jobs
       volumes:

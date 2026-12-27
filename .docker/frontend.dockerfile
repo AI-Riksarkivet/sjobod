@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1.11-labs
 # The console's built files and their static server, `frontend/console/serve.ts`, which imports nothing from node_modules.
 # The build context is the repository root. The release mounts the file the server answers as `/config.json` and names it
 # with CONSOLE_CONFIG_FILE.

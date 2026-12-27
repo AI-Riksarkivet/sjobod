@@ -23,7 +23,7 @@ jobs:
       actions: read
       contents: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Refuse a commit whose CI has not passed on main
         env:
           GH_TOKEN: ${{ github.token }}
@@ -42,7 +42,7 @@ jobs:
       packages: write
     steps:
       # Pinned by commit: this job's token can push packages, so a moved tag must not change what runs here.
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/dagger
@@ -57,7 +57,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/pushed"
           dagger call publish-image --version "${GITHUB_REF_NAME#lakehouse-v}" --vcs-ref "$GITHUB_SHA" --username "$ACTOR" --password env://GITHUB_TOKEN --registry "ghcr.io/${GITHUB_REPOSITORY_OWNER,,}" > "$RUNNER_TEMP/pushed/$RUNNER_ARCH.txt"
           cat "$RUNNER_TEMP/pushed/$RUNNER_ARCH.txt"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pushed-${{ runner.arch }}
           path: ${{ runner.temp }}/pushed/
@@ -73,11 +73,11 @@ jobs:
       packages: write
       id-token: write
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/dagger
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: pushed-*
           merge-multiple: true

@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1.11
 # The lakehouse's services. The chart runs the catalog and maintenance from this one image, each with its own command. The
 # build context is the repository root.
 

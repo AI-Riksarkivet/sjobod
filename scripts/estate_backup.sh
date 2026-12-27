@@ -262,7 +262,7 @@ restore_store() {
   store_session
   for listed in "$dir"/*.listing; do
     bucket="$(basename "$listed" .listing)"
-    if [ -n "$BUCKETS" ] && ! tr ' ' '\n' <<<"$BUCKETS" | grep -qx "$bucket"; then
+    if [ -n "$BUCKETS" ] && ! grep -qx "$bucket" < <(tr ' ' '\n' <<<"$BUCKETS"); then
       continue
     fi
     held+=("$bucket")
@@ -270,7 +270,7 @@ restore_store() {
   done
   names="$(bucket_names)"
   for standing in $names; do
-    printf '%s\n' "${held[@]}" | grep -qx "$standing" ||
+    grep -qx "$standing" < <(printf '%s\n' "${held[@]}") ||
       echo "==> bucket $standing is not in the backup: made after the restore point, it is left for the audit (orphan_buckets)"
   done
 }

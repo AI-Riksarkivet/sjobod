@@ -72,7 +72,7 @@ func declareProject(t *testing.T, ns, name, id string) {
 func applyWarehouse(t *testing.T, ns, name string, spec sjobodv1alpha1.LakehouseWarehouseSpec) client.ObjectKey {
 	t.Helper()
 
-	resource := &sjobodv1alpha1.LakehouseWarehouse{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns}, Spec: spec}
+	resource := &sjobodv1alpha1.LakehouseWarehouse{Name: name, Namespace: ns, Spec: spec}
 	if err := admin.Create(t.Context(), resource); err != nil {
 		t.Fatalf("applying %s/%s: %v", ns, name, err)
 	}
