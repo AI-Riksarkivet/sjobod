@@ -55,7 +55,7 @@ def _settling(record: TrashRecord) -> str | None:
     """Why the record must wait for a drop or undrop that is still under way, or `None`."""
     if record.owed_step is None:
         return None
-    return f"a {record.owed_step} of the object is still settling; the catalog completes or withdraws it within its lease"
+    return f"the {record.owed_step} of the object is still settling; the catalog completes or withdraws it within its lease"
 
 
 async def place_holder(session: AsyncSession, record: TrashRecord) -> TableRow | None:

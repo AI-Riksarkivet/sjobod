@@ -1411,7 +1411,7 @@ async def _answer_an_unclaimed_undrop(
     if record is None:
         raise TableNotFoundError(f"no recoverable drop for table: {name}. An undrop restored it, or the purge has already reclaimed its bytes.")
     if record.owed_step is not None:
-        raise ConcurrentModificationError(f"cannot undrop {name}: a {record.owed_step} of this table is still settling; retry shortly")
+        raise ConcurrentModificationError(f"cannot undrop {name}: the {record.owed_step} of this table is still settling; retry shortly")
     trash_doors.require_restorable(record, name=name)
     raise ConcurrentModificationError(f"cannot undrop {name}: it changed while this request was being served; retry")
 
