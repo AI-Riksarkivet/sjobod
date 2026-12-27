@@ -158,7 +158,8 @@ takes `DoorTableDep` (`table_claims.DoorTable`), opens and commits at the locati
 name, and each open refuses 409 code 14 (`TableChangedError`) unless the row holding the location is the one the
 resolution read, at its revision, and not dropped (`DoorTable.require_held`, `require_held_as` on the door's own
 transaction where it holds one): a drop, an undrop, a rename and a deregister each move the revision, and a table
-created or registered at the location since holds another uuid.
+created or registered at the location since holds another uuid. Where the resolution itself read a table marked dropped,
+the refusal names the drop or undrop its row still owes, which the catalog's timer settles.
 
 Every write Lance serves on a handle commits through one opened there, main's merge, restore and schema metadata
 included.

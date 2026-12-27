@@ -6,6 +6,7 @@ S3 is a moto server. pylance reads and writes it itself, so what a drop leaves b
 import uuid
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any
 
 import boto3
@@ -13,10 +14,12 @@ import lance
 import pyarrow as pa
 import pyarrow.ipc as ipc
 import pytest
+from fastapi.concurrency import run_in_threadpool
 from fastapi.testclient import TestClient
 from lance_namespace import InvalidInputError, ServiceUnavailableError
 from pydantic import SecretStr
 
+from catalog.core.config import Settings
 from catalog.services.tables import creation
 from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE, encode_arrow_stream
 from lakehouse.database import Database
@@ -190,36 +193,63 @@ def test_undrop_restores_the_table_under_its_uuid_and_grants_the_undropper_nothi
 def test_an_undrop_that_ended_before_its_row_was_deleted_is_finished_by_its_retry(
     moto_client_recoverable: TestClient, catalog_database: PostgresDatabase
 ) -> None:
-    """The undrop stops after it gave the table its name back and before its row says so.
+    """The undrop stops after it gave the table its name back and before its row says so. A drop of another stops before its detach.
 
-    Reads are refused until somebody retries, once the first undrop's lease has passed. The retry must not take the
+    Every door is refused until somebody retries, once the first request's lease has passed. The retry must not take the
     table's own name for one that somebody else holds.
     """
     from catalog.services import trashing
 
     rows = pa.table({"id": pa.array([1], pa.int64())})
     assert moto_client_recoverable.post("/v1/namespace/lance_catalog$f3c/create", json={}).status_code == 200
-    assert _create(moto_client_recoverable, "lance_catalog$f3c$t", rows).status_code == 200
+    for name in ("t", "d"):
+        assert _create(moto_client_recoverable, f"lance_catalog$f3c${name}", rows).status_code == 200
     table = moto_client_recoverable.post("/v1/table/lance_catalog$f3c$t/describe", json={}).json()["properties"][UUID_PROPERTY]
     assert moto_client_recoverable.post("/v1/table/lance_catalog$f3c$t/drop", json={}).status_code == 200
 
     with pytest.MonkeyPatch.context() as mp:
 
         def _die(*_a: object, **_kw: object) -> None:
-            raise OSError("ended before the row was deleted")
+            raise OSError("ended half-way")
 
         mp.setattr(trashing, "confirm_undrop", _die)
-        with pytest.raises(OSError, match="ended before the row was deleted"):
-            moto_client_recoverable.post("/management/v1/table/lance_catalog$f3c$t/undrop", json={})
+        mp.setattr(trashing, "step_held_for", _die)
+        for stopping in ("/management/v1/table/lance_catalog$f3c$t/undrop", "/v1/table/lance_catalog$f3c$d/drop"):
+            with pytest.raises(OSError, match="ended half-way"):
+                moto_client_recoverable.post(stopping, json={})
 
-    unfinished = moto_client_recoverable.post("/v1/table/lance_catalog$f3c$t/count_rows", json={})
-    assert (unfinished.status_code, unfinished.json()["title"]) == (409, "TableChangedError"), unfinished.text
+    for step, name in {"undrop": "lance_catalog$f3c$t", "drop": "lance_catalog$f3c$d"}.items():
+        waits_for = f"the {step} of table {name} is unfinished; the catalog settles it within about 15 minutes, so retry then"
+        for action, body in {"count_rows": {}, "drop": {}, "rename": {"new_table_name": "moved"}}.items():
+            unfinished = moto_client_recoverable.post(f"/v1/table/{name}/{action}", json=body)
+            assert (unfinished.status_code, unfinished.json()["title"], unfinished.json()["detail"]) == (409, "TableChangedError", waits_for), action
 
     seeding.age_trash(catalog_database.url, table, by=timedelta(hours=1))
     retried = moto_client_recoverable.post("/management/v1/table/lance_catalog$f3c$t/undrop", json={})
     assert retried.status_code == 200, retried.text
     assert moto_client_recoverable.get("/management/v1/table/lance_catalog$f3c$t/tasks").json() == {"trash": []}, "the row still says dropped"
     assert int(moto_client_recoverable.post("/v1/table/lance_catalog$f3c$t/count_rows", json={}).text) == 1
+
+
+def test_a_drop_overtaken_by_another_that_finished_answers_that_there_is_no_table(moto_client_recoverable: TestClient) -> None:
+    """The other drop starts and ends after this one found the table, so its row, now in the trash, owes nothing."""
+    from catalog.api.v1.endpoints import tables
+
+    assert moto_client_recoverable.post("/v1/namespace/lance_catalog$f3o/create", json={}).status_code == 200
+    assert _create(moto_client_recoverable, "lance_catalog$f3o$t", pa.table({"id": pa.array([1], pa.int64())})).status_code == 200
+    drop = partial(moto_client_recoverable.post, "/v1/table/lance_catalog$f3o$t/drop", json={})
+    window, overtaking = tables.trash_doors.drop_grace_days, [drop]
+
+    async def _overtaken(database: Database, settings: Settings, segments: list[str]) -> float:
+        if overtaking:
+            assert (await run_in_threadpool(overtaking.pop())).status_code == 200
+        return await window(database, settings, segments)
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(tables.trash_doors, "drop_grace_days", _overtaken)
+        overtaken = drop()
+
+    assert (overtaken.status_code, overtaken.json()["detail"]) == (404, "table not found: lance_catalog$f3o$t"), overtaken.text
 
 
 def test_register_undo_deregisters_and_never_deletes_the_bytes(moto_client: TestClient, moto_endpoint: str) -> None:

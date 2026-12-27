@@ -54,11 +54,6 @@ def past_its_lease(name: str) -> request_lease.LeftToTheCatalogError:
     )
 
 
-def _lost_turn(holder: str) -> ConcurrentModificationError:
-    """The error of a drop whose table another request changed since its name was resolved."""
-    return ConcurrentModificationError(f"cannot drop {holder}: it changed while this request was being served; describe it and retry")
-
-
 async def drop_resolved[T](
     ns: LanceNamespace,
     settings: CatalogStore,
@@ -80,7 +75,7 @@ async def drop_resolved[T](
     land after the catalog completed the drop, on a table created under the same name since.
 
     Raises:
-        TableNotFoundError: The table has no location.
+        TableNotFoundError: The table has no location, or another drop of it has finished. Nothing changed.
         ProtectedTableError: The table is protected and `dropping.force` is false. Nothing changed.
         ConcurrentModificationError: The table changed since its name was resolved, or a namespace above it is being
             dropped and this drop is recoverable. Nothing changed.
@@ -155,6 +150,7 @@ class HeldDrop(BaseModel):
 
         Raises:
             ProtectedTableError: The table is protected and the drop does not override it. Nothing changed.
+            TableNotFoundError: Another drop of the table has finished. Nothing changed.
             ConcurrentModificationError: The row changed since it was read, another drop marked it first, or a change of
                 its name is under way. Nothing changed.
         """
@@ -163,7 +159,7 @@ class HeldDrop(BaseModel):
         if not await trashing.mark_dropped(session, [self.dropped(residue=residue)], drop=dropping.drop, grace_days=grace, force=dropping.force):
             protected, _ = await trashing.refused_as(session, [dropping.table_uuid])
             protections.require_not_protected(protected=bool(protected), kind="table", obj_id=self.canonical, force=False)
-            raise _lost_turn(self.canonical)
+            raise await table_claims.lost_turn(session, self.canonical, location=self.location, verb="drop")
         return await owe(session)
 
     async def confirm(self) -> None:
@@ -254,7 +250,8 @@ async def destroy_held[T](held: HeldDrop, *, so: StorageOptions, owe: Callable[[
 
     Raises:
         ProtectedTableError: The table is protected and the drop does not override it. Nothing changed.
-        TableNotFoundError: The name was removed by another request after the mark. The catalog completes the drop.
+        TableNotFoundError: Another drop of the table had finished, and nothing changed. Or the name was removed by another
+            request after the mark, and the catalog completes the drop.
         TableBytesLeftError: The name is gone, and either a location holding no data could not be emptied or the name led
             to another location.
     """
