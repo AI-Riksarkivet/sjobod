@@ -155,8 +155,8 @@ class DueRow(SQLModel, table=True):
 def _parsed(raw: dict[str, Any]) -> DueRecord | None:
     try:
         return DueRecord.model_validate(raw)
-    except ValidationError:
-        log.warning("maintenance_due_unreadable", extra={"table": raw.get("table")})
+    except ValidationError as exc:
+        log.warning("maintenance_due_unreadable", extra={"table": raw.get("table"), "error": f"{type(exc).__name__}: {exc}"[:300]})
         return None
 
 
