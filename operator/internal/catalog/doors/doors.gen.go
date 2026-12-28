@@ -2146,7 +2146,8 @@ type ClientInterface interface {
 	// in it is protected, which `protected` in the error names, or when it still holds something, which `holds` lists:
 	// namespaces, tables, objects in the trash, or, without `purge_bucket`, data of dropped tables that is still to be
 	// deleted. A purge of a bucket that exists is refused with 409 when a clone outside the warehouse reads one of its
-	// tables. 409 with code 14 means that another request is creating, changing or deleting it.
+	// tables. 409 with code 14 means that another request is creating, changing or deleting it, or renaming a table in it, or
+	// that one which renamed a table stopped before it was done, less than about 15 minutes ago.
 	//
 	// A refusal changes nothing, unless another delete took this one over half way (code 14): that one then finishes it. A
 	// delete that fails half way is answered with 503, and the error lists what was removed (`namespaces_dropped`,
@@ -3465,7 +3466,8 @@ func (c *Client) CreateWarehouse(ctx context.Context, params *CreateWarehousePar
 // in it is protected, which `protected` in the error names, or when it still holds something, which `holds` lists:
 // namespaces, tables, objects in the trash, or, without `purge_bucket`, data of dropped tables that is still to be
 // deleted. A purge of a bucket that exists is refused with 409 when a clone outside the warehouse reads one of its
-// tables. 409 with code 14 means that another request is creating, changing or deleting it.
+// tables. 409 with code 14 means that another request is creating, changing or deleting it, or renaming a table in it, or
+// that one which renamed a table stopped before it was done, less than about 15 minutes ago.
 //
 // A refusal changes nothing, unless another delete took this one over half way (code 14): that one then finishes it. A
 // delete that fails half way is answered with 503, and the error lists what was removed (`namespaces_dropped`,
@@ -6940,7 +6942,8 @@ type ClientWithResponsesInterface interface {
 	// in it is protected, which `protected` in the error names, or when it still holds something, which `holds` lists:
 	// namespaces, tables, objects in the trash, or, without `purge_bucket`, data of dropped tables that is still to be
 	// deleted. A purge of a bucket that exists is refused with 409 when a clone outside the warehouse reads one of its
-	// tables. 409 with code 14 means that another request is creating, changing or deleting it.
+	// tables. 409 with code 14 means that another request is creating, changing or deleting it, or renaming a table in it, or
+	// that one which renamed a table stopped before it was done, less than about 15 minutes ago.
 	//
 	// A refusal changes nothing, unless another delete took this one over half way (code 14): that one then finishes it. A
 	// delete that fails half way is answered with 503, and the error lists what was removed (`namespaces_dropped`,
@@ -10537,7 +10540,8 @@ func (c *ClientWithResponses) CreateWarehouseWithResponse(ctx context.Context, p
 // in it is protected, which `protected` in the error names, or when it still holds something, which `holds` lists:
 // namespaces, tables, objects in the trash, or, without `purge_bucket`, data of dropped tables that is still to be
 // deleted. A purge of a bucket that exists is refused with 409 when a clone outside the warehouse reads one of its
-// tables. 409 with code 14 means that another request is creating, changing or deleting it.
+// tables. 409 with code 14 means that another request is creating, changing or deleting it, or renaming a table in it, or
+// that one which renamed a table stopped before it was done, less than about 15 minutes ago.
 //
 // A refusal changes nothing, unless another delete took this one over half way (code 14): that one then finishes it. A
 // delete that fails half way is answered with 503, and the error lists what was removed (`namespaces_dropped`,

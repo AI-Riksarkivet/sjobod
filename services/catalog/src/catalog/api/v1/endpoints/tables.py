@@ -639,8 +639,8 @@ async def rename_table(
 
     Refused with 400 when the destination is in another warehouse, 404 when the table or the destination namespace does
     not exist or the caller cannot see it (403 where the caller sees nothing above it), and 409 when the new name is
-    taken, while the table is protected, unless `force=true`, or when another request is moving the table, or dropping the
-    destination or a namespace the table is in.
+    taken, while the table is protected, unless `force=true`, or when another request is moving the table, dropping the
+    destination or a namespace the table is in, or deleting the warehouse.
     """
     segments = parse_identifier(id)
     body.id = reconcile_body_id(segments, body.id)

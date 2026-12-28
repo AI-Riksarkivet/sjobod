@@ -3508,7 +3508,8 @@ export interface paths {
          *     in it is protected, which `protected` in the error names, or when it still holds something, which `holds` lists:
          *     namespaces, tables, objects in the trash, or, without `purge_bucket`, data of dropped tables that is still to be
          *     deleted. A purge of a bucket that exists is refused with 409 when a clone outside the warehouse reads one of its
-         *     tables. 409 with code 14 means that another request is creating, changing or deleting it.
+         *     tables. 409 with code 14 means that another request is creating, changing or deleting it, or renaming a table in it, or
+         *     that one which renamed a table stopped before it was done, less than about 15 minutes ago.
          *
          *     A refusal changes nothing, unless another delete took this one over half way (code 14): that one then finishes it. A
          *     delete that fails half way is answered with 503, and the error lists what was removed (`namespaces_dropped`,
@@ -4771,8 +4772,8 @@ export interface paths {
          *
          *     Refused with 400 when the destination is in another warehouse, 404 when the table or the destination namespace does
          *     not exist or the caller cannot see it (403 where the caller sees nothing above it), and 409 when the new name is
-         *     taken, while the table is protected, unless `force=true`, or when another request is moving the table, or dropping the
-         *     destination or a namespace the table is in.
+         *     taken, while the table is protected, unless `force=true`, or when another request is moving the table, dropping the
+         *     destination or a namespace the table is in, or deleting the warehouse.
          */
         post: operations["RenameTable"];
         delete?: never;
