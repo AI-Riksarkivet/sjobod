@@ -27,7 +27,6 @@ from pydantic import BaseModel, ConfigDict
 from catalog.core import native
 from catalog.core.config import CatalogStore, Settings
 from catalog.services import clone_endings, directory_endings, namespace_subtrees, object_endings, protections, request_lease, table_claims, table_rows
-from catalog.services.clone_ending_records import FiledEnding
 from catalog.services.governed_object import GovernedObject, UnidentifiedTable
 from catalog.services.tables import destroy
 from catalog.services.tables.rename import RenameDetail
@@ -113,21 +112,8 @@ async def detach_table(ns: LanceNamespace, settings: CatalogStore, database: Dat
     if not table_claims.still_listed(resolved, listed_uuid=table_uuid):
         return False
     location = str(resolved.location)
-    # A clone's ending is filed in the mark's transaction, so the catalog can finish a tag release that fails below. A
-    # repeated delete would no longer list the clone.
-    intent = await run_in_threadpool(partial(clone_endings.intent_for, database, location, table=canonical, forget_record=False, door="warehouse_cascade"))
-    marked = await run_in_threadpool(
-        partial(
-            table_claims.mark,
-            database,
-            resolved,
-            step="deregister",
-            verb="deregister",
-            force=force,
-            then=None if intent is None else clone_endings.files(intent),
-        )
-    )
-    ending = None if intent is None else FiledEnding(**intent.model_dump(), filing=marked.by)
+    # The catalog must be able to finish what fails below, since a repeated delete no longer lists the table.
+    marked, ending = await run_in_threadpool(partial(clone_endings.mark_deregister, database, resolved, force=force, door="warehouse_cascade"))
     try:
         await run_in_threadpool(native.call, ns, "deregister_table", DeregisterTableRequest(id=segments))
     except TableNotFoundError:

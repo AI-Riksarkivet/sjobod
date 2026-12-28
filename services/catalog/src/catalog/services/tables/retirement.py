@@ -391,21 +391,8 @@ async def detach(
     """
     canonical = fga_ids.canonical_object_id(segments)
     location = str(table.location)
-    # Filed in the mark's transaction, so maintenance finishes a tag release that fails below. It stays after a failed
-    # `deregister_table` too, whose outcome is then unknown.
-    intent = await run_in_threadpool(partial(clone_endings.intent_for, database, location, table=canonical, forget_record=False, door="deregister"))
-    marked = await run_in_threadpool(
-        partial(
-            table_claims.mark,
-            database,
-            table,
-            step="deregister",
-            verb="deregister",
-            force=force,
-            then=None if intent is None else clone_endings.files(intent),
-        )
-    )
-    ending = None if intent is None else FiledEnding(**intent.model_dump(), filing=marked.by)
+    # The ending stays after a failed `deregister_table` too, whose outcome is then unknown.
+    marked, ending = await run_in_threadpool(partial(clone_endings.mark_deregister, database, table, force=force, door="deregister"))
     try:
         response = await _deregister(ns, segments)
     except Exception:
