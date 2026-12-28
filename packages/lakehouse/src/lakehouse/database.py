@@ -310,6 +310,13 @@ class _MeasuredPool(BaseModel):
     refresh_seconds: int
     attributes: dict[str, str]
 
+    def issued(self) -> int | None:
+        """When the pool's credential was issued, in Unix seconds, or `None` where its files hold no readable time."""
+        try:
+            return int((self.credentials_dir / CREDENTIAL_ISSUED_FILE).read_text(encoding="utf-8").strip())
+        except OSError, ValueError:
+            return None
+
 
 #: Every pool this process has open, read at each metrics export.
 _OPEN_POOLS: Final[list[_MeasuredPool]] = []
@@ -333,14 +340,12 @@ def _limit(_options: metrics.CallbackOptions) -> list[metrics.Observation]:
 
 def _credential_issued(_options: metrics.CallbackOptions) -> list[metrics.Observation]:
     """When each open pool's credential was issued. A pool whose files hold no readable time reports none."""
-    issued: list[metrics.Observation] = []
-    for measured in tuple(_OPEN_POOLS):
-        try:
-            stamp = int((measured.credentials_dir / CREDENTIAL_ISSUED_FILE).read_text(encoding="utf-8").strip())
-        except OSError, ValueError:
-            continue
-        issued.append(metrics.Observation(stamp, measured.attributes))
-    return issued
+    return [metrics.Observation(issued, measured.attributes) for measured in tuple(_OPEN_POOLS) if (issued := measured.issued()) is not None]
+
+
+def _credential_dated(_options: metrics.CallbackOptions) -> list[metrics.Observation]:
+    """1 for each open pool whose credential carries a readable issue time, and 0 for one whose does not."""
+    return [metrics.Observation(int(measured.issued() is not None), measured.attributes) for measured in tuple(_OPEN_POOLS)]
 
 
 def _credential_refresh(_options: metrics.CallbackOptions) -> list[metrics.Observation]:
@@ -379,6 +384,12 @@ def _pool_instruments(meter: metrics.Meter) -> _PoolInstruments:
             "When the pool's database credential was issued, in Unix seconds. One older than two refreshes is no longer renewed, "
             "and the pool cannot log in once it expires."
         ),
+    )
+    meter.create_observable_gauge(
+        "database.credential.dated",
+        callbacks=[_credential_dated],
+        unit="{credential}",
+        description="1 while the pool's database credential carries a readable issue time and 0 while it does not, so its age is unknown.",
     )
     meter.create_observable_gauge(
         "database.credential.refresh",

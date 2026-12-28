@@ -38,9 +38,9 @@ of their own are two replicas
 (`services/catalog/tests/test_a_refs_commit_turn_is_held_by_one_commit_across_replicas.py`; `pool_size` for a pool of
 more than one connection).
 
-What a pool exports (its connections, its waits, when its credential was issued and the refresh it is renewed at) is
-read through `pool_metrics`, the plugin `tests/pool_metrics.py`: the pools' instruments made on a meter provider of the
-test's own, read by pool name with `exported_pools`.
+What a pool exports (its connections, its waits, whether and when its credential was issued and the refresh it is renewed
+at) is read through `pool_metrics`, the plugin `tests/pool_metrics.py`: the pools' instruments made on a meter provider
+of the test's own, read by pool name with `exported_pools`.
 
 A row a test arranges is written as the server's superuser (`tests.seeding.put_policy`, `read_policy`); a trashed object
 is its `sjobod.governed_objects` row, seeded and read the same way (`put_trash`, `age_trash` to move its drop, deadline

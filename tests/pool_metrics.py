@@ -15,6 +15,7 @@ class ExportedPool(BaseModel):
     limit: int | None = None
     timeouts: int = 0
     waits: dict[str, int] = Field(default_factory=dict)
+    credential_dated: int | None = None
     credential_issued: int | None = None
     credential_refresh: int | None = None
 
@@ -46,6 +47,8 @@ def exported_pools(reader: InMemoryMetricReader) -> dict[str, ExportedPool]:
                     pool.timeouts = int(point.value)
                 case "db.client.connection.wait_time", HistogramDataPoint():
                     pool.waits[str(attributes.get("error.type", ""))] = point.count
+                case "database.credential.dated", NumberDataPoint():
+                    pool.credential_dated = int(point.value)
                 case "database.credential.issued", NumberDataPoint():
                     pool.credential_issued = int(point.value)
                 case "database.credential.refresh", NumberDataPoint():

@@ -1,4 +1,5 @@
-"""A database pool exports when its credential was issued and how often it should be renewed, which an alert compares.
+"""A database pool exports when its credential was issued, whether it can tell, and how often it should be renewed, for the
+alerts on a credential that grows old.
 
 A pod started later gets the same credential in new files, so the issue time is read from the stamp among them and never
 from the files' own times.
@@ -11,7 +12,7 @@ from pathlib import Path
 import pytest
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 
-from lakehouse.database import DatabaseSettings, open_database
+from lakehouse.database import CREDENTIAL_ISSUED_FILE, DatabaseSettings, open_database
 from tests import database_credentials
 from tests.pool_metrics import exported_pools
 
@@ -26,7 +27,7 @@ def _issued(username: str, at: datetime) -> database_credentials.IssuedCredentia
 
 
 @pytest.mark.asyncio
-async def test_a_pool_exports_its_credentials_issue_time_whenever_its_files_were_written_and_the_refresh_git_declares(
+async def test_a_pool_exports_whether_and_when_its_credential_was_issued_whatever_its_files_times_and_the_refresh_git_declares(
     pool_metrics: InMemoryMetricReader, tmp_path: Path
 ) -> None:
     # Issued 2000 s ago and written into the files now, as for a pod started now.
@@ -42,16 +43,18 @@ async def test_a_pool_exports_its_credentials_issue_time_whenever_its_files_were
             "database_role": "sjobod_catalog",
         }
     )
+    name = f"{_APPLICATION_NAME}@127.0.0.1:1/catalog"
     pool = open_database(settings, application_name=_APPLICATION_NAME)
     try:
-        mounted = exported_pools(pool_metrics)[f"{_APPLICATION_NAME}@127.0.0.1:1/catalog"]
+        mounted = exported_pools(pool_metrics)[name]
         database_credentials.render(tmp_path, _issued("v-test-renewed", datetime.now(UTC)))
-        renewed = exported_pools(pool_metrics)[f"{_APPLICATION_NAME}@127.0.0.1:1/catalog"]
+        renewed = exported_pools(pool_metrics)[name]
+        # As in a pod whose volume does not project the stamp.
+        (tmp_path / CREDENTIAL_ISSUED_FILE).unlink()
+        undated = exported_pools(pool_metrics)[name]
     finally:
         await pool.dispose()
 
-    assert (mounted.credential_issued, mounted.credential_refresh, renewed.credential_issued) == (
-        int(stale.issued_at.timestamp()),
-        600,
-        pytest.approx(time.time(), abs=60),
-    )
+    assert (mounted.credential_dated, mounted.credential_issued, mounted.credential_refresh) == (1, int(stale.issued_at.timestamp()), 600)
+    assert (renewed.credential_dated, renewed.credential_issued) == (1, pytest.approx(time.time(), abs=60))
+    assert (undated.credential_dated, undated.credential_issued) == (0, None)

@@ -3,6 +3,10 @@
 #
 # A counter whose series exists at 0 from the process's start reads its first event as an increase. One labelled by an open
 # set is born at 1, which `increase()` reads as nothing: such a rule has a second arm, `unless … offset`, for a new series.
+#
+# GreptimeDB (1.3.3) refuses `and` and `unless` between a metric it holds and one it has never seen, and the whole rule with
+# them; it answers `or`, a comparison and arithmetic. So `unless` cannot report a metric that was never there: have the
+# process export a gauge that always has a value.
 groups:
   - name: lance-events
     rules:
@@ -262,13 +266,19 @@ groups:
           description: >-
             The step {{ $labels.lance_catalog_step }} of the catalog's declaration converge tick has failed for ten minutes, so the estate is not what git declares: an administrator or service role of the estate is missing or held beyond the declaration, or the declaration itself cannot be read. Read the catalog's `declaration_converge_failed` and `declaration_unreadable` logs for the object and the error. Runbook: docs/runbooks/RUNBOOK-oncall.md#the-estate-is-not-what-git-declares
 
-      # A read-only window holds every timer, which the `held` turns show. A timer that has never read its claim reports no
-      # window, so the second arm fires when every turn in fifteen minutes found the claim unreadable.
+      # A read-only window holds every timer, which the `held` turns show, one a period: seventy minutes hold a turn of the
+      # slowest, hourly at the chart's values. A timer that has never read its claim reports no window, so the second arm
+      # fires when every turn in fifteen minutes found the claim unreadable. Held timers are taken out of the periods, which
+      # every timer reports: until some timer has claimed a window, the store would refuse an `unless` on the claims, and the
+      # second arm with it.
       - alert: LakehouseTimerStopped
         expr: >-
           (
-            ((time() - max by (timer) (timer_last_claimed_seconds)) > 3 * max by (timer) (timer_period_seconds))
-            unless on (timer) (sum by (timer) (increase(timer_turns_total{outcome="held"}[30m])) > 0)
+            (time() - max by (timer) (timer_last_claimed_seconds))
+            > 3 * (
+              max by (timer) (timer_period_seconds)
+              unless on (timer) (sum by (timer) (increase(timer_turns_total{outcome="held"}[70m])) > 0)
+            )
           )
           or
           (
@@ -488,10 +498,10 @@ groups:
             maintenance's passes fail. The ExternalSecret <release>-database-<consumer> says whether ESO renewed it, in its
             status and events; if it did, the kubelet stopped updating the pod's files, and a new pod reads the current ones.
             Runbook: docs/runbooks/RUNBOOK-oncall.md#the-catalogs-database-unavailable-or-its-pool-exhausted
+
+      # `min`: one replica without an issue time is enough. The rule above reads only the replicas that have one.
       - alert: DatabaseCredentialUndated
-        expr: >-
-          max by (service_name, db_client_connection_pool_name) (database_credential_refresh_seconds)
-          unless on (service_name, db_client_connection_pool_name) database_credential_issued_seconds
+        expr: min by (service_name, db_client_connection_pool_name) (database_credential_dated) == 0
         for: 15m
         labels:
           severity: warning
@@ -499,9 +509,9 @@ groups:
         annotations:
           summary: "The {{ $labels.service_name }} pool's database credential carries no issue time"
           description: >-
-            The {{ $labels.service_name }} pool exports the refresh its credential is renewed at but not when that credential
-            was issued: its files hold no readable `issued_at`, so DatabaseCredentialNotRenewed cannot page for it. The
-            chart's ExternalSecret <release>-database-<consumer> writes the stamp and the pod's credential volume projects it.
+            A replica of the {{ $labels.service_name }} pool cannot tell when its credential was issued: the credential's files
+            hold no readable `issued_at`, so DatabaseCredentialNotRenewed cannot page for it. The chart's ExternalSecret
+            <release>-database-<consumer> writes the stamp and the pod's credential volume projects it.
             Runbook: docs/runbooks/RUNBOOK-oncall.md#the-catalogs-database-unavailable-or-its-pool-exhausted
 
       # The task retries at least once a minute, so the 5m rate stays above 0 while it fails.

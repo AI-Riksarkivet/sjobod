@@ -135,7 +135,8 @@ grep -q "runAsUser: 65532" /tmp/sa.yaml`
 
 // AlertRulesDrill checks that GreptimeDB accepts the expression of every shipped alert rule. promtool, which
 // `make alert-rules-check` runs, accepts expressions GreptimeDB answers with an error, and such a rule never fires. An
-// empty store is enough.
+// empty store lets a wrong join pass, so the script first writes a sample of every series the rules' cases name. A join
+// with a metric an estate has never seen is refused there and not here.
 //
 // It runs the script and not `make alert-rules-drill`, which passes when no datasource answers.
 func (m *Sjobod) AlertRulesDrill(
@@ -154,6 +155,6 @@ func (m *Sjobod) AlertRulesDrill(
 	return m.base(src).
 		WithServiceBinding("greptimedb", greptime).
 		WithEnvVariable("SJOBOD_GREPTIME_URL", "http://greptimedb:4000").
-		WithExec([]string{"uv", "run", "--no-sync", "python", "scripts/alert_rules_drill.py"}).
+		WithExec([]string{"uv", "run", "--no-sync", "python", "scripts/alert_rules_drill.py", "--write-samples"}).
 		Stdout(ctx)
 }

@@ -528,9 +528,10 @@ sjobod-database-<catalog|maintenance>` shows whether ESO renewed it, and the ref
 unreachable, its role or policy refused, its engine not issuing); fix that, and `kubectl annotate externalsecret
 sjobod-database-<consumer> force-sync=$(date +%s) --overwrite` issues the next credential at once. If ESO renewed it and a
 pod still reports the old one, the kubelet stopped updating that pod's files: its events say why, and a new pod reads the
-current ones. **`DatabaseCredentialUndated`** warns that a pool exports no issue time, so the alert above cannot page
-for it: the Secret (`kubectl get secret sjobod-database-<consumer> -o json | jq '.data | keys'`) or the pod's credential
-volume lacks `issued_at`; a release of the chart writes and projects it.
+current ones. **`DatabaseCredentialUndated`** warns that a pod's credential carries no readable issue time
+(`database_credential_dated` is 0 for that pod), so the alert above cannot page for it: the Secret (`kubectl get secret
+sjobod-database-<consumer> -o json | jq '.data | keys'`) or the pod's credential volume lacks `issued_at`; a release of
+the chart writes and projects it.
 
 **Act.** Recover the database (the platform's in production; the `postgres` fixture in development): the catalog
 reconnects on its own and is never restarted for it, since liveness does not read the database. A refused login heals

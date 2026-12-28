@@ -909,8 +909,8 @@ at `/var/run/secrets/sjobod/database`, never as environment.
   `postgres.catalog.pool.recycleSeconds` (900 s), so each connection is used inside its credential's life with no
   restart. The render refuses `recycleSeconds + refreshSeconds + 120 + catalog.requestDeadlineSeconds >= ttlSeconds`.
 - `DatabaseCredentialNotRenewed` pages when a pool's credential is older than two refreshes for 5 minutes, about
-  twenty-five minutes before its lease ends at the chart's defaults, and `DatabaseCredentialUndated` warns when a pool
-  exports no time of issue ([what to
+  twenty-five minutes before its lease ends at the chart's defaults, and `DatabaseCredentialUndated` warns when a pod's
+  credential carries no readable time of issue, so its age is unknown ([what to
   do](runbooks/RUNBOOK-oncall.md#the-catalogs-database-unavailable-or-its-pool-exhausted)).
 - To end a credential early, revoke its lease (`bao lease revoke -prefix database/creds/<release>-catalog`): its role is
   dropped, its sessions end, and the catalog answers 503 until ESO writes the next one. Its `force-sync` annotation
