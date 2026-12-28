@@ -359,23 +359,23 @@ def _reads_cold(uri: str, key: dict[str, str]) -> list[int]:
 _CLONED_IDS = sorted([1, 2, 3] * 3)
 
 
-def _unregistered_clone(estate: _Estate, source: str = "lance_catalog$db$raw tier", *, at: str = "cleaned") -> tuple[str, str]:
-    """Creates `source` and a shallow clone of it at `at`, and returns both locations.
+def _unregistered_clone(estate: _Estate, source: str = "lance_catalog$db$raw tier", *, at: str = "cleaned", root: str | None = None) -> tuple[str, str]:
+    """Creates `source` and a shallow clone of it at `at` under `root`, the estate's own if not given, and returns both locations.
 
     The space in the source's name is percent-encoded in its location, while the store keeps the directory with a space.
     """
     raw = estate.create(source, fragments=3)
-    clone = f"{estate.root}/{quote(at)}"
+    clone = f"{root or estate.root}/{quote(at)}"
     made = estate.open(raw)
     made.shallow_clone(clone, made.version, storage_options=estate.key.in_clear())
     return raw, clone
 
 
 def _registered_clone(
-    estate: _Estate, table: str = "lance_catalog$db$cleaned", source: str = "lance_catalog$db$raw tier", *, at: str = "cleaned"
+    estate: _Estate, table: str = "lance_catalog$db$cleaned", source: str = "lance_catalog$db$raw tier", *, at: str = "cleaned", root: str | None = None
 ) -> tuple[str, str]:
     """Does what `_unregistered_clone` does, and registers the clone as `table`."""
-    raw, clone = _unregistered_clone(estate, source, at=at)
+    raw, clone = _unregistered_clone(estate, source, at=at, root=root)
     registered = estate.client.post(f"/v1/table/{table}/register", json={"location": at})
     assert registered.status_code == 200, registered.text
     return raw, clone
@@ -576,8 +576,18 @@ def _finished_by_maintenance(estate: _Estate) -> clone_endings_audit.CloneEnding
         return asyncio.run(clone_endings_audit.finish_clone_endings(settings))
 
 
+def _served_warehouse(estate: _Estate, warehouse: str) -> str:
+    """Creates `warehouse` in a project of its own and returns the root of its bucket."""
+    assert estate.client.post("/management/v1/projects", json={"id": warehouse}).status_code == 200
+    made = estate.client.post("/management/v1/warehouses", json={"id": warehouse, "project": warehouse})
+    assert made.status_code == 200, made.text
+    return str(estate.client.get(f"/management/v1/warehouses/{warehouse}").json()["root_uri"]).rstrip("/")
+
+
 def _ended_by(estate: _Estate, path: str, params: dict[str, str]) -> int:
     """Returns the status of the request. The test client raises an error the catalog did not handle; a server answers 500."""
+    if path.startswith("/management/"):
+        return estate.client.delete(path, params=params).status_code
     body = {"behavior": "Cascade"} if path.startswith("/v1/namespace/") else {}
     try:
         return estate.client.post(path, params=params, json=body).status_code
@@ -591,6 +601,7 @@ def _ended_by(estate: _Estate, path: str, params: dict[str, str]) -> int:
         pytest.param("lance_catalog$db$cleaned", "/v1/table/lance_catalog$db$cleaned/deregister", {}, 503, id="deregister"),
         pytest.param("lance_catalog$db$cleaned", "/v1/table/lance_catalog$db$cleaned/drop", {"purge": "true"}, 500, id="destroying-drop"),
         pytest.param("lance_catalog$clones$cleaned", "/v1/namespace/lance_catalog$clones/drop", {"purge": "true"}, 500, id="destroying-namespace-cascade"),
+        pytest.param("wh-clones$ns$cleaned", "/management/v1/warehouses/wh-clones", {"cascade": "true"}, 503, id="warehouse-cascade"),
     ],
 )
 def test_a_clones_end_that_cannot_delete_its_tag_is_finished_by_maintenance(
@@ -602,8 +613,10 @@ def test_a_clones_end_that_cannot_delete_its_tag_is_finished_by_maintenance(
     share it. Once maintenance has had the ending finished, the source can be destroyed. The clone's base record goes only
     with its bytes.
     """
-    assert estate.client.post("/v1/namespace/lance_catalog$clones/create", json={}).status_code == 200
-    raw, clone = _registered_clone(estate, table)
+    root = _served_warehouse(estate, "wh-clones") if table.startswith("wh-clones$") else None
+    for namespace in {table.rpartition("$")[0]} - {"lance_catalog$db"}:
+        assert estate.client.post(f"/v1/namespace/{namespace}/create", json={}).status_code == 200
+    raw, clone = _registered_clone(estate, table, root=root)
     clone_uuid = estate.table_uuid(table)
     real_delete = clone_sources.delete_tag
     monkeypatch.setattr(clone_sources, "delete_tag", _a_store_that_will_not_delete_a_tag)
@@ -613,7 +626,6 @@ def test_a_clones_end_that_cannot_delete_its_tag_is_finished_by_maintenance(
     assert held is not None and held.uuid == clone_uuid, "the clone's location was freed with its tag still standing"
     monkeypatch.setattr(clone_sources, "delete_tag", real_delete)
     if held.owed_step == "deregister":
-        seeding.age_table_step(estate.database_url, clone_uuid, by=2 * request_lease.LEASE)
         assert estate.client.portal is not None
         assert estate.client.portal.call(owed_steps.tick, Tick(app_of(estate.client), get_settings())).settled == 1
     # A finish leaves a young ending alone, because the request that filed it may still be running.
@@ -624,7 +636,7 @@ def test_a_clones_end_that_cannot_delete_its_tag_is_finished_by_maintenance(
     assert ([ending.split("/")[0] for ending in finished.finished], finished.refused) == ([clone_ending_records.digest_of(clone)], {}), finished
     recorded = base_registry.read_base_record(estate.maintenance_database, clone) is not None
     assert (seeding.clone_ending_stands_at(estate.database_url, clone), _clone_tags(estate, raw), recorded) == (False, [], True)
-    if not path.endswith("/deregister"):
+    if "purge" in params:
         residue_task.reclaim(estate.client, estate.maintenance_database, estate.database_url, clone_uuid, estate.maintenance(catalog_url=CATALOG_URL))
         assert base_registry.read_base_record(estate.maintenance_database, clone) is None, "the clone's base record outlived its bytes"
     destroyed = estate.client.post("/v1/table/lance_catalog$db$raw%20tier/drop", params={"purge": "true"}, json={})

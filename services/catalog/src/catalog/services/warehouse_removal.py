@@ -146,7 +146,7 @@ async def detach_table(ns: LanceNamespace, settings: CatalogStore, database: Dat
         release = partial(base_registry.release_clone_sources, database, location, uuid=table_uuid, storage_options=settings.storage_options())
         await run_in_threadpool(release)
         await run_in_threadpool(table_claims.end, database, marked)
-    except LanceNamespaceError as exc:
+    except Exception as exc:
         await run_in_threadpool(table_claims.leave_to_the_catalog, database, marked)
         request_lease.raise_as_landed(f"the deregister of {canonical}", exc)
         raise
