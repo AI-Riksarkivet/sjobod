@@ -954,24 +954,37 @@ class _ArrowType(BaseModel):
     item_bytes: int | None = 1
 
 
+def _held_types(words: list[str]) -> tuple[list[_ArrowType], int | None]:
+    """Read the types that a type holds, and its length if it has one, to its closing bracket."""
+    held: list[_ArrowType] = []
+    length: int | None = None
+    while words and (word := words.pop()) != ")":
+        if word.isdecimal():
+            length = int(word)
+        elif word != "(" and word not in _PASSED_WORDS and not word.startswith('"'):
+            words.append(word)
+            held.append(_arrow_type(words))
+    return held, length
+
+
+def _skip_arguments(words: list[str]) -> None:
+    """Pass over arguments that do not change a type's width, such as those of ``Timestamp(ns, None)``."""
+    depth = 0
+    while words:
+        depth += {"(": 1, ")": -1}.get(words.pop(), 0)
+        if depth == 0:
+            return
+
+
 def _arrow_type(words: list[str]) -> _ArrowType:
     """Read one type from the front of ``words``, which come last first."""
     name = words.pop() if words else ""
     held: list[_ArrowType] = []
     length: int | None = None
     if name in _LISTS or name in _HOLDERS or name.startswith("FixedSize"):
-        while words and (word := words.pop()) != ")":
-            if word.isdecimal():
-                length = int(word)
-            elif word != "(" and word not in _PASSED_WORDS and not word.startswith('"'):
-                words.append(word)
-                held.append(_arrow_type(words))
+        held, length = _held_types(words)
     elif words and words[-1] == "(":
-        depth = 0
-        while words:
-            depth += {"(": 1, ")": -1}.get(words.pop(), 0)
-            if depth == 0:
-                break
+        _skip_arguments(words)
     width, copies = sum(one.width for one in held), sum(one.copies for one in held)
     if name in _WIDTHS:
         texts = name in _CHARACTERS
