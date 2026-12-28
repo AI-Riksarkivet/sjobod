@@ -308,7 +308,7 @@ def _open_main(location: str, storage_options: StorageOptions, table_id: list[st
         message = str(exc).lower()
         if version is not None and "_versions/" in message and ".manifest" in message:
             raise TableVersionNotFoundError(f"table version {version} was not found") from exc
-        log.warning("table_has_no_readable_dataset", extra={"table": ".".join(table_id), "location": location})
+        log.warning("table_has_no_readable_dataset", extra={"table": ".".join(table_id), "location": location, "error": said(exc)})
         raise TableNotFoundError("table has no readable dataset at its declared location") from exc
 
 

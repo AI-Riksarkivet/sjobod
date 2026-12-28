@@ -75,11 +75,13 @@ def test_read_blob_streams_in_bounded_windows(clips: DoorTable, monkeypatch: pyt
     assert pieces == [b"hell", b"o-wo", b"rld"]
 
 
-def test_read_blob_declared_only_table_is_404_not_500(ns, tmp_path: Path, catalog_pool: Database) -> None:  # noqa: ANN001
+def test_read_blob_declared_only_table_is_404_not_500(ns, tmp_path: Path, catalog_pool: Database, caplog: pytest.LogCaptureFixture) -> None:  # noqa: ANN001
     # A declared table has a location and no dataset, for which Lance raises a bare ValueError.
     ns.declare_table(DeclareTableRequest(id=["db", "declared-only"]))
     with pytest.raises(TableNotFoundError, match="no readable dataset"):
         read_blob(_door(ns, tmp_path, ["db", "declared-only"], catalog_pool), StorageOptions(), column="payload", row=0)
+    [told] = [record for record in caplog.records if record.getMessage() == "table_has_no_readable_dataset"]
+    assert "was not found" in vars(told).get("error", ""), "the line does not say what Lance answered"
 
 
 def test_read_blob_rows_are_positional_after_delete(tmp_path: Path, catalog_pool: Database) -> None:
