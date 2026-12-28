@@ -52,7 +52,7 @@ EXCHANGE_FAILURES: Final = (IdentityTokenUnavailableError, ClientError, BotoCore
 
 def _log_boot_retry(retry_state: RetryCallState) -> None:
     failed = retry_state.outcome.exception() if retry_state.outcome is not None else None
-    log.warning("store_session_boot_retry", extra={"attempt": retry_state.attempt_number, "error": str(failed)})
+    log.warning("store_session_boot_retry", extra={"attempt": retry_state.attempt_number, "error": f"{type(failed).__name__}: {failed}"})
 
 
 #: How long a session lasts, within what RustFS 1.0.7 accepts.
