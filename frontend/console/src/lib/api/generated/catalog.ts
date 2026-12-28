@@ -3818,7 +3818,7 @@ export interface paths {
          *     when the parent does not exist or the caller cannot see it (403 where the caller sees nothing above it), and 409 when
          *     an `Overwrite` finds the namespace holding something, protected, or with dropped objects that could still be restored
          *     into it. Refused with 409 (code 14), to be sent again, while the parent, or the namespace an `Overwrite` replaces, is
-         *     being dropped.
+         *     being dropped, or a table in the one it replaces is being renamed.
          */
         post: operations["CreateNamespace"];
         delete?: never;
@@ -3886,8 +3886,9 @@ export interface paths {
          *     Also refused with 403 at the root, and with 409 (code 3) when a `Restrict` finds the namespace not empty, or when
          *     dropped objects could still be restored into a namespace this drop ends for good. `holds` names those objects.
          *     Restore them first, or hold `can_skip_recovery_window`. Refused with 409 (code 14), to be sent again, while another
-         *     request is dropping the namespace, and for about 15 minutes after one that stopped before it was done. A drop that
-         *     can be undone is refused the same way while a namespace above this one, or one inside it, is being dropped.
+         *     request is dropping the namespace or renaming a table in it, and for about 15 minutes after one that stopped before it
+         *     was done. A drop that can be undone is refused the same way while a namespace above this one, or one inside it, is being
+         *     dropped.
          */
         post: operations["DropNamespace"];
         delete?: never;
@@ -4770,8 +4771,8 @@ export interface paths {
          *
          *     Refused with 400 when the destination is in another warehouse, 404 when the table or the destination namespace does
          *     not exist or the caller cannot see it (403 where the caller sees nothing above it), and 409 when the new name is
-         *     taken, while the table is protected, unless `force=true`, or when another request is moving the table or dropping the
-         *     destination.
+         *     taken, while the table is protected, unless `force=true`, or when another request is moving the table, or dropping the
+         *     destination or a namespace the table is in.
          */
         post: operations["RenameTable"];
         delete?: never;
