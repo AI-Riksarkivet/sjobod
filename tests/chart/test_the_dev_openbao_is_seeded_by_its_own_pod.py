@@ -21,22 +21,26 @@ import pytest
 from lakehouse.governed.signing_key import signing_key_name
 from tests.chart import chart_render
 from tests.chart.chart_render import DEFAULT_ARGS, OBSERVABILITY_ARGS, REPO
-from tests.chart.openbao_standins import BAO, NK, NSC, install
+from tests.chart.openbao_standins import BAO, GETENT, NK, NSC, install
 
 
 _OWN = "http://127.0.0.1:8200"
 _SENTINEL = "secret/openbao-seeded"
 
+#: This pod's address, and the one of another pod of the store.
+_POD_IP = "10.42.0.5"
+_OTHER_POD_IP = "10.42.0.4"
+
 #: The first sleep ends the seed's loop, unless the scenario stages something: then the first sleep empties the pod's store
-#: and cuts the Service off (`restart`), replaces a mounted credential (`rotate`) or changes the script (`change`), and the
-#: second ends the loop.
+#: and cuts the Service off (`restart`), replaces a mounted credential (`rotate`) or changes the script (`change`), cutting
+#: the Service off as well when `cut` is there, and the second ends the loop.
 _SLEEP = """\
 #!/bin/sh
 n=$(cat "$STORES/sleeps" 2>/dev/null || echo 0)
 echo $((n + 1)) > "$STORES/sleeps"
 if [ -e "$STORES/restart" ] && [ "$n" -eq 0 ]; then mv "$STORES/local" "$STORES/before-restart"; rm -f "$STORES/local.state" "$STORES/local.tokens" "$STORES/local.kv"; : > "$STORES/served.refused"; exit 0; fi
 if [ -e "$STORES/rotate" ] && [ "$n" -eq 0 ]; then cp "$STORES/rotate" "$DEV_CREDENTIALS/postgres-password"; exit 0; fi
-if [ -e "$STORES/change" ] && [ "$n" -eq 0 ]; then cp -R "$STORES/local/secret" "$STORES/first-secret"; echo "# a later Sjöbod render" >> "$SEED_SCRIPT"; exit 0; fi
+if [ -e "$STORES/change" ] && [ "$n" -eq 0 ]; then [ ! -e "$STORES/cut" ] || : > "$STORES/served.refused"; cp -R "$STORES/local/secret" "$STORES/first-secret"; echo "# a later Sjöbod render" >> "$SEED_SCRIPT"; exit 0; fi
 exit 1
 """
 
@@ -318,12 +322,14 @@ def _signer_problems(docs: tuple[dict, ...], signer: dict[str, str], root: dict[
     [
         pytest.param(DEFAULT_ARGS, "lacks", "", True, "minted", id="minted-into-a-served-absence"),
         pytest.param(("--set", "image.localImages=true", "-f", str(REPO / "deploy/values-local.yaml")), "lacks", "", True, "minted", id="minted-with-eso"),
-        pytest.param(DEFAULT_ARGS, "refused", "", True, "minted", id="minted-when-nothing-serves"),
+        pytest.param(DEFAULT_ARGS, "unanswered", "", True, "minted", id="minted-when-nothing-serves"),
+        pytest.param(DEFAULT_ARGS, "refused", "", False, "minted", id="another-pod-of-the-store-that-does-not-answer-stops-the-seed"),
         pytest.param(DEFAULT_ARGS, "forbidden", "", False, "minted", id="a-served-store-it-cannot-read-stops-the-seed"),
         pytest.param(DEFAULT_ARGS, "lacks", "readonly", False, "minted", id="a-failed-write-stops-the-seed"),
         pytest.param(DEFAULT_ARGS, "lacks", "restart", True, "minted", id="a-server-restarted-in-place-gets-the-same-keys"),
         pytest.param(DEFAULT_ARGS, "lacks", "rotate", True, "minted", id="a-rotated-credential-reaches-the-store-in-place"),
         pytest.param(DEFAULT_ARGS, "lacks", "change", True, "minted", id="a-seed-sjobod-changes-runs-again-in-place-keeping-its-keys-and-bus-root"),
+        pytest.param(DEFAULT_ARGS, "cut", "change", True, "minted", id="a-changed-seed-in-a-pod-that-is-told-no-list-keeps-them-when-the-service-is-cut-off"),
         pytest.param(DEFAULT_ARGS, "lacks", "", True, "carried", id="a-signing-pair-behind-the-service-is-carried"),
         pytest.param(DEFAULT_ARGS, "lacks", "", True, "rotated", id="a-list-without-its-key-is-a-rotation-that-keeps-one-previous"),
         pytest.param(DEFAULT_ARGS, "lacks", "", True, "kept", id="a-kept-pair-beats-a-new-mint-candidate"),
@@ -367,8 +373,11 @@ def test_the_dev_store_is_seeded_by_its_own_pod_and_keeps_its_signing_keys(  # n
     assert len(ids) >= 2, f"the signers the chart renders are {ids}: the scenarios need two"
     stores = tmp_path / "stores"
     (stores / "served" / "secret").mkdir(parents=True)
-    if served in {"refused", "forbidden"}:
+    if served in {"refused", "unanswered", "forbidden"}:
         (stores / f"served.{served}").touch()
+    elif served == "cut":
+        (stores / "cut").touch()
+    (stores / "pods").write_text(f"{_POD_IP}\n" + (f"{_OTHER_POD_IP}\n" if served == "refused" else ""))
     if local == "readonly":
         (stores / "local.readonly").touch()
     elif local == "restart":
@@ -386,7 +395,7 @@ def test_the_dev_store_is_seeded_by_its_own_pod_and_keeps_its_signing_keys(  # n
     if not (stores / "served.tokens").is_symlink():
         # The outgoing pod's own seed gave its store the same administrator token.
         (stores / "served.tokens").write_text(f"{_ADMIN_TOKEN}\n")
-    install(tmp_path, bao=BAO, sleep=_SLEEP, nk=NK, nsc=NSC)
+    install(tmp_path, bao=BAO, getent=GETENT, sleep=_SLEEP, nk=NK, nsc=NSC)
     (tmp_path / "home" / "seed").mkdir(parents=True)
     pool = [event_signer(f"pair-{i}") for i in range(4 * len(ids))]
     expected, nk = _arrange(case, ids, pool, stores, tmp_path / "home")
@@ -436,13 +445,25 @@ def test_the_dev_store_is_seeded_by_its_own_pod_and_keeps_its_signing_keys(  # n
     clients.mkdir()
     for _, kind, name in _CLIENT_DECLARED if undeclared else ():
         (clients / f"{kind}-{name}.json").write_text("{}")
+    (clients / "clients.sh").write_text('echo "${STORE_SERVICE_ADDR:-none}" >> "$STORES/clients-carry-from"\n')
     for name, text in _mounted_config_map(docs, server_pod, container, env["STORE_IDENTITIES"]).items():
         (identities / name).write_text(text)
     store_keys = tmp_path / "store-keys"
     store_keys.mkdir()
     [service] = [d for d in docs if d.get("kind") == "Service" and f"Deployment/{d['metadata']['name']}" == workload]
     service_addr = f"http://{service['metadata']['name']}:{service['spec']['ports'][0]['port']}"
+    # DNS answers a headless Service with the addresses of its pods, and one that publishes them all names the pods short of
+    # Ready too.
+    [listing] = [
+        d["metadata"]["name"]
+        for d in docs
+        if d.get("kind") == "Service"
+        and (d["spec"].get("clusterIP"), d["spec"].get("publishNotReadyAddresses"), d["spec"]["selector"]) == ("None", True, service["spec"]["selector"])
+    ]
+    addresses = {e["name"]: _POD_IP for e in container["env"] if e.get("valueFrom") == {"fieldRef": {"fieldPath": "status.podIP"}}}
     here = {
+        **(dict.fromkeys(("STORE_PODS", "POD_IP"), "") if served == "cut" else addresses),
+        "PODS_NAME": f"{listing}.default.svc.cluster.local.",
         "HOME": str(tmp_path / "home"),
         "PATH": f"{tmp_path}:{os.environ['PATH']}",
         "STORES": str(stores),
@@ -533,11 +554,22 @@ def test_the_dev_store_is_seeded_by_its_own_pod_and_keeps_its_signing_keys(  # n
         assert not (tmp_path / "home" / "seed" / f"signing-key-{ids[0]}").exists(), (
             "the refused pair was kept, so every restart reads it back and refuses again"
         )
+        if served == "refused":
+            assert _OTHER_POD_IP in ran.stderr, f"the seed does not say which other pod of the store it found: {ran.stderr[-1000:]}"
+            made = [call for call in writes if " kv put secret/commit-id-key " in call or " kv put secret/nats-" in call]
+            assert not made, f"keys were made while another pod of the store may hold them: {made}"
         if case.startswith("nats-"):
             bus = [call for call in writes if " kv put secret/nats-" in call]
             assert not bus, f"bus credentials were written from a trust root the seed refused: {bus}"
         return
     assert writes[-1].startswith(f"{_OWN} kv put {_SENTINEL} "), f"the readiness key is not the last write: {writes[-1]}"
+    carry_from = set((stores / "clients-carry-from").read_text().split())
+    if served == "unanswered":
+        asked = [call for call in calls if call.startswith(f"{service_addr} ")]
+        assert len(asked) == 1, f"the seed waited for the silent Service {len(asked)} times in one pass: {asked}"
+        assert carry_from == {"none"}, f"the clients' script is sent to {carry_from}, which nothing serves"
+    elif served == "lacks":
+        assert carry_from == {service_addr}, f"the clients' script is sent to {carry_from}, not the store behind the Service"
 
     if local == "rotate":
         generated["postgres-password"] = (stores / "rotate").read_text()
@@ -549,7 +581,7 @@ def test_the_dev_store_is_seeded_by_its_own_pod_and_keeps_its_signing_keys(  # n
         "the unseal key is not kept for its owner alone, so a sealed store could not be unsealed"
     )
     assert not (store_keys / "init").exists(), "the init answer, with its root token, outlives the init"
-    documents = {name: (directory / name).read_text() for directory in (identities, clients) for name in os.listdir(directory)}
+    documents = {name: (directory / name).read_text() for directory in (identities, clients) for name in os.listdir(directory) if name.endswith(".json")}
     applied = {
         f"{kind}-{p.name}.json": p.read_text()
         for kind, held in (("policy", stores / "local.policies"), ("role", stores / "local.roles"), ("database-role", stores / "local.database" / "roles"))

@@ -19,9 +19,10 @@ its writes would be lost with that pod. It keeps running, because a server that 
 be filled again. A rollout starts the new pod first, so that the new one can copy the signing pairs and the bus's trust
 root from the old one.
 
-A running pod picks up a changed script and runs it in place. A change that needs a new environment variable or mount must
-therefore come under a new file name. Under the old name the running pod would run it, fail, and leave the Service before
-its replacement has copied the keys.
+A running pod picks up a changed script and runs it in place, also a pod of an older fixture. The script must therefore run
+in a seeded pod that lacks a new environment variable or mount, or come under a new file name. Otherwise the running pod
+would run it, fail, and leave the Service before its replacement has copied the keys. `STORE_PODS` and `POD_IP` are read
+only in a pod whose own store was never seeded.
 
 ## `set -e`
 
@@ -35,6 +36,21 @@ this function initializes and unseals it, creates the administrator token the fi
 root token. Each step checks what is already done, so a restarted container can finish a run that was cut off.
 
 A store that someone sealed after that is left sealed, and the script waits.
+
+## `turned_to_own() {`
+
+Decides what a call to the Service that got no answer means. A refused connection does not prove that no other store exists,
+because the outgoing pod can be short of Ready for a moment, and k3s 1.36.6 to 1.36.8 and 1.37.2 to 1.37.4 leave a connection
+to a Service without a Ready pod unanswered (k3s-io/k3s#15115). The seed goes on in two cases, and reads this pod's own store
+for the rest of the pass:
+
+- This pod's store was seeded whole before (`secret/openbao-seeded`), so it holds the bus's trust root and every pair.
+- The headless Service `<name>-pods` lists this pod's address alone (`STORE_PODS`, `POD_IP`). It lists pods that are not
+  Ready and pods that are terminating too, so there is nothing to carry over, and what is missing is made.
+
+In every other case the seed stops, says which addresses the list held, and its container starts again. An answer from a
+store is never read this way: "No value found at" means absent, and any other error stops the seed. A pass waits for a silent
+Service once (5 s), and the next pass asks the Service again.
 
 ## `cd "$HOME"`
 
@@ -119,7 +135,8 @@ write succeed before the postgres fixture has made the issuer.
 
 ## `converge_clients() {`
 
-Runs the script the `openbao` fixture mounts for its `clients` (`docs/OPERATORS.md` § 10). A client's entry that fails is
+Runs the script the `openbao` fixture mounts for its `clients` (`docs/OPERATORS.md` § 10). `STORE_SERVICE_ADDR` is empty when
+the pass reads this pod's own store, so that the script makes the passwords no store holds. A client's entry that fails is
 logged and tried again each minute, and the store still becomes Ready.
 
 ## `bao kv put secret/openbao-seeded pod="$HOSTNAME" >/dev/null`

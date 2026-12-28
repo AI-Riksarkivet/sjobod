@@ -80,6 +80,20 @@ spec:
     - { name: http, port: {{ .Values.port }}, targetPort: 8200 }
   selector: {{- toYaml .Values.selector | nindent 4 }}
 ---
+# The list of the store's pods, Ready or not: its name resolves to the address of each. A new pod's seed makes new keys only
+# when the list holds that pod alone.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Values.name }}-pods
+  labels: {{- toYaml $labels | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  ports:
+    - { name: http, port: {{ .Values.port }}, targetPort: 8200 }
+  selector: {{- toYaml .Values.selector | nindent 4 }}
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -161,6 +175,9 @@ spec:
             - { name: DEV_CREDENTIALS, value: /dev-credentials }
             - { name: SIGNING_DIR, value: /signing }
             - { name: NATS_TOOLS, value: /nats-tools }
+            # The last dot keeps the resolver from trying the pod's search domains.
+            - { name: STORE_PODS, value: "{{ .Values.name }}-pods.{{ .Release.Namespace }}.svc.cluster.local." }
+            - { name: POD_IP, valueFrom: { fieldRef: { fieldPath: status.podIP } } }
           # The seed writes this key last.
           readinessProbe:
             exec:

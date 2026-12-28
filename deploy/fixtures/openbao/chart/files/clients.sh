@@ -15,7 +15,8 @@
 # STORE_CLIENTS        the directory of documents
 # STORE_CLIENT_CAS     the directory of the clients' database CAs, the same path the store's server reads them at
 # STORE_KUBERNETES_AUTH the Kubernetes auth mount the roles are written under
-# STORE_SERVICE_ADDR   the store behind the Service, read for an issuer password the outgoing pod holds (optional)
+# STORE_SERVICE_ADDR   the store behind the Service, read for an issuer password the outgoing pod holds; empty
+#                      when no other store can hold one
 set -eu
 # shellcheck disable=SC3040 # the sh this runs under, busybox, openbao/openbao:2.2.0's, takes it and fails a failed producer's pipe (measured 2026-12-21)
 set -o pipefail
@@ -81,7 +82,7 @@ carried() {
   [ -n "${STORE_SERVICE_ADDR:-}" ] || return 3
   if got=$(BAO_ADDR=$STORE_SERVICE_ADDR BAO_CLIENT_TIMEOUT=5s bao kv get -field=password "$1" 2>&1); then return 0; fi
   case "$got" in
-    "No value found at"*|*"connect: connection refused"*|*"preflight capability check returned 403"*) return 3 ;;
+    "No value found at"*|*"preflight capability check returned 403"*) return 3 ;;
   esac
   echo "cannot read $1 behind the Service, refusing to give the connection another password: $got" >&2
   exit 1

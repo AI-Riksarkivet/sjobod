@@ -546,8 +546,12 @@ per 7 days, one previous key kept. The signer re-resolves its key within 5 minut
 key leaves the list at the next rotation.
 
 **Loss.** A dev OpenBao replacement with no outgoing pod to carry from (a deleted pod, a drained node) mints every
-identity afresh and the old public keys go with the old store. Events signed before the loss are refused once
-enforcement is on (acked and counted); every signer re-resolves within 5 minutes once the store admits its login again.
+identity afresh and the old public keys go with the old store. The seed does so only when the headless Service
+`sjobod-openbao-pods` lists its own pod alone. While another pod of the store is listed and the Service does not answer, the
+seed stops with `cannot read secret/<name> behind the Service` and the addresses it found, and tries again: bring the listed
+pod back, or, when its node is lost for good, delete that pod with `--force` so that it leaves the list. Events
+signed before the loss are refused once enforcement is on (acked and counted); every signer re-resolves within 5 minutes
+once the store admits its login again.
 
 **Every replacement invalidates every store token, a surge one included.** The store's tokens live in memory with it.
 Each service has its token ask the store about itself every 15 s (`auth/token/lookup-self`, which the rendered policy

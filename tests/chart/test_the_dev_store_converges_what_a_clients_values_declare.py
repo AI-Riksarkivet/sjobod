@@ -97,7 +97,6 @@ def _converge(store: Store, home: Path, *values: str) -> subprocess.CompletedPro
     documents.mkdir(parents=True)
     for name, content in config["data"].items():
         (documents / name).write_text(content)
-    (dead,) = free_ports(1)
     env = {
         **os.environ,
         "HOME": str(home),
@@ -107,7 +106,7 @@ def _converge(store: Store, home: Path, *values: str) -> subprocess.CompletedPro
         "STORE_CLIENTS": str(documents),
         "STORE_CLIENT_CAS": str(cas),
         "STORE_KUBERNETES_AUTH": "kubernetes",
-        "STORE_SERVICE_ADDR": f"http://127.0.0.1:{dead}",
+        "STORE_SERVICE_ADDR": "",
     }
     # The seed's busybox sh takes pipefail and dash 0.5.12, a test box's `sh`, refuses it, so bash runs the script here.
     return subprocess.run(["bash", "--posix", str(documents / "clients.sh")], capture_output=True, text=True, env=env, check=False)  # noqa: S603, S607
