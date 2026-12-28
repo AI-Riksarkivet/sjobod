@@ -68,6 +68,8 @@ greptimedb-standalone:
   # -- Subchart passthrough: GreptimeDB engine config.toml, bounding query, scan, compaction and cache memory and worker counts to fit the 8Gi limit.
   configToml: |
     mode = 'standalone'
+    # On unless it is set: the store then reports its version and uptime to its makers every half hour.
+    enable_telemetry = false
 
     [query]
     parallelism = 8
