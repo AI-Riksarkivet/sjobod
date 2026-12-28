@@ -15,14 +15,20 @@ def _json_media(resp: object) -> str:
     return (getattr(resp, "headers", {}) or {}).get("content-type", "")
 
 
-def test_count_rows_answers_a_json_integer(real_ns_client: TestClient) -> None:
+def test_count_rows_and_stats_answer_the_rows_a_delete_left_as_a_json_integer(real_ns_client: TestClient) -> None:
     assert real_ns_client.post("/v1/namespace/lance_catalog$db/create", json={}).status_code == 200
     rows = encode_arrow_stream(pa.table({"id": pa.array(range(7), pa.int64())}))
     assert real_ns_client.post("/v1/table/lance_catalog$db$t/create", content=rows, headers={"content-type": ARROW_STREAM_MEDIA_TYPE}).status_code == 200
+    assert real_ns_client.post("/v1/table/lance_catalog$db$t/delete", json={"predicate": "id < 2"}).status_code == 200
+
     resp = real_ns_client.post("/v1/table/lance_catalog$db$t/count_rows", json={})
+    stats = real_ns_client.post("/v1/table/lance_catalog$db$t/stats", json={})
+
     assert resp.status_code == 200, resp.text
     assert "application/json" in _json_media(resp), f"spec declares application/json; got {_json_media(resp)!r}"
-    assert resp.json() == 7, "the spec's bare integer, not a string"
+    assert resp.json() == 5, "the spec's bare integer, not a string"
+    assert stats.status_code == 200, stats.text
+    assert stats.json()["num_rows"] == 5, "the deleted rows are counted"
 
 
 def test_analyze_plan_answers_a_json_string(client: TestClient, fake_ns: MagicMock) -> None:

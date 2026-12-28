@@ -1634,5 +1634,7 @@ def get_table_stats(
     reads.refuse_a_branch_this_door_cannot_honour(branch, door="get_table_stats")
     # Refuses a table that names a location the catalog did not approve. Lance opens the table again to read it, which is
     # safe because no commit can add such a location in between.
-    table.open(so)
-    return cast("GetTableStatsResponse", table.read_natively("get_table_stats", req))  # typed by the method's name
+    dataset = table.open(so)
+    stats = cast("GetTableStatsResponse", table.read_natively("get_table_stats", req))  # typed by the method's name
+    stats.num_rows = dataset.count_rows()  # pylance 15.0.0 counts the deleted rows too
+    return stats
