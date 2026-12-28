@@ -647,7 +647,7 @@ class _DropPlan(BaseModel):
 
     drop: _IdentifiedDrop
     own: ControlUuids
-    grace: float
+    grace_days: float
     recoverable: bool
     cascade: namespace_subtrees.Cascade
     dropped_tables: dict[tuple[str, ...], Announcement]
@@ -720,8 +720,8 @@ async def _plan_the_drop(
     # Read while the objects still exist.
     own = await uuids.namespace(drop.target.segments)
     known = {tuple(item.segments): await uuids.table(item.segments, uuid=item.uuid) for item in drop.descendants if item.kind == "table"}
-    grace = 0.0 if drop.target.purge or not drop.target.cascade else await trash_doors.drop_grace_days(database, settings, drop.target.segments)
-    recoverable = grace > 0
+    grace_days = 0.0 if drop.target.purge or not drop.target.cascade else await trash_doors.drop_grace_days(database, settings, drop.target.segments)
+    recoverable = grace_days > 0
     cascade = namespace_subtrees.Cascade(
         segments=drop.target.segments,
         root_uuid=drop.dropped.uuid,
@@ -730,7 +730,7 @@ async def _plan_the_drop(
         fence=drop.target.fence,
         drop=uuid4().hex,
         dropped_by=record_actor_of(token),
-        grace_days=grace,
+        grace_days=grace_days,
         force=drop.target.force,
     )
     dropped_tables = {
@@ -766,7 +766,7 @@ async def _plan_the_drop(
     return _DropPlan(
         drop=drop,
         own=own,
-        grace=grace,
+        grace_days=grace_days,
         recoverable=recoverable,
         cascade=cascade,
         dropped_tables=dropped_tables,

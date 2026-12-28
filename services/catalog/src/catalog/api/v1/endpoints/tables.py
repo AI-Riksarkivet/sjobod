@@ -714,8 +714,8 @@ async def drop_table(
         await door_gates.require_relation(context, relation=SKIP_RECOVERY_WINDOW_RELATION, obj=fga_ids.table_object(table_uuid), label=canonical)
     await hierarchy.require_table_unprotected(database, table, force=force)
     known = await uuids.table(segments, uuid=table.uuid)
-    grace = 0.0 if purge else window
-    trashed = grace > 0
+    grace_days = 0.0 if purge else window
+    trashed = grace_days > 0
     above = await object_grants.namespaces_above(resolver, segments) if trashed else []
     # A recoverable drop is known to have landed by its own id on the table's row. A final one leaves no trace of who made
     # it, so when this request stops and another ends the table, both are announced, and a retry under the key runs again.
@@ -740,7 +740,7 @@ async def drop_table(
                 known=known,
                 dropped_by=record_actor_of(context.token),
                 drop=drop,
-                grace=grace,
+                grace_days=grace_days,
                 above=above,
                 force=force,
             ),

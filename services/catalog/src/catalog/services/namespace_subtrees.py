@@ -465,7 +465,7 @@ async def _destroy_listed_table(
             known=DatasetUuids(table_uuid=item.uuid, namespace_uuid=namespace_uuid),
             dropped_by=cascade.dropped_by,
             drop=cascade.drop,
-            grace=0,
+            grace_days=0,
             above=[],
             force=cascade.force,
             door="namespace_cascade",

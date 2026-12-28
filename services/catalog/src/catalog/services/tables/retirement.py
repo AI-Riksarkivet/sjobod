@@ -65,7 +65,7 @@ async def drop_resolved[T](
     so: StorageOptions,
     database: Database,
 ) -> tuple[DropTableResponse, T]:
-    """Drop `table` into the trash when `dropping.grace` is above 0, else destroy it.
+    """Drop `table` into the trash when `dropping.grace_days` is above 0, else destroy it.
 
     Marking the table's row dropped is the drop (ADR 0230 §1). A failure before the mark commits changed nothing. After
     it the drop will finish, by this request or by the catalog's timer, even where this request answers an error.
@@ -88,7 +88,7 @@ async def drop_resolved[T](
     table.require_uuid()
     claims = table_claims.claims_of(settings, database)
     held = HeldDrop(ns=ns, settings=settings, database=database, table=table, claims=claims, canonical=canonical, dropping=dropping)
-    if dropping.grace > 0:
+    if dropping.grace_days > 0:
         return await _drop_into_the_trash(held, owe=owe)
     return await destroy_held(held, so=so, owe=owe)
 
@@ -105,7 +105,7 @@ class Dropping(BaseModel):
     #: The drop's own id, carried by its row and its events.
     drop: str
     #: Days the drop stays recoverable. 0 destroys the bytes.
-    grace: float
+    grace_days: float
     #: The uuids of every namespace above the table, for a recoverable drop. Empty for one that destroys.
     above: list[str]
     #: Whether to override the table's protection.
@@ -156,8 +156,8 @@ class HeldDrop(BaseModel):
                 its name is under way. Nothing changed.
         """
         dropping = self.dropping
-        grace = 0 if residue else dropping.grace
-        if not await trashing.mark_dropped(session, [self.dropped(residue=residue)], drop=dropping.drop, grace_days=grace, force=dropping.force):
+        grace_days = 0 if residue else dropping.grace_days
+        if not await trashing.mark_dropped(session, [self.dropped(residue=residue)], drop=dropping.drop, grace_days=grace_days, force=dropping.force):
             protected, _ = await trashing.refused_as(session, [dropping.table_uuid])
             protections.require_not_protected(protected=bool(protected), kind="table", obj_id=self.canonical, force=False)
             raise await table_claims.lost_turn(session, self.canonical, location=self.location, verb="drop")
