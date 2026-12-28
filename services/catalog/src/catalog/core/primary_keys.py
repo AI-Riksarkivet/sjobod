@@ -21,6 +21,7 @@ import pyarrow.compute as pc
 from lance.schema import LanceSchema
 from lance_namespace import InvalidInputError
 
+from catalog.core.arrow_fields import storage_array
 from catalog.core.lance_refusals import shortened
 from catalog.core.query_bounds import refuse_rows_past_the_budget
 from catalog.core.scan_bounds import row_width, rows_a_batch
@@ -91,8 +92,9 @@ def _column(rows: pa.Table, path: str) -> pa.Array | pa.ChunkedArray:
     head, *rest = path.split(".")
     column: pa.Array | pa.ChunkedArray = rows.column(head)
     for name in rest:
+        column = column.combine_chunks() if isinstance(column, pa.ChunkedArray) else column
         # Only a struct has a field beneath it, and pyarrow ships no types.
-        column = cast(pa.StructArray, column.combine_chunks() if isinstance(column, pa.ChunkedArray) else column).field(name)
+        column = cast(pa.StructArray, storage_array(column)).field(name)
     return column
 
 

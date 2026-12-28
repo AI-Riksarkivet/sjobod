@@ -8,6 +8,8 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 
+from catalog.core.arrow_fields import children, storage_array, storage_type
+
 
 #: The most text a cast writes for one fixed-width value. A decimal256 and a zoned timestamp are both shorter.
 _TEXT_BYTES_PER_VALUE = 96
@@ -35,11 +37,10 @@ def bytes_in_rows(column: pa.ChunkedArray) -> int:
 
 def arrays_in(data_type: pa.DataType) -> int:
     """How many arrays one chunk of `data_type` is: its own, those of every field nested in it, and a dictionary's values."""
-    while isinstance(data_type, pa.BaseExtensionType):
-        data_type = data_type.storage_type
+    data_type = storage_type(data_type)
     if isinstance(data_type, pa.DictionaryType):
         return 1 + arrays_in(data_type.value_type)
-    return 1 + sum(arrays_in(data_type.field(index).type) for index in range(data_type.num_fields))
+    return 1 + sum(arrays_in(field.type) for field in children(data_type))
 
 
 def value_lengths(values: pa.Array) -> pa.Array:
@@ -55,10 +56,8 @@ def value_lengths(values: pa.Array) -> pa.Array:
 
 
 def _array_bytes(array: pa.Array, target: pa.DataType) -> int:
-    while isinstance(array, pa.ExtensionArray):
-        array = array.storage
-    while isinstance(target, pa.BaseExtensionType):
-        target = target.storage_type
+    array = storage_array(array)
+    target = storage_type(target)
     rows = len(array)
     held = int(array.nbytes)
     validity = (rows + 7) // 8
@@ -97,8 +96,7 @@ def _array_bytes(array: pa.Array, target: pa.DataType) -> int:
 
 def _null_bytes(rows: int, target: pa.DataType) -> int:
     """What `rows` nulls take as `target`. pyarrow gives each the full width of its type (27.0.0)."""
-    while isinstance(target, pa.BaseExtensionType):
-        target = target.storage_type
+    target = storage_type(target)
     if pa.types.is_null(target):
         return 0
     validity = (rows + 7) // 8
@@ -139,10 +137,8 @@ def _widest(values: pa.Array, target: pa.DataType) -> int:
     A nested value counts as if it held the widest of each part, since finding the widest whole one would take a Python
     loop as long as the caller's array.
     """
-    while isinstance(values, pa.ExtensionArray):
-        values = values.storage
-    while isinstance(target, pa.BaseExtensionType):
-        target = target.storage_type
+    values = storage_array(values)
+    target = storage_type(target)
     if _is_fixed_width(target):
         return (int(target.bit_width) + 7) // 8 + 1
     if not len(values) or pa.types.is_null(target) or pa.types.is_null(values.type):
@@ -201,11 +197,10 @@ def _figure(name: str, array: pa.Array) -> int:
 
 def _holds_a_view(data_type: pa.DataType) -> bool:
     """Whether a text or binary view lies anywhere in `data_type`."""
-    if isinstance(data_type, pa.BaseExtensionType):
-        return _holds_a_view(data_type.storage_type)
+    data_type = storage_type(data_type)
     if isinstance(data_type, pa.DictionaryType):
         return _holds_a_view(data_type.value_type)
-    return _is_view(data_type) or any(_holds_a_view(data_type.field(index).type) for index in range(data_type.num_fields))
+    return _is_view(data_type) or any(_holds_a_view(field.type) for field in children(data_type))
 
 
 def _is_view(data_type: pa.DataType) -> bool:
@@ -225,10 +220,9 @@ def _is_fixed_width(data_type: pa.DataType) -> bool:
 
 def _is_fixed_width_throughout(data_type: pa.DataType) -> bool:
     """Whether every value of `data_type` takes the same bytes, as a vector or a struct of numbers does."""
-    if isinstance(data_type, pa.BaseExtensionType):
-        return _is_fixed_width_throughout(data_type.storage_type)
+    data_type = storage_type(data_type)
     if pa.types.is_struct(data_type) or pa.types.is_fixed_size_list(data_type):
-        return all(_is_fixed_width_throughout(data_type.field(index).type) for index in range(data_type.num_fields))
+        return all(_is_fixed_width_throughout(field.type) for field in children(data_type))
     return _is_fixed_width(data_type) or bool(pa.types.is_null(data_type))
 
 

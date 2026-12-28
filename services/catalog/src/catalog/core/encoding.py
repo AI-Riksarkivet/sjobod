@@ -15,6 +15,7 @@ from lance_namespace import InvalidInputError
 from pydantic import BaseModel, ConfigDict
 
 from catalog.core import blobs
+from catalog.core.arrow_fields import fields_within
 
 
 if TYPE_CHECKING:
@@ -195,14 +196,6 @@ def _judged_keys(metadata: Mapping[str, str]) -> dict[str, str]:
     return {key: value for key, value in metadata.items() if _is_judged(key)}
 
 
-def _fields_within(fields: Iterable[pa.Field]) -> Iterator[pa.Field]:
-    for field in fields:
-        yield field
-        # An extension type shows no fields of its own, and Lance stores those of its storage type.
-        storage = field.type.storage_type if isinstance(field.type, pa.BaseExtensionType) else field.type
-        yield from _fields_within(storage.field(i) for i in range(storage.num_fields))
-
-
 def require_valid_field_encoding(schema: pa.Schema) -> None:
     """Refuse a payload field, at any depth, holding a knob or blob threshold Lance cannot honour.
 
@@ -211,7 +204,7 @@ def require_valid_field_encoding(schema: pa.Schema) -> None:
     Raises:
         InvalidInputError: A field holds such a value.
     """
-    for field in _fields_within(schema):
+    for field in fields_within(schema):
         encoding = _judged_keys({key.decode(errors="replace"): value.decode(errors="replace") for key, value in (field.metadata or {}).items()})
         for key, value in encoding.items():
             _judge(key, value, encoding)
@@ -224,6 +217,13 @@ class _HeldField(BaseModel):
     id: int
     path: str
     metadata: dict[str, str]
+    #: The ids of the fields directly beneath it.
+    children: frozenset[int]
+
+    @property
+    def packing_key(self) -> str | None:
+        """The one of `PACKED_KEYS` the field holds, whatever its value."""
+        return next((key for key in PACKED_KEYS if key in self.metadata), None)
 
 
 def _held_fields(dataset: lance.LanceDataset) -> Iterator[_HeldField]:
@@ -235,8 +235,10 @@ def _held_fields(dataset: lance.LanceDataset) -> Iterator[_HeldField]:
         held = getattr(field, "metadata", None)
         if not isinstance(held, dict):
             raise TypeError(f"pylance answered the metadata of field {path!r} as {type(held).__name__}, not a dict")
-        yield _HeldField(id=field.id(), path=path, metadata={str(key): str(value) for key, value in held.items()})
-        for child in field.children():
+        beneath = field.children()
+        metadata = {str(key): str(value) for key, value in held.items()}
+        yield _HeldField(id=field.id(), path=path, metadata=metadata, children=frozenset(child.id() for child in beneath))
+        for child in beneath:
             yield from visit(child, f"{path}.")
 
     for field in dataset.lance_schema.fields():
@@ -245,12 +247,12 @@ def _held_fields(dataset: lance.LanceDataset) -> Iterator[_HeldField]:
 
 def packed_fields(dataset: lance.LanceDataset) -> list[str]:
     """The paths of the fields that hold one of `PACKED_KEYS`, whatever its value. A Blob v2 column holds it in its data files alone."""
-    return [field.path for field in _held_fields(dataset) if not field.metadata.keys().isdisjoint(PACKED_KEYS)]
+    return [field.path for field in _held_fields(dataset) if field.packing_key is not None]
 
 
 #: The metadata keys by which Lance reads what a file holds, not only by which it writes the next one. After a change of
 #: one the rows already written read as null, or fail to read (pylance 15.0.0, files at 2.0, 2.1 and 2.2). `PACKED_KEYS`
-#: change a read too, and are not here because no field may be given one at all.
+#: change a read too, and are not here because no field may be given one at all: only taking one away is judged beside these.
 _LAYOUT_KEYS = frozenset({blobs.LEGACY_MARK, _EXTENSION_NAME})
 #: The extension types Lance stores in a form of its own. Any other name is a label to it.
 _STORED_EXTENSIONS = frozenset({blobs.BLOB_V2_EXTENSION_NAME, "lance.json", "arrow.json"})
@@ -264,24 +266,43 @@ def _layout(field: _HeldField) -> dict[str, str]:
     return layout
 
 
-def _data_files(dataset: lance.LanceDataset) -> set[str]:
-    return {file.path for fragment in dataset.get_fragments() for file in fragment.data_files()}
+def _data_files(dataset: lance.LanceDataset) -> dict[str, frozenset[int]]:
+    """The field ids each data file lists, by the file's path."""
+    return {file.path: frozenset(file.fields) for fragment in dataset.get_fragments() for file in fragment.data_files()}
 
 
 def _refuse_a_layout_the_files_do_not_have(before: lance.LanceDataset, after: lance.LanceDataset) -> None:
-    """Refuse a key that is added or given another value.
+    """Refuse a layout key that is added or given another value, and a packing taken away from a struct whose files have it.
 
-    Taking one away repairs a table whose files never had that layout, and where they do have it Lance refuses that itself
-    (pylance 15.0.0, files at 2.1 and later).
+    Taking a key away repairs a table whose files never had that layout. Lance refuses it itself over packed files at 2.1
+    and later, and commits it over packed 2.0 files, which it cannot read without the key (pylance 15.0.0).
     """
-    held = {field.id: _layout(field) for field in _held_fields(before)}
-    changed = {field.path: _layout(field).items() - held[field.id].items() for field in _held_fields(after) if field.id in held}
-    changed = {path: keys for path, keys in changed.items() if keys}
+    held = {field.id: field for field in _held_fields(before)}
+    changed: dict[str, str] = {}
+    unpacked: dict[str, _HeldField] = {}
+    for field in _held_fields(after):
+        if (was := held.get(field.id)) is None:
+            continue
+        if keys := _layout(field).items() - _layout(was).items():
+            changed[field.path] = min(key for key, _ in keys)
+        elif was.packing_key is not None and field.packing_key is None:
+            unpacked[field.path] = was
+    if not changed and not unpacked:
+        return
     # A commit that replaces every file has written the rows anew.
-    if changed and not _data_files(before).isdisjoint(_data_files(after)):
-        path, keys = next(iter(changed.items()))
+    earlier = _data_files(before)
+    kept = [fields for path, fields in _data_files(after).items() if path in earlier]
+    for path, was in unpacked.items():
+        # A file lists a struct it packs without the struct's fields, whatever the key's value and the file version.
+        if any(was.id in fields and was.children and was.children.isdisjoint(fields) for fields in kept):
+            raise InvalidInputError(
+                f"{was.packing_key} cannot be taken away from column {path!r} while the table holds rows packed under it: Lance reads none of them "
+                "without the key; copy what it still reads to a new table, then drop the column"
+            )
+    if changed and kept:
+        path, key = next(iter(changed.items()))
         raise InvalidInputError(
-            f"{min(key for key, _ in keys)} cannot change on column {path!r} once the table holds rows: Lance would no longer read the rows "
+            f"{key} cannot change on column {path!r} once the table holds rows: Lance would no longer read the rows "
             "already written; create a table with it and copy the rows there"
         )
 

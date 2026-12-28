@@ -34,6 +34,7 @@ from lance_namespace import (
 )
 
 from catalog.core import blobs, encoding, formats, primary_keys, provenance_guard
+from catalog.core.arrow_fields import children
 from catalog.core.expression_bounds import lone_literal_or_column, refuse_unbounded_expressions
 from catalog.core.expression_reads import refuse_a_scan_past_the_budget
 from catalog.core.lance_refusals import caller_sql, lost_to_other_writers, write_schema_errors
@@ -273,9 +274,7 @@ def _refuse_computed_json(schema: pa.Schema, updates: dict[str, str]) -> None:
 
 
 def _holds_json(kind: pa.DataType) -> bool:
-    if isinstance(kind, pa.JsonType):
-        return True
-    return any(_holds_json(kind.field(index).type) for index in range(kind.num_fields))
+    return isinstance(kind, pa.JsonType) or any(_holds_json(field.type) for field in children(kind))
 
 
 #: Matches a whole JSON string, so that the brackets in it are skipped, or a single bracket.
@@ -330,6 +329,8 @@ def _json_values(path: str, values: pa.Array) -> Iterator[tuple[str, pa.Extensio
     kind = values.type
     if isinstance(kind, pa.JsonType):
         yield path, cast("pa.ExtensionArray", values)
+    elif isinstance(values, pa.ExtensionArray):
+        yield from _json_values(path, values.storage)
     elif pa.types.is_struct(kind):
         struct = cast("pa.StructArray", values)
         for index, field in enumerate(kind):

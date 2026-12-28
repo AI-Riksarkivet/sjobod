@@ -53,18 +53,20 @@ The judge checks:
 - no field with `lance-encoding:packed` or `packed` (`encoding.PACKED_KEYS`), whatever its value and also when the
   followed version had it, so a branch or an older version that holds a packed struct takes only a write of rows or
   columns that leaves no field with the key: a drop of the column, an Overwrite (at the catalog's own doors `create` with
-  `mode=Overwrite`, since `insert` with `mode=overwrite` keeps the key and is refused), or taking the key away. Lance
-  refuses that last one over packed files at 2.1 and later, but over packed 2.0 files `update_field_metadata` takes it and
-  the struct can no longer be read, while `version/create` refuses it for a value that reads as true and takes it for
-  another, such as `false`. The catalog's own doors judge the same, a plain insert before Lance commits it
-  (`tables.writes._append`). A branch create and a hidden branch's restore keep a version as it is and are not judged;
+  `mode=Overwrite`, since `insert` with `mode=overwrite` keeps the key and is refused), or taking the key away
+  from a struct that no file holds packed. Lance cannot read a packed file without the key, so over one the key stays,
+  whatever its value: Lance refuses to take it away at 2.1 and later, and `encoding.require_no_new_invalid_encoding` does
+  for 2.0 files, which Lance would let through. A commit that also replaces every packed file may take it away at 2.0; at
+  2.1 and later `managed_versions._refuse_an_emptied_column` refuses that too, since a packed file names the struct's own
+  field id and an unpacked one does not. The catalog's own doors judge the same, a plain insert before Lance
+  commits it (`tables.writes._append`). A branch create and a hidden branch's restore keep a version as it is and are not judged;
 - feature flags the commit adds;
 - the base list unchanged and sanctioned, and no added file through a base;
 - a new fragment naming a held file, no file, or (on an Append) an overlay, a deletion file or row ids below the
   table's `next_row_id`;
 - each added file well formed, present at its declared size and agreeing with its footer, at the table's file version
-  (`client_fragments`; a struct may be held in part, and a JSON column is stored as `large_binary` marked
-  `lance.json`);
+  (`client_fragments`; a struct may be held in part but never packed, and a JSON column is stored as `large_binary`
+  marked `lance.json`);
 - each held file as the followed version describes it, a field id at most replaced by `-2`
   (`managed_versions._refuse_changed_held_files`, never by its footer, which keeps the columns it was written under),
   with its stable row ids and every column its files held;
@@ -84,7 +86,8 @@ The judge checks:
 - what a new index's files hold is not judged, so whoever may commit an index can hide rows from the queries that use
   it;
 - blob sidecars against the table's recorded external bases, every descriptor wherever its blob field lies beneath a
-  Struct, List or LargeList;
+  Struct, List or LargeList, also one that an extension type wraps (`core.arrow_fields`, by which the catalog's
+  checks of a schema descend; `lakehouse.arrow_ipc` judges a request's stream with a walk of its own);
 - the primary key across new rows and carried rows (`primary_keys.refuse_repeats_in_version`, across every row when
   the commit names another key, over at most `MOST_ROWS_A_KEY_IS_NAMED_OVER` rows; every catalog door's commit meets
   it too, in `tables.commits.commit_stamped`);

@@ -274,14 +274,28 @@ def test_the_maintenance_identity_is_vended_the_maintain_tier_of_a_classified_ta
     assert [call["tier"] for call in vendor.calls] == ["maintain"]
 
 
-def test_a_writer_cannot_create_a_table_carrying_a_label(table: tuple[Any, RecordingVendor]) -> None:
+_LABELLED = pa.field("secret", pa.string(), metadata={b"sjobod.classification": b"pii"})
+_LABELLED_STRUCT = pa.StructArray.from_arrays([pa.array(["a"])], fields=[_LABELLED])
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        pytest.param(pa.table([pa.array(["a"])], schema=pa.schema([_LABELLED])), id="on-a-column"),
+        pytest.param(
+            pa.table({"scan": pa.ExtensionArray.from_storage(pa.opaque(_LABELLED_STRUCT.type, "scan", "acme"), _LABELLED_STRUCT)}),
+            id="beneath-an-extension-type",
+        ),
+    ],
+)
+def test_a_writer_cannot_create_a_table_carrying_a_label(table: tuple[Any, RecordingVendor], rows: pa.Table) -> None:
     # Setting a label at create asks what setting one later asks.
     catalog, _ = table
-    field = pa.field("secret", pa.string(), metadata={b"sjobod.classification": b"pii"})
-    rows = encode_arrow_stream(pa.table({"secret": pa.array(["a"])}, schema=pa.schema([field])))
 
     created = catalog.client.post(
-        "/v1/table/lance_catalog$db$u/create", content=rows, headers={**catalog.bearer("bob"), "Content-Type": ARROW_STREAM_MEDIA_TYPE}
+        "/v1/table/lance_catalog$db$u/create",
+        content=encode_arrow_stream(rows),
+        headers={**catalog.bearer("bob"), "Content-Type": ARROW_STREAM_MEDIA_TYPE},
     )
 
     assert (created.status_code, created.json().get("code")) == (403, PERMISSION_DENIED), created.text

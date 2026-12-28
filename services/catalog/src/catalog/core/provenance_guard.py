@@ -13,6 +13,7 @@ import pyarrow as pa
 from lance_namespace import InvalidInputError
 
 from catalog.core import primary_keys
+from catalog.core.arrow_fields import children, storage_type
 from lakehouse.naming import PLATFORM_PREFIX
 
 
@@ -54,9 +55,8 @@ def field_labels(schema: pa.Schema) -> dict[str, dict[str, str]]:
             metadata_text(key): metadata_text(value) for key, value in (field.metadata or {}).items() if metadata_text(key).startswith(PLATFORM_PREFIX)
         }:
             found[path] = governed
-        if pa.types.is_struct(field.type):
-            for index in range(field.type.num_fields):
-                walk(field.type.field(index), f"{path}.")
+        for child in children(field.type):
+            walk(child, f"{path}.")
 
     for field in schema:
         walk(field, "")
@@ -109,11 +109,31 @@ def refuse_provenance_alter(schema: pa.Schema, alterations: Sequence[Mapping[str
         _refuse("alter_columns", "rename or re-type", hits)
 
 
-def _bare(data_type: pa.DataType) -> pa.DataType:
-    """`data_type` without its struct children's metadata and nullability, so two shapes compare by type alone."""
-    if pa.types.is_struct(data_type):
-        return pa.struct([pa.field(data_type.field(i).name, _bare(data_type.field(i).type)) for i in range(data_type.num_fields)])
-    return data_type
+def _same_type(sent: pa.DataType, held: pa.DataType) -> bool:
+    """Whether two types are one, whatever the nullability and metadata of the struct fields beneath them."""
+    # Opaque is the one registered extension type that wraps a struct of the client's (pyarrow 27.0.0, pylance 15.0.0).
+    if isinstance(sent, pa.OpaqueType) and isinstance(held, pa.OpaqueType):
+        return (sent.vendor_name, sent.type_name) == (held.vendor_name, held.type_name) and _same_type(sent.storage_type, held.storage_type)
+    if pa.types.is_struct(sent) and pa.types.is_struct(held):
+        ours, theirs = children(sent), children(held)
+        same_names = [field.name for field in ours] == [field.name for field in theirs]
+        return same_names and all(_same_type(one.type, other.type) for one, other in zip(ours, theirs, strict=True))
+    return bool(sent.equals(held))
+
+
+def _plain(data_type: pa.DataType) -> pa.DataType:
+    """`data_type` as it is stored, with every struct field in it as it is stored too."""
+    stored = storage_type(data_type)
+    return pa.struct([field.with_type(_plain(field.type)) for field in children(stored)]) if pa.types.is_struct(stored) else stored
+
+
+def _as_held(column: pa.ChunkedArray, held: pa.Field) -> pa.ChunkedArray:
+    """`column` in the type of the table's field `held`, which `_same_type` found it to have but for nullability."""
+    try:
+        # pyarrow casts no extension type to another, and two that differ in a field's nullability are two (27.0.0).
+        return column.cast(_plain(column.type)).cast(held.type)
+    except pa.ArrowInvalid as exc:
+        raise InvalidInputError(f"create?mode=overwrite: column {held.name!r} holds a null where the table allows none: {exc}") from exc
 
 
 def keep_provenance(table_schema: pa.Schema, payload: pa.Table) -> pa.Table:
@@ -123,19 +143,15 @@ def keep_provenance(table_schema: pa.Schema, payload: pa.Table) -> pa.Table:
     payload would erase both. The payload may add, drop or re-type any other column and set any other metadata.
 
     Raises:
-        InvalidInputError: The payload lacks a protected column, or gives it another type.
+        InvalidInputError: The payload lacks a protected column, gives it another type, or holds a null in a field of one that is not nullable.
     """
     protected = {path: why for path, why in protected_paths(table_schema).items() if "." not in path}
     names = set(payload.schema.names)
-    hits = {
-        path: why
-        for path, why in protected.items()
-        if path not in names or not _bare(payload.schema.field(path).type).equals(_bare(table_schema.field(path).type))
-    }
+    hits = {path: why for path, why in protected.items() if path not in names or not _same_type(payload.schema.field(path).type, table_schema.field(path).type)}
     if hits:
         _refuse("create?mode=overwrite", "drop or re-type", hits)
     fields = [table_schema.field(field.name) if field.name in protected else field for field in payload.schema]
-    columns = [payload.column(field.name).cast(field.type) if field.name in protected else payload.column(field.name) for field in fields]
+    columns = [_as_held(payload.column(field.name), field) if field.name in protected else payload.column(field.name) for field in fields]
     metadata = {key: value for key, value in (payload.schema.metadata or {}).items() if not is_reserved_key(key)}
     metadata |= {key: value for key, value in (table_schema.metadata or {}).items() if is_reserved_key(key)}
     return pa.Table.from_arrays(columns, schema=pa.schema(fields, metadata=metadata or None))

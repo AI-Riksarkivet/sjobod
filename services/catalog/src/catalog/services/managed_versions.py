@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING, Final
 
 import lance
 import numpy as np
-import pyarrow as pa
 import pyarrow.fs as pafs
 from lance.fragment import DataFile, RowIdMeta
 from lance_namespace import (
@@ -34,6 +33,7 @@ from lance_namespace import (
 from pydantic import BaseModel, InstanceOf
 
 from catalog.core import encoding, formats, lineage_emit, manifest_bytes, primary_keys, provenance_guard, table_objects
+from catalog.core.arrow_fields import field_at
 from catalog.core.base_judge import BaseJudge, require_sanctioned_bases
 from catalog.core.config import shared_lance_session
 from catalog.core.namespace import overlapping_segments
@@ -521,7 +521,7 @@ def _refuse_changed_schema_governance(proposed: lance.LanceDataset, current: lan
     if reserved_after != reserved_before:
         raise InvalidInputError("commit refused: reserved schema metadata (lineage.*, sjobod.*) is changed only through schema_metadata/update")
     for path in provenance_guard.protected_paths(before):
-        kept, was = _field_at(after, path), _field_at(before, path)
+        kept, was = field_at(after, path), field_at(before, path)
         if kept is None or was is None or not kept.equals(was, check_metadata=True):
             raise InvalidInputError(f"commit refused: provenance or key column {path!r} is changed or dropped; it is kept by every commit")
     if operation == "Overwrite":
@@ -534,18 +534,6 @@ def _refuse_changed_schema_governance(proposed: lance.LanceDataset, current: lan
 
 def _labels_by_field_id(dataset: lance.LanceDataset) -> dict[int, dict[str, str]]:
     return {field_id: governed for field_id, (_path, governed) in labelled_fields(dataset).items()}
-
-
-def _field_at(schema: pa.Schema, path: str) -> pa.Field | None:
-    head, _, rest = path.partition(".")
-    if head not in schema.names:
-        return None
-    field = schema.field(head)
-    for part in rest.split(".") if rest else []:
-        if not pa.types.is_struct(field.type) or field.type.get_field_index(part) < 0:
-            return None
-        field = field.type.field(part)
-    return field
 
 
 def _refuse_config(proposed: lance.LanceDataset, current: lance.LanceDataset | None) -> None:

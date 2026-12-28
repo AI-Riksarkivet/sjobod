@@ -57,6 +57,7 @@ from lance.schema import LanceSchema
 from lance_namespace import InvalidInputError
 from pydantic import BaseModel, ConfigDict, InstanceOf
 
+from catalog.core.arrow_fields import storage_type
 from catalog.core.blobs import LEGACY_MARK, is_blob_field, nested_fields
 from catalog.core.encoding import packs, packs_at_2_0
 from catalog.core.expression_bounds import refuse_unbounded_expressions, with_columns
@@ -509,7 +510,7 @@ def _options_for(
     asked: _Column, there: _Column | None, files: Sequence[tuple[DataFile, _Layout]], *, question: _Question
 ) -> tuple[list[tuple[int, _Option]], frozenset[str], frozenset[str]]:
     """What may stand in the place of one column, each with its file's position, and what it adds to `OldValues.unasked` and `absent`."""
-    nested = pa.types.is_nested(asked.field.type)
+    nested = _is_nested(asked)
     read = frozenset(there.parts) if there is not None else frozenset()
     names = _names_beneath(asked, there, question)
     found: list[tuple[int, _Option]] = []
@@ -566,7 +567,8 @@ def _packed_otherwise(column: _Column, file: DataFile, layout: _Layout, *, field
     """Whether the version has other fields in a packed struct of a column than the file, whose manifest entry names none of them."""
     if column.blob:
         return False  # its footer gives it another type than the schema does
-    packed = {file.fields[layout.places[part]]: type_ for part in column.parts if isinstance(type_ := layout.fields[part].type, pa.StructType)}
+    types = {file.fields[layout.places[part]]: layout.fields[part].type for part in column.parts}
+    packed = {id_: type_ for id_, type_ in types.items() if type_ is not None and pa.types.is_struct(storage_type(type_))}
     return any(id_ in fields and fields[id_].type != type_ for id_, type_ in packed.items())
 
 
@@ -593,6 +595,7 @@ def _sorted_out(
 
 def _may_have_become(old: pa.DataType, new: pa.DataType) -> bool:
     """Whether Lance can have made one type of the other: a retype as its `is_upcast_downcast_impl` allows (v15.0.0), a struct any."""
+    old, new = storage_type(old), storage_type(new)
     match old, new:
         case (pa.DictionaryType(), _):
             return _may_have_become(old.value_type, new)
@@ -730,9 +733,14 @@ def _comparable(column: _Column, asked: _Column) -> bool:
     if _alike(column, asked):
         return True
     # Lance casts a list to a text such as `[a]`, which no predicate on the text matches, and reads a blob as a struct (pylance 15.0.0).
-    if any(pa.types.is_nested(each.field.type) or each.blob for each in (column, asked)):
+    if any(_is_nested(each) or each.blob for each in (column, asked)):
         return False
     return _casts(column.field.type, asked.field.type)
+
+
+def _is_nested(column: _Column) -> bool:
+    """Whether a column has fields of its own beneath it, which a blob's descriptor is not."""
+    return not column.blob and bool(pa.types.is_nested(storage_type(column.field.type)))
 
 
 @functools.lru_cache(maxsize=1024)
@@ -829,7 +837,7 @@ class _Stored(BaseModel):
     packed: Callable[[pa.Field], bool]
 
     def packs(self, field: pa.Field) -> bool:
-        return bool(pa.types.is_struct(field.type)) and not _is_blob(field) and self.packed(field)
+        return bool(pa.types.is_struct(storage_type(field.type))) and not _is_blob(field) and self.packed(field)
 
 
 def _stored_by(file_version: tuple[int, int]) -> _Stored:
@@ -870,7 +878,7 @@ def _columns(tree: Sequence[LanceField], schema: Sequence[pa.Field], stored: _St
             path=(*outer.path, field.name) if outer is not None else (field.name,),
             field=field,
             blob=_is_blob(field),
-            opened=bool(pa.types.is_struct(field.type)) and not _is_blob(field) and not stored.packs(field),
+            opened=bool(pa.types.is_struct(storage_type(field.type))) and not _is_blob(field) and not stored.packs(field),
             parts=tuple(_parts(node, field, stored)),
             around=(*outer.around, outer.field.nullable) if outer is not None else (),
             parts_around=(*outer.parts_around, *outer.parts[: int(stored.every_field)]) if outer is not None else (),

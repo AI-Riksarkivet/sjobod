@@ -190,6 +190,14 @@ def _moved_out_of_its_struct(uri: str) -> None:
     _replaced(uri, "who", by="pii", data_type=pa.string())
 
 
+def _dropped_from_an_extension_type(uri: str) -> None:
+    kind = pa.struct([("pii", pa.string())])
+    who = pa.array([{"pii": "bob"}, {"pii": SUBJECT}, {"pii": "eve"}], kind)
+    table = pa.table({"id": pa.array(range(3), pa.int64()), "who": pa.ExtensionArray.from_storage(pa.opaque(kind, "who", "acme"), who)})
+    lance.write_dataset(table, uri, data_storage_version="2.2", enable_stable_row_ids=True)
+    _replaced(uri, "who", by="pii", data_type=pa.string())
+
+
 def _a_list_that_became_a_text(uri: str) -> None:
     _written(uri, pii=[["bob"], [SUBJECT], ["eve"]])
     _replaced(uri, "pii", by="pii", data_type=pa.string())
@@ -281,6 +289,7 @@ def _deleted_after_its_name_went_to_another(uri: str) -> None:
         (_a_text_that_became_a_struct, f"pii.name = '{SUBJECT}'"),
         (_moved_deeper_into_its_struct, f"pii.who.name = '{SUBJECT}'"),
         (_moved_out_of_its_struct, PREDICATE),
+        (_dropped_from_an_extension_type, PREDICATE),
         (_a_list_that_became_a_text, PREDICATE),
         (_in_a_packed_struct, f"who.{PREDICATE}"),
         (_beside_a_condition_on_a_column_in_no_file, f"{PREDICATE} AND country IS NULL"),

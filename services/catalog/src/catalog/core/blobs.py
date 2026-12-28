@@ -6,6 +6,8 @@ from typing import cast
 
 import pyarrow as pa
 
+from catalog.core.arrow_fields import children, storage_type
+
 
 __all__ = [
     "BLOB_V2_EXTENSION_NAME",
@@ -41,14 +43,12 @@ def is_blob_field(field: pa.Field) -> bool:
 def nested_fields(field: pa.Field) -> list[pa.Field]:
     """The fields directly beneath `field` that may hold a blob: a struct's children, a list's or large list's item.
 
-    Lance allows a blob beneath no other container (`lance_docs/lance/format/table/blob.md` § Table Schema).
+    Lance allows a blob beneath no other container (`lance_docs/lance/format/table/blob.md` § Table Schema), and an
+    extension type is stored as the one it wraps. A blob's own descriptor fields are not among them.
     """
-    dtype = field.type
-    if pa.types.is_struct(dtype):
-        return [dtype.field(i) for i in range(dtype.num_fields)]
-    if pa.types.is_list(dtype) or pa.types.is_large_list(dtype):
-        return [dtype.value_field]
-    return []
+    stored = storage_type(field.type)
+    may_hold = pa.types.is_struct(stored) or pa.types.is_list(stored) or pa.types.is_large_list(stored)
+    return children(stored) if may_hold and not is_blob_field(field) else []
 
 
 def holds_blob(field: pa.Field) -> bool:
@@ -77,7 +77,7 @@ def _descriptors(value: object, field: pa.Field, path: str, *, names: tuple[str,
         if descriptor.get("kind") is not None:
             yield path, names, descriptor
         return
-    if pa.types.is_struct(field.type):
+    if pa.types.is_struct(storage_type(field.type)):
         struct = cast(dict[str, object], value)
         for child in nested_fields(field):
             if holds_blob(child):

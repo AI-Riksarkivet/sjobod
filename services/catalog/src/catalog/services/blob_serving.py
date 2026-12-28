@@ -18,6 +18,7 @@ from lance_namespace import (
 from pydantic import BaseModel, ConfigDict, Field
 
 from catalog.core import blobs
+from catalog.core.arrow_fields import storage_type
 from catalog.services.table_claims import DoorTable
 from lakehouse.storage.options import StorageOptions
 
@@ -155,7 +156,7 @@ def _require_a_blob_field(dataset: lance.LanceDataset, column: str) -> None:
     if named is None:
         raise TableColumnNotFoundError(f"column {column!r} does not exist; a name that holds a dot is written in backticks, as in shot.`a.b`")
     route = _route_to(named.id(), dataset.lance_schema.fields(), list(dataset.schema))
-    if any(blobs.holds_blob(item) for field in route if not pa.types.is_struct(field.type) for item in blobs.nested_fields(field)):
+    if any(blobs.holds_blob(item) for field in route if not pa.types.is_struct(storage_type(field.type)) for item in blobs.nested_fields(field)):
         raise InvalidInputError(
             f"column {column!r} holds its blobs in a list, and this door serves one blob a row; read them with Lance, on storage "
             'credentials for the table and `blob_handling="all_binary"`'

@@ -24,6 +24,7 @@ from sqlmodel import col, delete, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.core import primary_keys
+from catalog.core.arrow_fields import field_at, storage_type
 from catalog.core.rows import ContractRow
 from catalog.services.row_locks import waiting_at_most
 from lakehouse.records.governed_objects import hold_standing
@@ -172,18 +173,6 @@ def parsed(document: Mapping[str, Any]) -> Contract:
     return contract
 
 
-def _field_at(schema: pa.Schema, path: str) -> pa.Field | None:
-    head, *rest = path.split(".")
-    if head not in schema.names:
-        return None
-    field = schema.field(head)
-    for name in rest:
-        if not pa.types.is_struct(field.type) or field.type.get_field_index(name) < 0:
-            return None
-        field = field.type.field(name)
-    return field
-
-
 #: The pyarrow predicates of the Arrow types each ODCS logical type names.
 _FAMILIES: Final[Mapping[LogicalType, tuple[Callable[[pa.DataType], bool], ...]]] = frozendict(
     {
@@ -209,16 +198,18 @@ def violations(contract: Contract, schema: pa.Schema) -> list[str]:
     found: list[str] = []
     key = primary_keys.declared_key(schema)
     for path, prop in contract.columns().items():
-        field = _field_at(schema, path)
+        field = field_at(schema, path)
         if field is None:
             found.append(f"column {path!r} is gone (dropped or renamed)")
             continue
+        # A column whose fields the contract states is judged by them, also where an extension type wraps the struct.
+        data_type = storage_type(field.type) if prop.properties else field.type
         if prop.properties:
-            if not pa.types.is_struct(field.type):
+            if not pa.types.is_struct(data_type):
                 found.append(f"column {path!r} is {field.type}, and the contract states a struct")
         elif str(field.type) != prop.physicalType:
             found.append(f"column {path!r} is {field.type}, and the contract states {prop.physicalType}")
-        if prop.logicalType is not None and not _in_family(prop.logicalType, field.type):
+        if prop.logicalType is not None and not _in_family(prop.logicalType, data_type):
             found.append(f"column {path!r} is {field.type}, which is no {prop.logicalType}, the contract's logicalType")
         if prop.required and field.nullable:
             found.append(f"column {path!r} is nullable, and the contract states it required")

@@ -125,13 +125,17 @@ def test_a_write_repeating_the_primary_key_is_refused_and_the_table_keeps_each_k
         assert _files_no_version_names(location) == ([], []), "a refused write left files no version of the table names"
 
 
-def test_a_merge_inserting_a_held_key_nested_in_a_struct_is_refused(real_ns_client: TestClient) -> None:
+_KEYED_STRUCT = pa.struct([_SCHEMA.field("id")])
+
+
+@pytest.mark.parametrize("held_in", [pytest.param(_KEYED_STRUCT, id="a-struct"), pytest.param(pa.opaque(_KEYED_STRUCT, "s", "acme"), id="an-extension-type")])
+def test_a_merge_inserting_a_held_key_nested_in_a_struct_is_refused(real_ns_client: TestClient, held_in: pa.DataType) -> None:
     """Lance's merge cannot match on a field inside a struct, so the catalog looks such a key up with a scan."""
-    key = pa.field("id", pa.int64(), nullable=False, metadata={"lance-schema:unenforced-primary-key": "true"})
-    schema = pa.schema([pa.field("s", pa.struct([key]), nullable=False), pa.field("v", pa.string())])
+    schema = pa.schema([pa.field("s", held_in, nullable=False), pa.field("v", pa.string())])
 
     def rows(*pairs: tuple[int, str]) -> bytes:
-        return encode_arrow_stream(pa.table({"s": [{"id": i} for i, _ in pairs], "v": [v for _, v in pairs]}, schema=schema))
+        structs = pa.array([{"id": i} for i, _ in pairs], _KEYED_STRUCT)
+        return encode_arrow_stream(pa.table([structs.cast(held_in), pa.array([v for _, v in pairs])], schema=schema))
 
     assert real_ns_client.post("/v1/namespace/lance_catalog$keyed/create", json={}).status_code == 200
     created = real_ns_client.post(f"/v1/table/{TABLE}/create", content=rows((1, "v1"), (2, "v2")), headers=ARROW)

@@ -10,6 +10,7 @@ import lance
 import pyarrow as pa
 from pydantic import BaseModel, ConfigDict
 
+from catalog.core.arrow_fields import children, storage_type
 from catalog.core.blobs import blob_descriptors, holds_blob
 from lakehouse.lancekit.lance_session import cache_budget_bytes
 
@@ -142,7 +143,7 @@ def _fields_at(fields: Iterable[pa.Field], path: str) -> list[pa.Field]:
         for field in known:
             name = spelled(field.name)
             if f"{spelled(path)}.".startswith(f"{name}."):
-                inner = field.type if pa.types.is_struct(field.type) else ()
+                inner = children(field.type) if pa.types.is_struct(storage_type(field.type)) else ()
                 return [field, *_fields_at(inner, path[len(field.name) + 1 :])]
     return []
 
@@ -170,6 +171,8 @@ def _bytes_of(column: pa.ChunkedArray) -> int:
 
 
 def _booleans_in(values: pa.Array) -> int:
+    if isinstance(values, pa.ExtensionArray):
+        return _booleans_in(values.storage)
     if pa.types.is_boolean(values.type):
         return len(values)
     if pa.types.is_struct(values.type):

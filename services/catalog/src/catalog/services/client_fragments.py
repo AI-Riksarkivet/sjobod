@@ -17,6 +17,7 @@ from lance_namespace import InvalidInputError, ServiceUnavailableError
 from pydantic import BaseModel, ConfigDict, InstanceOf, ValidationError
 
 from catalog.core import blobs, encoding
+from catalog.core.arrow_fields import children, fields_within, storage_type
 from catalog.core.scan_bounds import row_width, rows_a_batch
 from lakehouse.lancekit.base_refs import normalise, store_of
 from lakehouse.lancekit.features import describe_foreign_data_file_versions
@@ -347,10 +348,16 @@ def _ids_held(column: pa.Field, field: _LanceField, declared: pa.Field, *, rule:
         return [field.id()] if _is_stored_json(column) else None
     if not field.children():
         return [field.id()] if column.type.equals(declared.type) else None
-    if column.type.id != declared.type.id or (pa.types.is_fixed_size_list(declared.type) and column.type.list_size != declared.type.list_size):
+    stored_type, wanted_type = storage_type(column.type), storage_type(declared.type)
+    # `id` is one value for every extension type, so it tells one from a plain type, and the storage types are compared beside it.
+    if column.type.id != declared.type.id or stored_type.id != wanted_type.id:
         return None
-    whole = whole or bool(pa.types.is_map(declared.type))
-    pairs = _paired_children(column.type, field, declared, whole=whole)
+    if pa.types.is_fixed_size_list(wanted_type) and stored_type.list_size != wanted_type.list_size:
+        return None
+    if _is_packed(column, rule=rule):
+        return None
+    whole = whole or bool(pa.types.is_map(wanted_type))
+    pairs = _paired_children(stored_type, field, wanted_type, whole=whole)
     if pairs is None:
         return None
     ids = [field.id()] if rule.at_2_0 else []
@@ -362,15 +369,21 @@ def _ids_held(column: pa.Field, field: _LanceField, declared: pa.Field, *, rule:
     return ids
 
 
-def _paired_children(stored: pa.DataType, field: _LanceField, declared: pa.Field, *, whole: bool) -> list[tuple[pa.Field, _LanceField, pa.Field]] | None:
+def _is_packed(column: pa.Field, *, rule: _ColumnRule) -> bool:
+    """Whether a file holds the struct `column` as one column, which a reader of the table's own fields misreads."""
+    packs = encoding.packs_at_2_0 if rule.at_2_0 else encoding.packs
+    return bool(pa.types.is_struct(storage_type(column.type))) and packs(column)
+
+
+def _paired_children(stored: pa.DataType, field: _LanceField, declared: pa.DataType, *, whole: bool) -> list[tuple[pa.Field, _LanceField, pa.Field]] | None:
     """Each child the file holds, in its order, with the child of `declared` it is.
 
     `None` when the file holds a child the table does not have, one child twice, no child, or not every child where `whole`
     asks for it.
     """
-    wanted = [(child, declared.type.field(i)) for i, child in enumerate(field.children())]
-    found = [stored.field(i) for i in range(stored.num_fields)]
-    if not pa.types.is_struct(declared.type):
+    wanted = list(zip(field.children(), children(declared), strict=True))
+    found = children(stored)
+    if not pa.types.is_struct(declared):
         return [(child, *pair) for child, pair in zip(found, wanted, strict=True)] if len(found) == len(wanted) else None
     by_name = {arrow.name: (child, arrow) for child, arrow in wanted}
     names = [child.name for child in found]
@@ -391,13 +404,13 @@ def _refuse_other_field_ids(file: _Written, *, table: lance.LanceDataset) -> Non
         declared = table.schema.field(column.name)
         held = _ids_held(column, field, declared, rule=rule)
         if held is None:
-            raise _refuse(index, path, _mismatch(column, declared))
+            raise _refuse(index, path, _mismatch(column, declared, rule=rule))
         ids.extend(held)
     if file.data_file.fields != ids:
         raise _refuse(index, path, f"its columns are the table's field ids {ids} in that order, and it declares {file.data_file.fields}")
 
 
-def _mismatch(column: pa.Field, declared: pa.Field) -> str:
+def _mismatch(column: pa.Field, declared: pa.Field, *, rule: _ColumnRule) -> str:
     """Why a footer's column is not the table's field `declared`."""
     if blobs.is_blob_field(declared):
         return f"the table's blob column {column.name!r} is not a blob descriptor in the file"
@@ -408,6 +421,8 @@ def _mismatch(column: pa.Field, declared: pa.Field) -> str:
         )
     if _is_json(declared):
         return f"its column {column.name!r} is {column.type}, and the table's JSON is stored as Lance writes it, large_binary marked lance.json"
+    if packed := next((field.name for field in fields_within([column]) if _is_packed(field, rule=rule) and not _is_blob_descriptor(field)), None):
+        return f"its column {column.name!r} holds the struct {packed!r} as one packed column, and the table's fields are stored apart"
     return f"its column {column.name!r} is {column.type} and the table's is {declared.type}"
 
 
@@ -454,18 +469,16 @@ def field_shapes(table: lance.LanceDataset) -> dict[int, FieldShape]:
     found: dict[int, FieldShape] = {}
 
     def walk(field: _LanceField, declared: pa.Field, *, parent: int | None, prefix: str, within: str | None) -> None:
-        path, children = f"{prefix}{field.name()}", field.children()
+        path, stored = f"{prefix}{field.name()}", storage_type(declared.type)
         sql = None if within is None else f"{within}`{field.name().replace('`', '``')}`"
-        nested = bool(children) and not blobs.is_blob_field(declared)
-        length = f"[{declared.type.list_size}]" if pa.types.is_fixed_size_list(declared.type) else ""
-        # Lance lets a commit take the key away from a struct whose 2.0 files are packed, and then reads none of it (pylance 15.0.0).
-        # `packs` knows the values that read as true. A 2.0 file is packed under any other too, such as `false`, and that is not seen here.
-        kind = f"nested {declared.type.id}{length}{' packed' if encoding.packs(declared) else ''}" if nested else str(declared.type)
+        nested = bool(field.children()) and not blobs.is_blob_field(declared)
+        length = f"[{stored.list_size}]" if pa.types.is_fixed_size_list(stored) else ""
+        kind = f"nested {stored.id}{length}" if nested else str(declared.type)
         found[field.id()] = FieldShape(path=path, parent=parent, type=kind, nullable=declared.nullable, sql=sql)
         if nested:
-            beneath = f"{sql}." if sql is not None and pa.types.is_struct(declared.type) else None
-            for i, child in enumerate(children):
-                walk(child, declared.type.field(i), parent=field.id(), prefix=f"{path}.", within=beneath)
+            beneath = f"{sql}." if sql is not None and pa.types.is_struct(stored) else None
+            for child, arrow in zip(field.children(), children(stored), strict=True):
+                walk(child, arrow, parent=field.id(), prefix=f"{path}.", within=beneath)
 
     schema = table.schema
     for field in table.lance_schema.fields():

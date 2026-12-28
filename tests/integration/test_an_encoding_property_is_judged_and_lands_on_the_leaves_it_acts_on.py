@@ -276,27 +276,55 @@ def test_a_door_that_changes_field_metadata_judges_only_the_knobs_it_adds(
 _POINTS = pa.table({"point": pa.array([{"x": 1.0, "label": "a"}], SCHEMA.field("point").type), "raw": pa.array([b"r"], pa.large_binary())})
 
 
+#: Lance packs only fixed-width fields into a 2.0 file, as `box` has.
+_BOXES = _POINTS.append_column("box", pa.array([{"w": 1, "h": 2}]))
+
+
+def _name_a_packing(uri: str) -> None:
+    lance.dataset(uri).update_field_metadata({"box": {"lance-encoding:packed": "1"}})
+
+
+def _write_2_0_files_packed(uri: str) -> None:
+    packed = _BOXES.schema.set(2, _BOXES.schema.field("box").with_metadata({"lance-encoding:packed": "true"}))
+    lance.write_dataset(_BOXES.cast(packed), uri, mode="overwrite", data_storage_version="2.0")
+
+
 @pytest.mark.parametrize(
-    ("outside", "path", "metadata", "status"),
+    ("outside", "path", "metadata", "refusal"),
     [
-        pytest.param({"lance-encoding:packed": "1"}, "point", {"lance-encoding:packed": None}, 200, id="a-packing-set-outside-the-catalog-is-taken-away"),
-        pytest.param({}, "raw", {"ARROW:extension:name": "lance.blob.v2"}, 400, id="a-type-the-files-do-not-hold"),
-        pytest.param({}, "raw", {"ARROW:extension:name": "acme.photo"}, 200, id="an-extension-name-lance-does-not-read"),
+        pytest.param(_name_a_packing, "box", {"lance-encoding:packed": None}, None, id="a-packing-the-files-do-not-have-is-taken-away"),
+        pytest.param(
+            _write_2_0_files_packed,
+            "box",
+            {"lance-encoding:packed": None},
+            "lance-encoding:packed cannot be taken away from column 'box' while the table holds rows packed under it: Lance reads none of them "
+            "without the key; copy what it still reads to a new table, then drop the column",
+            id="a-packing-the-files-have",
+        ),
+        pytest.param(
+            None,
+            "raw",
+            {"ARROW:extension:name": "lance.blob.v2"},
+            "ARROW:extension:name cannot change on column 'raw' once the table holds rows: Lance would no longer read the rows already written; "
+            "create a table with it and copy the rows there",
+            id="a-type-the-files-do-not-hold",
+        ),
+        pytest.param(None, "raw", {"ARROW:extension:name": "acme.photo"}, None, id="an-extension-name-lance-does-not-read"),
     ],
 )
-def test_a_setting_lance_reads_written_rows_by_is_not_given_to_them(
-    client: TestClient, outside: dict[str, str | None], path: str, metadata: dict[str, str | None], status: int
+def test_a_setting_lance_reads_written_rows_by_is_not_changed_under_them(
+    client: TestClient, outside: Callable[[str], None] | None, path: str, metadata: dict[str, str | None], refusal: str | None
 ) -> None:
     """Lance takes the change and then answers null for the rows it wrote before, or fails to read them (pylance 15.0.0)."""
-    created = client.post(f"{TABLE}/create", content=encode_arrow_stream(_POINTS), headers=ARROW_STREAM)
+    created = client.post(f"{TABLE}/create", content=encode_arrow_stream(_BOXES), headers=ARROW_STREAM)
     assert created.status_code == 200, created.text
-    lance.dataset(_table_uri(client)).update_field_metadata({path: outside})
+    if outside is not None:
+        outside(_table_uri(client))
 
     answer = client.post(f"{TABLE}/update_field_metadata", json={"updates": [{"path": path, "metadata": metadata}]})
 
-    assert answer.status_code == status, answer.text
-    assert status == 200 or f"cannot change on column {path!r} once the table holds rows" in answer.json()["detail"]
-    assert lance.dataset(_table_uri(client)).to_table()["point"].to_pylist() == [{"x": 1.0, "label": "a"}]
+    assert (answer.status_code, answer.json().get("detail")) == ((400, refusal) if refusal else (200, None)), answer.text
+    assert lance.dataset(_table_uri(client)).to_table().select(["point", "box"]).to_pylist() == [{"point": {"x": 1.0, "label": "a"}, "box": {"w": 1, "h": 2}}]
 
 
 _PERSON = pa.field("person", pa.struct([pa.field("alias", pa.string()), pa.field("name", pa.string())]))
