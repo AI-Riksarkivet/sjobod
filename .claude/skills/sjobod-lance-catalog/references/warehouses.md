@@ -157,9 +157,10 @@ bucket, a bucket made again empty and an ordinary one: it reads the index throug
 A plain delete is refused 409 naming them, or only the namespaces the index lists when there are any; a cascade ends
 each under its own `deregister` step (`end_lost_table`), and `_require_no_table_left` asks the rows again in the
 transaction that ends the warehouse's row. A row that owes a step is neither named nor ended: the `catalog-owed-steps`
-timer (`api/name_steps.py`) ends it once the warehouse is deleted. The exception is a rename owed past the request lease
-whose table has neither its old name nor its new one: it counts as lost, since the timer cannot finish it once the
-namespaces are gone, and `end_lost_table` takes its step over. A clone outside refuses only a purge of a bucket that
+timer (`api/name_steps.py`) ends it once the warehouse is deleted. A rename is the exception. Within the request lease it
+refuses the delete (`drops-and-trash.md` § What arrives under a fence is refused). Past it, a table that has neither its
+old name nor its new one counts as lost, since the timer cannot finish it once the namespaces are gone, and
+`end_lost_table` takes its step over. A clone outside refuses only a purge of a bucket that
 exists. An empty lost namespace is known by its uuid only (`object_grants.namespaces_beneath`).
 
 ## What a stopped request left in a missing bucket

@@ -255,8 +255,8 @@ warehouse delete resolve each listed table's name again (`table_claims.still_lis
 delete owes `deregister`, a namespace cascade marks it dropped) before its `__manifest` row goes, so a rename landed
 inside a table's removal answers 409 itself.
 
-A listed table whose name names nothing by then left since the listing (a drop of its own, a deregister, or, under a
-warehouse delete, a rename that carried it out alive): the cascade skips it and ends, announces and tracks only what it removed itself; one whose name another
+A listed table whose name names nothing by then left since the listing (a drop of its own or a deregister; a rename is refused
+while the drop or the delete goes on): the cascade skips it and ends, announces and tracks only what it removed itself; one whose name another
 table took answers the cascade 409. The destroying cascade and the warehouse delete resolve each name as its turn
 comes; the recoverable cascade resolves every name before its first write (concurrently), so a table that changed
 since answers it 409 at that table's turn.
@@ -301,6 +301,15 @@ beneath the namespace owes a rename (`table_rows.renaming_beneath`), since that 
 index and a drop would miss it. Pinned by the same file's
 `::test_a_namespace_is_not_dropped_while_a_table_in_it_is_between_its_names` and
 `::test_a_cascade_removes_each_listed_table_under_its_fence_and_none_that_left`.
+
+A warehouse's delete raises no fence, and its mark on the warehouse's row works the same way with a rename: the
+transaction that marks the rename holds that row and refuses one that is being deleted
+(`namespace_fences.keep_out_a_warehouse_delete`), and the delete's own mark waits for it and is not set while a table in
+the warehouse owes a rename younger than the lease (`warehouse_delete._start_delete`). An older one is a stopped
+request's: `warehouse_removal.lost_tables` finds its table and the delete ends it. Pinned by
+`tests/integration/test_a_warehouse_cascade_revokes_a_grant_only_once_its_object_is_gone.py::test_a_warehouse_is_not_deleted_while_a_table_in_it_is_between_its_names`,
+`::test_a_table_left_without_a_name_ends_with_its_warehouse` and
+`::test_a_warehouse_delete_refuses_every_rename_beneath_it_and_ends_each_table_it_listed`.
 
 ## A refusal part-way through a cascade
 
