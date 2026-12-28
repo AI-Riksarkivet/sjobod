@@ -320,6 +320,27 @@ def _as_access_tuple(t: fga_writes.ClientTuple, *, name: str | None = None) -> N
     return NamedAccessTuple(user=t.user, relation=t.relation, object=t.object, condition=condition, name=name, since=since)
 
 
+def _validated_condition(condition: TupleCondition, *, fga_type: str, relation: str) -> fga_writes.RelationshipCondition:
+    """The condition of a tuple a caller named, checked against the model.
+
+    Raises:
+        InvalidInputError: The relation does not take the condition, or a parameter is missing or unknown.
+    """
+    allowed = _conditions_for(fga_type, relation)
+    if condition.name not in allowed:
+        detail = f"one of {', '.join(sorted(allowed))}" if allowed else f"{fga_type}#{relation} accepts no condition"
+        raise InvalidInputError(f"{condition.name!r} is not a condition on {fga_type}#{relation} ({detail})")
+    # A condition stored without a parameter makes OpenFGA fail every later check of the object.
+    declared = _model_conditions().get(condition.name, {})
+    supplied = set(condition.context)
+    required = set(declared) - {fga_reads.CLOCK_PARAMETER}
+    if missing := required - supplied:
+        raise InvalidInputError(f"condition {condition.name!r} needs {', '.join(sorted(missing))}")
+    if unknown := supplied - set(declared):
+        raise InvalidInputError(f"condition {condition.name!r} has no parameter {', '.join(sorted(unknown))}")
+    return fga_writes.RelationshipCondition(name=condition.name, context=dict(condition.context))
+
+
 def _validated_write_tuple(body: AccessTuple, *, evaluated: bool) -> fga_writes.ClientTuple:
     """The tuple a caller named, checked against the model.
 
@@ -337,22 +358,7 @@ def _validated_write_tuple(body: AccessTuple, *, evaluated: bool) -> fga_writes.
     if body.relation not in assignable:
         raise InvalidInputError(f"{body.relation!r} is not a directly-assignable relation on {fga_type} (one of {', '.join(sorted(assignable))})")
 
-    condition = None
-    if body.condition is not None:
-        allowed = _conditions_for(fga_type, body.relation)
-        if body.condition.name not in allowed:
-            detail = f"one of {', '.join(sorted(allowed))}" if allowed else f"{fga_type}#{body.relation} accepts no condition"
-            raise InvalidInputError(f"{body.condition.name!r} is not a condition on {fga_type}#{body.relation} ({detail})")
-        # A condition stored without a parameter makes OpenFGA fail every later check of the object.
-        declared = _model_conditions().get(body.condition.name, {})
-        supplied = set(body.condition.context or {})
-        required = set(declared) - {fga_reads.CLOCK_PARAMETER}
-        if missing := required - supplied:
-            raise InvalidInputError(f"condition {body.condition.name!r} needs {', '.join(sorted(missing))}")
-        if unknown := supplied - set(declared):
-            raise InvalidInputError(f"condition {body.condition.name!r} has no parameter {', '.join(sorted(unknown))}")
-        condition = fga_writes.RelationshipCondition(name=body.condition.name, context=dict(body.condition.context or {}))
-
+    condition = _validated_condition(body.condition, fga_type=fga_type, relation=body.relation) if body.condition is not None else None
     tup = fga_writes.ClientTuple(user=_tuple_user(body.user, evaluated=evaluated), relation=body.relation, object=obj, condition=condition)
     if evaluated:
         condition_name = body.condition.name if body.condition is not None else None
