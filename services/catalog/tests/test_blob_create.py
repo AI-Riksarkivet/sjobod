@@ -187,7 +187,7 @@ def test_a_create_whose_write_and_rollback_both_fail_answers_the_write_and_logs_
         )
 
     logged = [(record.getMessage(), getattr(record, "error", None)) for record in caplog.records if record.name == "catalog.services.tables.creation"]
-    assert logged == [("create_rollback_drop_failed", "the store refused the delete")]
+    assert logged == [("create_rollback_drop_failed", "OSError: the store refused the delete")]
 
 
 # The rename tests use tables in a namespace: a table in the root namespace is stored at `<name>.lance`, where the
