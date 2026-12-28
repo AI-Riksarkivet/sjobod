@@ -295,7 +295,7 @@ async def _renewing(database: Database, held: idempotency_records.KeyAttempt) ->
                 log.warning("idempotency_key_taken_over", extra={"key": str(held.key)})
                 return
         except Exception as exc:  # noqa: BLE001 — a failed renewal is retried; the door it guards is not failed by it
-            log.warning("idempotency_key_unrenewed", extra={"key": str(held.key), "error": f"{type(exc).__name__}: {str(exc)[:300]}"})
+            log.warning("idempotency_key_unrenewed", extra={"key": str(held.key), "error": said(exc)})
 
 
 class KeyedDoor(BaseModel):

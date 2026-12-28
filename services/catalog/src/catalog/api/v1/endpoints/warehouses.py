@@ -360,7 +360,7 @@ async def _give_back(database: Database, settings: Settings, held: WarehouseReco
             return
         await run_in_threadpool(undo, held.bucket, settings.storage_options())
     except Exception as exc:  # noqa: BLE001 — the probe's refusal is what the caller is told
-        extra = {"warehouse": held.id, "bucket": held.bucket, "provisioned": provisioned.value, "error": str(exc)[:300]}
+        extra = {"warehouse": held.id, "bucket": held.bucket, "provisioned": provisioned.value, "error": said(exc)}
         log.warning("warehouse_bucket_not_given_back", extra=extra)
 
 

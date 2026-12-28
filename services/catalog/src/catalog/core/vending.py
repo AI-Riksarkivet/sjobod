@@ -528,7 +528,7 @@ def _open_vended_main(location: str, storage_options: StorageOptions) -> lance.L
         raise store_refusal(exc, reading="listing the table's committed versions", so=_VENDED_NOTHING) from exc
     if declared:
         return None
-    log.warning("vend_open_failed", extra={"location": location, "error": str(failed)[:300]})
+    log.warning("vend_open_failed", extra={"location": location, "error": said(failed)})
     raise store_refusal(failed, reading="opening the table's committed version", so=_VENDED_NOTHING) from failed
 
 

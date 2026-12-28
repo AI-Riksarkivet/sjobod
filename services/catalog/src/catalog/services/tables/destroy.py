@@ -162,7 +162,7 @@ def _still_described(ns: LanceNamespace, segments: list[str]) -> bool:
 
 def _bytes_left(table: str, location: str, cause: Exception, *, held: bool) -> TableBytesLeftError:
     """Log that objects remain after the name was removed, and make the error. `held` is whether they are table data."""
-    log.error("table_bytes_left_after_drop", extra={"table": table, "location": location, "error": str(cause)[:300], "residue_record": held})
+    log.error("table_bytes_left_after_drop", extra={"table": table, "location": location, "error": said(cause), "residue_record": held})
     remedy = (
         "the table no longer resolves; a residue trash record keeps its location held, and the trash purge reclaims the objects"
         if held
