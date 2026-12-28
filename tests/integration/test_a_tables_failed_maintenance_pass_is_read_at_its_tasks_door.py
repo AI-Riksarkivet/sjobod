@@ -172,7 +172,8 @@ def estate(moto_url: str, monkeypatch: pytest.MonkeyPatch, opened_maintenance_po
 
 
 def test_a_failed_pass_is_read_at_the_tables_tasks_door_until_a_pass_succeeds(estate: _Estate, postgres_database: PostgresDatabase) -> None:
-    """Two passes fail because the table's manifest is damaged, and one succeeds once it is repaired.
+    """Two passes fail because the table's only manifest is damaged. One fails when that is an old version's, and one succeeds
+    once it is repaired.
 
     The last pass may not read the maintenance policies, so it fails before it looks at the table.
     """
@@ -199,6 +200,17 @@ def test_a_failed_pass_is_read_at_the_tables_tasks_door_until_a_pass_succeeds(es
     (error_class,) = estate.last_pass("error_class").values()
     assert isinstance(error_class, str) and error_class.isidentifier(), error_class
     assert estate.bucket not in str(estate.tasks()), "the door names no location"
+
+    estate.s3.put_object(Bucket=estate.bucket, Key=manifest, Body=held)
+    estate.write("insert")
+    estate.s3.put_object(Bucket=estate.bucket, Key=manifest, Body=b"not a manifest")
+    estate.passed(table_uuid, location)
+    assert estate.last_pass("outcome", "failed_at", "summary", "consecutive_failures") == {
+        "outcome": "failed",
+        "failed_at": "maintain",
+        "summary": "maintenance failed reclaiming the table's old versions",
+        "consecutive_failures": 3,
+    }
 
     estate.s3.put_object(Bucket=estate.bucket, Key=manifest, Body=held)
     estate.passed(table_uuid, location)
