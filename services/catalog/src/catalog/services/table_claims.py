@@ -1004,6 +1004,22 @@ def hold_unidentified(database: Database, table: ResolvedTable) -> Marked:
     return Marked(row=held, step="deregister", by=by)
 
 
+def require_not_dropped(database: Database, location: str, *, table: str) -> None:
+    """Refuse a create that would keep a table that is dropped, or that a drop or an undrop has not finished with. Blocking.
+
+    Raises:
+        TableChangedError: The table is dropped, or one of these is unfinished.
+        ServiceUnavailableError: The catalog's database did not answer.
+    """
+    now = database.read_blocking(partial(rows.at_path, location=location))
+    if now is None or not now.dropped:
+        return
+    log.warning("door_refused_changed_table", extra={"table": table, "verb": "create", "owed_step": now.owed_step})
+    if now.owed_step is None:
+        raise TableChangedError(f"table {table} was dropped while this create was being served; retry")
+    raise _dropped(table, now)
+
+
 def take_declared(database: Database, location: str, *, table: str) -> Marked:
     """Mark the row of a declared table with the first write, which this request owes. Blocking.
 
