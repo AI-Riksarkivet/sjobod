@@ -264,7 +264,7 @@ def test_a_purging_cascade_removes_bottom_up_and_a_table_holding_no_data_leaves_
 def test_namespace_undrop_rebuilds_the_whole_subtree(tmp_path: Any, monkeypatch: pytest.MonkeyPatch, catalog_database: PostgresDatabase) -> None:
     """Namespaces come back parents first, then every table, registered by a location relative to the root, the form the
     `dir` backend takes. A table an earlier cascade of the same namespace dropped stays in the trash."""
-    from catalog.api.v1.endpoints import namespaces as n_ep
+    from catalog.api.v1.endpoints import namespace_undrop
 
     settings = _settings(tmp_path, grace_days=7)
     seeding.put_warehouse(catalog_database.url, {"id": "bronze", "project": "acme"})
@@ -279,7 +279,7 @@ def test_namespace_undrop_rebuilds_the_whole_subtree(tmp_path: Any, monkeypatch:
 
     async def _undropped() -> None:
         async with opened_catalog_database() as database:
-            await n_ep.undrop_namespace(
+            await namespace_undrop.undrop_namespace(
                 database=database,
                 id="bronze",
                 keyed=KeyedDoor(scope="anonymous", key=None),
@@ -305,13 +305,13 @@ def test_namespace_undrop_rebuilds_the_whole_subtree(tmp_path: Any, monkeypatch:
 def test_namespace_undrop_without_a_record_is_an_honest_404(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     from lance_namespace import NamespaceNotFoundError
 
-    from catalog.api.v1.endpoints import namespaces as n_ep
+    from catalog.api.v1.endpoints import namespace_undrop
 
     settings = _settings(tmp_path, grace_days=7)
     ns: Any = _CascadableNamespace()  # structural stand-in, same as every door test here
     with pytest.raises(NamespaceNotFoundError, match="no recoverable drop"):
         _with_database(
-            lambda database: n_ep.undrop_namespace(
+            lambda database: namespace_undrop.undrop_namespace(
                 database=database,
                 id="bronze",
                 keyed=KeyedDoor(scope="anonymous", key=None),
