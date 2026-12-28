@@ -17,6 +17,7 @@ from catalog.core.scan_bounds import row_width, rows_a_batch
 from catalog.core.version_retention import recorded_branch
 from catalog.schemas import ChangeKind
 from catalog.services import changes, table_claims
+from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.storage.options import StorageOptions
 
 
@@ -134,7 +135,7 @@ def read_changes(
         InvalidTableStateError: The table has no stable row ids, or a version in the window cannot be followed.
     """
     changes.validate_window(begin_version=begin_version, end_version=end_version)
-    label = ".".join(table.segments)
+    label = CATALOG_DELIMITER.join(table.segments)
     dataset = table.open(so, version=end_version, branch=branch)
     changes.require_row_versions(stable_row_ids=dataset.has_stable_row_ids, table=label)
     end = int(dataset.version)
