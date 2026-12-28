@@ -81,6 +81,15 @@ function encodingHeaders(encoding: Encoding | null): Record<string, string> {
 	return { vary: 'accept-encoding', ...(encoding ? { 'content-encoding': encoding } : {}) };
 }
 
+/** The path with its percent-escapes decoded; `null` where one is malformed. */
+function decodedPath(pathname: string): string | null {
+	try {
+		return decodeURIComponent(pathname);
+	} catch {
+		return null;
+	}
+}
+
 const server = Bun.serve({
 	hostname: '0.0.0.0',
 	port: PORT,
@@ -111,11 +120,9 @@ const server = Bun.serve({
 				},
 			});
 		}
-		let decoded: string;
-		try {
-			decoded = decodeURIComponent(pathname);
-		} catch {
-			return new Response('malformed percent-escape in the path', {
+		const decoded = decodedPath(pathname);
+		if (decoded === null) {
+			return new Response('malformed path', {
 				status: 400,
 				headers: SECURITY_HEADERS,
 			});
