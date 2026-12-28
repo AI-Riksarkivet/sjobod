@@ -1263,7 +1263,7 @@ def _an_earlier_purge_stops(warehoused: _Warehoused, table: str) -> None:
         pytest.param(_a_create_stops, False, False, 409, 1, id="a-create"),
         pytest.param(_a_deregister_stops, False, False, 503, 1, id="a-deregister"),
         pytest.param(_a_deregister_stops, True, False, 409, 1, id="a-deregister-and-the-bucket-is-missing"),
-        pytest.param(_a_rename_stops_without_a_name, False, False, 503, 0, id="a-rename-without-a-name"),
+        pytest.param(_a_rename_stops_without_a_name, False, False, 409, 1, id="a-rename-without-a-name"),
         pytest.param(_a_rename_stops_without_a_name, True, False, 409, 0, id="a-rename-and-the-bucket-is-missing"),
         pytest.param(_a_rename_stops_at_a_new_name_whose_namespace_is_lost, False, True, 503, 0, id="a-rename-whose-new-name-stands-in-a-lost-namespace"),
         pytest.param(_a_registration_again_stops, False, False, 503, 1, id="a-registration-again"),
