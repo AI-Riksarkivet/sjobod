@@ -20,7 +20,7 @@ import psycopg
 import pytest
 from botocore.exceptions import ClientError
 from fastapi.testclient import TestClient
-from lance_namespace import ConcurrentModificationError, LanceNamespace, NamespaceNotEmptyError, TableNotFoundError
+from lance_namespace import ConcurrentModificationError, DeregisterTableRequest, LanceNamespace, NamespaceNotEmptyError, TableNotFoundError
 from openfga_sdk import OpenFgaClient
 from openfga_sdk.client.models import ClientWriteRequest
 
@@ -814,8 +814,8 @@ def test_a_cascade_that_asked_the_backend_to_deregister_a_clone_keeps_its_ending
 def test_a_warehouse_delete_refuses_every_rename_beneath_it_and_ends_each_table_it_listed(tenant: _Tenant) -> None:
     """Two tables are renamed into another namespace while the first of them is being removed.
 
-    That one is held by its removal. The other would arrive in a namespace the delete may already have dropped, so it is
-    put back under its name, where the delete finds it.
+    That one is held by its removal. The other is refused before its name leaves the index: the delete would not find it
+    in between, and undone it would have to register its old name in a namespace that may be gone.
     """
     for namespace in ("acme-wh$raw", "acme-wh$served"):
         tenant.create_namespace(namespace)
@@ -824,7 +824,14 @@ def test_a_warehouse_delete_refuses_every_rename_beneath_it_and_ends_each_table_
     tables = {name: tenant.objects[f"table:acme-wh$raw${name}"] for name in ("a", "t")}
     real_call = native.call
     renamed: dict[str, tuple[int, int | None]] = {}
+    taken_out: list[list[str]] = []
     pending = [True]
+
+    def _taking_out(*, id: list[str]) -> DeregisterTableRequest:
+        taken_out.append(id)
+        return DeregisterTableRequest(id=id)
+
+    tenant.monkeypatch.setattr(rename, "DeregisterTableRequest", _taking_out)
 
     def _call(ns: LanceNamespace, operation: str, *args: object) -> object:
         # Disarmed first, because the rival's own request comes through here too.
@@ -839,7 +846,7 @@ def test_a_warehouse_delete_refuses_every_rename_beneath_it_and_ends_each_table_
 
     ended = tenant.client.delete(f"/management/v1/warehouses/{tenant.warehouse}", params={"cascade": "true"})
 
-    assert renamed == dict.fromkeys(tables, (409, ConcurrentModificationError.code))
+    assert (renamed, taken_out) == (dict.fromkeys(tables, (409, ConcurrentModificationError.code)), [])
     assert (
         ended.status_code,
         tenant.present([f"table:{namespace}${name}" for namespace in ("acme-wh$raw", "acme-wh$served") for name in tables]),

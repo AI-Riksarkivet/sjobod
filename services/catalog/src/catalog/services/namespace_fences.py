@@ -33,7 +33,7 @@ from lakehouse.records.governed_objects import GovernedObjectRow
 from lakehouse.records.warehouse_records import WarehouseRow
 
 
-__all__ = ["keep_out_drops", "lower", "raise_fence", "renew", "require_no_drop"]
+__all__ = ["keep_out_a_warehouse_delete", "keep_out_drops", "lower", "raise_fence", "renew", "require_no_drop"]
 
 Row: Final = GovernedObjectRow
 
@@ -112,6 +112,22 @@ async def lower(database: Database, namespace_uuid: str, *, by: str) -> None:
             return
         await session.exec(update(Row).where(_raised_by(namespace_uuid, by)).values(cascade_fence=None, cascade_fenced_at=None))
         await protections.forget_bare_namespace_row(session, namespace_uuid)
+
+
+async def keep_out_a_warehouse_delete(session: AsyncSession, warehouse: str, *, resource: str, segments: list[str]) -> None:
+    """Refuse a change of an object while its warehouse is being deleted, and keep a delete from starting.
+
+    A delete that marks the warehouse waits until `session`'s transaction ends. The estate's own warehouse has no row and
+    no delete.
+
+    Raises:
+        ConcurrentModificationError: The warehouse is being deleted or was, or another transaction held its row for 10 s.
+    """
+    row = select(col(WarehouseRow.deleting_by).is_(None), col(WarehouseRow.deleted_at).is_(None)).where(col(WarehouseRow.id) == warehouse)
+    async with row_locks.waiting_at_most(session, what=f"warehouse {warehouse!r}"):
+        held = (await session.exec(row.with_for_update(read=True))).first()
+    if held is not None and not all(held):
+        raise ConcurrentModificationError(f"the warehouse of {resource} {fga_ids.canonical_object_id(segments)} is being deleted by another request")
 
 
 async def keep_out_drops(session: AsyncSession, namespace_uuids: Collection[str], *, resource: str, segments: list[str]) -> None:

@@ -789,7 +789,7 @@ def mark(
     verb: str,
     force: bool,
     detail: dict[str, Any] | None = None,
-    above: Collection[str] = (),
+    above: Collection[str] | None = None,
     then: Callable[[AsyncSession, str], Awaitable[object]] | None = None,
 ) -> Marked:
     """Mark the table's row with a step this request owes. Call it before the first change to `__manifest`. Blocking.
@@ -803,14 +803,15 @@ def mark(
         verb: What the request does, for the error's text.
         force: Whether the caller overrides the table's protection.
         detail: What the catalog needs to settle the step.
-        above: The uuids of the namespaces above the table, for a step that must not meet a drop of one of them.
+        above: The uuids of the namespaces above the table, for a step that must not meet a drop of one of them, nor the
+            delete of the table's warehouse.
         then: Called with the request's token after the mark lands, to write more in the same transaction.
 
     Raises:
         TableNotFoundError: The name names no table, or its table is dropped.
         ProtectedTableError: The table is protected and `force` is not set.
-        ConcurrentModificationError: The row changed since it was read, or owes another step, or a namespace of `above` is being
-            dropped.
+        ConcurrentModificationError: The row changed since it was read, or owes another step, or, with `above`, one of those
+            namespaces is being dropped or the warehouse deleted.
         UnidentifiedTableError: No row holds the table's location.
         ServiceUnavailableError: The catalog's database did not answer.
     """
@@ -822,7 +823,9 @@ def mark(
     by = uuid4().hex
 
     async def marking(session: AsyncSession) -> rows.TableRow:
-        await namespace_fences.keep_out_drops(session, above, resource="table", segments=table.segments)
+        if above is not None:
+            await namespace_fences.keep_out_drops(session, above, resource="table", segments=table.segments)
+            await namespace_fences.keep_out_a_warehouse_delete(session, table.segments[0], resource="table", segments=table.segments)
         marked = await table_rows.mark(session, read, step=step, by=by, force=force, detail=detail)
         if marked is None:
             require_not_protected(protected=await table_rows.only_protected(session, read), kind="table", obj_id=holder, force=force)

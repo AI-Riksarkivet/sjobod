@@ -101,8 +101,8 @@ def rename_table(
         TableNotFoundError: The table does not exist, or was declared and never written.
         TableAlreadyExistsError: The new name is taken.
         ProtectedTableError: The table is protected and `force` is not set. Nothing changed.
-        ConcurrentModificationError: Another request is at work on the table or is dropping a namespace of `above`, and nothing
-            changed. Or this one took so long that the catalog settled the rename.
+        ConcurrentModificationError: Another request is at work on the table, or is dropping a namespace of `above` or deleting
+            the warehouse, and nothing changed. Or this one took so long that the catalog settled the rename.
         LeftToTheCatalogError: The new name is registered, but the rename could not be cleared from the row. The catalog
             completes it.
     """
