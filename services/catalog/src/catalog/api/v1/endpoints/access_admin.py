@@ -53,7 +53,7 @@ from catalog.schemas import (
     PrincipalRecord,
     TupleCondition,
 )
-from catalog.services import declaration, object_names, principals, roles, subject_tuples
+from catalog.services import declaration, object_names, principals, roles, scoped_grants, subject_tuples
 from catalog.services.announcement_intents import Announcement, ControlMessage, PrincipalRecorded
 from catalog.services.row_holds import GrantedTuple, standing_while_granted
 from lakehouse.database import Database
@@ -341,16 +341,29 @@ def _validated_condition(condition: TupleCondition, *, fga_type: str, relation: 
     return fga_writes.RelationshipCondition(name=condition.name, context=dict(condition.context))
 
 
+def _refuse_an_unreadable_time(condition: fga_writes.RelationshipCondition | None) -> None:
+    """Refuse a time the catalog could not read back: no list could then say when the grant ends.
+
+    Raises:
+        InvalidInputError: A parameter that is a time cannot be read. The answer names the parameter.
+    """
+    if condition is None:
+        return
+    times = {name for name, kind in _model_conditions().get(condition.name, {}).items() if kind == "timestamp"}
+    if unread := sorted(name for name in times & set(condition.context) if not scoped_grants.is_readable_time(condition.context[name])):
+        raise InvalidInputError(f"condition {condition.name!r} needs a time such as 2026-01-01T00:00:00Z: the catalog cannot read {', '.join(unread)}")
+
+
 def _validated_write_tuple(body: AccessTuple, *, evaluated: bool) -> fga_writes.ClientTuple:
     """The tuple a caller named, checked against the model.
 
     `evaluated` is false for a delete, which OpenFGA resolves by key alone. Only an evaluated tuple is refused for carrying
-    the check's clock, or a subject the model does not let the relation name: refusing either in a delete would leave such a
-    stored grant impossible to revoke.
+    the check's clock, a time that cannot be read, or a subject the model does not let the relation name: refusing one of them
+    in a delete would leave such a stored grant impossible to revoke.
 
     Raises:
-        InvalidInputError: The model does not allow the relation, subject or condition, or a condition parameter is missing
-            or unknown.
+        InvalidInputError: The model does not allow the relation, subject or condition, or a condition parameter is missing,
+            unknown or unreadable.
     """
     obj = _validated_object(body.object)
     fga_type = obj.partition(":")[0]
@@ -364,6 +377,7 @@ def _validated_write_tuple(body: AccessTuple, *, evaluated: bool) -> fga_writes.
         condition_name = body.condition.name if body.condition is not None else None
         grant_authority.refuse_a_subject_the_model_does_not_name(tup.user, fga_type=fga_type, relation=body.relation, condition=condition_name)
         fga_reads.reject_stored_clock([tup])
+        _refuse_an_unreadable_time(condition)
     return tup
 
 
