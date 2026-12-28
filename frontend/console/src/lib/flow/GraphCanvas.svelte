@@ -49,7 +49,7 @@
 		{edgeTypes}
 		nodesFocusable={false}
 		edgesFocusable={false}
-		deleteKey={null}
+		deleteKey={[]}
 		{...rest}
 	>
 		<Background variant={BackgroundVariant.Dots} gap={16} />
