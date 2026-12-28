@@ -74,8 +74,10 @@ measuring on the installed pylance"). Measured examples of the gap:
   (`catalog.core.expression_meaning`), merges (`catalog.services.tables.merge_judge`), column changes
   (`catalog.services.tables.schema`), indexes (`catalog.services.misread_indices`), a late write whose column was dropped and
   its field id given to another (`catalog.services.client_fragments`, `catalog.services.tables.writes`), and a branch's delete
-  that takes the files of a deleted sibling (`catalog.core.branch_refs`). v17.0.0-beta.6 holds the fixes. At the upgrade take
-  each out in turn: its tests must then show the right answer in place of the refusal.
+  that takes the files of a deleted sibling (`catalog.core.branch_refs`). v17.0.0-beta.6 holds the fixes, but for one: its
+  planner (`rust/lance-datafusion/src/planner.rs`) still leaves out a cast's length, size and `FORMAT`, and what stands in or
+  after a call beside its arguments. At the upgrade take each out in turn: its tests must then show the right answer in place
+  of the refusal.
 - **A JSON path with a range of positions** (`$.items[0 to 1]`) never returns over a list too short for it (measured
   2026-12-28; fixed in v17.0.0-beta.6), so `catalog.core.expression_bounds` refuses every range.
 - **Searches of an index that pylance 15.0.0 answers wrong and the catalog lets through** (measured 2026-12-28).

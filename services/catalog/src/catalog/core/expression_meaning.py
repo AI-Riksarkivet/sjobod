@@ -1,7 +1,8 @@
 """Refuses a caller's SQL that Lance runs as something else than it says, without an error (pylance 15.0.0).
 
 Such a filter deletes the wrong rows, or reports a person erased whose row is still there. The first Lance release that
-holds every fix is expected to be v17.0.0 (all are in v17.0.0-beta.6), and this module goes with the upgrade to it.
+holds the fixes is expected to be v17.0.0 (they are in v17.0.0-beta.6), and this module goes with the upgrade to it. Two
+refusals stay, since that beta too leaves the words out: `_TYPE_ALONE` and `_ARGUMENTS_ALONE`.
 
 Beside a decimal, a small float, a small integer or a time, Lance reads some literals wrong, in more spellings than can be
 listed. So the type of the column decides: there only the shapes measured to be right are let through, `column = literal`
