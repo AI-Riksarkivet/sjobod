@@ -4,14 +4,14 @@ The spec's generated models drop a field they do not know, and Lance reads one o
 so a caller would be answered 200 for another question than the one sent (pylance 15.0.0).
 """
 
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from typing import Annotated, Final
 
 from lance_namespace import AnalyzeTableQueryPlanRequest, CountTableRowsRequest, ExplainTableQueryPlanRequest, InvalidInputError, QueryTableRequest
-from lance_namespace_urllib3_client.models import FtsQuery
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ValidationError
 
 from catalog.core.query_bounds import DEFAULT_VECTOR_COLUMN
+from catalog.core.text_query_bounds import text_queries
 
 
 __all__ = ["AnalyzeBody", "CountBody", "ExplainBody", "QueryBody", "columns_named"]
@@ -46,18 +46,6 @@ def _require_one_of(options: BaseModel | None, names: tuple[str, ...], *, within
         raise InvalidInputError(f"{within} holds {' and '.join(map(repr, given))}, and a query reads only one of them; send one")
 
 
-def _text_queries(query: FtsQuery) -> Iterator[FtsQuery]:
-    """`query` and every text query inside it, with no recursion, since the caller chooses how deep they nest."""
-    waiting = [query]
-    while waiting:
-        found = waiting.pop()
-        yield found
-        if found.boost is not None:
-            waiting += [found.boost.positive, found.boost.negative]
-        if found.boolean is not None:
-            waiting += [*found.boolean.must, *found.boolean.should, *found.boolean.must_not]
-
-
 def columns_named(query: QueryTableRequest | AnalyzeTableQueryPlanRequest) -> list[str]:
     """The paths of the columns `query` names outside its expressions: to answer, to search by vector and to search as text."""
     named: list[str] = list((query.columns.column_names if query.columns else None) or [])
@@ -67,7 +55,7 @@ def columns_named(query: QueryTableRequest | AnalyzeTableQueryPlanRequest) -> li
     if text is not None and text.string_query is not None:
         named += text.string_query.columns or []
     if text is not None and text.structured_query is not None:
-        for nested in _text_queries(text.structured_query.query):
+        for nested in text_queries(text.structured_query.query):
             named += [part.column for part in (nested.match, nested.phrase) if part is not None and part.column]
             named += [match.column for match in (nested.multi_match.match_queries if nested.multi_match else ()) if match.column]
     return named
@@ -79,7 +67,7 @@ def _refuse_rival_options[Query: QueryTableRequest | AnalyzeTableQueryPlanReques
     text = query.full_text_query
     _require_one_of(text, ("string_query", "structured_query"), within="full_text_query")
     if text is not None and text.structured_query is not None:
-        for nested in _text_queries(text.structured_query.query):
+        for nested in text_queries(text.structured_query.query):
             _require_one_of(nested, _TEXT_QUERY_KINDS, within="a text query")
     return query
 
