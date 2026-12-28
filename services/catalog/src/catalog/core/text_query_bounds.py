@@ -3,6 +3,7 @@
 from collections.abc import Iterator
 from typing import Final
 
+import lance
 from lance_namespace import InvalidInputError
 from lance_namespace_urllib3_client.models import FtsQuery, MatchQuery, QueryTableRequestFullTextQuery
 
@@ -21,6 +22,12 @@ _MAX_TEXTS: Final = 32
 #: may differ takes a table of every spelling besides: 23 MB for 30 letters of which two may differ.
 _CHARACTER_BYTES: Final = {0: 128 << 10, 1: 256 << 10, 2: 1 << 20}
 _CHARACTER_BYTES_PAST_TWO: Final = 8 << 20
+
+
+#: What Lance holds of a row that matches, for each text it combines with another, and for each two that must both match
+#: (pylance 15.0.0): 16 that must all match in 300,000 rows took 0.6 GB, and 32 took 2.2 GB.
+_COMBINED_ROW_BYTES: Final = 32
+_JOINED_ROW_BYTES: Final = 8
 
 
 def text_queries(query: FtsQuery) -> Iterator[FtsQuery]:
@@ -51,14 +58,15 @@ def _searches_for_text(text: QueryTableRequestFullTextQuery) -> list[MatchQuery]
     return searches
 
 
-def refuse_an_unbounded_text_query(text: QueryTableRequestFullTextQuery | None) -> None:
+def refuse_an_unbounded_text_query(dataset: lance.LanceDataset, text: QueryTableRequestFullTextQuery | None) -> None:
     """Refuse a text query that could take more memory than one request may, before Lance runs it.
 
     What its words take is judged as if no index covered the column. Lance reads the rows written since the index was built
     without it, and one such row is enough.
 
     Raises:
-        InvalidInputError: It searches for more than 32 texts, or for more characters than fit.
+        InvalidInputError: It searches for more than 32 texts, for more characters than fit, or for texts it combines over
+            more rows than fit that no index covers.
     """
     if text is None:
         return
@@ -72,3 +80,27 @@ def refuse_an_unbounded_text_query(text: QueryTableRequestFullTextQuery | None) 
             f"full_text_query searches for {sum(len(search.terms) for search in searches):,} characters, which could take {for_words >> 20:,} MB where one "
             f"request may take {budget >> 20:,} MB; send fewer words, or a lower `fuzziness`"
         )
+    if len(searches) < 2:
+        return
+    joined = max((len(query.boolean.must) for query in _nested_in(text) if query.boolean is not None), default=0)
+    rows = _rows_no_index_covers(dataset, {search.column for search in searches})
+    for_rows = rows * (_COMBINED_ROW_BYTES * (len(searches) - 1) + _JOINED_ROW_BYTES * joined * (joined - 1))
+    if for_rows > budget:
+        raise InvalidInputError(
+            f"full_text_query combines {len(searches)} texts over {rows:,} rows that no full text index covers, which could take {for_rows >> 20:,} MB where "
+            f"one request may take {budget >> 20:,} MB; index the column, or search for fewer texts"
+        )
+
+
+def _rows_no_index_covers(dataset: lance.LanceDataset, columns: set[str | None]) -> int:
+    """The rows of `dataset` that a text search of `columns` reads without an index, for the column with the most of them.
+
+    `None` stands for every column that has one, which Lance searches when a query names none.
+    """
+    covered: dict[str | None, set[int]] = {}
+    for index in dataset.describe_indices():
+        if index.index_type == "Inverted":
+            covered.setdefault(index.field_names[0], set()).update(*(segment.fragment_ids for segment in index.segments))
+    searched = columns if None not in columns else {*columns, *covered} - {None}
+    rows = {fragment.fragment_id: fragment.physical_rows for fragment in dataset.get_fragments()}
+    return max((sum(count for fragment, count in rows.items() if fragment not in covered.get(column, ())) for column in searched), default=0)

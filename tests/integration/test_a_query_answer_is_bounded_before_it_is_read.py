@@ -111,6 +111,25 @@ def test_a_text_query_that_could_exhaust_the_process_is_refused_before_lance_run
     assert pa.ipc.open_file(found.content).read_all().num_rows == 3
 
 
+def test_texts_that_must_all_match_are_joined_only_over_rows_an_index_covers(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Past the rows that fit in memory, the caller is told to index the column."""
+    monkeypatch.setattr("catalog.core.text_query_bounds.request_budget_bytes", lambda: 2 << 20)
+    rows = pa.table({"id": pa.array(range(5_000), pa.int64()), "txt": ["alpha beta"] * 5_000})
+    assert client.post("/v1/table/lance_catalog$wide$many/create", content=encode_arrow_stream(rows), headers=_ARROW).status_code == 200
+    every = [{"match": {"terms": word, "column": "txt"}} for word in "ab"] * 8
+    query = {"boolean": {"must": every, "should": [], "must_not": []}}
+
+    def asked() -> tuple[int, str]:
+        answer = client.post("/v1/table/lance_catalog$wide$many/query", json={"k": 3, "vector": {}, "full_text_query": {"structured_query": {"query": query}}})
+        return answer.status_code, answer.json()["detail"] if answer.status_code != 200 else ""
+
+    without = asked()
+    location = client.post("/v1/table/lance_catalog$wide$many/describe", json={}).json()["location"]
+    lance.dataset(location).create_scalar_index("txt", "INVERTED")
+
+    assert (without[0], "index the column" in without[1], asked()) == (400, True, (200, "")), without
+
+
 _SEARCH = {"k": 3, "vector": {"single_vector": [0.0] * _DIM}, "vector_column": "vec", "columns": {"column_names": ["id"]}}
 
 

@@ -704,7 +704,7 @@ def _run_within_the_limits(
     # held to that version: a location added since could otherwise answer another table's rows.
     judged = table.open(so, version=query.version)
     query_bounds.refuse_an_unbounded_result(judged, query, max_bytes=settings.query_max_response_mb << 20)
-    text_query_bounds.refuse_an_unbounded_text_query(query.full_text_query)
+    text_query_bounds.refuse_an_unbounded_text_query(judged, query.full_text_query)
     _judge_expressions_on_the_table(judged, query, built)
     query_bounds.find_the_skipped_rows_too(query)
     query.version = int(judged.version)
