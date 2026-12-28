@@ -60,8 +60,7 @@ export const fetchVisibleProjects = query(async (): Promise<ApiResult<VisiblePro
 /** Creates a project, which must exist before a warehouse can be made in it. */
 export const createProject = command(
 	({ id }) => `Create project ${id}`,
-	v.object({ id: v.string(), name: v.optional(v.nullable(v.string())) }),
-	// `name` is not sent: the catalog keeps no project name and refuses an unknown field.
+	v.object({ id: v.string() }),
 	async ({ id }): Promise<ApiResult<unknown>> => {
 		const result = await catalogJSON('/management/v1/projects', {
 			method: 'POST',
