@@ -559,7 +559,7 @@ def _verify(report: ErasureReport, history: _History, *, first_listing: Mapping[
         SurfaceResult(surface=f"dangling:{name}", outcome="dangling", detail=_dangling_detail(_holders(_parse(name), history, forks, tags=tags)))
         for name in found.dangling
     )
-    account = _account(residual=found.residual, hidden=found.hidden, indexed=found.indexed, history=history, forks=forks, tags=tags)
+    account = _account(found, history, forks=forks, tags=tags)
     account.unforked = sorted(name for name, fork in current.items() if fork is None) if found.residual else []
     report.pinned_by, report.held_by_retention = account.pins, account.held_by_retention
     if found.residual or found.unlisted or found.relist_failed or found.tags_unlisted:
@@ -1028,15 +1028,7 @@ class _Account(BaseModel):
         )
 
 
-def _account(
-    *,
-    residual: Sequence[str],
-    hidden: Collection[str],
-    indexed: Collection[str],
-    history: _History,
-    forks: Mapping[str, _Reference],
-    tags: Mapping[str, _Reference | None],
-) -> _Account:
+def _account(found: _Verification, history: _History, *, forks: Mapping[str, _Reference], tags: Mapping[str, _Reference | None]) -> _Account:
     """Find what keeps each residual version, and put the tags and branches to delete in order.
 
     Lance refuses to delete a branch that has a tag or that another branch was created from (pylance 12.0.0). So a
@@ -1045,14 +1037,14 @@ def _account(
     account = _Account()
     named: set[str] = set()
     doomed: set[str] = set()
-    for name in residual:
+    for name in found.residual:
         reference = _parse(name)
         try:
             is_head = reference[1] == max(history.versions(reference[0]))
         except Exception:  # noqa: BLE001 — already reported as `unlisted`
             is_head = False
         if is_head:
-            (account.unrewritten_heads if name in hidden else account.unindexed_heads if name in indexed else account.heads).append(name)
+            (account.unrewritten_heads if name in found.hidden else account.unindexed_heads if name in found.indexed else account.heads).append(name)
             continue
         held = _holders(reference, history, forks, tags=tags)
         named |= held.tags
