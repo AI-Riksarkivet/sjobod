@@ -100,7 +100,8 @@ A table's pass (`maintenance.services.table_pass.run_table_pass`) expires the ta
 An overwritten file is detected), and schedules its next pass (`next_due`: the earliest a version or a staged manifest
 comes due, held to the policy's cadence, never later than `recheckHours` (24) and never sooner than 60 s; a pass that
 could not decide, or found the table's history fenced or its policy changed while it ran, is tried again after
-`retrySeconds`).
+`retrySeconds`). A table that holds no committed version (`table_paths.holds_a_version`) is only declared, whatever a
+first commit that never landed left under it, and waits for `recheckHours`.
 
 The hourly audit opens no table and queues each table and trashed object that holds neither a schedule nor a queued
 task, which bounds a lost announcement or schedule to one firing (`maintenance.services.audit.run_audit`, reading the

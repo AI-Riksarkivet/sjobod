@@ -33,10 +33,9 @@ from lakehouse.records.history_holds import TableHistory
 from lakehouse.records.maintenance_due import delete_due
 from lakehouse.records.maintenance_outcomes import RAISED_STEP, READINGS_UNREAD, DeclinedBy, PassFailure, PassRemoval, record_outcome
 from lakehouse.records.table_rows import TableRow
-from lakehouse.storage import objectfs
 from lakehouse.storage.options import StorageOptions, on_s3
 from lakehouse.storage.uri import split_s3_uri
-from lakehouse.table_paths import store_place
+from lakehouse.table_paths import holds_a_version
 from maintenance.core.config import MaintenanceCatalogDoor, MaintenanceSettings, MaintenanceStore, get_settings, shared_lance_session
 from maintenance.core.lineage_emit import MaintenanceEmitter
 from maintenance.core.metrics import (
@@ -719,7 +718,7 @@ def _datasets_of(location: str, settings: MaintenanceStore) -> list[str] | None:
     try:
         dataset = open_dataset(location, storage_options=options.in_clear(), session=shared_lance_session())
     except Exception as exc:  # noqa: BLE001 — the store's own answer below decides between an absent table and a fault
-        if not objectfs.is_lance_dataset_root(store_place(location), options):
+        if not holds_a_version(location, options):
             return None
         log.warning("maintenance_table_unopened", extra={"uri": location, "error": said(exc)})
         return [location]

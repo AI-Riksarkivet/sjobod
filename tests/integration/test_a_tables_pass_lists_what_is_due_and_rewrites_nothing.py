@@ -4,6 +4,7 @@ It never compacts: a job of the user's own does that, and finds its work on the 
 """
 
 import json
+import uuid
 from collections.abc import AsyncGenerator, Iterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -231,12 +232,16 @@ def test_a_branch_is_passed_through_its_tables_row(estate: StorageOptions, maint
     ]
 
 
+@pytest.mark.parametrize("staged", [pytest.param(False, id="nothing-written"), pytest.param(True, id="a-first-commit-staged-that-never-landed")])
 def test_a_declared_table_waits_for_its_first_commit_and_asks_no_vend(
-    estate: StorageOptions, maintenance: TestClient, maintenance_database: Database, postgres_database: PostgresDatabase
+    estate: StorageOptions, maintenance: TestClient, maintenance_database: Database, postgres_database: PostgresDatabase, store_url: str, *, staged: bool
 ) -> None:
     """There is nothing to maintain yet. The first commit queues a pass, so this one only plans the regular recheck."""
     declared = f"{ROOT}/{DECLARED_UUID}"
     seeding.put_table(postgres_database.url, DECLARED_UUID, name=f"{WAREHOUSE}$db$declared", location=declared)
+    if staged:
+        s3 = boto3.client("s3", endpoint_url=store_url, aws_access_key_id="test", aws_secret_access_key="test", region_name="us-east-1")
+        s3.put_object(Bucket=BUCKET, Key=f"{DECLARED_UUID}/_versions/{(1 << 64) - 2}.manifest-{uuid.uuid4()}", Body=b"staged")
     asked: list[str] = []
     before = datetime.now(UTC)
 
