@@ -98,20 +98,7 @@ async def _report_and_repair(
     found = await reconciling(settings, partial(grant_census, settings), database=database, control_root=settings.resolved_control_root)
     report = found.report
     payload = report.model_dump(mode="json")
-    summary = {
-        "total": report.total,
-        "counts": report.counts,
-        "unavailable": [u.category for u in report.unavailable],
-        "skipped": [s.category for s in report.skipped],
-        # An incomplete source blocks the purge, and only its reason says what to fix.
-        "incomplete": [f"{i.source}: {i.reason}" for i in report.incomplete],
-        "findings": _drift_names(report),
-    }
-    # What could not be checked is not clean, so it is as loud as drift.
-    if report.total or report.unavailable or report.incomplete:
-        log.warning("reconcile_drift", extra=summary)
-    else:
-        log.info("reconcile_clean", extra=summary)
+    _log_the_report(report)
     # Before the purge: a tenant this restores may own datasets the purge would act on.
     rebuilt = await rebuild_tuples(settings, report=report, sources=found.sources)
     payload["tuple_rebuild"] = rebuilt.model_dump(mode="json")
@@ -171,6 +158,24 @@ async def _report_and_repair(
     payload["trash_release"] = await _release_expired_trash(settings, database)
     payload["clone_endings"] = (await finish_clone_endings(settings)).model_dump(mode="json")
     return payload, found
+
+
+def _log_the_report(report: ReconcileReport) -> None:
+    """Log what the report found, as a warning when it found drift or could not check everything."""
+    summary = {
+        "total": report.total,
+        "counts": report.counts,
+        "unavailable": [u.category for u in report.unavailable],
+        "skipped": [s.category for s in report.skipped],
+        # An incomplete source blocks the purge, and only its reason says what to fix.
+        "incomplete": [f"{i.source}: {i.reason}" for i in report.incomplete],
+        "findings": _drift_names(report),
+    }
+    # What could not be checked is not clean, so it is as loud as drift.
+    if report.total or report.unavailable or report.incomplete:
+        log.warning("reconcile_drift", extra=summary)
+    else:
+        log.info("reconcile_clean", extra=summary)
 
 
 async def _release_expired_trash(settings: MaintenanceSettings, database: Database) -> dict[str, Any]:
