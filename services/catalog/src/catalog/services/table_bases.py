@@ -41,6 +41,7 @@ from lakehouse.lancekit.base_refs import decoded_path, decoded_segments, locatio
 from lakehouse.lancekit.features import FLAG_MIXED_DATA_FILE_VERSIONS, BasePathRef
 from lakehouse.problems.ns_errors import TransactionRolledBackError
 from lakehouse.problems.outage import store_refusal
+from lakehouse.process.log_handler import said
 from lakehouse.records import base_registry, clone_sources, table_rows
 from lakehouse.records.control_root import ControlRoot
 from lakehouse.records.history_holds import HistoryFencedError
@@ -241,7 +242,7 @@ def judge_before_registering(location: str, so: StorageOptions, context: Registr
     except UnsupportedOperationError:
         raise
     except Exception as exc:
-        log.warning("register_clone_unreadable", extra={"location": location, "error": str(exc)[:300]})
+        log.warning("register_clone_unreadable", extra={"location": location, "error": said(exc)})
         raise store_refusal(exc, reading="opening the dataset at the registered location", so="what it clones was not read") from exc
     _require_a_location_a_credential_can_name(location, [] if facts is None else facts.bases, context)
     return None if facts is None else clone_of(facts.clone, facts.bases, location=location, context=context)
@@ -532,7 +533,7 @@ def judge_registered_table(ns: LanceNamespace, so: StorageOptions, segments: lis
     except UnsupportedOperationError:
         raise
     except Exception as exc:
-        log.warning("register_flags_unreadable", extra={"table": table, "error": str(exc)[:300]})
+        log.warning("register_flags_unreadable", extra={"table": table, "error": said(exc)})
         raise store_refusal(exc, reading=f"opening the dataset registered at {table}", so="its feature flags were not read") from exc
     if facts is None:
         return RegistrationVerdict(location=location)
@@ -557,7 +558,7 @@ def _registered_location(ns: LanceNamespace, segments: list[str], *, table: str)
     except LanceNamespaceError:
         raise
     except Exception as exc:
-        log.warning("register_location_unreadable", extra={"table": table, "error": str(exc)[:300]})
+        log.warning("register_location_unreadable", extra={"table": table, "error": said(exc)})
         raise store_refusal(exc, reading=f"describing the table registered at {table}", so="its dataset was not judged") from exc
     if not described.location:
         raise InternalError(f"the table registered at {table} describes no location, so its dataset was not judged")
@@ -650,7 +651,7 @@ def admit_registered_table(so: StorageOptions, *, verdict: RegistrationVerdict, 
         except Exception as undo:
             log.error(
                 "register_admission_undo_incomplete",
-                extra={"table": context.holder, "location": verdict.location, "error": f"{type(undo).__name__}: {undo}"[:300]},
+                extra={"table": context.holder, "location": verdict.location, "error": said(undo)},
                 exc_info=undo,
             )
         raise
@@ -680,7 +681,7 @@ def settle_admitted(admitted: Admitted, *, context: RegistrationContext) -> None
     try:
         context.database.write_blocking(partial(clone_ending_records.remove, ending=admitted.ending))
     except (ServiceUnavailableError, InternalError, TransactionRolledBackError) as exc:
-        log.warning("clone_ending_left_standing", extra={"location": admitted.ending.location, "error": f"{type(exc).__name__}: {exc}"[:300]})
+        log.warning("clone_ending_left_standing", extra={"location": admitted.ending.location, "error": said(exc)})
 
 
 def _tag(source: clone_sources.CloneSource, *, clone_location: str, so: StorageOptions, context: RegistrationContext) -> None:

@@ -42,6 +42,7 @@ from lakehouse.database import Database
 from lakehouse.governed import fga_ids
 from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.problems.ns_errors import CommitOutcomeUnknownError
+from lakehouse.process.log_handler import said
 from lakehouse.records import committed_files, history_holds
 from lakehouse.records import table_rows as rows
 from lakehouse.records.control_root import ControlRoot
@@ -361,7 +362,7 @@ class DoorTable:
         try:
             self._turns().hand(ref, writer)
         except Exception as exc:  # noqa: BLE001 — the writer's 409 is the answer
-            log.warning("commit_turn_not_handed", extra={"table": self.segments, "ref": ref, "error": f"{type(exc).__name__}: {exc}"[:300]})
+            log.warning("commit_turn_not_handed", extra={"table": self.segments, "ref": ref, "error": said(exc)})
             return False
         return True
 
@@ -826,7 +827,7 @@ def settle_the_create(database: Database, owed: Marked | None) -> None:
     try:
         settled = settle(database, owed)
     except Exception as exc:  # noqa: BLE001 — what the door did stands, and its answer is what the caller is told
-        log.warning("create_left_owed", extra={"table": owed.row.name, "error": str(exc)[:300]})
+        log.warning("create_left_owed", extra={"table": owed.row.name, "error": said(exc)})
         return
     if not settled:
         log.warning("create_settled_by_another", extra={"table": owed.row.name})
@@ -869,7 +870,7 @@ def leave_to_the_catalog(database: Database, marked: Marked) -> None:
     try:
         database.write_blocking(partial(table_rows.hand_over, table_uuid=marked.row.uuid, step=marked.step, by=marked.by))
     except LanceNamespaceError as exc:
-        log.error("table_step_not_handed_over", extra={"table": marked.row.name, "step": marked.step, "error": str(exc)[:300]})
+        log.error("table_step_not_handed_over", extra={"table": marked.row.name, "step": marked.step, "error": said(exc)})
 
 
 def put_back(ns: LanceNamespace, database: Database, marked: Marked, *, undo: Callable[[Database, Marked], bool] = settle) -> None:
@@ -888,7 +889,7 @@ def put_back(ns: LanceNamespace, database: Database, marked: Marked, *, undo: Ca
         try:
             undo(database, marked)
         except LanceNamespaceError as exc:
-            log.error("table_step_not_put_back", extra={"table": marked.row.name, "step": marked.step, "error": str(exc)[:300]})
+            log.error("table_step_not_put_back", extra={"table": marked.row.name, "step": marked.step, "error": said(exc)})
         return
     leave_to_the_catalog(database, marked)
 
@@ -900,7 +901,7 @@ def resolves_at(ns: LanceNamespace, segments: list[str], path: str) -> bool | No
     except TableNotFoundError, NamespaceNotFoundError:
         return False
     except LanceNamespaceError as exc:
-        log.warning("table_name_unresolved", extra={"table": CATALOG_DELIMITER.join(segments), "error": str(exc)[:300]})
+        log.warning("table_name_unresolved", extra={"table": CATALOG_DELIMITER.join(segments), "error": said(exc)})
         return None
     return now is not None and rows.claimed_path(now) == path
 

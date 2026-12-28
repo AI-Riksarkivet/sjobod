@@ -29,6 +29,7 @@ from catalog.services import clone_ending_records, request_lease
 from catalog.services.clone_ending_records import CloneEnding, EndingIntent, FiledEnding
 from lakehouse.database import Database
 from lakehouse.problems.ns_errors import TransactionRolledBackError
+from lakehouse.process.log_handler import said
 from lakehouse.records import base_registry, clone_sources, table_rows
 from lakehouse.storage import objectfs
 from lakehouse.storage.options import StorageOptions
@@ -93,7 +94,7 @@ def clear_ending(database: Database, ending: FiledEnding) -> None:
     try:
         database.write_blocking(partial(clone_ending_records.remove, ending=ending))
     except (ServiceUnavailableError, InternalError, TransactionRolledBackError) as exc:
-        log.warning("clone_ending_left_standing", extra={"location": ending.location, "error": f"{type(exc).__name__}: {exc}"[:300]})
+        log.warning("clone_ending_left_standing", extra={"location": ending.location, "error": said(exc)})
 
 
 def refuse_registration_while_ending(database: Database, location: str) -> None:
@@ -149,7 +150,7 @@ def finish(settings: CatalogStore, database: Database, *, digest: str, filing: s
     except _Refused as refused:
         raise InvalidTableStateError(str(refused)) from None
     except _UNREAD as exc:
-        log.error("clone_ending_unfinished", extra={"location": ending.location, "error": f"{type(exc).__name__}: {exc}"[:300]})
+        log.error("clone_ending_unfinished", extra={"location": ending.location, "error": said(exc)})
         raise ServiceUnavailableError(f"the ending could not be finished, and stands for the next finish: {type(exc).__name__}") from exc
     log.info(
         "clone_ending_finished",
