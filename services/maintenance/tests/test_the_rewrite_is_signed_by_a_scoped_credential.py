@@ -5,8 +5,11 @@ Maintenance's own session reads the whole estate, so a pass without a vended cre
 
 import json
 import logging
+import socket
+import time
 import traceback
 from collections.abc import Iterator
+from contextlib import ExitStack, suppress
 from datetime import timedelta
 from pathlib import Path
 
@@ -171,11 +174,31 @@ def test_a_door_that_found_no_such_table_refuses_the_dataset(router: respx.MockR
     assert name in str(caught.value) and _TABLE in str(caught.value), str(caught.value)
 
 
-def test_an_unreachable_catalog_stops_the_dataset_for_the_next_tick(router: respx.MockRouter) -> None:
-    _door(router).mock(side_effect=httpx.ConnectError("no route to host"))
+@pytest.fixture
+def unanswering_catalog() -> Iterator[str]:
+    """A catalog's address that leaves every new connection unanswered: Linux drops a SYN while the accept queue is full."""
+    with ExitStack() as stack:
+        listener = stack.enter_context(socket.create_server(("127.0.0.1", 0), backlog=0))
+        address = listener.getsockname()
+        with suppress(TimeoutError):
+            while True:
+                stack.enter_context(socket.create_connection(address, timeout=0.2))
+        yield f"http://127.0.0.1:{address[1]}"
+
+
+def test_a_catalog_that_never_takes_the_connection_is_given_up_long_before_its_answer_would_be(
+    unanswering_catalog: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The grant census is waited for 5 s past the catalog's request deadline."""
+    monkeypatch.setattr(credentials, "_CONNECT_SECONDS", 0.2)
+    settings = MaintenanceSettings(MAINTENANCE_CATALOG_URL=unanswering_catalog, MAINTENANCE_CATALOG_REQUEST_DEADLINE_S=0.1)
+    asked_at = time.monotonic()
 
     with pytest.raises(VendUndecided, match="could not be asked"):
-        credentials.PassVends().write_options_for(_URI, _settings(), table_id=_TABLE)
+        credentials.grant_census(settings)
+
+    waited = time.monotonic() - asked_at
+    assert waited < 2.5, f"the connection was waited for {waited:.1f} s"
 
 
 def test_a_pass_holding_no_vend_writes_nothing_whatever_it_finds(tmp_path: Path) -> None:

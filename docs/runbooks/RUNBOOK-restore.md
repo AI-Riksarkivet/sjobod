@@ -206,5 +206,6 @@ ids, maintenance's audit reports nothing new, and no catalog or maintenance pod 
 - Drive one read (`GET /api/catalog/management/v1/commit-events?limit=1`, and `GET /api/catalog/management/v1/table/<name>/downstream` for a table you
   know has derived tables) to confirm provenance resolves against the restored data.
 - Read maintenance's next audit (`reconcile_clean` or `reconcile_drift` in its log): a finding it did not report before
-  the restore names what the restore point left (§ The restore point).
+  the restore names what the restore point left (§ The restore point). An audit that began before the catalog was up
+  names what it could not check under `unavailable`: read the one after it.
 - See [RUNBOOK-oncall.md](RUNBOOK-oncall.md) for the failure modes you may hit during recovery.

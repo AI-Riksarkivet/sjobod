@@ -53,8 +53,8 @@ class DiagnosticFormatter(logging.Formatter):
     """
 
     @override
-    def format(self, record: logging.LogRecord) -> str:
-        line = super().format(record)
+    def formatMessage(self, record: logging.LogRecord) -> str:
+        line = super().formatMessage(record)
         diagnostics = " ".join(f"{name}={value!r}" for name, value in vars(record).items() if name not in _AMBIENT_RECORD_FIELDS)
         return f"{line} {diagnostics}" if diagnostics else line
 

@@ -16,7 +16,7 @@ from lakehouse.process.log_handler import setup_logging
 
 #: The loggers these tests move: the root, the lakehouse's own packages and a third-party library's.
 _TOUCHED = ("", "catalog", "maintenance", "lakehouse", "botocore")
-_TIMESTAMP = re.compile(r"^\S+ \S+ ")
+_TIMESTAMP = re.compile(r"^\d\S+ \S+ ")
 
 
 @pytest.fixture(autouse=True)
@@ -28,7 +28,9 @@ def _restore_logging() -> Iterator[None]:
         logging.getLogger(name).handlers, logging.getLogger(name).level = handlers, level
 
 
-def _stdout_after(record: tuple[str, int], *, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+def _stdout_after(
+    record: tuple[str, int], *, monkeypatch: pytest.MonkeyPatch, error: Exception | None = None, fields: dict[str, object] | None = None
+) -> list[str]:
     """The lines `record` (logger name, level) writes after the setup, without timestamps and padding."""
     stream = io.StringIO()
     monkeypatch.setattr("sys.stdout", stream)
@@ -37,16 +39,20 @@ def _stdout_after(record: tuple[str, int], *, monkeypatch: pytest.MonkeyPatch) -
     setup_logging()
 
     name, level = record
-    logging.getLogger(name).log(level, "canary")
+    logging.getLogger(name).log(level, "canary", exc_info=error, extra=fields)
     for handler in logging.getLogger().handlers:
         handler.flush()
     return [" ".join(_TIMESTAMP.sub("", line).split()) for line in stream.getvalue().splitlines()]
 
 
-def test_a_service_module_record_reaches_stdout_at_the_default_level(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_service_module_record_reaches_stdout_at_the_default_level_with_its_fields_before_its_exception(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SJOBOD_LOG_LEVEL", raising=False)
 
-    assert _stdout_after(("catalog.api.events_relay", logging.INFO), monkeypatch=monkeypatch) == ["INFO catalog.api.events_relay [-] — canary"]
+    lines = _stdout_after(
+        ("catalog.api.events_relay", logging.INFO), monkeypatch=monkeypatch, error=ValueError("no route to host"), fields={"source": "fga:tuples", "tries": 2}
+    )
+
+    assert lines == ["INFO catalog.api.events_relay [-] — canary source='fga:tuples' tries=2", "ValueError: no route to host"]
 
 
 @pytest.mark.parametrize(
