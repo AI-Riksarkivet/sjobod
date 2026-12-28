@@ -1,4 +1,4 @@
 # The commit `make schema-compat` and `make upgrade-from-previous` upgrade from, moved by hand when a release candidate is
 # cut. Both read it from this clone's history, so a shallow clone cannot run them.
 previous:
-  sha: 3c3222340b4a73d44a7f9a91bd39b3cb46fa4b84
+  sha: 9921b3d0d53d83405aa90be4e7a34d6feaace6aa
