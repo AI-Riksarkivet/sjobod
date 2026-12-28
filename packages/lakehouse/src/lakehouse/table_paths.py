@@ -5,7 +5,11 @@ keeps the dataset there, but the `dir` namespace writes the table's reservation 
 (pylance 13.0.0). The two are the same place for a name that needs no escaping.
 """
 
+import pyarrow.fs as pafs
+
 from lakehouse.lancekit.base_refs import decoded_path, normalise, store_of
+from lakehouse.lancekit.manifest_names import committed_version
+from lakehouse.storage.objectfs import fs_and_base
 from lakehouse.storage.options import StorageOptions
 from lakehouse.storage.stored_objects import StoredObject, list_under
 
@@ -32,7 +36,22 @@ def objects_at(location: str, storage_options: StorageOptions) -> list[StoredObj
     return list(found.values())
 
 
+def holds_a_version(location: str, storage_options: StorageOptions) -> bool:
+    """Whether the table at `location` has a committed version. One that has none is only declared.
+
+    Ask here and never the `dir` backend, whose own answer is wrong in two cases (pylance 13): it finds no storage for a
+    table at a nested or non-ASCII path, and it counts a staged manifest that was never committed.
+
+    Raises:
+        OSError: The store did not answer.
+    """
+    fs, base = fs_and_base(store_place(location), storage_options)
+    listed = fs.get_file_info(pafs.FileSelector(f"{base}/_versions", allow_not_found=True))
+    return any(info.type == pafs.FileType.File and committed_version(info.base_name) is not None for info in listed)
+
+
 __all__ = [
+    "holds_a_version",
     "objects_at",
     "spellings",
     "store_place",

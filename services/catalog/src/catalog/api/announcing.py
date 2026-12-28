@@ -68,6 +68,7 @@ from lakehouse.lancekit.lance_session import open_dataset
 from lakehouse.process.log_handler import said
 from lakehouse.records import table_rows, trash, warehouse_records
 from lakehouse.storage.options import StorageOptions
+from lakehouse.table_paths import holds_a_version
 
 
 log = logging.getLogger(__name__)
@@ -541,7 +542,7 @@ class Announcer:
             LocationUnreadError: The store did not answer.
         """
         so = self._settings.storage_options(plane="data")
-        if not _read_or_absent(partial(table_objects.holds_a_version, location, so), absent=False, reading=location, so=so):
+        if not _read_or_absent(partial(holds_a_version, location, so), absent=False, reading=location, so=so):
             return False
         if attempt is None:
             return True

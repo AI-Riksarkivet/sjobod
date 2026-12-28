@@ -21,11 +21,12 @@ from catalog.api import events_relay, name_steps, owed_steps
 from catalog.api.authz import object_grants
 from catalog.api.ticks import Tick
 from catalog.api.v1.endpoints import table_declare
-from catalog.core import native, table_objects
+from catalog.core import native
 from catalog.core.config import get_settings
 from catalog.services import table_claims, table_rows
 from catalog.services.request_lease import LEASE
 from catalog.services.tables import creation, registering
+from lakehouse import table_paths
 from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE, encode_arrow_stream
 from lakehouse.governed import fga_writes
 from lakehouse.naming import UUID_PROPERTY
@@ -344,7 +345,7 @@ def test_a_create_whose_rows_the_store_does_not_answer_for_is_left_for_the_next_
         raise OSError("the store did not answer the listing")
 
     with pytest.MonkeyPatch.context() as failing:
-        failing.setattr(table_objects, "dataset_fs", _unanswered)
+        failing.setattr(table_paths, "fs_and_base", _unanswered)
         _settled_by_the_catalog(estate, catalog_database)
 
     rows = estate.catalog.post(f"/v1/table/{table}/count_rows", json={})

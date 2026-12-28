@@ -67,6 +67,7 @@ from lakehouse.records import base_registry
 from lakehouse.records.committed_files import CommittedFiles
 from lakehouse.storage.options import StorageOptions
 from lakehouse.storage.outage import reads_as_store_outage
+from lakehouse.table_paths import holds_a_version
 
 
 if TYPE_CHECKING:
@@ -195,7 +196,7 @@ def _latest_version(location: str, so: StorageOptions) -> int:
     except (OSError, ValueError) as exc:
         if reads_as_store_outage(exc):
             raise ServiceUnavailableError("the object store did not answer reading the table's latest version") from exc
-        if table_objects.holds_a_version(location, so):
+        if holds_a_version(location, so):
             raise InternalError("commit refused: the table's latest committed version cannot be opened, so no commit can follow it") from exc
         return 0
 

@@ -171,7 +171,7 @@ table's), that carries a label asks what labelling asks.
 
 A vend whose table cannot be opened is refused, never read as unlabelled (`vending._open_vended_main`): an outage
 answers 503 (code 17) and a committed version that does not open 500 (code 18); only a table holding no committed
-version (`table_objects.holds_a_version`) has no labels. Pinned by
+version (`table_paths.holds_a_version`) has no labels. Pinned by
 `services/catalog/tests/test_a_classified_column_is_never_vended_raw.py`. Nothing here judges a copy made outside the
 catalog by a writer who reads the column.
 

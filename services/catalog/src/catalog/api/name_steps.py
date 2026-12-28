@@ -34,7 +34,7 @@ from catalog.api.dependencies import Resolver, app_wire, get_fga_client, namespa
 from catalog.api.ticks import Tick
 from catalog.core import native
 from catalog.core.config import Settings
-from catalog.core.table_objects import RESERVED_MARKER, delete_table_object, holds_a_version
+from catalog.core.table_objects import RESERVED_MARKER, delete_table_object
 from catalog.services import object_endings, table_claims, table_rows
 from catalog.services.table_claims import ResolvedTable
 from catalog.services.tables import registering
@@ -46,6 +46,7 @@ from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.process.log_handler import said
 from lakehouse.records import base_registry, data_directories
 from lakehouse.records.table_rows import TableRow, claimed_path
+from lakehouse.table_paths import holds_a_version
 
 
 log = logging.getLogger(__name__)

@@ -32,7 +32,7 @@ from catalog.api.authz import door_gates, hierarchy, object_grants, write_doors
 from catalog.api.authz.context import AuthzContext
 from catalog.api.dependencies import Resolver, declared_base_judge, door_commit_filer, governed_storage
 from catalog.api.security import actor_of
-from catalog.core import encoding, native, provenance_guard, run_context, table_objects
+from catalog.core import encoding, native, provenance_guard, run_context
 from catalog.core.base_judge import BaseJudge
 from catalog.core.config import Settings
 from catalog.core.formats import reject_unsupported_properties
@@ -49,6 +49,7 @@ from lakehouse.database import Database
 from lakehouse.events.control_events import CatalogControlEvent
 from lakehouse.governed import fga_ids
 from lakehouse.storage.options import StorageOptions
+from lakehouse.table_paths import holds_a_version
 
 
 log = logging.getLogger(__name__)
@@ -300,7 +301,7 @@ async def _planned(resolver: Resolver, segments: list[str], *, root: str, so: St
             location=f"{root.rstrip('/')}/{minted}",
             landed=NameResolves(segments=segments, uuid=minted, written=True, attempt=uuid4().hex),
         )
-    elif standing.uuid is not None and not await run_in_threadpool(table_objects.holds_a_version, standing.location, so):
+    elif standing.uuid is not None and not await run_in_threadpool(holds_a_version, standing.location, so):
         planned = _Planned(
             uuid=standing.uuid,
             minted=None,

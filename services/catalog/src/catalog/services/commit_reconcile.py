@@ -19,7 +19,7 @@ from lance_namespace import InvalidInputError
 from pydantic import BaseModel, ConfigDict
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from catalog.core import lineage_emit, run_context, table_objects
+from catalog.core import lineage_emit, run_context
 from catalog.core.config import Settings
 from catalog.services import commit_rows, managed_versions, provenance
 from catalog.services.tables import commits, versions
@@ -33,7 +33,7 @@ from lakehouse.process.log_handler import said
 from lakehouse.records.governed_objects import hold_standing
 from lakehouse.storage import stored_objects
 from lakehouse.storage.options import StorageOptions
-from lakehouse.table_paths import store_place
+from lakehouse.table_paths import holds_a_version, store_place
 
 
 log = logging.getLogger(__name__)
@@ -160,7 +160,7 @@ def _heads_of(location: str, so: StorageOptions) -> dict[str, int]:
     Also empty when pylance refuses the dataset's feature flags, because `table_bases.judge_registered_table` refuses it
     with the right error.
     """
-    if not table_objects.holds_a_version(location, so):
+    if not holds_a_version(location, so):
         return {}
     try:
         dataset = open_dataset(location, storage_options=so.in_clear() or None, session=fresh_session())
@@ -477,7 +477,7 @@ def reconcile_table(
     Raises:
         ServiceUnavailableError: The catalog's database did not answer. No mark moved and no author was forgotten.
     """
-    if not table_objects.holds_a_version(location, so):
+    if not holds_a_version(location, so):
         return TableReconcile()
     marks = database.read_blocking(partial(commit_rows.read_marks, table_uuid=table_uuid))
     root = open_dataset(location, storage_options=so.in_clear() or None, session=fresh_session())

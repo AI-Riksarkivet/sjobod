@@ -55,7 +55,7 @@ from catalog.api.security import Caller, CurrentToken, actor_of, record_actor_of
 from catalog.api.sjobod_params import SjobodFlag
 from catalog.api.table_announcements import table_event, table_marker
 from catalog.api.table_credentials import store_address, vend_on_spec_door
-from catalog.core import json_arrow, native, table_objects
+from catalog.core import json_arrow, native
 from catalog.core.identifiers import UUID_PROPERTY, parse_identifier, reconcile_body_id, rename_destination
 from catalog.core.lineage_emit import (
     DEREGISTER_TABLE,
@@ -86,6 +86,7 @@ from lakehouse.lancekit.features import CREATE_FORMAT, table_file_format
 from lakehouse.naming import uuid_of
 from lakehouse.records import maintenance_outcomes
 from lakehouse.storage.options import StorageOptions
+from lakehouse.table_paths import holds_a_version
 
 
 log = logging.getLogger(__name__)
@@ -253,7 +254,7 @@ def _describe(
         if response.location and load_detailed_metadata:
             _load_or_judge_declared(response, table, so, pinned=pinned)
         elif response.location and check_declared:
-            response.is_only_declared = not table_objects.holds_a_version(response.location, so)
+            response.is_only_declared = not holds_a_version(response.location, so)
     except Exception:
         table.require_named()
         raise
@@ -278,7 +279,7 @@ def _load_or_judge_declared(response: DescribeTableResponse, table: DoorTable, s
         try:
             dataset = open_resolved_dataset_unchecked(table.location, so, table.segments)
         except TableNotFoundError:
-            if table_objects.holds_a_version(str(response.location), so):
+            if holds_a_version(str(response.location), so):
                 raise
             response.is_only_declared = True
             # The file format the table's first version must be written in.

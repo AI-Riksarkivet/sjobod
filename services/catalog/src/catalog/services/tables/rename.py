@@ -16,13 +16,14 @@ from lance_namespace import (
 from pydantic import BaseModel, ConfigDict, SkipValidation
 
 from catalog.core.identifiers import rename_destination
-from catalog.core.table_objects import holds_a_version, relative_location
+from catalog.core.table_objects import relative_location
 from catalog.services import request_lease, table_claims
 from catalog.services.tables.creation import existing_location
 from lakehouse.database import Database
 from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.process.log_handler import said
 from lakehouse.storage.options import StorageOptions
+from lakehouse.table_paths import holds_a_version
 
 
 __all__ = [

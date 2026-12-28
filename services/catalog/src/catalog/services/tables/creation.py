@@ -46,7 +46,7 @@ from catalog.core.lance_refusals import write_schema_errors
 from catalog.core.modes import CreateMode
 from catalog.core.namespace import disarm_commit_path_cleanup
 from catalog.core.provenance_stamp import declare_dataset_id
-from catalog.core.table_objects import RESERVED_MARKER, dataset_fs, delete_table_object, holds_a_version
+from catalog.core.table_objects import RESERVED_MARKER, dataset_fs, delete_table_object
 from catalog.services import commit_attempts, commit_rows, committed_files, contracts, table_bases, table_claims, table_rows
 from catalog.services.commit_attempts import Ending, WrittenBy
 from catalog.services.tables.commits import commit_stamped, forget_unlanded_author, writing_data
@@ -64,6 +64,7 @@ from lakehouse.records import committed_files as recorded_files
 from lakehouse.storage.errors import store_call
 from lakehouse.storage.options import StorageOptions, object_client, on_s3
 from lakehouse.storage.uri import s3_object
+from lakehouse.table_paths import holds_a_version
 
 
 __all__ = [

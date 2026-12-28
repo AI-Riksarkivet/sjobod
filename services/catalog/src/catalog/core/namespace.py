@@ -31,7 +31,6 @@ from catalog.core.config import CatalogMaintenanceSettings, Settings, StorePlane
 from catalog.core.identifiers import MAX_S3_KEY_BYTES
 from catalog.core.lance_refusals import malformed_ref
 from catalog.core.store_endpoint import require_estate_store
-from catalog.core.table_objects import holds_a_version
 from lakehouse.lancekit import auto_cleanup, branch_layout
 from lakehouse.lancekit.absence import reads_as_absent
 from lakehouse.lancekit.features import (
@@ -51,6 +50,7 @@ from lakehouse.records.clone_sources import CloneReference, clone_reference
 from lakehouse.storage.credential import S3KeyPair
 from lakehouse.storage.options import StorageOptions
 from lakehouse.storage.outage import reads_as_store_outage
+from lakehouse.table_paths import holds_a_version
 
 
 if TYPE_CHECKING:

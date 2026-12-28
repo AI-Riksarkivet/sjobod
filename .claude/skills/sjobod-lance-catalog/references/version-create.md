@@ -28,7 +28,7 @@ turn; a version beyond the next answers 400.
 A read the judgment needs that the store cannot serve answers 503 code 17, in Lance's dialect and pyarrow's alike
 (`lakehouse.storage.outage`), never the 400 code 13 a stock client drops as its own malformed commit, and an outage
 once the version may have been written answers 500 (`CommitOutcomeUnknownError`, `table_claims._written_final`), since
-a 503 says nothing was applied; only a ref `table_objects.holds_a_version` finds holding no committed version follows
+a 503 says nothing was applied; only a ref `table_paths.holds_a_version` finds holding no committed version follows
 version 0, and one whose latest committed version does not open answers 500 code 18
 (`lance_docs/ns_catalog/namespace/operations/errors.md`).
 
