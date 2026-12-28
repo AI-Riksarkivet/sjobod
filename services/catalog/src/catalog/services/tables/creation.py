@@ -55,6 +55,7 @@ from lakehouse.database import Database
 from lakehouse.lancekit.base_refs import decoded_path
 from lakehouse.lancekit.features import CREATE_FILE_VERSION, CREATE_FORMAT, manifest_base_path_refs
 from lakehouse.lancekit.lance_session import open_dataset
+from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.problems.ns_errors import CommitOutcomeUnknownError, PartiallyAppliedError
 from lakehouse.process.log_handler import said
 from lakehouse.process.supervision import is_fault
@@ -341,7 +342,7 @@ def declare_table(
         PartiallyAppliedError: The table was recorded, then refused, and could not be removed.
     """
     if len(segments) < 2:
-        raise InvalidInputError(f"table {segments!r} names no namespace; a table the catalog makes lives in one")
+        raise InvalidInputError(f"table {CATALOG_DELIMITER.join(segments)!r} names no namespace; a table the catalog makes lives in one")
     minted = table_uuid or str(uuid.uuid4())
     location = f"{root.rstrip('/')}/{minted}"
     owed: table_claims.Marked | None = None

@@ -202,7 +202,7 @@ async def describe_table(
     if vend_credentials is not False and response.location:
         table_uuid = uuid_of(response.properties)
         if table_uuid is None:
-            raise InternalError(f"table {segments} answers no uuid, so no credential can be vended for it")
+            raise InternalError(f"table {fga_ids.canonical_object_id(segments)} answers no uuid, so no credential can be vended for it")
         vended = await vend_on_spec_door(
             table.namespace,
             context=context,
