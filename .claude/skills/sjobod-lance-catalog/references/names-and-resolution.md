@@ -248,6 +248,32 @@ from its rows in one statement (`objects.listed_tables`), a namespace's from one
 Grant, review and access answers carry `object` (the uuid object) and `name`; a control event's `object_id` is the
 uuid object with `object_name` beside it.
 
+## The figures of many tables
+
+`POST /management/v1/tables/figures` (`catalog.api.table_figures`) answers the size, the rows and the last change of up to
+100 tables named in its body. It reads the rows of all the names in one statement. A name one settled row holds is that
+row's table and a name no row holds is `not_found`, neither asking the store; only a name whose row owes a step, or that
+two rows hold, is resolved in its warehouse's index by itself. It asks `can_get_metadata` on all of them in one batch, and
+opens each table it may show once, at most `MOST_READ_AT_ONCE` (4) at a time. A replica serves one such request at a time
+while nine wait (`load_shed.figures_turns`), and refuses one more 429: the opens share the thread pool and the interpreter
+with every other door. It opens with `DoorTable.open_before_held` and answers nothing it read until `require_held_as` has passed
+on rows read afterwards, all in one statement, so the uuid it asked OpenFGA about is the table it read. The recorded sizes
+are one statement too (`sizes.sizes_of`), and the newest version's time and rows come off the manifest the open loaded
+(`versions.opened_version`), so no version is listed.
+
+A hidden and an absent table are both `not_found`, and so is one whose warehouse is deleted during the request, and one
+whose row owes a step while its store can never tell whether the name opens it (logged as `table_figures_unresolved`; the
+table listings leave it out too). A table is `declared` only where the open's failure says that no version is there
+(`reads_as_absent`) and the database knows of none it held (`commit_rows.known_to_hold_versions`): no row of it in
+`sjobod.committed_files`, and none in `sjobod.commit_marks`, which a register writes for the versions it finds. With
+either, its files are gone and it is `unreadable`; a register of a location that holds no dataset leaves neither. A door
+that writes records its files before its version lands, so a declared table may be `unreadable` during its first commit,
+and a table whose record failed stays `declared`. A table is `unreadable` too where the store can never tell
+(`table_pages.store_can_never_tell`) or Lance panics on its manifest; an outage is a 503.
+
+A request keeps its turn until its reads have ended, also when one of them fails or its client leaves: a thread cannot be
+stopped. One whose client left while it waited reads nothing.
+
 ## The decision door
 
 A check-only service asks the decision door's `/management/v1/decisions/check` about objects by uuid, or about

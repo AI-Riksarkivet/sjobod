@@ -149,7 +149,7 @@ not fit (400).
 
 Every raised 503 (code 17) is answered with `Retry-After: 5` and the detail "Service Unavailable" (a 5xx's redacted
 detail is its status in words), the catalog's database's outage among them (ADR 0230 §12), and every raised
-`ThrottlingError` (429, code 21: the commit feed's seats, `catalog.api.load_shed.Seats`) with `Retry-After: 1`
+`ThrottlingError` (429, code 21: the commit feed's seats and the queue for many tables' figures, `catalog.api.load_shed`) with `Retry-After: 1`
 (`ns_errors._HEADERS`). A refusal whose `Retry-After` window differs from its status's (maintenance mode, the signing
 gate) is built, with `envelope.problem_response`, and one answered in a pure-ASGI layer before the app's handlers (the
 write shed) with `envelope.send_problem`; a request past its deadline is answered 503 with none.

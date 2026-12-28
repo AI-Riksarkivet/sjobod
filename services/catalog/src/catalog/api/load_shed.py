@@ -1,13 +1,17 @@
-"""The limits on the bulk writes, by their number and the bytes their rows take, and on the pages of the commit feed one replica serves at once.
+"""The limits on the bulk writes, the pages of the commit feed and the requests for many tables' figures one replica serves at once.
 
 Past a limit the next request is answered 429 with `Retry-After`. A bulk write holds all its rows in memory, so too many
-at once would kill the pod. A page of the feed checks signatures and permissions for hundreds of events, so a few
-followers would slow every other request.
+at once would kill the pod: they are limited by their number and by the bytes those rows take. A page of the feed checks
+signatures and permissions for hundreds of events, so a few followers would slow every other request. So would a few
+requests for figures, which read a manifest a table. Those wait for each other, since a person who opens a list of tables
+is better served by a short wait than by a refusal, and only one past the queue is refused.
 """
 
+import asyncio
 import re
-from collections.abc import Generator
-from contextlib import contextmanager
+from collections.abc import AsyncGenerator, Generator
+from contextlib import asynccontextmanager, contextmanager
+from typing import Final
 
 from lance_namespace import ThrottlingError
 from opentelemetry import metrics
@@ -131,3 +135,50 @@ def commit_feed_seats(limit: int) -> Seats:
         in_flight=_pages_in_flight,
         refusal="the catalog is serving as many pages of the commit feed as it allows at once; retry after Retry-After",
     )
+
+
+class Turns:
+    """At most `at_once` requests of one kind at once, in the order they came. The rest of those `seats` holds wait."""
+
+    def __init__(self, at_once: int, *, seats: Seats) -> None:
+        self._turn = asyncio.Semaphore(at_once)
+        self._seats = seats
+
+    @asynccontextmanager
+    async def taken(self) -> AsyncGenerator[None]:
+        """Wait for a turn and hold it for the block. Take it while holding no database connection.
+
+        Raises:
+            ThrottlingError: Every seat is taken, answered 429 with `Retry-After`.
+        """
+        with self._seats.seated():
+            async with self._turn:
+                yield
+
+
+#: Reading manifests is mostly the interpreter's work, which one request fills. Measured with ten requests for 100 tables of
+#: 2,000 files each: two at once finished no sooner than one, and another table's size took five times as long meanwhile.
+_FIGURES_AT_ONCE: Final = 1
+_FIGURES_WAITING: Final = 9
+
+_figures_shed = _meter.create_counter(
+    "catalog.table_figures.shed",
+    unit="{request}",
+    description="Requests for the figures of many tables answered 429 because as many as the replica allows were waiting.",
+)
+_figures_in_flight = _meter.create_up_down_counter(
+    "catalog.table_figures.in_flight",
+    unit="{request}",
+    description="Requests for the figures of many tables one replica is serving now or has waiting.",
+)
+
+
+def figures_turns() -> Turns:
+    """The turns of the requests for the figures of many tables on one replica."""
+    seats = Seats(
+        _FIGURES_AT_ONCE + _FIGURES_WAITING,
+        shed=_figures_shed,
+        in_flight=_figures_in_flight,
+        refusal="as many requests for the figures of tables are waiting as the catalog allows; retry after Retry-After",
+    )
+    return Turns(_FIGURES_AT_ONCE, seats=seats)

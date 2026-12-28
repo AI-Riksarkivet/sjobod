@@ -13697,6 +13697,80 @@
         "title": "TableExistsRequest",
         "type": "object"
       },
+      "TableFigures": {
+        "description": "What was read of one table. `size`, `rows` and `committed_at` are present only when `state` is `read`.\n\n`rows` is absent also where Lance recorded no count. `state` is one of:\n\n- `read`: the figures are main's latest version's.\n- `declared`: the table holds no version, and the catalog knows of none it ever held.\n- `unreadable`: the table exists and its figures cannot be read: its store refuses the catalog or is gone, its files are\n  damaged or gone, its warehouse is deactivated, or it changed during the request.\n- `not_found`: no table has the name, or the caller may not see it. Also where a create, a drop or another change of the\n  name was left unfinished and the store that tells whether the name holds a table refuses the catalog or is gone.",
+        "properties": {
+          "committed_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Committed At"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "rows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rows"
+          },
+          "size": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TableSize"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "enum": [
+              "read",
+              "declared",
+              "unreadable",
+              "not_found"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "state"
+        ],
+        "title": "TableFigures",
+        "type": "object"
+      },
+      "TableFiguresListing": {
+        "description": "The figures of the tables asked about: one entry for each name, in the order asked.",
+        "properties": {
+          "tables": {
+            "items": {
+              "$ref": "#/components/schemas/TableFigures"
+            },
+            "title": "Tables",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tables"
+        ],
+        "title": "TableFiguresListing",
+        "type": "object"
+      },
       "TableFileFormat": {
         "description": "The data file version and row id setting that a writer's files must match.",
         "properties": {
@@ -13954,6 +14028,26 @@
           "manifest_path"
         ],
         "title": "TableVersion",
+        "type": "object"
+      },
+      "TablesNamed": {
+        "additionalProperties": false,
+        "description": "The tables asked about, each by its full name (`<warehouse>$<namespace>$<table>`).",
+        "properties": {
+          "tables": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Tables",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tables"
+        ],
+        "title": "TablesNamed",
         "type": "object"
       },
       "TagContents": {
@@ -28313,6 +28407,101 @@
           }
         ],
         "summary": "Search Tables",
+        "tags": [
+          "table-search"
+        ]
+      }
+    },
+    "/management/v1/tables/figures": {
+      "post": {
+        "description": "The size, the number of rows and the last change of up to 100 tables.\n\n`size` is what `GET /management/v1/table/{id}/size` answers for the table, and `rows` and `committed_at` are the `rows`\nand `timestamp` of the newest version its history lists. They need `can_get_metadata` on the table. One the caller may\nnot see is answered `not_found`, as one that does not exist, and a table that cannot be read is answered `unreadable`:\nneither fails the others. A store, a database or an authorization service that does not answer fails the request with\n503. A replica serves one of these requests at a time while up to nine wait, and refuses one more 429 with\n`Retry-After`.",
+        "operationId": "ReadTableFigures",
+        "parameters": [
+          {
+            "description": "The separator used in the identifier. Must be `$`, the default; any other is refused with 400.",
+            "in": "query",
+            "name": "delimiter",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The separator used in the identifier. Must be `$`, the default; any other is refused with 400.",
+              "title": "Delimiter"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TablesNamed"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TableFiguresListing"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service Unavailable",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Table Figures",
         "tags": [
           "table-search"
         ]

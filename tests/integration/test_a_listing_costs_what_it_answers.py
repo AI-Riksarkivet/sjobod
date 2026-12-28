@@ -20,6 +20,7 @@ from catalog.api import timers
 from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE
 from lakehouse.process.health import HealthWatch
 from tests import seeding
+from tests.database_statements import statements_naming
 from tests.governed_catalog import ROWS, GovernedCatalog, governed_catalog_app
 from tests.integration.store_requests import CountedStore, counted
 from tests.postgres_server import PostgresDatabase
@@ -68,6 +69,7 @@ def _listed(catalog: GovernedCatalog, path: str, key: str, names: list[str]) -> 
     asked: dict[str, dict[str, Any]] = {
         _DECIDES: {"user": "dex~alice", "relation": "can_read_data", "tables": names},
         _SELF_VIEW: {"items": [{"kind": "table", "id": name, "relations": ["can_drop"]} for name in names]},
+        _FIGURES: {"tables": names},
     }
     if path in asked:
         return len(catalog.ok(path, "alice", json=asked[path])[key])
@@ -80,6 +82,7 @@ _ONE_TABLE: Final = f"/v1/table/{TABLES}${{}}/create"
 #: Leaves out the tables never written to, which only each table's storage tells.
 _WRITTEN: Final = "?include_declared=false"
 _DECIDES, _SELF_VIEW = "/management/v1/decisions/check", "/management/v1/access/my-permissions"
+_FIGURES: Final = "/management/v1/tables/figures"
 
 
 @pytest.mark.parametrize(
@@ -92,6 +95,7 @@ _DECIDES, _SELF_VIEW = "/management/v1/decisions/check", "/management/v1/access/
         pytest.param(f"/v1/table{_WRITTEN}&limit=2", "tables", _ONE_TABLE, [2, 2], 0, id="every-warehouses-written-tables"),
         pytest.param(_DECIDES, "tables", _ONE_TABLE, [2, 10], 0, id="a-decision-on-tables-by-name"),
         pytest.param(_SELF_VIEW, "results", _ONE_TABLE, [2, 10], 0, id="the-callers-permissions-on-tables-by-name"),
+        pytest.param(_FIGURES, "tables", _ONE_TABLE, [2, 10], 8, id="the-figures-of-tables-by-name"),
     ],
 )
 def test_a_door_asks_the_store_only_what_its_answer_depends_on_when_more_tables_or_namespaces_stand(  # noqa: PLR0913 — the catalog and the case
@@ -112,6 +116,61 @@ def test_a_door_asks_the_store_only_what_its_answer_depends_on_when_more_tables_
         asked.append(len(store.taken()))
 
     assert (found, asked[1] - asked[0]) == (answered, more), asked
+
+
+def test_the_figures_of_ten_tables_ask_openfga_and_the_database_as_often_as_those_of_two(
+    on_a_counted_store: tuple[GovernedCatalog, CountedStore], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    catalog, _ = on_a_counted_store
+    names = [f"{TABLES}$o{number}" for number in range(10)]
+    for name in names:
+        catalog.create_table("alice", name)
+    batches: list[int] = []
+    batch_check = OpenFgaClient.batch_check
+
+    async def counting(client: OpenFgaClient, body: Any, options: Any = None) -> Any:  # noqa: ANN401 — the SDK call's own arguments
+        batches.append(len(body.checks))
+        return await batch_check(client, body, options)
+
+    async def alone(_client: OpenFgaClient, body: Any, _options: Any = None) -> None:  # noqa: ANN401 — the SDK call's own arguments
+        pytest.fail(f"asked about one object alone: {body.object}")
+
+    monkeypatch.setattr(OpenFgaClient, "batch_check", counting)
+    monkeypatch.setattr(OpenFgaClient, "check", alone)
+    _listed(catalog, _FIGURES, "tables", names)
+
+    statements = []
+    batches.clear()
+    for asked in (names[:2], names):
+        with statements_naming("") as ran:
+            _listed(catalog, _FIGURES, "tables", asked)
+        statements.append([each.statement for each in ran])
+
+    assert batches == [2, 10]
+    assert statements[1] == statements[0]
+
+
+def test_the_figures_of_names_no_table_holds_ask_the_store_nothing(on_a_counted_store: tuple[GovernedCatalog, CountedStore]) -> None:
+    catalog, store = on_a_counted_store
+    names = [f"{TABLES}$absent{number}" for number in range(10)]
+    store.taken()
+
+    answer = catalog.ok(_FIGURES, "alice", json={"tables": names})
+
+    assert (answer["tables"], store.taken()) == ([{"name": name, "state": "not_found"} for name in names], [])
+
+
+def test_figures_are_refused_and_no_table_called_unreadable_while_the_store_does_not_answer(
+    on_a_counted_store: tuple[GovernedCatalog, CountedStore], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    catalog, store = on_a_counted_store
+    catalog.create_table("alice", f"{TABLES}$t")
+    monkeypatch.setattr(catalog.client._transport, "raise_server_exceptions", False)
+
+    with store.answering_unavailable(lambda _request: True):
+        answer = catalog.client.post(_FIGURES, json={"tables": [f"{TABLES}$t"]}, headers=catalog.bearer("alice"))
+
+    assert (answer.status_code, answer.json().get("code")) == (503, 17)
 
 
 @pytest.fixture

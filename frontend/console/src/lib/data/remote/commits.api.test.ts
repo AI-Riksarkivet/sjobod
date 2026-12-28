@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { readRecentCommits, SEATED_ATTEMPTS } from './commits.api';
+import { SEATED_ATTEMPTS } from '#lib/while-busy.ts';
+import { readRecentCommits } from './commits.api';
 
 const THROTTLED = {
 	status: 429,

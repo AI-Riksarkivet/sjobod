@@ -32,10 +32,12 @@ from lakehouse.storage.outage import reads_as_store_outage
 __all__ = [
     "BRANCH_IDENTIFIER_KEY",
     "CommitReadback",
+    "OpenedVersion",
     "branch_identifier",
     "commit_time",
     "identifier_of",
     "identifier_to_commit_to",
+    "opened_version",
     "payload_schema_fields",
     "read_version_and_schema",
     "readback_of",
@@ -301,6 +303,25 @@ def _held(entry: Mapping[str, Any] | None, counted: _Counted) -> int | None:
     """How many of `counted` a version holds. `None` where Lance recorded no count."""
     count = None if entry is None else entry["metadata"].get(counted)
     return None if count is None else int(count)
+
+
+class OpenedVersion(BaseModel):
+    """When a version was committed, and how many rows it holds, `None` where Lance recorded no count."""
+
+    model_config = ConfigDict(frozen=True)
+
+    committed_at: datetime
+    rows: int | None
+
+
+def opened_version(opened: lance.LanceDataset) -> OpenedVersion:
+    """The version `opened` is on, as the table's history gives it.
+
+    `get_version` answers the entry `versions()` has for it from the manifest already loaded, with no read of the store
+    (pylance 15.0.0).
+    """
+    entry = opened.get_version()
+    return OpenedVersion(committed_at=committed_at(entry), rows=_held(entry, "total_rows"))
 
 
 def _changed(by_number: Mapping[int, Mapping[str, Any]], version: int, counted: _Counted) -> int | None:

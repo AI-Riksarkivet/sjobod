@@ -296,6 +296,13 @@ _DOORS: list[_Door] = [
     _Listing(method="GET", route="/management/v1/warehouses", shown={"warehouses": []}),
     _Listing(method="GET", route="/v1/table", shown={"tables": []}),
     _Listing(method="GET", route="/management/v1/tables", shown={"tables": []}),
+    # A table a stranger may not see is answered as one that does not exist.
+    _Listing(
+        method="POST",
+        route="/management/v1/tables/figures",
+        body={"tables": [TABLE]},
+        shown={"tables": [{"name": TABLE, "state": "not_found"}]},
+    ),
     _Listing(method="GET", route="/management/v1/erasures", shown={"obligations": [], "page_token": None}),
     _Listing(method="GET", route="/management/v1/maintenance/due", shown={"tables": [], "page_token": None}),
     # The commit feed, whose every event is judged on the tables it names, on a bus whose stream holds nothing.
