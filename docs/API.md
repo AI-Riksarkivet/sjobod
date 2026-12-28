@@ -103,6 +103,7 @@ removes the wrong rows. The same doors refuse these forms with 400 (code 13), an
 |---|---|
 | text after a whole expression, a bracket closed too early: `a > 0 LIMIT 1` | one expression, joined with `AND` or `OR` |
 | `a IS DISTINCT FROM b AND c` | `(a IS DISTINCT FROM b) AND c` |
+| a cast to a type with a length, a size or a `FORMAT`, which Lance leaves out: `CAST(ts AS STRING FORMAT 'YYYY') = '2024'`, `STRING(2)`, `FLOAT(53)`. `DECIMAL(10, 2)` and `TIMESTAMP(3)` stand | the type alone (`DOUBLE` for `FLOAT(53)`), and a function: `date_part('year', ts) = 2024`, `left(s, 2)` |
 | two lists of values on one column, as `IN` or as chains of `=` or `!=`: `NOT IN .. OR .. NOT IN`, under `NOT`, or holding `NULL` or columns. A test of a float for zero counts as a list. `IN .. OR .. IN`, and in a filter `IN .. AND .. IN` and `NOT IN .. AND .. NOT IN`, stand | one list of the values that stand in both, without `NULL`; `a IS NOT NULL` where none does: `a NOT IN (1, 2) OR a NOT IN (3, 4)` |
 | an `IN` list on a float32 field of a struct, or of a merge's `target` or `source`, of numbers a float32 cannot hold | `x = 0.1 OR x = 0.2` |
 | a time literal finer than the column's unit, or than the time that `to_timestamp_seconds` or `from_unixtime` makes of a column | a literal in whole units |
