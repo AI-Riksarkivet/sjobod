@@ -38,7 +38,7 @@ from maintenance.services.rebuild import RebuildReport, rebuild_tuples
 from maintenance.services.reconcile import CATEGORIES, GrantCensusReader, Reconciled, ReconcileReport, reconcile, reconcile_walking
 from maintenance.services.reconcile import Sources as ReconcileSources
 from maintenance.services.repair import RepairReport, repair_drift
-from maintenance.services.tombstones import Tombstone, sweep_tombstones
+from maintenance.services.tombstones import Tombstone, TombstoneReport, sweep_tombstones
 from maintenance.services.trash_release import release_expired_trash
 
 
@@ -120,17 +120,7 @@ async def _report_and_repair(
     probe = partial(held_by, storage_options=options, database=database)
     swept = await run_in_threadpool(sweep_tombstones, settings, report=report, probe=probe, delete=_clear)
     payload["tombstone_sweep"] = swept.model_dump(mode="json")
-    if swept.swept or swept.refused or swept.failed:
-        log.warning(
-            "tombstone_sweep_result",
-            extra={
-                "dry_run": swept.dry_run,
-                "swept": [f"{s.kind}:{s.id} <- {s.location} ({s.probed_objects} objects)" for s in swept.swept],
-                "refused": [r.model_dump() for r in swept.refused],
-                "capped": swept.capped,
-                "failed": [f.model_dump() for f in swept.failed],
-            },
-        )
+    _log_the_sweep(swept)
     # Needs neither a clean report nor the purge's opt-in, since a release deletes no byte. It comes before the purge,
     # which takes only released records.
     payload["trash_release"] = await _release_expired_trash(settings, database)
@@ -184,6 +174,21 @@ def _log_the_repair(repaired: RepairReport) -> None:
                 "kept_by_the_catalog": [k.model_dump(exclude_none=True) for k in repaired.kept_by_the_catalog],
                 "capped": repaired.capped,
                 "error": repaired.error,
+            },
+        )
+
+
+def _log_the_sweep(swept: TombstoneReport) -> None:
+    """Log the trash records ended, and those kept. A run that found none to end logs nothing."""
+    if swept.swept or swept.refused or swept.failed:
+        log.warning(
+            "tombstone_sweep_result",
+            extra={
+                "dry_run": swept.dry_run,
+                "swept": [f"{s.kind}:{s.id} <- {s.location} ({s.probed_objects} objects)" for s in swept.swept],
+                "refused": [r.model_dump() for r in swept.refused],
+                "capped": swept.capped,
+                "failed": [f.model_dump() for f in swept.failed],
             },
         )
 
