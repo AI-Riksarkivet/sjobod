@@ -1074,10 +1074,10 @@ def _walk_storage(report: ReconcileReport, settings: MaintenanceStore, sources: 
     try:
         fs, _ = fs_and_base(f"s3://{settings.s3_bucket}", settings.storage_options())
     except Exception as exc:  # noqa: BLE001 — a storage failure costs the walk's categories, never the report
-        reason = f"object storage unreachable: {exc}"
+        reason = f"object storage unreachable: {said(exc)}"
         report.unavailable.extend(CategoryUnavailable(category=category, reason=reason) for category in WALK_CATEGORIES)
         report.incomplete.extend(
-            IncompleteScan(source=f"storage:{bucket}", reason=f"the bucket walk could not open object storage: {exc}") for bucket in buckets
+            IncompleteScan(source=f"storage:{bucket}", reason=f"the bucket walk could not open object storage: {said(exc)}") for bucket in buckets
         )
         return
     datasets: list[tuple[str, str]] = []
@@ -1087,7 +1087,7 @@ def _walk_storage(report: ReconcileReport, settings: MaintenanceStore, sources: 
             found = discover_datasets(fs, bucket, max_depth=settings.discovery_max_depth)
         except Exception as exc:
             log.warning("reconcile_bucket_discovery_failed", extra={"bucket": bucket}, exc_info=exc)
-            report.incomplete.append(IncompleteScan(source=f"storage:{bucket}", reason=f"dataset discovery failed: {exc}"))
+            report.incomplete.append(IncompleteScan(source=f"storage:{bucket}", reason=f"dataset discovery failed: {said(exc)}"))
             continue
         walked_buckets.append(bucket)
         datasets.extend((uri, uri.removeprefix("s3://")) for uri in found.uris)
