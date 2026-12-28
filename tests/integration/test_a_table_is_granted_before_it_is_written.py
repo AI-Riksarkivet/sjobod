@@ -20,7 +20,7 @@ from lance_namespace import DropNamespaceResponse, ErrorCode, ServiceUnavailable
 from catalog.api import events_relay, name_steps, owed_steps
 from catalog.api.authz import object_grants
 from catalog.api.ticks import Tick
-from catalog.api.v1.endpoints import tables
+from catalog.api.v1.endpoints import table_declare
 from catalog.core import native, table_objects
 from catalog.core.config import get_settings
 from catalog.services import table_claims, table_rows
@@ -151,7 +151,7 @@ def _a_vend_and_its_undo_failing(monkeypatch: pytest.MonkeyPatch, killed: list[s
             raise ServiceUnavailableError("the store did not answer the drop")
         return call(ns, method, *args, **kwargs)
 
-    monkeypatch.setattr(tables, "vend_on_spec_door", _no_credential)
+    monkeypatch.setattr(table_declare, "vend_on_spec_door", _no_credential)
     monkeypatch.setattr(native, "call", _no_drop)
 
 
@@ -609,9 +609,9 @@ def test_a_create_retried_while_its_first_try_is_running_leaves_a_table_its_name
 @pytest.mark.parametrize(
     ("module", "step", "write"),
     [
-        pytest.param(tables, "vend_on_spec_door", _created, id="its-vend"),
+        pytest.param(table_declare, "vend_on_spec_door", _created, id="its-vend"),
         pytest.param(object_grants, "require_no_drop_above", _created, id="its-parents-check"),
-        pytest.param(tables, "vend_on_spec_door", _committed_by_a_stock_client, id="its-vend-once-a-stock-client-committed"),
+        pytest.param(table_declare, "vend_on_spec_door", _committed_by_a_stock_client, id="its-vend-once-a-stock-client-committed"),
     ],
 )
 def test_a_declaration_that_fails_once_another_request_wrote_the_table_leaves_its_rows(
