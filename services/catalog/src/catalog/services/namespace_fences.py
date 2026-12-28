@@ -8,6 +8,9 @@ the drop or refused.
 A drop into the trash looks for a fence too, since an object cannot be restored into a namespace that is gone. It looks in
 the transaction that marks the object, and a fence waits for that transaction (`keep_out_drops`).
 
+A table that is being renamed has neither of its names for a moment, so a drop that looked at the index then would miss it.
+A fence is therefore refused while a table in the namespace owes a rename.
+
 The fence is raised only on a namespace that is not protected, and no namespace is protected while its fence stands, so
 the row also decides between a drop and a protection. A fence that is not renewed within the request lease no longer
 holds, so a drop whose request died blocks nobody for longer.
@@ -23,7 +26,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, insert
 from sqlmodel import col, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from catalog.services import delete_runs, protections, row_locks
+from catalog.services import delete_runs, protections, row_locks, table_rows
 from lakehouse.database import Database
 from lakehouse.governed import fga_ids
 from lakehouse.records.governed_objects import GovernedObjectRow
@@ -51,7 +54,8 @@ async def raise_fence(database: Database, namespace_uuid: str, *, segments: list
 
     Raises:
         ProtectedContainerError: The namespace is protected and `force` is not set.
-        ConcurrentModificationError: Another request holds the namespace's fence, or a drop has marked it.
+        ConcurrentModificationError: Another request holds the namespace's fence, a drop has marked it, or a table in it is
+            being renamed.
         ServiceUnavailableError: The catalog's database did not answer.
     """
     statement = insert(Row).values(object_uuid=uuid.UUID(namespace_uuid), kind="namespace", cascade_fence=by, cascade_fenced_at=func.now())
@@ -59,13 +63,19 @@ async def raise_fence(database: Database, namespace_uuid: str, *, segments: list
     raised = statement.on_conflict_do_update(index_elements=["object_uuid"], set_={"cascade_fence": by, "cascade_fenced_at": func.now()}, where=free).returning(
         col(Row.object_uuid)
     )
+    canonical = fga_ids.canonical_object_id(segments)
     async with database.writing() as session:
         # Waits for every drop that is moving something out of this namespace into the trash.
         await row_locks.hold_key(session, _drop_key(namespace_uuid))
         if (await session.exec(raised)).first() is not None:
-            return
+            renaming = await table_rows.renaming_beneath(session, canonical)
+            if renaming is None:
+                return
+            raise ConcurrentModificationError(
+                f"cannot drop namespace {canonical}: the rename of table {renaming} is unfinished; retry, and if its request stopped, the catalog "
+                "settles it within about 15 minutes"
+            )
         protected = (await session.exec(select(Row.protected).where(col(Row.object_uuid) == uuid.UUID(namespace_uuid)))).first()
-    canonical = fga_ids.canonical_object_id(segments)
     protections.require_not_protected(protected=bool(protected), kind="namespace", obj_id=canonical, force=force)
     raise ConcurrentModificationError(f"namespace {canonical} is being dropped by another request; retry")
 

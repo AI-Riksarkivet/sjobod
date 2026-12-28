@@ -1024,6 +1024,36 @@ def test_a_cascade_fences_its_namespace_before_it_lists_and_a_refused_cascade_lo
     ), dropped.text
 
 
+@pytest.mark.parametrize(
+    ("ended_by", "body"),
+    [
+        pytest.param("drop", {}, id="a-plain-drop"),
+        pytest.param("drop", {"behavior": "Cascade"}, id="a-cascade"),
+        pytest.param("create", {"mode": "Overwrite"}, id="an-overwrite"),
+    ],
+)
+def test_a_namespace_is_not_dropped_while_a_table_in_it_is_between_its_names(
+    two_connections: PostgresDatabase, estate: Any, monkeypatch: pytest.MonkeyPatch, ended_by: str, body: dict[str, str]
+) -> None:
+    """A rename takes the old name out before it registers the new one, so for a moment the namespace looks empty."""
+    from catalog.core.config import get_settings
+
+    get_settings.cache_clear()
+    _create_table(estate, "lance_catalog$open$t")
+    table = _object(estate, "table", "lance_catalog$open$t")
+    dropped: list[Any] = []
+
+    def _dropped() -> None:
+        with estate.holding((estate.person("alice"), "writer", estate.ESTATE)):
+            dropped.append(_post(estate, f"/v1/namespace/lance_catalog$open/{ended_by}", "alice", json=body))
+
+    _land_before(_Scene(estate, monkeypatch, table, two_connections.url), "register_table", _dropped)
+    renamed = _move(estate, "lance_catalog$open$t", "lance_catalog$open", name="u")
+
+    assert [(each.status_code, each.json().get("code")) for each in dropped] == [(409, ErrorCode.CONCURRENT_MODIFICATION.value)]
+    assert (renamed.status_code, _object(estate, "table", "lance_catalog$open$u")) == (200, table), renamed.text
+
+
 @pytest.mark.parametrize("replacing", [False, True], ids=["a-plain-drop", "an-overwrite"])
 def test_what_arrives_while_an_empty_namespace_is_dropped_is_refused_and_leaves_nothing(
     two_connections: PostgresDatabase, estate: Any, monkeypatch: pytest.MonkeyPatch, replacing: bool

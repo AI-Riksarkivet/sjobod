@@ -41,6 +41,7 @@ __all__ = [
     "record",
     "remove_directories",
     "renames_left_beneath",
+    "renaming_beneath",
     "renew",
     "settle",
     "standing_beneath",
@@ -379,6 +380,12 @@ async def renames_left_beneath(session: AsyncSession, canonical_id: str, *, olde
     left = and_(col(Row.owed_step) == "rename", col(Row.owed_since) < func.statement_timestamp() - older_than)
     found = await session.exec(select(Row).where(_live_beneath(canonical_id), left).order_by(col(Row.name)))
     return [(table_row(row), row.owed_detail) for row in found.all()]
+
+
+async def renaming_beneath(session: AsyncSession, canonical_id: str) -> str | None:
+    """The name of a table beneath `canonical_id` that owes a rename, or `None`. Such a table may have no name in the index."""
+    found = await session.exec(select(func.min(Row.name)).where(_live_beneath(canonical_id), col(Row.owed_step) == "rename"))
+    return found.one()
 
 
 def _live_beneath(canonical_id: str) -> ColumnElement[bool]:
