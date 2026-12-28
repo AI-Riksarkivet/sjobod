@@ -4698,10 +4698,11 @@ export interface paths {
          *     the rows found, and the offset would skip rows that no page has held.
          *
          *     Refused with 400 when `k` is 0 or its rows would exceed the limit, when the filter or an alias reads a column of values
-         *     too large for one request, when the query is not valid, and when it holds a field the operation does not define or two
-         *     options that exclude each other; with 404 when the table, the version or a column the query names does not exist; and
-         *     with 406 for what Lance does not run, and for a branch other than main, which queries do not support. The problem body
-         *     of a query refused for the size of its answer gives the largest `k` that fits as `rows_that_fit`.
+         *     too large for one request, when the text query searches for more texts or characters than one request may hold, when the
+         *     query is not valid, and when it holds a field the operation does not define or two options that exclude each other; with
+         *     404 when the table, the version or a column the query names does not exist; and with 406 for what Lance does not run,
+         *     and for a branch other than main, which queries do not support. The problem body of a query refused for the size of its
+         *     answer gives the largest `k` that fits as `rows_that_fit`.
          */
         post: operations["QueryTable"];
         delete?: never;
