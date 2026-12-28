@@ -22,6 +22,7 @@ from lance_namespace import InvalidInputError
 
 from catalog.core.arrow_fields import children, fields_within, storage_type
 from catalog.core.expression_bounds import LAMBDA_CALLS, QUOTED_PREDICATE_CALLS, Token, lone_literal_or_column, read_tokens
+from lakehouse.process.supervision import is_panic
 
 
 __all__ = ["merge_schema", "misses_cast_values", "refuse_misread_expressions"]
@@ -53,6 +54,7 @@ _ZONE: Final = (
 )
 _ARITHMETIC: Final = "puts arithmetic between numbers beside a small integer column, which overflows in the column's type: write its result"
 _JSON_OR: Final = "holds a JSON path filter with ||, which Lance gets wrong: write one call for each condition and join them with OR"
+_UNPLANNED: Final = "is an expression that Lance fails to plan and gives no reason for: check the arguments of each function and the type of each cast"
 _JSON_LENGTH: Final = "takes the length of a JSON path that matches many values, which Lance does not count: name one array, such as `$.items`"
 
 
@@ -635,11 +637,19 @@ def _planner() -> lance.LanceDataset:
 
 
 def _ends_early(sql: str) -> bool:
-    """Whether Lance's parser stops before the end of the text: it reads the same text in brackets only when it is whole."""
+    """Whether Lance's parser stops before the end of the text: it reads the same text in brackets only when it is whole.
+
+    Raises:
+        _MisreadError: Lance panics on the text.
+    """
     try:
         _ = _planner().scanner(columns={"x": f"({sql})"}).projected_schema
     except (ValueError, OSError) as error:
         return "Error parsing statement" in str(error)
+    except BaseException as error:
+        if not is_panic(error):
+            raise
+        raise _MisreadError(_UNPLANNED) from None
     return False
 
 

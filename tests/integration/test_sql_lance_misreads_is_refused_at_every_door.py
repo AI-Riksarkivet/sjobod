@@ -98,6 +98,14 @@ def _ids(uri: str) -> list[int]:
             _SIGNED_ZERO, ["nullif(f, 0) IS NOT NULL", "nullif(f, 0.0) IS NOT NULL"], "column itself", "f != 0", [1], id="nullif-of-a-zero-with-a-sign"
         ),
         pytest.param(
+            _PRICES,
+            ["price = get_field()", "CAST(price AS DECIMAL(8, -3)) = 1000"],
+            "",
+            "price = 8.55",
+            [0],
+            id="a-mistake-lance-gives-no-reason-for",
+        ),
+        pytest.param(
             _NOTES,
             ["json_exists(note, '$.tags[*] ? (@ == 1 || @ == 2)')"],
             "one call for each",

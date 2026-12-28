@@ -590,7 +590,7 @@ class _Reader:
             built = self._call_with_a_lambda(name)
         else:
             arguments = self._bracket()
-            if not arguments:
+            if not arguments and name != "get_field":
                 built = _Size()
             elif name in QUOTED_PREDICATE_CALLS:
                 built = self._call_with_a_quoted_predicate(name, arguments)
