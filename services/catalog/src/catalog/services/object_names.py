@@ -15,6 +15,7 @@ from catalog.core.identifiers import is_spelled_as_a_uuid
 from catalog.services import manifest_reclaim
 from lakehouse.database import Database
 from lakehouse.governed import fga_ids
+from lakehouse.process.log_handler import said
 from lakehouse.records import namespace_index, table_rows
 
 
@@ -41,7 +42,7 @@ def _table_names(database: Database, tables: set[str]) -> dict[str, str]:
     try:
         held = database.read_blocking(partial(table_rows.of_uuids, table_uuids=tables))
     except LanceNamespaceError as exc:
-        log.warning("object_name_rows_unread", extra={"error": f"{type(exc).__name__}: {exc}"})
+        log.warning("object_name_rows_unread", extra={"error": said(exc)})
         return {}
     return {fga_ids.table_object(uuid): row.name for uuid, row in held.items() if not row.dropped}
 
@@ -51,7 +52,7 @@ async def index_roots(database: Database, settings: CatalogStore) -> list[str]:
     try:
         return await manifest_reclaim.roots(database, settings)
     except (ServiceUnavailableError, InternalError) as exc:
-        log.warning("object_name_roots_unread", extra={"error": f"{type(exc).__name__}: {exc}"})
+        log.warning("object_name_roots_unread", extra={"error": said(exc)})
         return []
 
 
@@ -65,5 +66,5 @@ def _recorded(settings: CatalogStore, root: str) -> dict[str, str]:
     try:
         return namespace_index.recorded_namespaces([root], settings.storage_options(), session=shared_lance_session()).by_uuid
     except (OSError, ValueError, RuntimeError, ServiceUnavailableError) as exc:
-        log.warning("object_name_index_unread", extra={"root": root, "error": f"{type(exc).__name__}: {exc}"})
+        log.warning("object_name_index_unread", extra={"root": root, "error": said(exc)})
         return {}

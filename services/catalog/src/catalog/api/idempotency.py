@@ -35,6 +35,7 @@ from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
 from lakehouse.governed.door_caller import caller_subject
 from lakehouse.naming import ANONYMOUS
 from lakehouse.problems.ns_errors import status_for
+from lakehouse.process.log_handler import said
 
 
 #: How long a key is remembered after its last write. A retry sent later runs as a new request.
@@ -167,7 +168,7 @@ async def captured_object(request: Request, *, subject: str, name: str) -> idemp
             digest=await _digest_of(request),
         )
     except Exception as exc:  # noqa: BLE001 — a lookup that fails admits nothing, and the caller meets the refusal
-        log.warning("idempotency_capture_unread", extra={"error": str(exc)[:300]})
+        log.warning("idempotency_capture_unread", extra={"error": said(exc)})
         return None
     return captured
 
@@ -454,7 +455,7 @@ async def keyed_door(request: Request, database: DatabaseDep, *, token: CurrentT
         try:
             await door.settle(exc)
         except Exception as settle_exc:  # noqa: BLE001 — never answered over the door's own
-            log.warning("idempotency_settle_failed", extra={"key": door.key, "error": str(settle_exc)[:300]})
+            log.warning("idempotency_settle_failed", extra={"key": door.key, "error": said(settle_exc)})
         raise
     else:
         await door.settle(None)

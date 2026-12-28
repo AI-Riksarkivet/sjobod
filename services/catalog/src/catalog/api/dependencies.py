@@ -45,6 +45,7 @@ from lakehouse.governed import fga_ids
 from lakehouse.governed.settings import FgaSettings
 from lakehouse.lancekit.base_refs import key_uri, store_of
 from lakehouse.naming import CONTROL_ID_RE, uuid_of
+from lakehouse.process.log_handler import said
 from lakehouse.process.supervision import is_fault
 from lakehouse.records import trash, warehouse_records
 from lakehouse.records.table_rows import TableRow
@@ -729,7 +730,7 @@ class ObjectUuids:
         except BaseException as exc:  # a Rust panic too: the event goes without the uuid
             if not is_fault(exc):
                 raise
-            log.info("event_uuids_unrouted", extra={"segments": segments, "error": str(exc)[:300]})
+            log.info("event_uuids_unrouted", extra={"segments": segments, "error": said(exc)})
             return None
 
     async def table(self, segments: list[str], *, location: str | None = None, uuid: str | None = None) -> DatasetUuids:
@@ -751,7 +752,7 @@ class ObjectUuids:
         except BaseException as exc:  # a Rust panic too: the event goes without the uuid
             if not is_fault(exc):
                 raise
-            log.info("event_namespace_uuid_unread", extra={"namespace": segments, "error": str(exc)[:300]})
+            log.info("event_namespace_uuid_unread", extra={"namespace": segments, "error": said(exc)})
             return None
         return uuid_of(properties)
 
@@ -765,7 +766,7 @@ class ObjectUuids:
         except BaseException as exc:  # a Rust panic too: the event goes without the identifier
             if not is_fault(exc):
                 raise
-            log.info("event_branch_identifier_unresolved", extra={"segments": segments, "error": str(exc)[:300]})
+            log.info("event_branch_identifier_unresolved", extra={"segments": segments, "error": said(exc)})
             return None
         if resolved.location is None:
             return None

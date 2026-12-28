@@ -17,6 +17,7 @@ from catalog.services.grant_reconcile import minted_uuid
 from catalog.services.table_search import Among, FoundTable, SearchKey, TableSearch
 from lakehouse.database import Database
 from lakehouse.governed import fga_ids
+from lakehouse.process.log_handler import said
 from lakehouse.storage.options import StorageOptions
 from lakehouse.storage.outage import reads_as_store_outage
 
@@ -103,7 +104,7 @@ async def _told(table: FoundTable, asked: Awaitable[bool]) -> bool:
                 "object_uuid": str(table.uuid),
                 "location": table.location,
                 "left_out": not table.settled,
-                "error": str(exc)[:200],
+                "error": said(exc),
             },
         )
         return table.settled
