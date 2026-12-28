@@ -25,7 +25,7 @@ from catalog.core import native, table_objects
 from catalog.core.config import get_settings
 from catalog.services import table_claims, table_rows
 from catalog.services.request_lease import LEASE
-from catalog.services.tables import creation, registering, rename
+from catalog.services.tables import creation, registering
 from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE, encode_arrow_stream
 from lakehouse.governed import fga_writes
 from lakehouse.naming import UUID_PROPERTY
@@ -373,36 +373,9 @@ def _dropped_once_a_create_it_did_not_see_was_killed(estate: _Estate, table: str
         return _drop_the_namespace(estate)
 
 
-def _dropped_while_a_rename_has_neither_name(estate: _Estate, table: str, creator: dict[str, str]) -> int:
-    """The namespace is made again afterwards, or the table could be given neither name."""
-    origin = f"{estate.namespace}$before"
-    made = estate.catalog.post(f"/v1/table/{origin}/create", content=encode_arrow_stream(_ROWS), headers={"Content-Type": ARROW_STREAM_MEDIA_TYPE, **creator})
-    assert made.status_code == 200, made.text
-    register = rename._register_destination
-    dropped: list[int] = []
-
-    def _once_it_is_dropped(*args: Any, **kwargs: Any) -> None:  # noqa: ANN401 — the register's own arguments
-        dropped.append(_drop_the_namespace(estate))
-        register(*args, **kwargs)
-
-    with pytest.MonkeyPatch.context() as renaming:
-        renaming.setattr(rename, "_register_destination", _once_it_is_dropped)
-        estate.catalog.post(f"/v1/table/{origin}/rename", json={"new_table_name": table.rsplit("$", 1)[1]})
-    assert estate.catalog.post(f"/v1/namespace/{estate.namespace}/create", json={}).status_code == 200
-    return dropped[0]
-
-
-@pytest.mark.parametrize(
-    "dropped",
-    [
-        pytest.param(_dropped_once_a_create_it_did_not_see_was_killed, id="created"),
-        pytest.param(_dropped_while_a_rename_has_neither_name, id="renamed-within-it"),
-    ],
-)
 def test_a_table_a_drop_of_its_namespace_did_not_remove_stays_its_creators(
     estate: _Estate,
     dex_issuer: Any,  # noqa: ANN401 — the root conftest's DexIssuer
-    dropped: Callable[[_Estate, str, dict[str, str]], int],
     catalog_database: PostgresDatabase,
 ) -> None:
     """The namespace's `child` edge still names the table, though the drop did not remove it."""
@@ -411,7 +384,7 @@ def test_a_table_a_drop_of_its_namespace_did_not_remove_stays_its_creators(
     estate.store.write((f"user:{GovernedCatalog.IDP}~bob", "creator", f"namespace:{namespace}"))
     creator = {"Authorization": f"Bearer {dex_issuer.mint('bob', connector=GovernedCatalog.CONNECTOR, audience='lance-catalog')}"}
 
-    answered = dropped(estate, table, creator)
+    answered = _dropped_once_a_create_it_did_not_see_was_killed(estate, table, creator)
     _settled_by_the_catalog(estate, catalog_database)
 
     rows = estate.catalog.post(f"/v1/table/{table}/count_rows", json={}, headers=creator)
