@@ -20,12 +20,11 @@ from pydantic import BaseModel
 
 from lakehouse.database import Database
 from lakehouse.process.log_handler import said
-from lakehouse.storage import objectfs
 from lakehouse.storage.credential import StoreCredentialUnavailableError
 from lakehouse.storage.errors import StorageError
 from lakehouse.storage.objectfs import fs_and_base
 from lakehouse.storage.stored_objects import DELETE_BATCH, delete_objects, list_under_at
-from lakehouse.table_paths import store_place
+from lakehouse.table_paths import holds_a_version, store_place
 from maintenance.core.config import MaintenanceSettings, MaintenanceStore
 from maintenance.core.metrics import OrphanCheckOutcome, record_orphan_check, record_orphans_removed
 from maintenance.services.credentials import PassVends
@@ -118,9 +117,9 @@ def _decide(task: Task, *, table: str, location: str, readings: PassReadings, se
         return OrphanCheck(outcome="excluded", next_check=ceiling), found
     if not found.checked:
         try:
-            declared_only = not objectfs.is_lance_dataset_root(store_place(location), options)
+            declared_only = not holds_a_version(location, options)
         except OSError as exc:
-            raise OrphanCheckIncompleteError(f"whether a dataset lies at the location could not be read: {exc}") from exc
+            raise OrphanCheckIncompleteError(f"whether the table has a version could not be read: {exc}") from exc
         if declared_only:
             return OrphanCheck(outcome="clean", next_check=_doubled(task, ceiling)), found
         raise OrphanCheckIncompleteError(found.reason or "the dataset could not be read")

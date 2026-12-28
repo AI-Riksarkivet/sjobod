@@ -112,8 +112,8 @@ of a table dropped, deregistered or renamed during its check, logged `maintenanc
 check rides the schedule's body (`Task.interval_hours`):
 
 - stranded or undecided -> a day;
-- every stranded file deleted (`reclaimed`), clean or only Lance-reclaimable -> twice its interval up to
-  `maintenance.orphanCheck.ceilingDays` (30);
+- every stranded file deleted (`reclaimed`), clean, no version committed yet or only Lance-reclaimable -> twice its
+  interval up to `maintenance.orphanCheck.ceilingDays` (30);
 - excluded (a branch, MemWAL, an unsupported flag, files through a base, past 500 versions,
   `orphans._MAX_REFERENCED_FILES` referenced or `_MAX_LISTED_FILES` listed files) or an ungoverned bucket -> the
   ceiling;

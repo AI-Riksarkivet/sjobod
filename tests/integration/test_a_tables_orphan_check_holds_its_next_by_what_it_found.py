@@ -201,6 +201,14 @@ def _too_many_listed(*, moto_url: str, bucket: str, monkeypatch: pytest.MonkeyPa
     _a_data_file(moto_url=moto_url, bucket=bucket)
 
 
+def _its_first_commit_never_landed(*, moto_url: str, bucket: str, **_: Any) -> None:
+    """Leave the table as a writer does whose first commit the catalog refused: its manifest staged and none committed."""
+    s3 = _s3(moto_url)
+    (written,) = [item["Key"] for item in s3.list_objects_v2(Bucket=bucket, Prefix=f"{LOCATION}/_versions/")["Contents"]]
+    s3.copy_object(Bucket=bucket, CopySource={"Bucket": bucket, "Key": written}, Key=f"{written}-{uuid.uuid4()}")
+    s3.delete_object(Bucket=bucket, Key=written)
+
+
 def _in_the_trash(*, task: Task, database_url: str, **_: Any) -> None:
     seeding.put_trash(database_url, task.uuid, name=TABLE, location=task.location)
 
@@ -214,6 +222,7 @@ def _in_the_trash(*, task: Task, database_url: str, **_: Any) -> None:
         pytest.param(24, _a_branch, True, False, (24 * 30, 30 * DAY), id="a-table-with-a-branch-is-excluded-to-the-ceiling"),
         pytest.param(24, _too_many_files, True, False, (24 * 30, 30 * DAY), id="a-table-past-the-file-ceiling-is-excluded-to-the-ceiling"),
         pytest.param(24, _too_many_listed, True, False, (24 * 30, 30 * DAY), id="a-table-past-the-listing-ceiling-is-excluded-to-the-ceiling"),
+        pytest.param(24, _its_first_commit_never_landed, True, False, (48, 2 * DAY), id="a-table-whose-first-commit-never-landed-doubles-it-too"),
         pytest.param(24 * 4, _clean, False, False, (24, DAY), id="a-table-no-manifest-row-names-is-held-at-the-floor"),
         pytest.param(24, _in_the_trash, True, False, None, id="a-table-in-the-trash-is-checked-no-more"),
         pytest.param(24, _clean, True, True, None, id="a-table-gone-from-its-location-is-checked-no-more"),
