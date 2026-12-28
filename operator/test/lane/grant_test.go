@@ -361,6 +361,7 @@ func TestAGrantIsRevokedThoughEveryResourceItNamesIsDeletedBeforeIt(t *testing.T
 
 	waitsFor[sjobodv1alpha1.LakehouseRole](t, role, "grant first-writer")
 	waitsFor[sjobodv1alpha1.LakehouseWarehouse](t, warehouse, "grant first-reader, grant first-writer")
+	staysAsWritten[sjobodv1alpha1.LakehouseWarehouse](t, warehouse)
 	remove[sjobodv1alpha1.LakehouseGrant](t, onTheWarehouse)
 	unreported(t, toTheRole)
 	remove[sjobodv1alpha1.LakehouseGrant](t, toTheRole)
@@ -444,6 +445,26 @@ func waitsFor[T any, P declaring[T]](t *testing.T, key client.ObjectKey, depende
 	}
 
 	t.Fatalf("%s never reported that it waits for %s; status: %+v", key, dependents, *last.Declared())
+}
+
+// staysAsWritten fails where the operator writes the resource again within several rechecks.
+func staysAsWritten[T any, P declaring[T]](t *testing.T, key client.ObjectKey) {
+	t.Helper()
+
+	before, after := P(new(T)), P(new(T))
+	if err := admin.Get(t.Context(), key, before); err != nil {
+		t.Fatalf("reading %s: %v", key, err)
+	}
+
+	time.Sleep(6 * recheck)
+
+	if err := admin.Get(t.Context(), key, after); err != nil {
+		t.Fatalf("reading %s: %v", key, err)
+	}
+
+	if before.GetResourceVersion() != after.GetResourceVersion() {
+		t.Errorf("%s was written again though nothing changed: %+v, then %+v", key, *before.Declared(), *after.Declared())
+	}
 }
 
 func TestAGrantsTargetRungAndPrincipalAreFixedAfterCreation(t *testing.T) {

@@ -395,6 +395,9 @@ func (d declarations) dependentsRemain(ctx context.Context, resource declaring, 
 		return false, nil
 	}
 
+	// The cache lists them in no fixed order, and another message would be another write.
+	slices.Sort(names)
+
 	message := "waits for the resources that name it to be deleted first: " + strings.Join(names, ", ")
 
 	return true, d.writeStatus(ctx, resource, func(status *sjobodv1alpha1.DeclarationStatus) {
