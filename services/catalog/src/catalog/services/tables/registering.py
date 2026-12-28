@@ -33,6 +33,7 @@ from catalog.services import clone_endings, commit_reconcile, commit_rows, objec
 from catalog.services import table_rows as table_rows_catalog
 from lakehouse.database import Database
 from lakehouse.lancekit.base_refs import key_uri, store_of
+from lakehouse.process.log_handler import said
 from lakehouse.process.supervision import is_fault
 from lakehouse.records import base_registry, table_rows, trash
 from lakehouse.records.table_rows import claimed_path
@@ -53,7 +54,7 @@ def absolute_table_location(ns: LanceNamespace, segments: list[str]) -> str | No
     except BaseException as exc:
         if not is_fault(exc):
             raise
-        log.warning("register_location_unresolved", extra={"table": segments, "error": str(exc)})
+        log.warning("register_location_unresolved", extra={"table": segments, "error": said(exc)})
         return None
     return described.location or None
 
@@ -141,7 +142,7 @@ async def converge_a_registration_made_again(registration: Registration, registe
     try:
         facts = await run_in_threadpool(registered_dataset_facts, registered, registration.so)
     except Exception as exc:
-        log.warning("register_converge_unjudged", extra={"table": registration.id, "location": registered, "error": str(exc)[:300]})
+        log.warning("register_converge_unjudged", extra={"table": registration.id, "location": registered, "error": said(exc)})
         raise
     if facts is None:
         return
@@ -327,7 +328,7 @@ async def _release_or_leave(registration: Registration, admission: Admission, fa
     try:
         await _release_the_admission(registration, admission)
     except Exception as kept:
-        log.error("register_admission_kept", extra={"table": registration.id, "error": f"{type(kept).__name__}: {kept}"[:300]})
+        log.error("register_admission_kept", extra={"table": registration.id, "error": said(kept)})
         await run_in_threadpool(table_claims.leave_to_the_catalog, registration.database, admission.owed)
         raise AdmissionKeptError(failure) from kept
 
@@ -337,7 +338,7 @@ async def settle_the_registration(registration: Registration, admission: Admissi
     try:
         settled = await run_in_threadpool(table_claims.settle, registration.database, admission.owed)
     except Exception as exc:  # noqa: BLE001 — the table is registered, owned and announced
-        log.warning("register_left_owed", extra={"table": registration.id, "error": str(exc)[:300]})
+        log.warning("register_left_owed", extra={"table": registration.id, "error": said(exc)})
         return
     if not settled:
         # The request took longer than its lease. The catalog found the registration admitted and completed it.

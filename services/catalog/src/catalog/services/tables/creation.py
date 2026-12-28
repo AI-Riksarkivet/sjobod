@@ -56,6 +56,7 @@ from lakehouse.lancekit.base_refs import decoded_path
 from lakehouse.lancekit.features import CREATE_FILE_VERSION, CREATE_FORMAT, manifest_base_path_refs
 from lakehouse.lancekit.lance_session import open_dataset
 from lakehouse.problems.ns_errors import CommitOutcomeUnknownError, PartiallyAppliedError
+from lakehouse.process.log_handler import said
 from lakehouse.process.supervision import is_fault
 from lakehouse.records import base_registry, data_directories
 from lakehouse.records import committed_files as recorded_files
@@ -403,7 +404,7 @@ def _row_removed(
             return False
         native.call(ns, "deregister_table", DeregisterTableRequest(id=segments))
     except Exception as exc:  # noqa: BLE001 — the declaration's own failure is what its caller is told
-        log.error("declaration_row_not_removed", extra={"table": name, "error": str(exc)[:300]})
+        log.error("declaration_row_not_removed", extra={"table": name, "error": said(exc)})
         if claims is not None and owed is not None:
             table_claims.leave_to_the_catalog(claims.database, owed)
         raise PartiallyAppliedError(
@@ -435,7 +436,7 @@ def stands_at(ns: LanceNamespace, segments: list[str], location: str) -> bool:
     except NamespaceNotFoundError:
         return False
     except Exception as exc:  # noqa: BLE001 — without an answer the table may exist
-        log.warning("table_standing_unread", extra={"table": "$".join(segments), "location": location, "error": str(exc)[:300]})
+        log.warning("table_standing_unread", extra={"table": "$".join(segments), "location": location, "error": said(exc)})
         return True
     return found is not None and decoded_path(found) == decoded_path(location)
 
@@ -473,7 +474,7 @@ def _unreserve(location: str, so: StorageOptions, *, claims: table_claims.TableC
         if claims is not None and owed is not None:
             table_claims.end(claims.database, owed)
     except Exception as exc:  # noqa: BLE001 — the declaration's own failure is what the caller is told
-        log.error("declared_location_not_released", extra={"table": holder, "location": location, "error": str(exc)[:300]})
+        log.error("declared_location_not_released", extra={"table": holder, "location": location, "error": said(exc)})
 
 
 def _described_location(ns: LanceNamespace, segments: list[str], *, fallback: str) -> str:
@@ -483,7 +484,7 @@ def _described_location(ns: LanceNamespace, segments: list[str], *, fallback: st
     except BaseException as exc:  # a Rust panic too, since the declaration has already committed
         if not is_fault(exc):
             raise
-        log.warning("declared_location_unresolved", extra={"table": segments, "error": str(exc)[:300]})
+        log.warning("declared_location_unresolved", extra={"table": segments, "error": said(exc)})
         return fallback
     return str(described.location or fallback)
 
@@ -876,7 +877,7 @@ def _drop_the_declared_name(ns: LanceNamespace, segments: list[str], *, location
         with suppress(TableNotFoundError):
             native.call(ns, "drop_table", DropTableRequest(id=segments))
     except Exception as drop_exc:  # noqa: BLE001 — the write error is what the caller is told
-        log.error("create_rollback_drop_failed", extra={"table": "$".join(segments), "location": location, "error": str(drop_exc)[:300]})
+        log.error("create_rollback_drop_failed", extra={"table": "$".join(segments), "location": location, "error": said(drop_exc)})
         return False
     return True
 
@@ -936,7 +937,7 @@ def _data_directories_deleted(claims: table_claims.TableClaims | None, owed: tab
     try:
         data_directories.delete_table_directories(claims.database, location, uuid=owed.row.uuid, storage_options=so)
     except Exception as exc:  # noqa: BLE001 — the write error is what the caller is told
-        log.error("create_data_directories_delete_failed", extra={"location": location, "error": str(exc)[:300]})
+        log.error("create_data_directories_delete_failed", extra={"location": location, "error": said(exc)})
         return False
     return True
 
@@ -953,7 +954,7 @@ def _withdrawn(claims: table_claims.TableClaims | None, owed: table_claims.Marke
     try:
         withdrawn = table_claims.withdraw(claims.database, owed)
     except Exception as exc:  # noqa: BLE001 — the write error is what the caller is told
-        log.error("create_withdrawal_failed", extra={"location": location, "error": str(exc)[:300]})
+        log.error("create_withdrawal_failed", extra={"location": location, "error": said(exc)})
         return False
     if not withdrawn:
         log.warning("create_taken_over", extra={"table": owed.row.name, "location": location})
@@ -967,7 +968,7 @@ def _end_the_row(claims: table_claims.TableClaims | None, owed: table_claims.Mar
     try:
         ended = table_claims.end(claims.database, owed)
     except Exception as exc:  # noqa: BLE001 — the write error is what the caller is told
-        log.error("create_row_end_failed", extra={"location": location, "error": str(exc)[:300]})
+        log.error("create_row_end_failed", extra={"location": location, "error": said(exc)})
         return False
     return ended
 
@@ -979,7 +980,7 @@ def _release_the_base_record(database: Database, *, location: str, claim: base_r
     try:
         base_registry.release_claim(database, claim)
     except Exception as release_exc:  # noqa: BLE001 — the write error is what the caller is told
-        log.error("create_base_record_release_failed", extra={"location": location, "error": str(release_exc)[:300]})
+        log.error("create_base_record_release_failed", extra={"location": location, "error": said(release_exc)})
 
 
 #: In the message of the `OSError` Lance raises when a create finds a dataset at its location, before it uploads or when it
