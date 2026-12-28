@@ -108,8 +108,8 @@ def _record_delivery(task: Task, msg: Msg) -> None:
 def _parsed(msg: Msg) -> Task | None:
     try:
         return Task.model_validate_json(msg.data)
-    except ValidationError:
-        log.error("maintenance_task_unreadable", extra={"subject": msg.subject})
+    except ValidationError as exc:
+        log.error("maintenance_task_unreadable", extra={"subject": msg.subject, "error": said(exc)})
         return None
 
 
