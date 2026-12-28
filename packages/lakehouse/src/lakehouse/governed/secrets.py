@@ -34,6 +34,7 @@ from tenacity import (
 )
 
 from lakehouse.governed.projected_token import read_token_file
+from lakehouse.process.log_handler import said
 
 
 if TYPE_CHECKING:
@@ -337,7 +338,7 @@ class SecretStore:
         try:
             return self._asking_again(retries, backoff)(self._read_once, name, timeout)
         except _NOT_SERVED as exc:
-            log.warning("secret_store_read_failed", extra={"secret": name, "error": str(exc)})
+            log.warning("secret_store_read_failed", extra={"secret": name, "error": said(exc)})
             if isinstance(exc, httpx.HTTPStatusError) and exc.response.is_client_error and exc.response.status_code not in _COME_BACK:
                 return {}
             raise SecretStoreUnansweredError(f"the secret store did not answer the read of {name!r}: {exc}") from exc
@@ -370,7 +371,7 @@ class SecretStore:
         try:
             ended = self._asking_again(retries, backoff)(self._revoke_once, timeout)
         except _NOT_SERVED as exc:
-            log.warning("secret_store_login_not_ended", extra={"role": self._settings.role, "error": str(exc)})
+            log.warning("secret_store_login_not_ended", extra={"role": self._settings.role, "error": said(exc)})
             return
         if ended:
             log.info("secret_store_login_ended", extra={"role": self._settings.role})
