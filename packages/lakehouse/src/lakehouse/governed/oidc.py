@@ -30,6 +30,7 @@ from opentelemetry import metrics
 from pydantic import AfterValidator, BaseModel, ConfigDict, InstanceOf, SkipValidation, ValidationError
 
 from lakehouse.governed.projected_token import read_token_file
+from lakehouse.process.log_handler import said
 from lakehouse.process.own_threads import ThreadSet
 from lakehouse.process.paced_refetch import PacedRefetch, Turn
 from lakehouse.process.turns import loop_turn, turn_failed
@@ -249,7 +250,7 @@ def _require_https(url: str, *, label: str, allow_insecure: bool) -> None:
     try:
         scheme = urlsplit(url).scheme
     except ValueError as exc:
-        log.warning("oidc_url_unparseable", extra={"label": label, "error": str(exc)})
+        log.warning("oidc_url_unparseable", extra={"label": label, "error": said(exc)})
         raise ProviderUnavailableError(f"OIDC {label} is not a URL") from exc
     if scheme != "https":
         log.warning("oidc_insecure_url", extra={"label": label, "scheme": scheme})
@@ -374,10 +375,10 @@ class OIDCVerifier:
             # Parsed by the model, so that a body that is no JSON raises a `ValidationError` too.
             spec = _Discovery.model_validate_json(self._get(f"{discovery_base}{_DISCOVERY_SUFFIX}"))
         except (httpx.HTTPError, OSError, UnicodeError) as exc:
-            log.warning("oidc_discovery_unreachable", extra={"discovery_base": discovery_base, "error": str(exc)})
+            log.warning("oidc_discovery_unreachable", extra={"discovery_base": discovery_base, "error": said(exc)})
             raise ProviderUnavailableError(f"The OIDC issuer could not be reached at {discovery_base}{_DISCOVERY_SUFFIX}") from exc
         except ValidationError as exc:
-            log.warning("oidc_discovery_malformed", extra={"discovery_base": discovery_base, "error": str(exc)})
+            log.warning("oidc_discovery_malformed", extra={"discovery_base": discovery_base, "error": said(exc)})
             raise ProviderUnavailableError(f"The OIDC discovery document at {discovery_base}{_DISCOVERY_SUFFIX} is not a discovery document") from exc
 
         # A document that names another issuer may be forged, and its keys would then verify forged tokens.
@@ -454,14 +455,14 @@ class OIDCVerifier:
         try:
             body = self._get(jwks_uri)
         except (httpx.HTTPError, OSError, UnicodeError) as exc:
-            log.warning("oidc_jwks_unreachable", extra={"jwks_uri": jwks_uri, "error": str(exc)})
+            log.warning("oidc_jwks_unreachable", extra={"jwks_uri": jwks_uri, "error": said(exc)})
             raise ProviderUnavailableError(f"The OIDC key set could not be reached at {jwks_uri}") from exc
         try:
             return _signing_keys(body)
         # Everything read here is the provider's, and building a key raises errors with no common type: `TypeError`, and
         # `cryptography`'s own. One missed would answer 500 and be audited as the caller's bad token.
         except Exception as exc:
-            log.warning("oidc_jwks_malformed", extra={"jwks_uri": jwks_uri, "error": str(exc)})
+            log.warning("oidc_jwks_malformed", extra={"jwks_uri": jwks_uri, "error": said(exc)})
             raise ProviderUnavailableError(f"The OIDC key set at {jwks_uri} holds no usable signing key") from exc
 
     def refresh(self) -> list[tuple[str, str]]:
