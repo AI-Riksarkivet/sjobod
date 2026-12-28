@@ -11,22 +11,14 @@
 	import * as Empty from '@ui-kit/core/empty';
 	import * as Table from '@ui-kit/core/table';
 	import { Spinner } from '@ui-kit/core/spinner';
-	import type { ApiFailure } from '#lib/api/client.ts';
 	import { capitalised } from '#lib/capitalised.ts';
 	import { catalogPath } from '#lib/catalog-trail.ts';
-	import { writeFailed } from '#lib/write-failed.ts';
 	import ConfirmWrite from '#lib/ConfirmWrite.svelte';
 	import PolicyBadges from '#lib/data/PolicyBadges.svelte';
 	import PolicyFields from '#lib/data/PolicyFields.svelte';
-	import { formInPanel } from '#lib/settings/open-forms.ts';
+	import { PolicyForm } from '#lib/policy-form.svelte.ts';
 	import { namespaceHref, tableHref } from '#lib/scope.ts';
-	import {
-		ALWAYS_KEPT,
-		policyDraftOf,
-		policyRequestFrom,
-		type Policy,
-		type PolicyDraft,
-	} from '#lib/policies.ts';
+	import { ALWAYS_KEPT } from '#lib/policies.ts';
 	import {
 		deleteProjectPolicy,
 		fetchProjectPolicies,
@@ -64,67 +56,14 @@
 	);
 	const scopedPolicies = $derived((policies?.policies ?? []).filter((p) => p.kind !== 'project'));
 
-	let editing = $state(false);
-	let busy = $state(false);
-	let writeError = $state<string | null>(null);
-	let opened = $state.raw<PolicyDraft>(policyDraftOf(null));
-	let draft = $state<PolicyDraft>(policyDraftOf(null));
-
-	formInPanel({
-		typed: () => editing && JSON.stringify(draft) !== JSON.stringify(opened),
-		busy: () => busy,
+	const form = new PolicyForm({
+		set: (policy) => setProjectPolicy({ project, policy }),
+		remove: () => deleteProjectPolicy(project),
+		// The write itself started the listing's re-read.
+		settled: () => fetchProjectPolicies(project),
+		act: 'change this policy',
+		rule: 'only an admin of the project may',
 	});
-
-	function startEdit(): void {
-		opened = policyDraftOf(ownPolicy);
-		draft = policyDraftOf(ownPolicy);
-		writeError = null;
-		editing = true;
-	}
-
-	function fail(failure: ApiFailure): void {
-		writeError = writeFailed(failure, {
-			act: 'change this policy',
-			maybe: 'the policy may have changed',
-			rule: 'only an admin of the project may',
-		});
-	}
-
-	/** Wait for the listing's re-read, which the write itself started. */
-	async function settled(): Promise<void> {
-		await fetchProjectPolicies(project);
-	}
-
-	async function save(): Promise<void> {
-		if (busy) return;
-		busy = true;
-		writeError = null;
-		try {
-			const res = await setProjectPolicy({ project, policy: policyRequestFrom(draft, opened) });
-			if (res.ok) {
-				editing = false;
-				await settled();
-			} else fail(res);
-		} finally {
-			busy = false;
-		}
-	}
-
-	/** The policy whose removal is asked about. */
-	let removing = $state.raw<Policy | null>(null);
-
-	async function remove(): Promise<void> {
-		if (busy) return;
-		busy = true;
-		writeError = null;
-		try {
-			const res = await deleteProjectPolicy(project);
-			if (res.ok) await settled();
-			else fail(res);
-		} finally {
-			busy = false;
-		}
-	}
 </script>
 
 <section class="flex flex-col gap-2">
@@ -150,18 +89,23 @@
 			</Alert.Title>
 		</Alert.Root>
 	{:else if policies}
-		{#if editing}
-			<PolicyFields bind:draft {busy} onsave={save} oncancel={() => (editing = false)} />
+		{#if form.editing}
+			<PolicyFields
+				bind:draft={form.draft}
+				busy={form.busy}
+				onsave={form.save}
+				oncancel={form.cancel}
+			/>
 		{:else if ownPolicy}
 			<div class="flex flex-wrap items-center gap-1.5">
 				<PolicyBadges policy={ownPolicy} />
 				{#if !declared}
-					<Button variant="ghost" size="sm" onclick={startEdit}>Edit</Button>
+					<Button variant="ghost" size="sm" onclick={() => form.edit(ownPolicy)}>Edit</Button>
 					<Button
 						variant="destructive"
 						size="sm"
-						disabled={busy}
-						onclick={() => (removing = ownPolicy)}
+						disabled={form.busy}
+						onclick={() => (form.removing = ownPolicy)}
 					>
 						<Trash2 size={12} /> Remove
 					</Button>
@@ -175,7 +119,9 @@
 				</Empty.Title>
 				{#if !declared}
 					<Empty.Content>
-						<Button variant="ghost" size="sm" onclick={startEdit}>Set policy</Button>
+						<Button variant="ghost" size="sm" onclick={() => form.edit(ownPolicy)}
+							>Set policy</Button
+						>
 					</Empty.Content>
 				{/if}
 			</Empty.Root>
@@ -186,9 +132,9 @@
 				identity that applies it.
 			</p>
 		{/if}
-		{#if writeError}
+		{#if form.error}
 			<Alert.Root live="assertive" variant="destructive" size="sm" class="text-sm"
-				><Alert.Title>{writeError}</Alert.Title></Alert.Root
+				><Alert.Title>{form.error}</Alert.Title></Alert.Root
 			>
 		{/if}
 
@@ -232,11 +178,11 @@
 </section>
 
 <ConfirmWrite
-	bind:about={removing}
+	bind:about={form.removing}
 	title={() => `Remove the maintenance policy of project ${project}?`}
 	actionLabel={() => 'Remove'}
-	{busy}
-	onconfirm={remove}
+	busy={form.busy}
+	onconfirm={form.remove}
 >
 	The estate’s defaults then govern every table that has no policy of its own and none on a
 	namespace above it. They can delete old versions that this policy keeps.
