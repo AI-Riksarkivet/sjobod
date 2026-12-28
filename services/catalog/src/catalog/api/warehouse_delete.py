@@ -252,14 +252,24 @@ async def carry_out(
 async def _start_delete(database: Database, record: WarehouseRecord, *, by: str, purging: bool) -> DeleteRun:
     """Mark the warehouse as being deleted, before anything is removed, so that no create or other delete touches it.
 
+    A table that is being renamed has neither of its names for a moment, so the delete would miss it, and would remove the
+    namespace that the rename needs if it is undone. The mark waits for a rename that is being recorded, and is then not set.
+
     Raises:
-        ConcurrentModificationError: The warehouse changed since it was read, or another request is creating or deleting it.
+        ConcurrentModificationError: The warehouse changed since it was read, another request is creating or deleting it, or a
+            table in it is being renamed.
     """
     attempt = delete_runs.new_attempt()
     async with database.writing() as session, waiting_at_most(session, what=f"warehouse {record.id!r}"):
         if await warehouses.mark_deleting(session, record, by=by, purging=purging, attempt=attempt) is None:
             raise ConcurrentModificationError(
                 f"warehouse {record.id!r} changed while it was deleted, a create of it is under way, or another delete of it runs; retry"
+            )
+        # One that a stopped request left is no obstacle after its lease: `lost_tables` finds the table by it.
+        if (renaming := await table_rows.renaming_beneath(session, record.id, within=request_lease.LEASE)) is not None:
+            raise ConcurrentModificationError(
+                f"cannot delete warehouse {record.id!r}: the rename of table {renaming} is unfinished; retry, and if its request stopped, the delete "
+                "goes through after about 15 minutes"
             )
     return DeleteRun(kind="warehouse", object_id=record.id, attempt=attempt, database=database, set_the_mark=record.deleting_by is None)
 
