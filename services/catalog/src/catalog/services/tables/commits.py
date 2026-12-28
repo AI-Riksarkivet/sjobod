@@ -54,6 +54,7 @@ from lakehouse.lancekit import branch_layout, manifest_names
 from lakehouse.lancekit.commit_verdict import CommitVerdict, classify_commit_failure, is_retryable_conflict
 from lakehouse.lancekit.lance_session import open_dataset
 from lakehouse.problems.ns_errors import answers_as_fault
+from lakehouse.process.log_handler import said
 from lakehouse.process.spans import mark_failed
 from lakehouse.records.committed_files import CommittedFiles
 from lakehouse.storage.options import StorageOptions
@@ -99,7 +100,7 @@ def _turn_for_the_next_attempt(table: table_claims.DoorTable, ref: str | None, h
     try:
         return held.enter_context(table.commit_turn(ref))
     except commit_turns.CommitTurnBusyError as exc:
-        log.warning("commit_turn_busy", extra={"table": table.segments, "ref": ref, "error": str(exc)})
+        log.warning("commit_turn_busy", extra={"table": table.segments, "ref": ref, "error": said(exc)})
         time.sleep(commit_turns.backoff(attempt, first=_RETRY_WAIT_SECONDS, cap=_RETRY_WAIT_CAP_SECONDS))
         return None
 
@@ -559,7 +560,7 @@ def _forget_committed_files(table: table_claims.DoorTable, transaction: Transact
     try:
         table.forget_committed_files(transaction.uuid)
     except LanceNamespaceError as exc:
-        log.warning("committed_files_unforgotten", extra={"table": table.segments, "transaction": transaction.uuid, "error": str(exc)[:300]})
+        log.warning("committed_files_unforgotten", extra={"table": table.segments, "transaction": transaction.uuid, "error": said(exc)})
 
 
 def _read_attempt_files(
@@ -573,7 +574,7 @@ def _read_attempt_files(
     try:
         return committed_files.added(before, after, table_location=table.location, branch=branch, so=so, transaction=transaction)
     except (OSError, TypeError) as exc:
-        log.warning("commit_attempt_files_unread", extra={"table": table.segments, "transaction": transaction.uuid, "error": str(exc)[:300]})
+        log.warning("commit_attempt_files_unread", extra={"table": table.segments, "transaction": transaction.uuid, "error": said(exc)})
         return None
 
 
@@ -591,7 +592,7 @@ def _landed_digest(table: table_claims.DoorTable, so: StorageOptions, *, locatio
     try:
         return committed_manifest_digest(location, so, version)
     except OSError as exc:
-        log.warning("commit_landing_unread", extra={"table": table.segments, "version": version, "error": str(exc)[:300]})
+        log.warning("commit_landing_unread", extra={"table": table.segments, "version": version, "error": said(exc)})
         raise ServiceUnavailableError(f"the object store did not answer whether version {version} landed; describe the table before retrying") from exc
 
 
@@ -605,7 +606,7 @@ def forget_unlanded_author(forget: Callable[[], None], so: StorageOptions, *, lo
             return
         forget()
     except (OSError, LanceNamespaceError) as exc:
-        log.warning("commit_author_unforgotten", extra={"location": location, "version": version, "manifest": judged, "error": str(exc)[:300]})
+        log.warning("commit_author_unforgotten", extra={"location": location, "version": version, "manifest": judged, "error": said(exc)})
 
 
 def committed_manifest_digest(location: str, so: StorageOptions, version: int) -> str | None:

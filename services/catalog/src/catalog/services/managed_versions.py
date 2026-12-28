@@ -61,6 +61,7 @@ from lakehouse.lancekit.features import CREATE_FORMAT, table_file_format
 from lakehouse.lancekit.lance_session import open_dataset
 from lakehouse.naming import PLATFORM_PREFIX, is_canonical_uuid
 from lakehouse.problems.ns_errors import TransactionRolledBackError
+from lakehouse.process.log_handler import said
 from lakehouse.records import base_registry
 from lakehouse.records.committed_files import CommittedFiles
 from lakehouse.storage.options import StorageOptions
@@ -1581,7 +1582,7 @@ def settle_failure(table: table_claims.DoorTable, staged: StagedVersion, so: Sto
     except (OSError, LanceNamespaceError) as exc:
         log.warning(
             "commit_author_unforgotten",
-            extra={"table": table.segments, "transaction": staged.transaction.uuid, "version": staged.version, "error": str(exc)[:300]},
+            extra={"table": table.segments, "transaction": staged.transaction.uuid, "version": staged.version, "error": said(exc)},
         )
         return
     if landed:
