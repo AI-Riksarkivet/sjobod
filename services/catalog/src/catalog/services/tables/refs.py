@@ -33,6 +33,7 @@ from lance_namespace import (
 )
 from pydantic import BaseModel, ConfigDict
 
+from catalog.core import branch_refs
 from catalog.core.lance_refusals import ref_errors
 from catalog.core.pagination import paginate
 from catalog.core.version_retention import MAIN_BRANCH, recorded_branch
@@ -398,11 +399,11 @@ def delete_branch(
 ) -> list[RemovedBranch]:
     """Delete a branch and every branch whose directory is inside its own.
 
-    The inner branches go first. Lance keeps a directory that another branch is in, so deleting `a` before `a/b` would
-    remove only the reference of `a` and leave its files for ever (pylance 12.0.0).
-
     A delete does not run beside a branch create, a restore, another delete or a reclaim. A table without a row cannot be
     held, so its delete runs without that protection, and its branches are never hidden.
+
+    When the store refuses a step of a destroying delete, the branch it stopped at is still listed, and the same delete
+    finishes it. The exception is the last step, on the files of a writer that committed meanwhile (`branch_refs.destroy_branch`).
 
     Args:
         table: The table.
@@ -474,10 +475,8 @@ def _delete_branch(
     removed: list[RemovedBranch] = []
     for name in doomed:
         try:
-            with ref_errors("branch", name):
-                dataset.branches.delete(name)
-        except TableBranchAlreadyExistsError as exc:
-            # `ref_errors` gives this error for any ref conflict. Here it is a fork or a tag made after the checks.
+            branch_refs.destroy_branch(dataset, so, location=table.location, name=name)
+        except InvalidTableStateError as exc:
             raise BranchDeleteStoppedError(
                 f"deleting branch {req.name!r} stopped at {name!r}: a branch forked from it or a tag naming it since the check pins it. "
                 f"Deleted before stopping: {[branch.name for branch in removed]}",

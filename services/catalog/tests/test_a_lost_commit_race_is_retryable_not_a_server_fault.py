@@ -10,6 +10,7 @@ import time
 import uuid
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from functools import partial
 from pathlib import Path
 
@@ -417,23 +418,50 @@ def rival(monkeypatch: pytest.MonkeyPatch) -> Callable[[Callable[[DoorTable], ob
     return staged
 
 
+def _give_the_columns_id_to_another(table: DoorTable) -> None:
+    """Lance gives the field id of the dropped `n` to the column added next (pylance 15.0.0)."""
+    drop_columns(table, StorageOptions(), AlterTableDropColumnsRequest(id=TABLE_ID, columns=["n"]), transaction_properties=STAMP)
+    request = AlterTableAddColumnsRequest(id=TABLE_ID, new_columns=[AddColumnsEntry(name="m", expression="id * 100")])
+    add_columns(table, StorageOptions(), request, built=BUILT, transaction_properties=STAMP)
+
+
+def _delete_a_row_and_the_older_version(table: DoorTable) -> None:
+    delete_from_table(table, StorageOptions(), DeleteFromTableRequest(id=TABLE_ID, predicate="id = 1"), transaction_properties=STAMP)
+    latest = table.open(StorageOptions())
+    latest.cleanup_old_versions(older_than=timedelta(0))
+    assert [version["version"] for version in latest.versions()] == [2]
+
+
 @pytest.mark.parametrize(
-    ("commit", "ids"),
+    ("columns", "commit", "answer", "kept"),
     [
-        pytest.param(_overwrite, [9], id="the-rows-replaced"),
-        pytest.param(_require_ids, [1, 2, 3], id="a-column-made-required"),
+        pytest.param(["id"], _overwrite, 14, {"id": [9]}, id="the-rows-replaced"),
+        pytest.param(["id"], _require_ids, 14, {"id": [1, 2, 3]}, id="a-column-made-required"),
+        pytest.param(["id", "n"], _give_the_columns_id_to_another, 14, {"id": [1, 2, 3], "m": [100, 200, 300]}, id="a-columns-id-given-to-another"),
+        pytest.param(["id"], _delete_a_row_and_the_older_version, "landed", {"id": [2, 3, 4]}, id="its-version-removed"),
     ],
 )
-def test_an_append_lance_cannot_rebase_over_a_rival_is_answered_as_a_conflict(
-    table: DoorTable, rival: Callable[[Callable[[DoorTable], object]], None], commit: Callable[[DoorTable], object], ids: list[int]
+def test_an_append_beside_a_rival_lands_or_is_answered_as_a_conflict(
+    table: DoorTable,
+    rival: Callable[[Callable[[DoorTable], object]], None],
+    columns: list[str],
+    commit: Callable[[DoorTable], object],
+    answer: int | str,
+    kept: dict[str, list[int]],
 ) -> None:
-    """pylance 15 refuses an append racing an `Overwrite` or a `Project` and writes nothing, so sending it again is safe."""
+    """A conflict commits nothing, so sending the append again is safe. pylance 15 refuses one racing an `Overwrite` itself, and
+    rebases one over a drop and an add that reuses the field id."""
+    if "n" in columns:
+        _add_a_column(table)
     rival(commit)
 
-    with pytest.raises(ConcurrentModificationError) as lost:
-        _insert(table, pa.table({"id": pa.array([4], pa.int64())}), InsertMode.APPEND)
+    outcome: int | str = "landed"
+    try:
+        _insert(table, pa.table({name: pa.array([4], pa.int64()) for name in columns}), InsertMode.APPEND)
+    except ConcurrentModificationError as lost:
+        outcome = lost.code
 
-    assert (lost.value.code, table.open(StorageOptions()).to_table().column("id").to_pylist()) == (14, ids)
+    assert (outcome, table.open(StorageOptions()).to_table().to_pydict()) == (answer, kept)
 
 
 def test_an_overwrite_keeps_the_schema_a_rival_committed_since_it_was_planned(table: DoorTable, rival: Callable[[Callable[[DoorTable], object]], None]) -> None:
@@ -590,7 +618,7 @@ def test_a_commit_lands_while_insert_appends_in_a_tight_loop_and_every_append_la
                     max_bytes=1 << 20,
                     transaction_properties=STAMP,
                 )
-            except InvalidInputError as exc:
+            except (InvalidInputError, table_claims.TableChangedError) as exc:
                 # A row must have the table's columns, so once the change has landed the writer sends it with the new ones.
                 sent, columns = columns, writer.open(StorageOptions()).schema.names
                 if columns == sent:

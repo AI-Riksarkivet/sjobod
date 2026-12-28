@@ -1,7 +1,8 @@
 """A table's columns and metadata: add, alter and drop columns, and its schema-level and field metadata."""
 
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Sequence
+from functools import partial
 from typing import Any, cast
 
 import lance
@@ -20,10 +21,13 @@ from lance_namespace import (
 )
 
 from catalog.core import json_arrow, provenance_guard
-from catalog.core.expression_bounds import Built
+from catalog.core.expression_bounds import Built, lone_literal_or_column, unquoted_path
+from catalog.core.expression_meaning import refuse_misread_expressions
 from catalog.core.expression_reads import rows_a_batch_building
 from catalog.core.lance_refusals import column_op
+from catalog.core.scan_bounds import field_named, row_width, rows_a_batch
 from catalog.services import table_claims
+from catalog.services.misread_indices import refuse_new_misread_indices
 from catalog.services.tables.commits import captured, commit_stamped, commit_stamped_keeping_labels
 from catalog.services.tables.versions import CommitReadback
 from lakehouse.storage.options import StorageOptions
@@ -58,8 +62,8 @@ def add_columns(
 
     Raises:
         UnsupportedOperationError: An entry declares a `virtual_column` or a `computed` column, even beside an expression.
-        InvalidInputError: There is no entry, an entry has no expression, two entries name one column, or the expressions
-            build more for a row than one request may hold.
+        InvalidInputError: There is no entry, an entry has no expression, two entries name one column, an expression is
+            one that Lance misreads, or the expressions build more for a row than one request may hold.
     """
     columns = req.new_columns or []
     if any(column.virtual_column is not None for column in columns):
@@ -83,11 +87,51 @@ def add_columns(
             plan=captured(table, so, lambda handle: _add(handle, transforms, built=built), branch=req.branch, measure=judge_copies),
             branch=req.branch,
             opened=dataset,
+            judge=lambda before, after: _refuse_an_unreadable_addition(before, after, transforms),
         )
     return AlterTableAddColumnsResponse(version=landed.version), landed.readback
 
 
+def _refuse_a_copy_of_json(schema: pa.Schema, transforms: dict[str, str]) -> None:
+    """Refuse an expression that is only a JSON column: Lance stores its bytes in a plain binary column.
+
+    It holds for pylance 15.0.0 and is fixed in v17.0.0-beta.6.
+    """
+    for name, sql in transforms.items():
+        copied = lone_literal_or_column(sql)
+        if copied is None or copied.column is None:
+            continue
+        field = field_named(schema, copied.column)
+        if field is not None and isinstance(field.type, pa.JsonType):
+            raise InvalidInputError(
+                f"add_columns cannot make {name!r} a copy of a JSON column, whose text Lance would store as bytes nobody can read: "
+                "write json_extract(<column>, '$') for the text"
+            )
+
+
+def _refuse_an_unreadable_addition(before: lance.LanceDataset, after: lance.LanceDataset, transforms: dict[str, str]) -> None:
+    """Refuse fields added to a column that the table had, where no read of the column works any more.
+
+    Lance adds them without comparing the rows: a null struct with a required field, or lists of other lengths, then
+    break every read (pylance 15.0.0, fixed in v17.0.0-beta.6). Only reading all of the column tells.
+    """
+    for name in transforms:
+        if name not in before.schema.names:
+            continue
+        batch_rows = rows_a_batch(row_width(before, [name]).plain)
+        try:
+            for _ in after.scanner(columns=[name], batch_size=batch_rows).to_batches():
+                pass
+        except pa.ArrowInvalid as exc:
+            raise InvalidInputError(
+                f"add_columns cannot add to {name!r}, whose rows Lance could then not read: its null rows hold a required field, or its lists have "
+                "other lengths; make the required fields nullable first, or add a column of another name"
+            ) from exc
+
+
 def _add(handle: lance.LanceDataset, transforms: dict[str, str], *, built: Sequence[Built]) -> None:
+    _refuse_a_copy_of_json(handle.schema, transforms)
+    refuse_misread_expressions(handle.schema, values=[("new_columns", sql) for sql in transforms.values()])
     batch_rows = rows_a_batch_building(handle, "new_columns", built)
     try:
         handle.add_columns(transforms, batch_size=batch_rows)
@@ -105,7 +149,7 @@ def alter_columns(
 
     Raises:
         UnsupportedOperationError: An entry alters a `virtual_column`.
-        InvalidInputError: An entry names a column and no change to it.
+        InvalidInputError: An entry names a column and no change to it, or Lance would misread the table afterwards.
     """
     if any(entry.virtual_column is not None for entry in req.alterations or []):
         raise UnsupportedOperationError("virtual_column alter_columns is not supported by this backend")
@@ -122,6 +166,7 @@ def alter_columns(
         if len(alteration) == 1:
             raise InvalidInputError(f"alter_columns names {entry.path!r} and no change to it: give `rename`, `nullable` or `data_type`")
         alterations.append(alteration)
+    _refuse_typed_fields_that_trade_names(alterations)
     dataset = table.open(so, branch=req.branch)
     schema = dataset.schema
     provenance_guard.refuse_provenance_alter(schema, alterations)
@@ -133,15 +178,44 @@ def alter_columns(
 
     with column_op("alter_columns", schema.names):
         landed = commit_stamped_keeping_labels(
-            table, so, transaction_properties, plan=captured(table, so, alter, branch=req.branch), branch=req.branch, opened=dataset
+            table,
+            so,
+            transaction_properties,
+            plan=captured(table, so, alter, branch=req.branch),
+            branch=req.branch,
+            opened=dataset,
+            judge=partial(refuse_new_misread_indices, door="alter_columns"),
         )
     return AlterTableAlterColumnsResponse(version=landed.version), landed.readback
+
+
+def _refuse_typed_fields_that_trade_names(alterations: Sequence[dict[str, object]]) -> None:
+    """Refuse nested fields that get a type while each takes the present name of another of them.
+
+    Lance rewrites them by name, so each gets the other's values (pylance 15.0.0, fixed in v17.0.0-beta.6). With one new
+    name that none of them has, it rewrites them by position, which is right.
+    """
+    typed: defaultdict[str, dict[str, str]] = defaultdict(dict)
+    for alteration in alterations:
+        parent, _, name = unquoted_path(str(alteration["path"])).rpartition(".")
+        if parent and "data_type" in alteration:
+            typed[parent][name] = str(alteration.get("name", name))
+    for parent, renamed in typed.items():
+        if set(renamed.values()) <= renamed.keys() and any(new != name for name, new in renamed.items()):
+            raise InvalidInputError(
+                f"alter_columns cannot give fields of {parent!r} a type while it renames them to each other's names, which would trade their values: "
+                "rename them in one request and give the types in another"
+            )
 
 
 def drop_columns(
     table: table_claims.DoorTable, so: StorageOptions, req: AlterTableDropColumnsRequest, *, transaction_properties: dict[str, str]
 ) -> tuple[AlterTableDropColumnsResponse, CommitReadback]:
-    """Drop the named columns, in one commit."""
+    """Drop the named columns, in one commit.
+
+    Raises:
+        InvalidInputError: Lance would keep a named column, or leave a map without its key or value.
+    """
     columns = list(req.columns or [])
     dataset = table.open(so, branch=req.branch)
     provenance_guard.refuse_provenance_drop(dataset.schema, columns)
@@ -153,8 +227,20 @@ def drop_columns(
             plan=captured(table, so, lambda handle: handle.drop_columns(columns), branch=req.branch),
             branch=req.branch,
             opened=dataset,
+            judge=lambda _before, after: _refuse_a_wrong_drop(after, columns),
         )
     return AlterTableDropColumnsResponse(version=landed.version), landed.readback
+
+
+def _refuse_a_wrong_drop(after: lance.LanceDataset, columns: Sequence[str]) -> None:
+    try:
+        _ = after.schema
+    except pa.ArrowInvalid as exc:
+        # Lance drops one of a map's two fields, and no read of the table works after that (pylance 15.0.0, fixed in v17.0.0-beta.6).
+        raise InvalidInputError("drop_columns cannot take the key or the value out of a map: drop the map, or a field of its value") from exc
+    # Lance answers success and keeps a column with a backtick in its name (pylance 15.0.0, fixed in v16.0.0-rc.3).
+    if kept := [name for name in columns if after.lance_schema.field(name) is not None]:
+        raise InvalidInputError(f"drop_columns cannot drop {kept[0]!r}, whose name has a backtick, and Lance would keep it: rename it first with alter_columns")
 
 
 def filter_internal_metadata(metadata: dict[str, str]) -> dict[str, str]:

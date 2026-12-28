@@ -145,6 +145,20 @@ large values and build of them is held to the request's budget: where Lance pick
 `add_columns`, an erasure) by `rows_a_batch_building`, which answers the batch and refuses where one row a batch does
 not fit (400).
 
+SQL that pylance 15.0.0 answers as something else than it says is refused 400 there too, one call a door with the columns
+it names (`catalog.core.expression_meaning.refuse_misread_expressions`; a merge's are `merge_schema`'s). The forms, their
+right spelling and what is let through are in `docs/API.md`. Beside a type Lance misreads, the module takes only the shapes
+measured to be right and refuses the rest; a shape is added there once it is measured. A new door that takes a caller's SQL calls both. The catalog's
+own SQL does not pass through it: `erasure_columns` joins a predicate's copies with OR. The module goes with the upgrade to
+the first release that holds the fixes, all of them in v17.0.0-beta.6.
+
+## A change Lance would misread is refused
+
+What the request and the table's schema tell is refused (400) before Lance runs: a merge's key, and rows that hold only
+part of a struct (`tables.merge_judge`). Where only the stored rows tell, as at the column doors (`tables.schema`), the
+door passes `judge` to `tables.commits.commit_stamped`, which calls it with the version followed and the staged one before
+the finalize; a refusal leaves the table as it was.
+
 ## 503, 429 and Retry-After
 
 Every raised 503 (code 17) is answered with `Retry-After: 5` and the detail "Service Unavailable" (a 5xx's redacted

@@ -9,7 +9,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import replace
 from heapq import nlargest
-from typing import Final, NoReturn, cast
+from typing import Any, Final, NoReturn, cast
 
 import lance
 import pyarrow as pa
@@ -36,6 +36,7 @@ from lance_namespace import (
 from catalog.core import blobs, encoding, formats, primary_keys, provenance_guard
 from catalog.core.arrow_fields import children
 from catalog.core.expression_bounds import lone_literal_or_column, refuse_unbounded_expressions
+from catalog.core.expression_meaning import merge_schema, refuse_misread_expressions
 from catalog.core.expression_reads import refuse_a_scan_past_the_budget
 from catalog.core.lance_refusals import caller_sql, lost_to_other_writers, write_schema_errors
 from catalog.core.modes import InsertMode
@@ -45,7 +46,9 @@ from catalog.core.version_retention import recorded_branch
 from catalog.core.write_load import rows_take
 from catalog.services import commit_attempts, commit_authors, commit_rows, committed_files, table_claims
 from catalog.services.cast_size import arrays_in, bytes_after_cast, bytes_in_rows, value_lengths
+from catalog.services.client_fragments import field_shapes
 from catalog.services.commit_attempts import Ending, WrittenBy
+from catalog.services.tables import merge_judge
 from catalog.services.tables.commits import KeyFence, NothingStaged, captured, commit_stamped, writing_data
 from catalog.services.tables.rewrite_bounds import refuse_a_merge_past_the_budget, refuse_an_update_past_the_budget
 from catalog.services.tables.versions import CommitReadback, identifier_to_commit_to, readback_of
@@ -380,6 +383,7 @@ def update_table(
     def matched(handle: lance.LanceDataset) -> int:
         if judge_copies is not None:
             judge_copies(handle)
+        refuse_misread_expressions(handle.schema, predicates=[("predicate", where)], values=[("updates", expression) for expression in updates.values()])
         refuse_a_scan_past_the_budget(handle, "predicate", condition)
         rows = int(handle.count_rows(filter=where) if where else handle.count_rows())
         refuse_an_update_past_the_budget(handle, rows, values)
@@ -420,7 +424,8 @@ def delete_from_table(
     predicate = req.predicate
     [condition] = refuse_unbounded_expressions([("predicate", predicate)])
 
-    def within_the_budget(handle: lance.LanceDataset) -> None:
+    def judged(handle: lance.LanceDataset) -> None:
+        refuse_misread_expressions(handle.schema, predicates=[("predicate", predicate)])
         refuse_a_scan_past_the_budget(handle, "predicate", condition)
 
     with caller_sql("invalid delete predicate"):
@@ -428,7 +433,7 @@ def delete_from_table(
             table,
             so,
             _with_answer(transaction_properties, {}),
-            plan=captured(table, so, lambda handle: handle.delete(predicate), branch=req.branch, measure=within_the_budget),
+            plan=captured(table, so, lambda handle: handle.delete(predicate), branch=req.branch, measure=judged),
             branch=req.branch,
             fence=fence,
         )
@@ -489,7 +494,7 @@ def insert_into_table(
 
     Raises:
         CommittedUnderKey: An earlier request with the same key has made this insert.
-        ConcurrentModificationError: The table changed too often meanwhile, and nothing was committed.
+        ConcurrentModificationError: The table changed too often meanwhile, or a column of the rows did, and nothing was committed.
         InvalidInputError: The rows are invalid, lack a column of the table or have another one, have a value that does not
             fit its column, set a reserved key, take more than `max_bytes` with the table's types, or repeat a primary key; or
             a field of the branch has one of `encoding.PACKED_KEYS`.
@@ -527,7 +532,7 @@ def insert_into_table(
             )
             version, readback = landed.version, landed.readback
         elif fence is not None or mode is InsertMode.OVERWRITE:
-            # Lance's own insert would rebase after a lost race. That would append the rows of a repeated request twice, and
+            # Lance's own commit would rebase after a lost race. That would append the rows of a repeated request twice, and
             # let an overwrite undo a schema change made meanwhile.
             landed = commit_stamped(
                 table,
@@ -561,10 +566,17 @@ def _append(
     branch: str | None,
     transaction_properties: dict[str, str],
 ) -> tuple[int, CommitReadback]:
-    """Append rows with Lance's own insert, which may be rebased over other appends.
+    """Append rows, fitted to `dataset`, with Lance's own commit, which may rebase them over other appends.
 
     Wait for the branch's turn before `dataset` is opened, and call this right after. Return the version and what its event
     says.
+
+    A column dropped and another added between the look at the latest version and Lance's commit still leave the rows' values in
+    the new column, which gets the dropped one's field id (pylance 15.0.0).
+
+    Raises:
+        TableChangedError: A column that the rows have was changed or dropped while they were written. Nothing was
+            committed, and Lance's cleanup removes the files after 7 days.
     """
     # Lance commits this insert itself, so nothing judges it later. An append changes no field, so `dataset` is both versions.
     encoding.require_no_new_invalid_encoding(dataset, dataset)
@@ -574,9 +586,14 @@ def _append(
     table.file_pending_commit()
     operation = transaction_properties.get(OPERATION_PROPERTY, commit_attempts.OTHER)
     try:
-        # Lance commits in the same call and does not tell how often it tried, so all its tries are one attempt here.
+        # Lance does not tell how often it tried to commit, so all its tries are one attempt here.
         with writing_data(operation, attempt=1):
-            dataset.insert(rows, mode=InsertMode.APPEND.value, transaction_properties=transaction_properties)
+            planned = replace(_planned_insert(dataset, rows, InsertMode.APPEND), transaction_properties=transaction_properties)
+            latest = disarm_commit_path_cleanup(table.open(so, branch=branch), table.segments)
+            if not field_shapes(dataset).items() <= field_shapes(latest).items():
+                raise table_claims.TableChangedError("a column of the table changed while the rows were written; nothing was committed, send the write again")
+            # Given `latest`, Lance would open the version the rows were planned on, which may be gone (pylance 15.0.0).
+            dataset = lance.LanceDataset.commit(dataset, planned)
     except OSError as exc:
         if lost_to_other_writers(exc):
             commit_attempts.record(WrittenBy.CATALOG, operation, Ending.GAVE_UP)
@@ -594,7 +611,8 @@ def _append(
             table_location=table.location,
         )
     transaction_uuid = transaction.uuid if transaction is not None else None
-    return version, readback_of(dataset, table.segments, uri=dataset.uri, version=version, transaction_uuid=transaction_uuid, branch_identifier=identifier)
+    # On a branch, the handle a commit answers names the branch's directory (pylance 15.0.0), and the event names the table's.
+    return version, readback_of(dataset, table.segments, uri=latest.uri, version=version, transaction_uuid=transaction_uuid, branch_identifier=identifier)
 
 
 def merge_insert_into_table(
@@ -618,27 +636,29 @@ def merge_insert_into_table(
 
     What `commit_stamped` raises passes through.
     """
-    update_filter, delete_filter = refuse_unbounded_expressions(
-        [
-            ("when_matched_update_all_filt", req.when_matched_update_all_filt),
-            ("when_not_matched_by_source_delete_filt", req.when_not_matched_by_source_delete_filt),
-        ]
-    )
+    conditions = [
+        ("when_matched_update_all_filt", req.when_matched_update_all_filt),
+        ("when_not_matched_by_source_delete_filt", req.when_not_matched_by_source_delete_filt),
+    ]
+    update_filter, delete_filter = refuse_unbounded_expressions(conditions)
     rows = read_arrow_body(data, max_bytes=max_bytes)
     dataset = disarm_commit_path_cleanup(table.open(so, branch=req.branch), table.segments)
     primary_keys.refuse_repeats_within(rows, primary_keys.key_columns(dataset.lance_schema), door="merge_insert")
+    refuse_misread_expressions(merge_schema(dataset.schema, rows.schema), predicates=conditions)
     refuse_a_merge_past_the_budget(dataset, rows, req, update_filter=update_filter, delete_filter=delete_filter)
     sent = sum(bytes_in_rows(column) for column in rows.columns)
     # A merge of several record batches converts up to two JSON values at once, a create or an insert one (pylance 15.0.0).
     taking = sent + sent // _FIVE_FOR_FOUR + _COUNTED_PER_MERGED_ARRAY * sum(column.num_chunks for column in rows.columns)
     _count_rows(rows, taking=taking, max_bytes=max_bytes, converted_at_once=2)
+    if req.when_matched_update_all_filt is not None:
+        rows = merge_judge.nulled_beneath_null_structs(rows)
     # Build the merge inside `caller_sql`: Lance refuses a column that does not exist already then.
     with write_schema_errors(), caller_sql("invalid merge_insert key, filter or rows"):
         landed = commit_stamped(
             table,
             so,
             transaction_properties,
-            plan=_answering(transaction_properties, lambda latest: _merge_builder(latest, req).execute_uncommitted(rows), _merge_counts),
+            plan=_answering(transaction_properties, lambda latest: _planned_merge(latest, req, rows), _merge_counts),
             branch=req.branch,
             opened=dataset,
             fence=fence,
@@ -650,6 +670,12 @@ def _merge_counts(stats: object) -> dict[str, int]:
     """Return the row counts from the statistics of a merge."""
     counts = stats if isinstance(stats, dict) else {}
     return {name: int(counts.get(name, 0)) for name in ("num_updated_rows", "num_inserted_rows", "num_deleted_rows")}
+
+
+def _planned_merge(latest: lance.LanceDataset, req: MergeInsertIntoTableRequest, rows: pa.Table) -> tuple[Transaction, dict[str, Any]]:
+    merge_judge.refuse_a_misread_key(latest.schema, rows.schema, req.on or [])
+    merge_judge.refuse_partial_values(latest.schema, rows)
+    return _merge_builder(latest, req).execute_uncommitted(rows)
 
 
 def _merge_builder(dataset: lance.LanceDataset, req: MergeInsertIntoTableRequest) -> lance.MergeInsertBuilder:

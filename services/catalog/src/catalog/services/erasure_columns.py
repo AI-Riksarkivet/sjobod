@@ -20,7 +20,8 @@ Whatever cannot be read or asked counts as holding the subject, and so does a fr
 struct or map with other fields than P's cannot be cast. A predicate finds a field of one by its name, and only its id tells which
 one it is, so it cannot be asked either if the version or the newest one calls a field otherwise than the file does. A scan of the
 version settles it if P has only gained fields since and the version takes the predicate. If P lost a field, or one was retyped or
-renamed, or its values were updated in place, or the predicate needs a gained one, it counts as holding.
+renamed, or its values were updated in place, or the predicate needs a gained one, it counts as holding. So does a number that
+was rounded when P became a float32 or a decimal, if the predicate would miss it (`catalog.core.expression_meaning.misses_cast_values`).
 
 What this does not find:
 
@@ -61,6 +62,7 @@ from catalog.core.arrow_fields import storage_type
 from catalog.core.blobs import LEGACY_MARK, is_blob_field, nested_fields
 from catalog.core.encoding import packs, packs_at_2_0
 from catalog.core.expression_bounds import refuse_unbounded_expressions, with_columns
+from catalog.core.expression_meaning import misses_cast_values
 from catalog.core.expression_reads import matching_rows
 from lakehouse.lancekit import branch_layout
 from lakehouse.process.supervision import is_fault
@@ -443,7 +445,7 @@ class OldColumns:
         """Return the positions in `group` of the fragments with a matching row."""
         options = group[0].options
         table = _in_memory(group, list(asked.values()), self._storage)
-        spelled = _spelled(options, list(asked.values()))
+        spelled = _spelled(options, list(asked.values()), self._sql)
         stored = self._stored_bytes(group)
         holding: set[int] = set()
         for choices in itertools.batched(_choices(options, scanned=scanned), _CHOICES_AT_ONCE, strict=False):
@@ -693,11 +695,12 @@ def _wrapped_parts(node: LanceField, field: pa.Field, *, depth: int, stored: _St
     yield from _parts(node, field, stored)
 
 
-def _spelled(options: _Options, asked: Sequence[_Column]) -> dict[tuple[int, int], str]:
+def _spelled(options: _Options, asked: Sequence[_Column], predicate: str) -> dict[tuple[int, int], str]:
     """The SQL for each option, by column and position, cast to the type the predicate's column has now.
 
     Raises:
-        _UnjudgedError: One cannot be cast, or nothing proves that a field beneath it has one name throughout.
+        _UnjudgedError: One cannot be cast, the predicate can miss a value that is cast, or nothing proves that a field
+            beneath it has one name throughout.
     """
     spelled = {(at, position): f"p{at}" for at, found in enumerate(options) for position, option in enumerate(found) if option is None}
     for (at, position), option in _numbered(options):
@@ -706,8 +709,20 @@ def _spelled(options: _Options, asked: Sequence[_Column]) -> dict[tuple[int, int
         if not _comparable(option.column, asked[at]):
             raise _UnjudgedError("an old value of the column cannot be cast to its type")
         sql = ".".join([f"c{at}_{position}", *(_FIELD for _ in option.column.around)])
-        spelled[at, position] = sql if _alike(option.column, asked[at]) else f"try_cast_to_type({sql}, p{at})"
+        if _alike(option.column, asked[at]) or _only_gained_digits(option.column.field.type, asked[at].field.type):
+            spelled[at, position] = sql
+            continue
+        if misses_cast_values(predicate, option.column.field.type, asked[at].field.type):
+            raise _UnjudgedError("the predicate can miss an old value of the column that is cast to its type")
+        spelled[at, position] = f"try_cast_to_type({sql}, p{at})"
     return spelled
+
+
+def _only_gained_digits(old: pa.DataType, new: pa.DataType) -> bool:
+    """Whether every value of one decimal type is the same in the other."""
+    if not (pa.types.is_decimal(old) and pa.types.is_decimal(new)):
+        return False
+    return bool(new.scale >= old.scale and new.precision - new.scale >= old.precision - old.scale)
 
 
 def _gained_at_most(old: pa.DataType | None, new: pa.DataType | None) -> bool:

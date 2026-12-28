@@ -68,6 +68,15 @@ one whose filter shares a value with the predicate (`expression_bounds.share_a_v
 Cleanup takes it like any old version, but a head stays: its delete surface is `failed` until the job has committed once
 more there. The job therefore deletes by row id (`_rowid IN (...)`), whose filter names nobody.
 
+A predicate Lance misreads is refused 400 when the erasure is requested (`doors-and-errors.md`). If a column was retyped
+since, so that Lance misreads the predicate now, the verification answers 400 and the obligation stays open until the column
+has its earlier type again. A branch with such a column stays open until the column has main's type or the branch is deleted.
+
+A number in the predicate takes the type of a stored column and not of a cast, so `try_cast_to_type(old, float32) = 0.1`
+finds nothing. A decimal that only gained digits is asked without the cast. Any other old column is asked under the cast only
+where that is known to hide no value from the predicate (`expression_meaning.misses_cast_values`: between numbers, text and
+booleans, never a time), and its version counts as holding the subject otherwise.
+
 What cannot be read or afforded counts as holding the subject, and so does a column that is tied to the predicate's by its
 id or a name and whose type Lance cannot cast to that column's, and an old column where the predicate names a field of a
 packed struct. A list, struct or map with other fields cannot be cast. If it only gained fields since, at any depth, and the
@@ -167,8 +176,9 @@ The `catalog-erasure-release` timer's tick reads what is due, the release attemp
 location holds no object, and takes each over in one conditional `UPDATE` (a token and the instant on the database's
 clock; another tick's claim is taken over once a request's lease has passed) that answers the row as the last tick
 left it, plans from that row, and records the plan, advances and deletes it only while it holds it. It RECORDS each
-branch's recreate reference before deleting any, deletes the tags and the branch subtree leaf-first (re-read live, so
-a branch cut during the grace period goes too) and recreates it top-down from main's head.
+branch's recreate reference before deleting any, deletes the tags and the pinning branch with those forked from it,
+leaf-first and each with its own files alone (`branch_refs.destroy_branch`; re-read live, so a branch cut during the
+grace period goes too) and recreates it top-down from main's head.
 
 No door cancels or extends one, and protection does not block it (ADR 0150). With every head clean, what a settled
 release names is tags: a branch head standing on a residual's files would hold the subject itself. Pinned by

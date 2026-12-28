@@ -72,8 +72,12 @@ The judge checks:
   with its stable row ids and every column its files held;
 - the versions each row says it was created and last updated at (`row_versions`);
 - the id counters, which rise by no more than the commit adds (`managed_versions._refuse_false_counters`);
-- an added file's columns under the names of the version its writer opened, at most 100 back
-  (`_versions_a_late_writer_opened`);
+- an added file's columns under the names of the version its writer opened, among the 100 up to the one its transaction
+  read (`_versions_a_late_writer_opened`). Lance gives a dropped column's field id to the next one added and rebases an
+  append over both (pylance 15.0.0), so a file written under older names is refused 409 code 14 where one of its ids was
+  missing from a version since, such a version does not open, or there are more than 1,000 of them (`_versions_since`,
+  one manifest read each); a rename keeps the id and passes, and an id that now belongs to a column of another type is
+  refused 400 code 13;
 - a field id the commit brings in that a held file still carries (a dropped column's), and a field turned not nullable
   over a null;
 - another deletion file than the fragment had, by the rows it deletes and the number the fragment states;
@@ -83,6 +87,11 @@ The judge checks:
   described, whose bitmap gains only a new fragment of rows it covered and keeps none where the commit writes the
   indexed column anew (`held_indices`), and a new index with its files, except a vector index covering no fragment,
   which Lance writes until there is enough to train on;
+- no index the followed version did not have, by name, that Lance misreads (`catalog.services.misread_indices`: FM over a
+  nullable field, a field of type null, a field beneath a column named `null` in any case; `alter_columns` judges the
+  same);
+- an `UpdateConfig` planned on an older version: a replacement of config or metadata that has changed since, or a field's
+  metadata where the field's id names another field now, is refused (`managed_versions._refuse_a_stale_metadata_update`);
 - what a new index's files hold is not judged, so whoever may commit an index can hide rows from the queries that use
   it;
 - blob sidecars against the table's recorded external bases, every descriptor wherever its blob field lies beneath a

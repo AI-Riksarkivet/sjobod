@@ -14,14 +14,15 @@ import lance
 import pyarrow as pa
 import pytest
 from fastapi.testclient import TestClient
-from lance.dataset import Branches
 from lance_namespace import CreateTableVersionRequest
 
+from catalog.core import branch_refs
 from catalog.services.owed_lineage import LineageWiring, make_emitter
 from catalog.services.owed_publisher import OwedPublisher
 from catalog.services.table_claims import DoorTable
 from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE, encode_arrow_stream
 from lakehouse.naming import UUID_PROPERTY
+from lakehouse.storage.options import StorageOptions
 from tests.app_state import app_of
 from tests.bus_double import BusDouble
 from tests.callers import person
@@ -390,14 +391,14 @@ def test_a_branch_delete_announces_every_branch_it_removes_as_the_incarnation_it
     lance.dataset(location).create_branch("a/b")
     incarnations = _incarnations(location)
     if pinned_meanwhile:
-        delete = Branches.delete
+        destroy = branch_refs.destroy_branch
 
-        def _delete_then_pin(self: Branches, branch: str) -> None:
-            delete(self, branch)
-            if branch == "a/b":
+        def _destroy_then_pin(dataset: lance.LanceDataset, so: StorageOptions, *, location: str, name: str) -> None:
+            destroy(dataset, so, location=location, name=name)
+            if name == "a/b":
                 lance.dataset(location).tags.create("pin", ("a", None))
 
-        monkeypatch.setattr(Branches, "delete", _delete_then_pin)
+        monkeypatch.setattr(branch_refs, "destroy_branch", _destroy_then_pin)
 
     answer = client.post(f"/v1/table/{TABLE}/branches/delete", json={"name": "a"})
 

@@ -396,13 +396,24 @@ def labelled_fields(dataset: lance.LanceDataset) -> dict[int, tuple[str, dict[st
     Raises:
         OSError: The dataset's schema could not be read.
     """
+    governed = {
+        field: (path, {key: value for key, value in metadata.items() if key.startswith(PLATFORM_PREFIX)})
+        for field, (path, metadata) in described_fields(dataset).items()
+    }
+    return {field: (path, metadata) for field, (path, metadata) in governed.items() if metadata}
+
+
+def described_fields(dataset: lance.LanceDataset) -> dict[int, tuple[str, dict[str, str]]]:
+    """The path and all the metadata of each field, by its Lance field id, nested fields included.
+
+    Raises:
+        OSError: The dataset's schema could not be read.
+    """
     found: dict[int, tuple[str, dict[str, str]]] = {}
 
     def walk(field: _SchemaField, prefix: str) -> None:
         path = f"{prefix}{field.name()}"
-        governed = {str(key): str(value) for key, value in (field.metadata or {}).items() if str(key).startswith(PLATFORM_PREFIX)}
-        if governed:
-            found[int(field.id())] = (path, governed)
+        found[int(field.id())] = (path, {str(key): str(value) for key, value in (field.metadata or {}).items()})
         for child in field.children():
             walk(child, f"{path}.")
 

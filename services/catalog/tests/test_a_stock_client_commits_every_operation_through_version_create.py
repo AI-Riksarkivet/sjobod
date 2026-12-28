@@ -817,6 +817,40 @@ def _scalar_index_with_no_files_and_no_fragments(stock: lance_namespace.LanceNam
     _commit_an_index(stock, replace(built, uuid=str(uuid.uuid4()), fragment_ids=Bitmap([]), files=[]))
 
 
+def _index_a_new_table(column: str, index_type: Any, rows: pa.Table) -> Callable[[lance_namespace.LanceNamespace], None]:  # noqa: ANN401 — pylance's literal of index types
+    """Index `column` of `lance_catalog$db$u`, made with `rows`."""
+
+    def stage(stock: lance_namespace.LanceNamespace) -> None:
+        lance.write_dataset(rows, namespace_client=stock, table_id=_UNKEYED, mode="create", data_storage_version="2.2", enable_stable_row_ids=True)
+        # pylance reports a refused index as a RuntimeError.
+        with contextlib.suppress(RuntimeError):
+            lance.dataset(namespace_client=stock, table_id=_UNKEYED).create_scalar_index(column, index_type)
+
+    return stage
+
+
+def _replace_config_from_an_old_handle(stock: lance_namespace.LanceNamespace) -> None:
+    """Clear the config of `lance_catalog$db$u` from a handle that never saw the key another client set."""
+    lance.write_dataset(pa.table({"n": [1]}), namespace_client=stock, table_id=_UNKEYED, mode="create", data_storage_version="2.2", enable_stable_row_ids=True)
+    late = lance.dataset(namespace_client=stock, table_id=_UNKEYED)
+    lance.dataset(namespace_client=stock, table_id=_UNKEYED).update_config({"seed": "winner"})
+    late.update_config({}, replace=True)
+
+
+def _describe_a_field_of_an_overwritten_table(stock: lance_namespace.LanceNamespace) -> None:
+    """Describe field `a` of `lance_catalog$db$u` from a handle opened before an overwrite gave its id to `other`.
+
+    Lance itself refuses while it can still read the overwrite's version, so an append follows it and it is cleaned up.
+    """
+    lance.write_dataset(pa.table({"a": [1]}), namespace_client=stock, table_id=_UNKEYED, mode="create", data_storage_version="2.2", enable_stable_row_ids=True)
+    late = lance.dataset(namespace_client=stock, table_id=_UNKEYED)
+    rows = pa.table({"other": [1], "a": [1]})
+    lance.write_dataset(rows, namespace_client=stock, table_id=_UNKEYED, mode="overwrite")
+    appended = lance.write_dataset(rows, namespace_client=stock, table_id=_UNKEYED, mode="append")
+    lance.dataset(appended.uri).cleanup_old_versions(older_than=timedelta(0))
+    late.update_field_metadata({"a": {"unit": "m"}})
+
+
 def _data_staged_under_an_index_label(stock: lance_namespace.LanceNamespace) -> None:
     """A staged manifest that adds a fragment while its transaction says CreateIndex.
 
@@ -885,6 +919,21 @@ def _a_delete_of_the_newest_fragment(dataset: lance.LanceDataset) -> lance.Lance
         pytest.param(_index_read_through_a_base, 400, 13, ("lance_catalog$db$t", 4), id="an-index-is-read-from-the-tables-own-indices"),
         pytest.param(_index_with_no_files, 400, 13, ("lance_catalog$db$t", 4), id="an-index-names-files-that-are-there"),
         pytest.param(_scalar_index_with_no_files_and_no_fragments, 400, 13, ("lance_catalog$db$t", 4), id="a-scalar-index-has-files-whatever-it-covers"),
+        pytest.param(
+            _index_a_new_table("v", "FM", pa.table({"v": ["x"]})), 400, 13, ("lance_catalog$db$u", 2), id="an-fm-index-is-not-built-on-a-nullable-column"
+        ),
+        pytest.param(
+            _index_a_new_table("n", "ZONEMAP", pa.table({"n": pa.nulls(1)})), 400, 13, ("lance_catalog$db$u", 2), id="a-column-of-type-null-is-not-indexed"
+        ),
+        pytest.param(
+            _index_a_new_table("`NULL`.n", "BITMAP", pa.table({"NULL": [{"n": 1}]})),
+            400,
+            13,
+            ("lance_catalog$db$u", 2),
+            id="a-field-beneath-a-column-named-null-is-not-indexed",
+        ),
+        pytest.param(_replace_config_from_an_old_handle, 400, 13, ("lance_catalog$db$u", 3), id="config-is-not-replaced-from-an-old-handle"),
+        pytest.param(_describe_a_field_of_an_overwritten_table, 400, 13, ("lance_catalog$db$u", 4), id="a-field-is-not-described-by-the-id-another-has-taken"),
         pytest.param(_initialise_mem_wal, 406, 0, ("lance_catalog$db$t", 4), id="a-mem-wal-is-not-served"),
         pytest.param(_data_staged_under_an_index_label, 400, 13, ("lance_catalog$db$t", 4), id="an-index-commit-changes-no-data"),
     ],
@@ -1437,7 +1486,7 @@ def test_an_insert_a_create_and_a_stock_commit_read_the_namespace_manifest_only_
     assert (insert_reads, stock_reads, create_reads) == (4 * 3, (1 + 3 + 4) * 3, created_with)
 
 
-def test_a_plain_insert_opens_its_branch_once_and_lists_the_branches_once(served_through_a_proxy: Served, catalogs_store: store_requests.CountedStore) -> None:
+def test_a_plain_insert_opens_its_branch_twice_and_lists_the_branches_once(served_through_a_proxy: Served, catalogs_store: store_requests.CountedStore) -> None:
     """A listing of a branch's versions takes longer the more it has, and a listing of the branches reads each of them."""
     served, arrow = served_through_a_proxy, {**_TOKEN, "content-type": ARROW_STREAM_MEDIA_TYPE}
     _created(served)
@@ -1455,8 +1504,33 @@ def test_a_plain_insert_opens_its_branch_once_and_lists_the_branches_once(served
     branches = sum(request.lists(f"{prefix}/_refs/branches/") for request in taken)
     [landed] = [request.path for request in taken if request.method == "PUT" and "/tree/dev/_versions/" in request.path]
     of_the_new_version = [request.method for request in taken if request.path == landed]
-    # The versions are listed by the open and by Lance's own commit. The new one is read once, for the files it added.
-    assert (versions, branches, of_the_new_version) == (2, 1, ["PUT", "GET"])
+    # The versions are listed by the open, by the look after the rows are written and by Lance's own commit. The new one is read
+    # once, for the files it added.
+    assert (versions, branches, of_the_new_version) == (3, 1, ["PUT", "GET"])
+
+
+def test_a_plain_insert_lands_once_when_the_store_is_late_to_answer_for_its_manifest(
+    served_through_a_proxy: Served, catalogs_store: store_requests.CountedStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Lance drops a commit that outlasts `commit_timeout`, also one whose manifest the store has taken (pylance 15.0.0). A
+    second of waiting stands for a hundred here: a limit that the door sets is cut to a hundredth."""
+    served, arrow = served_through_a_proxy, {**_TOKEN, "content-type": ARROW_STREAM_MEDIA_TYPE}
+    _created(served)
+    table, rows = f"{served.url}/v1/table/lance_catalog$db$late", encode_arrow_stream(pa.table({"id": [1]}))
+    assert httpx.post(f"{table}/create", content=rows, headers=arrow, timeout=60).status_code == 200
+    commit = lance.LanceDataset.commit
+
+    def sooner(*args: Any, **kwargs: Any) -> lance.LanceDataset:  # noqa: ANN401 — Lance's own arguments
+        if "commit_timeout" in kwargs:
+            kwargs["commit_timeout"] /= 100
+        return commit(*args, **kwargs)
+
+    monkeypatch.setattr(lance.LanceDataset, "commit", sooner)
+    with catalogs_store.answering_late(lambda request: request.method == "PUT" and "/_versions/" in request.path, seconds=1):
+        inserted = httpx.post(f"{table}/insert", content=rows, headers=arrow, timeout=60)
+
+    counted = httpx.post(f"{table}/count_rows", json={}, headers=_TOKEN, timeout=60)
+    assert (inserted.status_code, counted.text) == (200, "2"), inserted.text
 
 
 def test_a_commit_on_a_table_whose_latest_version_does_not_open_is_refused_as_internal_and_lands_nothing(served: Served) -> None:

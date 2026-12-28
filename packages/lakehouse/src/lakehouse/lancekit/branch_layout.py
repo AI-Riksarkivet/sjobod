@@ -4,8 +4,7 @@ Lance keeps branch `a/b` in `tree/a/b/`, inside the directory of branch `a`, and
 directories for that branch's own (`lance_docs/lance/format/table/branch_tag.md`). On pylance 12.0.0:
 
 * a cleanup of `a` deletes old versions of a branch named `a/_versions`;
-* deleting `a/_versions` deletes the whole history of `a`;
-* deleting `a` while `a/b` exists removes only the ref, and leaves the files of `a` behind.
+* deleting `a/_versions` deletes the whole history of `a`.
 """
 
 from collections.abc import Iterable
@@ -22,6 +21,7 @@ __all__ = [
     "branches_inside",
     "hides_a_branch",
     "is_mem_wal_dir",
+    "is_own_file",
     "lies_in_files_of",
     "ref_file_name",
     "ref_root",
@@ -32,6 +32,10 @@ __all__ = [
 #: The directories a branch writes its own files into, under `tree/<branch>/`. A credential for the maintenance of one
 #: branch covers these and nothing else under the branch.
 BRANCH_FILE_DIRS: Final = ("_versions", "_transactions", "_deletions", "_indices", "data")
+
+#: Every directory Lance keeps files of a dataset in, but a MemWAL's (`is_mem_wal_dir`). The last two hold managed blobs and
+#: the record of reused fragments, and the catalog lets no writer make them.
+_DATASET_DIRS: Final = frozenset({*BRANCH_FILE_DIRS, "_blobs", "_fri"})
 
 #: Names that no segment of a branch name may have, since Lance looks there for another ref's files. The directories of
 #: a MemWAL are refused too (`is_mem_wal_dir`).
@@ -78,11 +82,17 @@ def is_mem_wal_dir(name: str) -> bool:
     return lowered == _MEM_WAL_DIR or (lowered.startswith("_") and lowered.endswith(_MEM_WAL_DIR) and len(lowered) > len(_MEM_WAL_DIR) + 1)
 
 
-def branches_inside(name: str, branches: Iterable[str]) -> list[str]:
-    """The branches whose directory is inside this branch's, deepest first.
+def is_own_file(relative: str) -> bool:
+    """Whether a file of this path under a branch's directory is the branch's own, and not a file of a branch inside it.
 
-    Delete them in this order. Lance leaves a branch's files behind while another branch is inside its directory.
+    Lance refuses these directories in a branch name, in any case (`is_dataset_dir` in `refs.rs`, pylance 15.0.0).
     """
+    directory, inside, _ = relative.partition("/")
+    return not inside or directory.lower() in _DATASET_DIRS or is_mem_wal_dir(directory)
+
+
+def branches_inside(name: str, branches: Iterable[str]) -> list[str]:
+    """The branches whose directory is inside this branch's, deepest first."""
     return sorted((b for b in branches if b.startswith(f"{name}/")), key=lambda b: (-b.count("/"), b))
 
 
@@ -94,7 +104,7 @@ def branches_enclosing(name: str, branches: Iterable[str]) -> list[str]:
 def lies_in_files_of(name: str, parent: str) -> bool:
     """Whether a branch's directory is among another's own files, as `a/_versions` and `a/data/x` are for `a`.
 
-    Deleting such a branch deletes files of `parent`, because Lance deletes the branch's directory recursively.
+    Deleting such a branch deletes files of `parent`, since those directly in its directory are `parent`'s.
     """
     if not name.startswith(f"{parent}/"):
         return False
