@@ -175,7 +175,7 @@ test('Members lists each principal by name with its key to copy, and adds, chang
 	await expect(page.getByTestId('members-message')).toHaveText('Added dex~nils as member.');
 
 	// The new level is granted before the old one is revoked.
-	await gina.getByRole('button', { name: `Make ${GINA} admin` }).click();
+	await gina.getByRole('button', { name: `Make admin: ${GINA}` }).click();
 	const question = page.getByRole('alertdialog');
 	await expect(question).toContainText('Change from member to admin of project acme?');
 	await expect(question).toContainText(
@@ -225,7 +225,7 @@ test('a change of level is finished in the project it was asked for, though the 
 	await page.getByTestId('project-switcher').click();
 	await page.getByRole('menuitem', { name: 'acme' }).click();
 	await page.getByRole('link', { name: 'Members', exact: true }).click();
-	await page.getByRole('button', { name: `Make ${GINA} admin` }).click();
+	await page.getByRole('button', { name: `Make admin: ${GINA}` }).click();
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Make admin' }).click();
 	// In one step, as from the browser's list of earlier pages, so that the page is kept and shows the other project.
 	await page.evaluate(() => history.go(-2));

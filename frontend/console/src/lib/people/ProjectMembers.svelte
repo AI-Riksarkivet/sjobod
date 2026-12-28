@@ -203,7 +203,7 @@
 											variant="ghost"
 											size="xs"
 											disabled={busy}
-											aria-label={`Make ${principalKey(m.user)} ${to}`}
+											aria-label={`Make ${to}: ${principalKey(m.user)}`}
 											onclick={() => ask(m, to)}>Make {to}</Button
 										>
 									{/if}
