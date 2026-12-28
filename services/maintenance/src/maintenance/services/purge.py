@@ -32,6 +32,7 @@ from lakehouse.lancekit.filters import lance_filter
 from lakehouse.lancekit.lance_session import open_dataset
 from lakehouse.lancekit.manifest_ids import catalog_id, manifest_object_id
 from lakehouse.lancekit.table_layout import VERSIONS_DIR, are_the_tables_own
+from lakehouse.process.log_handler import said
 from lakehouse.records import trash, warehouse_records
 from lakehouse.records.base_registry import RecordedBase
 from lakehouse.records.control_prefixes import CONTROL_PREFIXES
@@ -470,7 +471,7 @@ async def _refuse(out: TrashPurgeReport, record: TrashRecord, *, reason: str, se
         _tell_already_ended(record, asked="refusal note")
         return
     except (MaintenanceDenied, VendUndecided) as exc:
-        log.warning("trash_refusal_not_recorded", extra={"kind": kind, "id": obj_id, "error": f"{type(exc).__name__}: {exc}"})
+        log.warning("trash_refusal_not_recorded", extra={"kind": kind, "id": obj_id, "error": said(exc)})
     out.refused.append(RefusedRecord(kind=kind, id=obj_id, uuid=uuid, reason=reason, attempts=attempts))
     log.warning("trash_purge_refused", extra={"kind": kind, "id": obj_id, "uuid": uuid, "reason": reason, "attempts": attempts})
 

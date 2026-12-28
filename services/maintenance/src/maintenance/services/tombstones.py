@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
 
+from lakehouse.process.log_handler import said
 from lakehouse.records.trash import TrashKind
 from maintenance.services import drain
 from maintenance.services.credentials import MaintenanceDenied, TableNotGoverned
@@ -110,7 +111,7 @@ def sweep_tombstones(
             out.refused.append(Refused(kind=target.kind, id=target.id, uuid=target.uuid, reason=str(exc)))
             continue
         except Exception as exc:  # noqa: BLE001 — one record's failure must not stop the others
-            log.warning("tombstone_sweep_failed", extra={"record": target.id, "uuid": target.uuid, "location": target.location, "error": str(exc)})
+            log.warning("tombstone_sweep_failed", extra={"record": target.id, "uuid": target.uuid, "location": target.location, "error": said(exc)})
             out.failed.append(Failed(kind=target.kind, id=target.id, uuid=target.uuid, error=f"{type(exc).__name__}: {exc}"))
             continue
         done.append(target)

@@ -19,6 +19,7 @@ from lance_namespace import LanceNamespaceError
 from pydantic import BaseModel
 
 from lakehouse.database import Database
+from lakehouse.process.log_handler import said
 from lakehouse.storage import objectfs
 from lakehouse.storage.credential import StoreCredentialUnavailableError
 from lakehouse.storage.errors import StorageError
@@ -171,7 +172,7 @@ def _delete_aged(location: str, *, table: str, stranded: list[OrphanFile], readi
                 return [], 0
             log.warning(
                 "maintenance_unreferenced_not_deleted",
-                extra={"table": table, "location": location, "files": len(aged), "error": f"{type(exc).__name__}: {exc}"[:300]},
+                extra={"table": table, "location": location, "files": len(aged), "error": said(exc)},
             )
             return [], len(aged)
         for batch in batched(aged, DELETE_BATCH, strict=False):
