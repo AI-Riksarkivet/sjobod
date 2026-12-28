@@ -216,9 +216,12 @@ def _tuple_user(user: str, *, evaluated: bool) -> str:
 
     A delete keeps a `user:<id>` that is no valid principal as it is written, since a stored grant to one could not be
     revoked otherwise.
+
+    Raises:
+        InvalidInputError: `user` names no principal, and for a delete no user OpenFGA could hold a grant to either.
     """
-    kind, typed, stored = user.partition(":")
-    if not evaluated and typed and kind == "user" and not is_principal(fga_ids.subject_of(stored)):
+    kind, _, stored = user.partition(":")
+    if not evaluated and kind == "user" and fga_ids.is_storable_user(user) and not is_principal(fga_ids.subject_of(stored)):
         return user
     return _qualified_subject(user)
 

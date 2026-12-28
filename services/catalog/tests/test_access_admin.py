@@ -257,6 +257,11 @@ _DELETE_DOOR = partial(_door(ep.delete_access_tuple), settings=_settings())
             ["catalog_bookkeeping"],
             id="a-record-of-a-tuple-migration-deleted",
         ),
+        # OpenFGA's own refusal of either would be answered as an outage.
+        *(
+            pytest.param(_DELETE_DOOR, NamedAccessTuple(user=user, relation="reader", object=TABLE), InvalidInputError, "is not a principal", [], id=case)
+            for user, case in ((f"user:{'a' * 508}", "a-deleted-user-too-long-to-be-stored"), ("user:a b", "a-deleted-user-with-a-space"))
+        ),
         *(
             pytest.param(_WRITE_DOOR, AccessTuple(user="dex~alice", relation="reader", object=obj), InvalidInputError, named, [], id=case)
             for obj, named, case in (
