@@ -142,6 +142,11 @@ def test_a_create_is_vended_nothing_outside_its_table_prefix(estate: _Estate, re
             "not inside an external blob base approved for warehouse 'lance_catalog'",
             id="a-create-naming-a-base-approved-for-another-warehouse",
         ),
+        pytest.param(
+            "s3://{corpus}/media/..#",
+            "not inside an external blob base approved for warehouse 'lance_catalog'",
+            id="a-create-naming-a-base-the-store-opens-as-its-parent",
+        ),
     ],
 )
 def test_a_create_pointing_at_another_tenants_object_is_refused(estate: _Estate, requested: str | None, refusal: str) -> None:

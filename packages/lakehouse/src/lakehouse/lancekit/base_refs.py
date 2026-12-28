@@ -32,8 +32,9 @@ _NON_LOCATION_SEGMENTS = frozenset({"", ".", ".."})
 #: Divides a path in a `file://` URL, so `<own>/x\..\..\<other>` opens the other table (pylance 13.0.0).
 _BACKSLASH = "\\"
 
-#: Starts a URI's query. The store keeps a segment holding one under another name than it decodes to.
-_QUERY_DELIMITER = "?"
+#: End a URI's path. The store keeps a segment holding a `?` under another name than it decodes to, and pylance drops a `#`
+#: and all that follows, so `<own>/..#` opens the directory above (pylance 15.0.0).
+_PATH_ENDS = frozenset("?#")
 
 
 def _decoded_once(segment: str) -> str | None:
@@ -52,7 +53,7 @@ def decoded_segments(uri: str) -> list[str] | None:
     segments: list[str] = []
     for spelled in path.split("/"):
         segment = _decoded_once(spelled)
-        if segment is None or segment in _NON_LOCATION_SEGMENTS or _QUERY_DELIMITER in segment:
+        if segment is None or segment in _NON_LOCATION_SEGMENTS or not _PATH_ENDS.isdisjoint(segment):
             return None
         if any(ord(char) < 0x20 or ord(char) == 0x7F for char in segment):
             return None
@@ -75,9 +76,9 @@ def names_a_location(uri: str) -> bool:
     """Whether `uri` names exactly one place.
 
     pylance percent-decodes each segment once, then resolves `.` and `..` and drops tabs and line breaks. So a location is
-    refused when a decoded segment is empty, `.` or `..`, is not UTF-8, or holds a control character, a `?`, a backslash
-    or a `/` that was encoded. That refuses `<own>/%2e%2e/<other>`, which opens another table. Any other escape is
-    accepted, because the catalog percent-encodes table names.
+    refused when a decoded segment is empty, `.` or `..`, is not UTF-8, or holds a control character, a `?`, a `#`, a
+    backslash or a `/` that was encoded. That refuses `<own>/%2e%2e/<other>`, which opens another table. Any other escape
+    is accepted, because the catalog percent-encodes table names.
     """
     return decoded_segments(uri) is not None
 
