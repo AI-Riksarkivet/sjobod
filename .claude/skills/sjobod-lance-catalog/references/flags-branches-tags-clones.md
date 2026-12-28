@@ -119,7 +119,7 @@ and a recorded root with no pin is refused (400), never admitted untagged.
 The caller who registers a clone must hold `can_read_data` and `can_create_tag` on each source, asked in that order
 and in the order the clone reads through them (`table_bases.CLONE_RELATIONS`: the clone's owner reads the source's
 rows, and the model's `tagger`, who may tag, is no reader; with the read rung alone, any reader would pin the owner's
-table), BEFORE the native register (`tables._require_clone_sources`), so a refused caller leaves no row, mark or
+table), BEFORE the native register (`table_register._require_clone_sources`), so a refused caller leaves no row, mark or
 claim: 403 code 15, and for a caller holding nothing on a source one sentence
 (`can_read_data required on <source root>`) whether a governed table is at the source's root or not, naming only that
 root; 400 when the source no longer keeps that version, 409 code 14 while a reclaim holds its history.
