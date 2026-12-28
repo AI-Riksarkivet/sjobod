@@ -213,8 +213,10 @@ test('a restore that is answered while another table goes on the bench leaves th
 	await page.evaluate(() => {
 		const start = document.startViewTransition.bind(document);
 		document.startViewTransition = (draw) => {
-			addEventListener('draw', () => start(draw), { once: true });
-			return {} as ViewTransition;
+			const drawn = new Promise<ViewTransition>((resolve) => {
+				addEventListener('draw', () => resolve(start(draw)), { once: true });
+			});
+			return { ready: drawn.then((fade) => fade.ready) } as ViewTransition;
 		};
 	});
 	await page.goBack();
