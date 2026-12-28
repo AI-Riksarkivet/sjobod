@@ -923,6 +923,7 @@ async def rename_table(
     await hierarchy.require_parent_exists(resolver, new_segments, ns=ns)
     renamed = fga_ids.table_object(table.require_uuid())
     reparent = await object_grants.parent_edge_mover(context, resolver=resolver, obj=renamed, source=segments, destination=new_segments)
+    above = await object_grants.namespaces_above(resolver, segments)
     destination_ids = await uuids.table(new_segments, uuid=table.uuid)
     named = NameResolves(segments=new_segments, uuid=table.require_uuid())
     moved = table_marker(
@@ -950,6 +951,7 @@ async def rename_table(
                 database=database,
                 root=root,
                 force=force,
+                above=above,
                 reparent=reparent,
                 admitted=partial(anyio.from_thread.run, partial(_require_destination_admits, ns, resolver=resolver, segments=new_segments)),
             )

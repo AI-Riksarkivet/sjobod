@@ -1,7 +1,7 @@
 """A table's rename. The name moves, and no data is read, written or deleted."""
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 
 from lance_namespace import (
     ConcurrentModificationError,
@@ -63,6 +63,7 @@ def rename_table(
     database: Database,
     root: str,
     force: bool = False,
+    above: Collection[str] = (),
     reparent: Reparent | None = None,
     admitted: Callable[[], None] | None = None,
 ) -> tuple[list[str], str]:
@@ -88,6 +89,7 @@ def rename_table(
         database: The catalog's database.
         root: The root that the namespace's locations are relative to.
         force: Whether the caller overrides the table's protection.
+        above: The uuids of the namespaces the table is in. A rename that is undone needs them to stand.
         reparent: How to move what the table inherits from, for a rename into another namespace.
         admitted: Called once the new name is registered. When it raises, the rename is undone and the error is raised.
 
@@ -99,8 +101,8 @@ def rename_table(
         TableNotFoundError: The table does not exist, or was declared and never written.
         TableAlreadyExistsError: The new name is taken.
         ProtectedTableError: The table is protected and `force` is not set. Nothing changed.
-        ConcurrentModificationError: Another request is at work on the table, or this one took so long that the catalog
-            settled the rename.
+        ConcurrentModificationError: Another request is at work on the table or is dropping a namespace of `above`, and nothing
+            changed. Or this one took so long that the catalog settled the rename.
         LeftToTheCatalogError: The new name is registered, but the rename could not be cleared from the row. The catalog
             completes it.
     """
@@ -115,7 +117,7 @@ def rename_table(
     location = relative_location(source_uri, root=root)
     source_id, dest_id = CATALOG_DELIMITER.join(segments), CATALOG_DELIMITER.join(new_segments)
     detail = RenameDetail(destination=new_segments, location=location, left=reparent.left if reparent else None, entered=reparent.entered if reparent else None)
-    marked = table_claims.mark(database, source, step="rename", verb="rename", force=force, detail=detail.model_dump())
+    marked = table_claims.mark(database, source, step="rename", verb="rename", force=force, detail=detail.model_dump(), above=above)
     move = _Move(
         ns=ns,
         database=database,
