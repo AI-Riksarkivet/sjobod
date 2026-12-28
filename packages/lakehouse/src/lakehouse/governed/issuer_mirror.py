@@ -97,7 +97,7 @@ async def _fetch[M: BaseModel](client: httpx.AsyncClient, url: str, token_file: 
         raise ServiceUnavailableError("the mirror's own token cannot be read") from exc
     except httpx.HTTPError as exc:
         log.warning("issuer_mirror_upstream_unanswered", extra={"url": url, "error": said(exc)})
-        raise IssuerUnansweredError(f"the issuer did not answer {url}: {exc}") from exc
+        raise IssuerUnansweredError(f"the issuer did not answer {url}: {said(exc)}") from exc
     if response.status_code != 200:
         log.warning("issuer_mirror_upstream_unanswered", extra={"url": url, "status": response.status_code})
         raise IssuerUnansweredError(f"the issuer answered {response.status_code} to {url}")
