@@ -1001,10 +1001,33 @@ async def delete_warehouse(
             f"warehouse {warehouse_id!r} is declared in git, so its delete takes no `cascade`, `purge_bucket` or `force`: it ends an empty, "
             "unprotected warehouse and keeps its bucket. Release it to its own doors to delete what it holds"
         )
-    so = context.settings.storage_options()
     asked = _DeleteAsked(warehouse_id=warehouse_id, cascade=cascade, purge_bucket=purge_bucket, force=force)
+    answer = await _carry_out(record, asked, request=request, context=context, database=database, announcer=announcer, uuids=uuids)
+    await converge.remember(200, answer)
+    return answer
+
+
+async def _carry_out(
+    record: WarehouseRecord,
+    asked: _DeleteAsked,
+    *,
+    request: Request,
+    context: AuthzContext,
+    database: Database,
+    announcer: Announcer,
+    uuids: ObjectUuids,
+) -> DeleteWarehouseResponse:
+    """Delete the warehouse as asked, for a caller who may change it.
+
+    Raises:
+        PartiallyAppliedError: The delete failed half way. The error lists what was removed.
+        ConcurrentModificationError: The warehouse or something in it changed meanwhile, or another request creates or deletes it.
+        LanceNamespaceError: The warehouse is protected or holds something the request does not remove, and nothing changed.
+    """
+    so = context.settings.storage_options()
+    warehouse_id = asked.warehouse_id
     plan = await _planned(record, asked, request=request, context=context, database=database)
-    run = await _start_delete(database, record, by=caller_subject(context.token), purging=purge_bucket)
+    run = await _start_delete(database, record, by=caller_subject(context.token), purging=asked.purge_bucket)
     ns_conn = plan.ns_conn
     async with run.handed_back_on_failure():
         if plan.bucket_missing and not await run_in_threadpool(warehouses.bucket_is_missing, record.bucket, so):
@@ -1014,8 +1037,8 @@ async def delete_warehouse(
             project=record.project,
             bucket=record.bucket,
             status=record.status,
-            purge_bucket=purge_bucket,
-            force=force,
+            purge_bucket=asked.purge_bucket,
+            force=asked.force,
             so=so,
             run=run,
             subtrees=plan.subtrees,
@@ -1042,24 +1065,22 @@ async def delete_warehouse(
                     "trash_ended": landed.trash_ended,
                     "tuples_revoked": landed.revoked,
                     "bucket_missing": delete.bucket_missing,
-                    "bucket_purged": purge_bucket,
+                    "bucket_purged": asked.purge_bucket,
                     "objects_purged": landed.purged,
-                    "forced": force,
+                    "forced": asked.force,
                 },
             )
             await filing.sent(owed)
-    answer = DeleteWarehouseResponse(
+    return DeleteWarehouseResponse(
         id=warehouse_id,
         bucket=delete.bucket,
         namespaces_dropped=landed.namespaces_dropped,
         tables_removed=landed.tables_removed,
         tuples_revoked=landed.revoked,
         bucket_missing=delete.bucket_missing,
-        bucket_purged=purge_bucket,
+        bucket_purged=asked.purge_bucket,
         objects_purged=landed.purged,
     )
-    await converge.remember(200, answer)
-    return answer
 
 
 async def _start_delete(database: Database, record: WarehouseRecord, *, by: str, purging: bool) -> DeleteRun:
