@@ -34,6 +34,7 @@ from lakehouse.governed.fga_resilience import (
 )
 from lakehouse.governed.machine_identity import read_identity_token
 from lakehouse.process.lifecycle import closed_quietly
+from lakehouse.process.log_handler import said
 from lakehouse.process.own_threads import ThreadSet
 
 
@@ -428,7 +429,7 @@ async def resolve(
         except (*FAIL_CLOSED, ServiceUnavailableError) as exc:
             if credential_refused(exc):
                 raise OpenFgaCredentialRefusedError(f"OpenFGA at {api_url} refused this pod's credential (token file {token_file!r})") from exc
-            absent, transport_error = OpenFgaModelAbsentError(f"OpenFGA at {api_url} is not answering: {exc}"), exc
+            absent, transport_error = OpenFgaModelAbsentError(f"OpenFGA at {api_url} is not answering: {said(exc)}"), exc
         if loop.time() - started + poll_seconds > deadline_seconds:
             raise absent from transport_error
         await asyncio.sleep(poll_seconds)
