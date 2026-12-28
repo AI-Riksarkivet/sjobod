@@ -63,6 +63,11 @@ nothing is copied and deleted rows are read. A fragment without deleted rows who
 opens no file, as long as the version calls the predicate's columns what the head does. A column that a version does
 not have counts as null there, so `consent IS NOT TRUE` finds every row from before `consent` was added.
 
+A version keeps the filter of the delete that made it, in its manifest and in its transaction file (pylance 15.0.0), so
+one whose filter shares a value with the predicate (`expression_bounds.share_a_value`) counts as holding the subject.
+Cleanup takes it like any old version, but a head stays: its delete surface is `failed` until the job has committed once
+more there. The job therefore deletes by row id (`_rowid IN (...)`), whose filter names nobody.
+
 What cannot be read or afforded counts as holding the subject, and so does a column that is tied to the predicate's by its
 id or a name and whose type Lance cannot cast to that column's, and an old column where the predicate names a field of a
 packed struct. A list, struct or map with other fields cannot be cast. If it only gained fields since, at any depth, and the

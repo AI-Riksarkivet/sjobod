@@ -7345,7 +7345,7 @@
             "description": "The scheduled release, if this verification settled the erasure and `pinned_by` is not empty. Null otherwise."
           },
           "residual_versions": {
-            "description": "The versions that still have the subject's data, in visible rows, in deleted rows, in a column that was retyped, renamed or dropped, or in an index, or that cannot be proved free of it, because they could not be read or have too many old columns to try. Each is `<ref>@<version>`, with `main` for main. The erasure is not complete while there are any.",
+            "description": "The versions that still have the subject's data, in visible rows, in deleted rows, in a column that was retyped, renamed or dropped, in an index, or in the filter of the delete that made the version, or that cannot be proved free of it, because they could not be read or have too many old columns to try. Each is `<ref>@<version>`, with `main` for main. The erasure is not complete while there are any.",
             "items": {
               "type": "string"
             },

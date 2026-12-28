@@ -8347,7 +8347,7 @@ export interface components {
             release?: components["schemas"]["PinRelease"] | null;
             /**
              * Residual Versions
-             * @description The versions that still have the subject's data, in visible rows, in deleted rows, in a column that was retyped, renamed or dropped, or in an index, or that cannot be proved free of it, because they could not be read or have too many old columns to try. Each is `<ref>@<version>`, with `main` for main. The erasure is not complete while there are any.
+             * @description The versions that still have the subject's data, in visible rows, in deleted rows, in a column that was retyped, renamed or dropped, in an index, or in the filter of the delete that made the version, or that cannot be proved free of it, because they could not be read or have too many old columns to try. Each is `<ref>@<version>`, with `main` for main. The erasure is not complete while there are any.
              */
             residual_versions?: string[];
             /**
