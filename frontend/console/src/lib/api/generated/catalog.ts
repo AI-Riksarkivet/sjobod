@@ -2514,6 +2514,9 @@ export interface paths {
          *     Requires `can_get_metadata` on the table. The answer goes forward at most `depth` links and holds at most 500 tables,
          *     and each link carries the newest commit that declared it. Tables the caller may not see are left out with their links.
          *     `complete` is false when any was left out or more lie beyond.
+         *
+         *     A table that has ended (its drop released, or deregistered) is shown, under its last recorded name, only to an admin of
+         *     the project it was in and to an admin of the estate.
          */
         get: operations["GetTableDownstream"];
         put?: never;
@@ -2899,8 +2902,10 @@ export interface paths {
          *     Without `version`, the answer is the table's last write: the newest recorded commit that changed its rows or columns,
          *     passing over index changes, compactions and metadata changes.
          *
-         *     Requires `can_get_metadata` on the table. Tables the caller may not see are left out, and `complete` is then false. A
-         *     branch that was deleted and created again under its name answers only for the versions it has had since.
+         *     Requires `can_get_metadata` on the table. Tables the caller may not see are left out, and `complete` is then false. One
+         *     that has ended (its drop released, or deregistered) is shown, under its last recorded name, only to an admin of the
+         *     project it was in and to an admin of the estate. A branch that was deleted and created again under its name answers only
+         *     for the versions it has had since.
          *
          *     Refused with 404 when the table has no such branch or no such commit is recorded, and with 503 when the table's
          *     branches cannot be read.
@@ -3013,6 +3018,9 @@ export interface paths {
          *     Requires `can_get_metadata` on the table. The answer goes back at most `depth` links and holds at most 500 tables, and
          *     each link carries the newest commit that declared it. Tables the caller may not see are left out with their links.
          *     `complete` is false when any was left out or more lie beyond.
+         *
+         *     A table that has ended (its drop released, or deregistered) is shown, under its last recorded name, only to an admin of
+         *     the project it was in and to an admin of the estate.
          */
         get: operations["GetTableUpstream"];
         put?: never;

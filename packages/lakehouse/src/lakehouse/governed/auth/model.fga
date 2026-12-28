@@ -159,7 +159,7 @@ type estate
         # `/management/v1/events-owed`: reading the refused events, and sending one again or ending it.
         define can_read_parked_events: owner
         define can_replay_parked_events: owner
-        # The `estate_admin` flag of `/management/v1/me`. No door asks it.
+        # The `estate_admin` flag of `/management/v1/me`. A lineage answer asks it to show a table that has ended.
         define can_administer_estate: owner
 
         # ---- services ----

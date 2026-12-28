@@ -18,14 +18,14 @@ from uuid import UUID
 
 import anyio.from_thread
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import Uuid, any_, func, literal, or_, text
-from sqlalchemy.dialects.postgresql import ARRAY, insert
+from sqlalchemy import text
+from sqlalchemy.dialects.postgresql import insert
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.core.lineage_emit import NOT_WRITES
 from catalog.core.provenance_commits import Commit
-from catalog.core.rows import ProvenanceRow, ProvenanceTableRow
+from catalog.core.rows import ProvenanceRow
 from catalog.services import commit_rows
 from lakehouse.database import Database
 from lakehouse.lancekit.base_refs import decoded_path
@@ -38,6 +38,7 @@ __all__ = [
     "Declaration",
     "Direction",
     "FoundLink",
+    "LastSeen",
     "ProjectCommit",
     "RecordedCommit",
     "SeenTable",
@@ -78,28 +79,53 @@ class SeenTable(BaseModel):
     location: str | None = None
 
 
+class LastSeen(SeenTable):
+    """A table as it was last seen.
+
+    `ended` is true once it has no row, or a row whose drop was released. A drop that no undrop can take back any more has
+    not ended the table before its release, since its grants still stand. `project` is the project it was in, `None`
+    where none is recorded and where that project is gone, also when its id was used again.
+    """
+
+    ended: bool
+    project: str | None = None
+
+
 async def _execute(session: AsyncSession, statement: Any, params: dict[str, Any]) -> Any:  # noqa: ANN401 — a textual statement and its result
     return await (await session.connection()).execute(statement, params)
 
 
+#: A warehouse can be deleted while a table in it owes a step, and another project can take its id before a late commit names
+#: the table. So a table that owes a step takes no project, and the first project recorded stays: no table moves to another.
+_SEE: Final = text(
+    "INSERT INTO sjobod.provenance_tables AS t (table_uuid, name, location, project, project_created_at) "
+    "SELECT given.table_uuid, given.name, given.location, p.id, p.created_at "
+    "FROM unnest(CAST(:uuids AS uuid[]), CAST(:names AS text[]), CAST(:locations AS text[])) AS given(table_uuid, name, location) "
+    "LEFT JOIN (sjobod.governed_objects o "
+    "JOIN sjobod.warehouses w ON w.id = split_part(o.name, '$', 1) "
+    "JOIN sjobod.projects p ON p.id = w.project) ON o.object_uuid = given.table_uuid AND o.owed_step IS NULL "
+    "ORDER BY given.table_uuid "
+    "ON CONFLICT (table_uuid) DO UPDATE SET name = EXCLUDED.name, location = COALESCE(EXCLUDED.location, t.location), "
+    "project = COALESCE(t.project, EXCLUDED.project), project_created_at = COALESCE(t.project_created_at, EXCLUDED.project_created_at), "
+    "seen_at = now() "
+    "WHERE t.name <> EXCLUDED.name OR t.location IS DISTINCT FROM COALESCE(EXCLUDED.location, t.location) "
+    "OR (t.project IS NULL AND EXCLUDED.project IS NOT NULL)"
+)
+
+
 async def _see(session: AsyncSession, tables: Sequence[SeenTable]) -> None:
-    """Record each table's name, and its location where one is given."""
+    """Record each table's name, its location where one is given, and once the project of its warehouse."""
     latest = {table.uuid: table for table in tables}
     if not latest:
         return
-    rows = [
-        {"table_uuid": table.uuid, "name": table.name, "location": decoded_path(table.location) if table.location else None}
-        for table in sorted(latest.values(), key=lambda table: table.uuid)
-    ]
-    statement = insert(ProvenanceTableRow).values(rows)
-    excluded = statement.excluded
-    location = func.coalesce(excluded.location, col(ProvenanceTableRow.location))
-    await session.exec(
-        statement.on_conflict_do_update(
-            index_elements=["table_uuid"],
-            set_={"name": excluded.name, "location": location, "seen_at": func.now()},
-            where=or_(col(ProvenanceTableRow.name) != excluded.name, col(ProvenanceTableRow.location).is_distinct_from(location)),
-        )
+    await _execute(
+        session,
+        _SEE,
+        {
+            "uuids": list(latest),
+            "names": [table.name for table in latest.values()],
+            "locations": [decoded_path(table.location) if table.location else None for table in latest.values()],
+        },
     )
 
 
@@ -389,13 +415,22 @@ async def links_among(session: AsyncSession, tables: Sequence[UUID]) -> list[Fou
     return found
 
 
-async def seen(session: AsyncSession, tables: Sequence[UUID]) -> dict[UUID, SeenTable]:
+#: The project is matched on its `created_at` too, since a deleted one's id can be used again.
+_SEEN: Final = text(
+    "SELECT t.table_uuid AS uuid, t.name, t.location, o.object_uuid IS NULL OR o.released_at IS NOT NULL AS ended, p.id AS project "
+    "FROM sjobod.provenance_tables t "
+    "LEFT JOIN sjobod.governed_objects o ON o.object_uuid = t.table_uuid "
+    "LEFT JOIN sjobod.projects p ON p.id = t.project AND p.created_at = t.project_created_at "
+    "WHERE t.table_uuid = ANY(CAST(:tables AS uuid[]))"
+)
+
+
+async def seen(session: AsyncSession, tables: Sequence[UUID]) -> dict[UUID, LastSeen]:
     """Where each of `tables` was last seen. A table provenance does not name is left out."""
     if not tables:
         return {}
-    # One array parameter: an erasure's walk names any number of tables.
-    rows = await session.exec(select(ProvenanceTableRow).where(col(ProvenanceTableRow.table_uuid) == any_(literal(sorted(set(tables)), ARRAY(Uuid)))))
-    return {row.table_uuid: SeenTable(uuid=row.table_uuid, name=row.name, location=row.location) for row in rows}
+    rows = await _execute(session, _SEEN, {"tables": sorted(set(tables))})
+    return {row["uuid"]: LastSeen.model_validate(dict(row)) for row in rows.mappings()}
 
 
 async def commit_at(session: AsyncSession, table: UUID, *, ref: str | None, incarnation: str, version: int) -> ProvenanceRow | None:

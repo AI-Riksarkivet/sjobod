@@ -5,7 +5,7 @@ tell the caller nothing about one it may not see: neither its name or uuid, nor 
 """
 
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from enum import StrEnum
 from typing import Annotated
@@ -28,7 +28,7 @@ from catalog.services.grant_reconcile import minted_uuid
 from catalog.services.provenance import CommitKey, ProjectCommit
 from catalog.services.tables import versions
 from lakehouse.database import Database
-from lakehouse.governed import fga_ids
+from lakehouse.governed import fga_ids, fga_reads
 
 
 management_router = APIRouter(prefix="/management/v1/table", tags=["lineage"])
@@ -170,7 +170,7 @@ class _Named(BaseModel):
     standing: bool
 
 
-def _names_now(database: Database, seen: dict[UUID, provenance.SeenTable], tables: Sequence[UUID]) -> dict[UUID, _Named]:
+def _names_now(database: Database, seen: Mapping[UUID, provenance.SeenTable], tables: Sequence[UUID]) -> dict[UUID, _Named]:
     """Each table's name now, or the last one recorded for a table that no longer exists. Blocking.
 
     Raises:
@@ -187,12 +187,30 @@ def _names_now(database: Database, seen: dict[UUID, provenance.SeenTable], table
     return named
 
 
-async def _hidden(context: AuthzContext, tables: Sequence[UUID]) -> frozenset[UUID]:
+def _shown_by(table: UUID, last: provenance.LastSeen | None, *, estate: str) -> dict[str, str]:
+    """The objects that show `table`, each with the relation on it that does. Any one of them is enough.
+
+    An ended table's grants are gone, so its project and the estate show it too. Until its drop is released, only its own
+    grants may show it.
+    """
+    shown_by = {fga_ids.table_object(str(table)): "can_get_metadata"}
+    if last is None or not last.ended:
+        return shown_by
+    shown_by[estate] = "can_administer_estate"
+    if last.project is not None:
+        shown_by[fga_ids.project_object(last.project)] = "can_administer"
+    return shown_by
+
+
+async def _hidden(context: AuthzContext, tables: Sequence[UUID], seen: Mapping[UUID, provenance.LastSeen]) -> frozenset[UUID]:
     """The tables the caller may not see, none with authorization off."""
     if not tables or (authz := decisions.authorization(context)) is None:
         return frozenset()
-    allowed = await authz.batch_check("can_get_metadata", [fga_ids.table_object(str(table)) for table in tables])
-    return frozenset(table for table in tables if not allowed.get(fga_ids.table_object(str(table))))
+    shown_by = {table: _shown_by(table, seen.get(table), estate=context.settings.fga_root_object) for table in tables}
+    user = fga_ids.user_object(authz.subject)
+    questions = {obj: fga_reads.CheckQuestion(fga_user=user, relation=relation, obj=obj) for asked in shown_by.values() for obj, relation in asked.items()}
+    held = await fga_reads.check_each(authz.client, questions)
+    return frozenset(table for table, asked in shown_by.items() if not any(held[obj] for obj in asked))
 
 
 def _link(found: provenance.FoundLink) -> LineageLink:
@@ -236,12 +254,12 @@ async def _lineage(*, direction: Direction, depth: int, table: ResolvedTableDep,
     start = UUID(table.require_uuid())
     async with database.reading() as session:
         walked = await provenance.walk(session, start, direction="upstream" if direction is Direction.UPSTREAM else "downstream", depth=depth)
-    hidden = await _hidden(context, [entry.uuid for entry in walked.tables])
-    shown = [entry for entry in walked.tables if entry.uuid not in hidden]
-    async with database.reading() as session:
+        reached = [entry.uuid for entry in walked.tables]
         # The hidden tables' links are read too, to find what is reached only through them.
-        links = await provenance.links_among(session, [start, *(entry.uuid for entry in walked.tables)])
-        seen = await provenance.seen(session, [entry.uuid for entry in shown])
+        links = await provenance.links_among(session, [start, *reached])
+        seen = await provenance.seen(session, reached)
+    hidden = await _hidden(context, reached, seen)
+    shown = [entry for entry in walked.tables if entry.uuid not in hidden]
     named = await run_in_threadpool(_names_now, database, seen, [entry.uuid for entry in shown])
     in_sight = _in_sight(start, links, hidden=hidden, direction=direction, depth=depth)
     return TableLineage(
@@ -281,6 +299,9 @@ async def get_table_upstream(
     Requires `can_get_metadata` on the table. The answer goes back at most `depth` links and holds at most 500 tables, and
     each link carries the newest commit that declared it. Tables the caller may not see are left out with their links.
     `complete` is false when any was left out or more lie beyond.
+
+    A table that has ended (its drop released, or deregistered) is shown, under its last recorded name, only to an admin of
+    the project it was in and to an admin of the estate.
     """
     return await _lineage(direction=Direction.UPSTREAM, depth=depth, table=table, database=database, context=context)
 
@@ -299,6 +320,9 @@ async def get_table_downstream(
     Requires `can_get_metadata` on the table. The answer goes forward at most `depth` links and holds at most 500 tables,
     and each link carries the newest commit that declared it. Tables the caller may not see are left out with their links.
     `complete` is false when any was left out or more lie beyond.
+
+    A table that has ended (its drop released, or deregistered) is shown, under its last recorded name, only to an admin of
+    the project it was in and to an admin of the estate.
     """
     return await _lineage(direction=Direction.DOWNSTREAM, depth=depth, table=table, database=database, context=context)
 
@@ -320,8 +344,10 @@ async def get_version_provenance(
     Without `version`, the answer is the table's last write: the newest recorded commit that changed its rows or columns,
     passing over index changes, compactions and metadata changes.
 
-    Requires `can_get_metadata` on the table. Tables the caller may not see are left out, and `complete` is then false. A
-    branch that was deleted and created again under its name answers only for the versions it has had since.
+    Requires `can_get_metadata` on the table. Tables the caller may not see are left out, and `complete` is then false. One
+    that has ended (its drop released, or deregistered) is shown, under its last recorded name, only to an admin of the
+    project it was in and to an admin of the estate. A branch that was deleted and created again under its name answers only
+    for the versions it has had since.
 
     Refused with 404 when the table has no such branch or no such commit is recorded, and with 503 when the table's
     branches cannot be read.
@@ -337,15 +363,14 @@ async def get_version_provenance(
             commit = await provenance.last_write(session, table_uuid, ref=ref, incarnation=incarnation)
         else:
             commit = await provenance.commit_at(session, table_uuid, ref=ref, incarnation=incarnation, version=version)
+        read = [UUID(str(entry["uuid"])) for entry in commit.inputs] if commit is not None else []
+        seen = await provenance.seen(session, read)
     if commit is None:
         if version is None:
             raise TableVersionNotFoundError(f"no write of {f'branch {ref} of ' if ref else ''}{id} is recorded")
         raise TableVersionNotFoundError(f"no commit of version {version}{f' on branch {ref}' if ref else ''} of {id} is recorded")
-    read = [UUID(str(entry["uuid"])) for entry in commit.inputs]
-    hidden = await _hidden(context, read)
+    hidden = await _hidden(context, read, seen)
     shown = [input_uuid for input_uuid in read if input_uuid not in hidden]
-    async with database.reading() as session:
-        seen = await provenance.seen(session, shown)
     named = await run_in_threadpool(_names_now, database, seen, shown)
     inputs = [
         ProvenanceInput(
