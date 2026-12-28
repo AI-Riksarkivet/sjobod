@@ -83,6 +83,20 @@ async def authorize_transaction(client: OpenFgaClient, resolver: Resolver, segme
     )
 
 
+def _batch_rungs(body: dict[str, object]) -> set[write_judge.Rung]:
+    """The rungs a caller needs for everything a batch's body asks."""
+    rungs: set[write_judge.Rung] = set()
+    for kind, segments in batch_ids(body):
+        if kind == "declare_table":
+            if (parent := create_parent_rung("table", segments, suffix="declare")) is not None:
+                rungs.add(parent)
+        elif kind is not None and kind in BATCH_OWNER_OPS:
+            rungs.add(rung_on(BATCH_OWNER_OPS[kind], "table", segments))
+        else:
+            rungs.add(rung_on("can_write_data", "table", segments))
+    return rungs
+
+
 async def authorize_batch(request: Request, client: OpenFgaClient, resolver: Resolver, *, user: str) -> None:
     """Authorize a batch route, whose body names the tables, on every table it names.
 
@@ -102,16 +116,7 @@ async def authorize_batch(request: Request, client: OpenFgaClient, resolver: Res
         raise InvalidInputError("malformed batch request body: 'entries' must be a list")
     if operations is not None and not isinstance(operations, list):
         raise InvalidInputError("malformed batch request body: 'operations' must be a list")
-    rungs: set[write_judge.Rung] = set()
-    for kind, segments in batch_ids(body):
-        if kind == "declare_table":
-            if (parent := create_parent_rung("table", segments, suffix="declare")) is not None:
-                rungs.add(parent)
-        elif kind is not None and kind in BATCH_OWNER_OPS:
-            rungs.add(rung_on(BATCH_OWNER_OPS[kind], "table", segments))
-        else:
-            rungs.add(rung_on("can_write_data", "table", segments))
-
+    rungs = _batch_rungs(body)
     denied: list[str] = []
     # One round trip per relation: the caller chooses how many tables it names, up to `MOST_TABLES_IN_A_BATCH`.
     for relation in sorted({rung.relation for rung in rungs}):
