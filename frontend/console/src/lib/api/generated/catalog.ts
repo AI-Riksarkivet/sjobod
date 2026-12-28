@@ -10874,7 +10874,8 @@ export interface components {
          * ScopedGrantPage
          * @description A page of grants in object order. An object's grants are never split over two pages.
          *
-         *     `page_token` continues the listing and is null on the last page.
+         *     A page can therefore hold more grants than `limit`. It can also hold fewer, or none, while more follow. `page_token`
+         *     continues the listing and is null on the last page.
          */
         ScopedGrantPage: {
             /** Grants */

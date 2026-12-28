@@ -13331,7 +13331,7 @@
         "type": "object"
       },
       "ScopedGrantPage": {
-        "description": "A page of grants in object order. An object's grants are never split over two pages.\n\n`page_token` continues the listing and is null on the last page.",
+        "description": "A page of grants in object order. An object's grants are never split over two pages.\n\nA page can therefore hold more grants than `limit`. It can also hold fewer, or none, while more follow. `page_token`\ncontinues the listing and is null on the last page.",
         "properties": {
           "grants": {
             "items": {
