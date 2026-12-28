@@ -350,6 +350,11 @@ func TestAGrantIsRevokedThoughEveryResourceItNamesIsDeletedBeforeIt(t *testing.T
 	read := tuple{User: catalog.UserOf(pipeline), Relation: rungReader, Object: grantReady(t, onTheWarehouse).Object}
 	written := tuple{User: "role:" + roleID + "#assignee", Relation: rungWriter, Object: grantReady(t, toTheRole).Object}
 
+	// Others that declare the warehouse's id and do not hold it. Taking one of them for the holder revokes nothing.
+	for n := range 4 {
+		applyWarehouse(t, namespace, fmt.Sprintf("grant-first-other-%d", n), ofProject("grant-first-missing", "lane-grant-first-wh"))
+	}
+
 	remove[sjobodv1alpha1.LakehouseProject](t, project)
 	remove[sjobodv1alpha1.LakehouseWarehouse](t, warehouse)
 	remove[sjobodv1alpha1.LakehouseRole](t, role)

@@ -413,13 +413,18 @@ func (r *LakehouseGrantReconciler) declaredHere(ctx context.Context, namespace s
 		return "", fmt.Errorf("listing the warehouse resources of %s that declare %q: %w", namespace, id, err)
 	}
 
-	if len(warehouses.Items) == 0 || !r.Scope.warehouse(namespace, id) {
+	// Several may declare the id. One that does not hold it may name a project resource that is missing, and errNotHeld
+	// then leaves the grant in the catalog.
+	listed := objects(warehouses.Items)
+
+	holder := slices.IndexFunc(listed, func(w client.Object) bool { return holderOf(w, listed, WarehouseFinalizer) == nil })
+	if holder < 0 || !r.Scope.warehouse(namespace, id) {
 		return "", errNotHeld
 	}
 
 	var project sjobodv1alpha1.LakehouseProject
 
-	key := client.ObjectKey{Namespace: namespace, Name: warehouses.Items[0].Spec.ProjectRef.Name}
+	key := client.ObjectKey{Namespace: namespace, Name: warehouses.Items[holder].Spec.ProjectRef.Name}
 	if err := r.Get(ctx, key, &project); err != nil {
 		if apierrors.IsNotFound(err) {
 			return "", errNotHeld
