@@ -5,6 +5,7 @@ no question asked, and its handler must check the caller itself.
 """
 
 import logging
+from typing import cast
 
 from fastapi import Request
 from lance_namespace import InternalError, InvalidInputError, NamespaceNotFoundError, PermissionDeniedError, UnauthenticatedError
@@ -83,6 +84,21 @@ async def authorize_transaction(client: OpenFgaClient, resolver: Resolver, segme
     )
 
 
+async def _batch_body(request: Request) -> dict[str, object]:
+    """The body of a batch route.
+
+    Raises:
+        InvalidInputError: The body is not JSON, or not a batch.
+    """
+    body = await json_body_or_400(request)
+    if not isinstance(body, dict):
+        raise InvalidInputError("malformed batch request body")
+    for named in ("entries", "operations"):
+        if body.get(named) is not None and not isinstance(body[named], list):
+            raise InvalidInputError(f"malformed batch request body: {named!r} must be a list")
+    return cast("dict[str, object]", body)  # every name in a JSON object is text
+
+
 def _batch_rungs(body: dict[str, object]) -> set[write_judge.Rung]:
     """The rungs a caller needs for everything a batch's body asks."""
     rungs: set[write_judge.Rung] = set()
@@ -107,16 +123,7 @@ async def authorize_batch(request: Request, client: OpenFgaClient, resolver: Res
         InvalidInputError: The body is not JSON, or not a batch. Refused before any permission is asked.
         PermissionDeniedError: The caller lacks a relation on one of the tables, or a name holds none.
     """
-    body = await json_body_or_400(request)
-    if not isinstance(body, dict):
-        raise InvalidInputError("malformed batch request body")
-    entries = body.get("entries")
-    operations = body.get("operations")
-    if entries is not None and not isinstance(entries, list):
-        raise InvalidInputError("malformed batch request body: 'entries' must be a list")
-    if operations is not None and not isinstance(operations, list):
-        raise InvalidInputError("malformed batch request body: 'operations' must be a list")
-    rungs = _batch_rungs(body)
+    rungs = _batch_rungs(await _batch_body(request))
     denied: list[str] = []
     # One round trip per relation: the caller chooses how many tables it names, up to `MOST_TABLES_IN_A_BATCH`.
     for relation in sorted({rung.relation for rung in rungs}):
