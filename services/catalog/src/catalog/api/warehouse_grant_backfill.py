@@ -63,7 +63,7 @@ async def backfill(settings: Settings, client: OpenFgaClient | None, *, database
             written += await warehouse_grants.converge_warehouse_grants(client, settings, warehouse_id=warehouse_id, project=project, actor=ACTOR)
         except Exception as exc:
             # One warehouse's failure must not keep the others from being repaired.
-            failures.append(f"{warehouse_id}: {exc}")
+            failures.append(f"{warehouse_id}: {said(exc)}")
             _failed.add(1)
             log.warning("warehouse_grant_backfill_failed", extra={"warehouse": warehouse_id, "error": said(exc)}, exc_info=exc)
             turn_failed(type(exc))
