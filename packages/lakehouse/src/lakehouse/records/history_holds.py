@@ -83,6 +83,14 @@ class HistoryWork(StrEnum):
     HIDDEN = "hidden"
 
 
+#: What a caller who has to wait is told of the work that holds the history.
+_UNDER_WAY: Final[dict[HistoryWork, str]] = {
+    HistoryWork.RECLAIM: "old versions of the table are being deleted",
+    HistoryWork.REFS: "a tag or a branch of the table is being changed",
+    HistoryWork.BRANCH: "a branch of the table is being created",
+    HistoryWork.HIDDEN: "a deleted branch of the table is being restored or removed for good",
+}
+
 #: The kinds of work that cannot hold one table together. A set of one kind excludes another of the same kind.
 _EXCLUSIVE: Final = frozenset(
     {
@@ -137,7 +145,7 @@ async def _take(session: AsyncSession, table_uuid: uuids.UUID, work: HistoryWork
         held = (await session.exec(select(HistoryHoldRow).where(col(HistoryHoldRow.table_uuid) == table_uuid))).all()
         if other := next((row for row in held if _excludes(HistoryWork(row.work), work)), None):
             raise HistoryFencedError(
-                f"a {other.work} holds this table's history until {other.expires_at.isoformat()}, so no {work} may start; retry once it ends"
+                f"{_UNDER_WAY[HistoryWork(other.work)]}, so this has to wait; retry shortly, or after {other.expires_at.isoformat()} if that work stopped"
             )
         token = uuids.uuid4()
         now = (await session.exec(select(func.clock_timestamp()))).one()
@@ -146,10 +154,10 @@ async def _take(session: AsyncSession, table_uuid: uuids.UUID, work: HistoryWork
         )
     except sa_exc.DBAPIError as exc:
         if (state := _sqlstate(exc)) == _LOCK_NOT_AVAILABLE:
-            raise HistoryFencedError(f"another take of this table's history held its lock past the wait, so no {work} may start; retry") from exc
+            raise HistoryFencedError("other work on the table's tags, branches or old versions is starting, so this has to wait; retry shortly") from exc
         if state == _DEADLOCK:
             # The delete of the table's row, which deletes its holds, can deadlock with the delete of an expired hold here.
-            raise HistoryFencedError(f"this table's history was being ended as the take judged it, so no {work} may start; retry") from exc
+            raise HistoryFencedError("the table was being ended while this started; retry") from exc
         if state == _NO_TABLE_ROW:
             raise HistoryEndedError("the table ended, so its history is held by nobody; describe it again") from exc
         raise
