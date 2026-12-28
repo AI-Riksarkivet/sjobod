@@ -44,6 +44,15 @@
 		['can_create_branch', 'can_create_tag', 'can_update_tag', 'can_drop'],
 	);
 
+	// The catalog's own tags, by how their names start, and what each keeps its version for. The catalog refuses to move or
+	// delete one.
+	const CATALOG_TAGS = {
+		'sjobod.clone.': 'a table that reads it',
+		'sjobod.trash.': 'a deleted branch',
+	};
+	const keptFor = (tag: string): string | undefined =>
+		Object.entries(CATALOG_TAGS).find(([start]) => tag.startsWith(start))?.[1];
+
 	let refBusy = $state(false);
 	let refError = $state<string | null>(null);
 	let deleting = $state<{ kind: 'tag' | 'branch'; name: string } | null>(null);
@@ -221,14 +230,17 @@
 		{:else}
 			<ul class="flex flex-wrap items-center gap-2" aria-label="Tags">
 				{#each tags as [name, t] (name)}
+					{@const kept = keptFor(name)}
 					<li
 						class="bg-muted inline-flex items-center gap-1.5 rounded-md py-0.5 pr-0.5 pl-2 text-sm"
 					>
 						<span>{name}</span>
 						<span class="text-muted-foreground"
-							>names v{t.version}{#if t.branch}&nbsp;on {t.branch}{/if}</span
+							>names v{t.version}{#if t.branch}&nbsp;on {t.branch}{/if}{#if kept}, kept by the
+								catalog for
+								{kept}{/if}</span
 						>
-						{#if gates.may('can_update_tag')}
+						{#if !kept && gates.may('can_update_tag')}
 							<Button
 								variant="ghost"
 								size="icon-xs"
@@ -238,7 +250,7 @@
 								><MoveRight aria-hidden="true" /></Button
 							>
 						{/if}
-						{#if gates.may('can_drop')}
+						{#if !kept && gates.may('can_drop')}
 							<Button
 								variant="ghost"
 								size="icon-xs"
