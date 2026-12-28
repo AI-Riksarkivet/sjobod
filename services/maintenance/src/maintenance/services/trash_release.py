@@ -173,13 +173,11 @@ async def release_expired_trash(settings: MaintenanceSettings, *, database: Data
 
 
 async def release_record(record: TrashRecord, settings: MaintenanceSettings, *, database: Database) -> TrashReleaseReport:
-    """Release one drop once it is past its deadline. Never raises.
+    """Release one drop that is due: past its deadline, not released yet, and held by no request's unfinished step. Never raises.
 
-    A record that is not due, is released already, or is held by a request's unfinished step gives an empty report. Whether
-    a table stands again is read from the one root its location is in; a namespace has no such root, so all are read.
+    Whether a table stands again is read from the one root its location is in; a namespace has no such root, so all are
+    read.
     """
-    if not record.past_deadline() or record.is_released or record.owed_step is not None:
-        return _report([])
     try:
         storage_options = settings.storage_options()
         own = root_of(record)
