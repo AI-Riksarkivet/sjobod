@@ -25,7 +25,7 @@ func (m *Sjobod) tools(src *dagger.Directory) *dagger.Container {
 		WithMountedCache("/root/.cache/uv", dag.CacheVolume("sjobod-uv-cache")).
 		WithDirectory("/src", src, dagger.ContainerWithDirectoryOpts{
 			// `.dagger` stays in: some gates and tests read its files.
-			Exclude: []string{"**/.env", "**/.env.*", ".venv", ".git", "node_modules", "frontend/node_modules"},
+			Exclude: []string{"**/.env", "**/.env.*", ".venv", ".hypothesis", ".git", "node_modules", "frontend/node_modules"},
 		}).
 		WithWorkdir("/src")
 }
