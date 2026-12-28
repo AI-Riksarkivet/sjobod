@@ -255,8 +255,8 @@ warehouse delete resolve each listed table's name again (`table_claims.still_lis
 delete owes `deregister`, a namespace cascade marks it dropped) before its `__manifest` row goes, so a rename landed
 inside a table's removal answers 409 itself.
 
-A listed table whose name names nothing by then left since the listing (a drop of its own, or a rename that carried it
-out alive): the cascade skips it and ends, announces and tracks only what it removed itself; one whose name another
+A listed table whose name names nothing by then left since the listing (a drop of its own, a deregister, or, under a
+warehouse delete, a rename that carried it out alive): the cascade skips it and ends, announces and tracks only what it removed itself; one whose name another
 table took answers the cascade 409. The destroying cascade and the warehouse delete resolve each name as its turn
 comes; the recoverable cascade resolves every name before its first write (concurrently), so a table that changed
 since answers it 409 at that table's turn.
@@ -293,6 +293,14 @@ catalog's timer only while an attempt runs it, since a delete that failed half w
 before the timer settled the table; pinned by
 `test_a_rename_into_another_namespace_needs_grant_authority_and_moves_the_parent_edge_whole.py::test_a_cascade_fences_its_namespace_before_it_lists_and_a_refused_cascade_lowers_its_fence`
 and `::test_what_arrives_while_an_empty_namespace_is_dropped_is_refused_and_leaves_nothing`).
+
+A rename that starts beneath a fenced namespace is refused 409 code 14 before it moves anything: undone, it would have to
+register its old name in a namespace that may be gone. `table_claims.mark` looks for the fence in the transaction that
+marks the rename (`above`, through `namespace_fences.keep_out_drops`), and `raise_fence` in turn refuses while a table
+beneath the namespace owes a rename (`table_rows.renaming_beneath`), since that table may have neither of its names in the
+index and a drop would miss it. Pinned by the same file's
+`::test_a_namespace_is_not_dropped_while_a_table_in_it_is_between_its_names` and
+`::test_a_cascade_removes_each_listed_table_under_its_fence_and_none_that_left`.
 
 ## A refusal part-way through a cascade
 
