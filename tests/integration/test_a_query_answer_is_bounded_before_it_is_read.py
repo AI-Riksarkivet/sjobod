@@ -81,6 +81,10 @@ def _in_columns(columns: int) -> dict[str, object]:
     return {"string_query": {"query": "alpha", "columns": ["txt"] * columns}}
 
 
+def _for_words(terms: str, *, fuzziness: int = 0) -> dict[str, object]:
+    return {"structured_query": {"query": {"match": {"terms": terms, "column": "txt", "fuzziness": fuzziness}}}}
+
+
 def _for_all_of(texts: int) -> dict[str, object]:
     every = [{"match": {"terms": "alpha", "column": "txt"}}] * texts
     return {"structured_query": {"query": {"boolean": {"must": every, "should": [], "must_not": []}}}}
@@ -91,11 +95,15 @@ def _for_all_of(texts: int) -> dict[str, object]:
     [
         pytest.param(_in_columns(32), _in_columns(33), id="columns"),
         pytest.param(_for_all_of(32), _for_all_of(33), id="conditions"),
+        pytest.param(_for_words("alpha " * 100), _for_words("alpha " * 200), id="words"),
+        pytest.param(_for_words("alpah " * 5, fuzziness=2), _for_words("alpah " * 20, fuzziness=2), id="misspelled-words"),
     ],
 )
 def test_a_text_query_that_could_exhaust_the_process_is_refused_before_lance_runs_it(
-    client: TestClient, fits: dict[str, object], too_much: dict[str, object]
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, fits: dict[str, object], too_much: dict[str, object]
 ) -> None:
+    monkeypatch.setattr("catalog.core.text_query_bounds.request_budget_bytes", lambda: 100 << 20)
+
     found, refused = (client.post("/v1/table/lance_catalog$wide$t/query", json={"k": 3, "vector": {}, "full_text_query": text}) for text in (fits, too_much))
 
     assert (found.status_code, refused.status_code) == (200, 400), (found.text[:300], refused.text[:300])
