@@ -9,7 +9,7 @@ import json
 import logging
 import math
 from collections.abc import Callable, Sequence
-from functools import partial
+from functools import cache, partial
 from typing import Final, cast
 from uuid import UUID
 
@@ -392,12 +392,11 @@ def entries_for_registration(
         InvalidInputError: A declared base is none of those, or is a clone source that cannot be tagged.
         ServiceUnavailableError: The catalog's database did not answer.
     """
-    state: dict[str, base_registry.BaseRecord | None] = {}
     judge = BaseJudge(database=database, configured=list(configured), governed=governed)
 
-    def _load() -> base_registry.BaseRecord | None:
-        state["record"] = judge.read_record(location)
-        return state["record"]
+    @cache
+    def _has_no_record() -> bool:
+        return judge.read_record(location) is None
 
     judged = judge.judge(location, bases)
     entries: list[base_registry.RecordedBase] = []
@@ -414,8 +413,7 @@ def entries_for_registration(
         elif _read_through_with_no_tag_to_take(judgement):
             untagged.append(ref.path)
         elif judgement.standing is base_registry.BaseStanding.UNRECORDED:
-            first_record = (state["record"] if "record" in state else _load()) is None
-            if first_record and _is_a_data_directory(ref, data_allowlist):
+            if _has_no_record() and _is_a_data_directory(ref, data_allowlist):
                 entries.append(
                     base_registry.RecordedBase(path=ref.path, role=base_registry.BaseRole.DATA, name=ref.name, origin=base_registry.BaseOrigin.REGISTER)
                 )
