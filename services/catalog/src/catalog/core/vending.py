@@ -33,6 +33,7 @@ from lakehouse.lancekit.table_layout import BRANCH_STAGING_GLOB, FINAL_MANIFEST_
 from lakehouse.naming import PLATFORM_PREFIX
 from lakehouse.problems.ns_errors import ProblemExtensions
 from lakehouse.problems.outage import store_refusal
+from lakehouse.process.log_handler import said
 from lakehouse.records.base_registry import BaseJudgement, BaseRole, BaseStanding
 from lakehouse.storage import store_session
 from lakehouse.storage.credential import S3KeyPair
@@ -541,7 +542,7 @@ def _open_vended_branch(main: lance.LanceDataset, branch: str, *, location: str)
     try:
         return main.checkout_version((branch, None))
     except (ValueError, OSError) as exc:
-        log.warning("vend_open_failed", extra={"location": location, "branch": branch, "error": str(exc)[:300]})
+        log.warning("vend_open_failed", extra={"location": location, "branch": branch, "error": said(exc)})
         raise store_refusal(exc, reading="opening the branch", so=_VENDED_NOTHING) from exc
 
 

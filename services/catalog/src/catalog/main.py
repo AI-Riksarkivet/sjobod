@@ -59,6 +59,7 @@ from lakehouse.governed.signing_key import SigningKeyHolder, attach_signing, mak
 from lakehouse.lance_metrics import register_lance_metrics
 from lakehouse.process.health import Dependency, HealthWatch
 from lakehouse.process.lifecycle import mark_draining, mark_started, mark_starting
+from lakehouse.process.log_handler import said
 from lakehouse.process.own_threads import ThreadSet
 from lakehouse.process.supervision import Supervisor
 from lakehouse.process.turns import loop_turn, turn_failed
@@ -129,7 +130,7 @@ class _FailedTries:
         log.warning(
             "estate_warehouse_error",
             extra={
-                "error": str(exc)[:_ERROR_TEXT_CHARS],
+                "error": said(exc),
                 "error_type": type(exc).__name__,
                 "kind": kind,
                 "retry_in_seconds": retry_state.next_action.sleep if retry_state.next_action is not None else None,
@@ -173,7 +174,7 @@ async def _backfill_warehouse_grants(app: FastAPI) -> None:
             app_wire(app, "settings", Settings), app_wire(app, "fga", OpenFgaClient, none_is_off=True), database=app_wire(app, "database", Database)
         )
     except Exception as exc:
-        log.warning("warehouse_grant_backfill_error", extra={"error": str(exc)}, exc_info=exc)
+        log.warning("warehouse_grant_backfill_error", extra={"error": said(exc)}, exc_info=exc)
         turn_failed(type(exc))
         return
     if seen:
@@ -308,7 +309,7 @@ async def _open_the_store(app: FastAPI, settings: Settings, *, stack: AsyncExitS
         try:
             await run_in_threadpool(warehouses.ensure_catalog_row, namespace, settings.estate_warehouse)
         except Exception as exc:  # noqa: BLE001 — `_ensure_estate_warehouse` tries again
-            log.warning("estate_warehouse_row_deferred", extra={"error": str(exc)})
+            log.warning("estate_warehouse_row_deferred", extra={"error": said(exc)})
     return secrets, namespace
 
 

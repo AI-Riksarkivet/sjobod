@@ -44,6 +44,7 @@ from lakehouse.lancekit.features import (
     unsupported_features_from_open_error,
 )
 from lakehouse.lancekit.lance_session import open_dataset
+from lakehouse.process.log_handler import said
 from lakehouse.process.supervision import is_fault
 from lakehouse.records.clone_sources import CloneReference, clone_reference
 from lakehouse.storage.credential import S3KeyPair
@@ -87,7 +88,7 @@ def _connected(settings: Settings, properties: dict[str, str], *, root: str) -> 
     except (OSError, ValueError) as exc:
         if not reads_as_store_outage(exc):
             raise
-        log.warning("namespace_store_unreachable", extra={"root": root, "endpoint": settings.s3_endpoint, "error": str(exc)[:200]})
+        log.warning("namespace_store_unreachable", extra={"root": root, "endpoint": settings.s3_endpoint, "error": said(exc)})
         raise ServiceUnavailableError(f"the object store for {root!r} is unreachable at {settings.s3_endpoint!r}") from exc
 
 
@@ -245,7 +246,7 @@ def disarm_every_ref(dataset: lance.LanceDataset, table_id: list[str]) -> lance.
     try:
         branches = list(dataset.branches.list() or {})
     except Exception as exc:  # noqa: BLE001 — the erasure this serves reports an unreadable branch list itself
-        log.warning("disarm_branch_list_failed", extra={"table": "$".join(table_id), "error": str(exc)[:300]})
+        log.warning("disarm_branch_list_failed", extra={"table": "$".join(table_id), "error": said(exc)})
         branches = []
     for name in branches:
         disarm_commit_path_cleanup(dataset.checkout_version((name, None)), [*table_id, f"@{name}"])
@@ -418,7 +419,7 @@ def warn_if_mixed_file_versions(location: str, storage_options: StorageOptions, 
     except BaseException as exc:  # a panic in Lance's native code is no Exception
         if not is_fault(exc):
             raise
-        log.warning("restored_table_flags_unreadable", extra={"table": table, "location": location, "error": str(exc)[:300]})
+        log.warning("restored_table_flags_unreadable", extra={"table": table, "location": location, "error": said(exc)})
         return
     if facts is not None and facts.mixed:
         log.warning("restored_mixed_file_versions", extra={"table": table, "location": location})
