@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from lance_namespace import LanceNamespaceError
 from pydantic import BaseModel
 
+from lakehouse.process.log_handler import said
 from lakehouse.records import maintenance_policies
 from lakehouse.records.maintenance_policies import PolicyRecord
 from maintenance.services.due import DueQuestion
@@ -106,7 +107,7 @@ def last_maintained(policy: PolicyRecord, *, database: Database, table_uuid: str
     try:
         return database.read_blocking(partial(maintenance_policies.last_stamp, record=policy, table_uuid=table_uuid, uri=uri))
     except LanceNamespaceError as exc:
-        log.warning("compaction_policy_state_unreadable", extra={"policy": policy.id, "uri": uri, "error": f"{type(exc).__name__}: {exc}"[:300]})
+        log.warning("compaction_policy_state_unreadable", extra={"policy": policy.id, "uri": uri, "error": said(exc)})
         return None
 
 
