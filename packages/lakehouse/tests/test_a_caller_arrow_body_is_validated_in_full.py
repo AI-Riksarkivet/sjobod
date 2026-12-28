@@ -164,6 +164,11 @@ def test_what_a_registered_deserializer_raises_is_a_refusal(_refusing_type_regis
             "the schema's metadata holds a key or value that is not UTF-8",
             id="schema-metadata",
         ),
+        pytest.param(
+            _rewritten(_stream(pa.table({"t": pa.array([1], pa.timestamp("us", "zzzq"))})), b"zzzq", _NOT_UTF8),
+            "the time zone of column 0 ('t') is not UTF-8",
+            id="a-time-zone",
+        ),
     ],
 )
 def test_a_refused_name_or_metadata_is_named_by_where_it_sits(body: bytes, names: str) -> None:

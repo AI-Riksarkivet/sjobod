@@ -309,7 +309,7 @@ def _is_view(data_type: pa.DataType) -> bool:
 
 
 def _decode_field(field: pa.Field, where: str) -> None:
-    """Refuse a name or metadata that is not UTF-8, and a dictionary of views, in `field` and every field nested in it.
+    """Refuse a name, metadata or a time zone that is not UTF-8, and a dictionary of views, in `field` and every field nested in it.
 
     `validate(full=True)` checks only the names of top-level columns. `where` names the field by its position, because its
     own name may be what is refused.
@@ -324,6 +324,11 @@ def _decode_field(field: pa.Field, where: str) -> None:
         if isinstance(data_type, pa.DictionaryType) and _holds_a_view(data_type.value_type):
             raise ArrowBodyError(f"{where} ({name!r}) is a dictionary of text or binary views, which Lance cannot store")
         data_type = data_type.value_type if isinstance(data_type, pa.DictionaryType) else data_type.storage_type
+    if pa.types.is_timestamp(data_type):
+        try:
+            _ = data_type.tz
+        except UnicodeDecodeError as exc:
+            raise ArrowBodyError(f"the time zone of {where} ({name!r}) is not UTF-8") from exc
     for index in range(data_type.num_fields):
         _decode_field(data_type.field(index), f"child {index} of {where} ({name!r})")
 
