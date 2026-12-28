@@ -360,19 +360,11 @@ KUBECTL ?= KUBECONFIG=$(KUBECONFIG) kubectl --namespace $(RELEASE_NAMESPACE)
 # The images k3s-up deploys. The catalog and maintenance both run lance-rest-catalog.
 K3S_IMAGES = web-console lance-rest-catalog
 
-# Subchart repos (Chart.yaml dependencies). An OCI dependency would need no repo add.
-K3S_DEP_REPOS = openfga=https://openfga.github.io/helm-charts
-
 k3s-install: ## One-time host bootstrap: k3s, its admin kubeconfig and the development Gateway (sudo)
 	./scripts/k3s-install.sh
 
-k3s-deps: ## Add subchart repos + vendor chart dependencies into chart/charts/, and each local fixture chart's
-	@for r in $(K3S_DEP_REPOS); do n=$${r%%=*}; u=$${r#*=}; helm repo add $$n $$u >/dev/null 2>&1 || true; done
-	@helm repo update >/dev/null
-	@# `helm dependency build` never removes an archive, and helm renders every one it finds, so a subchart Chart.yaml
-	@# no longer names would still be rendered.
-	rm -f chart/charts/*.tgz deploy/fixtures/*/chart/charts/*.tgz
-	helm dependency build ./chart
+k3s-deps: ## Fetch the charts that the chart and each fixture's own chart depend on
+	./scripts/chart_deps.sh chart
 	./scripts/fixtures.sh --vendor
 
 k3s-build: ## Build each image git pins that the dev registry lacks, from the commit its tag names, and push it

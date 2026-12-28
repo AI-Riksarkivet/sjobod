@@ -119,16 +119,7 @@ trap cleanup EXIT
 step() { echo; echo "==> $*"; }
 
 step "1/8 chart deps + the images the render schedules (built while the cluster comes up)"
-# `helm dependency build` needs every https repository Chart.yaml declares, a disabled component's too. helm resolves an
-# `oci://` one without a repo add.
-while read -r url; do
-  [ -n "$url" ] || continue
-  name="$(printf '%s' "$url" | sed -E 's#^https?://([^./]+).*#\1#')"
-  helm repo add "$name" "$url" >/dev/null 2>&1 || true
-done <<EOF
-$(grep -oE '^\s+repository:\s+https?://\S+' chart/Chart.yaml | awk '{print $2}' | sort -u)
-EOF
-helm repo update >/dev/null && helm dependency build ./chart >/dev/null
+scripts/chart_deps.sh chart
 
 # shellcheck source=scripts/stack_values.sh
 . "$(dirname "$0")/stack_values.sh"
