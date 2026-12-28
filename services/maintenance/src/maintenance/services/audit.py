@@ -34,7 +34,7 @@ from maintenance.services.orphan_check import FLOOR
 from maintenance.services.purge import held_by, purge_expired_trash, purged_event, refusal_log_entry
 from maintenance.services.queue import QueueUnreachableError, TaskQueue
 from maintenance.services.queue_wire import Task
-from maintenance.services.rebuild import rebuild_tuples
+from maintenance.services.rebuild import RebuildReport, rebuild_tuples
 from maintenance.services.reconcile import CATEGORIES, GrantCensusReader, Reconciled, ReconcileReport, reconcile, reconcile_walking
 from maintenance.services.reconcile import Sources as ReconcileSources
 from maintenance.services.repair import repair_drift
@@ -102,17 +102,7 @@ async def _report_and_repair(
     # Before the purge: a tenant this restores may own datasets the purge would act on.
     rebuilt = await rebuild_tuples(settings, report=report, sources=found.sources)
     payload["tuple_rebuild"] = rebuilt.model_dump(mode="json")
-    if rebuilt.written or rebuilt.unjustified or rebuilt.error:
-        log.warning(
-            "tuple_rebuild_result",
-            extra={
-                "dry_run": rebuilt.dry_run,
-                "written": [f"{t.user} {t.relation} {t.object} <- {t.justified_by}" for t in rebuilt.written],
-                "unjustified": [u.model_dump(exclude_none=True) for u in rebuilt.unjustified],
-                "capped": rebuilt.capped,
-                "error": rebuilt.error,
-            },
-        )
+    _log_the_rebuild(rebuilt)
     # After the rebuild: in the other order one run could revoke a grant that the next run writes back.
     repaired = await repair_drift(settings, report=report)
     payload["drift_repair"] = repaired.model_dump(mode="json")
@@ -176,6 +166,21 @@ def _log_the_report(report: ReconcileReport) -> None:
         log.warning("reconcile_drift", extra=summary)
     else:
         log.info("reconcile_clean", extra=summary)
+
+
+def _log_the_rebuild(rebuilt: RebuildReport) -> None:
+    """Log the grants written back, and those nothing justifies. A run that had none to write logs nothing."""
+    if rebuilt.written or rebuilt.unjustified or rebuilt.error:
+        log.warning(
+            "tuple_rebuild_result",
+            extra={
+                "dry_run": rebuilt.dry_run,
+                "written": [f"{t.user} {t.relation} {t.object} <- {t.justified_by}" for t in rebuilt.written],
+                "unjustified": [u.model_dump(exclude_none=True) for u in rebuilt.unjustified],
+                "capped": rebuilt.capped,
+                "error": rebuilt.error,
+            },
+        )
 
 
 async def _release_expired_trash(settings: MaintenanceSettings, database: Database) -> dict[str, Any]:
