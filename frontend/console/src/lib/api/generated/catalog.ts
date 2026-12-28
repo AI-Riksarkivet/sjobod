@@ -4036,6 +4036,8 @@ export interface paths {
         /**
          * Alter Table Alter Columns
          * @description Rename columns, or change their type or nullability, as one new version of the table.
+         *
+         *     A new type for a field that lies in a packed struct is refused with 400.
          */
         post: operations["AlterTableAlterColumns"];
         delete?: never;
@@ -4442,7 +4444,7 @@ export interface paths {
         put?: never;
         /**
          * Alter Table Drop Columns
-         * @description Drop the named columns, as one new version of the table.
+         * @description Drop the named columns, as one new version of the table. A field that lies in a packed struct is refused with 400.
          */
         post: operations["AlterTableDropColumns"];
         delete?: never;

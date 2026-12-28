@@ -33106,7 +33106,7 @@
     },
     "/v1/table/{id}/alter_columns": {
       "post": {
-        "description": "Rename columns, or change their type or nullability, as one new version of the table.",
+        "description": "Rename columns, or change their type or nullability, as one new version of the table.\n\nA new type for a field that lies in a packed struct is refused with 400.",
         "operationId": "AlterTableAlterColumns",
         "parameters": [
           {
@@ -35803,7 +35803,7 @@
     },
     "/v1/table/{id}/drop_columns": {
       "post": {
-        "description": "Drop the named columns, as one new version of the table.",
+        "description": "Drop the named columns, as one new version of the table. A field that lies in a packed struct is refused with 400.",
         "operationId": "AlterTableDropColumns",
         "parameters": [
           {

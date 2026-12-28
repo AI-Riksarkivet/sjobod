@@ -8,7 +8,7 @@ value Lance cannot honour is refused 400 before anything is written. The knobs a
 
 import re
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final, cast
 
 import pyarrow as pa
 from lance_namespace import InvalidInputError
@@ -141,6 +141,20 @@ def packs(field: pa.Field) -> bool:
 def packs_at_2_0(field: pa.Field) -> bool:
     """Whether a 2.0 file holds the struct `field` as one packed column: any `packed` value does it, `false` included."""
     return PACKED.encode() in (field.metadata or {})
+
+
+def ids_in_packed_structs(dataset: lance.LanceDataset) -> set[int]:
+    """The ids of the fields that lie in a packed struct, at any depth."""
+    packed = packs_at_2_0 if dataset.data_storage_version == "2.0" else packs
+
+    def within(node: LanceField, *, inside: bool) -> Iterator[int]:
+        if inside:
+            yield node.id()
+        field = cast("Any", node).to_arrow()  # pylance's stub does not declare it
+        for child in node.children():
+            yield from within(child, inside=inside or (pa.types.is_struct(field.type) and packed(field)))
+
+    return {id_ for node in dataset.lance_schema.fields() for id_ in within(node, inside=False)}
 
 
 def _judge(key: str, value: str, encoding: Mapping[str, str]) -> None:

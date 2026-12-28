@@ -141,7 +141,10 @@ async def alter_table_alter_columns(
     emitter: LineageEmitterDep,
     uuids: ObjectUuidsDep,
 ) -> AlterTableAlterColumnsResponse:
-    """Rename columns, or change their type or nullability, as one new version of the table."""
+    """Rename columns, or change their type or nullability, as one new version of the table.
+
+    A new type for a field that lies in a packed struct is refused with 400.
+    """
     segments = parse_identifier(id)
     body.id = reconcile_body_id(segments, body.id)
     stamp = lineage_deps.door_stamp(token, ALTER_COLUMNS)
@@ -170,7 +173,7 @@ async def alter_table_drop_columns(
     emitter: LineageEmitterDep,
     uuids: ObjectUuidsDep,
 ) -> AlterTableDropColumnsResponse:
-    """Drop the named columns, as one new version of the table."""
+    """Drop the named columns, as one new version of the table. A field that lies in a packed struct is refused with 400."""
     segments = parse_identifier(id)
     body.id = reconcile_body_id(segments, body.id)
     stamp = lineage_deps.door_stamp(token, DROP_COLUMNS)
