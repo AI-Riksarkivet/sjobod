@@ -47,6 +47,7 @@ published_reference() {
 . "$(dirname "${BASH_SOURCE[0]}")/tools.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/e2e_credentials.sh"
 
+WORK="$(mktemp -d)"
 PF_PIDS=()
 cleanup() {
   local rc=$?
@@ -112,6 +113,7 @@ for p in json.load(sys.stdin)["items"]:
   if [ "${KEEP_STACK:-0}" != "1" ] && [ "${CI:-}" = "true" ]; then
     kind delete cluster --name "$CLUSTER" 2>/dev/null || true
   fi
+  rm -rf "$WORK"
   return $rc
 }
 trap cleanup EXIT
@@ -146,7 +148,8 @@ if [ -z "$SIDE_LOADED" ]; then
   exit 1
 fi
 
-IMAGE_DIR="$(mktemp -d)"
+IMAGE_DIR="$WORK/images"
+mkdir "$IMAGE_DIR"
 build_image() {
   local img="$1" stem="$2" published=""
   if [ -n "$PUBLISHED_VERSION" ]; then
@@ -183,7 +186,7 @@ wait "$BUILD_PID" || { cat "$IMAGE_DIR/build.log"; echo "!! an image build faile
 grep '^>> ' "$IMAGE_DIR/build.log" || true
 # A rebuilt `:dev` image does not reach a running pod, so each archive's config, manifest and index digests are recorded here
 # and check_fresh holds every running container to them.
-FRESH="$(mktemp)"
+FRESH="$WORK/fresh"
 while read -r img stem; do
   [ -n "$img" ] || continue
   digests="$(python3 -c '
@@ -208,7 +211,7 @@ HELM_SET+=(--set-string vending.endpoint="http://$NODE_IP:$STORE_PORT")
 step "4/8 deploy the governed stack (auth, maintenance and telemetry on, no client)"
 # A Job that exhausts its backoff has its pod deleted, and that pod's log with it, so every Job pod's log is recorded while
 # the install runs.
-JOB_LOGS="$(mktemp)"
+JOB_LOGS="$WORK/job"
 ( while sleep 5; do
     for p in $(kubectl get pods -l batch.kubernetes.io/job-name -o jsonpath='{.items[*].metadata.name}' 2>/dev/null); do
       { echo "=== $p $(date -u +%T)"
@@ -427,7 +430,7 @@ fi
 if runs phase1; then
   CHAOS=(--chaos)
   [ "${E2E_CHAOS:-1}" = "1" ] || CHAOS=()
-  KEPT="$(mktemp -d)/kept-drive.json"
+  KEPT="$WORK/kept-drive.json"
   mint_service_token
   if "${PYTEST[@]}" tests/e2e-py -m phase1 "${CHAOS[@]}" --keep-drive "$KEPT"; then
     # `make e2e-soak` waits five minutes before it reads the kept run again; here it reads at once. It then removes the
