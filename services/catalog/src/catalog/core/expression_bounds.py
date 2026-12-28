@@ -11,7 +11,8 @@ and the door that opens the table picks by the column's type.
 
 import re
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from decimal import Decimal, InvalidOperation
 from typing import Final
 
 import numpy as np
@@ -28,6 +29,7 @@ __all__ = [
     "LoneOperand",
     "lone_literal_or_column",
     "refuse_unbounded_expressions",
+    "share_a_value",
     "with_columns",
 ]
 
@@ -329,6 +331,8 @@ _TOKEN = re.compile(
     re.IGNORECASE,
 )
 _NAME_PART = re.compile(_PART)
+_QUOTED_TEXT = re.compile(_TEXT)
+_BARE_NUMBER = re.compile(rf"(?<![\w.@#])\.?{_NUMBER}")
 
 
 class _Token(BaseModel):
@@ -380,6 +384,43 @@ def lone_literal_or_column(sql: str) -> LoneOperand | None:
     if match.lastgroup == "text":
         return LoneOperand(text=_text(match[0]))
     return LoneOperand(column=_path(match[0])) if match.lastgroup == "name" else None
+
+
+def share_a_value(one: str, other: str, *, columns: Iterable[str]) -> bool:
+    """Whether two expressions hold the same quoted text, or the same number while both name one of `columns`.
+
+    The case of a text does not count, nor do a pattern's `%` around it. A number says little without its column. Neither
+    expression needs to be one that this module accepts.
+    """
+    if _quoted_texts(one) & _quoted_texts(other):
+        return True
+    names = {_names(path)[-1] for path in columns}
+    return bool(_numbers_beside(names, one) & _numbers_beside(names, other))
+
+
+def _quoted_texts(sql: str) -> set[str]:
+    """The quoted texts of an expression without the empty ones, which say nothing."""
+    texts = {(_text(part[0]) or "").strip("%").casefold() for part in _QUOTED_SQL.finditer(sql)}
+    return texts - {""}
+
+
+def _numbers_beside(names: Collection[str], sql: str) -> set[str | Decimal]:
+    """The numbers of an expression that has one of `names`, none for any other."""
+    unquoted = _QUOTED_TEXT.sub(" ", sql)
+    if not set(names).intersection(_names(unquoted)):
+        return set()
+    return {_number(match[0]) for match in _BARE_NUMBER.finditer(unquoted)}
+
+
+def _names(unquoted: str) -> list[str]:
+    return [part.strip("`").casefold() for part in _NAME_PART.findall(unquoted)]
+
+
+def _number(written: str) -> str | Decimal:
+    try:
+        return Decimal(written)
+    except InvalidOperation:  # it has a suffix or another base, so only the same spelling matches it
+        return written.casefold()
 
 
 def _path(name: str) -> str:
