@@ -131,6 +131,10 @@ fits (`catalog.core.query_bounds`), and so is an update or a merge, whose `rows_
 request (`catalog.services.tables.rewrite_bounds`). Both ask `catalog.core.scan_bounds` how wide a row is and what one
 request may hold, a third of the pod's memory limit; a scan the catalog runs itself takes its batch size there too.
 
+A `full_text_query` is held to the same third by what it searches for (`catalog.core.text_query_bounds`, 400): the number
+of its texts, their characters by `fuzziness`, and the rows no index covers where it combines texts. The byte counts are
+measured on pylance 15.0.0, so measure them again when it moves.
+
 A client's commit at `version/create` is refused the same way, by the third of the catalog's own pods' limit
 (`resources.catalog`, not the rows pods'): 8 bytes for each key it writes (`catalog.core.primary_keys`) and 40 for
 each row it moves (`catalog.services.row_versions`), its `rows_that_fit` the most rows of one commit. The console

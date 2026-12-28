@@ -87,6 +87,15 @@ Build larger values on your own compute and write them with `merge_insert`. Thes
 data, so they do not cover a crafted value inside a data file a client committed itself, or geometry text or JSON bytes
 held in a column that a function then parses.
 
+**What a text query may search for.** `query` refuses a `full_text_query` that could take more memory than one request may, a
+third of the pod's memory limit, with 400 (code 13) and before Lance runs it:
+
+- it searches for at most 32 texts, each `match` and `phrase` counted once, and a text over several columns once for each;
+- every character of those texts counts as 128 KB, or as 256 KB where `fuzziness` is 1, 1 MB where it is 2, and 8 MB above
+  that. In the chart's 3 GiB pod, 8,192 characters fit, or 1,024 with a `fuzziness` of 2;
+- where it combines texts, each row that no full text index covers counts as 32 bytes for every text after the first, and as
+  16 for every two that must both match (`must`). Build the index on your own compute, and the rows it covers are not counted.
+
 **SQL that Lance misreads.** Lance answers some SQL as if it said something else, without an error (pylance 15.0.0), so a delete
 removes the wrong rows. The same doors refuse these forms with 400 (code 13), and the message says how to write them:
 
