@@ -440,7 +440,7 @@ async def _destroy_listed_table(
 ) -> bool:
     """Destroy one listed table, and answer whether this call removed it.
 
-    `False` means that the table had left the namespace. It may live on under another name, so end none of its grants.
+    `False` means that the table had left the namespace. The request that took it out ends its grants.
 
     Raises:
         ConcurrentModificationError: The table changed, or another request holds it. Nothing of it changed.
