@@ -61,6 +61,7 @@ from catalog.core import (
     lance_refusals,
     provenance_guard,
     query_bounds,
+    text_query_bounds,
     version_retention,
 )
 from catalog.core.config import Settings
@@ -703,6 +704,7 @@ def _run_within_the_limits(
     # held to that version: a location added since could otherwise answer another table's rows.
     judged = table.open(so, version=query.version)
     query_bounds.refuse_an_unbounded_result(judged, query, max_bytes=settings.query_max_response_mb << 20)
+    text_query_bounds.refuse_an_unbounded_text_query(query.full_text_query)
     _judge_expressions_on_the_table(judged, query, built)
     query_bounds.find_the_skipped_rows_too(query)
     query.version = int(judged.version)
@@ -750,10 +752,11 @@ def query_table(
     the rows found, and the offset would skip rows that no page has held.
 
     Refused with 400 when `k` is 0 or its rows would exceed the limit, when the filter or an alias reads a column of values
-    too large for one request, when the query is not valid, and when it holds a field the operation does not define or two
-    options that exclude each other; with 404 when the table, the version or a column the query names does not exist; and
-    with 406 for what Lance does not run, and for a branch other than main, which queries do not support. The problem body
-    of a query refused for the size of its answer gives the largest `k` that fits as `rows_that_fit`.
+    too large for one request, when the text query searches for more than 32 texts, when the
+    query is not valid, and when it holds a field the operation does not define or two options that exclude each other; with
+    404 when the table, the version or a column the query names does not exist; and with 406 for what Lance does not run,
+    and for a branch other than main, which queries do not support. The problem body of a query refused for the size of its
+    answer gives the largest `k` that fits as `rows_that_fit`.
     """
     body.id = reconcile_body_id(parse_identifier(id), body.id)
     reads.refuse_a_branch_this_door_cannot_honour(body.branch, door="query_table")

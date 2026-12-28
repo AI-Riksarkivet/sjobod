@@ -19,10 +19,11 @@ _U32_OVER = 2**32
 
 def _wide_table(rows: int) -> bytes:
     """Each row's vector repeats its id, so a search from 0 finds the rows in the order of their ids. `many` holds two
-    vectors a row."""
+    vectors a row, and `txt` the same words in each."""
     values = pa.array([float(row) for row in range(rows) for _ in range(_DIM)], pa.float32())
     many = pa.array([[[float(row)] * 2] * 2 for row in range(rows)], pa.list_(pa.list_(pa.float32(), 2)))
-    table = pa.table({"id": pa.array(range(rows), pa.int64()), "vec": pa.FixedSizeListArray.from_arrays(values, _DIM), "many": many})
+    ids = pa.array(range(rows), pa.int64())
+    table = pa.table({"id": ids, "vec": pa.FixedSizeListArray.from_arrays(values, _DIM), "many": many, "txt": ["alpha beta"] * rows})
     return encode_arrow_stream(table)
 
 
@@ -74,6 +75,32 @@ def test_a_query_refused_for_its_size_is_told_how_many_rows_fit(client: TestClie
 
     assert (refused["status"], refused.get("code"), refused.get("rows_that_fit")) == (400, 13, fits), refused
     assert [asked(k, query)["status"] for k in (fits, fits + 1)] == [200, 400]
+
+
+def _in_columns(columns: int) -> dict[str, object]:
+    return {"string_query": {"query": "alpha", "columns": ["txt"] * columns}}
+
+
+def _for_all_of(texts: int) -> dict[str, object]:
+    every = [{"match": {"terms": "alpha", "column": "txt"}}] * texts
+    return {"structured_query": {"query": {"boolean": {"must": every, "should": [], "must_not": []}}}}
+
+
+@pytest.mark.parametrize(
+    ("fits", "too_much"),
+    [
+        pytest.param(_in_columns(32), _in_columns(33), id="columns"),
+        pytest.param(_for_all_of(32), _for_all_of(33), id="conditions"),
+    ],
+)
+def test_a_text_query_that_could_exhaust_the_process_is_refused_before_lance_runs_it(
+    client: TestClient, fits: dict[str, object], too_much: dict[str, object]
+) -> None:
+    found, refused = (client.post("/v1/table/lance_catalog$wide$t/query", json={"k": 3, "vector": {}, "full_text_query": text}) for text in (fits, too_much))
+
+    assert (found.status_code, refused.status_code) == (200, 400), (found.text[:300], refused.text[:300])
+    assert refused.json()["code"] == 13
+    assert pa.ipc.open_file(found.content).read_all().num_rows == 3
 
 
 _SEARCH = {"k": 3, "vector": {"single_vector": [0.0] * _DIM}, "vector_column": "vec", "columns": {"column_names": ["id"]}}

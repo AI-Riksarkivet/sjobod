@@ -1,11 +1,17 @@
-"""What a text query holds."""
+"""Refuses a text query that could exhaust the process, before Lance runs it."""
 
 from collections.abc import Iterator
+from typing import Final
 
-from lance_namespace_urllib3_client.models import FtsQuery
+from lance_namespace import InvalidInputError
+from lance_namespace_urllib3_client.models import FtsQuery, MatchQuery, QueryTableRequestFullTextQuery
 
 
-__all__ = ["text_queries"]
+__all__ = ["refuse_an_unbounded_text_query", "text_queries"]
+
+
+#: The most texts one query searches for, each counted once for every column. Lance reads the column again for each.
+_MAX_TEXTS: Final = 32
 
 
 def text_queries(query: FtsQuery) -> Iterator[FtsQuery]:
@@ -18,3 +24,32 @@ def text_queries(query: FtsQuery) -> Iterator[FtsQuery]:
             waiting += [found.boost.positive, found.boost.negative]
         if found.boolean is not None:
             waiting += [*found.boolean.must, *found.boolean.should, *found.boolean.must_not]
+
+
+def _nested_in(text: QueryTableRequestFullTextQuery) -> Iterator[FtsQuery]:
+    return text_queries(text.structured_query.query) if text.structured_query is not None else iter(())
+
+
+def _searches_for_text(text: QueryTableRequestFullTextQuery) -> list[MatchQuery]:
+    """Each search of one column that `text` holds, a phrase as the search for its words."""
+    if text.string_query is not None:
+        return [MatchQuery(terms=text.string_query.query, column=column) for column in text.string_query.columns or [None]]
+    searches: list[MatchQuery] = []
+    for query in _nested_in(text):
+        searches += [query.match] if query.match is not None else []
+        searches += [MatchQuery(terms=query.phrase.terms, column=query.phrase.column)] if query.phrase is not None else []
+        searches += query.multi_match.match_queries if query.multi_match is not None else []
+    return searches
+
+
+def refuse_an_unbounded_text_query(text: QueryTableRequestFullTextQuery | None) -> None:
+    """Refuse a text query that could take more memory than one request may, before Lance runs it.
+
+    Raises:
+        InvalidInputError: It searches for more than 32 texts.
+    """
+    if text is None:
+        return
+    searches = _searches_for_text(text)
+    if len(searches) > _MAX_TEXTS:
+        raise InvalidInputError(f"full_text_query searches for {len(searches):,} texts, counted once for every column; one query may search for {_MAX_TEXTS}")
