@@ -66,7 +66,6 @@ def test_a_cascade_drop_of_the_root_is_refused_before_any_table_is_touched(tmp_p
         "LANCE_CONTROL_EMIT_ENABLED": "false",
         "LANCE_S3_ACCESS_KEY_ID": "x",
         "LANCE_S3_SECRET_ACCESS_KEY": "x",
-        "LANCE_S3_ENDPOINT_URL": "http://127.0.0.1:9",
     }.items():
         monkeypatch.setenv(key, value)
     get_settings.cache_clear()
