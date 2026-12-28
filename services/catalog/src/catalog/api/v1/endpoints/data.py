@@ -9,7 +9,7 @@ from typing import Annotated, Final, Literal
 import lance
 from fastapi import APIRouter, Body, Header, Query
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from lance_namespace import (
     AnalyzeTableQueryPlanRequest,
     CountTableRowsRequest,
@@ -807,7 +807,7 @@ def count_table_rows(
 
 
 @spec_router.post("/{id}/explain_plan")
-def explain_table_query_plan(*, id: str, body: ExplainBody, table: DoorTableDep, so: StorageOptionsDep, token: CurrentToken = None) -> Response:
+def explain_table_query_plan(*, id: str, body: ExplainBody, table: DoorTableDep, so: StorageOptionsDep, token: CurrentToken = None) -> str:
     """Return the plan of a query without running it, as a JSON string.
 
     Requires `can_read_data` on the table. Refused with 400 when the query is not valid, holds a field the operation does
@@ -836,7 +836,7 @@ def explain_table_query_plan(*, id: str, body: ExplainBody, table: DoorTableDep,
         version=body.query.version,
         columns=_column_names(body.query.columns),
     )
-    return JSONResponse(content=plan)
+    return plan
 
 
 @spec_router.post("/{id}/analyze_plan")
@@ -849,7 +849,7 @@ def analyze_table_query_plan(
     settings: SettingsDep,
     so: StorageOptionsDep,
     token: CurrentToken = None,
-) -> Response:
+) -> str:
     """Run a query and return its plan with the measured cost of each step, as a JSON string.
 
     Requires `can_read_data` on the table. The query is held to the same size limits as one that returns rows. Refused with
@@ -869,4 +869,4 @@ def analyze_table_query_plan(
         version=body.version,
         columns=_column_names(body.columns),
     )
-    return JSONResponse(content=plan)
+    return plan

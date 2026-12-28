@@ -33510,7 +33510,10 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Analyzetablequeryplan",
+                  "type": "string"
+                }
               }
             },
             "description": "Successful Response"
@@ -36361,7 +36364,10 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "title": "Response Explaintablequeryplan",
+                  "type": "string"
+                }
               }
             },
             "description": "Successful Response"
@@ -38500,7 +38506,13 @@
           "200": {
             "content": {
               "application/json": {
-                "schema": {}
+                "schema": {
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Updatetableschemametadata",
+                  "type": "object"
+                }
               }
             },
             "description": "Successful Response"

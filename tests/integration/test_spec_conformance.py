@@ -143,8 +143,22 @@ def _undeclared_problems(schema: dict[str, Any]) -> list[str]:
     return offenders
 
 
-def test_every_error_the_catalogs_document_publishes_is_the_problem_body(client: TestClient) -> None:
+def _untyped_answers(schema: dict[str, Any]) -> list[str]:
+    """Each operation whose document lists an answer without saying what it holds."""
+    return [
+        f"{method.upper()} {path} {status}: {media_type}"
+        for path, item in schema["paths"].items()
+        for method, operation in item.items()
+        if method.lower() in _METHODS
+        for status, response in operation["responses"].items()
+        for media_type, content in response.get("content", {}).items()
+        if not content.get("schema")
+    ]
+
+
+def test_the_catalogs_document_types_every_answer_and_every_error_is_the_problem_body(client: TestClient) -> None:
     document = app_of(client).openapi()
 
+    assert _untyped_answers(document) == []
     assert _undeclared_problems(document)[:3] == []
     assert "instance" in document["components"]["schemas"]["ProblemDetails"]["properties"]
