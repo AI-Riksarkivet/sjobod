@@ -114,9 +114,10 @@ byte for byte (`test_a_commit_whose_answer_is_lost_lands_once_and_the_client_get
 A branch commit is served the same way (ADR 0164): pylance stages it under `tree/<branch>/` and names `branch`; the
 judge opens it at the branch's own location (`managed_versions.CommitRef`) against the branch version it follows,
 judges its bases against the table's root, and finalizes with `branch`. A branch is created through
-`CreateTableBranch` (`branches/create`), which writes its ref: Lance's own `create_branch` commits a `Clone` and then
-writes `_refs/branches/<name>.json` itself, which no writer is vended, so `version/create` answers it 404 (code 22)
-naming the door.
+`CreateTableBranch` (`branches/create`), which writes its ref: Lance's own `create_branch` writes
+`_refs/branches/<name>.json` itself before it commits a `Clone` (pylance 15.0.0), so it fails at the store, which no
+writer's credential lets it write there. With a credential that does, `version/create` refuses the `Clone` with 400
+(code 13).
 
 The compaction gate (`lakehouse.compaction_gate`, shared with maintenance's due list) weighs only bases outside the
 table, because a branch reads its parent through a dataset-root base on the table's own root. Pinned by
