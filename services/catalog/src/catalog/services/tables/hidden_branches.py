@@ -38,6 +38,7 @@ from lakehouse.governed import fga_ids
 from lakehouse.lancekit import branch_layout
 from lakehouse.lancekit.lance_session import open_dataset
 from lakehouse.problems.ns_errors import CommitOutcomeUnknownError, TransactionRolledBackError
+from lakehouse.process.log_handler import said
 from lakehouse.records import history_holds
 from lakehouse.storage.options import StorageOptions
 
@@ -369,7 +370,7 @@ def _restore_inside(so: StorageOptions, database: Database, hold: history_holds.
         for row in sorted(claimed, key=lambda row: len(row.name)):
             _settle_held(so, database, hold, hidden=row, by=by, telling=telling)
     except (OSError, ValueError, ServiceUnavailableError, InternalError, TransactionRolledBackError, history_holds.HistoryFencedError) as exc:
-        log.warning("hidden_branch_restore_stopped", extra={"table_uuid": outer.table_uuid, "branch": outer.name, "error": str(exc)[:300]})
+        log.warning("hidden_branch_restore_stopped", extra={"table_uuid": outer.table_uuid, "branch": outer.name, "error": said(exc)})
 
 
 def _settle_held(so: StorageOptions, database: Database, hold: history_holds.Hold, *, hidden: HiddenBranch, by: str, telling: Telling) -> Settled:

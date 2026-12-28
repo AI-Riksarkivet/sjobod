@@ -21,6 +21,7 @@ from catalog.services import request_lease, table_claims
 from catalog.services.tables.creation import existing_location
 from lakehouse.database import Database
 from lakehouse.naming import CATALOG_DELIMITER
+from lakehouse.process.log_handler import said
 from lakehouse.storage.options import StorageOptions
 
 
@@ -228,7 +229,7 @@ def _withdraw(move: _Move, put_back: Callable[[], None] | None) -> None:
         try:
             put_back()
         except Exception as exc:
-            log.exception("rename_parent_not_put_back", extra={"source": move.source_id, "destination": move.dest_id, "error": str(exc)[:300]})
+            log.exception("rename_parent_not_put_back", extra={"source": move.source_id, "destination": move.dest_id, "error": said(exc)})
             table_claims.leave_to_the_catalog(move.database, move.marked)
             return
     table_claims.put_back(move.ns, move.database, move.marked)
@@ -247,7 +248,7 @@ def _arrive(move: _Move, put_back: Callable[[], None] | None, *, reparent: Repar
             reparent.arrive()
         except Exception as exc:
             # The rename has happened, so the request must not fail.
-            log.exception("rename_arrival_not_settled", extra={"source": move.source_id, "destination": move.dest_id, "error": str(exc)[:300]})
+            log.exception("rename_arrival_not_settled", extra={"source": move.source_id, "destination": move.dest_id, "error": said(exc)})
 
 
 def _undo_arrival(move: _Move, put_back: Callable[[], None] | None) -> None:
@@ -260,7 +261,7 @@ def _undo_arrival(move: _Move, put_back: Callable[[], None] | None) -> None:
         owed = table_claims.record(move.database, move.marked, move.detail.model_copy(update={"undoing": True}).model_dump())
     except LanceNamespaceError as exc:
         # The undo goes on. If the backend fails too, the catalog does not know that this rename was refused.
-        log.error("rename_undoing_not_recorded", extra={"source": move.source_id, "destination": move.dest_id, "error": str(exc)[:300]})
+        log.error("rename_undoing_not_recorded", extra={"source": move.source_id, "destination": move.dest_id, "error": said(exc)})
     else:
         if not owed:
             log.warning("rename_settled_by_the_catalog", extra={"source": move.source_id, "destination": move.dest_id})
@@ -269,7 +270,7 @@ def _undo_arrival(move: _Move, put_back: Callable[[], None] | None) -> None:
         move.ns.deregister_table(DeregisterTableRequest(id=move.new_segments))
         move.ns.register_table(RegisterTableRequest(id=move.segments, location=move.location))
     except Exception as exc:
-        log.exception("rename_refused_arrival_not_undone", extra={"source": move.source_id, "destination": move.dest_id, "error": str(exc)[:300]})
+        log.exception("rename_refused_arrival_not_undone", extra={"source": move.source_id, "destination": move.dest_id, "error": said(exc)})
         table_claims.leave_to_the_catalog(move.database, move.marked)
         return
     _withdraw(move, put_back)
@@ -289,7 +290,7 @@ def _register_destination(move: _Move, put_back: Callable[[], None] | None) -> N
             move.ns.register_table(RegisterTableRequest(id=move.segments, location=move.location))
         except Exception as restore:
             # The table has no name until the catalog registers one of the two.
-            log.error("rename_source_pointer_lost", extra={"source": move.source_id, "location": move.location, "error": str(restore)}, exc_info=restore)
+            log.error("rename_source_pointer_lost", extra={"source": move.source_id, "location": move.location, "error": said(restore)}, exc_info=restore)
             table_claims.leave_to_the_catalog(move.database, move.marked)
         else:
             _withdraw(move, put_back)

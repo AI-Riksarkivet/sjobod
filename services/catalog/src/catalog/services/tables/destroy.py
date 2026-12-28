@@ -29,6 +29,7 @@ from lakehouse.lancekit.base_refs import decoded_path, decoded_segments, locatio
 from lakehouse.lancekit.table_layout import VERSIONS_DIR, are_the_tables_own
 from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.problems.ns_errors import PartiallyAppliedError
+from lakehouse.process.log_handler import said
 from lakehouse.records import clone_sources
 from lakehouse.records.control_prefixes import CONTROL_PREFIXES
 from lakehouse.storage import stored_objects
@@ -144,7 +145,7 @@ def _deregister_row(ns: LanceNamespace, segments: list[str], *, table: str, loca
     except Exception as exc:
         if _still_described(ns, segments):
             raise
-        log.warning("drop_deregister_answer_lost", extra={"table": table, "location": location, "error": str(exc)[:300]})
+        log.warning("drop_deregister_answer_lost", extra={"table": table, "location": location, "error": said(exc)})
         return None
 
 

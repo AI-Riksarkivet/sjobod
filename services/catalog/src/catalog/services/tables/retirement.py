@@ -34,6 +34,7 @@ from lakehouse.database import CommitOutcomeUnknownError, Database
 from lakehouse.events.lineage_events import DatasetUuids
 from lakehouse.governed import fga_ids
 from lakehouse.problems.ns_errors import PartiallyAppliedError
+from lakehouse.process.log_handler import said
 from lakehouse.records import base_registry, trash
 from lakehouse.storage.options import StorageOptions
 
@@ -418,7 +419,7 @@ async def detach(
         await run_in_threadpool(partial(base_registry.release_clone_sources, database, location, uuid=table.uuid, storage_options=so))
         await run_in_threadpool(table_claims.end, database, marked)
     except (OSError, ValueError) as exc:
-        log.error("deregister_clone_tags_kept", extra={"table": canonical, "location": location, "error": f"{type(exc).__name__}: {exc}"[:300]})
+        log.error("deregister_clone_tags_kept", extra={"table": canonical, "location": location, "error": said(exc)})
         await run_in_threadpool(table_claims.leave_to_the_catalog, database, marked)
         raise PartiallyAppliedError(
             f"table {canonical} was detached, and its tag on a table it clones could not be deleted: its location stays held, and "
