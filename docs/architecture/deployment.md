@@ -439,7 +439,9 @@ Every value the chart takes, with its default: `chart/README.md`.
 
 - **`.github/workflows/ci.yml`** calls the Dagger module's functions (`lint`, `typecheck`, `openapi`, `test`,
   `charts`, `frontend`, `scan-*`) plus the kind-backed live jobs (`make e2e-ci`) and the console's Playwright suite;
-  `dagger call <fn>` locally is the CI step.
+  `dagger call <fn>` locally is the CI step. The nightly run also scans the built images and the development services'
+  images, and proves the clean-up of old versions and a backup with its restore; `gh workflow run ci.yml` starts the same
+  run by hand.
 - **`.github/workflows/docs.yml`** builds this Zensical site (`zensical build --clean`) and deploys it to GitHub
   Pages.
 - **`.github/workflows/release.yml`** publishes a lakehouse release when the tag `lakehouse-vX.Y.Z` is pushed (§ Releases).

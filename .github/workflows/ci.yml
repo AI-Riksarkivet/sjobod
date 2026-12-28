@@ -6,11 +6,14 @@ on:
   # New advisories appear without a push, and the image scans and the backup lane are too slow for one.
   schedule:
     - cron: '0 3 * * *'
+  # A run started by hand does what the night's does, so a fix for a red night is seen the same day.
+  workflow_dispatch:
 
 # Every commit on main gets a verdict, so main's group is keyed by commit. `cancel-in-progress: false` alone does not give
-# that: a group holds one pending run, and a newer run cancels it.
+# that: a group holds one pending run, and a newer run cancels it. The event is part of the key, so a run started by hand
+# does not wait for the push's.
 concurrency:
-  group: ci-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
+  group: ci-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}-{1}', github.event_name, github.sha) || '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 # Every action is pinned by commit, so a moved tag cannot change what runs.
@@ -52,7 +55,7 @@ jobs:
   # The lines a push or pull request adds (scripts/comment_history_gate.py). The diff is made here, because the tree Dagger
   # gets has no `.git`, and it needs the full history. The first push of a branch names a previous tip of forty zeros.
   ms-comment-gate:
-    if: github.event_name != 'schedule'
+    if: ${{ !contains('schedule workflow_dispatch', github.event_name) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -107,7 +110,7 @@ jobs:
   # packages. An advisory with no fix yet does not fail it.
   supply-chain-images:
     name: supply-chain-image-${{ matrix.image }}
-    if: github.event_name == 'schedule'
+    if: contains('schedule workflow_dispatch', github.event_name)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -126,7 +129,7 @@ jobs:
 
   # The images the development services run, which others build. Nightly, because an advisory comes without a change here.
   supply-chain-fixtures:
-    if: github.event_name == 'schedule'
+    if: contains('schedule workflow_dispatch', github.event_name)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -197,11 +200,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sessions: ${{ fromJSON(github.event_name == 'schedule' && '["cleanup"]' || '["lane", "phase1"]') }}
+        sessions: ${{ fromJSON(contains('schedule workflow_dispatch', github.event_name) && '["cleanup"]' || '["lane", "phase1"]') }}
     # The bring-up takes about 10 minutes and a session group about 21, and an outage drill may wait up to 300 s for the
     # signer to read its key again.
     timeout-minutes: 50
-    if: github.event_name == 'schedule' || github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    if: contains('schedule workflow_dispatch push', github.event_name) || github.event.pull_request.head.repo.full_name == github.repository
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/dagger
@@ -277,7 +280,7 @@ jobs:
   e2e-backup-restore:
     runs-on: ubuntu-latest
     needs: ms-test
-    if: github.event_name == 'schedule' || github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    if: contains('schedule workflow_dispatch push', github.event_name) || github.event.pull_request.head.repo.full_name == github.repository
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -289,7 +292,7 @@ jobs:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
         run: |
           set -euo pipefail
-          if [ "$EVENT" = schedule ]; then echo "run=true" >>"$GITHUB_OUTPUT"; exit 0; fi
+          case "$EVENT" in schedule | workflow_dispatch) echo "run=true" >>"$GITHUB_OUTPUT"; exit 0 ;; esac
           if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then BASE=origin/main; fi
           merge_base="$(git merge-base HEAD "$BASE")"
           paths='^(scripts/estate_backup\.sh|scripts/backup_restore\.sh|scripts/lane_steps\.sh|\.dagger/backup_restore\.go|tests/e2e-py/backup_restore\.py|docs/runbooks/RUNBOOK-restore\.md|chart/.*|services/catalog/src/catalog/core/commit_ids\.py|services/catalog/src/catalog/core/lineage_emit\.py|services/catalog/src/catalog/api/commit_reconcile\.py|services/maintenance/src/maintenance/services/reconcile\.py)$'
