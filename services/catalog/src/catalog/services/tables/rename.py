@@ -187,10 +187,10 @@ def _renamed_location(ns: LanceNamespace, segments: list[str], new_segments: lis
     """The table's location, once the table is known to be written and the new name to be free."""
     source_uri = source.location
     if source_uri is None or not holds_a_version(source_uri, so):
-        raise TableNotFoundError(f"table not found: {'.'.join(segments)}")
+        raise TableNotFoundError(f"table not found: {CATALOG_DELIMITER.join(segments)}")
     if len(segments) == 1:
         raise InvalidInputError(
-            f"cannot rename {'.'.join(segments)}: it is a root-namespace table, which the directory catalog stores "
+            f"cannot rename {CATALOG_DELIMITER.join(segments)}: it is a root-namespace table, which the directory catalog stores "
             "under V1 compatibility naming (<name>.lance) where the location IS the name. The spec's rule is that such "
             "a rename transitions the table to V2 hash-based naming, which relocates its data — unbounded work this "
             "door will not do in a request. Move the table into a namespace first."
@@ -198,7 +198,7 @@ def _renamed_location(ns: LanceNamespace, segments: list[str], new_segments: lis
     # A name that is only declared counts as taken. Using it would skip `register_table`, which is what decides between two
     # renames to one name.
     if existing_location(ns, new_segments) is not None:
-        raise TableAlreadyExistsError(f"table already exists: {'.'.join(new_segments)}")
+        raise TableAlreadyExistsError(f"table already exists: {CATALOG_DELIMITER.join(new_segments)}")
     return source_uri
 
 
