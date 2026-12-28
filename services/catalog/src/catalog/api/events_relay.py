@@ -21,7 +21,7 @@ from catalog.api.ticks import Tick
 from catalog.core.config import Settings
 from catalog.services import announcement_intents, events_owed
 from catalog.services.events_owed import Backlog, FilingCursor, OwedEvent
-from catalog.services.owed_publisher import PUBLISH_TIMEOUT_SECONDS, bounded, publish_owed
+from catalog.services.owed_publisher import PUBLISH_TIMEOUT_SECONDS, publish_owed
 from lakehouse.database import Database
 from lakehouse.events.bus import Bus, BusUnavailableError, MessageIdTakenError
 from lakehouse.events.cloud_events import CloudEvent, control_envelope
@@ -40,6 +40,7 @@ from lakehouse.events.signing import (
 )
 from lakehouse.governed.secrets import SecretStore
 from lakehouse.governed.signing_key import SIGNING_STATE, SigningKeyHolder, published_key_fetch
+from lakehouse.process.log_handler import bounded
 
 
 log = logging.getLogger(__name__)

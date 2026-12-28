@@ -14,13 +14,14 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.services import events_owed
 from catalog.services.events_owed import OwedEvent
-from catalog.services.owed_publisher import Delivery, OwedPublisher, bounded, said
+from catalog.services.owed_publisher import Delivery, OwedPublisher
 from lakehouse.events.cloud_events import control_envelope
 from lakehouse.events.control_emit import ControlSign
 from lakehouse.events.control_events import CatalogControlEvent, ControlAction, ControlObjectType
 from lakehouse.events.owed_rows import owed_body
 from lakehouse.events.undelivered import Undelivered
 from lakehouse.governed.signing_key import SigningKeyUnavailableError
+from lakehouse.process.log_handler import bounded, said
 
 
 __all__ = [

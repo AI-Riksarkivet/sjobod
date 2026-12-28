@@ -21,18 +21,16 @@ from lakehouse.events.cloud_events import CloudEvent
 from lakehouse.events.control_events import CONTROL_TOPIC
 from lakehouse.events.undelivered import Undelivered
 from lakehouse.problems.ns_errors import CommitOutcomeUnknownError
+from lakehouse.process.log_handler import bounded, said
 from lakehouse.process.request_commits import LateCommitRefusedError
 
 
-__all__ = ["PUBLISH_TIMEOUT_SECONDS", "Delivery", "OwedPublisher", "Reannounced", "Reannouncement", "bounded", "create_series", "publish_owed"]
+__all__ = ["PUBLISH_TIMEOUT_SECONDS", "Delivery", "OwedPublisher", "Reannounced", "Reannouncement", "create_series", "publish_owed"]
 
 log = logging.getLogger(__name__)
 
 #: How long one publish on the bus may take, so that a bus that does not answer cannot hold a request. The event stays owed.
 PUBLISH_TIMEOUT_SECONDS: Final = 5.0
-
-#: The most characters of an event id or an error one log line carries.
-_MAX_LOGGED_CHARS: Final = 300
 
 #: The description of the counter `catalog.lineage_emit.failed`.
 _LINEAGE_UNDELIVERED: Final = (
@@ -63,16 +61,6 @@ def create_series() -> None:
 #: The failures to write a row that are logged as warnings: the database did not answer, or the request ran out of time.
 #: Anything else is a fault of the catalog and logged as an error.
 _OUTAGES: Final = (ServiceUnavailableError, CommitOutcomeUnknownError, LateCommitRefusedError)
-
-
-def bounded(text: str) -> str:
-    """`text` cut to the length one log line carries."""
-    return text if len(text) <= _MAX_LOGGED_CHARS else f"{text[:_MAX_LOGGED_CHARS]}..."
-
-
-def said(failure: BaseException) -> str:
-    """`failure` for a log line, led by its type because a bare `TimeoutError()` has no text."""
-    return bounded(f"{type(failure).__name__}: {failure}")
 
 
 async def publish_owed(bus: Bus, owed: OwedEvent, *, lineage_topic: str, timeout_seconds: float) -> None:

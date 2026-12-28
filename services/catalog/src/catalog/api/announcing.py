@@ -52,7 +52,7 @@ from catalog.services.announcement_intents import (
 )
 from catalog.services.events_owed import FiledEvent, FilingCursor, OwedEvent
 from catalog.services.owed_control import CatalogControl, ControlEventUnsignedError
-from catalog.services.owed_publisher import OwedPublisher, bounded
+from catalog.services.owed_publisher import OwedPublisher
 from catalog.services.table_claims import ResolvedTable
 from catalog.services.tables import versions
 from lakehouse.database import Database
@@ -65,6 +65,7 @@ from lakehouse.governed import fga_ids, fga_reads, fga_writes
 from lakehouse.governed.signing_key import SigningKeyUnavailableError
 from lakehouse.lancekit.absence import reads_as_absent
 from lakehouse.lancekit.lance_session import open_dataset
+from lakehouse.process.log_handler import bounded
 from lakehouse.records import table_rows, trash, warehouse_records
 from lakehouse.storage.options import StorageOptions
 

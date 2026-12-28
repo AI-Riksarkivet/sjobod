@@ -16,12 +16,12 @@ from opentelemetry import metrics
 from pydantic import ValidationError
 
 from catalog.api.events_relay import published_keys
-from catalog.services.owed_publisher import bounded
 from lakehouse.events.bus_delivery import Delivery
 from lakehouse.events.control_events import CONTROL_TOPIC, CatalogControlEvent, control_signer_role
 from lakehouse.events.door_verdict import DoorMode, DoorVerdict
 from lakehouse.events.door_verdict import judge as judge_door
 from lakehouse.events.signing import RefusalReason, control_signature_of, verify_control_signature
+from lakehouse.process.log_handler import bounded
 
 
 if TYPE_CHECKING:
