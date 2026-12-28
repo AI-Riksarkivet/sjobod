@@ -1,8 +1,7 @@
 """The endpoints that list, declare, describe, move, drop, restore and protect tables."""
 
 import logging
-from collections.abc import AsyncGenerator, Awaitable, Callable
-from contextlib import AsyncExitStack, asynccontextmanager
+from collections.abc import Awaitable, Callable
 from functools import partial
 from typing import Final, NoReturn, cast
 from uuid import uuid4
@@ -43,7 +42,7 @@ from pydantic import BaseModel, ConfigDict
 
 from catalog.api import idempotency as idem
 from catalog.api import lineage_deps, table_pages
-from catalog.api.announcing import Announcer, AnnouncerDep, Filing
+from catalog.api.announcing import Announcer, AnnouncerDep
 from catalog.api.authz import decisions, door_gates, hierarchy, object_grants, write_doors
 from catalog.api.authz.context import AuthzContext, AuthzContextDep
 from catalog.api.authz.rungs import SKIP_RECOVERY_WINDOW_RELATION
@@ -69,6 +68,7 @@ from catalog.api.dependencies import (
 from catalog.api.pagination import ListingTokensDep, ListLimit
 from catalog.api.security import Caller, CurrentToken, actor_of, record_actor_of
 from catalog.api.sjobod_params import SjobodFlag
+from catalog.api.table_announcements import filed_or_undone, table_event, table_marker
 from catalog.core import json_arrow, native, provenance_guard, table_objects
 from catalog.core.base_judge import BaseJudge
 from catalog.core.config import Settings
@@ -98,7 +98,6 @@ from catalog.schemas import LastMaintenancePass, ProtectionResponse, SetProtecti
 from catalog.services import object_endings, object_uuids, protections, request_lease, table_bases, table_claims, trash_doors, trashing
 from catalog.services.announcement_intents import (
     Announcement,
-    ControlMessage,
     Evidence,
     NameResolves,
     TrashedUnder,
@@ -110,8 +109,7 @@ from catalog.services.table_claims import DoorTable, ResolvedTable
 from catalog.services.table_search import SearchKey, TableSearch
 from catalog.services.tables import creation, hidden_branches, reads, refs, registering, rename, retirement, schema, writes
 from lakehouse.database import Database
-from lakehouse.events.control_events import CatalogControlEvent, ControlAction
-from lakehouse.events.lineage_events import DatasetUuids
+from lakehouse.events.control_events import CatalogControlEvent
 from lakehouse.governed import fga_ids
 from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
 from lakehouse.governed.door_caller import caller_subject
@@ -313,7 +311,7 @@ async def declare_table(
     async def _take_back_declare() -> None:
         await object_grants.undo_then_take_back(context, segments=segments, uuid=table_uuid, undo=_undo_declare, reason="not_announced")
 
-    declared = _marker(
+    declared = table_marker(
         announcer,
         context.token,
         named,
@@ -322,10 +320,8 @@ async def declare_table(
         uuids=await uuids.table(segments, location=declaration.location, uuid=table_uuid),
         source_uri=declaration.location,
     )
-    declared_event = _table_event(
-        context.token, named, action="table_declared", table_uuid=table_uuid, name=canonical, extra={"location": declaration.location}
-    )
-    async with _filed_or_undone(
+    declared_event = table_event(context.token, named, action="table_declared", table_uuid=table_uuid, name=canonical, extra={"location": declaration.location})
+    async with filed_or_undone(
         announcer, door="declare_table", target=fga_ids.table_object(table_uuid), announcements=[declared, declared_event], undo=_take_back_declare
     ) as filing:
         response = await _vended_declaration(
@@ -411,70 +407,6 @@ async def _vended_declaration(
         response.storage_options = vended or response.storage_options
     response.managed_versioning = True
     return response
-
-
-def _marker(
-    announcer: Announcer,
-    token: Caller | None,
-    evidence: Evidence,
-    *,
-    segments: list[str],
-    operation: str,
-    uuids: DatasetUuids,
-    source_uri: str | None = None,
-    renamed_from: list[str] | None = None,
-) -> Announcement:
-    """The lineage event of a table's create, move or end, sent once `evidence` shows that it happened."""
-    author = token.subject if token is not None else None
-    marker = announcer.marker(segments, author=author, operation=operation, uuids=uuids, source_uri=source_uri, renamed_from=renamed_from)
-    return Announcement(evidence=evidence, message=marker)
-
-
-def _table_event(
-    token: Caller | None,
-    evidence: Evidence,
-    *,
-    action: ControlAction,
-    table_uuid: str,
-    name: str,
-    extra: dict[str, object],
-    named_by: DatasetUuids | None = None,
-) -> Announcement:
-    """A table's control event, sent once `evidence` shows that the change happened.
-
-    `named_by` holds the uuids read before the change, when it ends or moves the table.
-    """
-    event = CatalogControlEvent(
-        action=action,
-        object_type="table",
-        object_id=fga_ids.table_object(table_uuid),
-        object_name=name,
-        object_uuid=named_by.table_uuid if named_by is not None else None,
-        namespace_uuid=named_by.namespace_uuid if named_by is not None else None,
-        actor=actor_of(token),
-        extra=extra,
-    )
-    return Announcement(evidence=evidence, message=ControlMessage(event=event))
-
-
-@asynccontextmanager
-async def _filed_or_undone(
-    announcer: Announcer, *, door: str, target: str, announcements: list[Announcement], undo: Callable[[], Awaitable[None]]
-) -> AsyncGenerator[Filing]:
-    """File the events of a change that already landed, undoing the change when they cannot be filed.
-
-    An undo that fails is logged, and the caller gets the first failure.
-    """
-    async with AsyncExitStack() as stack:
-        try:
-            filing = await stack.enter_async_context(announcer.announcing(door=door, target=target, announcements=announcements))
-        except Exception:
-            try:
-                await undo()
-            except Exception as undo_exc:  # noqa: BLE001 — the refusal is the answer; what the undo left is logged for the operator
-                log.error("unfiled_change_not_undone", extra={"door": door, "target": target, "error": said(undo_exc)})
-            raise
-        yield filing
 
 
 def _refuse_a_branch_describe_cannot_honour(branch: str | None, *, named_by: str | None = None) -> None:
@@ -723,8 +655,8 @@ async def drop_table(
     landed: Evidence = (
         TrashedUnder(uuid=table_uuid, attempt=drop) if trashed else Unregistered(segments=segments, uuid=table_uuid, location=table.location or "")
     )
-    dropped = _marker(announcer, context.token, landed, segments=segments, operation=DROP_TABLE, uuids=known)
-    dropped_event = _table_event(
+    dropped = table_marker(announcer, context.token, landed, segments=segments, operation=DROP_TABLE, uuids=known)
+    dropped_event = table_event(
         context.token, landed, action="table_dropped", table_uuid=table_uuid, name=canonical, extra={"recoverable": trashed}, named_by=known
     )
     if trashed:
@@ -811,8 +743,8 @@ async def deregister_table(
     known = await uuids.table(segments, uuid=table.uuid)
     # Nothing tells who ended a table, so when this request stops and another drops the table, both are announced.
     gone = Unregistered(segments=segments, uuid=table_uuid, location=table.location or "")
-    detached = _marker(announcer, context.token, gone, segments=segments, operation=DEREGISTER_TABLE, uuids=known)
-    detached_event = _table_event(context.token, gone, action="table_deregistered", table_uuid=table_uuid, name=canonical, extra={}, named_by=known)
+    detached = table_marker(announcer, context.token, gone, segments=segments, operation=DEREGISTER_TABLE, uuids=known)
+    detached_event = table_event(context.token, gone, action="table_deregistered", table_uuid=table_uuid, name=canonical, extra={}, named_by=known)
     await converge.intend([gone], DeregisterTableResponse(id=segments, location=table.location))
     # Deleted branches are purged while the table is still registered. After the detach nothing would be left to end one
     # whose purge failed.
@@ -953,7 +885,7 @@ async def register_table(
     await _require_parent_or_deregister(registration, owed, context, resolver=resolver)
     admission = await _admit_or_detach(registration, owed, asked, context=context)
     announcements = await _registration_announcements(registration, location, announcer=announcer, token=context.token, uuids=uuids)
-    async with _filed_or_undone(
+    async with filed_or_undone(
         announcer,
         door="register_table",
         target=fga_ids.table_object(registration.table_uuid),
@@ -1131,7 +1063,7 @@ async def _registration_announcements(
 ) -> list[Announcement]:
     """The events of a registration. `location` is the full address, since a reader cannot open the relative one."""
     named = NameResolves(segments=registration.segments, uuid=registration.table_uuid)
-    registered = _marker(
+    registered = table_marker(
         announcer,
         token,
         named,
@@ -1140,7 +1072,7 @@ async def _registration_announcements(
         uuids=await uuids.table(registration.segments, location=location, uuid=registration.table_uuid),
         source_uri=location,
     )
-    registered_event = _table_event(
+    registered_event = table_event(
         token, named, action="table_registered", table_uuid=registration.table_uuid, name=registration.canonical, extra={"location": location}
     )
     return [registered, registered_event]
@@ -1277,7 +1209,7 @@ async def undrop_table(
     location = restoring.record.location
     body = RegisterTableRequest(id=segments, location=table_objects.relative_location(location, root=root))
     named = NameResolves(segments=segments, uuid=restoring.uuid)
-    restored = _marker(
+    restored = table_marker(
         announcer,
         context.token,
         named,
@@ -1286,7 +1218,7 @@ async def undrop_table(
         uuids=await uuids.table(segments, location=location, uuid=restoring.uuid),
         source_uri=location,
     )
-    restored_event = _table_event(context.token, named, action="table_undropped", table_uuid=restoring.uuid, name=canonical, extra={})
+    restored_event = table_event(context.token, named, action="table_undropped", table_uuid=restoring.uuid, name=canonical, extra={})
     await converge.intend([named], RegisterTableResponse(location=body.location))
     undrop = uuid4().hex
     async with announcer.announcing(door="undrop_table", target=fga_ids.table_object(restoring.uuid), announcements=[restored, restored_event]) as filing:
@@ -1524,10 +1456,10 @@ async def rename_table(
     reparent = await object_grants.parent_edge_mover(context, resolver=resolver, obj=renamed, source=segments, destination=new_segments)
     destination_ids = await uuids.table(new_segments, uuid=table.uuid)
     named = NameResolves(segments=new_segments, uuid=table.require_uuid())
-    moved = _marker(
+    moved = table_marker(
         announcer, context.token, named, segments=new_segments, operation=RENAME_TABLE, uuids=destination_ids, source_uri=table.location, renamed_from=segments
     )
-    moved_event = _table_event(
+    moved_event = table_event(
         context.token,
         named,
         action="table_renamed",
