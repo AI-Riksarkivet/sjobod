@@ -679,6 +679,11 @@ def _stamp_a_scheme_lance_does_not_know(stock: lance_namespace.LanceNamespace) -
     _opened(stock).update_field_metadata({"v": {"lance-encoding:compression": "bogus"}})
 
 
+def _add_a_packed_struct(stock: lance_namespace.LanceNamespace) -> None:
+    point = pa.field("point", pa.struct([("x", pa.float32()), ("y", pa.float32())]), metadata={"lance-encoding:packed": "true"})
+    _opened(stock).add_columns(pa.schema([point]))
+
+
 def _restore_version_1(stock: lance_namespace.LanceNamespace) -> None:
     _opened(stock).checkout_version(1).restore()
 
@@ -839,6 +844,7 @@ def _a_delete_of_the_newest_fragment(dataset: lance.LanceDataset) -> lance.Lance
         pytest.param(_opt_into_spilled_row_lineage, 400, 13, ("lance_catalog$db$t", 4), id="spilled-row-lineage-is-not-opted-into"),
         pytest.param(_opt_into_inline_deletions, 400, 13, ("lance_catalog$db$t", 4), id="inline-deletions-are-not-opted-into"),
         pytest.param(_stamp_a_scheme_lance_does_not_know, 400, 13, ("lance_catalog$db$t", 4), id="an-encoding-knob-lance-cannot-honour-is-not-stamped"),
+        pytest.param(_add_a_packed_struct, 400, 13, ("lance_catalog$db$t", 4), id="a-packed-struct-is-not-added"),
         pytest.param(_rewrite_losing_a_replaced_fragments_rows, 400, 13, ("lance_catalog$db$u", 4), id="a-rewrite-loses-no-row"),
         pytest.param(_rewrite_duplicating_a_carried_fragments_rows, 400, 13, ("lance_catalog$db$u", 4), id="a-rewrite-duplicates-no-row"),
         pytest.param(_rewrite_changing_a_carried_rows_value, 400, 13, ("lance_catalog$db$u", 4), id="a-rewrite-changes-no-value"),

@@ -19,7 +19,7 @@ from lance_namespace import (
     UpdateFieldMetadataResponse,
 )
 
-from catalog.core import encoding, json_arrow, provenance_guard
+from catalog.core import json_arrow, provenance_guard
 from catalog.core.expression_bounds import Built
 from catalog.core.expression_reads import rows_a_batch_building
 from catalog.core.lance_refusals import column_op
@@ -105,7 +105,7 @@ def alter_columns(
 
     Raises:
         UnsupportedOperationError: An entry alters a `virtual_column`.
-        InvalidInputError: An entry names a column and no change to it, or a new type for a field in a packed struct.
+        InvalidInputError: An entry names a column and no change to it.
     """
     if any(entry.virtual_column is not None for entry in req.alterations or []):
         raise UnsupportedOperationError("virtual_column alter_columns is not supported by this backend")
@@ -127,7 +127,6 @@ def alter_columns(
     provenance_guard.refuse_provenance_alter(schema, alterations)
 
     def alter(handle: lance.LanceDataset) -> None:
-        _refuse_within_packed_structs(handle, [str(alteration["path"]) for alteration in alterations if "data_type" in alteration])
         # pylance 15.0.0's stub types each argument as `Iterable[AlterColumn]`, but it takes one `AlterColumn`. A release
         # with https://github.com/lance-format/lance/pull/12094 needs no cast.
         handle.alter_columns(*(cast("Iterable[AlterColumn]", alteration) for alteration in alterations))
@@ -139,42 +138,21 @@ def alter_columns(
     return AlterTableAlterColumnsResponse(version=landed.version), landed.readback
 
 
-def _refuse_within_packed_structs(handle: lance.LanceDataset, paths: Iterable[str]) -> None:
-    """Refuse to drop or retype a field that lies in a packed struct.
-
-    Lance takes the drop and then reads other fields' values for those that stay. It takes a new type that comes with a
-    rename, and then no read of the struct works (pylance 15.0.0).
-
-    Raises:
-        InvalidInputError: A path names such a field.
-    """
-    packed = encoding.ids_in_packed_structs(handle)
-    if within := [path for path in paths if (field := handle.lance_schema.field(path)) is not None and field.id() in packed]:
-        raise InvalidInputError(
-            f"{within[0]!r} lies in a packed struct, which could not be read correctly afterwards: "
-            "its fields cannot be dropped or given another type, only the whole struct can be dropped"
-        )
-
-
 def drop_columns(
     table: table_claims.DoorTable, so: StorageOptions, req: AlterTableDropColumnsRequest, *, transaction_properties: dict[str, str]
 ) -> tuple[AlterTableDropColumnsResponse, CommitReadback]:
-    """Drop the named columns, in one commit.
-
-    Raises:
-        InvalidInputError: A column lies in a packed struct.
-    """
+    """Drop the named columns, in one commit."""
     columns = list(req.columns or [])
     dataset = table.open(so, branch=req.branch)
     provenance_guard.refuse_provenance_drop(dataset.schema, columns)
-
-    def drop(handle: lance.LanceDataset) -> None:
-        _refuse_within_packed_structs(handle, columns)
-        handle.drop_columns(columns)
-
     with column_op("drop_columns", dataset.schema.names):
         landed = commit_stamped_keeping_labels(
-            table, so, transaction_properties, plan=captured(table, so, drop, branch=req.branch), branch=req.branch, opened=dataset
+            table,
+            so,
+            transaction_properties,
+            plan=captured(table, so, lambda handle: handle.drop_columns(columns), branch=req.branch),
+            branch=req.branch,
+            opened=dataset,
         )
     return AlterTableDropColumnsResponse(version=landed.version), landed.readback
 

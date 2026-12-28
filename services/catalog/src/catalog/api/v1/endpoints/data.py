@@ -136,9 +136,10 @@ async def create_table(
     the first response. The key is refused with 400 for any other request, and with 409 (code 14) when it is not known
     whether an `Overwrite` sent under it was written: read the table, then use a new key.
 
-    Refused with 400 when the body is not an Arrow IPC stream, when `storage_options` are sent, or when the properties
-    ask for a format other than Lance, and with 404 when the namespace does not exist or the caller cannot see it (403
-    where the caller sees nothing above it).
+    Refused with 400 when the body is not an Arrow IPC stream, when `storage_options` are sent, when the properties ask
+    for a format other than Lance, and when a field has the key `lance-encoding:packed` or `packed`, or a property the
+    first of them, since Lance can answer a read of one field of a packed struct with another field's values. Refused with
+    404 when the namespace does not exist or the caller cannot see it (403 where the caller sees nothing above it).
     """
     # The request is checked before its key is claimed, so an invalid one claims none.
     create_mode = CreateMode.parse(mode)

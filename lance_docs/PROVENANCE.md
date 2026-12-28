@@ -56,8 +56,20 @@ measuring on the installed pylance"). Measured examples of the gap:
 - **Moving a table to stable row ids** (`lance/guide/row_ids.md:66`: `LanceDataset.migrate_to_stable_row_ids`). pylance
   15.0.0 has no such method (measured 2026-12-23), so a table still gets stable row ids only when it is created.
 - **`packed`.** `lance/format/file/encoding.md` § Compression Configuration says the knob takes any string; pylance
-  13.0.0 packs a struct on `true`, `1`, `yes` or `on` in any case and ignores every other value, while a 2.0 file packs
-  on any value (measured 2026-10-26, `catalog.core.encoding`).
+  15.0.0 packs a struct on `true`, `1`, `yes` or `on` in any case and ignores every other value, while a 2.0 file packs
+  on any value. Lance also obeys the older key `packed`, without the prefix (`PACKED_KEYS`,
+  `rust/lance-core/src/datatypes/field.rs:124` at v15.0.0), on those four values at every file version (measured
+  2026-12-28, `catalog.core.encoding`).
+- **A packed struct is read wrong.** pylance 15.0.0 answers one field of a packed struct that is a column of its own
+  with the values of its first field, without an error: a column or an expression over `person.name` answers
+  `person.alias`, and a filter on it matches the wrong rows, so a `delete` or an `update` with that filter changes the
+  wrong rows. One inside an unpacked struct reads right by field. A drop of one field breaks both: the others then read
+  as another field's values, or no read of the struct works. A new type for one field fails, or with a rename leaves a
+  struct no read of which works (measured 2026-12-28, file version 2.2). So the catalog refuses both keys, whatever
+  their value, at create, at register and in every write of rows or columns, also one to a version that already had the
+  key. The fixes are lance #13363 (a read of some fields), #12700 (a drop is refused) and #13909 (a retype): v17.0.0-beta.6 holds all
+  three, while v16.0.0-rc.3 and v16.1.0-beta.1 hold only #12700. The refusal goes with the first release that holds all
+  three.
 - **A new Blob v2 table is Managed by default** (`lance/format/table/blob.md` § Capability and compatibility,
   `lance/guide/blob.md`; in v16.0.0-rc.2): a create whose schema holds a Blob v2 field at file version 2.2 or 2.3 records
   `lance.blob.managed = "true"` and sets `2^14` unless the creator writes `"false"`. pylance 15.0.0 makes a table

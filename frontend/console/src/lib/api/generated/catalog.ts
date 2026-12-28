@@ -4036,8 +4036,6 @@ export interface paths {
         /**
          * Alter Table Alter Columns
          * @description Rename columns, or change their type or nullability, as one new version of the table.
-         *
-         *     A new type for a field that lies in a packed struct is refused with 400.
          */
         post: operations["AlterTableAlterColumns"];
         delete?: never;
@@ -4218,9 +4216,10 @@ export interface paths {
          *     the first response. The key is refused with 400 for any other request, and with 409 (code 14) when it is not known
          *     whether an `Overwrite` sent under it was written: read the table, then use a new key.
          *
-         *     Refused with 400 when the body is not an Arrow IPC stream, when `storage_options` are sent, or when the properties
-         *     ask for a format other than Lance, and with 404 when the namespace does not exist or the caller cannot see it (403
-         *     where the caller sees nothing above it).
+         *     Refused with 400 when the body is not an Arrow IPC stream, when `storage_options` are sent, when the properties ask
+         *     for a format other than Lance, and when a field has the key `lance-encoding:packed` or `packed`, or a property the
+         *     first of them, since Lance can answer a read of one field of a packed struct with another field's values. Refused with
+         *     404 when the namespace does not exist or the caller cannot see it (403 where the caller sees nothing above it).
          */
         post: operations["CreateTable"];
         delete?: never;
@@ -4444,7 +4443,7 @@ export interface paths {
         put?: never;
         /**
          * Alter Table Drop Columns
-         * @description Drop the named columns, as one new version of the table. A field that lies in a packed struct is refused with 400.
+         * @description Drop the named columns, as one new version of the table.
          */
         post: operations["AlterTableDropColumns"];
         delete?: never;
@@ -4985,7 +4984,8 @@ export interface paths {
          *     A body that changes only `sjobod.*` keys needs `can_classify` on the table. Any other change needs `can_write_data`, and
          *     `can_classify` too when the body also changes a `sjobod.*` key or sets `replace`. Each `sjobod.*` value set needs
          *     `can_apply` on that classification. A field the table does not have is refused with 404. A key that changes how Lance
-         *     reads a column, such as `lance-encoding:packed`, is refused with 400 once the table holds rows.
+         *     reads a column, such as `lance-encoding:blob`, is refused with 400 once the table holds rows, and
+         *     `lance-encoding:packed` and `packed` always.
          */
         post: operations["UpdateFieldMetadata"];
         delete?: never;

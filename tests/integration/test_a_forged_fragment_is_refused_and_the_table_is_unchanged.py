@@ -486,35 +486,10 @@ def test_a_writers_own_blob_fragments_commit_through_every_check(estate: _Estate
     assert estate.version_residue(location) == []
 
 
-def test_a_writers_own_fragment_of_a_packed_struct_commits(estate: _Estate) -> None:
-    """A packed struct is one column of the data file, at the top level and inside a struct that is not packed."""
-    inner = pa.struct([pa.field("a", pa.int64()), pa.field("b", pa.string())])
-    packed = {"lance-encoding:packed": "true"}
-    schema = pa.schema(
-        [
-            pa.field("id", pa.int64()),
-            pa.field("p", pa.struct([pa.field("x", pa.float32()), pa.field("label", pa.string())]), metadata=packed),
-            pa.field("q", pa.struct([pa.field("y", pa.float32()), pa.field("inner", inner, metadata=packed)])),
-        ]
-    )
-    table = f"lance_catalog$db$p{uuid.uuid4().hex[:8]}"
-    location = estate.create(table, schema.empty_table())
-    rows = pa.Table.from_pylist(
-        [{"id": i, "p": {"x": float(i), "label": f"l{i}"}, "q": {"y": float(i), "inner": {"a": i, "b": f"b{i}"}}} for i in (1, 2)], schema=schema
-    )
-    staged = _write(location, rows, estate.key.in_clear())
-    before = estate.open(location).version
-
-    refused = _commit(_Staged(estate, table, location, staged[0]), staged, before)
-
-    assert refused is None, refused.text
-    assert estate.ids(location) == [1, 2]
-
-
-def test_a_writers_own_fragment_of_a_struct_a_2_0_file_packs_commits(estate: _Estate) -> None:
-    """File version 2.0 packs a struct whatever its `packed` value says, `false` included, so the struct is one column."""
+def test_a_writers_own_fragment_of_a_struct_in_a_2_0_file_commits(estate: _Estate) -> None:
+    """A 2.0 file lists the struct's own field id before those of its children; a later file lists the children's alone."""
     point = pa.struct([pa.field("x", pa.float32()), pa.field("y", pa.int32())])
-    schema = pa.schema([pa.field("id", pa.int64()), pa.field("p", point, metadata={"lance-encoding:packed": "false"})])
+    schema = pa.schema([pa.field("id", pa.int64()), pa.field("p", point)])
     rows = pa.Table.from_pylist([{"id": i, "p": {"x": float(i), "y": i}} for i in (1, 2)], schema=schema)
     location = f"s3://{estate.bucket}/legacy20"
     lance.write_dataset(rows.slice(0, 1), location, data_storage_version="2.0", enable_stable_row_ids=True, storage_options=estate.key.in_clear())

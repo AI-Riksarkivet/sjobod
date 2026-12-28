@@ -73,33 +73,6 @@ def test_dropping_every_column_is_a_400(table: TestClient) -> None:
     assert _problem(r)["code"] == 13
 
 
-@pytest.mark.parametrize(
-    ("action", "body"),
-    [
-        pytest.param("drop_columns", {"columns": ["people.item.alias"]}, id="drop"),
-        pytest.param(
-            "alter_columns",
-            {"alterations": [{"path": "people.item.alias", "rename": "nick", "data_type": {"type": "large_utf8"}}]},
-            id="rename-with-a-new-type",
-        ),
-    ],
-)
-def test_a_change_that_breaks_a_packed_struct_is_a_400_and_its_other_fields_keep_their_values(table: TestClient, action: str, body: dict[str, object]) -> None:
-    """Lance takes both. After the drop `name` reads as the values of `alias`, and after the new type no read works (pylance 15.0.0)."""
-    person = pa.field("item", pa.struct([("alias", pa.string()), ("name", pa.string())]), metadata={"lance-encoding:packed": "true"})
-    rows = pa.table({"id": [1], "people": pa.array([[{"alias": "a", "name": "bob"}]], pa.list_(person))})
-    created = table.post("/v1/table/lance_catalog$c1$t/create?mode=overwrite", content=encode_arrow_stream(rows), headers=ARROW)
-    assert created.status_code == 200, created.text
-
-    r = table.post(f"/v1/table/lance_catalog$c1$t/{action}", json=body)
-
-    assert r.status_code == 400, r.text
-    assert _problem(r)["code"] == 13
-    assert "'people.item.alias' lies in a packed struct" in str(_problem(r)["detail"]), r.text
-    read = table.post("/v1/table/lance_catalog$c1$t/query", json={"k": 1, "vector": {}})
-    assert pa.ipc.open_file(read.content).read_all()["people"].to_pylist() == [[{"alias": "a", "name": "bob"}]]
-
-
 def test_renaming_a_missing_column_is_a_404_column_not_found(table: TestClient) -> None:
     """Lance raises another exception here than for a drop, and the caller must get the same code for both."""
     r = table.post("/v1/table/lance_catalog$c1$t/alter_columns", json={"alterations": [{"path": "nope", "rename": "x"}]})

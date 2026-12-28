@@ -339,8 +339,7 @@ def _ids_held(column: pa.Field, field: _LanceField, declared: pa.Field, *, rule:
     """The field ids a file lists, in order, for a footer's `column` as the table's field `declared`; `None` when it is not that field.
 
     A file may hold only some children of a struct, in any order: an append may leave out a nullable one, and an update of
-    one child writes that child alone (pylance 15.0.0). `whole` asks for every child: in a packed struct, which is one
-    column, and in a map's entries.
+    one child writes that child alone (pylance 15.0.0). `whole` asks for every child, as a map's entries have.
     """
     if blobs.is_blob_field(declared):
         return [field.id()] if _is_blob_descriptor(column) else None
@@ -350,8 +349,7 @@ def _ids_held(column: pa.Field, field: _LanceField, declared: pa.Field, *, rule:
         return [field.id()] if column.type.equals(declared.type) else None
     if column.type.id != declared.type.id or (pa.types.is_fixed_size_list(declared.type) and column.type.list_size != declared.type.list_size):
         return None
-    packed = rule.packs(declared)
-    whole = whole or packed or bool(pa.types.is_map(declared.type))
+    whole = whole or bool(pa.types.is_map(declared.type))
     pairs = _paired_children(column.type, field, declared, whole=whole)
     if pairs is None:
         return None
@@ -361,7 +359,7 @@ def _ids_held(column: pa.Field, field: _LanceField, declared: pa.Field, *, rule:
         if beneath is None:
             return None
         ids.extend(beneath)
-    return [field.id()] if packed else ids
+    return ids
 
 
 def _paired_children(stored: pa.DataType, field: _LanceField, declared: pa.Field, *, whole: bool) -> list[tuple[pa.Field, _LanceField, pa.Field]] | None:
@@ -424,17 +422,13 @@ class _LanceField(Protocol):
 class _ColumnRule(BaseModel):
     """Which field ids a data file of one format version lists.
 
-    A 2.0 file lists every field, parents first. A later one lists only the leaves, where a packed struct counts as a leaf
+    A 2.0 file lists every field, parents first. A later one lists only the leaves
     (`lance_docs/lance/format/table/index.md` § Data Files).
     """
 
     model_config = ConfigDict(frozen=True)
 
     at_2_0: bool
-
-    def packs(self, declared: pa.Field) -> bool:
-        """Whether the file holds the struct `declared` as one column. A 2.0 file does for any `packed` value (13.0.0)."""
-        return encoding.packs_at_2_0(declared) if self.at_2_0 else encoding.packs(declared)
 
 
 _LEAVES_ONLY: Final = _ColumnRule(at_2_0=False)
@@ -464,6 +458,8 @@ def field_shapes(table: lance.LanceDataset) -> dict[int, FieldShape]:
         sql = None if within is None else f"{within}`{field.name().replace('`', '``')}`"
         nested = bool(children) and not blobs.is_blob_field(declared)
         length = f"[{declared.type.list_size}]" if pa.types.is_fixed_size_list(declared.type) else ""
+        # Lance lets a commit take the key away from a struct whose 2.0 files are packed, and then reads none of it (pylance 15.0.0).
+        # `packs` knows the values that read as true. A 2.0 file is packed under any other too, such as `false`, and that is not seen here.
         kind = f"nested {declared.type.id}{length}{' packed' if encoding.packs(declared) else ''}" if nested else str(declared.type)
         found[field.id()] = FieldShape(path=path, parent=parent, type=kind, nullable=declared.nullable, sql=sql)
         if nested:

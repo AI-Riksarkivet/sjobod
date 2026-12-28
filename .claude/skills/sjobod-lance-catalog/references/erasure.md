@@ -33,6 +33,8 @@ old = [f.fragment_id for f in ds.get_fragments() if any(not known.issuperset(fil
 The verification names at most 20 of those that hold the subject. A filter on a field of a packed struct reads another field,
 and misses rows, unless the whole struct is read before it (pylance 15.0.0). So the job finds the row ids with
 `ds.scanner(columns=[<struct>], filter=<predicate>, with_row_id=True, late_materialization=False, use_scalar_index=False)`.
+`version/create` refuses the job's delete while a field has the key, so the column is dropped
+first, or the table replaced by a `create` with `mode=Overwrite`.
 
 ## The verification
 

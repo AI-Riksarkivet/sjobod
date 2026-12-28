@@ -8,7 +8,7 @@ value Lance cannot honour is refused 400 before anything is written. The knobs a
 
 import re
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from typing import TYPE_CHECKING, Any, Final, cast
+from typing import TYPE_CHECKING, Final
 
 import pyarrow as pa
 from lance_namespace import InvalidInputError
@@ -23,19 +23,25 @@ if TYPE_CHECKING:
 
 
 PREFIX = "lance-encoding:"
-#: Refused whatever its value: it overrides the layout Lance chooses for each page, on every later write.
-_STRUCTURAL = PREFIX + "structural-encoding"
+_PACKED = PREFIX + "packed"
+#: The keys that make Lance pack a struct. It still obeys the older one, which has no prefix (pylance 15.0.0).
+PACKED_KEYS = (_PACKED, "packed")
+#: The keys refused whatever their value, each with the reason.
+_REFUSED: Final[frozendict[str, str]] = frozendict(
+    {
+        PREFIX + "structural-encoding": "a forced layout overrides Lance's own choice on every later write to the table",
+        **dict.fromkeys(PACKED_KEYS, "Lance can answer a read of one field of a packed struct with another field's values, so no field may have the key"),
+    }
+)
 #: The levels zstd takes; no other scheme takes one.
 _ZSTD_LEVELS = range(23)
 #: The numbers Rust's `str::parse` reads. Python's `int` and `float` accept more, such as `1_0` and `inf`. An integer holds
 #: the digits of an i64 at most, since Python's `int` raises past 4,300 digits.
 _INTEGER = re.compile(r"[+-]?[0-9]{1,19}")
 _DECIMAL = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
-PACKED = PREFIX + "packed"
 _EXTENSION_NAME = "ARROW:extension:name"
-#: The `packed` values file versions 2.1 and later read as true, in any case. Lance ignores every other value.
+#: The values of `PACKED_KEYS` that Lance reads as true, in any case.
 _PACKING = frozenset({"true", "1", "yes", "on"})
-_PACKED_VALUES = _PACKING | {"false", "0", "no", "off"}
 #: A blob column's placement thresholds, each a non-negative integer that fits 64 bits. Lance answers a bad one on write
 #: with an `OSError`, which would be a 500.
 _BLOB_THRESHOLDS = frozenset({PREFIX + "blob-inline-size-threshold", PREFIX + "blob-dedicated-size-threshold"})
@@ -126,35 +132,19 @@ _KNOBS: Final[frozendict[str, Knob]] = frozendict(
         ),
         "bss": _choice(("off", "on", "auto"), _is_split_leaf),
         "minichunk-size": Knob(accepts=_is_chunk_size, expected=f"a number of bytes from 1 to {_I64_MAX}", acts_on=_is_varying_leaf),
-        "packed": Knob(
-            accepts=lambda value: value.lower() in _PACKED_VALUES, expected=f"one of {sorted(_PACKED_VALUES)} in any case", acts_on=pa.types.is_struct
-        ),
     }
 )
 
 
 def packs(field: pa.Field) -> bool:
     """Whether a 2.1 or 2.2 file holds the struct `field` as one packed column."""
-    return (field.metadata or {}).get(PACKED.encode(), b"").decode(errors="replace").lower() in _PACKING
+    metadata = field.metadata or {}
+    return any(metadata.get(key.encode(), b"").decode(errors="replace").lower() in _PACKING for key in PACKED_KEYS)
 
 
 def packs_at_2_0(field: pa.Field) -> bool:
-    """Whether a 2.0 file holds the struct `field` as one packed column: any `packed` value does it, `false` included."""
-    return PACKED.encode() in (field.metadata or {})
-
-
-def ids_in_packed_structs(dataset: lance.LanceDataset) -> set[int]:
-    """The ids of the fields that lie in a packed struct, at any depth."""
-    packed = packs_at_2_0 if dataset.data_storage_version == "2.0" else packs
-
-    def within(node: LanceField, *, inside: bool) -> Iterator[int]:
-        if inside:
-            yield node.id()
-        field = cast("Any", node).to_arrow()  # pylance's stub does not declare it
-        for child in node.children():
-            yield from within(child, inside=inside or (pa.types.is_struct(field.type) and packed(field)))
-
-    return {id_ for node in dataset.lance_schema.fields() for id_ in within(node, inside=False)}
+    """Whether a 2.0 file holds the struct `field` as one packed column: any value of the prefixed key does it, `false` included."""
+    return _PACKED.encode() in (field.metadata or {}) or packs(field)
 
 
 def _judge(key: str, value: str, encoding: Mapping[str, str]) -> None:
@@ -163,8 +153,8 @@ def _judge(key: str, value: str, encoding: Mapping[str, str]) -> None:
     Raises:
         InvalidInputError: The key or its value is not accepted.
     """
-    if key == _STRUCTURAL:
-        raise InvalidInputError(f"{key} is not accepted: a forced layout overrides Lance's own choice on every later write to the table")
+    if (reason := _REFUSED.get(key)) is not None:
+        raise InvalidInputError(f"{key} is not accepted: {reason}")
     if key in _BLOB_THRESHOLDS:
         if _UNSIGNED.fullmatch(value) is None or int(value) > _USIZE_MAX:
             raise InvalidInputError(f"{key}={value!r} is not accepted: Lance takes a non-negative integer")
@@ -181,7 +171,7 @@ def _judge(key: str, value: str, encoding: Mapping[str, str]) -> None:
 
 
 def _is_judged(key: str) -> bool:
-    return key == _STRUCTURAL or key in _BLOB_THRESHOLDS or (key.startswith(PREFIX) and key.removeprefix(PREFIX) in _KNOBS)
+    return key in _REFUSED or key in _BLOB_THRESHOLDS or (key.startswith(PREFIX) and key.removeprefix(PREFIX) in _KNOBS)
 
 
 def require_valid_encoding(properties: Mapping[str, str] | None) -> dict[str, str]:
@@ -195,21 +185,22 @@ def require_valid_encoding(properties: Mapping[str, str] | None) -> dict[str, st
         return {}
     encoding = {key: value for key, value in properties.items() if key.startswith(PREFIX)}
     for key, value in encoding.items():
-        if key != _STRUCTURAL and key.removeprefix(PREFIX) not in _KNOBS:
+        if key not in _REFUSED and key.removeprefix(PREFIX) not in _KNOBS:
             raise InvalidInputError(f"{key} is not an encoding knob Lance defines; the knobs are {sorted(PREFIX + name for name in _KNOBS)}")
         _judge(key, value, encoding)
     return encoding
 
 
-def _judged_keys(field: pa.Field) -> dict[str, str]:
-    decoded = {key.decode(errors="replace"): value.decode(errors="replace") for key, value in (field.metadata or {}).items()}
-    return {key: value for key, value in decoded.items() if _is_judged(key)}
+def _judged_keys(metadata: Mapping[str, str]) -> dict[str, str]:
+    return {key: value for key, value in metadata.items() if _is_judged(key)}
 
 
 def _fields_within(fields: Iterable[pa.Field]) -> Iterator[pa.Field]:
     for field in fields:
         yield field
-        yield from _fields_within(field.type.field(i) for i in range(field.type.num_fields))
+        # An extension type shows no fields of its own, and Lance stores those of its storage type.
+        storage = field.type.storage_type if isinstance(field.type, pa.BaseExtensionType) else field.type
+        yield from _fields_within(storage.field(i) for i in range(storage.num_fields))
 
 
 def require_valid_field_encoding(schema: pa.Schema) -> None:
@@ -221,57 +212,56 @@ def require_valid_field_encoding(schema: pa.Schema) -> None:
         InvalidInputError: A field holds such a value.
     """
     for field in _fields_within(schema):
-        encoding = _judged_keys(field)
+        encoding = _judged_keys({key.decode(errors="replace"): value.decode(errors="replace") for key, value in (field.metadata or {}).items()})
         for key, value in encoding.items():
             _judge(key, value, encoding)
 
 
-def _encoding_by_field_id(dataset: lance.LanceDataset) -> dict[int, dict[str, str]]:
-    """The judged keys of each field by its Lance field id, which a rename keeps and a re-type replaces."""
-    found: dict[int, dict[str, str]] = {}
+class _HeldField(BaseModel):
+    """A field of a version, at any depth, with the metadata Lance holds for it."""
 
-    def visit(field: LanceField, declared: pa.Field | None) -> None:
-        found[field.id()] = _judged_keys(declared) if declared is not None else {}
-        dtype = declared.type if declared is not None else None
-        # A blob-v2 column is an Arrow extension type with no children of its own, over the struct Lance lists.
-        storage = dtype.storage_type if isinstance(dtype, pa.ExtensionType) else dtype
-        named = {storage.field(i).name: storage.field(i) for i in range(storage.num_fields)} if storage is not None else {}
-        for child in field.children():
-            visit(child, named.get(child.name()))
-
-    for field in dataset.lance_schema.fields():
-        visit(field, dataset.schema.field(field.name()))
-    return found
+    #: A rename keeps it and a re-type replaces it.
+    id: int
+    path: str
+    metadata: dict[str, str]
 
 
-#: The metadata keys by which Lance reads what a file holds, not only by which it writes the next one. After a change of
-#: one the rows already written read as null, or fail to read (pylance 15.0.0, files at 2.0, 2.1 and 2.2). No other knob
-#: here changes a read.
-_LAYOUT_KEYS = frozenset({PACKED, blobs.LEGACY_MARK, _EXTENSION_NAME})
-#: The extension types Lance stores in a form of its own. Any other name is a label to it.
-_STORED_EXTENSIONS = frozenset({blobs.BLOB_V2_EXTENSION_NAME, "lance.json", "arrow.json"})
+def _held_fields(dataset: lance.LanceDataset) -> Iterator[_HeldField]:
+    """Every field of the version. The Arrow schema is not read: one with a wrong extension name cannot be."""
 
-
-def _layout_by_field_id(dataset: lance.LanceDataset) -> dict[int, tuple[str, dict[str, str]]]:
-    """The path of each field and the metadata Lance reads its values by, by the field's id."""
-    found: dict[int, tuple[str, dict[str, str]]] = {}
-
-    def visit(field: LanceField, parent: str) -> None:
+    def visit(field: LanceField, parent: str) -> Iterator[_HeldField]:
         path = f"{parent}{field.name()}"
         # pylance's stub does not declare `LanceField.metadata`.
         held = getattr(field, "metadata", None)
         if not isinstance(held, dict):
             raise TypeError(f"pylance answered the metadata of field {path!r} as {type(held).__name__}, not a dict")
-        layout = {str(key): str(value) for key, value in held.items() if key in _LAYOUT_KEYS}
-        if layout.get(_EXTENSION_NAME) not in _STORED_EXTENSIONS:
-            layout.pop(_EXTENSION_NAME, None)
-        found[field.id()] = (path, layout)
+        yield _HeldField(id=field.id(), path=path, metadata={str(key): str(value) for key, value in held.items()})
         for child in field.children():
-            visit(child, f"{path}.")
+            yield from visit(child, f"{path}.")
 
     for field in dataset.lance_schema.fields():
-        visit(field, "")
-    return found
+        yield from visit(field, "")
+
+
+def packed_fields(dataset: lance.LanceDataset) -> list[str]:
+    """The paths of the fields that hold one of `PACKED_KEYS`, whatever its value. A Blob v2 column holds it in its data files alone."""
+    return [field.path for field in _held_fields(dataset) if not field.metadata.keys().isdisjoint(PACKED_KEYS)]
+
+
+#: The metadata keys by which Lance reads what a file holds, not only by which it writes the next one. After a change of
+#: one the rows already written read as null, or fail to read (pylance 15.0.0, files at 2.0, 2.1 and 2.2). `PACKED_KEYS`
+#: change a read too, and are not here because no field may be given one at all.
+_LAYOUT_KEYS = frozenset({blobs.LEGACY_MARK, _EXTENSION_NAME})
+#: The extension types Lance stores in a form of its own. Any other name is a label to it.
+_STORED_EXTENSIONS = frozenset({blobs.BLOB_V2_EXTENSION_NAME, "lance.json", "arrow.json"})
+
+
+def _layout(field: _HeldField) -> dict[str, str]:
+    """The metadata by which Lance reads the field's values."""
+    layout = {key: value for key, value in field.metadata.items() if key in _LAYOUT_KEYS}
+    if layout.get(_EXTENSION_NAME) not in _STORED_EXTENSIONS:
+        layout.pop(_EXTENSION_NAME, None)
+    return layout
 
 
 def _data_files(dataset: lance.LanceDataset) -> set[str]:
@@ -284,8 +274,8 @@ def _refuse_a_layout_the_files_do_not_have(before: lance.LanceDataset, after: la
     Taking one away repairs a table whose files never had that layout, and where they do have it Lance refuses that itself
     (pylance 15.0.0, files at 2.1 and later).
     """
-    held = _layout_by_field_id(before)
-    changed = {path: layout.items() - held[id_][1].items() for id_, (path, layout) in _layout_by_field_id(after).items() if id_ in held}
+    held = {field.id: _layout(field) for field in _held_fields(before)}
+    changed = {field.path: _layout(field).items() - held[field.id].items() for field in _held_fields(after) if field.id in held}
     changed = {path: keys for path, keys in changed.items() if keys}
     # A commit that replaces every file has written the rows anew.
     if changed and not _data_files(before).isdisjoint(_data_files(after)):
@@ -299,19 +289,22 @@ def _refuse_a_layout_the_files_do_not_have(before: lance.LanceDataset, after: la
 def require_no_new_invalid_encoding(before: lance.LanceDataset | None, after: lance.LanceDataset) -> None:
     """Refuse the uncommitted version `after` when it adds or changes a knob to a value Lance cannot honour.
 
-    A knob a field already held in `before` is not judged again, so a table with a bad one still takes other commits.
+    A knob a field already held in `before` is not judged again, so a table with a bad one still takes other commits. One of
+    `PACKED_KEYS` is, so a version passes only when no field has it.
 
     Raises:
-        InvalidInputError: A knob or blob threshold the commit adds or changes is not accepted, or the commit changes how
-            Lance reads a field whose rows it keeps.
+        InvalidInputError: A knob or blob threshold the commit adds or changes is not accepted, a field of `after` has one of
+            `PACKED_KEYS`, or the commit changes how Lance reads a field whose rows it keeps.
     """
     if before is not None:
         _refuse_a_layout_the_files_do_not_have(before, after)
-    held = _encoding_by_field_id(before) if before is not None else {}
-    for field_id, encoding in _encoding_by_field_id(after).items():
-        was = held.get(field_id, {})
+    held = {field.id: field.metadata for field in _held_fields(before)} if before is not None else {}
+    for field in _held_fields(after):
+        encoding = _judged_keys(field.metadata)
+        was = held.get(field.id, {})
         for key, value in encoding.items():
-            if was.get(key) != value:
+            # A delete or an update on a packed struct finds its rows by another field's values, so it changes the wrong ones.
+            if key in PACKED_KEYS or was.get(key) != value:
                 _judge(key, value, encoding)
 
 

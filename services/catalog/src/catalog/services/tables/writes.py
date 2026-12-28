@@ -33,7 +33,7 @@ from lance_namespace import (
     UpdateTableResponse,
 )
 
-from catalog.core import blobs, formats, primary_keys, provenance_guard
+from catalog.core import blobs, encoding, formats, primary_keys, provenance_guard
 from catalog.core.expression_bounds import lone_literal_or_column, refuse_unbounded_expressions
 from catalog.core.expression_reads import refuse_a_scan_past_the_budget
 from catalog.core.lance_refusals import caller_sql, lost_to_other_writers, write_schema_errors
@@ -490,7 +490,8 @@ def insert_into_table(
         CommittedUnderKey: An earlier request with the same key has made this insert.
         ConcurrentModificationError: The table changed too often meanwhile, and nothing was committed.
         InvalidInputError: The rows are invalid, lack a column of the table or have another one, have a value that does not
-            fit its column, set a reserved key, take more than `max_bytes` with the table's types, or repeat a primary key.
+            fit its column, set a reserved key, take more than `max_bytes` with the table's types, or repeat a primary key; or
+            a field of the branch has one of `encoding.PACKED_KEYS`.
         ThrottlingError: The rows would take the writes in flight past their limit.
     """
     # Never pass the caller's mode to pylance unparsed: it also accepts `create`, which the specification does not allow here.
@@ -564,6 +565,8 @@ def _append(
     Wait for the branch's turn before `dataset` is opened, and call this right after. Return the version and what its event
     says.
     """
+    # Lance commits this insert itself, so nothing judges it later. An append changes no field, so `dataset` is both versions.
+    encoding.require_no_new_invalid_encoding(dataset, dataset)
     ref = recorded_branch(branch)
     # An error after the insert would make the caller append the rows again, so the store is asked for this before it.
     identifier = identifier_to_commit_to(table.location, so, table.segments, branch=ref)

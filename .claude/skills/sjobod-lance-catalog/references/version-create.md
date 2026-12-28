@@ -48,6 +48,16 @@ The judge checks:
   `sjobod.*` metadata unchanged, judged by Lance field id so a rename keeps a label (by path for an Overwrite, whose
   ids Lance mints by position);
 - no `lance.auto_cleanup.*` and no change to `sjobod.*` config;
+- no `lance-encoding:*` key added or changed to a value Lance cannot honour, and no `lance-encoding:structural-encoding`
+  added or changed at all;
+- no field with `lance-encoding:packed` or `packed` (`encoding.PACKED_KEYS`), whatever its value and also when the
+  followed version had it, so a branch or an older version that holds a packed struct takes only a write of rows or
+  columns that leaves no field with the key: a drop of the column, an Overwrite (at the catalog's own doors `create` with
+  `mode=Overwrite`, since `insert` with `mode=overwrite` keeps the key and is refused), or taking the key away. Lance
+  refuses that last one over packed files at 2.1 and later, but over packed 2.0 files `update_field_metadata` takes it and
+  the struct can no longer be read, while `version/create` refuses it for a value that reads as true and takes it for
+  another, such as `false`. The catalog's own doors judge the same, a plain insert before Lance commits it
+  (`tables.writes._append`). A branch create and a hidden branch's restore keep a version as it is and are not judged;
 - feature flags the commit adds;
 - the base list unchanged and sanctioned, and no added file through a base;
 - a new fragment naming a held file, no file, or (on an Append) an overlay, a deletion file or row ids below the

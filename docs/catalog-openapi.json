@@ -33106,7 +33106,7 @@
     },
     "/v1/table/{id}/alter_columns": {
       "post": {
-        "description": "Rename columns, or change their type or nullability, as one new version of the table.\n\nA new type for a field that lies in a packed struct is refused with 400.",
+        "description": "Rename columns, or change their type or nullability, as one new version of the table.",
         "operationId": "AlterTableAlterColumns",
         "parameters": [
           {
@@ -34241,7 +34241,7 @@
     },
     "/v1/table/{id}/create": {
       "post": {
-        "description": "Create a table from the rows of an Arrow IPC stream.\n\nRequires `can_create_table` on the namespace; the caller becomes the table's owner. `mode` says what happens when the\ntable exists: `Create`, the default, is refused with 409, `ExistOk` keeps it unchanged, and `Overwrite`, which needs\n`can_drop` on the table, replaces its rows and schema in a new version, keeping its grants and earlier versions. A\nprotected table can be overwritten, since protection only stops a drop. `properties` is a JSON object of strings.\n\n`data_base`, which may be repeated, spreads the table's files over other buckets, and `external_blob_base` names one\nlocation its blob columns may point into. The catalog must have approved each.\n\nThe `x-sjobod-*` headers name the run that writes the table and the tables it read. A namespace may require them.\n\nSend an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with\nthe first response. The key is refused with 400 for any other request, and with 409 (code 14) when it is not known\nwhether an `Overwrite` sent under it was written: read the table, then use a new key.\n\nRefused with 400 when the body is not an Arrow IPC stream, when `storage_options` are sent, or when the properties\nask for a format other than Lance, and with 404 when the namespace does not exist or the caller cannot see it (403\nwhere the caller sees nothing above it).",
+        "description": "Create a table from the rows of an Arrow IPC stream.\n\nRequires `can_create_table` on the namespace; the caller becomes the table's owner. `mode` says what happens when the\ntable exists: `Create`, the default, is refused with 409, `ExistOk` keeps it unchanged, and `Overwrite`, which needs\n`can_drop` on the table, replaces its rows and schema in a new version, keeping its grants and earlier versions. A\nprotected table can be overwritten, since protection only stops a drop. `properties` is a JSON object of strings.\n\n`data_base`, which may be repeated, spreads the table's files over other buckets, and `external_blob_base` names one\nlocation its blob columns may point into. The catalog must have approved each.\n\nThe `x-sjobod-*` headers name the run that writes the table and the tables it read. A namespace may require them.\n\nSend an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with\nthe first response. The key is refused with 400 for any other request, and with 409 (code 14) when it is not known\nwhether an `Overwrite` sent under it was written: read the table, then use a new key.\n\nRefused with 400 when the body is not an Arrow IPC stream, when `storage_options` are sent, when the properties ask\nfor a format other than Lance, and when a field has the key `lance-encoding:packed` or `packed`, or a property the\nfirst of them, since Lance can answer a read of one field of a packed struct with another field's values. Refused with\n404 when the namespace does not exist or the caller cannot see it (403 where the caller sees nothing above it).",
         "operationId": "CreateTable",
         "parameters": [
           {
@@ -35803,7 +35803,7 @@
     },
     "/v1/table/{id}/drop_columns": {
       "post": {
-        "description": "Drop the named columns, as one new version of the table. A field that lies in a packed struct is refused with 400.",
+        "description": "Drop the named columns, as one new version of the table.",
         "operationId": "AlterTableDropColumns",
         "parameters": [
           {
@@ -39573,7 +39573,7 @@
     },
     "/v1/table/{id}/update_field_metadata": {
       "post": {
-        "description": "Merge or replace the metadata of the named fields, as one new version of the table. A null value deletes its key.\n\nA body that changes only `sjobod.*` keys needs `can_classify` on the table. Any other change needs `can_write_data`, and\n`can_classify` too when the body also changes a `sjobod.*` key or sets `replace`. Each `sjobod.*` value set needs\n`can_apply` on that classification. A field the table does not have is refused with 404. A key that changes how Lance\nreads a column, such as `lance-encoding:packed`, is refused with 400 once the table holds rows.",
+        "description": "Merge or replace the metadata of the named fields, as one new version of the table. A null value deletes its key.\n\nA body that changes only `sjobod.*` keys needs `can_classify` on the table. Any other change needs `can_write_data`, and\n`can_classify` too when the body also changes a `sjobod.*` key or sets `replace`. Each `sjobod.*` value set needs\n`can_apply` on that classification. A field the table does not have is refused with 404. A key that changes how Lance\nreads a column, such as `lance-encoding:blob`, is refused with 400 once the table holds rows, and\n`lance-encoding:packed` and `packed` always.",
         "operationId": "UpdateFieldMetadata",
         "parameters": [
           {

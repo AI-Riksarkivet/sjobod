@@ -12,7 +12,7 @@ import httpx2
 import lance
 import pyarrow as pa
 import pytest
-from lance import blob_field
+from lance import blob_array, blob_field
 
 from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE, encode_arrow_stream
 
@@ -79,6 +79,16 @@ def _with_item_metadata(metadata: dict[str, str]) -> pa.Schema:
     return SCHEMA.set(SCHEMA.get_field_index("tags"), tags)
 
 
+def _beneath_an_extension_type(field: pa.Field) -> pa.Schema:
+    """A schema with `field` in the storage of an extension type, which Arrow shows as a type without fields."""
+    return pa.schema([pa.field("shape", pa.opaque(pa.struct([field]), "shape", "acme"))])
+
+
+_PACKED_REFUSED = (
+    "lance-encoding:packed is not accepted: Lance can answer a read of one field of a packed struct with another field's values, so no field may have the key"
+)
+
+
 @pytest.fixture
 def client(real_ns_client: TestClient) -> TestClient:
     assert real_ns_client.post("/v1/namespace/lance_catalog$db/create", json={}).status_code == 200
@@ -136,13 +146,26 @@ def client(real_ns_client: TestClient) -> TestClient:
             "lance-encoding:structural-encoding is not accepted: a forced layout overrides Lance's own choice on every later write to the table",
             id="a-forced-structural-encoding",
         ),
+        pytest.param({"lance-encoding:packed": "true"}, SCHEMA, _PACKED_REFUSED, id="a-packing"),
+        pytest.param(
+            {},
+            _beneath_an_extension_type(SCHEMA.field("point").with_metadata({"lance-encoding:packed": "false"})),
+            _PACKED_REFUSED,
+            id="a-packing-on-a-payload-field-beneath-an-extension-type",
+        ),
+        pytest.param(
+            {},
+            pa.schema([SCHEMA.field("point").with_metadata({"packed": "true"})]),
+            _PACKED_REFUSED.removeprefix("lance-encoding:"),
+            id="a-packing-by-the-key-without-a-prefix",
+        ),
         pytest.param(
             {"lance-encoding:compresion": "zstd"},
             SCHEMA,
             "lance-encoding:compresion is not an encoding knob Lance defines; the knobs are ['lance-encoding:bss', 'lance-encoding:compression', "
             "'lance-encoding:compression-level', 'lance-encoding:dict-divisor', 'lance-encoding:dict-size-ratio', "
             "'lance-encoding:dict-values-compression', 'lance-encoding:dict-values-compression-level', 'lance-encoding:general', "
-            "'lance-encoding:minichunk-size', 'lance-encoding:packed', 'lance-encoding:rle-threshold']",
+            "'lance-encoding:minichunk-size', 'lance-encoding:rle-threshold']",
             id="a-knob-lance-does-not-define",
         ),
         pytest.param(
@@ -185,7 +208,6 @@ def test_an_encoding_value_lance_cannot_honour_is_refused_at_create(client: Test
         pytest.param({"lance-encoding:compression": "zstd"}, LEAVES, id="general-compression-on-every-leaf"),
         pytest.param({"lance-encoding:rle-threshold": "0.2"}, LEAVES - {"flag"}, id="rle-on-every-leaf-but-boolean"),
         pytest.param({"lance-encoding:bss": "on"}, {"id", "score", "point.x"}, id="bss-on-the-32-and-64-bit-numeric-leaves"),
-        pytest.param({"lance-encoding:packed": "true"}, {"point"}, id="packing-on-the-struct"),
         pytest.param({"lance-encoding:minichunk-size": "4096"}, {"name", "tags.item", "point.label"}, id="chunk-size-on-the-leaves-of-varying-length"),
     ],
 )
@@ -205,6 +227,10 @@ def _knob_set_outside_the_catalog(client: TestClient) -> None:
     lance.dataset(_table_uri(client)).update_field_metadata({"name": {"lance-encoding:structural-encoding": "miniblock"}})
 
 
+def _extension_column_added_outside_the_catalog(client: TestClient) -> None:
+    lance.dataset(_table_uri(client)).add_columns(_beneath_an_extension_type(SCHEMA.field("point")))
+
+
 @pytest.mark.parametrize(
     ("arrange", "door", "body", "status", "after"),
     [
@@ -215,6 +241,14 @@ def _knob_set_outside_the_catalog(client: TestClient) -> None:
             400,
             {},
             id="update-field-metadata-refuses-a-scheme-lance-does-not-know",
+        ),
+        pytest.param(
+            _extension_column_added_outside_the_catalog,
+            "update_field_metadata",
+            {"updates": [{"path": "shape.point", "metadata": {"lance-encoding:packed": "false"}}]},
+            400,
+            {},
+            id="update-field-metadata-refuses-a-packing-on-a-table-without-rows",
         ),
         pytest.param(
             _knob_set_outside_the_catalog,
@@ -245,7 +279,6 @@ _POINTS = pa.table({"point": pa.array([{"x": 1.0, "label": "a"}], SCHEMA.field("
 @pytest.mark.parametrize(
     ("outside", "path", "metadata", "status"),
     [
-        pytest.param({}, "point", {"lance-encoding:packed": "true"}, 400, id="a-packing-the-files-do-not-have"),
         pytest.param({"lance-encoding:packed": "1"}, "point", {"lance-encoding:packed": None}, 200, id="a-packing-set-outside-the-catalog-is-taken-away"),
         pytest.param({}, "raw", {"ARROW:extension:name": "lance.blob.v2"}, 400, id="a-type-the-files-do-not-hold"),
         pytest.param({}, "raw", {"ARROW:extension:name": "acme.photo"}, 200, id="an-extension-name-lance-does-not-read"),
@@ -266,12 +299,38 @@ def test_a_setting_lance_reads_written_rows_by_is_not_given_to_them(
     assert lance.dataset(_table_uri(client)).to_table()["point"].to_pylist() == [{"x": 1.0, "label": "a"}]
 
 
+_PERSON = pa.field("person", pa.struct([pa.field("alias", pa.string()), pa.field("name", pa.string())]))
+_PERSONS = pa.Table.from_pylist([{"person": {"alias": "flo", "name": "gus"}}], schema=pa.schema([_PERSON]))
+
+
+@pytest.mark.parametrize(
+    "write",
+    [
+        pytest.param(lambda client: client.post(f"{TABLE}/delete", json={"predicate": "person.name = 'bob'"}), id="delete"),
+        pytest.param(lambda client: client.post(f"{TABLE}/insert", content=encode_arrow_stream(_PERSONS), headers=ARROW_STREAM), id="insert"),
+    ],
+)
+def test_a_write_is_refused_on_a_table_whose_struct_was_packed_outside_the_catalog(client: TestClient, write: Callable[[TestClient], httpx2.Response]) -> None:
+    """Lance reads `person.name` of such a struct as its `alias`, so the delete would take the first row for the second (pylance 15.0.0)."""
+    assert _create(client, {}, pa.schema([_PERSON])).status_code == 200
+    held = lance.dataset(_table_uri(client))
+    held.update_field_metadata({"person": {"lance-encoding:packed": "true"}})
+    rows = [{"person": {"alias": alias, "name": name}} for alias, name in (("bob", "ann"), ("cy", "bob"), ("di", "ed"))]
+    before = lance.write_dataset(pa.Table.from_pylist(rows, schema=lance.dataset(held.uri).schema), held.uri, mode="append").version
+
+    refused = write(client)
+
+    after = lance.dataset(held.uri)
+    assert (after.version, after.to_table().to_pylist()) == (before, rows)
+    assert (refused.status_code, refused.json()["code"], refused.json()["detail"]) == (400, INVALID_INPUT, _PACKED_REFUSED)
+
+
 def test_an_overwrite_may_change_how_the_rows_are_laid_out(client: TestClient) -> None:
     assert client.post(f"{TABLE}/create", content=encode_arrow_stream(_POINTS), headers=ARROW_STREAM).status_code == 200
-    packed = _POINTS.schema.field("point").with_metadata({"lance-encoding:packed": "true"})
-    rows = _POINTS.cast(_POINTS.schema.set(0, packed))
+    rows = _POINTS.set_column(1, blob_field("raw"), blob_array([b"r"]))
 
     overwritten = client.post(f"{TABLE}/create?mode=Overwrite", content=encode_arrow_stream(rows), headers=ARROW_STREAM)
 
     assert overwritten.status_code == 200, overwritten.text
-    assert lance.dataset(_table_uri(client)).to_table()["point"].to_pylist() == [{"x": 1.0, "label": "a"}]
+    read = lance.dataset(_table_uri(client)).scanner(blob_handling="all_binary").to_table()
+    assert read.to_pylist() == [{"point": {"x": 1.0, "label": "a"}, "raw": b"r"}]

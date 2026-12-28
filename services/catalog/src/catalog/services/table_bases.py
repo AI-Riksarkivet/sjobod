@@ -28,7 +28,7 @@ from lance_namespace import (
 )
 from pydantic import BaseModel, ConfigDict, Field, SkipValidation
 
-from catalog.core import blobs, formats, native, vending
+from catalog.core import blobs, encoding, formats, native, vending
 from catalog.core.base_judge import BaseJudge, GovernedStorage
 from catalog.core.identifiers import MAX_S3_KEY_BYTES, is_spelled_as_a_uuid
 from catalog.core.namespace import RegisteredDataset, registered_dataset_facts
@@ -513,9 +513,13 @@ def judge_registered_table(ns: LanceNamespace, so: StorageOptions, segments: lis
     bases is not refused. The dataset is opened with `so`, so where the table's warehouse has an endpoint of its own, a
     dataset there can read as absent and pass unjudged.
 
+    An older version or another branch may hold a packed struct. No write of rows or columns is taken there that leaves a field
+    with the key, and a read of one field of the struct can answer another field's values.
+
     Raises:
         InvalidInputError: The dataset mixes data file versions, has no stable row ids, has overlapping index segments,
-            carries config the catalog refuses, or declares a base that is not admitted.
+            carries config the catalog refuses, has a field with `lance-encoding:packed` or `packed`, or declares a base that
+            is not admitted.
         PermissionDeniedError: It is a shallow clone of a table the catalog does not govern.
         UnsupportedOperationError: It holds a MemWAL, or pylance cannot open it because of a feature flag.
         ServiceUnavailableError: The store or the catalog's database did not answer.
@@ -587,6 +591,12 @@ def _refuse_an_unservable_dataset(facts: RegisteredDataset, *, table: str, locat
     if facts.flag_locking:
         log.warning("register_refused_flag_locking_keys", extra={"table": table, "location": location, "keys": facts.flag_locking})
         formats.refuse_flag_locking_keys(facts.flag_locking, door=f"the dataset at {location!r} cannot be registered")
+    if facts.packed:
+        log.warning("register_refused_packed_structs", extra={"table": table, "location": location, "fields": facts.packed})
+        raise InvalidInputError(
+            f"the dataset at {location!r} carries {' or '.join(encoding.PACKED_KEYS)} on {facts.packed}: Lance can answer a read of one field of a "
+            "packed struct with another field's values. Write its rows to a new dataset without the key, then register that."
+        )
     if facts.mem_wal:
         log.warning("register_refused_mem_wal", extra={"table": table, "location": location})
         raise UnsupportedOperationError(f"the dataset at {location!r} cannot be registered: {formats.MEM_WAL_NOT_SERVED}")
