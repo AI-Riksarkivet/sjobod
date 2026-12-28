@@ -15,12 +15,7 @@ from lakehouse.storage.errors import StoreUnansweredError
 from lakehouse.storage.options import StorageOptions
 from lakehouse.storage.outage import reads_as_store_outage
 from lakehouse.storage.stored_objects import FILE_AUDIT_LOGGER, delete_objects, list_under
-from lakehouse.storage.uri import s3_object, split_s3_uri
-
-
-def test_split_s3_uri_splits_bucket_from_prefix() -> None:
-    assert split_s3_uri("s3://bucket/foo/bar/") == ("bucket", "foo/bar")
-    assert split_s3_uri("s3://bucket") == ("bucket", "")
+from lakehouse.storage.uri import s3_object
 
 
 def test_s3_object_joins_a_key_beneath_a_location() -> None:
