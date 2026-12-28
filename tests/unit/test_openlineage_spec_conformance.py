@@ -92,10 +92,12 @@ def test_catalog_write_event_conforms_and_names_the_table_by_the_catalog_and_its
         run_id=_RUN_ID,
         event_time=_EVENT_TIME,
         job_namespace="lance-catalog",
-        source_uri="s3://lakehouse/raw/images",
-        schema_fields=[{"name": "id", "type": "int64"}, {"name": "payload", "type": "blob"}],
-        inputs=[catalog_emit.InputRef(name="alpha$raw$drop", version=7, branch="review")],
-        run=RunContext(run_id="0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a07", job_namespace="pipelines", job="ingest"),
+        fields=catalog_emit.EmitFields(
+            source_uri="s3://lakehouse/raw/images",
+            schema_fields=[{"name": "id", "type": "int64"}, {"name": "payload", "type": "blob"}],
+            inputs=[catalog_emit.InputRef(name="alpha$raw$drop", version=7, branch="review")],
+            run=RunContext(run_id="0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a07", job_namespace="pipelines", job="ingest"),
+        ),
     )
     _assert_conforms(event)
     assert _signed_bytes_digest(event) == "4581ceae575a859c01dd9e28cdf0d5f35cf4c447d989256b1c72199247fd2fee"

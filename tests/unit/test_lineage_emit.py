@@ -114,8 +114,10 @@ def test_a_derived_write_event_pins_each_input_at_its_version_and_branch_under_t
         run_id="r1",
         event_time="2026-07-21T00:00:00Z",
         job_namespace="catalog",
-        inputs=[InputRef(name="db$cleaned", version=4), InputRef(name="db$review", version=2, branch="draft", branch_identifier="")],
-        run=RunContext(run_id=_PIPELINE_RUN, job_namespace="pipelines", job="nightly"),
+        fields=EmitFields(
+            inputs=[InputRef(name="db$cleaned", version=4), InputRef(name="db$review", version=2, branch="draft", branch_identifier="")],
+            run=RunContext(run_id=_PIPELINE_RUN, job_namespace="pipelines", job="nightly"),
+        ),
     )
     parent = {key: value for key, value in event["run"]["facets"]["parent"].items() if not key.startswith("_")}
     assert (parent, {"runId", "job"} & set(event["run"]["facets"]["sjobod_lance"])) == (

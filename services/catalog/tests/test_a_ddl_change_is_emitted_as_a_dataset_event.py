@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from catalog.core.lineage_emit import InputRef, build_write_event
+from catalog.core.lineage_emit import EmitFields, InputRef, build_write_event
 
 
 DDL_OPERATIONS = (
@@ -27,7 +27,7 @@ def _event(operation: str, inputs: list[InputRef] | None = None) -> dict[str, An
         event_time="2026-09-23T00:00:00+00:00",
         job_namespace="lance-catalog",
         project="acme",
-        inputs=inputs,
+        fields=EmitFields(inputs=inputs),
     )
 
 
