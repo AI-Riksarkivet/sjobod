@@ -1610,21 +1610,15 @@ async def _remove_every_subtree(delete: _WarehouseDelete, ns_conn: LanceNamespac
 
 async def _end_trashed(entry: TrashRecord, delete: _WarehouseDelete, *, context: AuthzContext) -> AsyncGenerator[_Step]:
     """End one object in the trash, its grants first, yielding each step as it lands."""
-    kind, canonical = str(entry.kind or "table"), entry.id
-    trashed_uuid = entry.uuid
-    if trashed_uuid is not None:
-        obj = fga_ids.object_of(kind, trashed_uuid)
-        await delete.run.require_running()
-        yield _Step(landed=_Landed(revoked=await object_grants.revoke_removed_object(context, obj)))
-    else:
-        log.warning("warehouse_cascade_trash_uuid_unread", extra={"warehouse": delete.warehouse_id, "kind": kind, "id": canonical})
+    await delete.run.require_running()
+    yield _Step(landed=_Landed(revoked=await object_grants.revoke_removed_object(context, fga_ids.object_of(entry.kind, entry.uuid))))
     await delete.run.require_running()
     if entry.location:
         # Its files, its base record or a clone's tags go before its row does. If the delete fails in between, the answer
         # must not be a refusal: that lifts the delete's mark, and an undrop would give the table back without them.
         yield _Step(landed=_Landed(ending_begun=True))
     files = await warehouse_removal.forget_trashed(context.settings, delete.database, entry, purge=delete.purge_bucket, bucket_missing=delete.bucket_missing)
-    yield _Step(landed=_Landed(trash_ended=[f"{kind}:{canonical}"], purged=files))
+    yield _Step(landed=_Landed(trash_ended=[f"{entry.kind}:{entry.id}"], purged=files))
 
 
 async def _remove_subtree(
