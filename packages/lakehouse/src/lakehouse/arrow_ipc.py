@@ -1,8 +1,8 @@
 """Encoding a table as an Arrow IPC stream, and decoding a caller's Arrow body safely.
 
 Decode a caller's bytes only through `decode_arrow_body`. A body that pyarrow opens without an error can still read
-process memory (an offset past its buffer), abort the process (an offset that decreases), or inflate to many times its
-size (pyarrow 25.0.0).
+process memory (an offset past its buffer), abort the process (an offset that decreases, what stands in the slot of a null
+view), or inflate to many times its size (pyarrow 25.0.0).
 """
 
 import struct
@@ -11,6 +11,7 @@ from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 
 import pyarrow as pa
+import pyarrow.compute as pc
 
 
 #: The media type of an Arrow IPC stream, the `Content-Type` of every catalog write body.
@@ -35,6 +36,8 @@ _LEFT_UNCOMPRESSED = -1
 _FIELD_NODE_WIDTH = 16
 #: A `Buffer` in a `RecordBatch`: offset into the message body (int64), length (int64).
 _BUFFER_WIDTH = 16
+#: A slot of a string or binary view: a length (int32) and 12 bytes that hold the value or say where it is.
+_VIEW = pa.binary(16)
 
 
 class ArrowBodyError(ValueError):
@@ -83,7 +86,7 @@ def decode_arrow_body(data: bytes, *, max_bytes: int, before_decoding: Callable[
         table = _validated(pa.ipc.open_stream(source, options=_aligned_as_lance_reads_it()).read_all())
         if (unread := len(data) - source.tell()) > 0:
             raise ArrowBodyError(f"{unread} bytes follow the end of the stream")
-        return table
+        return _with_empty_null_views(table)
 
 
 def _size_once_inflated(data: bytes, *, max_bytes: int) -> int:
@@ -262,6 +265,47 @@ def _validated(table: pa.Table) -> pa.Table:
     for index, field in enumerate(table.schema):
         _decode_field(field, f"column {index}")
     return table
+
+
+def _with_empty_null_views(table: pa.Table) -> pa.Table:
+    """`table` with zeros in the slot of each null of a text or binary view.
+
+    Arrow lets such a slot hold anything, and Lance uses what it says: the length as memory to reserve, and in a merge the
+    place as bytes to read (pylance 15.0.0).
+    """
+    columns = [
+        pa.chunked_array([_null_views_emptied(chunk) for chunk in column.chunks], type=column.type) if _holds_a_view(column.type) else column
+        for column in table.columns
+    ]
+    return pa.Table.from_arrays(columns, schema=table.schema)
+
+
+def _null_views_emptied(array: pa.Array) -> pa.Array:
+    if isinstance(array, pa.ExtensionArray):
+        return pa.ExtensionArray.from_storage(array.type, _null_views_emptied(array.storage))
+    if _is_view(array.type):
+        if not array.null_count:
+            return array
+        validity, views, *values = array.buffers()
+        slots = pc.call_function("coalesce", [pa.Array.from_buffers(_VIEW, len(array), [validity, views]), pa.scalar(bytes(_VIEW.byte_width), _VIEW)])
+        return pa.Array.from_buffers(array.type, len(array), [validity, slots.buffers()[1], *values], array.null_count)
+    if isinstance(array, pa.StructArray):
+        own, children = 1, [array.field(index) for index in range(array.type.num_fields)]
+    elif isinstance(array, (pa.ListArray, pa.LargeListArray, pa.FixedSizeListArray, pa.MapArray)):
+        own, children = 1 if isinstance(array, pa.FixedSizeListArray) else 2, [array.values]
+    else:
+        return array
+    return pa.Array.from_buffers(array.type, len(array), array.buffers()[:own], array.null_count, children=[_null_views_emptied(child) for child in children])
+
+
+def _holds_a_view(data_type: pa.DataType) -> bool:
+    if isinstance(data_type, pa.BaseExtensionType):
+        return _holds_a_view(data_type.storage_type)
+    return _is_view(data_type) or any(_holds_a_view(data_type.field(index).type) for index in range(data_type.num_fields))
+
+
+def _is_view(data_type: pa.DataType) -> bool:
+    return bool(pa.types.is_string_view(data_type) or pa.types.is_binary_view(data_type))
 
 
 def _decode_field(field: pa.Field, where: str) -> None:
