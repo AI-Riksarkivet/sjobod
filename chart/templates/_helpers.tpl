@@ -708,16 +708,6 @@ livenessProbe:
   failureThreshold: 3
 {{- end -}}
 
-{{- define "lance.rootSecurityContext" -}}
-securityContext:
-  allowPrivilegeEscalation: false
-  readOnlyRootFilesystem: true
-  capabilities:
-    drop: ["ALL"]
-  seccompProfile:
-    type: RuntimeDefault
-{{- end -}}
-
 {{- define "lance.rootlessSecurityContext" -}}
 securityContext:
   runAsNonRoot: true

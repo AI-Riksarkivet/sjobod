@@ -234,11 +234,6 @@ allows 300 s; without it the liveness probe would kill a pod that waits for a sl
 
 For an image that declares no user of its own. `runAsNonRoot` alone would refuse it.
 
-## `{{- define "lance.rootSecurityContext" -}}`
-
-For the `nats` CLI, which answers `could not load schema` under any other user than root (nats-box 0.14.5 and 0.19.7). Do
-not use it for an image that can run as another user.
-
 ## `{{- define "lance.tmpMount" -}}`
 
 The one writable directory of a container with a read-only root filesystem. The size limit protects the node: without it one
