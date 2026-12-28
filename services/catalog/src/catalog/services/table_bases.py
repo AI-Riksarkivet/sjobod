@@ -106,8 +106,8 @@ def require_registrable_location(location: str | None, *, root: str, control_roo
 
     Each segment is judged percent-decoded once, so an escape hides nothing:
 
-    - No segment is empty, `.` or `..`, or holds a control character, a `?`, a `#` or an escaped separator. pylance
-      drops such a character and resolves the rest, so the path could open another table.
+    - No segment is empty, `.` or `..`, or holds a control character, a `?`, a `#` or an escaped separator, and the last
+      does not end with a space. pylance drops such a character and resolves the rest, so the path could open another table.
     - The whole is at most an S3 key long.
     - No segment holds `*` or `${`, which would widen every credential vended for the table.
     - No segment begins with `_`, as every control prefix does.
@@ -127,8 +127,8 @@ def require_registrable_location(location: str | None, *, root: str, control_roo
     if decoded is None:
         raise InvalidInputError(
             f"register location {stated!r} must name one directory beneath the namespace root: no segment may decode to nothing, '.' "
-            "or '..', or hold a control character, a '?', a '#' or a separator its escapes add, because such a spelling does not "
-            "name the location the store would open"
+            "or '..', or hold a control character, a '?', a '#' or a separator its escapes add, and the last may not end with a space, because "
+            "such a spelling does not name the location the store would open"
         )
     if (size := len("/".join(decoded).encode())) > MAX_S3_KEY_BYTES:
         raise InvalidInputError(f"register location is {size} bytes of UTF-8, and an S3 key holds at most {MAX_S3_KEY_BYTES}")

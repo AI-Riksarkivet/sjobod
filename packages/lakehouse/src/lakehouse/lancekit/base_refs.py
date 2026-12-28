@@ -60,7 +60,8 @@ def decoded_segments(uri: str) -> list[str] | None:
         if _BACKSLASH in segment or segment.count("/") > spelled.count("/"):
             return None
         segments.append(segment)
-    return segments
+    # pylance drops a space that ends the whole URI (15.0.0).
+    return None if segments[-1].endswith(" ") else segments
 
 
 def decoded_path(uri: str) -> str:
@@ -77,8 +78,8 @@ def names_a_location(uri: str) -> bool:
 
     pylance percent-decodes each segment once, then resolves `.` and `..` and drops tabs and line breaks. So a location is
     refused when a decoded segment is empty, `.` or `..`, is not UTF-8, or holds a control character, a `?`, a `#`, a
-    backslash or a `/` that was encoded. That refuses `<own>/%2e%2e/<other>`, which opens another table. Any other escape
-    is accepted, because the catalog percent-encodes table names.
+    backslash or a `/` that was encoded, and when the last one ends with a space. That refuses `<own>/%2e%2e/<other>`,
+    which opens another table. Any other escape is accepted, because the catalog percent-encodes table names.
     """
     return decoded_segments(uri) is not None
 
