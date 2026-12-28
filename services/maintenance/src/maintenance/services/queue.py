@@ -32,6 +32,7 @@ from opentelemetry import propagate
 from pydantic import BaseModel, Field, ValidationError
 
 from lakehouse.events.bus import BusSettings, is_dialling, pull
+from lakehouse.process.log_handler import said
 from lakehouse.process.supervision import EndProcess, Supervisor, end_process
 from maintenance.services.queue_wire import CLAIMS_BUCKET, SCHEDULES_STREAM, TASKS_STREAM, HeldKind, Task
 
@@ -188,7 +189,7 @@ class TaskQueue:
                 if away:
                     return
                 away = True
-            log.warning("maintenance_bus_error", extra={"error": f"{type(exc).__name__}: {exc}"[:300]})
+            log.warning("maintenance_bus_error", extra={"error": said(exc)})
 
         async def reconnected() -> None:
             nonlocal began, away
@@ -331,7 +332,7 @@ class TaskQueue:
             claims = await self._bucket()
             await asyncio.wait_for(self._delete(claims, key, token, revision=revision), API_TIMEOUT)
         except (NatsError, TimeoutError) as exc:
-            log.warning("maintenance_claim_kept", extra={"key": key, "error": f"{type(exc).__name__}: {exc}"[:300]})
+            log.warning("maintenance_claim_kept", extra={"key": key, "error": said(exc)})
 
     @staticmethod
     async def _delete(claims: KeyValue, key: str, token: str, *, revision: int) -> None:
@@ -529,5 +530,5 @@ class TaskQueue:
             await self._client.drain()
         except NatsError as exc:
             # Raising here would hide the error that ended the caller's block.
-            log.warning("maintenance_queue_closed_undrained", extra={"error": f"{type(exc).__name__}: {exc}"[:300]})
+            log.warning("maintenance_queue_closed_undrained", extra={"error": said(exc)})
             await self._client.close()

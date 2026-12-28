@@ -20,6 +20,7 @@ from pydantic import BaseModel
 from lakehouse.compaction_gate import compaction_refusal
 from lakehouse.lancekit.base_refs import key_uri, normalise, store_of
 from lakehouse.lancekit.lance_session import open_dataset
+from lakehouse.process.log_handler import said
 from lakehouse.records.maintenance_due import (
     LEFT_BEHIND_BY_COMPACTION,
     CompactionDue,
@@ -177,6 +178,6 @@ def refresh_due(
             log.info("maintenance_due_table_ended", extra={"table": question.table, "uuid": question.uuid})
             return "clear"
     except Exception as exc:  # noqa: BLE001 — a failed evaluation must not fail the table's pass
-        log.warning("maintenance_due_evaluation_failed", extra={"table": question.table, "uri": question.location, "error": f"{type(exc).__name__}: {exc}"})
+        log.warning("maintenance_due_evaluation_failed", extra={"table": question.table, "uri": question.location, "error": said(exc)})
         return "failed"
     return "due"

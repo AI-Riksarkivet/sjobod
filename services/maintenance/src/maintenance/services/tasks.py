@@ -13,6 +13,7 @@ from lance_namespace import LanceNamespaceError
 from lakehouse.database import Database
 from lakehouse.events.control_emit import ControlEmitter
 from lakehouse.governed.secrets import SecretStore
+from lakehouse.process.log_handler import said
 from lakehouse.process.supervision import EndProcess, Supervisor, end_process
 from lakehouse.process.turns import loop_turn
 from lakehouse.records.maintenance_outcomes import WORKER_LOST
@@ -56,7 +57,7 @@ async def run_task(
                     # A check already scheduled keeps its time.
                     await queue.schedule_first(Task(kind="orphans", uuid=task.uuid, location=task.location), datetime.now(UTC) + FLOOR)
             except QueueUnavailableError as exc:
-                log.warning("maintenance_next_pass_unscheduled", extra={"uuid": task.uuid, "error": str(exc)[:300]})
+                log.warning("maintenance_next_pass_unscheduled", extra={"uuid": task.uuid, "error": said(exc)})
         case "orphans":
             await _check_orphans(task, settings=settings, queue=queue, database=database)
         case "trash":
@@ -82,7 +83,7 @@ async def _check_orphans(task: Task, *, settings: MaintenanceSettings, queue: Ta
             hours = int(checked.next_check.total_seconds() // 3600)
             await queue.schedule_at(task.model_copy(update={"interval_hours": hours}), now + checked.next_check)
     except QueueUnavailableError as exc:
-        log.warning("maintenance_next_check_unscheduled", extra={"uuid": task.uuid, "error": str(exc)[:300]})
+        log.warning("maintenance_next_check_unscheduled", extra={"uuid": task.uuid, "error": said(exc)})
 
 
 @asynccontextmanager
@@ -219,7 +220,7 @@ async def _keep_cadences(worker: Worker, queue: TaskQueue, settings: Maintenance
             with loop_turn():
                 await _assert_cadences(queue, settings)
         except QueueUnavailableError as exc:
-            log.warning("maintenance_cadences_unasserted", extra={"error": str(exc)[:300]})
+            log.warning("maintenance_cadences_unasserted", extra={"error": said(exc)})
 
 
 async def _sample_queue(worker: Worker, queue: TaskQueue, consumers: Collection[tuple[str, str]]) -> None:
@@ -239,7 +240,7 @@ async def _export_drift(worker: Worker, database: Database) -> None:
                 async with database.reading() as session:
                     counts = await read_counts(session, CATEGORIES)
         except (LanceNamespaceError, OSError) as exc:  # an OSError when the pool's credential files cannot be read
-            log.warning("maintenance_drift_counts_unread", extra={"error": f"{type(exc).__name__}: {exc}"[:300]})
+            log.warning("maintenance_drift_counts_unread", extra={"error": said(exc)})
         else:
             record_drift(counts)
         await worker.pause(_DRIFT_READ_SECONDS)
