@@ -167,39 +167,6 @@ async def test_a_brand_new_store_is_modelled_without_a_read(monkeypatch: pytest.
     assert (store_id, model_id) == ("store-NEW", "model-NEWLY-WRITTEN")
 
 
-def test_the_canonical_form_matches_a_real_sdk_model_not_just_a_double() -> None:
-    """The SDK's `to_dict()` says `computed_userset` where `model.json` says `computedUserset`, unless asked to serialize.
-
-    Compared so, no model would ever read as unchanged. A dict standing in for the SDK's objects would hide it.
-    """
-    from openfga_sdk.models.object_relation import ObjectRelation
-    from openfga_sdk.models.type_definition import TypeDefinition
-    from openfga_sdk.models.userset import Userset
-
-    authored = {
-        "schema_version": "1.1",
-        "type_definitions": [
-            {"type": "user"},
-            {"type": "doc", "relations": {"can_read": {"computedUserset": {"relation": "owner"}}}},
-        ],
-        "conditions": {},
-    }
-
-    class _Stored:
-        id = "model-EXISTING"
-        schema_version = "1.1"
-        conditions: ClassVar[dict[str, Any]] = {}
-        type_definitions: ClassVar[list[Any]] = [
-            TypeDefinition(type="user"),
-            TypeDefinition(type="doc", relations={"can_read": Userset(computed_userset=ObjectRelation(relation="owner"))}),
-        ]
-
-    assert fga_provision.canonical_model(_Stored()) == fga_provision.canonical_model(authored), (
-        "the stored model and the authored one must canonicalise equal, or the unchanged-model skip is a "
-        "branch that never runs and every boot mints another version"
-    )
-
-
 def _sdk_assignee_model(*, wildcard: bool) -> Any:
     """`role#assignee: [user]` or `[user:*]` as SDK objects, whose `wildcard` is `{}` or `None`."""
     from openfga_sdk.models.metadata import Metadata

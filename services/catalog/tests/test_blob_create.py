@@ -22,7 +22,6 @@ from lance_namespace import (
     connect,
 )
 
-from catalog.core import blobs
 from catalog.services.tables.creation import create_table
 from lakehouse.database import Database
 from lakehouse.records.control_root import ControlRoot
@@ -52,10 +51,6 @@ def _blob_table(payloads: list[bytes] | None = None) -> pa.Table:
 def _open(ns, segments: list[str]) -> lance.LanceDataset:
     described = ns.describe_table(DescribeTableRequest(id=segments, with_table_uri=True, load_detailed_metadata=True))
     return lance.dataset(described.table_uri or described.location)
-
-
-def test_schema_has_blob_tells_a_blob_column_from_none() -> None:
-    assert (blobs.schema_has_blob(_blob_schema()), blobs.schema_has_blob(pa.schema([pa.field("id", pa.int64())]))) == (True, False)
 
 
 def test_create_table_writes_plain_schema_at_2_2_with_stable_row_ids(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

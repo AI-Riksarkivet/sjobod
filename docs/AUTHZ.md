@@ -5,7 +5,7 @@ the catalog:
 
 | Fact                         | Type                       | Means                                                                 |
 | ---------------------------- | -------------------------- | --------------------------------------------------------------------- |
-| `estate_admin`               | `boolean`                  | `can_administer_estate` on the FGA root object: the estate owner.      |
+| `estate_admin`               | `boolean`                  | `can_administer_estate` on the FGA root object: the estate owner. A lineage answer asks it too, to show a table that has ended ([LINEAGE.md](LINEAGE.md)). |
 | `can_create_project`         | `boolean`                  | The caller may create a project (ADR 0143).                            |
 | `projects[].role`            | `'admin' \| 'member'`      | Per-project membership, one row per project the caller is a member of.       |
 

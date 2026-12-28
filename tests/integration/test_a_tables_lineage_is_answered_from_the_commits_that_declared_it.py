@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Final
 
 import httpx
+import psycopg
 import pyarrow as pa
 import pytest
 from fastapi.concurrency import run_in_threadpool
@@ -20,6 +21,7 @@ from openfga_sdk.exceptions import ApiException
 from openfga_sdk.models.list_objects_response import ListObjectsResponse
 
 from catalog.api.authz import visible_pages
+from catalog.services import provenance
 from catalog.services.owed_lineage import LineageWiring, make_emitter
 from catalog.services.owed_publisher import Delivery, OwedPublisher
 from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE, encode_arrow_stream
@@ -27,6 +29,7 @@ from tests.app_state import app_of
 from tests.bus_double import BusDouble
 from tests.governed_catalog import GovernedCatalog
 from tests.integration.live_catalog import catalog_bus, catalog_tick, live_catalog
+from tests.postgres_server import PostgresDatabase
 
 
 _ARROW: Final = {"Content-Type": ARROW_STREAM_MEDIA_TYPE}
@@ -199,6 +202,132 @@ def test_a_table_reached_only_through_one_the_reader_may_not_see_is_marked_and_t
     answered = {depth: {table["name"]: (table["depth"], table["via_hidden"]) for table in answer["tables"]} for depth, answer in bounded.items()}
     assert (answered[2][c], answered[3][c]) == ((None, True), (3, False))
     assert all(table["depth"] is None or table["depth"] <= depth for depth, answer in bounded.items() for table in answer["tables"])
+
+
+def _project(catalog: GovernedCatalog, project: str) -> None:
+    """A project with one warehouse, where alice administers the project and writes the warehouse.
+
+    No tuple links the two, so whoever administers the project holds nothing on the tables in it.
+    """
+    catalog.serve_warehouse({"id": f"{project}-wh", "project": project})
+    catalog.store.write((catalog.person("alice"), "admin", f"project:{project}"), (catalog.person("alice"), "writer", f"warehouse:{project}-wh"))
+    catalog.ok(f"/v1/namespace/{project}-wh$ns/create", "alice", json={})
+
+
+def test_a_table_that_has_ended_is_named_to_the_administrators_of_its_project_and_of_the_estate_alone(
+    catalog: GovernedCatalog, catalog_database: PostgresDatabase
+) -> None:
+    """`derived` was written from five tables of project `quiet`. `gone` was written from `raw`, and `old` holds no project.
+
+    The drop of `released` was released, and its bytes wait for the purge. `kept` stands and `trashed` can still be restored,
+    and nobody but alice holds a grant on them.
+    """
+    _project(catalog, "quiet")
+    gone, released, old, trashed, kept = (f"quiet-wh$ns${name}" for name in ("gone", "released", "old", "trashed", "kept"))
+    _create(catalog, _RAW)
+    _create(catalog, gone, _run("first", _RAW))
+    for table in (released, old, trashed, kept):
+        _create(catalog, table)
+    with psycopg.connect(catalog_database.url, autocommit=True) as superuser:
+        # As the previous release records them, until the next commit names them.
+        superuser.execute("UPDATE sjobod.provenance_tables SET project = NULL, project_created_at = NULL")
+    _create(catalog, _DERIVED, _run("second", gone, released, old, trashed, kept))
+    _create(catalog, _REF, _run("third", gone))
+    readers = ("carol", "root", "dan", "eve", "frank")
+    for table in (_RAW, _DERIVED, _REF):
+        for reader in readers:
+            catalog.ok(f"/management/v1/table/{table}/access/grant", "alice", json={"user": f"dex~{reader}", "relation": "reader"})
+    catalog.store.write(
+        (catalog.person("carol"), "admin", "project:quiet"),
+        (catalog.person("root"), "admin", "estate:sjobod"),
+        (catalog.person("dan"), "member", "project:quiet"),
+        (catalog.person("eve"), "admin", "project:busy"),
+        (catalog.person("alice"), "reclaimer", "estate:sjobod"),
+    )
+    uuid_of = {catalog.uuid("table", name, "alice"): name for name in (_RAW, gone, released, old, trashed, kept, _DERIVED)}
+    for table in (gone, old):
+        catalog.ok(f"/v1/table/{table}/deregister", "alice", json={})
+    for table in (released, trashed):
+        catalog.ok(f"/v1/table/{table}/drop", "alice", json={})
+    [released_uuid] = [key for key, name in uuid_of.items() if name == released]
+    assert catalog.ok(f"/management/v1/trash/table/{released_uuid}/release", "alice")["stamped"] is True
+    with psycopg.connect(catalog_database.url, autocommit=True) as superuser:
+        superuser.execute("UPDATE sjobod.provenance_tables SET project = NULL, project_created_at = NULL WHERE name = %s", (old,))
+
+    upstream = {reader: _get(catalog, f"/management/v1/table/{_DERIVED}/upstream", reader) for reader in readers}
+    commit = {reader: _get(catalog, f"/management/v1/table/{_DERIVED}/provenance", reader) for reader in readers}
+    whole = _get(catalog, f"/management/v1/table/{_REF}/upstream", "carol")
+
+    assert ([(table["name"], table["depth"], table["via_hidden"]) for table in upstream["frank"]["tables"]], upstream["frank"]["links"]) == (
+        [(_RAW, None, True)],
+        [],
+    )
+    assert (upstream["frank"]["complete"], commit["frank"]["inputs"], commit["frank"]["complete"]) == (False, [], False)
+    for reader in ("dan", "eve"):
+        assert (upstream[reader], commit[reader]) == (upstream["frank"], commit["frank"])
+    assert (sorted(_tables(upstream["carol"])), _links(upstream["carol"], uuid_of), upstream["carol"]["complete"]) == (
+        [(_RAW, True, 2), (gone, False, 1), (released, False, 1)],
+        {(_DERIVED, gone), (_DERIVED, released), (gone, _RAW)},
+        False,
+    )
+    assert (sorted(_tables(upstream["root"])), _links(upstream["root"], uuid_of), upstream["root"]["complete"]) == (
+        [(_RAW, True, 2), (gone, False, 1), (old, False, 1), (released, False, 1)],
+        {(_DERIVED, gone), (_DERIVED, released), (_DERIVED, old), (gone, _RAW)},
+        False,
+    )
+    read = {reader: sorted((entry["name"], entry["standing"]) for entry in commit[reader]["inputs"]) for reader in ("carol", "root")}
+    assert read == {"carol": [(gone, False), (released, False)], "root": [(gone, False), (old, False), (released, False)]}
+    assert (commit["carol"]["complete"], commit["root"]["complete"]) == (False, False)
+    assert (sorted(_tables(whole)), whole["complete"]) == ([(_RAW, True, 2), (gone, False, 1)], True)
+
+
+def test_whoever_takes_the_id_of_a_former_warehouse_or_project_is_shown_none_of_its_tables(
+    catalog: GovernedCatalog, catalog_database: PostgresDatabase
+) -> None:
+    """Project `busy` takes the warehouse id `quiet` gave up, and then `quiet` itself is deleted and created again.
+
+    Two tables outlive the warehouse as rows, and a commit that names both is announced late: `gone`, whose project is
+    recorded, and `owing`, whose project is not and whose deregister a stopped request left owed.
+    """
+    _project(catalog, "quiet")
+    gone, owing = "quiet-wh$ns$gone", "quiet-wh$ns$owing"
+    for table in (gone, owing):
+        _create(catalog, table)
+    _create(catalog, _DERIVED, _run("clean", gone, owing))
+    for reader in ("eve", "frank", "root"):
+        catalog.ok(f"/management/v1/table/{_DERIVED}/access/grant", "alice", json={"user": f"dex~{reader}", "relation": "reader"})
+    catalog.store.write((catalog.person("root"), "admin", "estate:sjobod"), (catalog.person("eve"), "admin", "project:busy"))
+    former, unrecorded, output = (provenance.SeenTable(uuid=uuid.UUID(catalog.uuid("table", name, "alice")), name=name) for name in (gone, owing, _DERIVED))
+    door = f"/management/v1/table/{_DERIVED}/upstream"
+    row = "INSERT INTO sjobod.governed_objects (object_uuid, kind, name, claimed_path, catalog_laid_out, owed_step, owed_by, owed_since) VALUES "
+    declaration = provenance.Declaration(app_of(catalog.client).state.database, inputs=[former.model_copy(update={"name": "quiet-wh$ns$earlier"}), unrecorded])
+    assert catalog.client.portal is not None
+    catalog.ok(f"/v1/table/{owing}/deregister", "alice", json={})
+    with psycopg.connect(catalog_database.url, autocommit=True) as superuser:
+        superuser.execute("UPDATE sjobod.provenance_tables SET project = NULL, project_created_at = NULL WHERE name = %s", (owing,))
+        superuser.execute(row + "(%s, 'table', %s, '/left/owing', true, 'deregister', 'stopped', now())", (unrecorded.uuid, owing))
+        purged = catalog.client.delete("/management/v1/warehouses/quiet-wh?cascade=true&purge_bucket=true", headers=catalog.bearer("alice"))
+        assert purged.status_code == 200, purged.text
+        catalog.serve_warehouse({"id": "quiet-wh", "project": "busy"})
+        superuser.execute(row + "(%s, 'table', %s, '/left/gone', true, NULL, NULL, NULL)", (former.uuid, gone))
+        catalog.client.portal.call(declaration.declare, output)
+        ended = superuser.execute("DELETE FROM sjobod.governed_objects WHERE object_uuid = ANY(%s)", ([former.uuid, unrecorded.uuid],))
+        assert ended.rowcount == 2
+
+    of_the_former = _get(catalog, door, "alice")
+    of_the_next = _get(catalog, door, "eve")
+    deleted = catalog.client.delete("/management/v1/projects/quiet", headers=catalog.bearer("alice"))
+    assert deleted.status_code == 200, deleted.text
+    catalog.ok("/management/v1/projects", "root", json={"id": "quiet"})
+    catalog.store.write((catalog.person("frank"), "admin", "project:quiet"))
+    of_the_one_created_again = _get(catalog, door, "frank")
+    of_the_estate = _get(catalog, door, "root")
+
+    earlier = ("quiet-wh$ns$earlier", False, 1)
+    assert (_tables(of_the_former), of_the_former["complete"]) == ([earlier], False)
+    for answer in (of_the_next, of_the_one_created_again):
+        assert (answer["tables"], answer["links"], answer["complete"]) == ([], [], False)
+    assert (sorted(_tables(of_the_estate)), of_the_estate["complete"]) == ([earlier, (owing, False, 1)], True)
 
 
 def test_a_renamed_input_keeps_its_chain_under_its_new_name(catalog: GovernedCatalog) -> None:

@@ -38,7 +38,9 @@ the record.
   one it did not name.
 - The catalog serves the feed and the lineage reads as well as the write path, so those reads must scale apart from it. The feed
   bounds how many pages a replica serves at once and answers 429 past them.
-- A lineage read asks the rung a describe asks, `can_get_metadata`, and no rung of its own. A table's history door already shows each
+- A lineage read asks the rung a describe asks, `can_get_metadata`, and no rung of its own. A table that has ended (its
+  row is gone, or its drop is released) has no grant left to ask, so its last name is also shown to who holds
+  `can_administer` on the project it was in or `can_administer_estate`. Until then it is judged on its own grants alone. A table's history door already shows each
   commit's author to the same readers, and every other table in an answer is judged on its own.
 - The estate's event-feed account (`event_reader`, `can_read_event_feed` on the estate root) is served whole events, every output's
   schema facet and storage location among them. Granting `event_reader` discloses every table's schema and location on the estate.

@@ -26019,7 +26019,7 @@
     },
     "/management/v1/table/{id}/downstream": {
       "get": {
-        "description": "List the tables that were written from a table, and the links between them.\n\nRequires `can_get_metadata` on the table. The answer goes forward at most `depth` links and holds at most 500 tables,\nand each link carries the newest commit that declared it. Tables the caller may not see are left out with their links.\n`complete` is false when any was left out or more lie beyond.",
+        "description": "List the tables that were written from a table, and the links between them.\n\nRequires `can_get_metadata` on the table. The answer goes forward at most `depth` links and holds at most 500 tables,\nand each link carries the newest commit that declared it. Tables the caller may not see are left out with their links.\n`complete` is false when any was left out or more lie beyond.\n\nA table that has ended (its drop released, or deregistered) is shown, under its last recorded name, only to an admin of\nthe project it was in and to an admin of the estate.",
         "operationId": "GetTableDownstream",
         "parameters": [
           {
@@ -27640,7 +27640,7 @@
     },
     "/management/v1/table/{id}/provenance": {
       "get": {
-        "description": "Describe the commit that made one version of a table, and the tables it read.\n\nWithout `version`, the answer is the table's last write: the newest recorded commit that changed its rows or columns,\npassing over index changes, compactions and metadata changes.\n\nRequires `can_get_metadata` on the table. Tables the caller may not see are left out, and `complete` is then false. A\nbranch that was deleted and created again under its name answers only for the versions it has had since.\n\nRefused with 404 when the table has no such branch or no such commit is recorded, and with 503 when the table's\nbranches cannot be read.",
+        "description": "Describe the commit that made one version of a table, and the tables it read.\n\nWithout `version`, the answer is the table's last write: the newest recorded commit that changed its rows or columns,\npassing over index changes, compactions and metadata changes.\n\nRequires `can_get_metadata` on the table. Tables the caller may not see are left out, and `complete` is then false. One\nthat has ended (its drop released, or deregistered) is shown, under its last recorded name, only to an admin of the\nproject it was in and to an admin of the estate. A branch that was deleted and created again under its name answers only\nfor the versions it has had since.\n\nRefused with 404 when the table has no such branch or no such commit is recorded, and with 503 when the table's\nbranches cannot be read.",
         "operationId": "GetVersionProvenance",
         "parameters": [
           {
@@ -28109,7 +28109,7 @@
     },
     "/management/v1/table/{id}/upstream": {
       "get": {
-        "description": "List the tables a table was written from, and the links between them.\n\nRequires `can_get_metadata` on the table. The answer goes back at most `depth` links and holds at most 500 tables, and\neach link carries the newest commit that declared it. Tables the caller may not see are left out with their links.\n`complete` is false when any was left out or more lie beyond.",
+        "description": "List the tables a table was written from, and the links between them.\n\nRequires `can_get_metadata` on the table. The answer goes back at most `depth` links and holds at most 500 tables, and\neach link carries the newest commit that declared it. Tables the caller may not see are left out with their links.\n`complete` is false when any was left out or more lie beyond.\n\nA table that has ended (its drop released, or deregistered) is shown, under its last recorded name, only to an admin of\nthe project it was in and to an admin of the estate.",
         "operationId": "GetTableUpstream",
         "parameters": [
           {
