@@ -179,6 +179,51 @@ def _as_dataset_event(write: _Write, *, event_time: str) -> DatasetEvent:
     )
 
 
+class WarehouseOwner(BaseModel):
+    """The project that owns a warehouse, once read; `None` for the estate's own warehouse, which no project owns."""
+
+    model_config = ConfigDict(frozen=True)
+
+    project: str | None
+
+
+class EmitFields(BaseModel):
+    """What an emit may carry beside its required arguments. A wrapping emitter passes it on whole, so none is lost."""
+
+    model_config = ConfigDict(frozen=True)
+
+    #: When the commit was made; the time of the emit when unknown.
+    event_time: str | None = None
+    #: The table's storage location.
+    source_uri: str | None = None
+    schema_fields: SchemaFields | None = None
+    #: The tables the write derives from.
+    inputs: list[InstanceOf[InputRef]] | None = None
+    #: The run the writer named.
+    run: InstanceOf[RunContext] | None = None
+    #: The person a service made this write for, when `author` is the service.
+    originator: str | None = None
+    #: The branch written; `None` for main, never `"main"`.
+    branch: str | None = None
+    #: Tells the branch from an earlier one of the same name, whose version numbers it repeats.
+    branch_identifier: str | None = None
+    #: Whether the commit added rows, which a create may.
+    commits_rows: bool = False
+    #: The uuid of the commit's Lance transaction, which the run id is derived from; `None` when it was not read.
+    transaction_uuid: str | None = None
+    uuids: InstanceOf[DatasetUuids] | None = None
+    #: The canonical id a rename moved the table from.
+    renamed_from: str | None = None
+    #: Whether this request committed the version. When it did not, as in an ExistOk create of a table that stands, no
+    #: provenance is recorded.
+    committed: bool = True
+    #: Who owns the table's warehouse; `None` has the emitter read it.
+    owner: WarehouseOwner | None = None
+
+
+NO_FIELDS: Final = EmitFields()
+
+
 def build_write_event(
     *,
     table_id: str,
@@ -330,51 +375,6 @@ def _output_facets_of(write: _Write) -> dict[str, BaseFacet | None]:
 #: Reads the project that owns the warehouse with this id. Never derive it from the id: `acme-bronze` may belong to project
 #: `acme` or to project `acme-bronze`, and a wrong guess tells another tenant's watchers.
 type ProjectResolver = Callable[[str], Awaitable[str | None]]
-
-
-class WarehouseOwner(BaseModel):
-    """The project that owns a warehouse, once read; `None` for the estate's own warehouse, which no project owns."""
-
-    model_config = ConfigDict(frozen=True)
-
-    project: str | None
-
-
-class EmitFields(BaseModel):
-    """What an emit may carry beside its required arguments. A wrapping emitter passes it on whole, so none is lost."""
-
-    model_config = ConfigDict(frozen=True)
-
-    #: When the commit was made; the time of the emit when unknown.
-    event_time: str | None = None
-    #: The table's storage location.
-    source_uri: str | None = None
-    schema_fields: SchemaFields | None = None
-    #: The tables the write derives from.
-    inputs: list[InstanceOf[InputRef]] | None = None
-    #: The run the writer named.
-    run: InstanceOf[RunContext] | None = None
-    #: The person a service made this write for, when `author` is the service.
-    originator: str | None = None
-    #: The branch written; `None` for main, never `"main"`.
-    branch: str | None = None
-    #: Tells the branch from an earlier one of the same name, whose version numbers it repeats.
-    branch_identifier: str | None = None
-    #: Whether the commit added rows, which a create may.
-    commits_rows: bool = False
-    #: The uuid of the commit's Lance transaction, which the run id is derived from; `None` when it was not read.
-    transaction_uuid: str | None = None
-    uuids: InstanceOf[DatasetUuids] | None = None
-    #: The canonical id a rename moved the table from.
-    renamed_from: str | None = None
-    #: Whether this request committed the version. When it did not, as in an ExistOk create of a table that stands, no
-    #: provenance is recorded.
-    committed: bool = True
-    #: Who owns the table's warehouse; `None` has the emitter read it.
-    owner: WarehouseOwner | None = None
-
-
-NO_FIELDS: Final = EmitFields()
 
 
 def provenance_commit(*, table_id: str, author: str | None, version: int | None, operation: str, fields: EmitFields) -> Commit | None:
