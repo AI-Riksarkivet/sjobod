@@ -22,6 +22,7 @@ from catalog.services.tables import sizes, versions
 from lakehouse.database import Database
 from lakehouse.governed.fga_ids import canonical_object_id
 from lakehouse.lancekit.absence import reads_as_absent
+from lakehouse.process.log_handler import said
 from lakehouse.process.supervision import is_panic
 from lakehouse.records import table_rows
 from lakehouse.storage.options import StorageOptions
@@ -110,7 +111,7 @@ async def _object(resolver: Resolver, name: str, segments: list[str]) -> str | N
     except (InternalError, OSError, RuntimeError, UnsupportedOperationError) as exc:
         if not table_pages.store_can_never_tell(exc):
             raise
-        log.error("table_figures_unresolved", extra={"object_name": name, "error": str(exc)[:200]})
+        log.error("table_figures_unresolved", extra={"object_name": name, "error": said(exc)})
         return None
 
 
@@ -123,7 +124,7 @@ async def _door_table(resolver: Resolver, name: str, segments: list[str]) -> Doo
     except (InternalError, OSError, RuntimeError, UnsupportedOperationError) as exc:
         if not table_pages.store_can_never_tell(exc):
             raise
-        log.error("table_figures_unconnected", extra={"object_name": name, "error": str(exc)[:200]})
+        log.error("table_figures_unconnected", extra={"object_name": name, "error": said(exc)})
         return "unreadable"
     # The caller was authorized before this, and the warehouse can be deleted in between.
     return "not_found" if table.resolved.location is None else table
