@@ -12,7 +12,7 @@ What is still misread is listed in `docs/API.md`.
 import functools
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from typing import Final
 
 import lance
@@ -588,7 +588,9 @@ def _rounds(numbers: Iterable[str], kinds: Iterable[pa.DataType]) -> bool:
     """Whether a number, which Lance reads as a double, is another one than it says beside a decimal, or than a small float holds."""
     small = {_BINARY[kind] for kind in kinds if kind in _BINARY}
     decimal = any(pa.types.is_decimal(kind) for kind in kinds)
-    with np.errstate(over="ignore"):
+    # An exponent of twenty digits makes no Decimal, and is then not the number it says.
+    with np.errstate(over="ignore"), localcontext() as quiet:
+        quiet.clear_traps()
         return any((decimal and Decimal(number) != Decimal(float(number))) or any(float(read(number)) != float(number) for read in small) for number in numbers)
 
 
