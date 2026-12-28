@@ -37,7 +37,7 @@ from maintenance.services.queue_wire import Task
 from maintenance.services.rebuild import RebuildReport, rebuild_tuples
 from maintenance.services.reconcile import CATEGORIES, GrantCensusReader, Reconciled, ReconcileReport, reconcile, reconcile_walking
 from maintenance.services.reconcile import Sources as ReconcileSources
-from maintenance.services.repair import repair_drift
+from maintenance.services.repair import RepairReport, repair_drift
 from maintenance.services.tombstones import Tombstone, sweep_tombstones
 from maintenance.services.trash_release import release_expired_trash
 
@@ -106,19 +106,7 @@ async def _report_and_repair(
     # After the rebuild: in the other order one run could revoke a grant that the next run writes back.
     repaired = await repair_drift(settings, report=report)
     payload["drift_repair"] = repaired.model_dump(mode="json")
-    if repaired.revoked or repaired.linked or repaired.kept_by_the_catalog or repaired.error:
-        log.warning(
-            "drift_repair_result",
-            extra={
-                "dry_run": repaired.dry_run,
-                "revoked": [f"{r.fga_object} ({r.tuples} tuples) <- {r.justified_by}" for r in repaired.revoked],
-                "linked": [tuple_written for linked in repaired.linked for tuple_written in linked.written],
-                "refused": repaired.refused,
-                "kept_by_the_catalog": [k.model_dump(exclude_none=True) for k in repaired.kept_by_the_catalog],
-                "capped": repaired.capped,
-                "error": repaired.error,
-            },
-        )
+    _log_the_repair(repaired)
 
     # A trash record is the last pointer to its bytes, so it is ended only where its location is proven empty. The
     # catalog lists the location again before it ends the record.
@@ -179,6 +167,23 @@ def _log_the_rebuild(rebuilt: RebuildReport) -> None:
                 "unjustified": [u.model_dump(exclude_none=True) for u in rebuilt.unjustified],
                 "capped": rebuilt.capped,
                 "error": rebuilt.error,
+            },
+        )
+
+
+def _log_the_repair(repaired: RepairReport) -> None:
+    """Log the grants revoked and the links written. A run that had nothing to repair logs nothing."""
+    if repaired.revoked or repaired.linked or repaired.kept_by_the_catalog or repaired.error:
+        log.warning(
+            "drift_repair_result",
+            extra={
+                "dry_run": repaired.dry_run,
+                "revoked": [f"{r.fga_object} ({r.tuples} tuples) <- {r.justified_by}" for r in repaired.revoked],
+                "linked": [tuple_written for linked in repaired.linked for tuple_written in linked.written],
+                "refused": repaired.refused,
+                "kept_by_the_catalog": [k.model_dump(exclude_none=True) for k in repaired.kept_by_the_catalog],
+                "capped": repaired.capped,
+                "error": repaired.error,
             },
         )
 
