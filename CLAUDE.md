@@ -368,6 +368,8 @@ build straight from the root uv workspace via `uv sync --package <name>`, one do
   browser suite is its own Playwright suite (`frontend/console/e2e`).
 - `scripts/` — **all** dev/ops scripts, shell + Python. **No production-state-changing CLIs** — data enters, and moves
   between tables, only through the catalog's namespace doors.
+- `skills/` — the guide for AI assistants that USE the lakehouse (`skills/sjobod/SKILL.md`), which people copy to their own
+  assistant. The skills for working ON it are in `.claude/skills/`.
 - `docs/` — the documentation site (Zensical; its menu is `zensical.toml`). What each part does stands once, in `README.md`
   § What each part does, and `docs/index.md` includes it.
 - `deploy/` — the overlays (`values-*.yaml`), the alert rules, kind and k3s configs, and `deploy/fixtures/<name>`: the

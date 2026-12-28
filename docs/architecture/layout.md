@@ -53,6 +53,12 @@ There is **no `projects/` layer**. One Python image, `.docker/rest-catalog.docke
 **root** `uv.lock` and serves the lakehouse's `catalog` and `maintenance`. The console builds from `.docker/frontend.dockerfile`
 (`make console-image`), and the operator from `.docker/operator.dockerfile`, which copies `operator/` alone.
 
+## `skills/` — the guide for AI assistants
+
+`skills/sjobod/SKILL.md` tells an assistant how to use the lakehouse, and people copy it to their own
+([Use Sjöbod with an AI assistant](../getting-started/assistants.md)). It is no part of an image. The skills for working on
+Sjöbod itself are in `.claude/skills/`.
+
 ## Workspace membership
 
 The Python plane globs its members — `[tool.uv.workspace] members = ["packages/*", "services/*"]` in the root

@@ -1,0 +1,52 @@
+---
+title: Use Sjöbod with an AI assistant
+---
+
+# Use Sjöbod with an AI assistant
+
+An assistant that can run Python, such as Claude Code, can find a table, read it, create one, write rows and tell where a
+table came from. It needs two things from you: the guide that says how, and an account.
+
+The guide teaches the assistant, and the grants decide. The catalog checks its requests as it checks anybody's, so an
+assistant that gets something wrong is refused like a person who does.
+
+## Give it the guide
+
+The guide is one file, [`skills/sjobod/SKILL.md`](https://github.com/AI-Riksarkivet/sjobod/blob/main/skills/sjobod/SKILL.md), in
+the [Agent Skills](https://agentskills.io) format. For Claude Code, put it among your own skills:
+
+```bash
+mkdir -p ~/.claude/skills/sjobod
+curl -fsSL -o ~/.claude/skills/sjobod/SKILL.md \
+  https://raw.githubusercontent.com/AI-Riksarkivet/sjobod/main/skills/sjobod/SKILL.md
+```
+
+Claude reads it by itself when a task is about the lakehouse. Give any other assistant the same file where it keeps its
+instructions. Its code runs in Sjöbod's test suite against a real catalog, top to bottom.
+
+## Give it an account
+
+The guide expects two environment variables, `SJOBOD_CATALOG_URL` and `SJOBOD_TOKEN_FILE`.
+
+**On your own computer**, open a warehouse in [the console](console.md), press **Copy token** on its **Connect** tab, and put
+the token in a file only you can read:
+
+```bash
+(umask 077; cat > ~/.sjobod-token)    # paste, then Ctrl-D
+export SJOBOD_CATALOG_URL=https://<host>/api/catalog SJOBOD_TOKEN_FILE=~/.sjobod-token
+```
+
+The assistant then acts as you: it can do what you can, and the history names you. That ends when the token expires.
+
+**For an assistant that runs on its own**, use an identity of its own: a Kubernetes ServiceAccount, whose projected token is
+the file. Give it `reader` on what it may read and `writer` only on the namespace it writes in
+([what each grant allows](../architecture/catalog.md#the-authorization-model-openfga)). The history then names the assistant,
+and you take its access back without touching anybody else's.
+
+## Ask it something
+
+- "Which tables hold orders, and how many rows are in each?"
+- "Make a table of totals per day beside the orders table."
+- "What was `sales$totals` made from, and who wrote it last?"
+
+It writes only what you ask for, names the run and the tables it read, and tells you when a grant is missing.

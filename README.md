@@ -83,6 +83,7 @@ make k3s-operator k3s-tenants    # the operator, and the projects git declares
 | --- | --- |
 | see what the console offers | [The console](docs/getting-started/console.md) |
 | read and write tables from Python | [Use Sjöbod from Python](docs/getting-started/python.md) |
+| let an AI assistant work with your tables | [Use Sjöbod with an AI assistant](docs/getting-started/assistants.md) |
 | know what a write must fulfil | [Write governance](docs/WRITE-GOVERNANCE.md) and [the data contract](docs/DATA-CONTRACT.md) |
 | follow commits, or tell people about them | [Commit events](docs/COMMIT-EVENTS.md) |
 | install and run it | [Deployment](docs/architecture/deployment.md), [Operators](docs/OPERATORS.md) and [the on-call runbook](docs/runbooks/RUNBOOK-oncall.md) |
