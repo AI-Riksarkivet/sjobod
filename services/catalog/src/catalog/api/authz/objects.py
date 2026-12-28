@@ -14,7 +14,7 @@ from lance_namespace import LanceNamespace, NamespaceNotFoundError
 
 from catalog.api.authz.rungs import TRASH_DOORS
 from catalog.api.dependencies import Resolver
-from catalog.core import write_judge
+from catalog.core import waves, write_judge
 from catalog.services import object_uuids, table_claims, table_rows
 from catalog.services.governed_object import Descendants, GovernedObject, UnidentifiedTable
 from lakehouse.database import Database
@@ -182,7 +182,7 @@ async def identify_descendants(ns: LanceNamespace, database: Database, descendan
     Raises:
         UnidentifiedNamespaceError: A namespace has no uuid.
     """
-    found = await asyncio.gather(*(_listed(ns, database, resource=resource, segments=child) for resource, child in descendants))
+    found = await waves.in_waves(descendants, lambda child: _listed(ns, database, resource=child[0], segments=child[1]))
     return Descendants(
         identified=[item for item in found if isinstance(item, GovernedObject)],
         unidentified=[item for item in found if isinstance(item, UnidentifiedTable)],
