@@ -164,7 +164,7 @@ def test_a_branch_no_key_can_name_mints_branch_not_found(moto_url: str) -> None:
     location = f"s3://{bucket}/rows"
     lance.write_dataset(_table([1]), location, storage_options=so.in_clear())
 
-    with pytest.raises(TableBranchNotFoundError):
+    with pytest.raises(TableBranchNotFoundError, match=r"table db\$rows "):
         open_resolved_dataset_unchecked(location, so, TABLE_ID, branch="a" * 70_000)
 
 

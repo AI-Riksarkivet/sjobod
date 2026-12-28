@@ -44,6 +44,7 @@ from lakehouse.lancekit.features import (
     unsupported_features_from_open_error,
 )
 from lakehouse.lancekit.lance_session import open_dataset
+from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.process.log_handler import said
 from lakehouse.process.supervision import is_fault
 from lakehouse.records.clone_sources import CloneReference, clone_reference
@@ -185,12 +186,12 @@ def _branch_checkout_error(
     except Exception:  # noqa: BLE001 - the original failure is the one to answer
         return exc
     if branch not in known:
-        return TableBranchNotFoundError(f"branch {branch!r} not found on table {'.'.join(table_id)}")
+        return TableBranchNotFoundError(f"branch {branch!r} not found on table {CATALOG_DELIMITER.join(table_id)}")
     if version is not None:
-        return TableVersionNotFoundError(f"version {version} not found on branch {branch!r} of table {'.'.join(table_id)}")
+        return TableVersionNotFoundError(f"version {version} not found on branch {branch!r} of table {CATALOG_DELIMITER.join(table_id)}")
     # pylance 15 writes a branch's reference before its first version, and lists it while it cannot be checked out.
     if not branch_holds_a_version():
-        return TableBranchNotFoundError(f"branch {branch!r} of table {'.'.join(table_id)} holds no version: its creation has not finished")
+        return TableBranchNotFoundError(f"branch {branch!r} of table {CATALOG_DELIMITER.join(table_id)} holds no version: its creation has not finished")
     return exc
 
 
@@ -273,7 +274,7 @@ def _open_ref(location: str, storage_options: StorageOptions, table_id: list[str
     main = _open_main(location, storage_options, table_id, version=None)
     if len(branch.encode()) > MAX_S3_KEY_BYTES:
         # Lance's S3 client panics on an address past 64 KiB (pylance 15), and no branch can have a name that long.
-        raise TableBranchNotFoundError(f"no branch of table {'.'.join(table_id)} has a name longer than {MAX_S3_KEY_BYTES} bytes")
+        raise TableBranchNotFoundError(f"no branch of table {CATALOG_DELIMITER.join(table_id)} has a name longer than {MAX_S3_KEY_BYTES} bytes")
     try:
         return open_location(location, storage_options, version=version, branch=branch)
     except (ValueError, OSError) as exc:
@@ -304,11 +305,11 @@ def _open_main(location: str, storage_options: StorageOptions, table_id: list[st
         # pylance raises a bare ValueError for an outage, a missing version and a missing dataset. The outage is checked
         # first, or a live table would be answered as missing while the store is down.
         if reads_as_store_outage(exc):
-            raise ServiceUnavailableError(f"the object store did not answer opening table {'.'.join(table_id)}") from exc
+            raise ServiceUnavailableError(f"the object store did not answer opening table {CATALOG_DELIMITER.join(table_id)}") from exc
         message = str(exc).lower()
         if version is not None and "_versions/" in message and ".manifest" in message:
             raise TableVersionNotFoundError(f"table version {version} was not found") from exc
-        log.warning("table_has_no_readable_dataset", extra={"table": ".".join(table_id), "location": location, "error": said(exc)})
+        log.warning("table_has_no_readable_dataset", extra={"table": CATALOG_DELIMITER.join(table_id), "location": location, "error": said(exc)})
         raise TableNotFoundError("table has no readable dataset at its declared location") from exc
 
 
