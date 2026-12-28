@@ -189,11 +189,11 @@ class _CascadableNamespace(_TrashableNamespace):
 def _drop_namespace_cascade(settings: Settings, ns: Any, database_url: str, *, purge: bool = False) -> Any:
     from lance_namespace import DropNamespaceRequest
 
-    from catalog.api.v1.endpoints import namespaces as n_ep
+    from catalog.api.v1.endpoints import namespace_drop
 
     _stand(database_url, "bronze$pages", "bronze$inner$t2")
     return _with_database(
-        lambda database: n_ep.drop_namespace(
+        lambda database: namespace_drop.drop_namespace(
             database=database,
             context=AuthzContext(client=None, settings=settings, token=None),
             id="bronze",

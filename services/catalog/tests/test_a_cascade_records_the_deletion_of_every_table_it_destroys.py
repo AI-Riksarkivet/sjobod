@@ -19,7 +19,7 @@ from lance_namespace_urllib3_client.models.create_namespace_request import Creat
 from catalog.api import announcing
 from catalog.api.dependencies import ControlEmitterDep, FgaClientDep, NamespaceDep, SettingsDep
 from catalog.api.security import CurrentToken
-from catalog.api.v1.endpoints import namespaces as door
+from catalog.api.v1.endpoints import namespace_drop
 from catalog.core.identifiers import with_minted_uuid
 from catalog.core.lineage_emit import NoopEmitter
 from catalog.services.owed_control import NoControl
@@ -74,7 +74,7 @@ def emitted() -> list[dict[str, Any]]:
 def app(ns, emitted: list[dict[str, Any]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[FastAPI]:  # noqa: ANN001
     application = FastAPI(lifespan=catalog_database_lifespan)
     install_problem_handlers(application, logging.getLogger(__name__))
-    application.include_router(door.spec_router)
+    application.include_router(namespace_drop.spec_router)
 
     control = tmp_path / "control"
     control.mkdir(exist_ok=True)

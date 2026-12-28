@@ -14,7 +14,7 @@ from unfiled_announcer import unfiled
 
 from catalog.api.authz.context import AuthzContext
 from catalog.api.idempotency import KeyedDoor
-from catalog.api.v1.endpoints import namespaces as ns_ep
+from catalog.api.v1.endpoints import namespace_drop
 from catalog.core.modes import DropMode
 from lakehouse.naming import UUID_PROPERTY
 from tests.catalog_database_lifespan import opened_catalog_database
@@ -49,7 +49,7 @@ async def _drop(
             raise NamespaceNotFoundError("Namespace not found: ghost")
         return []
 
-    monkeypatch.setattr(ns_ep.namespace_subtrees, "collect_descendants", _collect)
+    monkeypatch.setattr(namespace_drop.namespace_subtrees, "collect_descendants", _collect)
 
     def _native(_ns: Any, op: str, _req: Any) -> Any:
         if op == "describe_namespace":
@@ -63,11 +63,11 @@ async def _drop(
             return DropNamespaceResponse()
         raise AssertionError(f"unexpected native op {op!r}")
 
-    monkeypatch.setattr(ns_ep.native, "call", _native)
+    monkeypatch.setattr(namespace_drop.native, "call", _native)
 
     ns, settings = MagicMock(), _SETTINGS
     async with opened_catalog_database() as database:
-        return await ns_ep.drop_namespace(
+        return await namespace_drop.drop_namespace(
             context=AuthzContext(client=None, settings=settings, token=None),
             database=database,
             id="ghost",
