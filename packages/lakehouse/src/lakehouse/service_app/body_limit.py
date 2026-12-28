@@ -50,17 +50,17 @@ class BodySizeLimitMiddleware:
 
         cap = self._bulk.max_bytes if self._bulk is not None and self._bulk.matches(scope) else self._max_bytes
 
-        async def reject(send: Send) -> None:
+        async def too_large(send: Send) -> None:
             await self._reject(send, cap)
 
         # A declared length over the limit is refused before a byte is read.
         declared = headers.get("content-length", "")
         if declared.isdecimal() and int(declared) > cap:
-            await reject(send)
+            await too_large(send)
             return
 
         # A chunked body, or one longer than it declared, is refused in the read that passes the limit.
-        refusal = ReadRefusal(send, reject)
+        refusal = ReadRefusal(send)
         received = 0
 
         async def limited_receive() -> Message:
@@ -69,7 +69,7 @@ class BodySizeLimitMiddleware:
             if message["type"] == "http.request":
                 received += len(message.get("body", b""))
                 if received > cap:
-                    await refusal.refuse()
+                    await refusal.refuse(too_large)
             return message
 
         await refusal.run(self._app, scope, limited_receive)

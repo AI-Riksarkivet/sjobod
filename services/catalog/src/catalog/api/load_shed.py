@@ -60,7 +60,7 @@ class WriteConcurrencyLimitMiddleware:
             await error_response(ThrottlingError(AT_CAPACITY))(scope, receive, send)
 
         # `ReadRefusal` keeps the 429 whatever the reader of the body does with the refusal.
-        refusal = ReadRefusal(send, shed)
+        refusal = ReadRefusal(send)
         length = Headers(scope=scope).get("content-length", "")
         declared = int(length) if length.isdecimal() else None
         hold = WriteHold(self._load)
@@ -76,7 +76,7 @@ class WriteConcurrencyLimitMiddleware:
                     arrived += len(message.get("body", b""))
                     hold.reach(arrived)
             except ThrottlingError:
-                await refusal.refuse()
+                await refusal.refuse(shed)
             return message
 
         with holding(hold):
