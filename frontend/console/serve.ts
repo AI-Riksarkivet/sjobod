@@ -81,10 +81,11 @@ function encodingHeaders(encoding: Encoding | null): Record<string, string> {
 	return { vary: 'accept-encoding', ...(encoding ? { 'content-encoding': encoding } : {}) };
 }
 
-/** The path with its percent-escapes decoded; `null` where one is malformed. */
+/** The path with its percent-escapes decoded; `null` where one is malformed or gives a NUL, which no file name holds. */
 function decodedPath(pathname: string): string | null {
 	try {
-		return decodeURIComponent(pathname);
+		const decoded = decodeURIComponent(pathname);
+		return decoded.includes('\0') ? null : decoded;
 	} catch {
 		return null;
 	}
