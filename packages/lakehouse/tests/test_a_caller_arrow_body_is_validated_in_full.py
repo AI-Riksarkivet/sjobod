@@ -88,6 +88,9 @@ TAMPERED = [
         _rewritten(_stream(pa.table({"d": pa.DictionaryArray.from_arrays(pa.array([0], pa.int32()), pa.array([{"zzzq": 1}]))})), b"zzzq", _NOT_UTF8),
         id="a-dictionary-value-field-name-that-is-not-utf8",
     ),
+    pytest.param(
+        _stream(pa.table({"d": pa.DictionaryArray.from_arrays(pa.array([0], pa.int8()), pa.array(["a"], pa.string_view()))})), id="a-dictionary-of-views"
+    ),
     pytest.param(_stream(_TWO_BATCHES)[:-20], id="a-stream-cut-inside-its-second-batch"),
     pytest.param(_stream(_TWO_BATCHES) + b"\x00 bytes after the end of the stream", id="bytes-after-the-end-of-the-stream"),
 ]
