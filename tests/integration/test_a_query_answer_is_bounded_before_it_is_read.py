@@ -42,6 +42,7 @@ def client(real_ns_client: TestClient) -> TestClient:
     [
         pytest.param("query", {"k": 0, "vector": {}}, id="query-k0-every-row"),
         pytest.param("query", {"k": _TOO_LARGE, "vector": {}}, id="query-k-past-32-bits"),
+        pytest.param("query", {"k": 1, "offset": _TOO_LARGE, "vector": {}}, id="query-offset-past-32-bits"),
         pytest.param("query", {"k": 1, "nprobes": _TOO_LARGE, "vector": {}}, id="query-nprobes-past-32-bits"),
         pytest.param("explain_plan", {"query": {"k": _TOO_LARGE, "vector": {}}}, id="explain-k-past-32-bits"),
         pytest.param("analyze_plan", {"k": 0, "vector": {}}, id="analyze-k0-every-row"),
