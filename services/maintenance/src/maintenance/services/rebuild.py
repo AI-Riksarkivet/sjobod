@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field
 
 from lakehouse.governed import fga_ids
 from lakehouse.governed.fga_model import hierarchy_edge_tuples  # noqa: TID251 — a plan in the report; the catalog writes
+from lakehouse.process.log_handler import said
 from lakehouse.records.project_records import ProjectRecord
 from lakehouse.records.warehouse_records import WarehouseRecord
 from maintenance.services import drain
@@ -102,7 +103,7 @@ async def rebuild_tuples(settings: MaintenanceSettings, *, report: ReconcileRepo
     try:
         answered = await run_in_threadpool(rebuild_tenancy, settings, [record.id for record in planned])
     except (MaintenanceDenied, TableNotGoverned, VendUndecided, UnsendableRequest) as exc:
-        log.warning("tuple_rebuild_refused_by_the_catalog", extra={"error": str(exc), "planned": len(planned)})
+        log.warning("tuple_rebuild_refused_by_the_catalog", extra={"error": said(exc), "planned": len(planned)})
         out.error = str(exc)
         return out
     out.written = [edge for edge in tuples if f"{edge.user} {edge.relation} {edge.object}" in answered.written]

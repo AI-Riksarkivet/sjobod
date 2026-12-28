@@ -27,6 +27,7 @@ from lakehouse.lancekit.lance_session import fresh_session, open_dataset
 from lakehouse.lancekit.manifest_ids import catalog_id
 from lakehouse.maintenance_doors import GrantCensusResponse
 from lakehouse.naming import CATALOG_DELIMITER
+from lakehouse.process.log_handler import said
 from lakehouse.records import control_prefixes, governed_objects, namespace_index, table_rows, trash
 from lakehouse.records.project_records import ProjectRecord, standing_projects
 from lakehouse.records.trash import TrashKind, TrashRecord
@@ -266,7 +267,7 @@ async def _read_async[T](source: str, awaitable: Awaitable[T]) -> tuple[T | None
     try:
         return (await awaitable), None
     except Exception as exc:
-        log.warning("reconcile_source_unavailable", extra={"source": source, "error": str(exc)}, exc_info=exc)
+        log.warning("reconcile_source_unavailable", extra={"source": source, "error": said(exc)}, exc_info=exc)
         return None, _reason(source, exc)
 
 
@@ -735,7 +736,7 @@ async def _settled(database: Database, *, within: float) -> str | None:
             await asyncio.sleep(min(pause, left))
             pause = min(pause * 2, _SETTLE_PAUSE_CAP_SECONDS)
     except Exception as exc:
-        log.warning("reconcile_source_unavailable", extra={"source": "registry:cutoff", "error": str(exc)}, exc_info=exc)
+        log.warning("reconcile_source_unavailable", extra={"source": "registry:cutoff", "error": said(exc)}, exc_info=exc)
         return _reason("registry:cutoff", exc)
     return None
 
@@ -1214,7 +1215,7 @@ async def _publish(report: ReconcileReport, database: Database) -> None:
         async with database.writing() as session:
             await put_counts(session, report.counts)
     except LanceNamespaceError as exc:
-        log.warning("maintenance_drift_counts_not_recorded", extra={"error": f"{type(exc).__name__}: {exc}"[:300]})
+        log.warning("maintenance_drift_counts_not_recorded", extra={"error": said(exc)})
     log.info(
         "reconcile_report",
         extra={

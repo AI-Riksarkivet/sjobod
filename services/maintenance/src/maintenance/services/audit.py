@@ -20,6 +20,7 @@ from pydantic import BaseModel
 from lakehouse.database import Database
 from lakehouse.events.control_emit import ControlEmitter
 from lakehouse.naming import is_canonical_uuid
+from lakehouse.process.log_handler import said
 from lakehouse.records import table_rows, trash
 from maintenance.core.config import MaintenanceSettings, MaintenanceStore
 from maintenance.services.bucket_events import report_bucket_events
@@ -253,7 +254,7 @@ async def _queue_what_holds_nothing(settings: MaintenanceSettings, queue: TaskQu
     except QueueUnreachableError as exc:
         # Raising would run the whole audit again, repairs included, for what the next audit finds anyway. A refusal by
         # the bus is raised: it would be the same next hour, and a failing audit is what alerts on it.
-        log.warning("maintenance_unscheduled_left_for_the_next_audit", extra={**queued, "error": str(exc)[:300]})
+        log.warning("maintenance_unscheduled_left_for_the_next_audit", extra={**queued, "error": said(exc)})
     if any(queued.values()):
         log.warning("maintenance_unscheduled_queued", extra=queued)
     return queued

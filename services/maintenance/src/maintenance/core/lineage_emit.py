@@ -31,6 +31,7 @@ from lakehouse.events.owed_rows import owe_event
 from lakehouse.events.signing import CanonError, SigningKey, attach_signature
 from lakehouse.events.undelivered import Undelivered
 from lakehouse.governed.signing_key import SigningKeyHolder, SigningKeyUnavailableError
+from lakehouse.process.log_handler import said
 
 
 log = logging.getLogger(__name__)
@@ -274,7 +275,7 @@ class OwedMaintenanceEmitter:
             event = self._signed(event)
         except (SigningKeyUnavailableError, CanonError) as exc:
             self._undelivered.withheld("unsigned")
-            log.warning("maintenance_event_withheld_unsigned", extra={"table": table_id, "error": str(exc)})
+            log.warning("maintenance_event_withheld_unsigned", extra={"table": table_id, "error": said(exc)})
             return
         try:
             async with self._database.writing() as session:
@@ -282,7 +283,7 @@ class OwedMaintenanceEmitter:
         except Exception as exc:
             # A commit that got no answer may still have landed, and the relay then publishes a report counted here as lost.
             self._undelivered.unowed()
-            log.warning("maintenance_event_unowed", extra={"table": table_id, "error": str(exc)}, exc_info=exc)
+            log.warning("maintenance_event_unowed", extra={"table": table_id, "error": said(exc)}, exc_info=exc)
 
 
 def make_emitter(
