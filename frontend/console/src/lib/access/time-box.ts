@@ -8,16 +8,31 @@ import { shortMoment } from '#lib/moment.ts';
 /** `{condition: {parameter: type}}`, as the model serves it. */
 export type ModelConditions = Record<string, Record<string, string>>;
 
-const UNIT_MS: Record<string, number> = { h: 3_600_000, m: 60_000, s: 1_000, ms: 1 };
+// Go takes a `u` and either Unicode mu for microseconds.
+const UNIT_MS: Record<string, number> = {
+	h: 3_600_000,
+	m: 60_000,
+	s: 1_000,
+	ms: 1,
+	us: 1e-3,
+	'\u00b5s': 1e-3,
+	'\u03bcs': 1e-3,
+	ns: 1e-6,
+};
+const PART = `(\\d+(?:\\.\\d*)?|\\.\\d+)(${Object.keys(UNIT_MS)
+	.sort((a, b) => b.length - a.length)
+	.join('|')})`;
+const DURATION = new RegExp(`^([+-]?)(0|(?:${PART})+)$`);
 
-/** Milliseconds in a Go duration (`1h`, `90m`, `1h30m`, `1.5h`), or `null` for text that is not one. */
+/** Milliseconds in a Go duration (`1h`, `90m`, `1h30m`, `1.5h`, `-1h`), or `null` for text that is not one. */
 export function durationMs(text: string): number | null {
-	const parts = [...text.matchAll(/(\d+(?:\.\d+)?)(ms|h|m|s)/g)];
-	if (parts.length === 0 || parts.map((p) => p[0]).join('') !== text) return null;
-	return parts.reduce(
+	const [, sign, parts = ''] = DURATION.exec(text) ?? [];
+	if (sign === undefined) return null;
+	const total = [...parts.matchAll(new RegExp(PART, 'g'))].reduce(
 		(sum, [, amount, unit]) => sum + Number(amount) * (UNIT_MS[unit ?? ''] ?? 0),
 		0,
 	);
+	return sign === '-' ? -total : total;
 }
 
 const parameterOf = (params: Record<string, string>, type: string): string | undefined =>
