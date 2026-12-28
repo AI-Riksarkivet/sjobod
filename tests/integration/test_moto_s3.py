@@ -223,6 +223,8 @@ def test_an_undrop_that_ended_before_its_row_was_deleted_is_finished_by_its_retr
         for action, body in {"count_rows": {}, "drop": {}, "rename": {"new_table_name": "moved"}}.items():
             unfinished = moto_client_recoverable.post(f"/v1/table/{name}/{action}", json=body)
             assert (unfinished.status_code, unfinished.json()["title"], unfinished.json()["detail"]) == (409, "TableChangedError", waits_for), action
+        kept = _create(moto_client_recoverable, name, rows, "?mode=ExistOk")
+        assert (kept.status_code, kept.json().get("detail")) == (409, waits_for), "a create kept a table that is not there to use"
 
     seeding.age_trash(catalog_database.url, table, by=timedelta(hours=1))
     retried = moto_client_recoverable.post("/management/v1/table/lance_catalog$f3c$t/undrop", json={})

@@ -579,7 +579,7 @@ def create_table(
                 ),
             )
         if normalized is CreateMode.EXIST_OK:
-            return CreatedTable(response=_kept_at(existing, so), readback=None)
+            return CreatedTable(response=_kept_at(existing, so, claims=claims, holder=holder), readback=None)
         raise TableAlreadyExistsError(f"Table already exists: {'$'.join(segments)}")
 
     # Before the declare, so a refused create leaves no name behind.
@@ -989,15 +989,21 @@ def _release_the_base_record(database: Database, *, location: str, claim: base_r
 _ALREADY_WRITTEN = ("dataset already exists", "overwrite mode cannot register new bases")
 
 
-def kept_table(ns: LanceNamespace, so: StorageOptions, segments: list[str]) -> CreateTableResponse | None:
-    """What an `ExistOk` create answers for a written table, or `None` when no table there has a version."""
+def kept_table(ns: LanceNamespace, so: StorageOptions, segments: list[str], *, claims: table_claims.TableClaims, holder: str) -> CreateTableResponse | None:
+    """What an `ExistOk` create answers for a written table, or `None` when no table there has a version.
+
+    Raises:
+        TableChangedError: The table is dropped, or a drop or an undrop of it is unfinished.
+    """
     existing = existing_location(ns, segments)
     if existing is None or not holds_a_version(existing, so):
         return None
-    return _kept_at(existing, so)
+    return _kept_at(existing, so, claims=claims, holder=holder)
 
 
-def _kept_at(location: str, so: StorageOptions) -> CreateTableResponse:
+def _kept_at(location: str, so: StorageOptions, *, claims: table_claims.TableClaims | None, holder: str | None) -> CreateTableResponse:
+    if claims is not None and holder is not None:
+        table_claims.require_not_dropped(claims.database, location, table=holder)
     return CreateTableResponse(location=location, version=open_dataset(location, storage_options=so.in_clear(), session=shared_lance_session()).version)
 
 
