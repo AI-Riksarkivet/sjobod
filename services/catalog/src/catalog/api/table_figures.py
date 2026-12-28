@@ -1,10 +1,8 @@
 """The size, the rows and the last change of many tables, each answered only to a caller who may see it."""
 
-import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Iterable, Mapping
-from itertools import batched
-from typing import Final, Literal
+from collections.abc import Awaitable, Callable, Collection, Mapping
+from typing import Literal
 from uuid import UUID
 
 from fastapi.concurrency import run_in_threadpool
@@ -16,6 +14,7 @@ from catalog.api import table_pages
 from catalog.api.authz import decisions, objects, visible_pages
 from catalog.api.authz.context import AuthzContext
 from catalog.api.dependencies import Resolver, door_table_named
+from catalog.core import waves
 from catalog.services import commit_rows
 from catalog.services.table_claims import DoorTable, TableChangedError
 from catalog.services.tables import sizes, versions
@@ -29,10 +28,6 @@ from lakehouse.storage.options import StorageOptions
 
 
 log = logging.getLogger(__name__)
-
-#: The most tables one request reads from the store at a time. Every door shares the thread pool that reads them, and
-#: `load_shed.figures_turns` holds how many requests are served at once.
-MOST_READ_AT_ONCE: Final = 4
 
 
 class TableFigures(BaseModel):
@@ -192,16 +187,6 @@ async def _still_held(session: AsyncSession, tables: Mapping[str, DoorTable | _U
     return held
 
 
-async def _in_waves[T](names: Iterable[str], act: Callable[[str], Awaitable[T]]) -> dict[str, T]:
-    """What `act` answers for each name, at most `MOST_READ_AT_ONCE` of them at a time.
-
-    A failure is raised once the others of its wave have ended: a thread cannot be stopped, and the request would give up its
-    turn over reads that still run. Only a cancelled request leaves them running, as when the server shuts down.
-    """
-    answers: dict[str, T] = {}
-    for wave in batched(names, MOST_READ_AT_ONCE, strict=False):
-        for name, answer in zip(wave, await asyncio.gather(*map(act, wave), return_exceptions=True), strict=True):
-            if isinstance(answer, BaseException):
-                raise answer
-            answers[name] = answer
-    return answers
+async def _in_waves[T](names: Collection[str], act: Callable[[str], Awaitable[T]]) -> dict[str, T]:
+    """What `act` answers for each name, a few of them at a time."""
+    return dict(zip(names, await waves.in_waves(names, act), strict=True))
