@@ -365,17 +365,22 @@ class Resolver:
             self._tables[key] = await run_in_threadpool(table_claims.resolve, connection, await get_database(self._request), list(segments))
         return self._tables[key]
 
-    async def read_settled_tables(self, named: Iterable[Sequence[str]]) -> None:
+    async def read_settled_tables(self, named: Iterable[Sequence[str]]) -> set[str]:
         """Read the rows of many tables in one statement, so that `table_uuid` and `table_location` need no store for them.
 
         A table's row holds its name, so a name held by one standing row that owes no step is that row's table. Any other
         name is still resolved by itself: a row that owes a step may be changing its name, two rows can hold one name while
         a table is made or moved, and a name no row holds is a table no uuid identifies.
+
+        Returns:
+            The full names no row holds: each names no table, or one no uuid identifies and so nobody holds a grant on.
         """
         if not (names := {fga_ids.canonical_object_id(list(segments)) for segments in named}):
-            return
+            return set()
         async with (await get_database(self._request)).reading() as session:
-            self._settled |= await table_search.settled_by_name(session, names)
+            held = await table_search.settled_by_name(session, names)
+        self._settled |= {name: row for name, row in held.items() if row is not None}
+        return names - held.keys()
 
     async def table_uuid(self, segments: list[str]) -> str | None:
         """The table's uuid, or `None` when no table has the name.
@@ -390,10 +395,17 @@ class Resolver:
 
     async def table_location(self, segments: list[str]) -> str | None:
         """Where the table's files are, or `None` when no table has the name."""
+        return (await self.located_table(segments)).location
+
+    async def located_table(self, segments: list[str]) -> ResolvedTable:
+        """The table's location and row, from the row alone for a name `read_settled_tables` found settled.
+
+        Such an answer has no `described`.
+        """
         row = self._settled.get(fga_ids.canonical_object_id(segments))
         if row is not None and (root := await self.warehouse_root(segments[0])) is not None:
-            return key_uri(store_of(root), row.path)
-        return (await self.table(segments)).location
+            return ResolvedTable(segments=segments, location=key_uri(store_of(root), row.path), claim=row)
+        return await self.table(segments)
 
     async def table_now(self, segments: list[str]) -> ResolvedTable:
         """Like `table`, but read now and not from what the request resolved before."""
@@ -571,6 +583,18 @@ ResolvedTableDep = Annotated[ResolvedTable, Depends(get_resolved_table)]
 async def get_door_table(ns: NamespaceDep, settings: SettingsDep, resolved: ResolvedTableDep, *, database: DatabaseDep, request: Request) -> DoorTable:
     """The table that the request's `{id}` names, ready to be read or written."""
     return _door_table(ns, settings, resolved, database=database, request=request)
+
+
+async def door_table_named(resolver: Resolver, segments: list[str]) -> DoorTable:
+    """The table `segments` names, for a door that names its tables in its body. Call it only once the caller is authorized.
+
+    Raises:
+        PermissionDeniedError: The warehouse is deactivated.
+        ServiceUnavailableError: The database did not answer.
+    """
+    ns = await namespace_for_table(resolver.request, resolver.settings, segments)
+    resolved = await resolver.located_table(segments)
+    return _door_table(ns, resolver.settings, resolved, database=await resolver.database(), request=resolver.request)
 
 
 def _door_table(ns: LanceNamespace, settings: Settings, resolved: ResolvedTable, *, database: Database, request: Request) -> DoorTable:

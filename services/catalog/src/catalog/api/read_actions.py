@@ -16,9 +16,9 @@ DATA_READ_ACTIONS: Final = frozenset({"query", "count_rows", "credentials", "blo
 META_READ_ACTIONS: Final = frozenset({"describe", "exists", "list", "stats", "size", "version", "tasks", "history", "upstream", "downstream", "provenance"})
 
 #: The management API's reads, each with a rung of its own. The principal search and names are POSTs so that what is
-#: searched for stays out of the query string.
+#: searched for stays out of the query string, and the figures are one because a request names up to 100 tables.
 MANAGEMENT_READ_ACTIONS: Final = frozenset(
-    {"my-permissions", "check", "graph", "preview", "list-objects", "list-users", "expand", "simulate", "search", "names"}
+    {"my-permissions", "check", "graph", "preview", "list-objects", "list-users", "expand", "simulate", "search", "names", "figures"}
 )
 
 #: The route a table's credential is vended on: a read at the read tier and a write at any other, the tier being in the

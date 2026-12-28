@@ -22,7 +22,7 @@ from catalog.api.control_lane import TOPIC as CONTROL_TOPIC
 from catalog.api.control_lane import ControlLane, create_signature_refused_series
 from catalog.api.dependencies import app_wire
 from catalog.api.events_relay import attach_filings_resume, attach_published_keys
-from catalog.api.load_shed import WriteConcurrencyLimitMiddleware, commit_feed_seats, is_bulk_write
+from catalog.api.load_shed import WriteConcurrencyLimitMiddleware, commit_feed_seats, figures_turns, is_bulk_write
 from catalog.api.maintenance_mode import maintenance_refusal
 from catalog.api.path_reading import EscapedSlashRefusal, PathReadingMiddleware
 from catalog.api.refusal_gate import RefusalGate
@@ -30,7 +30,7 @@ from catalog.api.row_doors import RowDoors, open_rows, rows_dependency
 from catalog.api.security import authenticate, judge
 from catalog.api.signing_gate import commit_ids_ready_check, unsigned_refusal
 from catalog.api.timers import start_timers
-from catalog.api.v1.endpoints import commit_events
+from catalog.api.v1.endpoints import commit_events, table_search
 from catalog.api.v1.router import api_router
 from catalog.api.warehouse_grant_backfill import backfill
 from catalog.core.commit_ids import STATE as COMMIT_IDS_STATE
@@ -280,6 +280,7 @@ async def _open_the_database(app: FastAPI, settings: Settings, *, stack: AsyncEx
     stack.push_async_callback(database.dispose)
     await require_schema(database)
     app.state.database = database
+    setattr(app.state, table_search.TURNS_STATE, figures_turns())
 
 
 async def _open_the_store(app: FastAPI, settings: Settings, *, stack: AsyncExitStack, loops: Supervisor) -> tuple[SecretStore | None, LanceNamespace]:

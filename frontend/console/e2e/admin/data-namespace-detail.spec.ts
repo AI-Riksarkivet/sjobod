@@ -4,7 +4,7 @@ import { MOCK_CATALOG } from './ports';
 import { accessGraph, expectPerson, giveAccess, peopleOn } from '../access-page';
 import { openSettings } from '../page-settings';
 import { cellUnder } from '../table-cell';
-import { tableSize } from '../table-figures';
+import { FIGURES_DOOR, tableFigures, tableSize } from '../table-figures';
 import { warehouse } from '../warehouse';
 
 // A namespace's page: its tables, its maintenance policy and its grants. The writes must reach the namespace's paths and
@@ -80,10 +80,14 @@ test('renders the header, table roster, and policy chips from the mocked list + 
 	await seed(page, {
 		'GET /management/v1/tables': { tables: [...TABLES.tables, 'gold$Zinc'] },
 		'GET /v1/namespace/gold/list': { namespaces: ['Zone', 'deep'] },
-		'GET /management/v1/table/gold%24catalog/size': tableSize(2048),
-		'GET /management/v1/table/gold%24catalog/history?limit=1': {
-			table: 'gold$catalog',
-			versions: [{ version: 1, rows: 1200, timestamp: '2023-12-01T10:00:00Z' }],
+		[FIGURES_DOOR]: {
+			tables: [
+				tableFigures('gold$catalog', {
+					rows: 1200,
+					size: tableSize(2048),
+					at: '2023-12-01T10:00:00Z',
+				}),
+			],
 		},
 	});
 	await page.goto('/projects/acme/namespaces/gold');

@@ -21,6 +21,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from lakehouse.database import SCHEMA
 from lakehouse.naming import is_canonical_uuid
+from lakehouse.records.committed_files import CommittedFileRow
 from lakehouse.records.governed_objects import hold_standing
 
 
@@ -37,6 +38,7 @@ __all__ = [
     "TableEndedError",
     "file_pending",
     "forget_authors",
+    "known_to_hold_versions",
     "lower_marks",
     "manifest_digest",
     "pending_tables",
@@ -296,6 +298,18 @@ async def read_marks(session: AsyncSession, table_uuid: str) -> CommitMarks:
     """The table's marks."""
     found = await session.exec(select(CommitMarkRow).where(col(CommitMarkRow.table_uuid) == uuid.UUID(table_uuid)))
     return CommitMarks(refs={row.ref: row.version for row in found.all()})
+
+
+async def known_to_hold_versions(session: AsyncSession, table_uuids: Collection[uuid.UUID]) -> set[uuid.UUID]:
+    """Those of `table_uuids` that hold a version, or held one, by the database alone.
+
+    A table registered with its versions has marks from the start, and a commit through the catalog records its files shortly
+    before or after its version lands.
+    """
+    asked = func.unnest(literal(list(table_uuids), ARRAY(Uuid))).table_valued("table_uuid").render_derived()
+    marked = sa.exists().where(col(CommitMarkRow.table_uuid) == asked.c.table_uuid)
+    recorded = sa.exists().where(col(CommittedFileRow.table_uuid) == asked.c.table_uuid)
+    return set((await (await session.connection()).execute(sa.select(asked.c.table_uuid).where(marked | recorded))).scalars())
 
 
 async def raise_marks(session: AsyncSession, table_uuid: str, refs: Mapping[str, int]) -> None:

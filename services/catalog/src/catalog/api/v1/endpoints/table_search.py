@@ -1,15 +1,21 @@
-"""The search over every warehouse's tables, answering only those the caller may see."""
+"""The search over every warehouse's tables, and the figures of many tables, answering only those the caller may see."""
 
 from typing import Annotated, Final
 from uuid import UUID
 
-from fastapi import APIRouter, Query
-from pydantic import BaseModel
+from fastapi import APIRouter, Query, Request
+from pydantic import BaseModel, Field
 
-from catalog.api import table_pages
+from catalog.api import table_figures, table_pages
+from catalog.api.authz import decisions
 from catalog.api.authz.context import AuthzContextDep
-from catalog.api.dependencies import DatabaseDep, ResolverDep
+from catalog.api.authz.rungs import MOST_TABLES_IN_A_BATCH
+from catalog.api.dependencies import DatabaseDep, ResolverDep, StorageOptionsDep, app_wire
+from catalog.api.load_shed import Turns
 from catalog.api.pagination import ListingTokensDep, ListLimit
+from catalog.api.table_figures import TableFigures
+from catalog.core.identifiers import parse_identifier, require_names
+from catalog.schemas import RequestBody
 from catalog.services import table_search
 from catalog.services.table_search import SearchKey, TableSearch
 
@@ -18,6 +24,8 @@ management_router = APIRouter(prefix="/management/v1/tables", tags=["table-searc
 
 #: What this listing's page tokens are sealed for.
 _LISTING: Final = "tables-found"
+#: The name on `app.state` of this replica's turns at reading figures.
+TURNS_STATE: Final = "table_figures_turns"
 
 
 class FoundTableAnswer(BaseModel):
@@ -34,6 +42,44 @@ class TableSearchListing(BaseModel):
 
     tables: list[FoundTableAnswer]
     page_token: str | None = None
+
+
+class TablesNamed(RequestBody):
+    """The tables asked about, each by its full name (`<warehouse>$<namespace>$<table>`)."""
+
+    tables: list[str] = Field(min_length=1, max_length=MOST_TABLES_IN_A_BATCH)
+
+
+class TableFiguresListing(BaseModel):
+    """The figures of the tables asked about: one entry for each name, in the order asked."""
+
+    tables: list[TableFigures]
+
+
+@management_router.post("/figures", response_model_exclude_none=True)
+async def read_table_figures(
+    body: TablesNamed, *, request: Request, context: AuthzContextDep, database: DatabaseDep, resolver: ResolverDep, so: StorageOptionsDep
+) -> TableFiguresListing:
+    """The size, the number of rows and the last change of up to 100 tables.
+
+    `size` is what `GET /management/v1/table/{id}/size` answers for the table, and `rows` and `committed_at` are the `rows`
+    and `timestamp` of the newest version its history lists. They need `can_get_metadata` on the table. One the caller may
+    not see is answered `not_found`, as one that does not exist, and a table that cannot be read is answered `unreadable`:
+    neither fails the others. A store, a database or an authorization service that does not answer fails the request with
+    503. A replica serves one of these requests at a time while up to nine wait, and refuses one more 429 with
+    `Retry-After`.
+    """
+    named = {name: parse_identifier(name) for name in body.tables}
+    for segments in named.values():
+        require_names(segments)
+    # A caller who is not signed in takes no turn.
+    decisions.authorization(context)
+    async with app_wire(request, TURNS_STATE, Turns).taken():
+        if await request.is_disconnected():
+            # Nobody receives this answer: the client left while its request waited, and its tables are not read.
+            return TableFiguresListing(tables=[])
+        figures = await table_figures.figures_of(context, database, resolver, so=so, named=named)
+    return TableFiguresListing(tables=[figures[name] for name in body.tables])
 
 
 @management_router.get("", response_model_exclude_none=True)

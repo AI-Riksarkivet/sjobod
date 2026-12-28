@@ -63,7 +63,8 @@ class ResolvedTable(BaseModel):
     claim: TableRow | None = None
     #: The name names no table because its namespace does not exist.
     namespace_absent: bool = False
-    #: The backend's answer to a plain describe of the name. `None` when the name names no table.
+    #: The backend's answer to a plain describe of the name. `None` when the name names no table, or was resolved from its row
+    #: alone.
     described: DescribeTableResponse | None = None
 
     @property
@@ -454,6 +455,19 @@ class DoorTable:
         return _checked(
             lambda: open_resolved_dataset_unchecked(self.location, so, self.segments, version=None, branch=branch), partial(self.require_held_as, now)
         )
+
+    def open_before_held(self, so: StorageOptions) -> lance.LanceDataset:
+        """`open` of main without the check that the table is unchanged, for a caller that checks many tables at once. Blocking.
+
+        Security: answer nothing read through the handle, nor this call's error, until `require_held_as` has passed on a row
+        read after this returned. Until then the handle may be of a table the caller was not authorized for.
+
+        Raises:
+            TableNotFoundError: The name names no table, or no dataset can be read at its location.
+            InvalidTableStateError: The table declares a base the catalog did not allow.
+            ServiceUnavailableError: The store or the catalog's database did not answer.
+        """
+        return open_resolved_dataset(self.location, so, self.segments, judge=self._judge)
 
     def _opened(
         self,

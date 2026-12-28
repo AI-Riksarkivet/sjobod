@@ -3047,6 +3047,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/management/v1/tables/figures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Table Figures
+         * @description The size, the number of rows and the last change of up to 100 tables.
+         *
+         *     `size` is what `GET /management/v1/table/{id}/size` answers for the table, and `rows` and `committed_at` are the `rows`
+         *     and `timestamp` of the newest version its history lists. They need `can_get_metadata` on the table. One the caller may
+         *     not see is answered `not_found`, as one that does not exist, and a table that cannot be read is answered `unreadable`:
+         *     neither fails the others. A store, a database or an authorization service that does not answer fails the request with
+         *     503. A replica serves one of these requests at a time while up to nine wait, and refuses one more 429 with
+         *     `Retry-After`.
+         */
+        post: operations["ReadTableFigures"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/management/v1/trash/{kind}/{uuid}": {
         parameters: {
             query?: never;
@@ -10997,6 +11024,41 @@ export interface components {
             version?: number | null;
         };
         /**
+         * TableFigures
+         * @description What was read of one table. `size`, `rows` and `committed_at` are present only when `state` is `read`.
+         *
+         *     `rows` is absent also where Lance recorded no count. `state` is one of:
+         *
+         *     - `read`: the figures are main's latest version's.
+         *     - `declared`: the table holds no version, and the catalog knows of none it ever held.
+         *     - `unreadable`: the table exists and its figures cannot be read: its store refuses the catalog or is gone, its files are
+         *       damaged or gone, its warehouse is deactivated, or it changed during the request.
+         *     - `not_found`: no table has the name, or the caller may not see it. Also where a create, a drop or another change of the
+         *       name was left unfinished and the store that tells whether the name holds a table refuses the catalog or is gone.
+         */
+        TableFigures: {
+            /** Committed At */
+            committed_at?: string | null;
+            /** Name */
+            name: string;
+            /** Rows */
+            rows?: number | null;
+            size?: components["schemas"]["TableSize"] | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "read" | "declared" | "unreadable" | "not_found";
+        };
+        /**
+         * TableFiguresListing
+         * @description The figures of the tables asked about: one entry for each name, in the order asked.
+         */
+        TableFiguresListing: {
+            /** Tables */
+            tables: components["schemas"]["TableFigures"][];
+        };
+        /**
          * TableFileFormat
          * @description The data file version and row id setting that a writer's files must match.
          */
@@ -11115,6 +11177,14 @@ export interface components {
              * @description Version number
              */
             version: number;
+        };
+        /**
+         * TablesNamed
+         * @description The tables asked about, each by its full name (`<warehouse>$<namespace>$<table>`).
+         */
+        TablesNamed: {
+            /** Tables */
+            tables: string[];
         };
         /**
          * TagContents
@@ -18654,6 +18724,62 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TableSearchListing"];
+                };
+            };
+            /** @description Validation Error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    /** @description How many seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ReadTableFigures: {
+        parameters: {
+            query?: {
+                /** @description The separator used in the identifier. Must be `$`, the default; any other is refused with 400. */
+                delimiter?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TablesNamed"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TableFiguresListing"];
                 };
             };
             /** @description Validation Error */

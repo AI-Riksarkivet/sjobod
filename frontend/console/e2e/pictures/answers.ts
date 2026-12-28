@@ -9,6 +9,7 @@ import {
 	vectorFromArray,
 } from 'apache-arrow';
 import { accessGraph } from '../access-page';
+import { FIGURES_DOOR, tableFigures, tableSize } from '../table-figures';
 import { warehouse } from '../warehouse';
 import {
 	ALICE,
@@ -300,6 +301,16 @@ const estate: Answers = {
 	'GET /management/v1/tables': {
 		tables: everyTable.map(({ id }) => id),
 		protected: [TABLES.recordings.id],
+	},
+	[FIGURES_DOOR]: {
+		tables: everyTable.map((table) => {
+			const version = table.versions.length;
+			return tableFigures(table.id, {
+				rows: rowsAt(table, version),
+				size: tableSize(table.bytes, { inFiles: table.inFiles }),
+				at: table.versions[version - 1]?.at ?? '',
+			});
+		}),
 	},
 	'GET /management/v1/maintenance/due': {
 		tables: [due(TABLES.photos, 38), due(TABLES.captions, 31)],

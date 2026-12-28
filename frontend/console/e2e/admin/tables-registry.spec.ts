@@ -4,7 +4,7 @@ import { tableFromIPC, Type } from 'apache-arrow';
 import { mockMe, signIn, TOKEN } from './session';
 import { MOCK_CATALOG } from './ports';
 import { cellUnder } from '../table-cell';
-import { tableSize } from '../table-figures';
+import { FIGURES_DOOR, tableFigures, tableSize } from '../table-figures';
 import { warehouse } from '../warehouse';
 
 // A project's Tables page: the list with its labels, filters, sizes and sorting, and the form that declares a table or
@@ -284,31 +284,34 @@ test('the declare form is a dialog with labelled fields: it takes the focus, fla
 	await expect(toggle).toBeFocused();
 });
 
-/** Table `t<i>` has `i * 10` rows and `i * 1024` bytes, and some of the files of `t02` are of no known size. */
-const figureRoutes = (count: number): Record<string, unknown> => {
-	const routes: Record<string, unknown> = {};
-	for (let i = 1; i <= count; i += 1) {
-		const id = `db1%24t${String(i).padStart(2, '0')}`;
-		routes[`GET /management/v1/table/${id}/size`] = tableSize(i * 1024, { complete: i !== 2 });
-		routes[`GET /management/v1/table/${id}/history?limit=1`] = {
-			table: decodeURIComponent(id),
-			versions: [
-				{
-					version: i,
-					rows: i * 10,
-					timestamp: `2023-12-${String(i % 28 || 1).padStart(2, '0')}T10:00:00Z`,
-				},
-			],
-		};
-	}
-	return routes;
-};
+/** The figures of the tables `ids`: the i-th has `i * 10` rows and `i * 1024` bytes, and some of the second's files are
+ *  of no known size. The third holds no version yet, and the fourth cannot be read. */
+const figuresOf = (ids: readonly string[]): Record<string, unknown> => ({
+	[FIGURES_DOOR]: {
+		tables: ids.map((id, at) => {
+			const i = at + 1;
+			if (i === 3) return { name: id, state: 'declared' };
+			if (i === 4) return { name: id, state: 'unreadable' };
+			return tableFigures(id, {
+				rows: i * 10,
+				size: tableSize(i * 1024, { complete: i !== 2 }),
+				at: `2023-12-${String(i % 28 || 1).padStart(2, '0')}T10:00:00Z`,
+			});
+		}),
+	},
+});
+
+/** The tables of each request for figures. */
+const figuresAsked = async (page: Page): Promise<string[][]> =>
+	(await calls(page))
+		.filter((c) => FIGURES_DOOR.endsWith(` ${String(c.path)}`))
+		.map((c) => (c.body as { tables: string[] }).tables);
 
 test('the list shows each table’s rows, size and last change, 25 a page, read for the page shown and sortable by each', async ({
 	page,
 }) => {
 	const ids = Array.from({ length: 30 }, (_, i) => `db1$t${String(i + 1).padStart(2, '0')}`);
-	await seed(page, { 'GET /management/v1/tables': { tables: ids }, ...figureRoutes(30) });
+	await seed(page, { 'GET /management/v1/tables': { tables: ids }, ...figuresOf(ids) });
 	await page.goto('/projects/acme/tables');
 	const first = page.getByRole('link', { name: 't01', exact: true });
 	await expect(await cellUnder(page, first, 'Rows')).toHaveText('10');
@@ -316,20 +319,21 @@ test('the list shows each table’s rows, size and last change, 25 a page, read 
 	await expect(await cellUnder(page, first, 'Last change')).toHaveText('1 Dec 2023, 10:00');
 	const second = page.getByRole('link', { name: 't02', exact: true });
 	await expect(await cellUnder(page, second, 'Size')).toHaveText('at least 2 KiB');
-	// Only the sizes of the 25 tables on this page are read.
+	const declared = page.getByRole('link', { name: 't03', exact: true });
+	await expect(await cellUnder(page, declared, 'Rows')).toHaveText('—');
+	const unreadable = page.getByRole('link', { name: 't04', exact: true });
+	await expect(await cellUnder(page, unreadable, 'Rows')).toHaveText('Unavailable');
+	// One request reads the figures of the 25 tables on this page.
 	await expect(page.locator('tbody tr')).toHaveCount(25);
 	await expect(page.getByText('Page 1 of 2')).toBeVisible();
-	const sizesRead = async () =>
-		(await calls(page)).filter((c) => String(c.path).endsWith('/size')).map((c) => c.path);
-	await expect.poll(async () => (await sizesRead()).length).toBe(25);
-	expect(await sizesRead()).not.toContain('/management/v1/table/db1%24t26/size');
+	expect(await figuresAsked(page)).toEqual([ids.slice(0, 25)]);
 
 	// To sort by size the page must read the sizes of the other tables too.
 	await page.getByRole('button', { name: 'Size', exact: true }).click();
 	await page.getByRole('button', { name: 'Size', exact: true }).click();
 	await expect(page.locator('tbody tr').first()).toContainText('t30');
 	await expect(page.locator('tbody tr').first()).toContainText('30 KiB');
-	expect(new Set(await sizesRead()).size).toBe(30);
+	expect(await figuresAsked(page)).toEqual([ids.slice(0, 25), ids.slice(25)]);
 
 	// The address holds the order and the page.
 	await page.getByRole('button', { name: 'Next page' }).click();
@@ -339,27 +343,31 @@ test('the list shows each table’s rows, size and last change, 25 a page, read 
 	await expect(page.locator('tbody tr').first()).toContainText('t05');
 });
 
+test('a list whose figures the catalog is too busy to read asks for them again and shows them', async ({
+	page,
+}) => {
+	const list = { 'GET /management/v1/tables': { tables: ['db1$t01'] } };
+	await seed(page, {
+		...list,
+		[FIGURES_DOOR]: { status: 429, body: { detail: 'too many at once' } },
+	});
+	await page.goto('/projects/acme/tables');
+	await expect.poll(async () => (await figuresAsked(page)).length).toBe(1);
+	await seed(page, { ...list, ...figuresOf(['db1$t01']) });
+	const table = page.getByRole('link', { name: 't01', exact: true });
+	await expect(await cellUnder(page, table, 'Rows')).toHaveText('10');
+});
+
 test('a figure sort over more tables than it reads says so, and the tables it did not read say not read', async ({
 	page,
 }) => {
-	const routes: Record<string, unknown> = {};
-	const ids: string[] = [];
-	for (let i = 1; i <= 230; i += 1) {
-		const name = `t${String(i).padStart(3, '0')}`;
-		ids.push(`db1$${name}`);
-		routes[`GET /management/v1/table/db1%24${name}/size`] = tableSize(i * 1024);
-		routes[`GET /management/v1/table/db1%24${name}/history?limit=1`] = {
-			table: `db1$${name}`,
-			versions: [{ version: i, rows: i * 10, timestamp: '2023-12-01T10:00:00Z' }],
-		};
-	}
-	await seed(page, { 'GET /management/v1/tables': { tables: ids }, ...routes });
-	// The answers after `t150` are held back, so the reads for the sort are still running while the reader changes page.
+	const ids = Array.from({ length: 230 }, (_, i) => `db1$t${String(i + 1).padStart(3, '0')}`);
+	await seed(page, { 'GET /management/v1/tables': { tables: ids }, ...figuresOf(ids) });
+	// The last read for the sort is held back, so that it is still running while the reader changes page.
 	let release = (): void => {};
 	const held = new Promise<void>((resolve) => (release = resolve));
-	await page.route(/\/v1\/table\/db1%24t(\d{3})\/size$/, async (route) => {
-		const n = Number(/t(\d{3})\/size$/.exec(route.request().url())?.[1]);
-		if (n > 150) await held;
+	await page.route(/\/v1\/tables\/figures$/, async (route) => {
+		if (route.request().postData()?.includes('db1$t200')) await held;
 		await route.continue();
 	});
 	await page.goto('/projects/acme/tables');
@@ -378,14 +386,12 @@ test('a figure sort over more tables than it reads says so, and the tables it di
 	const last = page.getByRole('link', { name: 't230', exact: true });
 	await expect(await cellUnder(page, last, 'Size')).toHaveText('Not read');
 	await expect(await cellUnder(page, last, 'Rows')).toHaveText('Not read');
-	expect((await calls(page)).map((c) => c.path)).not.toContain(
-		'/management/v1/table/db1%24t230/size',
-	);
+	expect((await figuresAsked(page)).flat().toSorted()).toEqual(ids.slice(0, 200));
 });
 
 test('a search from a later page shows what it found, on its first page', async ({ page }) => {
 	const ids = Array.from({ length: 30 }, (_, i) => `db1$t${String(i + 1).padStart(2, '0')}`);
-	await seed(page, { 'GET /management/v1/tables': { tables: ids }, ...figureRoutes(30) });
+	await seed(page, { 'GET /management/v1/tables': { tables: ids }, ...figuresOf(ids) });
 	await page.goto('/projects/acme/tables');
 	await page.getByRole('button', { name: 'Next page' }).click();
 	await expect(page.getByText('Page 2 of 2')).toBeVisible();
