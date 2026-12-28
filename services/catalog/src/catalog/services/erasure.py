@@ -12,8 +12,8 @@ old values of a retyped or dropped column, and drops the user indexes (ADR 0163)
 5. checks every version that is left;
 6. lists the tables that were derived from this one.
 
-Rows hidden by a deletion vector, the old values of a column that was retyped or dropped, and keys in an index count as the
-subject's data, although no query returns them. Whatever cannot be read counts as not erased.
+Rows hidden by a deletion vector, the old values of a column that was retyped or dropped, keys in an index, and the filter of
+a delete that names the subject count as the subject's data, although no query returns them. Whatever cannot be read counts as not erased.
 
 Some files can stay behind unreported: Lance's cleanup misses transaction and deletion files newer than the oldest
 version it keeps, and files younger than 7 days that no version uses. Maintenance's orphan check deletes those later.
@@ -33,13 +33,14 @@ from lance_namespace import InvalidInputError, ServiceUnavailableError, Unsuppor
 from pydantic import BaseModel, ConfigDict, Field
 
 from catalog.core.blobs import EXTERNAL_KIND, blob_descriptors, holds_blob
-from catalog.core.expression_bounds import Built, refuse_unbounded_expressions
+from catalog.core.expression_bounds import Built, refuse_unbounded_expressions, share_a_value
 from catalog.core.expression_reads import matching_rows, rows_a_batch_building
 from catalog.core.lance_refusals import ROW_COLUMNS, caller_sql
 from catalog.core.scan_bounds import columns_at, row_width, rows_a_batch
 from catalog.core.version_retention import MAIN_BRANCH, recorded_branch
 from catalog.services.erasure_columns import ColumnMissingError, OldColumns, OldValues
 from lakehouse.lancekit import branch_layout
+from lakehouse.lancekit.absence import reads_as_absent
 from lakehouse.lancekit.base_refs import normalise
 from lakehouse.lancekit.features import describe_gc_unsupported_flags, manifest_feature_flags
 from lakehouse.process.supervision import is_fault
@@ -152,8 +153,9 @@ class ErasureReport(BaseModel):
         default_factory=list,
         description=(
             "The versions that still have the subject's data, in visible rows, in deleted rows, in a column that was retyped, renamed or "
-            "dropped, or in an index, or that cannot be proved free of it, because they could not be read or have too many old columns "
-            "to try. Each is `<ref>@<version>`, with `main` for main. The erasure is not complete while there are any."
+            "dropped, in an index, or in the filter of the delete that made the version, or that cannot be proved free of it, because they "
+            "could not be read or have too many old columns to try. Each is `<ref>@<version>`, with `main` for main. The erasure is not "
+            "complete while there are any."
         ),
     )
     unasked_columns: list[str] = Field(
@@ -429,6 +431,10 @@ def _judge_head(report: ErasureReport, history: _History, *, ref: str | None, pr
         report.surfaces.append(SurfaceResult(surface=delete, outcome="failed", detail=owed))
         report.surfaces.extend(SurfaceResult(surface=surface, outcome="skipped", detail=_UNJUDGED) for surface in (compact, index))
         return None
+    if verdict is _Verdict.RECORDED:
+        report.surfaces.append(SurfaceResult(surface=delete, outcome="failed", detail=owed))
+        report.surfaces.extend(SurfaceResult(surface=surface, outcome="clean") for surface in (compact, index))
+        return None
     report.surfaces.append(SurfaceResult(surface=delete, outcome="clean"))
     if verdict in {_Verdict.HIDDEN, _Verdict.REPLACED}:
         report.surfaces.append(SurfaceResult(surface=compact, outcome="failed", detail=owed))
@@ -573,13 +579,15 @@ def _verify(report: ErasureReport, history: _History, *, first_listing: Mapping[
 class _Verification(BaseModel):
     """What the final check found. Versions are named `<ref>@<version>`."""
 
-    #: Every version that counts as having the subject's data. The next three fields are parts of it.
+    #: Every version that counts as having the subject's data. The next four fields are parts of it.
     residual: list[str] = Field(default_factory=list)
     unreadable: list[str] = Field(default_factory=list)
     #: Those where the data is still in the data files and no query returns it.
     hidden: list[str] = Field(default_factory=list)
     #: Those where only an index can still have the subject's keys.
     indexed: list[str] = Field(default_factory=list)
+    #: Those where only the filter of the delete that made them names the subject.
+    recorded: list[str] = Field(default_factory=list)
     #: Versions with missing data files that do not have the subject's data.
     dangling: list[str] = Field(default_factory=list)
     #: `ErasureReport.unasked_columns` and `absent_columns`.
@@ -619,6 +627,7 @@ class _Verdict(StrEnum):
     HIDDEN = "hidden"
     REPLACED = "replaced"
     INDEXED = "indexed"
+    RECORDED = "recorded"
     CLEAN = "clean"
     DANGLING = "dangling"
     UNREADABLE = "unreadable"
@@ -650,6 +659,10 @@ _OWED: Final[frozendict[_Verdict, str]] = frozendict(
         _Verdict.INDEXED: (
             "keeps index segments nothing proves free of the subject, and a segment committed since the obligation was recorded is never "
             "proof: the job drops every user index, and rebuilds them once the obligation is released"
+        ),
+        _Verdict.RECORDED: (
+            "was made by a delete whose filter names the subject, and a version keeps the filter of the delete that made it: the job commits "
+            "once more on this ref, by updating one row for example, so that the version can be deleted"
         ),
     }
 )
@@ -683,6 +696,8 @@ def _versions_still_matching(history: _History, refs: Sequence[str | None], pred
                 found.hidden.append(name)
             if verdict is _Verdict.INDEXED:
                 found.indexed.append(name)
+            if verdict is _Verdict.RECORDED:
+                found.recorded.append(name)
     return found
 
 
@@ -693,7 +708,7 @@ def _unread(exc: BaseException) -> _Finding:
 
 
 def _probe(reference: _Reference, history: _History, predicate: _Predicate) -> _Finding:
-    """Check one version: its data, fragment by fragment if it cannot be read whole, its old columns, and its indexes."""
+    """Check one version: its data, fragment by fragment if it cannot be read whole, its old columns, its indexes, and what made it."""
     try:
         handle, head = history.cold.checkout_version(reference), history.head(reference[0])
     except Exception as exc:  # noqa: BLE001
@@ -742,7 +757,15 @@ def _probe(reference: _Reference, history: _History, predicate: _Predicate) -> _
         )
     if verdict is None:
         verdict = _Verdict.DANGLING if old.lost else _Verdict.CLEAN
-    return _probe_indexes(reference, handle, history, verdict=verdict).model_copy(update={"old": old})
+    return _probe_beside_the_data(reference, handle, history, predicate=predicate, verdict=verdict).model_copy(update={"old": old})
+
+
+def _probe_beside_the_data(reference: _Reference, handle: lance.LanceDataset, history: _History, *, predicate: _Predicate, verdict: _Verdict) -> _Finding:
+    """Check the indexes of a version whose data gave `verdict`, then the delete that made it."""
+    finding = _probe_indexes(reference, handle, history, verdict=verdict)
+    if finding.verdict not in {_Verdict.CLEAN, _Verdict.DANGLING}:
+        return finding
+    return _probe_the_delete(reference, handle, predicate, verdict=finding.verdict)
 
 
 def _probe_indexes(reference: _Reference, handle: lance.LanceDataset, history: _History, *, verdict: _Verdict) -> _Finding:
@@ -753,6 +776,27 @@ def _probe_indexes(reference: _Reference, handle: lance.LanceDataset, history: _
         log.warning("erasure_verify_indices_failed", extra={"reference": _name(reference), "error_type": type(exc).__name__})
         return _unread(exc)
     return _Finding(verdict=_Verdict.INDEXED if unproved else verdict)
+
+
+def _probe_the_delete(reference: _Reference, handle: lance.LanceDataset, predicate: _Predicate, *, verdict: _Verdict) -> _Finding:
+    """Check the filter of the delete that made a version whose data and indexes gave `verdict`.
+
+    Lance keeps that filter in the version's manifest and its transaction file (pylance 15.0.0), so a row that was deleted by
+    name leaves the name there. No other operation keeps a caller's filter.
+    """
+    try:
+        transaction = handle.read_transaction(reference[1])
+    except BaseException as exc:
+        if not is_fault(exc):
+            raise
+        if reads_as_absent(exc):
+            return _Finding(verdict=verdict)
+        log.warning("erasure_verify_transaction_failed", extra={"reference": _name(reference), "error_type": type(exc).__name__})
+        return _unread(exc)
+    made_by = transaction.operation if transaction is not None else None
+    if isinstance(made_by, lance.LanceOperation.Delete) and share_a_value(made_by.predicate, predicate.sql, columns=predicate.built.copies):
+        return _Finding(verdict=_Verdict.RECORDED)
+    return _Finding(verdict=verdict)
 
 
 def _unproved_segments(handle: lance.LanceDataset, history: _History, *, data_clean: bool) -> list[str]:
@@ -1003,6 +1047,8 @@ class _Account(BaseModel):
     unrewritten_heads: list[str] = Field(default_factory=list)
     #: Heads where only an index can still have the subject's keys.
     unindexed_heads: list[str] = Field(default_factory=list)
+    #: Heads made by a delete whose filter names the subject.
+    recorded_heads: list[str] = Field(default_factory=list)
     #: Versions kept because a ref was not cleaned up, and those refs.
     unreclaimed: list[str] = Field(default_factory=list)
     unreclaimed_refs: set[str] = Field(default_factory=set)
@@ -1020,6 +1066,7 @@ class _Account(BaseModel):
             self.heads
             or self.unrewritten_heads
             or self.unindexed_heads
+            or self.recorded_heads
             or self.held_by_retention
             or self.unreclaimed
             or self.unexplained
@@ -1044,7 +1091,7 @@ def _account(found: _Verification, history: _History, *, forks: Mapping[str, _Re
         except Exception:  # noqa: BLE001 — already reported as `unlisted`
             is_head = False
         if is_head:
-            (account.unrewritten_heads if name in found.hidden else account.unindexed_heads if name in found.indexed else account.heads).append(name)
+            _heads_like(name, found, account).append(name)
             continue
         held = _holders(reference, history, forks, tags=tags)
         named |= held.tags
@@ -1085,13 +1132,15 @@ def _verify_detail(found: _Verification, account: _Account) -> str:
 
 def _found_detail(found: _Verification) -> list[str]:
     """Say what is left."""
-    answering = [version for version in found.residual if version not in {*found.unreadable, *found.hidden, *found.indexed}]
+    answering = [version for version in found.residual if version not in {*found.unreadable, *found.hidden, *found.indexed, *found.recorded}]
     parts = [f"{answering} still answer this predicate"] if answering else []
     if found.hidden:
         where = "in deleted rows or in a column that was retyped, renamed or dropped, or cannot be proved free of it"
         parts.append(f"{found.hidden} still hold the subject's data {where}")
     if found.indexed:
         parts.append(f"{found.indexed} keep index segments no fresh build over clean data made, so their keys may hold the subject")
+    if found.recorded:
+        parts.append(f"{found.recorded} keep the filter of the delete that made them, which names the subject")
     if found.unreadable:
         parts.append(f"{found.unreadable} could not be read")
     if found.unlisted:
@@ -1103,6 +1152,15 @@ def _found_detail(found: _Verification) -> list[str]:
     if found.late:
         parts.append(f"{found.late} appeared during the verification: verify again")
     return parts
+
+
+def _heads_like(name: str, found: _Verification, account: _Account) -> list[str]:
+    """The list of the heads that keep the subject's data the way this one does."""
+    if name in found.hidden:
+        return account.unrewritten_heads
+    if name in found.indexed:
+        return account.unindexed_heads
+    return account.recorded_heads if name in found.recorded else account.heads
 
 
 def _account_detail(account: _Account) -> list[str]:
@@ -1118,6 +1176,8 @@ def _account_detail(account: _Account) -> list[str]:
         parts.append(f"{account.unrewritten_heads} are heads whose rewrite did not take the subject's fragments: see their compact surfaces")
     if account.unindexed_heads:
         parts.append(f"{account.unindexed_heads} are heads whose index segments no fresh build over clean data made: see their index surfaces")
+    if account.recorded_heads:
+        parts.append(f"{account.recorded_heads} are heads made by a delete whose filter names the subject: the job commits once more there, then verify again")
     if account.unreclaimed:
         parts.append(f"{account.unreclaimed} remain because the reclaim of {sorted(account.unreclaimed_refs)} did not run: see their history surfaces")
     if account.unexplained:

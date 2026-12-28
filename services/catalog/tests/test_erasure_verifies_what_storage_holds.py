@@ -1577,6 +1577,17 @@ def _tagged_after_a_plain_delete(root: Path, catalog_pool: Database) -> LanceNam
     return ns
 
 
+def _deleted_by_name(condition: str) -> Callable[[Path, Database], LanceNamespace]:
+    """The subject's row, alone in its data file, was deleted by `condition`, and that delete made the newest version."""
+
+    def build(root: Path, catalog_pool: Database) -> LanceNamespace:
+        ns = _table(root, rows("bob"), rows(_IDENTIFIER), catalog_pool=catalog_pool)
+        open_by_name(ns, StorageOptions(), _TABLE_ID).delete(condition)
+        return ns
+
+    return build
+
+
 @pytest.mark.parametrize(
     ("build", "compacts", "expected"),
     [
@@ -1607,6 +1618,10 @@ def _tagged_after_a_plain_delete(root: Path, catalog_pool: Database) -> LanceNam
         pytest.param(_indexed("BTREE"), True, (True, True, [], []), id="a-btree-indexed-column"),
         pytest.param(_indexed("BITMAP"), True, (True, True, [], []), id="a-bitmap-indexed-column"),
         pytest.param(_tagged_before_the_subject_arrived, True, (True, True, [], []), id="a-tag-over-an-indexed-version-the-subject-never-touched"),
+        pytest.param(
+            _deleted_by_name(f"pii = '{_IDENTIFIER}'"), True, (False, False, [], ["history:main", "main", "verify"]), id="the-filter-of-the-newest-delete"
+        ),
+        pytest.param(_deleted_by_name("pii <> 'bob'"), True, (True, True, [], []), id="a-newest-delete-that-names-someone-else"),
         pytest.param(_tagged_after_a_plain_delete, True, (False, False, ["pinned_by"], ["verify"]), id="a-tag-over-an-earlier-plain-delete"),
         pytest.param(_tagged_over_a_stale_index_segment, True, (False, False, ["pinned_by"], ["verify"]), id="a-tag-over-a-stale-index-segment"),
         pytest.param(_external_payloads, True, (False, False, ["external_base"], []), id="an-external-payload"),
