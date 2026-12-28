@@ -86,6 +86,7 @@ from lakehouse.events.control_events import CatalogControlEvent, ControlUuids
 from lakehouse.events.lineage_events import DatasetUuids
 from lakehouse.governed import fga_ids
 from lakehouse.naming import CATALOG_DELIMITER
+from lakehouse.process.log_handler import said
 from lakehouse.records import trash
 from lakehouse.records.trash import TrashRecord
 
@@ -1129,7 +1130,7 @@ class _Undrop:
             with suppress(TableNotFoundError):
                 await run_in_threadpool(native.call, self._ns, "deregister_table", DeregisterTableRequest(id=parse_identifier(record.id)))
         except Exception as exc:  # noqa: BLE001 — the refusal is what the caller hears; a table left registered is restored
-            log.error("undrop_refused_not_undone", extra={"table": record.id, "error": f"{type(exc).__name__}: {exc}"[:300]})
+            log.error("undrop_refused_not_undone", extra={"table": record.id, "error": said(exc)})
             return False
         return True
 
@@ -1144,7 +1145,7 @@ class _Undrop:
                 with suppress(NamespaceNotFoundError):
                     await run_in_threadpool(native.call, self._ns, "drop_namespace", DropNamespaceRequest(id=parse_identifier(record.id)))
             except Exception as exc:  # noqa: BLE001 — the refusal is what the caller hears; a namespace left standing is restored
-                log.error("undrop_refused_not_undone", extra={"namespace": record.id, "error": f"{type(exc).__name__}: {exc}"[:300]})
+                log.error("undrop_refused_not_undone", extra={"namespace": record.id, "error": said(exc)})
                 return False
             self._restored.remove(record.uuid)
         return True
@@ -1208,7 +1209,7 @@ class _Undrop:
                 await trashing.confirm_undrop(session, restored, by=self._by)
                 await trashing.withdraw_step(session, rest, step="undrop", by=self._by)
         except Exception as exc:  # noqa: BLE001 — the undrop's own failure is what its caller hears; the claims are settled by the catalog
-            log.warning("undrop_claims_left", extra={"undrop": self._by, "error": f"{type(exc).__name__}: {exc}"[:300]})
+            log.warning("undrop_claims_left", extra={"undrop": self._by, "error": said(exc)})
 
     async def finish[T](self, *, owe: Callable[[AsyncSession], Awaitable[T]]) -> T:
         """Mark the whole subtree as live, and record the undrop's event in the same transaction.

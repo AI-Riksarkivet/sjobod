@@ -34,6 +34,7 @@ from lakehouse.governed import fga_ids
 from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
 from lakehouse.governed.door_caller import caller_subject
 from lakehouse.governed.fga_reads import CHECKS_PER_BATCH
+from lakehouse.process.log_handler import said
 
 
 log = logging.getLogger(__name__)
@@ -257,7 +258,7 @@ async def _page(request: Request, settings: Settings, bus: Bus, *, wanted: _Filt
         page = await bus.read(STREAM, settings.lineage_topic, after=since or 0, limit=limit, oldest=since == 0)
     except BusUnavailableError as exc:
         _unreadable.add(1)
-        log.warning("commit_feed_unreadable", extra={"error": str(exc)[:300]})
+        log.warning("commit_feed_unreadable", extra={"error": said(exc)})
         raise ServiceUnavailableError("the commit topic's stream could not be read") from exc
     verdicts = app_wire(request, VERDICTS_STATE, Verdicts)
     verify = _verifier(request, settings)

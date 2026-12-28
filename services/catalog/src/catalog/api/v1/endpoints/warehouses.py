@@ -101,6 +101,7 @@ from lakehouse.governed import fga_ids, fga_writes
 from lakehouse.governed.door_caller import caller_subject
 from lakehouse.naming import ANONYMOUS, CATALOG_DELIMITER, CONTROL_ID_RE
 from lakehouse.problems.ns_errors import PartiallyAppliedError, status_for
+from lakehouse.process.log_handler import said
 from lakehouse.records import trash, warehouse_records
 from lakehouse.records.table_rows import TableRow
 from lakehouse.records.trash import TrashRecord
@@ -369,7 +370,7 @@ async def _withdraw(database: Database, warehouse_id: str, attempt: str) -> None
         async with database.filing() as session:
             withdrawn = await warehouses.withdraw_hold(session, warehouse_id, attempt)
     except Exception as exc:  # noqa: BLE001 — the create's own failure is what the caller is told
-        log.warning("warehouse_claim_not_withdrawn", extra={"warehouse": warehouse_id, "error": str(exc)[:300]})
+        log.warning("warehouse_claim_not_withdrawn", extra={"warehouse": warehouse_id, "error": said(exc)})
         return
     if not withdrawn:
         # Every create refused before it held the row ends here.

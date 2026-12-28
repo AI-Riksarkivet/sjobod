@@ -118,6 +118,7 @@ from lakehouse.governed.door_caller import caller_subject
 from lakehouse.lancekit.features import CREATE_FORMAT, table_file_format
 from lakehouse.naming import uuid_of
 from lakehouse.problems.ns_errors import PartiallyAppliedError
+from lakehouse.process.log_handler import said
 from lakehouse.records import maintenance_outcomes, trash
 from lakehouse.records import table_rows as lakehouse_table_rows
 from lakehouse.records.table_rows import TableRow
@@ -471,7 +472,7 @@ async def _filed_or_undone(
             try:
                 await undo()
             except Exception as undo_exc:  # noqa: BLE001 — the refusal is the answer; what the undo left is logged for the operator
-                log.error("unfiled_change_not_undone", extra={"door": door, "target": target, "error": f"{type(undo_exc).__name__}: {undo_exc}"[:300]})
+                log.error("unfiled_change_not_undone", extra={"door": door, "target": target, "error": said(undo_exc)})
             raise
         yield filing
 
@@ -1078,7 +1079,7 @@ async def _admit_or_detach(
         try:
             await registering.detach_the_registration(registration, owed)
         except Exception as undo_exc:
-            log.error("register_refusal_compensation_failed", extra={"table": table_id, "error": str(undo_exc)})
+            log.error("register_refusal_compensation_failed", extra={"table": table_id, "error": said(undo_exc)})
             raise PartiallyAppliedError(
                 f"the dataset at {table_id} was refused ({refusal}) but its registration could not be detached",
                 extensions={
@@ -1107,7 +1108,7 @@ async def _record_or_take_back(registration: registering.Registration, admission
         try:
             await registering.deregister(registration)
         except Exception as undo_exc:  # noqa: BLE001 — the catalog's undo detaches a name that still resolves
-            log.error("register_refusal_compensation_failed", extra={"table": registration.id, "error": str(undo_exc)})
+            log.error("register_refusal_compensation_failed", extra={"table": registration.id, "error": said(undo_exc)})
         raise kept.failure from kept
     except Exception:
         await _detach_and_take_back(registration, admission.owed, context=context, reason="refused")
@@ -1382,7 +1383,7 @@ async def _undrop_undone(ns: LanceNamespace, database: Database, *, claimed: _Cl
         async with database.writing() as session:
             await trashing.withdraw_step(session, [claimed.table], step="undrop", by=claimed.by)
     except Exception as exc:  # noqa: BLE001 — what stopped the undrop is what the caller hears; the claim left standing is the catalog's to settle
-        log.error("undrop_refused_not_undone", extra={"table": claimed.canonical, "error": f"{type(exc).__name__}: {exc}"[:300]})
+        log.error("undrop_refused_not_undone", extra={"table": claimed.canonical, "error": said(exc)})
         return False
     return True
 
