@@ -583,6 +583,7 @@ class DoorTable:
 
         Raises:
             UnidentifiedTableError: No row holds the table's location.
+            TableChangedError: The table ended while the request was served.
             ServiceUnavailableError: The database or the store did not answer.
         """
         if self._declaration is not None and self._declaration.inputs:
@@ -591,7 +592,10 @@ class DoorTable:
             )
             self._declaration.declare_from_thread(output)
         if self._file_commit is not None:
-            self._file_commit(self._resolved.require_uuid(), location=self.location)
+            try:
+                self._file_commit(self._resolved.require_uuid(), location=self.location)
+            except commit_rows.TableEndedError as exc:
+                raise self._ended() from exc
 
     def record_author(self, transaction_uuid: str, *, version: int, ref: str, author: str, manifest: str | None) -> bool:
         """Record the caller this door authenticated as the author of a commit. Blocking.
@@ -612,21 +616,24 @@ class DoorTable:
             UnidentifiedTableError: No row holds the table's location.
             commit_rows.InvalidTransactionUuidError: The transaction names no canonical uuid.
             commit_rows.AuthorRecordedError: The transaction is recorded at the version for another commit.
-            commit_rows.TableEndedError: The table ended while the request was served.
+            TableChangedError: The table ended while the request was served.
             ServiceUnavailableError: The catalog's database did not answer.
         """
-        return self._database.file_blocking(
-            partial(
-                commit_rows.record_author,
-                table_uuid=self._resolved.require_uuid(),
-                transaction_uuid=transaction_uuid,
-                version=version,
-                ref=ref,
-                author=author,
-                manifest=manifest,
-                originator=self._originator,
+        try:
+            return self._database.file_blocking(
+                partial(
+                    commit_rows.record_author,
+                    table_uuid=self._resolved.require_uuid(),
+                    transaction_uuid=transaction_uuid,
+                    version=version,
+                    ref=ref,
+                    author=author,
+                    manifest=manifest,
+                    originator=self._originator,
+                )
             )
-        )
+        except commit_rows.TableEndedError as exc:
+            raise self._ended() from exc
 
     def forget_author(self, transaction_uuid: str, *, version: int) -> None:
         """Delete the author recorded for a commit, once the commit is known not to have landed. Blocking.
