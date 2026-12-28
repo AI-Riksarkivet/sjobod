@@ -99,7 +99,7 @@ def _ids(uri: str) -> list[int]:
         ),
         pytest.param(
             _PRICES,
-            ["price = get_field()", "CAST(price AS DECIMAL(8, -3)) = 1000"],
+            ["price = get_field()", "CAST(price AS DECIMAL(8, -3)) = 1000", "nullif(price, ) 'n"],
             "",
             "price = 8.55",
             [0],

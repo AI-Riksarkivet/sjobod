@@ -29,7 +29,7 @@ __all__ = ["merge_schema", "misses_cast_values", "refuse_misread_expressions"]
 
 
 _NOT_WHOLE: Final = (
-    "is not one whole expression: Lance runs the part it can read and ignores the rest. Join conditions with AND or OR, and close each bracket once"
+    "is not one whole expression: Lance runs the part it can read and ignores the rest. Join conditions with AND or OR, and close each bracket and quote once"
 )
 _DISTINCT: Final = "holds IS DISTINCT FROM before an AND or OR, which Lance reads as part of the value compared with: put `a IS DISTINCT FROM b` in brackets"
 _TWO_LISTS: Final = (
@@ -637,7 +637,9 @@ def _planner() -> lance.LanceDataset:
 
 
 def _ends_early(sql: str) -> bool:
-    """Whether Lance's parser stops before the end of the text: it reads the same text in brackets only when it is whole.
+    """Whether the text is not one whole expression: it leaves a quote open, or Lance's parser stops before its end.
+
+    Lance reads the same text in brackets only when it is whole.
 
     Raises:
         _MisreadError: Lance panics on the text.
@@ -645,7 +647,7 @@ def _ends_early(sql: str) -> bool:
     try:
         _ = _planner().scanner(columns={"x": f"({sql})"}).projected_schema
     except (ValueError, OSError) as error:
-        return "Error parsing statement" in str(error)
+        return any(stopped in str(error) for stopped in ("Error parsing statement", "Error tokenizing statement"))
     except BaseException as error:
         if not is_panic(error):
             raise
