@@ -46,6 +46,7 @@ from lakehouse.governed import fga_ids
 from lakehouse.governed.signing_key import SigningKeyUnavailableError
 from lakehouse.governed.subjects import is_person_subject
 from lakehouse.naming import is_safe_project
+from lakehouse.process.log_handler import said
 
 
 log = logging.getLogger(__name__)
@@ -595,7 +596,7 @@ class BaseLineageEmitter:
         try:
             return await self._project_resolver(warehouse_id)
         except Exception as exc:  # noqa: BLE001 — the write has committed and must be answered
-            log.warning("lineage_project_unresolved", extra={"warehouse": warehouse_id, "error": str(exc)[:300]})
+            log.warning("lineage_project_unresolved", extra={"warehouse": warehouse_id, "error": said(exc)})
             return None
 
     async def emit_create(
@@ -625,11 +626,11 @@ class BaseLineageEmitter:
             # `catalog.api.signing_gate` refuses writes while the key is missing, so it was lost during this one. The commit
             # reconcile announces the write once the key is back.
             self._undelivered.withheld("derive")
-            log.warning("lineage_emit_withheld_underived", extra={"operation": operation, "table": table_id, "error": str(exc)})
+            log.warning("lineage_emit_withheld_underived", extra={"operation": operation, "table": table_id, "error": said(exc)})
             return
         except ValidationError as exc:
             self._undelivered.withheld("unbuilt")
-            log.error("lineage_emit_unbuilt", extra={"operation": operation, "table": table_id, "error": str(exc)[:300]}, exc_info=exc)
+            log.error("lineage_emit_unbuilt", extra={"operation": operation, "table": table_id, "error": said(exc)}, exc_info=exc)
             return
         commit = provenance_commit(table_id=table_id, author=author, version=version, operation=operation, fields=fields)
         await self._send(event, operation=operation, table_id=table_id, commit=commit)

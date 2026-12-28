@@ -65,7 +65,7 @@ from lakehouse.governed import fga_ids, fga_reads, fga_writes
 from lakehouse.governed.signing_key import SigningKeyUnavailableError
 from lakehouse.lancekit.absence import reads_as_absent
 from lakehouse.lancekit.lance_session import open_dataset
-from lakehouse.process.log_handler import bounded
+from lakehouse.process.log_handler import said
 from lakehouse.records import table_rows, trash, warehouse_records
 from lakehouse.storage.options import StorageOptions
 
@@ -274,7 +274,7 @@ class Announcer:
             async with self._database.writing() as session:
                 await events_owed.delete_filing(session, filing_id, event_ids=untried)
         except Exception as exc:  # noqa: BLE001 — the change is made, and the relay settles what is left
-            log.warning("event_owed_filing_unsettled", extra={"filing": str(filing_id), "error": bounded(f"{type(exc).__name__}: {exc}")})
+            log.warning("event_owed_filing_unsettled", extra={"filing": str(filing_id), "error": said(exc)})
 
     async def _filed_row(self, announcement: Announcement, *, door: str, target: str, key: str) -> tuple[_FiledAs, tuple[OwedEvent, dict[str, object]] | None]:
         """How `announcement` is filed, and the row to write for it, if any.
@@ -404,7 +404,7 @@ class Announcer:
                 left += self._unjudged(filing, exc)
                 continue
             except ServiceUnavailableError as exc:
-                log.warning("events_relay_judging_stopped", extra={"filing": str(filing.filing), "error": bounded(f"{type(exc).__name__}: {exc}")})
+                log.warning("events_relay_judging_stopped", extra={"filing": str(filing.filing), "error": said(exc)})
                 return FilingsSettled(judged=judged, unlanded=unlanded, left=left, unreadable=unreadable, owed=owed, next=following, interrupted=True)
             except Exception as exc:  # noqa: BLE001 — one bad filing must not stop those after it
                 left += self._unjudged(filing, exc)
@@ -740,7 +740,7 @@ class Filing:
             async with self._announcer.database.writing() as session:
                 await events_owed.delete_filing(session, self._filing, event_ids=untried)
         except Exception as exc:  # noqa: BLE001 — the caller is told the refusal, and the relay settles what is left
-            log.warning("event_owed_filing_unsettled", extra={"filing": str(self._filing), "error": bounded(f"{type(exc).__name__}: {exc}")})
+            log.warning("event_owed_filing_unsettled", extra={"filing": str(self._filing), "error": said(exc)})
 
     def of(self, announcement: Announcement) -> Announcement:
         """`announcement` under the id it is sent with, an earlier request's if that one filed the same change."""
@@ -767,7 +767,7 @@ class Filing:
                 async with self._announcer.database.writing() as session:
                     await events_owed.delete_filing(session, self._filing, event_ids=[filed.silent])
             except Exception as exc:  # noqa: BLE001 — the change is made, and the relay deletes the row
-                log.warning("event_owed_filing_unsettled", extra={"filing": str(self._filing), "error": bounded(f"{type(exc).__name__}: {exc}")})
+                log.warning("event_owed_filing_unsettled", extra={"filing": str(self._filing), "error": said(exc)})
             return
         if filed is not None and filed.event is None:
             return
@@ -776,7 +776,7 @@ class Filing:
         try:
             owed = await self._announcer.mark_sent(filed.event if filed is not None else None, sent)
         except Exception as exc:  # the change is made, so the request does not fail
-            log.warning("event_owed_not_marked", extra={"filing": str(self._filing), "error": bounded(f"{type(exc).__name__}: {exc}")}, exc_info=exc)
+            log.warning("event_owed_not_marked", extra={"filing": str(self._filing), "error": said(exc)}, exc_info=exc)
             return
         await self._announcer.publish(owed)
 

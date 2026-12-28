@@ -123,7 +123,7 @@ class OwedControlEmitter:
             owed = self._signed(event)
         except Exception as exc:
             self._undelivered.withheld("unsigned")
-            log.warning("control_emit_withheld_unsigned", extra={"action": event.action, "event_id": event.event_id, "error": bounded(str(exc))}, exc_info=exc)
+            log.warning("control_emit_withheld_unsigned", extra={"action": event.action, "event_id": event.event_id, "error": said(exc)}, exc_info=exc)
             return
         self._count(owed, await self._publisher.owe(owed))
 

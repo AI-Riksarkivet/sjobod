@@ -40,7 +40,7 @@ from lakehouse.events.signing import (
 )
 from lakehouse.governed.secrets import SecretStore
 from lakehouse.governed.signing_key import SIGNING_STATE, SigningKeyHolder, published_key_fetch
-from lakehouse.process.log_handler import bounded
+from lakehouse.process.log_handler import bounded, said
 
 
 log = logging.getLogger(__name__)
@@ -280,7 +280,7 @@ async def _relay_one(relay: _Relay, owed: OwedEvent) -> _Outcome:
     try:
         await _check(relay, owed)
     except KeySourceUnavailableError as exc:
-        log.warning("events_relay_keys_unavailable", extra={"event_id": bounded(owed.event_id), "error": bounded(str(exc))})
+        log.warning("events_relay_keys_unavailable", extra={"event_id": bounded(owed.event_id), "error": said(exc)})
         return _Outcome(stop=True)
     except ValidationError as exc:
         return _Outcome(refused=await _refuse(relay, owed, reason="invalid", detail=f"{exc.error_count()} errors: {exc.errors()[0]['msg']}"))
@@ -297,7 +297,7 @@ async def _relay_one(relay: _Relay, owed: OwedEvent) -> _Outcome:
         # The stream holds another event under this row's id.
         return _Outcome(refused=await _refuse(relay, owed, reason="duplicate", detail=str(exc)))
     except (TimeoutError, BusUnavailableError) as exc:
-        log.warning("events_relay_publish_failed", extra={"event_id": bounded(owed.event_id), "error": bounded(f"{type(exc).__name__}: {exc}")})
+        log.warning("events_relay_publish_failed", extra={"event_id": bounded(owed.event_id), "error": said(exc)})
         return _Outcome(stop=True)
     async with relay.database.writing() as session:
         await events_owed.mark_sent(session, [owed.event_id])
@@ -350,7 +350,7 @@ async def _judged(ctx: Tick, database: Database) -> FilingsSettled:
     try:
         settled = await announcer.settle_left(lease_seconds=announcement_intents.LEASE.total_seconds(), after=resume.next)
     except ServiceUnavailableError as exc:
-        log.warning("events_relay_judging_stopped", extra={"error": bounded(f"{type(exc).__name__}: {exc}")})
+        log.warning("events_relay_judging_stopped", extra={"error": said(exc)})
         return FilingsSettled(interrupted=True)
     resume.next = settled.next
     return settled
