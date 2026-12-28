@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from lance_namespace import ErrorCode, InternalError, ServiceUnavailableError, UnauthenticatedError
 from starlette.types import Message, Scope
 
+from lakehouse.problems.ns_errors import DatabaseUnansweredError
 from lakehouse.process.correlation import current_trace_id
 
 
@@ -135,6 +136,13 @@ def _a_guards_refusal() -> Exception:
     return refusal
 
 
+def _a_database_that_timed_out() -> Exception:
+    """The refusal of a door whose database did not answer in time. The timeout, its cause, has no text of its own."""
+    refusal = DatabaseUnansweredError()
+    refusal.__cause__ = TimeoutError()
+    return refusal
+
+
 #: What pylance says when RustFS 1.0.7 refuses a write because the bucket is at its quota.
 _STORE_IS_FULL = (
     "LanceError(IO): single PUT of t/data/0011.lance failed after 3.787728ms (4000491 bytes, LANCE_INITIAL_UPLOAD_SIZE=5242880 bytes, "
@@ -156,17 +164,29 @@ def _a_doors_fault_at_a_full_store() -> Exception:
     ("failure", "status", "code", "logged"),
     [
         pytest.param(lambda: UnauthenticatedError("expired token"), 401, int(ErrorCode.UNAUTHENTICATED), [], id="a-lance-error"),
-        pytest.param(lambda: OSError(_STORE_DID_NOT_ANSWER), 503, int(ErrorCode.SERVICE_UNAVAILABLE), ["object_store_unavailable"], id="a-store-outage"),
-        pytest.param(_a_guards_refusal, 503, int(ErrorCode.SERVICE_UNAVAILABLE), ["object_store_unavailable"], id="a-door-naming-the-outage"),
+        pytest.param(
+            lambda: OSError(_STORE_DID_NOT_ANSWER), 503, int(ErrorCode.SERVICE_UNAVAILABLE), [("object_store_unavailable", "OSError")], id="a-store-outage"
+        ),
+        pytest.param(
+            _a_guards_refusal, 503, int(ErrorCode.SERVICE_UNAVAILABLE), [("object_store_unavailable", "ServiceUnavailableError")], id="a-door-naming-the-outage"
+        ),
+        pytest.param(_a_database_that_timed_out, 503, int(ErrorCode.SERVICE_UNAVAILABLE), [("database_unavailable", "TimeoutError")], id="a-database-outage"),
         # A full store is not the service's fault, even where the door raised a 500 for it.
-        pytest.param(lambda: OSError(_STORE_IS_FULL), 507, int(ErrorCode.SERVICE_UNAVAILABLE), ["object_store_full"], id="a-store-at-its-quota"),
-        pytest.param(_a_doors_fault_at_a_full_store, 507, int(ErrorCode.SERVICE_UNAVAILABLE), ["object_store_full"], id="a-door-failing-at-a-full-store"),
+        pytest.param(lambda: OSError(_STORE_IS_FULL), 507, int(ErrorCode.SERVICE_UNAVAILABLE), [("object_store_full", "OSError")], id="a-store-at-its-quota"),
+        pytest.param(
+            _a_doors_fault_at_a_full_store,
+            507,
+            int(ErrorCode.SERVICE_UNAVAILABLE),
+            [("object_store_full", "InternalError")],
+            id="a-door-failing-at-a-full-store",
+        ),
     ],
 )
 def test_every_lance_app_answers_a_failure_once(
-    name: str, module_path: str, failure: Callable[[], Exception], status: int, code: int, logged: list[str], caplog: pytest.LogCaptureFixture
+    name: str, module_path: str, failure: Callable[[], Exception], status: int, code: int, logged: list[tuple[str, str]], caplog: pytest.LogCaptureFixture
 ) -> None:
-    """An exception raised past the answer would be logged again by the server. The test client raises it here instead."""
+    """An exception raised past the answer would be logged again by the server. The test client raises it here instead. The
+    log line leads with the failure's type, since a timeout has no text to log."""
     app = _app(module_path)
     with _probe_route(app):
 
@@ -180,7 +200,8 @@ def test_every_lance_app_answers_a_failure_once(
     assert response.headers["content-type"].startswith("application/problem+json"), response.headers
     # The apps run without their lifespan, which would need a store, a bus and OpenFGA. The catalog then also logs what
     # its lifespan did not set, under other loggers.
-    assert [record.getMessage() for record in caplog.records if record.name == module_path and record.levelno >= logging.WARNING] == logged
+    warned = [record for record in caplog.records if record.name == module_path and record.levelno >= logging.WARNING]
+    assert [(record.getMessage(), record.__dict__["error"].partition(":")[0]) for record in warned] == logged
 
 
 def test_the_catalog_maintenance_gate_answers_inside_the_requests_trace() -> None:
