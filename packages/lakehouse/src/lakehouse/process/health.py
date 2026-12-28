@@ -16,6 +16,7 @@ from opentelemetry import metrics
 from opentelemetry.instrumentation.utils import suppress_instrumentation
 from pydantic import BaseModel, ConfigDict
 
+from lakehouse.process.log_handler import said
 from lakehouse.process.supervision import Supervisor
 from lakehouse.schemas.health import Readiness, ReadinessStatus
 
@@ -91,7 +92,7 @@ class HealthWatch:
                     await dependency.read()
         except Exception as exc:  # whatever the read raised, the dependency did not answer
             if answer.answering is not False:
-                log.warning("dependency_unavailable", extra={"dependency": dependency.name, "error": f"{type(exc).__name__}: {exc}"[:300]}, exc_info=exc)
+                log.warning("dependency_unavailable", extra={"dependency": dependency.name, "error": said(exc)}, exc_info=exc)
             answer.answering = False
             return
         if answer.answering is not True:

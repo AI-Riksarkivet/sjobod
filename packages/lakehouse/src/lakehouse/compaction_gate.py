@@ -18,6 +18,7 @@ from lakehouse.lancekit.features import (
     gather_compaction_bases,
     manifest_feature_flags,
 )
+from lakehouse.process.log_handler import said
 from lakehouse.records.base_registry import is_own
 from lakehouse.storage.objectfs import dataset_root_probe
 from lakehouse.storage.options import StorageOptions
@@ -58,7 +59,7 @@ def _outside_the_table(ds: FragmentCarrier, gathered: CompactionBases, table_loc
     try:
         through: bool | None = any(not _own(table_location, path) for path in data_file_base_paths(ds))
     except Exception as exc:  # noqa: BLE001 - an unread base is a refusal, never a permit
-        log.warning("compaction_data_file_bases_unread", extra={"location": table_location, "error": str(exc)})
+        log.warning("compaction_data_file_bases_unread", extra={"location": table_location, "error": said(exc)})
         through = None
     return CompactionBases(bases=[base for base in gathered.bases if not _own(table_location, base.path)], data_resolves_through_a_base=through)
 
