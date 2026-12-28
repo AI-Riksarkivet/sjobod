@@ -38,7 +38,7 @@ class UnidentifiedObjectError(LanceNamespaceError):
     def __init__(self, segments: list[str], *, location: str | None = None) -> None:
         self.segments = list(segments)
         self.location = location
-        super().__init__(f"{self.kind} {segments} carries no uuid, so nothing kept for it can be read")
+        super().__init__(f"{self.kind} {fga_ids.canonical_object_id(segments)} carries no uuid, so nothing kept for it can be read")
 
 
 class UnidentifiedTableError(UnidentifiedObjectError):
@@ -99,7 +99,7 @@ def require_namespace_uuid(ns: LanceNamespace, segments: list[str]) -> str:
     """
     uuid = resolve_namespace_uuid(ns, segments)
     if uuid is None:
-        raise NamespaceNotFoundError(f"namespace not found: {segments}")
+        raise NamespaceNotFoundError(f"namespace not found: {fga_ids.canonical_object_id(segments)}")
     return uuid
 
 

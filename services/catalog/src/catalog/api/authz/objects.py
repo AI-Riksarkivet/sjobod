@@ -155,7 +155,7 @@ async def identify_namespace(resolver: Resolver, ns: LanceNamespace, segments: l
     """
     uuid = await resolver.namespace_uuid(segments, ns=ns)
     if uuid is None:
-        raise NamespaceNotFoundError(f"namespace not found: {segments}")
+        raise NamespaceNotFoundError(f"namespace not found: {fga_ids.canonical_object_id(segments)}")
     return GovernedObject(kind="namespace", segments=segments, uuid=uuid)
 
 
@@ -216,7 +216,7 @@ async def parent_object_of(resolver: Resolver, settings: FgaSettings, resource: 
     if len(segments) > 1:
         parent = await resolver.object("namespace", segments[:-1])
         if parent is None:
-            raise NamespaceNotFoundError(f"namespace not found: {segments[:-1]}")
+            raise NamespaceNotFoundError(f"namespace not found: {fga_ids.canonical_object_id(segments[:-1])}")
         return parent
     return settings.fga_default_warehouse_object if resource == "namespace" else None
 
@@ -239,7 +239,7 @@ async def namespace_parent(resolver: Resolver, settings: FgaSettings, segments: 
     """
     parent = await parent_object_of(resolver, settings, "namespace", segments=segments)
     if parent is None:
-        raise NamespaceNotFoundError(f"namespace not found: {segments[:-1]}")
+        raise NamespaceNotFoundError(f"namespace not found: {fga_ids.canonical_object_id(segments[:-1])}")
     return parent
 
 
