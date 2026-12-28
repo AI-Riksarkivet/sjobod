@@ -356,7 +356,7 @@ def _outcomes(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [record.__dict__["outcome"] for record in caplog.records if record.getMessage() == "maintenance_orphan_check"]
 
 
-def _refused(status: int) -> StorageError:
+def _store_answers(status: int) -> StorageError:
     """What the store's answer `status` to a request for the table's files is raised as."""
     answer: Any = {"Error": {"Code": "ServiceUnavailable"}, "ResponseMetadata": {"HTTPStatusCode": status}}
     try:
@@ -370,9 +370,9 @@ def _refused(status: int) -> StorageError:
 @pytest.mark.parametrize(
     ("step", "failure"),
     [
-        pytest.param("fs_and_base", _refused(503), id="the-store-answers-503-to-the-tables-objects"),
+        pytest.param("fs_and_base", _store_answers(503), id="the-store-answers-503-to-the-tables-objects"),
         pytest.param("fs_and_base", StoreCredentialUnavailableError("the store session has lapsed"), id="the-pods-store-session-has-lapsed"),
-        pytest.param("delete_objects", _refused(503), id="the-store-answers-503-to-the-delete-of-a-stranded-file"),
+        pytest.param("delete_objects", _store_answers(503), id="the-store-answers-503-to-the-delete-of-a-stranded-file"),
     ],
 )
 def test_a_check_the_store_does_not_answer_is_an_incomplete_check(  # noqa: PLR0913 — one case's store and what the check must say
@@ -417,7 +417,7 @@ def _until(at: float) -> None:
         time.sleep(0.05)
 
 
-def _refused(_task: Task, _database_url: str) -> httpx.Response:
+def _vend_refused(_task: Task, _database_url: str) -> httpx.Response:
     return httpx.Response(403, json={"code": 13, "detail": "not yours"})
 
 
@@ -433,7 +433,7 @@ def _dropped_first(task: Task, database_url: str) -> httpx.Response:
         pytest.param(False, None, None, 0, True, "reclaimed", (48, 2 * DAY), id="every-aged-file-is-deleted-and-the-interval-doubles"),
         pytest.param(True, None, None, 0, True, "stranded", (24, DAY), id="a-file-within-its-grace-is-kept-and-holds-the-floor"),
         pytest.param(False, {"cleanup_enabled": False}, None, 0, False, "stranded", (24, DAY), id="a-table-kept-whole-is-deleted-nothing"),
-        pytest.param(False, None, _refused, 2, False, "stranded", (24, DAY), id="a-vend-the-catalog-refuses-deletes-nothing"),
+        pytest.param(False, None, _vend_refused, 2, False, "stranded", (24, DAY), id="a-vend-the-catalog-refuses-deletes-nothing"),
         pytest.param(False, None, _dropped_first, 0, False, "stranded", (24, DAY), id="a-table-dropped-during-its-check-withholds-nothing"),
     ],
 )
