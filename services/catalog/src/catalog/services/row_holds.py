@@ -24,6 +24,7 @@ from catalog.services import projects, warehouses
 from catalog.services.row_locks import waiting_at_most
 from lakehouse.database import Database
 from lakehouse.governed import fga_reads, fga_writes
+from lakehouse.process.log_handler import said
 
 
 log = logging.getLogger(__name__)
@@ -141,7 +142,7 @@ async def standing_while_granted(database: Database, *, kind: HeldKind, object_i
         if await _still_held(database, registry, object_id, held=since):
             if not isinstance(exc, Exception):
                 raise
-            log.warning("grant_hold_ended_early", extra={"kind": kind, "object": object_id, "error": str(exc)[:300]})
+            log.warning("grant_hold_ended_early", extra={"kind": kind, "object": object_id, "error": said(exc)})
             return
         if fresh:
             await _taken_back(granted, kind=kind, object_id=object_id)
@@ -165,7 +166,7 @@ async def _still_held(database: Database, registry: _Registry, object_id: str, *
         async with database.reading() as session:
             return await registry.standing_since(session, object_id) == held
     except Exception as exc:  # noqa: BLE001 — a delete may have missed the tuple, so an unread row counts as not held
-        log.warning("grant_hold_unread", extra={"object": object_id, "error": str(exc)[:300]})
+        log.warning("grant_hold_unread", extra={"object": object_id, "error": said(exc)})
         return False
 
 
@@ -174,7 +175,7 @@ async def _taken_back(granted: GrantedTuple, *, kind: HeldKind, object_id: str) 
     try:
         await granted.take_back()
     except Exception as exc:  # noqa: BLE001 — the grant's own failure is raised
-        log.error("grant_not_taken_back", extra={"kind": kind, "object": object_id, "error": str(exc)[:300]})
+        log.error("grant_not_taken_back", extra={"kind": kind, "object": object_id, "error": said(exc)})
 
 
 class DeleteRun(BaseModel):
@@ -240,4 +241,4 @@ class DeleteRun(BaseModel):
             async with self.database.writing() as session:
                 await end(session, self.object_id, self.attempt)
         except Exception as exc:  # noqa: BLE001 — the lease runs out by itself, and the delete's own failure is raised
-            log.warning("delete_attempt_not_handed_back", extra={"kind": self.kind, "object": self.object_id, "error": str(exc)[:300]})
+            log.warning("delete_attempt_not_handed_back", extra={"kind": self.kind, "object": self.object_id, "error": said(exc)})
