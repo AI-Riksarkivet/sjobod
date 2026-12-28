@@ -4,7 +4,7 @@
 control plane, from counting as a place to spread to: a surge pod would otherwise wait for it forever.
 """
 
-from tests.chart.chart_render import PROD_ARGS, render, selects
+from tests.chart.chart_render import DEFAULT_ARGS, PROD_ARGS, render, selects
 
 
 def test_every_serving_workload_runs_on_two_nodes_and_keeps_one_through_a_drain() -> None:
@@ -35,3 +35,18 @@ def test_every_serving_workload_runs_on_two_nodes_and_keeps_one_through_a_drain(
         "sjobod-console": (2, [1], spread),
         "sjobod-maintenance-worker": (3, [1], spread),
     }
+
+
+def test_a_drain_may_evict_a_pod_that_is_not_ready() -> None:
+    """By default a budget keeps a pod that is not ready while too few are ready, as when OpenFGA does not answer, and the drain waits."""
+    everything = render(
+        *DEFAULT_ARGS, "--set", "podDisruptionBudget.enabled=true", "--set", "autoscaling.enabled=true", "--set", "maintenance.worker.replicas=2"
+    )
+
+    budgets = {
+        doc["metadata"]["name"]: doc["spec"].get("unhealthyPodEvictionPolicy")
+        for doc in (*render(*PROD_ARGS), *everything)
+        if doc.get("kind") == "PodDisruptionBudget"
+    }
+
+    assert budgets == dict.fromkeys(("sjobod-catalog", "sjobod-catalog-rows", "sjobod-console", "sjobod-maintenance-worker", "sjobod-openfga"), "AlwaysAllow")

@@ -267,6 +267,7 @@ metadata:
   labels: {{- include "lance.labels" $root | nindent 4 }}
 spec:
   minAvailable: {{ $root.Values.podDisruptionBudget.minAvailable }}
+  unhealthyPodEvictionPolicy: AlwaysAllow
   selector:
     matchLabels:
       app.kubernetes.io/component: {{ $component }}
