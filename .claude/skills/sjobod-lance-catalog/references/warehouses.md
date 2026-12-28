@@ -119,7 +119,7 @@ Overwrite paths.
 A part-way failure answers 503 `PartiallyAppliedError` naming `namespaces_dropped` (nested ones included),
 `tables_removed`, `trash_ended`, `objects_purged` and `tuples_revoked`, which counts each revoke as it lands and a
 partly revoked object's removed tuples through `fga_writes.RevokeInterruptedError`; re-issuing the call finishes it. A
-guard's refusal (a spec error answered 4xx, `endpoints.warehouses._a_refusal`) raised before any step landed answers as
+guard's refusal (a spec error answered 4xx, `warehouse_delete._a_refusal`) raised before any step landed answers as
 itself and takes back the mark its delete set, since a guard refuses before its step writes; a store's or OpenFGA's
 failure is partial even with nothing counted, since the step it stopped may have landed. The end of a trashed table
 counts as landed from its beginning (`_Landed.ending_begun`): its files, its base record or a clone's tags go before
@@ -150,7 +150,7 @@ their rows and maintenance reads no deleted warehouse's bucket (`warehouses._req
 
 A table its bucket lost is deleted with the warehouse from the catalog's own records. The delete asks the store with
 one listing whether the bucket exists (`warehouses.bucket_is_missing`: only `NoSuchBucket` counts, an outage or a
-refusal raises), and again right after its mark. One plan (`endpoints.warehouses._plan_the_delete`) serves a missing
+refusal raises), and again right after its mark. One plan (`warehouse_delete._plan_the_delete`) serves a missing
 bucket, a bucket made again empty and an ordinary one: it reads the index through a connection opened afresh, and
 `warehouse_removal.lost_tables` names each table row the index does not.
 
