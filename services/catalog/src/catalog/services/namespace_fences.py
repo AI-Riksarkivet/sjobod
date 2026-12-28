@@ -9,7 +9,8 @@ A drop into the trash looks for a fence too, since an object cannot be restored 
 the transaction that marks the object, and a fence waits for that transaction (`keep_out_drops`).
 
 A table that is being renamed has neither of its names for a moment, so a drop that looked at the index then would miss it.
-A fence is therefore refused while a table in the namespace owes a rename.
+A fence is therefore refused while a table in the namespace owes a rename. The delete of a warehouse is refused the same
+way, and a rename looks for both in the transaction that records it.
 
 The fence is raised only on a namespace that is not protected, and no namespace is protected while its fence stands, so
 the row also decides between a drop and a protection. A fence that is not renewed within the request lease no longer
