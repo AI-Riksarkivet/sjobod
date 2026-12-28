@@ -89,6 +89,7 @@ make k3s-operator k3s-tenants    # the operator, and the projects git declares
 | install and run it | [Deployment](docs/architecture/deployment.md), [Operators](docs/OPERATORS.md) and [the on-call runbook](docs/runbooks/RUNBOOK-oncall.md) |
 | find your way in the code | [Layout](docs/architecture/layout.md) and [Contributing](docs/contributions/CONTRIBUTING.md) |
 | know why something is as it is | [The decisions](docs/adr/README.md) |
+| report a security hole | [Security](SECURITY.md) |
 
 `make docs` builds all of it as a website into `site/`.
 
