@@ -90,7 +90,7 @@ class ResolvedTable(BaseModel):
             UnidentifiedTableError: No row holds the table's location.
         """
         if self.location is None:
-            raise TableNotFoundError(f"table not found: {self.segments}")
+            raise TableNotFoundError(f"table not found: {fga_ids.canonical_object_id(self.segments)}")
         if self.claim is None:
             log.warning("table_uuid_unrecorded", extra={"table": self.segments, "location": self.location})
             raise UnidentifiedTableError(self.segments, location=self.location)
