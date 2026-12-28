@@ -1,6 +1,7 @@
-"""Reads whose order does not matter run at once: the describes of a recoverable cascade.
+"""Reads whose order does not matter run a few at a time: the describes of a recoverable cascade.
 
-Judged by the most calls in flight at once, which a sequential loop never gets past one.
+Judged by the most calls in flight at once. A sequential loop never gets past one, and one thread for each table would keep
+every other request waiting for a thread.
 """
 
 import asyncio
@@ -12,8 +13,8 @@ import pytest
 from lance_namespace import DescribeNamespaceResponse, DescribeTableResponse, LanceNamespace
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from catalog.api.authz.objects import GovernedObject
-from catalog.core import native
+from catalog.api.authz.objects import GovernedObject, identify_descendants
+from catalog.core import native, waves
 from catalog.services import namespace_subtrees
 from lakehouse.naming import UUID_PROPERTY
 from tests import seeding
@@ -57,7 +58,7 @@ def _slow(tracker: _Tracker, result: Any = None):
     return call
 
 
-def test_the_trash_subtree_describes_every_table_concurrently(monkeypatch: pytest.MonkeyPatch, catalog_database: PostgresDatabase) -> None:
+def test_a_cascade_describes_a_few_of_its_tables_at_a_time(monkeypatch: pytest.MonkeyPatch, catalog_database: PostgresDatabase) -> None:
     tracker = _Tracker()
     calls: list[str] = []
     descendants = [GovernedObject(kind="table", segments=["bronze", f"t{i}"], uuid=str(uuid4())) for i in range(8)]
@@ -91,13 +92,14 @@ def test_the_trash_subtree_describes_every_table_concurrently(monkeypatch: pytes
         async def owe(_session: AsyncSession) -> None:
             return None
 
+        ns = cast("LanceNamespace", object())
         async with opened_catalog_database() as database:
-            await namespace_subtrees.trash_subtree(
-                cast("LanceNamespace", object()), database, cascade=cascade, descendants=descendants, owe=owe, unidentified=[]
-            )
+            found = await identify_descendants(ns, database, [("table", item.segments) for item in descendants])
+            assert [item.uuid for item in found.identified] == [item.uuid for item in descendants], "the tables are not answered in their order"
+            await namespace_subtrees.trash_subtree(ns, database, cascade=cascade, descendants=found.identified, owe=owe, unidentified=found.unidentified)
 
     asyncio.run(_trashed())
 
-    assert tracker.total == 8, f"only {tracker.total} describes for 8 descendant tables"
-    assert tracker.peak > 1, "the recoverable cascade describes its descendants one at a time"
+    assert tracker.total == 16, f"{tracker.total} describes of 8 tables, each described when it is found and again before it is dropped"
+    assert 1 < tracker.peak <= waves.MOST_THREADS_AT_ONCE, f"the cascade described {tracker.peak} tables at once"
     assert calls.count("deregister_table") == 8, "every descendant must still be detached"

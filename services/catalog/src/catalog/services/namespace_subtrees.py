@@ -3,7 +3,6 @@
 Nothing here checks what the caller may do. Authorize the caller and check the subtree's protection before a drop.
 """
 
-import asyncio
 import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
@@ -30,7 +29,7 @@ from lance_namespace import (
 from pydantic import BaseModel, ConfigDict
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from catalog.core import native
+from catalog.core import native, waves
 from catalog.core.config import CatalogStore, shared_lance_session
 from catalog.core.identifiers import MAX_NAMESPACE_DEPTH
 from catalog.services import namespace_fences, object_uuids, protections, request_lease, table_claims, trashing
@@ -318,7 +317,7 @@ async def _resolve_listed_tables(ns: LanceNamespace, database: Database, tables:
     Raises:
         ConcurrentModificationError: Another table has one of the names now.
     """
-    resolved_all = await asyncio.gather(*(run_in_threadpool(table_claims.resolve, ns, database, item.segments) for item in tables))
+    resolved_all = await waves.in_waves(tables, lambda item: run_in_threadpool(table_claims.resolve, ns, database, item.segments))
     return [(item, resolved) for item, resolved in zip(tables, resolved_all, strict=True) if table_claims.still_listed(resolved, listed_uuid=item.uuid)]
 
 
