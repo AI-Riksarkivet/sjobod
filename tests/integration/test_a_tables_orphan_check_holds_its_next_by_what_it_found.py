@@ -357,7 +357,7 @@ def _outcomes(caplog: pytest.LogCaptureFixture) -> list[str]:
 
 
 def _refused(status: int) -> StorageError:
-    """What reading the table's files raises when the store answers `status`."""
+    """What the store's answer `status` to a request for the table's files is raised as."""
     answer: Any = {"Error": {"Code": "ServiceUnavailable"}, "ResponseMetadata": {"HTTPStatusCode": status}}
     try:
         with store_call("opening the table's objects"):
@@ -368,33 +368,38 @@ def _refused(status: int) -> StorageError:
 
 
 @pytest.mark.parametrize(
-    "failure",
+    ("step", "failure"),
     [
-        pytest.param(_refused(503), id="the-store-answers-503-to-the-tables-objects"),
-        pytest.param(StoreCredentialUnavailableError("the store session has lapsed"), id="the-pods-store-session-has-lapsed"),
+        pytest.param("fs_and_base", _refused(503), id="the-store-answers-503-to-the-tables-objects"),
+        pytest.param("fs_and_base", StoreCredentialUnavailableError("the store session has lapsed"), id="the-pods-store-session-has-lapsed"),
+        pytest.param("delete_objects", _refused(503), id="the-store-answers-503-to-the-delete-of-a-stranded-file"),
     ],
 )
 def test_a_check_the_store_does_not_answer_is_an_incomplete_check(  # noqa: PLR0913 — one case's store and what the check must say
     *,
+    moto_url: str,
     bucket: str,
     store: StorageOptions,
     settings: Callable[..., MaintenanceSettings],
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
+    step: str,
     failure: Exception,
     maintenance_database: Database,
     catalog_database: PostgresDatabase,
 ) -> None:
-    """A store that refuses the read, or a store session that has expired, says nothing about the table."""
+    """A store that refuses the read, or a store session that has expired, says nothing about the table, and a file it did
+    not delete is still there."""
     task = _table(database_url=catalog_database.url, bucket=bucket, options=store)
+    _a_second_after(_plant(moto_url, bucket, f"_transactions/9-{uuid.uuid4()}.txn"))
 
     def unanswered(*_args: object, **_kwargs: object) -> None:
         raise failure
 
-    monkeypatch.setattr(orphan_check, "fs_and_base", unanswered)
+    monkeypatch.setattr(orphan_check, step, unanswered)
 
     with caplog.at_level(logging.WARNING, logger="maintenance.services.orphan_check"), pytest.raises(OrphanCheckIncompleteError):
-        _check(task, settings(), database=maintenance_database)
+        _check(task, settings(MAINTENANCE_UNREFERENCED_GRACE_SECONDS="0"), database=maintenance_database)
 
     assert _outcomes(caplog) == ["incomplete"]
 
