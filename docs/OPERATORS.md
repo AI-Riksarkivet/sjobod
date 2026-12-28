@@ -144,7 +144,8 @@ in a row (measured with 2 CPUs; a pod on the development estate rests about 60 M
   share one value count for it once each. Beside its values a write counts 512 bytes for each column of each record batch,
   nested ones too, and 90 for each blob, a quarter more for the rows of a merge, and for JSON a quarter more than its text and
   what its costliest value holds. A write that would pass either limit is answered 429 with `Retry-After` and has changed
-  nothing. In memory a write takes up to about four times what it counts for (measured with eight at once: 2.0 times for
+  nothing. One whose body sends nothing for 60 seconds is answered 408 and has changed nothing either, so a client that lost
+  its network does not keep a place. In memory a write takes up to about four times what it counts for (measured with eight at once: 2.0 times for
   uncompressed creates, 1.1 for zstd ones, 2.6 to 3.6 for compressed inserts whose cast doubles them; one at a time over some
   fifty kinds of rows: at most 4.4). So the memory limit must hold 768 MiB, for the process with its caches full, plus 4 ×
   `catalog.maxConcurrentWriteBytes`: 2816 MiB at the defaults, under a limit of 3 GiB. The render refuses a smaller limit, one
