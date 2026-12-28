@@ -106,6 +106,21 @@ def _ids(uri: str) -> list[int]:
             id="a-cast-with-more-than-a-type",
         ),
         pytest.param(
+            _NUMBERS,
+            [
+                "abs(x)(id) = 1",
+                "abs(DISTINCT x) = 1",
+                "abs(x) OVER (PARTITION BY id) = 1",
+                "coalesce(x, id ORDER BY id) = 1",
+                "coalesce(x, id) IGNORE NULLS = 1",
+                "abs(x) WITHIN GROUP (ORDER BY id) = 1",
+            ],
+            "only its arguments",
+            "abs(x) = 1",
+            [0],
+            id="a-call-with-more-than-its-arguments",
+        ),
+        pytest.param(
             _PRICES,
             ["price = get_field()", "CAST(price AS DECIMAL(8, -3)) = 1000", "nullif(price, ) 'n", "coalesce(price = 1e99999999999999999999, false)"],
             "",

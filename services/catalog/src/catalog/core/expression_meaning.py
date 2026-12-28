@@ -10,6 +10,7 @@ What is still misread is listed in `docs/API.md`.
 """
 
 import functools
+import itertools
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from decimal import Decimal, localcontext
@@ -57,6 +58,10 @@ _JSON_OR: Final = "holds a JSON path filter with ||, which Lance gets wrong: wri
 _TYPE_ALONE: Final = (
     "casts to a type with a length, a size or a FORMAT, which Lance leaves out: name the type without a length or a FORMAT (DOUBLE for FLOAT(53)), "
     "and cut or format the value with a function, such as `left(..)` or `date_part(..)`"
+)
+_ARGUMENTS_ALONE: Final = (
+    "writes more in or after a call than Lance reads: give a function only its arguments, "
+    "without DISTINCT, ORDER BY, OVER, WITHIN GROUP, IGNORE NULLS or a second pair of brackets"
 )
 _UNPLANNED: Final = "is an expression that Lance fails to plan and gives no reason for: check the arguments of each function and the type of each cast"
 _JSON_LENGTH: Final = "takes the length of a JSON path that matches many values, which Lance does not count: name one array, such as `$.items`"
@@ -146,6 +151,8 @@ _TIME_OF_A_NUMBER: Final = {
 }
 #: Lance reads a number in brackets after these types alone.
 _PLAIN_TYPE: Final = re.compile(r"\w+(?:\s+unsigned)?|(?:decimal|timestamp|datetime)\s*\([-\d\s,]*\)", re.IGNORECASE)
+#: Words that begin a clause of a call, after it.
+_CALL_CLAUSES: Final = frozenset({"over", "within", "ignore", "respect"})
 _BINARY: Final = {pa.float16(): np.float16, pa.float32(): np.float32}
 #: Words that stand between the values of a comparison.
 _BETWEEN_VALUES: Final = frozenset({"is", "not", "distinct", "from", "between", "and", "or", "in", "like", "ilike", "escape"})
@@ -211,6 +218,8 @@ class _Reading:
             return self.condition(lone.items, strict=strict, plainly=plainly)
         if plainly:
             self._refuse_a_risk(items)
+        if any(isinstance(item, _Group) and item.call and _word(after) in _CALL_CLAUSES for item, after in itertools.pairwise(items)):
+            raise _MisreadError(_ARGUMENTS_ALONE)
         within = [tests for item in items if isinstance(item, _Group) for tests in self._arguments(item)]
         # A function can pass a test on or turn it round.
         turned = [{value: _Tests(found=each.found + each.missing, missing=each.found + each.missing) for value, each in tests.items()} for tests in within]
@@ -219,6 +228,9 @@ class _Reading:
     def _arguments(self, group: _Group) -> Iterator[_TestsOf]:
         if group.call in {"nvl", "ifnull"}:
             raise _MisreadError(f"calls {group.call}, which Lance computes in a type that loses digits: write `coalesce(..)` with the same arguments")
+        words = [_word(item) for item in group.items]
+        if group.call and (words[:1] == ["distinct"] or ("order", "by") in itertools.pairwise(words)):
+            raise _MisreadError(_ARGUMENTS_ALONE)
         arguments = _split(group.items, "comma")
         if group.call == "nullif" and len(arguments) == 2 and _may_be_zero(arguments[1]):
             tested, zero = (self._types_of(list(_tokens_within(argument))) for argument in arguments)
@@ -377,9 +389,13 @@ def _grouped(tokens: Sequence[Token]) -> list[_Item]:
     """The words of an expression as a tree of brackets, each column and literal one word of it however it is written."""
     whole = _Group("")
     open_groups = [whole]
+    before = ""
     for token in tokens:
         items = open_groups[-1].items
         last = items[-1] if items else None
+        if token.text == "(" and before == "close":
+            raise _MisreadError(_ARGUMENTS_ALONE)
+        before = token.kind
         if token.kind == "open":
             open_groups.append(_Group("[" if token.text == "[" else _call(last)))
             items.append(open_groups[-1])
