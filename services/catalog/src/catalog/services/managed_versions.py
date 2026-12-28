@@ -38,7 +38,7 @@ from catalog.core.base_judge import BaseJudge, require_sanctioned_bases
 from catalog.core.config import shared_lance_session
 from catalog.core.namespace import overlapping_segments
 from catalog.core.scan_bounds import rows_a_batch_reading
-from catalog.core.vending import labelled_fields
+from catalog.core.vending import described_fields, labelled_fields
 from catalog.services import (
     client_fragments,
     commit_attempts,
@@ -53,6 +53,7 @@ from catalog.services import (
     table_claims,
 )
 from catalog.services.commit_attempts import Ending, WrittenBy
+from catalog.services.misread_indices import refuse_new_misread_indices
 from catalog.services.tables import commits, versions
 from lakehouse.lancekit import features, manifest_names
 from lakehouse.lancekit.auto_cleanup import AUTO_CLEANUP_PREFIX
@@ -811,7 +812,9 @@ def _refuse_forged_files(version: _Judged) -> None:
     table_objects.verify_fragment_data_files(
         location, so, [{"files": [{"path": data_file.path, "file_size_bytes": data_file.file_size_bytes}]} for _, data_file in added]
     )
-    client_fragments.verify_against_footers(location, so, added, table=version.proposed, earlier=_versions_a_late_writer_opened(version))
+    client_fragments.verify_against_footers(
+        location, so, added, table=version.proposed, earlier=_versions_a_late_writer_opened(version), since=partial(_versions_since, version)
+    )
 
 
 #: Operations that add files and leave the columns as they are, so that another writer may have changed those meanwhile.
@@ -819,6 +822,9 @@ _KEEPS_THE_COLUMNS: Final = frozenset({"Append", "Update", "DataReplacement", "D
 
 #: How many versions back a writer's files may have been written. Each is one manifest to read.
 _MOST_VERSIONS_LATE: Final = 100
+
+#: How many versions may lie between the one a writer's files were written under and its commit. Each is one manifest to read.
+_MOST_VERSIONS_SINCE: Final = 1000
 
 
 def _versions_a_late_writer_opened(version: _Judged) -> Iterator[lance.LanceDataset]:
@@ -833,6 +839,21 @@ def _versions_a_late_writer_opened(version: _Judged) -> Iterator[lance.LanceData
     for number in range(newest, max(newest - _MOST_VERSIONS_LATE, 0), -1):
         if (opened := _version_named(version, number)) is not None:
             yield opened
+
+
+def _versions_since(version: _Judged, opened: int) -> Iterator[lance.LanceDataset | None]:
+    """The versions between `opened` and the commit, with `None` for one that does not open.
+
+    Raises:
+        ConcurrentModificationError: There are more than `_MOST_VERSIONS_SINCE`. None was read.
+    """
+    since = range(opened + 1, version.staged.version)
+    if len(since) > _MOST_VERSIONS_SINCE:
+        raise ConcurrentModificationError(
+            f"commit refused: a column was renamed or dropped since the files were written, {len(since)} versions ago; open the table again and retry"
+        )
+    for number in since:
+        yield _version_named(version, number)
 
 
 def _refuse_unverified_blobs(version: _Judged, external_bases: Sequence[base_registry.RecordedBase]) -> None:
@@ -1214,6 +1235,40 @@ def _refuse_rows_not_carried(version: _Judged, *, replaced: set[int], written: s
     raise InvalidInputError(f"commit refused: a {operation} keeps the values of every row it carries, and this one changes some of its {found.after} row(s)")
 
 
+def _refuse_a_stale_metadata_update(version: _Judged) -> None:
+    """An update planned on an older version undoes no newer change and names the fields it was planned for.
+
+    Lance commits a replacement over the change of another client, and names a field by an id that an overwrite may have
+    given to another field (pylance 15.0.0, fixed in v17.0.0-beta.3 and v17.0.0-beta.5).
+    """
+    operation, number = version.staged.transaction.operation, version.staged.transaction.read_version
+    if not isinstance(operation, lance.LanceOperation.UpdateConfig):
+        raise InvalidInputError("commit refused: the transaction is not the UpdateConfig it says it is")
+    if number == version.staged.version - 1:
+        return
+    read, followed = _version_named(version, number), version.followed
+    replaced = {
+        "config": (operation.config_updates, lambda table: table.config()),
+        "table metadata": (operation.table_metadata_updates, lambda table: table.metadata),
+        "schema metadata": (operation.schema_metadata_updates, lambda table: table.schema_metadata),
+    }
+    for what, (update, held) in replaced.items():
+        if update is not None and update.replace and (read is None or held(read) != held(followed)):
+            raise InvalidInputError(
+                f"commit refused: it replaces the {what} of version {number}, which has changed since: open the table again and send it anew"
+            )
+    if not operation.field_metadata_updates:
+        return
+    planned = {} if read is None else described_fields(read)
+    present = described_fields(followed)
+    for field, update in operation.field_metadata_updates.items():
+        then, now = planned.get(field), present.get(field)
+        if then is None or now is None or then[0] != now[0] or (update.replace and then != now):
+            raise InvalidInputError(
+                f"commit refused: it describes a field as version {number} had it, which has changed since: open the table again and send it anew"
+            )
+
+
 #: The extra rule of an operation, applied once the added files are known to be sound.
 _OPERATION_RULES: Final[frozendict[str, Callable[[_Judged], None]]] = frozendict(
     {
@@ -1222,6 +1277,7 @@ _OPERATION_RULES: Final[frozendict[str, Callable[[_Judged], None]]] = frozendict
         "Rewrite": _refuse_a_rewrite_that_changes_rows,
         "DataReplacement": _refuse_a_replacement_that_changes_values,
         "Restore": _refuse_a_restore_of_something_else,
+        "UpdateConfig": _refuse_a_stale_metadata_update,
     }
 )
 
@@ -1322,6 +1378,12 @@ def _refuse_overlapping_segments(version: _Judged) -> None:
     held = _index_uuids(version.current) if version.current is not None else set()
     if (overlap := overlapping_segments(version.proposed.describe_indices(), judged=held)) is not None:
         raise InvalidInputError(f"commit refused: {overlap.describe()}")
+
+
+def _refuse_an_index_lance_misreads(version: _Judged) -> None:
+    """No index that queries would be answered wrong through. A `Restore` adds none (`_refuse_a_restore_of_something_else`)."""
+    if version.staged.operation != "Restore":
+        refuse_new_misread_indices(version.current, version.proposed, door="version/create")
 
 
 def _refuse_an_index_outside_its_directory(version: _Judged) -> None:
@@ -1472,6 +1534,7 @@ def judge(
     _refuse_stale_indices(version)
     _refuse_overlapping_segments(version)
     _refuse_an_index_outside_its_directory(version)
+    _refuse_an_index_lance_misreads(version)
     return Verdict(adds_data=version.adds_data, files=files)
 
 

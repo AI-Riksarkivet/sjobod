@@ -21,6 +21,7 @@ __all__ = [
     "RowWidth",
     "columns_at",
     "columns_named_in",
+    "field_named",
     "holds_a_text",
     "path_widths",
     "request_budget_bytes",
@@ -134,6 +135,12 @@ def columns_named_in(schema: pa.Schema, *expressions: str) -> list[str]:
 def columns_at(schema: pa.Schema, paths: Iterable[str]) -> list[str]:
     """The columns of `schema` that the dotted `paths` lie in, found in any case as `path_widths` finds them."""
     return list(dict.fromkeys(fields[0].name for path in paths if (fields := _fields_at(schema, path))))
+
+
+def field_named(schema: pa.Schema, path: str) -> pa.Field | None:
+    """The field at the dotted `path`, in any case, or the last one before the path leaves the structs; `None` for no column."""
+    fields = _fields_at(schema, path)
+    return fields[-1] if fields else None
 
 
 def _fields_at(fields: Iterable[pa.Field], path: str) -> list[pa.Field]:

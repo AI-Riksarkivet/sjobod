@@ -378,7 +378,7 @@ def test_a_commit_that_failed_after_declaring_confirms_no_link_and_holds_the_era
             raise ServiceUnavailableError("the store did not answer the commit")
 
         with monkeypatch.context() as failing:
-            failing.setattr(lance.LanceDataset, "insert", failed)
+            failing.setattr(lance.LanceDataset, "commit", failed)
             refused = catalog.post("/v1/table/lance_catalog$acme$cleaned/insert", content=_rows(), headers=_run("append", "lance_catalog$acme$raw"))
         assert refused.status_code == 503, refused.text
         _aged_declarations(catalog_database.url)

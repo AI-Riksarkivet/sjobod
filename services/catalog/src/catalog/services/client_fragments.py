@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Final, Protocol, cast
 import pyarrow as pa
 from lance.file import LanceFileReader
 from lance.fragment import DataFile, FragmentMetadata
-from lance_namespace import InvalidInputError, ServiceUnavailableError
+from lance_namespace import ConcurrentModificationError, InvalidInputError, ServiceUnavailableError
 from pydantic import BaseModel, ConfigDict, InstanceOf, ValidationError
 
 from catalog.core import blobs, encoding
@@ -137,7 +137,8 @@ def verify_against_footers(
     added: Sequence[tuple[FragmentMetadata, DataFile]],
     *,
     table: lance.LanceDataset,
-    earlier: Iterable[lance.LanceDataset] = (),
+    earlier: Iterable[lance.LanceDataset],
+    since: Callable[[int], Iterable[lance.LanceDataset | None]],
 ) -> None:
     """Refuse a data file that does not hold what its fragment declares.
 
@@ -155,10 +156,14 @@ def verify_against_footers(
         so: The options to read the files with.
         added: The data files the commit adds, each with its fragment.
         table: The version that the files are added to.
-        earlier: Older versions of the table, one of which a late writer may have written its files under. Only read when
-            the columns of `table` are not those the footers name.
+        earlier: The versions a late writer may have written its files under. Only read when the columns of `table` are not
+            those the footers name.
+        since: Answers the versions after the one numbered and before the commit, with `None` for one that does not open.
+            Only asked about the version of `earlier` that the files fit.
 
     Raises:
+        ConcurrentModificationError: A column of the files was dropped since, and another column may have its field id. What
+            `since` raises passes through.
         InvalidInputError: A footer contradicts its fragment, or a file is not a readable Lance file.
         ServiceUnavailableError: The store did not answer for a footer.
     """
@@ -177,7 +182,7 @@ def verify_against_footers(
         for (fragment, data_file), footer in zip(added, footers, strict=True)
     ]
     now = field_shapes(table)
-    _refuse_other_columns(written, now, table=table, earlier=earlier)
+    _refuse_other_columns(written, now, table=table, earlier=earlier, since=since)
     for file in written:
         _refuse_a_part_left_out(file, now)
 
@@ -191,13 +196,21 @@ class _Written(BaseModel):
 
 
 def _refuse_other_columns(
-    written: Sequence[_Written], now: Mapping[int, FieldShape], *, table: lance.LanceDataset, earlier: Iterable[lance.LanceDataset]
+    written: Sequence[_Written],
+    now: Mapping[int, FieldShape],
+    *,
+    table: lance.LanceDataset,
+    earlier: Iterable[lance.LanceDataset],
+    since: Callable[[int], Iterable[lance.LanceDataset | None]],
 ) -> None:
     """Refuse files that declare other field ids than their footers' columns have, in `table` or in one of `earlier`.
 
     A writer names the columns as they were at the version it opened, and another commit may have renamed or dropped one
     since. The version is the client's word, so an id the table still has must stand for what it stood for there. Lance
     reads a file by its ids and skips one the table no longer has.
+
+    Lance gives a dropped column's id to the next column added (pylance 15.0.0), which looks like a rename in the versions on
+    either side. So every version since must have the id too, and one that does not open may have lacked it.
     """
     late: list[_Written] = []
     refusal: InvalidInputError | None = None
@@ -216,8 +229,14 @@ def _refuse_other_columns(
                 _refuse_other_field_ids(file, table=version)
         except InvalidInputError:
             continue
-        if _stand_for_the_same(declared, field_shapes(version), now):
+        if not _stand_for_the_same(declared, field_shapes(version), now):
+            continue
+        if all(later is not None and declared & now.keys() <= field_shapes(later).keys() for later in since(version.version)):
             return
+        raise ConcurrentModificationError(
+            "commit refused: a column the files were written with may have been dropped since and its field id given to another column; "
+            "open the table again and retry"
+        )
     raise refusal
 
 

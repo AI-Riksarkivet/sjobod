@@ -8,7 +8,8 @@ fragment by fragment.
 import functools
 from collections.abc import Callable, Generator, Mapping
 from contextlib import contextmanager, suppress
-from datetime import timedelta
+from datetime import datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from types import ModuleType
 from typing import Any, Literal, cast
@@ -472,6 +473,12 @@ def _added_after_columns_that_cannot_have_been_it(uri: str) -> None:
     _tagged(uri)
 
 
+def _before_its_price_gained_digits(uri: str) -> None:
+    _stored(uri, {"pii": ["bob", "eve"], "price": [Decimal("1.00"), Decimal("5.40")]})
+    _replaced(uri, "price", by="price", data_type=pa.decimal128(12, 3))
+    _tagged(uri)
+
+
 def _tagged(uri: str) -> None:
     lance.dataset(uri).tags.create("training", lance.dataset(uri).version)
 
@@ -497,6 +504,7 @@ def _tagged(uri: str) -> None:
             [],
         ),
         (_after_a_deleted_row_and_a_dropped_column, "false", [], []),
+        (_before_its_price_gained_digits, f"{PREDICATE} OR price = 8.55", ["price"], []),
     ],
 )
 def test_a_replaced_column_without_the_subject_releases_no_tag(
@@ -553,6 +561,17 @@ def _before_a_retype_rounded_it(uri: str) -> None:
     _written(uri, pii=["bob", SUBJECT, "eve"], lat=[1.0, 59.329326631, 3.0])
     _tagged(uri)
     _alter(uri, path="lat", data_type=pa.float32())
+
+
+_PRICES = pa.array([Decimal("1.00"), Decimal("8.55")], pa.decimal128(10, 2))
+_NOON = datetime(2024, 1, 1, 12)  # noqa: DTZ001 - a column without a zone
+
+
+def _after_it_was_added_again_with_another_type(uri: str, *, old: pa.Array, new: pa.DataType) -> None:
+    lance.write_dataset(pa.table({"id": [0, 1], "price": old}), uri, data_storage_version="2.2", enable_stable_row_ids=True)
+    _replaced(uri, "price", by="price", data_type=new)
+    _tagged(uri)
+    lance.dataset(uri).update({"id": "id"})
 
 
 def _before_a_retype_rounded_it_in_a_list(uri: str) -> None:
@@ -772,6 +791,54 @@ def _after_its_list_was_updated_in_place(uri: str) -> None:
         (_before_a_restore_gave_the_ids_again, PREDICATE, ["pii"]),
         (_before_one_column_was_added_and_the_other_renamed, f"{PREDICATE} AND consent IS NOT TRUE", ["consent"]),
         (_before_a_retype_rounded_it, "lat = 59.32932662963867", []),
+        pytest.param(
+            functools.partial(_after_it_was_added_again_with_another_type, old=pa.array([1.0, 0.1]), new=pa.float32()),
+            "price = 0.1",
+            [],
+            id="a-double-that-is-a-float32-now",
+        ),
+        pytest.param(
+            functools.partial(_after_it_was_added_again_with_another_type, old=_PRICES, new=pa.decimal128(10, 1)),
+            "price = 8.6",
+            [],
+            id="a-decimal-with-fewer-digits-now",
+        ),
+        pytest.param(
+            functools.partial(_after_it_was_added_again_with_another_type, old=_PRICES, new=pa.decimal128(12, 3)),
+            "price = 8.55",
+            [],
+            id="a-decimal-with-more-digits-now",
+        ),
+        pytest.param(
+            functools.partial(_after_it_was_added_again_with_another_type, old=pa.array([1.0, 0.1]), new=pa.float32()),
+            "price = .1",
+            [],
+            id="a-double-asked-for-a-fraction-with-no-digit-before-the-point",
+        ),
+        pytest.param(
+            functools.partial(_after_it_was_added_again_with_another_type, old=pa.array([1.0, 0.1]), new=pa.float16()),
+            "price = 0.1",
+            [],
+            id="a-double-that-is-a-float16-now",
+        ),
+        pytest.param(
+            functools.partial(
+                _after_it_was_added_again_with_another_type, old=pa.array([_NOON.replace(hour=13), _NOON], pa.timestamp("s")), new=pa.timestamp("us")
+            ),
+            "price < TIMESTAMP '2024-01-01 12:00:00.5'",
+            [],
+            id="a-time-in-seconds-asked-for-half-a-second",
+        ),
+        pytest.param(
+            functools.partial(
+                _after_it_was_added_again_with_another_type,
+                old=pa.array([_NOON.replace(hour=13), _NOON], pa.timestamp("us")),
+                new=pa.timestamp("us", "America/New_York"),
+            ),
+            "price = TIMESTAMP '2024-01-01T17:00:00Z'",
+            [],
+            id="a-time-that-has-a-zone-now",
+        ),
     ],
 )
 def test_a_tag_on_a_version_in_which_no_query_finds_the_subject_is_released(
@@ -787,15 +854,34 @@ def test_a_tag_on_a_version_in_which_no_query_finds_the_subject_is_released(
     assert report.absent_columns == absent
 
 
-def test_a_branch_without_the_predicates_column_stays_open_and_says_what_helps(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("change", "predicate", "said"),
+    [
+        pytest.param(
+            lambda branch: branch.drop_columns(["price"]),
+            "price = 8.55",
+            "work@2 has no column 'price', which the predicate names: add the column again",
+            id="dropped",
+        ),
+        pytest.param(
+            lambda branch: (branch.drop_columns(["price"]), branch.add_columns(pa.schema([("price", pa.decimal128(10, 2))]))),
+            "price * 1 = 8.55",
+            "work@3 has a column of another type than main, with which Lance misreads the predicate: give the column main's type",
+            id="of-a-type-lance-misreads",
+        ),
+    ],
+)
+def test_a_branch_the_predicate_cannot_be_asked_of_stays_open_and_says_what_helps(
+    tmp_path: Path, change: Callable[[lance.LanceDataset], object], predicate: str, said: str
+) -> None:
     uri = str(tmp_path / "subjects")
-    _written(uri, pii=["bob"])
-    lance.dataset(uri).create_branch("work", 1).drop_columns(["pii"])
+    _written(uri, price=[8.55])
+    change(lance.dataset(uri).create_branch("work", 1))
 
-    report = _verify(uri)
+    report = _verify(uri, predicate=predicate)
 
     failed = {s.surface: s.detail for s in report.surfaces if s.outcome == "failed"}
-    assert failed["branch:work"] == "work@2 has no column 'pii', which the predicate names: add the column again, or delete the branch"
+    assert failed["branch:work"] == f"{said}, or delete the branch"
 
 
 def test_a_table_with_more_old_columns_than_one_request_can_ask_stays_open(tmp_path: Path) -> None:

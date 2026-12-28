@@ -34,6 +34,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from catalog.core.blobs import EXTERNAL_KIND, blob_descriptors, holds_blob
 from catalog.core.expression_bounds import Built, refuse_unbounded_expressions
+from catalog.core.expression_meaning import refuse_misread_expressions
 from catalog.core.expression_reads import matching_rows, rows_a_batch_building
 from catalog.core.lance_refusals import ROW_COLUMNS, caller_sql
 from catalog.core.scan_bounds import columns_at, row_width, rows_a_batch
@@ -216,10 +217,21 @@ def plan(dataset: lance.LanceDataset, predicate: str) -> None:
     """Check that Lance can evaluate a predicate, before anything is recorded or deleted for it.
 
     Raises:
-        InvalidInputError: Lance refuses it, or it could exhaust the process.
+        InvalidInputError: Lance refuses or misreads it, or it could exhaust the process.
         ServiceUnavailableError: The store did not answer.
     """
-    _plan(dataset, _judged(predicate))
+    judged = _judged(predicate)
+    refuse_misread_expressions(dataset.schema, predicates=[("predicate", predicate)])
+    _plan(dataset, judged)
+
+
+def _describe_misread(columns: pa.Schema, predicate: str) -> str | None:
+    """Say how Lance would misread a predicate over these columns, or return `None` when it would not."""
+    try:
+        refuse_misread_expressions(columns, predicates=[("predicate", predicate)])
+    except InvalidInputError as exc:
+        return str(exc)
+    return None
 
 
 class _Predicate(BaseModel):
@@ -237,6 +249,16 @@ def _judged(predicate: str) -> _Predicate:
         # A deleted row has no row id, and an address names another row after a compaction.
         raise InvalidInputError(f"an erasure predicate names the subject by the table's own columns, not by {added}")
     return _Predicate(sql=predicate, built=built)
+
+
+def _judged_as_recorded(columns: pa.Schema, predicate: str) -> _Predicate:
+    judged = _judged(predicate)
+    if (misread := _describe_misread(columns, predicate)) is not None:
+        raise InvalidInputError(
+            f"{misread}. But this erasure takes only the predicate it was recorded with, and a column of it was given another type since: "
+            "give the column its earlier type again, and verify again"
+        )
+    return judged
 
 
 def ref_heads(dataset: lance.LanceDataset) -> dict[str, int]:
@@ -315,10 +337,10 @@ def verify(
         derived: Returns a surface for each table derived from this one.
 
     Raises:
-        InvalidInputError: Lance refuses the predicate, or it could exhaust the process.
+        InvalidInputError: Lance refuses the predicate or misreads it, or it could exhaust the process.
         ServiceUnavailableError: The store did not answer when the predicate was tried, or when the files outside the table were looked up.
     """
-    judged = _judged(predicate)
+    judged = _judged_as_recorded(dataset.schema, predicate)
     named = _plan(dataset, judged)
     report = ErasureReport(table=table, predicate=predicate)
     if (listed := _branches(dataset)) is None:
@@ -692,13 +714,25 @@ def _unread(exc: BaseException) -> _Finding:
     return _Finding(verdict=_Verdict.UNREADABLE, detail=detail if reads_as_store_outage(exc) else "")
 
 
-def _probe(reference: _Reference, history: _History, predicate: _Predicate) -> _Finding:
-    """Check one version: its data, fragment by fragment if it cannot be read whole, its old columns, and its indexes."""
+def _opened(reference: _Reference, history: _History, predicate: _Predicate) -> tuple[lance.LanceDataset, lance.LanceDataset] | _Finding:
+    """Open a version and the newest one of its ref, or say why the predicate cannot be asked there."""
     try:
         handle, head = history.cold.checkout_version(reference), history.head(reference[0])
     except Exception as exc:  # noqa: BLE001
         log.warning("erasure_verify_failed", extra={"reference": _name(reference), "error_type": type(exc).__name__})
         return _unread(exc)
+    if _describe_misread(head.schema, predicate.sql) is not None:
+        detail = "has a column of another type than main, with which Lance misreads the predicate: give the column main's type, or delete the branch"
+        return _Finding(verdict=_Verdict.UNREADABLE, detail=detail)
+    return handle, head
+
+
+def _probe(reference: _Reference, history: _History, predicate: _Predicate) -> _Finding:
+    """Check one version: its data, fragment by fragment if it cannot be read whole, its old columns, and its indexes."""
+    opened = _opened(reference, history, predicate)
+    if isinstance(opened, _Finding):
+        return opened
+    handle, head = opened
     unread: _Finding | None = None
     try:
         if _held(handle, predicate):

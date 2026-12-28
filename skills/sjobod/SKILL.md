@@ -102,6 +102,13 @@ sample = orders.to_table(columns=["id", "amount"], filter="amount > 10", limit=2
 Look at the columns and the row count first, and never load a whole table to answer a question about a part of it.
 `lance.dataset(..., version=3)` opens an earlier version, and a tag opens by its name.
 
+pylance 15.0.0 answers some filters wrong without an error. The catalog's doors refuse those, and a filter you run with
+pylance, as above, is not checked. So write one whole expression, put `a IS DISTINCT FROM b` in brackets, use `coalesce` and
+never `nvl` or `ifnull`, test one column against one list of values, compare a decimal or float32 column with a
+fraction only as `price = 8.55` and never inside a function, compare a computed decimal with
+`CAST('8.55' AS DECIMAL(10, 2))`, use `trunc(price)` or a range in place of `CAST(price AS INT)`,
+and compare a time column in another zone than UTC only as `ny < TIMESTAMP '2024-01-01 00:00:00'`.
+
 ## Create a table, with the run that made it
 
 Name the run and every table it read, at the version it read. That is what lineage is made of, and a namespace may refuse a

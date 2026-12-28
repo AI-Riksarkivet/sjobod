@@ -56,6 +56,14 @@ instead, since `LanceDataset.commit` of one rebases past a racing writer without
 landed). A restore is planned as Lance's `Restore`, and `drop_index` keeps the `dir` backend's own refusals (a system
 index 406, a missing one 404).
 
+An append with no idempotency key and no primary key to check is committed by Lance, which rebases it over other appends
+(`tables.writes._append`). The door writes the data files, opens the branch's latest version once, and answers 409 code 14
+with nothing committed when a column the rows were fitted to is gone or has another name, type or nullability. It commits on
+the handle the rows were planned on, so Lance judges every version since, and a reclaim of the planned version does not fail
+the append. A drop and an
+add that reuses the field id, both landing between that look and Lance's put, still put the rows' values in the new column
+(pylance 15.0.0).
+
 ## The recorded author of a commit
 
 Every commit of an operation the doors announce records the caller it was authorized for (ADR 0187), as a row of
@@ -76,8 +84,8 @@ before the finalize, an attempt whose finalize did not land deleting its record 
 that created it, and only when the version it was staged for does not hold the manifest it judged, which a finalize
 whose answer was lost landed); the create door's write of a new table before the put of version 1, from the manifest
 Lance staged (`tables.creation._FirstVersionRecord`), keeping the record when the put's outcome is unknown and
-deleting it when the version is not this create's; an unkeyed append, which Lance commits itself and whose transaction
-uuid it mints inside the commit, just after it lands, under the transaction `committed_files.record_landed` read
+deleting it when the version is not this create's; an unkeyed append, which Lance commits itself, just after it
+lands, under the transaction `committed_files.record_landed` read
 (`commit_authors.record_landed`), a failure logged `commit_author_unrecorded` at ERROR and counted on
 `catalog.commit_authors.unrecorded`.
 

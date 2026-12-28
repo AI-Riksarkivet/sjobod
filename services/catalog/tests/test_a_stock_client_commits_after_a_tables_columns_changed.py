@@ -9,6 +9,7 @@ import struct
 import uuid
 from collections.abc import Callable, Iterable
 from dataclasses import replace
+from itertools import product
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
@@ -30,6 +31,7 @@ from stock_commits import varint_field as _varint_field
 from stock_commits import with_message_fields as _with_message_fields
 
 from catalog.core import manifest_bytes
+from catalog.services import managed_versions
 from lakehouse.lancekit import manifest_wire
 
 
@@ -221,8 +223,19 @@ def _late_merge(held: lance.LanceDataset) -> list[dict[str, int]]:
     return [{"id": i, "y": i * 100} for i in (1, 2, 3, 4, 5)]
 
 
-@pytest.mark.parametrize("late", [_late_append, _late_update, _late_merge], ids=lambda late: late.__name__.strip("_"))
-@pytest.mark.parametrize("change", [_drop, _drop_nested, _rename], ids=lambda change: change.__name__.strip("_"))
+def _rename_long_before(stock: lance_namespace.LanceNamespace) -> None:
+    """More commits follow the rename than versions are tried for the columns of the writer's files."""
+    _rename(stock)
+    current = _opened(stock)
+    for number in range(managed_versions._MOST_VERSIONS_LATE + 5):
+        current.update_config({"note": str(number)})
+
+
+@pytest.mark.parametrize(
+    ("change", "late"),
+    [*product([_drop, _drop_nested, _rename], [_late_append, _late_update, _late_merge]), (_rename_long_before, _late_append)],
+    ids=lambda function: function.__name__.strip("_"),
+)
 def test_a_write_lands_that_was_made_before_another_writer_changed_a_column(
     served: Served, change: Callable[[lance_namespace.LanceNamespace], None], late: Callable[[lance.LanceDataset], list[dict[str, int]]]
 ) -> None:
@@ -238,6 +251,35 @@ def test_a_write_lands_that_was_made_before_another_writer_changed_a_column(
     after = _opened(stock)
     assert after.schema == columns
     assert sorted(after.to_table(columns=["id", "y"]).to_pylist(), key=lambda row: row["id"]) == expected
+
+
+def _drop_and_add(stock: lance_namespace.LanceNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    del monkeypatch
+    _drop(stock)
+    _opened(stock).add_columns({"y": "id * 100"})
+
+
+def _rename_past_the_bound(stock: lance_namespace.LanceNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(managed_versions, "_MOST_VERSIONS_SINCE", 1)
+    _rename(stock)
+    _opened(stock).update_config({"note": "later"})
+
+
+@pytest.mark.parametrize("change", [_drop_and_add, _rename_past_the_bound], ids=lambda change: change.__name__.strip("_"))
+def test_a_late_append_is_refused_where_another_column_may_have_a_dropped_ones_field_id(
+    served: Served, change: Callable[[lance_namespace.LanceNamespace, pytest.MonkeyPatch], None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Lance gives a dropped column's field id to the next one added, and rebases the append over both (pylance 15.0.0)."""
+    stock = _created(served, pa.table({"id": [1, 2]}))
+    _opened(stock).add_columns({"x": "id * 10"})
+    held = _opened(stock)
+    change(stock, monkeypatch)
+    before = _opened(stock).to_table()
+
+    with pytest.raises(OSError, match="retry"):
+        lance.write_dataset(pa.table({"id": [3], "x": [30]}), held, mode="append")
+
+    assert _opened(stock).to_table().equals(before)
 
 
 def test_a_held_text_index_follows_its_rows_into_the_fragments_a_stock_client_moves_them_to(served: Served) -> None:
