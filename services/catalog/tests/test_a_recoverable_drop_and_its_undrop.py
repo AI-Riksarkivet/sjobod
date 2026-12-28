@@ -130,13 +130,13 @@ class _TrashableNamespace(_RecordingNamespace):
 
 
 def test_undrop_without_a_record_is_an_honest_404(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    from catalog.api.v1.endpoints import tables as t_ep
+    from catalog.api.v1.endpoints import table_undrop
 
     settings = _settings(tmp_path, grace_days=7)
     ns: Any = _TrashableNamespace()
     with pytest.raises(TableNotFoundError, match="no recoverable drop"):
         _with_database(
-            lambda database: t_ep.undrop_table(
+            lambda database: table_undrop.undrop_table(
                 database=database,
                 id="bronze$gone",
                 keyed=KeyedDoor(scope="anonymous", key=None),

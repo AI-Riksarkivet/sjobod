@@ -19,6 +19,7 @@ from catalog.api import announcing, dependencies
 from catalog.api.dependencies import ControlEmitterDep, FgaClientDep, NamespaceDep, NamespaceRootDep, SettingsDep
 from catalog.api.security import CurrentToken
 from catalog.api.v1.endpoints import namespaces as namespace_doors
+from catalog.api.v1.endpoints import table_undrop
 from catalog.api.v1.endpoints import tables as table_doors
 from catalog.core.identifiers import with_minted_uuid
 from catalog.core.lineage_emit import NoopEmitter
@@ -79,6 +80,7 @@ def client(tmp_path: Path, emitted: list[dict[str, Any]], monkeypatch: pytest.Mo
     for door in (namespace_doors, table_doors):
         application.include_router(door.spec_router)
         application.include_router(door.management_router)
+    application.include_router(table_undrop.management_router)
     control.mkdir(exist_ok=True)
     settings = catalog_settings(control_root=str(control), trash_grace_days=7, root=str(tmp_path / "data"))
     for dependency, value in (
