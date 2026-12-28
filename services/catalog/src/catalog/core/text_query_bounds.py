@@ -1,6 +1,7 @@
 """Refuses a text query that could exhaust the process, before Lance runs it."""
 
 from collections.abc import Iterator
+from math import comb
 from typing import Final
 
 import lance
@@ -27,7 +28,7 @@ _CHARACTER_BYTES_PAST_TWO: Final = 8 << 20
 #: What Lance holds of a row that matches, for each text it combines with another, and for each two that must both match
 #: (pylance 15.0.0): 16 that must all match in 300,000 rows took 0.6 GB, and 32 took 2.2 GB.
 _COMBINED_ROW_BYTES: Final = 32
-_JOINED_ROW_BYTES: Final = 8
+_JOINED_ROW_BYTES: Final = 16
 
 
 def text_queries(query: FtsQuery) -> Iterator[FtsQuery]:
@@ -84,7 +85,7 @@ def refuse_an_unbounded_text_query(dataset: lance.LanceDataset, text: QueryTable
         return
     joined = max((len(query.boolean.must) for query in _nested_in(text) if query.boolean is not None), default=0)
     rows = _rows_no_index_covers(dataset, {search.column for search in searches})
-    for_rows = rows * (_COMBINED_ROW_BYTES * (len(searches) - 1) + _JOINED_ROW_BYTES * joined * (joined - 1))
+    for_rows = rows * (_COMBINED_ROW_BYTES * (len(searches) - 1) + _JOINED_ROW_BYTES * comb(joined, 2))
     if for_rows > budget:
         raise InvalidInputError(
             f"full_text_query combines {len(searches)} texts over {rows:,} rows that no full text index covers, which could take {for_rows >> 20:,} MB where "
