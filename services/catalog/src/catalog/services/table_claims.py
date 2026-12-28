@@ -513,12 +513,14 @@ class DoorTable:
             with history.held(work):
                 yield
         except history_holds.HistoryEndedError as exc:
-            raise TableChangedError(
-                f"table {fga_ids.canonical_object_id(self.segments)} ended while this request was being served; describe it and retry"
-            ) from exc
+            raise self._ended() from exc
         except history_holds.HistoryFencedError as exc:
             log.info("table_history_fenced", extra={"table": self.segments, "work": work, "reason": str(exc)})
             raise ConcurrentModificationError(f"table {fga_ids.canonical_object_id(self.segments)}: {exc}") from exc
+
+    def _ended(self) -> TableChangedError:
+        """The refusal of a request whose table ended while it was served."""
+        return TableChangedError(f"table {fga_ids.canonical_object_id(self.segments)} ended while this request was being served; describe it and retry")
 
     def record_committed_files(self, committed: committed_files.CommittedFiles) -> None:
         """Record the files a commit adds. Call it before the version is final: maintenance's sweep finds the files here.
@@ -532,7 +534,7 @@ class DoorTable:
         """
         table_uuid = self._resolved.require_uuid()
         if not self._database.file_blocking(partial(committed_files.record, table_uuid=table_uuid, committed=committed)):
-            raise TableChangedError(f"table {fga_ids.canonical_object_id(self.segments)} ended while this request was being served; describe it and retry")
+            raise self._ended()
 
     def contract(self) -> contracts.Contract | None:
         """The table's data contract as it is now, or `None`. Blocking. On the event loop use `read_governance`.
