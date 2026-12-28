@@ -230,7 +230,7 @@
 		{:else}
 			<ul class="flex flex-wrap items-center gap-2" aria-label="Tags">
 				{#each tags as [name, t] (name)}
-					{@const kept = keptFor(name)}
+					{const kept = $derived(keptFor(name))}
 					<li
 						class="bg-muted inline-flex items-center gap-1.5 rounded-md py-0.5 pr-0.5 pl-2 text-sm"
 					>
