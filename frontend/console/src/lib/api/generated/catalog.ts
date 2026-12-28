@@ -267,8 +267,8 @@ export interface paths {
          *     be given by its name and is stored by its uuid.
          *
          *     Refused with 400 for a type or relation the model does not define, a `can_*` permission, which is derived and
-         *     cannot be stored, a subject the relation cannot name, or a condition the relation does not take or that lacks a
-         *     parameter. Refused with 400 too for a role of a project on anything that is not that project's, the estate included,
+         *     cannot be stored, a subject the relation cannot name, or a condition the relation does not take, that lacks a
+         *     parameter or whose value cannot be read. Refused with 400 too for a role of a project on anything that is not that project's, the estate included,
          *     because the project's own managers decide who is in the role, for a `project` or `child` relation that ties a role or
          *     a warehouse to a project it is not in, and for a role nested in itself or in a chain of more than 10 roles. Refused with 404 when
          *     the `object` does not exist, and with 400 when the `user` is a role that does not exist; with 409 when the project or
