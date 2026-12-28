@@ -14,7 +14,7 @@ from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE, encode_arrow_stream
 
 _ARROW = {"content-type": ARROW_STREAM_MEDIA_TYPE}
 _DIM = 1024
-_U32_OVER = 2**32
+_TOO_LARGE = 2**31
 
 
 def _wide_table(rows: int) -> bytes:
@@ -41,12 +41,13 @@ def client(real_ns_client: TestClient) -> TestClient:
     ("door", "body"),
     [
         pytest.param("query", {"k": 0, "vector": {}}, id="query-k0-every-row"),
-        pytest.param("query", {"k": _U32_OVER, "vector": {}}, id="query-k-above-u32"),
-        pytest.param("query", {"k": 1, "offset": _U32_OVER, "vector": {}}, id="query-offset-above-u32"),
+        pytest.param("query", {"k": _TOO_LARGE, "vector": {}}, id="query-k-past-32-bits"),
+        pytest.param("query", {"k": 1, "nprobes": _TOO_LARGE, "vector": {}}, id="query-nprobes-past-32-bits"),
+        pytest.param("explain_plan", {"query": {"k": _TOO_LARGE, "vector": {}}}, id="explain-k-past-32-bits"),
         pytest.param("analyze_plan", {"k": 0, "vector": {}}, id="analyze-k0-every-row"),
     ],
 )
-def test_an_unbounded_row_count_is_refused_as_invalid_input(client: TestClient, door: str, body: dict[str, object]) -> None:
+def test_a_number_no_query_can_carry_is_refused_as_invalid_input(client: TestClient, door: str, body: dict[str, object]) -> None:
     response = client.post(f"/v1/table/lance_catalog$wide$t/{door}", json=body)
 
     problem = response.json() if response.headers["content-type"].startswith("application/problem+json") else {}
