@@ -431,6 +431,40 @@ def delete_branch(
         return _delete_branch(table, so, req, hiding=None if hiding is None else hiding(), expected=expected)
 
 
+def _doomed(
+    table: table_claims.DoorTable, dataset: lance.LanceDataset, name: str, *, listed: Mapping[str, Any], expected: Mapping[str, str | None] | None
+) -> list[str]:
+    """The branches a delete of `name` removes, inner ones first, once every check of `delete_branch` allows it."""
+    if name not in listed:
+        raise TableBranchNotFoundError(f"branch {name!r} not found")
+    holders = [parent for parent in branch_layout.branches_enclosing(name, listed) if branch_layout.lies_in_files_of(name, parent)]
+    if holders:
+        raise InvalidTableStateError(
+            f"branch {name!r} lies inside the files of branch {holders[0]!r}: deleting it would delete {holders[0]!r}'s files too. "
+            f"Delete {holders[0]!r}, which deletes {name!r} with it. Nothing was deleted"
+        )
+    doomed = [*branch_layout.branches_inside(name, listed), name]
+    if expected is not None and {each: identifier_of(listed[each]) for each in doomed} != dict(expected):
+        raise ConcurrentModificationError(f"the branches a delete of {name!r} removes changed while it was being served; nothing was deleted, retry")
+    # pylance refuses to delete a branch that another is forked from, or that a tag names.
+    forks = sorted(child for child, meta in listed.items() if child not in doomed and (meta or {}).get("parent_branch") in doomed)
+    if forks:
+        raise _forked_from(name, forks)
+    pins = sorted(tag for tag, meta in dataset.tags.list().items() if (meta or {}).get("branch") in doomed)
+    if kept := [hidden for hidden in (table.hidden_branches() if pins else []) if hidden.tag in pins]:
+        # The catalog's own tag on the version a deleted branch was cut from. No caller can move it.
+        raise InvalidTableStateError(
+            f"branch {name!r} cannot be deleted: the deleted branch {kept[0].name!r} was cut from it or from a branch inside it and is kept "
+            f"until {kept[0].deadline.isoformat()}. Restore {kept[0].name!r} at branches/restore, or delete {name!r} after that. Nothing was deleted"
+        )
+    if pins:
+        raise InvalidTableStateError(
+            f"branch {name!r} cannot be deleted: tag {', '.join(repr(t) for t in pins)} names a version on it or on a branch inside it, and a "
+            "tag pins its branch. Delete or move the tag first. Nothing was deleted"
+        )
+    return doomed
+
+
 def _delete_branch(
     table: table_claims.DoorTable,
     so: StorageOptions,
@@ -441,35 +475,8 @@ def _delete_branch(
 ) -> list[RemovedBranch]:
     dataset = table.open_unchecked(so)
     listed = dataset.branches.list()
-    branches = list(listed)
     # Every check comes before the first delete, so that a refusal leaves all the branches in place.
-    if req.name not in branches:
-        raise TableBranchNotFoundError(f"branch {req.name!r} not found")
-    holders = [parent for parent in branch_layout.branches_enclosing(req.name, branches) if branch_layout.lies_in_files_of(req.name, parent)]
-    if holders:
-        raise InvalidTableStateError(
-            f"branch {req.name!r} lies inside the files of branch {holders[0]!r}: deleting it would delete {holders[0]!r}'s files too. "
-            f"Delete {holders[0]!r}, which deletes {req.name!r} with it. Nothing was deleted"
-        )
-    doomed = [*branch_layout.branches_inside(req.name, branches), req.name]
-    if expected is not None and {name: identifier_of(listed[name]) for name in doomed} != dict(expected):
-        raise ConcurrentModificationError(f"the branches a delete of {req.name!r} removes changed while it was being served; nothing was deleted, retry")
-    # pylance refuses to delete a branch that another is forked from, or that a tag names.
-    forks = sorted(child for child, meta in listed.items() if child not in doomed and (meta or {}).get("parent_branch") in doomed)
-    if forks:
-        raise _forked_from(req.name, forks)
-    pins = sorted(tag for tag, meta in dataset.tags.list().items() if (meta or {}).get("branch") in doomed)
-    if kept := [hidden for hidden in (table.hidden_branches() if pins else []) if hidden.tag in pins]:
-        # The catalog's own tag on the version a deleted branch was cut from. No caller can move it.
-        raise InvalidTableStateError(
-            f"branch {req.name!r} cannot be deleted: the deleted branch {kept[0].name!r} was cut from it or from a branch inside it and is kept "
-            f"until {kept[0].deadline.isoformat()}. Restore {kept[0].name!r} at branches/restore, or delete {req.name!r} after that. Nothing was deleted"
-        )
-    if pins:
-        raise InvalidTableStateError(
-            f"branch {req.name!r} cannot be deleted: tag {', '.join(repr(t) for t in pins)} names a version on it or on a branch inside it, and a "
-            "tag pins its branch. Delete or move the tag first. Nothing was deleted"
-        )
+    doomed = _doomed(table, dataset, req.name, listed=listed, expected=expected)
     if hiding is not None:
         return _hide_each(table, so, asked=req.name, doomed={name: listed[name] for name in doomed}, hiding=hiding)
     removed: list[RemovedBranch] = []
