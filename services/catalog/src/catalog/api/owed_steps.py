@@ -50,6 +50,7 @@ from lakehouse.database import Database
 from lakehouse.events.control_events import CatalogControlEvent
 from lakehouse.governed import fga_ids, fga_writes
 from lakehouse.naming import CATALOG_DELIMITER
+from lakehouse.process.log_handler import said
 from lakehouse.records import table_rows
 from lakehouse.records.trash import TrashRecord
 
@@ -107,7 +108,7 @@ async def tick(ctx: Tick) -> OwedStepsTick:
             else:
                 settled = await _settle_on_the_row(ctx, database, record, restored=restored)
         except Exception as exc:  # noqa: BLE001 — one object a tick cannot settle must not stop the others; the next tick tries it again
-            log.error("owed_step_not_settled", extra={"uuid": record.uuid, "step": record.owed_step, "error": f"{type(exc).__name__}: {exc}"[:300]})
+            log.error("owed_step_not_settled", extra={"uuid": record.uuid, "step": record.owed_step, "error": said(exc)})
             _failed.add(1, step)
             done.failed += 1
             await _kept_for_the_next_tick(database, record)
@@ -133,7 +134,7 @@ async def _withdraw_lapsed_claims(database: Database) -> OwedStepsTick:
         async with database.writing() as session:
             withdrawn = await warehouses.withdraw_lapsed(session, limit=BATCH_LIMIT)
     except Exception as exc:  # noqa: BLE001 — the tick's other steps run whatever this one meets; the next tick tries it again
-        log.error("owed_step_not_settled", extra={"step": "warehouse_claim", "error": f"{type(exc).__name__}: {exc}"[:300]})
+        log.error("owed_step_not_settled", extra={"step": "warehouse_claim", "error": said(exc)})
         _failed.add(1, step)
         return OwedStepsTick(failed=1)
     for warehouse_id in withdrawn:
@@ -154,7 +155,7 @@ async def _withdraw_lapsed_judgements(database: Database) -> OwedStepsTick:
         async with database.writing() as session:
             withdrawn = await namespace_judgements.withdraw_lapsed(session, limit=BATCH_LIMIT)
     except Exception as exc:  # noqa: BLE001 — the tick's other steps run whatever this one meets; the next tick tries it again
-        log.error("owed_step_not_settled", extra={"step": namespace_judgements.STEP, "error": f"{type(exc).__name__}: {exc}"[:300]})
+        log.error("owed_step_not_settled", extra={"step": namespace_judgements.STEP, "error": said(exc)})
         _failed.add(1, step)
         return OwedStepsTick(failed=1)
     for namespace_uuid in sorted(withdrawn):
@@ -283,7 +284,7 @@ async def _undrop_admitted(ctx: Tick, record: TrashRecord, *, database: Database
     try:
         await object_grants.require_undrop_admitted(ns, Resolver(ctx.request, ctx.settings), topmost)
     except ConcurrentModificationError as refused:
-        log.warning("owed_undrop_refused", extra={"uuid": record.uuid, "kind": record.kind, "error": str(refused)[:300]})
+        log.warning("owed_undrop_refused", extra={"uuid": record.uuid, "kind": record.kind, "error": said(refused)})
         return False
     return True
 

@@ -21,6 +21,7 @@ from catalog.services import erasure_release, hidden_branch_rows, request_lease,
 from catalog.services.hidden_branch_rows import HiddenBranch
 from catalog.services.tables import hidden_branches
 from lakehouse.database import Database
+from lakehouse.process.log_handler import said
 
 
 log = logging.getLogger(__name__)
@@ -96,7 +97,7 @@ def _named_now(database: Database, branch: HiddenBranch) -> str | None:
     try:
         return table_claims.current_name(database, branch.location, branch.table_uuid)
     except LanceNamespaceError as exc:
-        log.warning("branch_trash_table_unread", extra={"table_uuid": branch.table_uuid, "error": str(exc)[:300]})
+        log.warning("branch_trash_table_unread", extra={"table_uuid": branch.table_uuid, "error": said(exc)})
         return None
 
 
@@ -105,7 +106,7 @@ async def _attempted[R](hidden: HiddenBranch, step: Callable[..., R], *, ctx: Ti
     try:
         return await run_in_threadpool(partial(step, telling=await _telling(ctx, database, hidden)))
     except Exception as exc:  # noqa: BLE001 — one branch a pass cannot end must not stop the others; the next pass tries it again
-        log.error("hidden_branch_not_ended", extra={"table_uuid": hidden.table_uuid, "branch": hidden.name, "step": hidden.owed_step, "error": str(exc)[:300]})
+        log.error("hidden_branch_not_ended", extra={"table_uuid": hidden.table_uuid, "branch": hidden.name, "step": hidden.owed_step, "error": said(exc)})
         _failed.add(1)
         done.failed += 1
         return None
