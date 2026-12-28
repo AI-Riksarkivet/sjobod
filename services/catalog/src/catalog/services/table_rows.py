@@ -382,10 +382,15 @@ async def renames_left_beneath(session: AsyncSession, canonical_id: str, *, olde
     return [(table_row(row), row.owed_detail) for row in found.all()]
 
 
-async def renaming_beneath(session: AsyncSession, canonical_id: str) -> str | None:
-    """The name of a table beneath `canonical_id` that owes a rename, or `None`. Such a table may have no name in the index."""
-    found = await session.exec(select(func.min(Row.name)).where(_live_beneath(canonical_id), col(Row.owed_step) == "rename"))
-    return found.one()
+async def renaming_beneath(session: AsyncSession, canonical_id: str, *, within: timedelta | None = None) -> str | None:
+    """The name of a table beneath `canonical_id` that owes a rename, or `None`. Such a table may have no name in the index.
+
+    With `within`, a rename owed for longer than that does not count.
+    """
+    owed = select(func.min(Row.name)).where(_live_beneath(canonical_id), col(Row.owed_step) == "rename")
+    if within is not None:
+        owed = owed.where(col(Row.owed_since) >= func.statement_timestamp() - within)
+    return (await session.exec(owed)).one()
 
 
 def _live_beneath(canonical_id: str) -> ColumnElement[bool]:
