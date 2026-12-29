@@ -27,8 +27,8 @@ from lakehouse.events.control_emit import NoopControlEmitter
 from lakehouse.storage.credential import S3KeyPair
 from lakehouse.storage.objectfs import lance_storage_options
 from maintenance.core.config import MaintenanceSettings
+from maintenance.services.drift_report import CATEGORIES, ReconcileReport
 from maintenance.services.purge import purge_expired_trash
-from maintenance.services.reconcile import CATEGORIES, ReconcileReport
 from tests import seeding
 from tests.postgres_server import PostgresDatabase
 

@@ -24,6 +24,7 @@ from maintenance.core.config import MaintenanceSettings
 from maintenance.core.lineage_emit import NoopEmitter
 from maintenance.services import reconcile as mod
 from maintenance.services import tasks
+from maintenance.services.drift_report import WALK_CATEGORIES, ReconcileReport
 from maintenance.services.queue import QueueUnavailableError, TaskQueue
 from maintenance.services.queue_wire import Task
 
@@ -80,7 +81,7 @@ def settings(moto_url: str) -> MaintenanceSettings:
     )
 
 
-def _report(settings: MaintenanceSettings, tmp_path: Path, maintenance: OpenedPool, buckets: _Buckets, *, walk: bool) -> mod.ReconcileReport:
+def _report(settings: MaintenanceSettings, tmp_path: Path, maintenance: OpenedPool, buckets: _Buckets, *, walk: bool) -> ReconcileReport:
     for root in ("control", "data"):
         (tmp_path / root).mkdir(exist_ok=True)
     return maintenance.run(
@@ -129,7 +130,7 @@ def test_a_replica_that_ran_no_report_exports_each_categorys_last_count(
     scanned = _report(settings, tmp_path, opened_maintenance_pool, _Buckets("a", "b"), walk=True).counts
     audited = _report(settings, tmp_path, opened_maintenance_pool, _Buckets("a", "b", "c"), walk=False).counts
     assert (scanned["orphan_buckets"], scanned["unregistered_datasets"], audited["orphan_buckets"]) == (2, 1, 3)
-    assert set(mod.WALK_CATEGORIES).isdisjoint(audited)
+    assert set(WALK_CATEGORIES).isdisjoint(audited)
 
     replica, series = _started_replica(settings, opened_maintenance_pool, monkeypatch)
     with replica:

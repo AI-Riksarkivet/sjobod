@@ -29,8 +29,8 @@ from lakehouse.storage.client import S3Client
 from lakehouse.storage.credential import S3KeyPair
 from lakehouse.storage.objectfs import dataset_root_probe, lance_storage_options
 from maintenance.core.config import MaintenanceSettings
+from maintenance.services.drift_report import CATEGORIES, ReconcileReport
 from maintenance.services.purge import objects_held, purge_expired_trash
-from maintenance.services.reconcile import CATEGORIES, ReconcileReport
 from tests import seeding
 from tests.integration.maintenance_vend_doors import CATALOG_URL, catalog_doors
 from tests.postgres_server import PostgresDatabase

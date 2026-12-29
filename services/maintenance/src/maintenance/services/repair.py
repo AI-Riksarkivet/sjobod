@@ -20,8 +20,8 @@ from pydantic import BaseModel, Field
 from lakehouse.process.log_handler import said
 from maintenance.services import drain
 from maintenance.services.credentials import MaintenanceDenied, TableNotGoverned, UnsendableRequest, VendUndecided, rebuild_links, revoke_ghosts
+from maintenance.services.drift_report import ReconcileReport, UnlinkedObject
 from maintenance.services.outcomes import Refused, named
-from maintenance.services.reconcile import ReconcileReport, UnlinkedObject
 
 
 if TYPE_CHECKING:

@@ -48,11 +48,11 @@ from lakehouse.storage.options import StorageOptions
 from lakehouse.storage.stored_objects import FILE_AUDIT_LOGGER
 from maintenance.core.config import MaintenanceSettings
 from maintenance.services import base_reclaim, purge, table_pass
+from maintenance.services.drift_report import CATEGORIES, ReconcileReport
 from maintenance.services.due import TableIds
 from maintenance.services.expiry import HISTORY_FENCED, DatasetResult
 from maintenance.services.naming import policy_owners, row_at
 from maintenance.services.plan import PlanContext
-from maintenance.services.reconcile import CATEGORIES, ReconcileReport
 from tests import seeding
 from tests.app_state import app_of
 from tests.callers import person

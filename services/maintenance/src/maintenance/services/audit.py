@@ -29,13 +29,14 @@ from maintenance.services.credentials import (
     end_trash,
     grant_census,
 )
+from maintenance.services.drift_report import CATEGORIES, ReconcileReport
 from maintenance.services.naming import claimed_location
 from maintenance.services.orphan_check import FLOOR
 from maintenance.services.purge import held_by, purge_expired_trash, purged_event, refusal_log_entry
 from maintenance.services.queue import QueueUnreachableError, TaskQueue
 from maintenance.services.queue_wire import Task
 from maintenance.services.rebuild import RebuildReport, rebuild_tuples
-from maintenance.services.reconcile import CATEGORIES, GrantCensusReader, Reconciled, ReconcileReport, reconcile, reconcile_walking
+from maintenance.services.reconcile import GrantCensusReader, Reconciled, reconcile, reconcile_walking
 from maintenance.services.reconcile import Sources as ReconcileSources
 from maintenance.services.repair import RepairReport, repair_drift
 from maintenance.services.tombstones import Tombstone, TombstoneReport, sweep_tombstones

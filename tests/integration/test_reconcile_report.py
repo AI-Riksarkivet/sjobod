@@ -29,6 +29,7 @@ from lakehouse.maintenance_doors import GrantCensusResponse
 from lakehouse.naming import UUID_PROPERTY
 from maintenance.core.config import MaintenanceSettings
 from maintenance.services import reconcile as mod
+from maintenance.services.drift_report import CATEGORIES, ReconcileReport
 from maintenance.services.purge import report_is_clean
 from maintenance.services.reconcile import GrantCensusReader
 from tests import seeding
@@ -190,7 +191,7 @@ class _Estate:
             return
         ns.create_table(CreateTableRequest(id=[name]), encode_arrow_stream(pa.table({"a": pa.array([1])})))
 
-    def run(self, grants: GrantCensusReader | None = None, *, omit_grants: bool = False) -> mod.ReconcileReport:
+    def run(self, grants: GrantCensusReader | None = None, *, omit_grants: bool = False) -> ReconcileReport:
         """Returns one drift report over the estate."""
         census = None if omit_grants else (grants or self.fga.census)
         return self.stores.maintenance.run(
@@ -212,7 +213,7 @@ def test_a_fully_consistent_estate_reports_no_drift(stores: _Stores, tmp_path: P
     # `total` leaves out the categories that do not hold up the purge.
     assert {category: count for category, count in report.counts.items() if count} == {}
     accounted = set(report.counts) | {u.category for u in report.unavailable} | {s.category for s in report.skipped}
-    assert accounted == set(mod.CATEGORIES), f"unaccounted categories: {set(mod.CATEGORIES) - accounted}"
+    assert accounted == set(CATEGORIES), f"unaccounted categories: {set(CATEGORIES) - accounted}"
     assert report.unavailable == []
     assert sorted(s.category for s in report.skipped) == ["absent_datasets", "unregistered_datasets"]
     assert report.incomplete == []
@@ -334,7 +335,7 @@ def test_a_dead_bucket_listing_degrades_only_orphan_buckets(stores: _Stores, tmp
     assert [u.category for u in report.unavailable] == ["orphan_buckets"]
     assert "PermissionError" in report.unavailable[0].reason
     assert "orphan_buckets" not in report.counts
-    assert set(report.counts) == set(mod.CATEGORIES) - {"orphan_buckets", "unregistered_datasets", "absent_datasets"}
+    assert set(report.counts) == set(CATEGORIES) - {"orphan_buckets", "unregistered_datasets", "absent_datasets"}
 
 
 def test_unreadable_table_rows_degrade_only_the_categories_that_read_them(stores: _Stores, tmp_path: Path) -> None:
@@ -361,7 +362,7 @@ def test_no_scan_is_capped_silently(tmp_path: Path, stores: _Stores) -> None:
 
     reasons = {scan.source: scan.reason for scan in report.incomplete}
     assert "storage:buckets" in reasons and "ONE PAGE" in reasons["storage:buckets"]
-    assert set(report.counts) == set(mod.CATEGORIES) - {"unregistered_datasets", "absent_datasets"}
+    assert set(report.counts) == set(CATEGORIES) - {"unregistered_datasets", "absent_datasets"}
 
 
 def test_a_root_with_nothing_on_it_yet_is_not_a_crash(stores: _Stores, tmp_path: Path) -> None:
@@ -431,7 +432,7 @@ def _settings_for_scan(tmp_path: Path) -> MaintenanceSettings:
 
 def test_a_registry_only_bucket_is_scanned(tmp_path: Path) -> None:
     """A warehouse made through the catalog is in no configured list of buckets."""
-    report = mod.ReconcileReport(checked_at=datetime.now(UTC).isoformat())
+    report = ReconcileReport(checked_at=datetime.now(UTC).isoformat())
     sources = mod.Sources()
     sources.warehouse_records = [
         seeding.warehouse({"id": "acme-wh", "bucket": "acme-bucket", "project": "acme"}),
@@ -449,7 +450,7 @@ def test_a_registry_only_bucket_is_scanned(tmp_path: Path) -> None:
 
 def test_an_unreadable_registry_is_reported_not_silently_narrowed(tmp_path: Path) -> None:
     """Only the configured bucket can be read then, and a count of zero would seem to speak for all of them."""
-    report = mod.ReconcileReport(checked_at=datetime.now(UTC).isoformat())
+    report = ReconcileReport(checked_at=datetime.now(UTC).isoformat())
     sources = mod.Sources()
     sources.warehouse_records_error = "control root unreachable"
 
@@ -463,7 +464,7 @@ def test_an_unreadable_registry_is_reported_not_silently_narrowed(tmp_path: Path
 
 def test_a_registry_bucket_that_duplicates_the_configured_one_is_not_scanned_twice(tmp_path: Path) -> None:
     """Every finding would be reported twice."""
-    report = mod.ReconcileReport(checked_at=datetime.now(UTC).isoformat())
+    report = ReconcileReport(checked_at=datetime.now(UTC).isoformat())
     sources = mod.Sources()
     sources.warehouse_records = [seeding.warehouse({"id": "w", "bucket": "configured-bucket", "project": "p"})]
 
@@ -686,7 +687,7 @@ def _the_platforms_own_buckets_just_made(sweep: _MidSweep) -> Callable[[], Grant
     return sweep.estate.fga.census
 
 
-def _named(report: mod.ReconcileReport) -> dict[str, list[str]]:
+def _named(report: ReconcileReport) -> dict[str, list[str]]:
     return {
         "ghost_projects": [g.id for g in report.ghost_projects],
         "unreferenced_projects": [p.id for p in report.unreferenced_projects],

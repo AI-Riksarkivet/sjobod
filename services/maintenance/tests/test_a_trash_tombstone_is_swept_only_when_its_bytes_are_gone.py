@@ -16,9 +16,9 @@ from lakehouse.storage.options import StorageOptions
 from maintenance.core.config import MaintenanceSettings
 from maintenance.services import tombstones
 from maintenance.services.credentials import MaintenanceDenied, TableNotGoverned
+from maintenance.services.drift_report import OrphanedTrash, ReconcileReport
 from maintenance.services.outcomes import Failed
 from maintenance.services.purge import held_by
-from maintenance.services.reconcile import OrphanedTrash, ReconcileReport
 from tests import seeding
 
 

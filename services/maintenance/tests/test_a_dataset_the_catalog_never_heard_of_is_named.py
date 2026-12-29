@@ -10,6 +10,7 @@ from lakehouse.lancekit.base_refs import normalise
 from maintenance.core.config import MaintenanceSettings
 from maintenance.services import reconcile as mod
 from maintenance.services.discovery import Discovery
+from maintenance.services.drift_report import ReconcileReport
 from maintenance.services.naming import TableIds
 from maintenance.services.reconcile import _unregistered_datasets
 
@@ -55,7 +56,7 @@ def test_a_dataset_no_manifest_row_names_is_reported_by_its_location(discovered:
     assert [f.location for f in found] == named
 
 
-def _category(monkeypatch: pytest.MonkeyPatch, sources: mod.Sources) -> mod.ReconcileReport:
+def _category(monkeypatch: pytest.MonkeyPatch, sources: mod.Sources) -> ReconcileReport:
     """The report of a walk that finds one dataset in one bucket."""
     monkeypatch.setattr(mod, "fs_and_base", lambda _uri, _opts: (object(), ""))
     monkeypatch.setattr(mod, "_scannable_buckets", lambda _r, _s, _src: ["lance-catalog"])
@@ -66,7 +67,7 @@ def _category(monkeypatch: pytest.MonkeyPatch, sources: mod.Sources) -> mod.Reco
     )
 
     settings = MaintenanceSettings(s3_bucket="lance-catalog", s3_access_key_id="unit", s3_secret_access_key=SecretStr("unit"))
-    report = mod.ReconcileReport(checked_at="2026-09-20T00:00:00Z")
+    report = ReconcileReport(checked_at="2026-09-20T00:00:00Z")
     mod._walk_storage(report, settings, sources)
     return report
 

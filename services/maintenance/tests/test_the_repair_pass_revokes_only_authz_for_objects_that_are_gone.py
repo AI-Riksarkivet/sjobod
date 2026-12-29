@@ -16,8 +16,7 @@ from pydantic import ValidationError
 from lakehouse.maintenance_doors import MAX_OBJECTS_PER_REQUEST
 from maintenance.core.config import MaintenanceSettings
 from maintenance.services import repair
-from maintenance.services.outcomes import Refused
-from maintenance.services.reconcile import (
+from maintenance.services.drift_report import (
     GhostObject,
     OrphanBucket,
     OrphanedTrash,
@@ -27,6 +26,7 @@ from maintenance.services.reconcile import (
     UnreachableNamespace,
     UnreferencedProject,
 )
+from maintenance.services.outcomes import Refused
 from maintenance.services.repair import RepairReport
 
 
@@ -168,7 +168,7 @@ def test_a_cap_above_what_one_request_names_is_refused_at_boot(cap: str) -> None
 
 def test_every_drift_category_is_either_handled_or_refused_by_name() -> None:
     """Whoever adds a category must decide which it is. In neither list, it would be skipped and nobody told."""
-    from maintenance.services.reconcile import CATEGORIES
+    from maintenance.services.drift_report import CATEGORIES
 
     handled, refused = {*repair._REVOCABLE, *repair._RELINKED}, set(repair._REFUSED)
     unclassified = sorted(set(CATEGORIES) - (handled | refused))

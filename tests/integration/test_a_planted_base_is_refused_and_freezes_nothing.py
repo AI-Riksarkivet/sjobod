@@ -1258,7 +1258,7 @@ def _registered(estate: _Estate, table: str, location: str) -> str:
 
 def _purge_expired(estate: _Estate, table: str, location: str, *, database: Database) -> None:
     """Makes the dropped `table` long expired in the trash and runs maintenance's purge."""
-    from maintenance.services.reconcile import CATEGORIES, ReconcileReport
+    from maintenance.services.drift_report import CATEGORIES, ReconcileReport
 
     (filed,) = estate.trashed(table)
     dropped_at = datetime.now(UTC) - timedelta(days=30)

@@ -13,8 +13,9 @@ import respx
 
 from lakehouse.records.project_records import ProjectRecord
 from maintenance.core.config import MaintenanceSettings
+from maintenance.services.drift_report import ReconcileReport, UnreferencedProject, UntenantedWarehouse
 from maintenance.services.rebuild import RebuildReport, plan_rebuild, rebuild_tuples
-from maintenance.services.reconcile import ReconcileReport, Sources, UnreferencedProject, UntenantedWarehouse
+from maintenance.services.reconcile import Sources
 from tests import seeding
 
 

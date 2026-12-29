@@ -47,7 +47,7 @@ from lakehouse.storage.options import StorageOptions
 from maintenance.core.config import MaintenanceSettings
 from maintenance.services import purge as mod
 from maintenance.services import trash_release
-from maintenance.services.reconcile import CATEGORIES, CategoryUnavailable, IncompleteScan, ReconcileReport
+from maintenance.services.drift_report import CATEGORIES, CategoryUnavailable, IncompleteScan, ReconcileReport
 from tests import seeding
 
 

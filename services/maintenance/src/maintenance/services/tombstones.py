@@ -19,7 +19,7 @@ from maintenance.services.outcomes import Failed, Refused
 
 if TYPE_CHECKING:
     from maintenance.core.config import MaintenanceSettings
-    from maintenance.services.reconcile import OrphanedTrash, ReconcileReport
+    from maintenance.services.drift_report import OrphanedTrash, ReconcileReport
 
 
 log = logging.getLogger(__name__)

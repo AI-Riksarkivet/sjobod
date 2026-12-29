@@ -22,7 +22,8 @@ from lakehouse.events.control_emit import NoopControlEmitter
 from maintenance.core import metrics
 from maintenance.core.config import MaintenanceSettings
 from maintenance.services import audit, bucket_events
-from maintenance.services.reconcile import GrantCensusReader, Reconciled, ReconcileReport, Sources
+from maintenance.services.drift_report import ReconcileReport
+from maintenance.services.reconcile import GrantCensusReader, Reconciled, Sources
 from tests import seeding
 
 

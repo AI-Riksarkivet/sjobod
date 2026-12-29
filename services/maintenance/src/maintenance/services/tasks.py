@@ -23,12 +23,12 @@ from maintenance.core.metrics import create_orphan_check_series, create_signatur
 from maintenance.services.arrival import Arrivals
 from maintenance.services.audit import run_audit, run_scan
 from maintenance.services.drift_counts import read_counts
+from maintenance.services.drift_report import CATEGORIES
 from maintenance.services.orphan_check import FLOOR, run_orphan_check
 from maintenance.services.queue import QueueUnavailableError, TaskQueue
 from maintenance.services.queue_sampler import ARRIVALS_SAMPLED, SAMPLE_SECONDS, SAMPLED_CONSUMERS, create_unsampled_series, sample_queue
 from maintenance.services.queue_wire import Task, TaskKind
 from maintenance.services.queue_worker import Worker
-from maintenance.services.reconcile import CATEGORIES
 from maintenance.services.store_events import StoreEvents
 from maintenance.services.table_pass import TableTask, emit_pass_lineage, emit_zero_baselines, record_failed_pass, run_table_pass
 from maintenance.services.trash_task import run_trash_task
