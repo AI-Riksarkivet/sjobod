@@ -21,7 +21,7 @@ and a tool admitted to the control lane unsigned makes every event on it forgeab
 4. **A tool reaches data through the catalog's public doors only.** A person's reads and writes go through as that person,
    and a tool's own writes go under a principal onboarded with grants like any other.
 
-## Considered options
+## Alternatives considered
 
 - **A public notify door** any client may call. A new product surface that would first need a sender check and protection
   against spam.

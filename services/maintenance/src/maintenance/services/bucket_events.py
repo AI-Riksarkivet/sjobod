@@ -1,6 +1,6 @@
 """Asks the store whether each governed bucket is configured to send its object writes as store events.
 
-A configured bucket is no proof of delivery: RustFS 1.0.3 accepts a rule naming a target it does not have and answers it
+A configured bucket is no proof of delivery: RustFS 1.0.7 accepts a rule naming a target it does not have and answers it
 back as configured. The read needs the action `s3:GetBucketNotification` on the bucket itself.
 """
 

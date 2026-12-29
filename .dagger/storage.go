@@ -10,40 +10,15 @@ import (
 
 // rustfsImage is the object store of the lanes, the development fixture's pin (deploy/fixtures/rustfs/chart/values.yaml).
 // A pin must take pyarrow's multipart upload, which 1.0.0-alpha.60 refused with `XAmzContentSHA256Mismatch`.
-const rustfsImage = "rustfs/rustfs:1.0.3@sha256:9ca9559533b537d10482fe923288b676ad08f92a7069d9a17327fbae3cab688b"
+const rustfsImage = "rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c"
 
 // rustfsUser is the image's own user, which must own a cache volume mounted at the data path, or the server stops at boot
 // with `Permission denied (os error 13)`.
 const rustfsUser = "rustfs"
 
-// SmokeRustfs runs scripts/smoke_rustfs.py, `lakehouse.storage` configured by environment variables alone, against a
-// RustFS service.
-func (m *Sjobod) SmokeRustfs(
-	ctx context.Context,
-	// +defaultPath="/"
-	// +optional
-	src *dagger.Directory,
-) (string, error) {
-	rustfs := dag.Container().
-		From(rustfsImage).
-		WithEnvVariable("RUSTFS_ACCESS_KEY", "rustfsadmin").
-		WithEnvVariable("RUSTFS_SECRET_KEY", "rustfsadmin").
-		WithExposedPort(9000).
-		AsService()
-
-	return m.base(src).
-		WithServiceBinding("rustfs", rustfs).
-		WithEnvVariable("SJOBOD_S3_ENDPOINT_URL", "http://rustfs:9000").
-		WithEnvVariable("AWS_ACCESS_KEY_ID", "rustfsadmin").
-		WithEnvVariable("AWS_SECRET_ACCESS_KEY", "rustfsadmin").
-		WithEnvVariable("SJOBOD_S3_INSECURE", "1").
-		WithEnvVariable("SJOBOD_SMOKE_BUCKET", "sjobod-rustfs-smoke").
-		WithExec([]string{"uv", "run", "--no-sync", "python", "scripts/smoke_rustfs.py"}).
-		Stdout(ctx)
-}
-
 // RustfsProvisioning runs the `rustfs_provisioning` tests, which need what moto does not enforce (policies, sessions,
-// quotas, bucket events), against a RustFS service that takes its root pair from files, as the fixture's does.
+// quotas, bucket events), against a RustFS service that takes its root pair from files and trusts an issuer, as the
+// fixture's does. The tests mint the tokens the store must refuse, so they hold the stand-in issuer's key.
 func (m *Sjobod) RustfsProvisioning(
 	ctx context.Context,
 	// +defaultPath="/"
@@ -59,10 +34,10 @@ func (m *Sjobod) RustfsProvisioning(
 	if err != nil {
 		return "", err
 	}
-	// RustFS 1.0.3 refuses a bucket's event configuration while it has no notify target.
+	// RustFS 1.0.7 refuses a bucket's event configuration while it has no notify target.
 	bus := dag.Container().From(natsImage).WithExposedPort(4222).AsService()
-	store := dag.Container().
-		From(rustfsImage).
+	identity := m.laneIdentity(src)
+	store := trustingLaneIssuer(dag.Container().From(rustfsImage), identity.Issuer).
 		WithServiceBinding("bus", bus).
 		WithNewFile("/run/secrets/rustfs/access_key", "rustfsadmin").
 		WithMountedSecret("/run/secrets/rustfs/secret_key", rootSecret, dagger.ContainerWithMountedSecretOpts{Owner: rustfsUser}).
@@ -77,13 +52,16 @@ func (m *Sjobod) RustfsProvisioning(
 		AsService()
 
 	// The bucket-events test reads maintenance's canned policy off the chart's render.
-	return withRenderableChart(m.base(src)).
+	return m.base(src).With(withRenderableChart(src)).
 		WithDirectory("/src/.localbin/postgres", postgres).
 		WithServiceBinding("rustfs", store).
 		WithMountedSecret("/run/secrets/rustfs/secret_key", rootSecret).
 		WithEnvVariable("SJOBOD_RUSTFS_PROVISIONING_ENDPOINT", "http://rustfs:9000").
 		WithEnvVariable("SJOBOD_RUSTFS_PROVISIONING_ROOT_ACCESS_KEY", "rustfsadmin").
 		WithEnvVariable("SJOBOD_RUSTFS_PROVISIONING_ROOT_SECRET_FILE", "/run/secrets/rustfs/secret_key").
+		WithDirectory("/issuer-keys", identity.Keys).
+		WithEnvVariable("SJOBOD_RUSTFS_PROVISIONING_ISSUER_KEYS", "/issuer-keys").
+		WithEnvVariable("SJOBOD_RUSTFS_PROVISIONING_ISSUER", laneIssuer).
 		// `--require-live` fails the lane on a skipped test.
 		WithExec([]string{
 			"uv", "run", "--no-sync", "pytest",
@@ -91,6 +69,7 @@ func (m *Sjobod) RustfsProvisioning(
 			"tests/e2e-py/test_a_reclaim_session_deletes_one_tables_bytes_and_nothing_else.py",
 			"tests/e2e-py/test_the_storage_probe_finds_rustfs_refusing_a_writer_the_final_manifest.py",
 			"tests/e2e-py/test_a_writers_session_rewrites_a_table_holding_external_blob_pointers.py",
+			"tests/e2e-py/test_the_store_grants_a_session_only_to_a_token_it_was_told_to_trust.py",
 			"tests/e2e-py/test_the_store_answers_maintenance_which_buckets_send_store_events.py",
 			"tests/e2e-py/test_the_catalog_takes_only_a_bucket_marked_for_its_warehouse.py",
 			"tests/e2e-py/test_maintenance_s3_e2e.py",
@@ -119,7 +98,11 @@ func (m *Sjobod) RustfsLifecycle(
 		return "", err
 	}
 
-	catalog := onLaneRustfs(database.attach(m.Image(src, "rest-catalog", "", "", "", nil, "")), rustfs, identity).AsService()
+	// The catalog names a table's directory by its uuid, so the root carries the space. A list request sends it as `+` and an
+	// object request as `%20`, and the store must verify the signature of both.
+	catalog := onLaneRustfs(database.attach(m.Image(src, "rest-catalog", "", "", "", nil, "")), rustfs, identity).
+		WithEnvVariable("LANCE_REST_ROOT", "s3://lance-catalog/a root").
+		AsService()
 
 	return m.base(src).
 		WithServiceBinding("catalog", catalog).

@@ -26,6 +26,7 @@ __all__ = [
     "LISTING_RELATION",
     "MOST_JUDGED",
     "Kept",
+    "audit_page",
     "authorized_names",
     "in_hand",
     "judged_rows",
@@ -186,15 +187,15 @@ async def judged_rows[K, T](
                 continue
             page.append(item)
             if len(page) == limit:
-                _audited(authz, relation=relation, judged=judged, served=len(page))
+                audit_page(authz, relation=relation, judged=judged, served=len(page))
                 return page, key if offset + 1 < len(batch) or more else None
         if not more or judged >= MOST_JUDGED:
-            _audited(authz, relation=relation, judged=judged, served=len(page))
+            audit_page(authz, relation=relation, judged=judged, served=len(page))
             return page, batch[-1][0] if more else None
         cursor, size = batch[-1][0], min(LISTING_BATCH, size * 2, MOST_JUDGED - judged)
 
 
-def _audited(authz: Authorization | None, *, relation: str, judged: int, served: int) -> None:
+def audit_page(authz: Authorization | None, *, relation: str, judged: int, served: int) -> None:
     """Audit one page: what it left out is recorded by count, never by name."""
     if authz is not None:
         audit(AuditAction.AUTHZ_LISTING, AuditOutcome.SUCCESS, subject=authz.subject, relation=relation, judged=judged, served=served)

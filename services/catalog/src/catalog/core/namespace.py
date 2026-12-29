@@ -25,9 +25,10 @@ from lance_namespace import (
 )
 from pydantic import BaseModel, ConfigDict, Field
 
-from catalog.core import formats
+from catalog.core import encoding, formats
 from catalog.core.base_judge import BaseJudge, require_sanctioned_bases
 from catalog.core.config import CatalogMaintenanceSettings, Settings, StorePlane, shared_lance_session
+from catalog.core.identifiers import MAX_S3_KEY_BYTES
 from catalog.core.lance_refusals import malformed_ref
 from catalog.core.store_endpoint import require_estate_store
 from catalog.core.table_objects import holds_a_version
@@ -269,6 +270,9 @@ def _open_ref(location: str, storage_options: StorageOptions, table_id: list[str
     if branch is None:
         return _open_main(location, storage_options, table_id, version=version)
     main = _open_main(location, storage_options, table_id, version=None)
+    if len(branch.encode()) > MAX_S3_KEY_BYTES:
+        # Lance's S3 client panics on an address past 64 KiB (pylance 15), and no branch can have a name that long.
+        raise TableBranchNotFoundError(f"no branch of table {'.'.join(table_id)} has a name longer than {MAX_S3_KEY_BYTES} bytes")
     try:
         return open_location(location, storage_options, version=version, branch=branch)
     except (ValueError, OSError) as exc:
@@ -362,6 +366,8 @@ class RegisteredDataset(BaseModel):
     mem_wal: bool = False
     #: The keys it holds that lock a table to a feature flag (`formats.FLAG_LOCKING_KEYS`).
     flag_locking: list[str] = Field(default_factory=list)
+    #: The paths of its fields that hold one of `encoding.PACKED_KEYS`.
+    packed: list[str] = Field(default_factory=list)
     #: Why maintenance would refuse the dataset for its feature flags; `None` when it would not.
     unmaintained: str | None = None
     index_overlap: SegmentOverlap | None = None
@@ -396,6 +402,7 @@ def registered_dataset_facts(location: str, storage_options: StorageOptions) -> 
         clone=clone_reference(dataset) if any(ref.is_dataset_root for ref in bases) else None,
         mem_wal=dataset.mem_wal_index_details() is not None,
         flag_locking=formats.flag_locking_keys([*dataset.config(), *(dataset.schema.metadata or {})]),
+        packed=encoding.packed_fields(dataset),
         unmaintained=describe_gc_unsupported_flags(reader, writer),
         index_overlap=overlapping_segments(dataset.describe_indices()),
     )

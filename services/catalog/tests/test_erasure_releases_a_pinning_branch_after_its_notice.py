@@ -36,6 +36,7 @@ from catalog.api.events_relay import attach_filings_resume
 from catalog.api.security import authenticate
 from catalog.api.ticks import Tick
 from catalog.api.v1.endpoints import erasure as door
+from catalog.core import branch_refs
 from catalog.core.identifiers import with_minted_uuid
 from catalog.services import erasure_release, table_claims
 from catalog.services.request_lease import LEASE
@@ -245,14 +246,14 @@ def _owed(database: PostgresDatabase, action: str) -> list[dict[str, Any]]:
     return [event["extra"] for event in events if event.get("action") == action]
 
 
-def _dies_once(monkeypatch: pytest.MonkeyPatch, owner: type, name: str, *, after: int) -> None:
+def _dies_once(monkeypatch: pytest.MonkeyPatch, owner: object, name: str, *, after: int) -> None:
     """Make `owner.name` raise once, on the call after `after` successful ones."""
     real, calls = getattr(owner, name), iter(range(after + 1))
 
-    def _flaky(self: object, *args: Any, **kwargs: Any) -> Any:
+    def _flaky(*args: Any, **kwargs: Any) -> Any:
         if next(calls, None) == after:
             raise OSError("the store went away mid-release")
-        return real(self, *args, **kwargs)
+        return real(*args, **kwargs)
 
     monkeypatch.setattr(owner, name, _flaky)
 
@@ -275,7 +276,7 @@ def test_a_release_cut_short_is_finished_at_the_reference_it_recorded(
         if dies_in == "recreate":
             _dies_once(monkeypatch, lance.LanceDataset, "create_branch", after=0)
         else:
-            _dies_once(monkeypatch, type(open_by_name(ns, StorageOptions(), _TABLE_ID).branches), "delete", after=1)
+            _dies_once(monkeypatch, branch_refs, "destroy_branch", after=1)
         run_release()
         handed_back = seeding.erasure_release(catalog_database.url, "0" * 32) or {}
         assert (handed_back.get("claimed_by"), handed_back.get("last_error")) == (None, "OSError"), handed_back
@@ -302,14 +303,13 @@ def test_a_tick_on_an_earlier_read_releases_what_a_tick_since_added_to_the_plan(
     ns = _pinned_subtree(tmp_path / "data", catalog_pool=catalog_pool)
     emitter, clock = ControlEmitterDouble(), _Clock()
     _scheduled(ns, catalog_database, catalog_pool, "3" * 32, due_at=clock.now)
-    branches = type(open_by_name(ns, StorageOptions(), _TABLE_ID).branches)
     with _catalog(ns, tmp_path, grace_days=0, emitter=emitter, clock=clock, catalog_pool=catalog_pool) as (_client, run_release):
         recorded = open_by_name(ns, StorageOptions(), _TABLE_ID).version
-        _dies_once(monkeypatch, branches, "delete", after=1)
+        _dies_once(monkeypatch, branch_refs, "destroy_branch", after=1)
         run_release()
         earlier = catalog_pool.read_blocking(partial(erasure_release.due, now=clock.now))
         open_by_name(ns, StorageOptions(), _TABLE_ID).create_branch("late", ("work", None))
-        _dies_once(monkeypatch, branches, "delete", after=1)
+        _dies_once(monkeypatch, branch_refs, "destroy_branch", after=1)
         run_release()
         assert set(_branches(ns)) == {"work"}, "the second tick deleted late and died before work"
 

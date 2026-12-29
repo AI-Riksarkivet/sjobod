@@ -1,8 +1,9 @@
 # Issue tracker: GitHub
 
-Issues and specs for this repo live as GitHub issues of this repository. Use the `gh` CLI for all operations, from a checkout, where it reads the repository from the git remote.
+Issues and specs for this repo live as GitHub issues of this repository. Use the `gh` CLI for all operations, from a
+checkout, where it reads the repository from the git remote.
 
-## Sjöbod rules (these override the generic conventions below)
+## The rules
 
 - **One issue is one register row.** The title starts with its row id (`LH-243: …`); ids keep their
   prefixes (`LH` lakehouse, `XC` cross-cutting, `CP` controlplane, `CTL` control lane, `FE` frontend,
@@ -13,23 +14,20 @@ Issues and specs for this repo live as GitHub issues of this repository. Use the
 - **Labels carry the register's markers:** `blocks-prod`, `criterion-1` … `criterion-5`,
   `phase-1`, `phase-1-after-launch`, `phase-2`, `frontend`, `low`, `parked`, the row's severity tag as
   `severity:high` / `severity:medium` / `severity:low` (an OBSERVATION or an untagged item carries
-  none), and the triage roles in `triage-labels.md`.
-- **The order lives in the pinned map issue** (label `wayfinder:map`, title `Phase 1 map`): its body
-  holds FOCUS NOW, the production short list, owner rulings in force and decisions still open.
+  none), and the triage labels in `triage-labels.md`.
+- **The order lives in the pinned map issue** (label `map`, title `Phase 1 map`): § The map.
 - **An issue closes when its fix is deployed and read back live, not when it merges.** Close it with a
   comment that names the helm revision.
 
 ## Working a row alongside other people (owner, 2026-10-13)
 
-The assignee field is the only record of who is working on what, so these hold for every row, not only
-wayfinder tickets:
+The assignee field is the only record of who is working on what, so these hold for every row:
 
 - **Claim before code.** The first write on a row is `gh issue edit <n> --add-assignee @me`, before a
   branch, a commit or a test. An assigned row belongs to its assignee; nobody else starts it, and a
   question about it goes on the issue. Unassign (`--remove-assignee @me`) when you stop, so it is free again.
-- **Pick from the map.** The next row is the first one in the pinned map's order that is unassigned and
-  has no open blocker: the frontier query under *Wayfinding operations*, run over the map's rows.
-  Blocking edges are native issue dependencies (same section); a row whose blocker is open waits.
+- **Pick from the map.** The next row is the first one in the map's order that is open, unassigned and has no
+  open blocker (§ The map); a row whose blocker is open waits.
 - **Coherent rows ship together, straight to `main`** (owner, 2026-10-14 and 2026-11-07). One person works the repo,
   so open rows that touch the same seam or the same deploy are one change: one review round, one commit on `main`
   naming each row with `Refs`, proven by the local gates once, pushed, then built, deployed and read back once, each
@@ -38,50 +36,45 @@ wayfinder tickets:
   case by case, instead of being written down for later.
 - **One open row per defect.** A row found to describe the same defect as another is closed with the
   `duplicate` label and a comment naming the survivor, and its evidence is copied onto the survivor. A
-  row that a spec ticket fixes stays its own row, gets a `blocked_by` edge on that ticket, and the ticket
+  row that a spec's row fixes stays its own row, gets a `blocked_by` edge on that one, and the other
   gets a comment naming it, so it closes together and is not built twice.
 - **Triage the rows you did not write.** A row opened by someone else, an audit or a finding enters the
-  map only through `/triage` with the owner's decisions (see `triage-labels.md`); every triage comment
-  starts with the triage disclaimer.
+  map only through § Triage, with the owner's decisions.
 
-## Conventions
+## A spec and its rows
 
-- **Create an issue**: `gh issue create --title "..." --body "..."`. Use a heredoc for multi-line bodies.
-- **Read an issue**: `gh issue view <number> --comments`, filtering comments by `jq` and also fetching labels.
-- **List issues**: `gh issue list --state open --json number,title,body,labels,comments --jq '[.[] | {number, title, body, labels: [.labels[].name], comments: [.comments[].body]}]'` with appropriate `--label` and `--state` filters.
-- **Comment on an issue**: `gh issue comment <number> --body "..."`
-- **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
-- **Close**: `gh issue close <number> --comment "..."`
+A spec (`spec-driven-development`) is one issue, its title marked `(spec)`. The rows it is split into
+(`planning-and-task-breakdown`) are issues of their own, each naming the spec, with its closes-when clauses and a native
+`blocked_by` edge to every row it waits for. The owner approves the list before an issue is created. No `SPEC.md`,
+`tasks/plan.md` or `tasks/todo.md` is written.
 
-Infer the repo from `git remote -v`; `gh` does this automatically when run inside a clone.
+A skill that asks for the spec or the task reads the issue with its comments: `gh issue view <n> --comments`.
 
-## Pull requests as a triage surface
+## The map
 
-**PRs as a request surface: no.** _(Set to `yes` if this repo treats external PRs as feature requests; `/triage` reads this flag.)_
+One pinned issue holds the order in which rows are worked. Its body says where things stand, which rows are closed, which
+are open and in what order, and what waits for the owner. A row is on the map when its number stands there.
 
-When set to `yes`, PRs run through the same labels and states as issues, using the `gh pr` equivalents:
+- **What a row waits for** is a native issue dependency, never a line of prose alone. To add one:
+  `gh api --method POST repos/<owner>/<repo>/issues/<n>/dependencies/blocked_by -F issue_id=<id>`, where `<id>` is the
+  blocker's database id (`gh api repos/<owner>/<repo>/issues/<blocker> --jq .id`), not its number. A row's
+  `issue_dependencies_summary.blocked_by` counts its open blockers.
+- **When a row closes**, its line moves to the closed rows of the map in the same sitting.
 
-- **Read a PR**: `gh pr view <number> --comments` and `gh pr diff <number>` for the diff.
-- **List external PRs for triage**: `gh pr list --state open --json number,title,body,labels,author,authorAssociation,comments` then keep only `authorAssociation` of `CONTRIBUTOR`, `FIRST_TIME_CONTRIBUTOR`, or `NONE` (drop `OWNER`/`MEMBER`/`COLLABORATOR`).
-- **Comment / label / close**: `gh pr comment`, `gh pr edit --add-label`/`--remove-label`, `gh pr close`.
+## Triage
 
-GitHub shares one number space across issues and PRs, so a bare `#42` may be either: resolve with `gh pr view 42` and fall back to `gh issue view 42`.
+Started by the owner only. Asked what needs attention, list the unlabelled issues, those in `needs-triage`, and those in
+`needs-info` whose reporter has answered, oldest first. For one issue:
 
-## When a skill says "publish to the issue tracker"
+1. Read it whole, with its comments and labels, and search the code by the glossary's terms: what it asks for may
+   already be there.
+2. Check the claim. Reproduce a bug from the reporter's steps, and say what happened.
+3. Recommend a category (`bug` or `enhancement`) and a state (`triage-labels.md`) with the reason, and wait for the
+   owner's decision.
+4. Apply it, with a comment. `ready-for-agent`: what happens now, what should happen, the closes-when clauses and what
+   is out of scope, with no file paths, which go stale. `ready-for-human`: the same, and why no agent can do it.
+   `needs-info`: what is established, and the exact questions for the reporter. `wontfix`: the reason; then close it.
 
-Create a GitHub issue.
+Every comment written in triage starts with `> *This was generated by AI during triage.*`
 
-## When a skill says "fetch the relevant ticket"
-
-Run `gh issue view <number> --comments`.
-
-## Wayfinding operations
-
-Used by `/wayfinder`. The **map** is a single issue with **child** issues as tickets.
-
-- **Map**: a single issue labelled `wayfinder:map`, holding the Notes / Decisions-so-far / Fog body. `gh issue create --label wayfinder:map`.
-- **Child ticket**: an issue linked to the map as a GitHub sub-issue (`gh api` on the sub-issues endpoint). Where sub-issues aren't enabled, add the child to a task list in the map body and put `Part of #<map>` at the top of the child body. Labels: `wayfinder:<type>` (`research`/`prototype`/`grilling`/`task`). Once claimed, the ticket is assigned to the driving dev.
-- **Blocking**: GitHub's **native issue dependencies**, the canonical, UI-visible representation. Add an edge with `gh api --method POST repos/<owner>/<repo>/issues/<child>/dependencies/blocked_by -F issue_id=<blocker-db-id>`, where `<blocker-db-id>` is the blocker's numeric **database id** (`gh api repos/<owner>/<repo>/issues/<n> --jq .id`, _not_ the `#number` or `node_id`). GitHub reports `issue_dependencies_summary.blocked_by` (open blockers only, the live gate). Where dependencies aren't available, fall back to a `Blocked by: #<n>, #<n>` line at the top of the child body. A ticket is unblocked when every blocker is closed.
-- **Frontier query**: list the map's open children (`gh issue list --state open`, scoped to the map's sub-issues / task list), drop any with an open blocker (`issue_dependencies_summary.blocked_by > 0`, or an open issue in the `Blocked by` line) or an assignee; first in map order wins.
-- **Claim**: `gh issue edit <n> --add-assignee @me`, the session's first write.
-- **Resolve**: `gh issue comment <n> --body "<answer>"`, then `gh issue close <n>`, then append a context pointer (gist + link) to the map's Decisions-so-far.
+A pull request from outside is no request by itself: what it asks for becomes a row when the owner says so.

@@ -240,7 +240,7 @@ def _answered(exc: sa_exc.SQLAlchemyError, *, committing: bool, read_only: bool 
     spec's conflict, which the caller retries.
 
     A refused write is unanswered when the server is read-only, since a retry may reach the primary. In a `read_only`
-    session the same refusal is a mistake in the code. A login the server refuses carries no SQLSTATE (psycopg 3.3.9) and
+    session the same refusal is a mistake in the code. A login the server refuses carries no SQLSTATE (psycopg 3.3.11) and
     so counts as unanswered.
     """
     if isinstance(exc, sa_exc.TimeoutError):  # the pool gave no connection in time
@@ -310,6 +310,13 @@ class _MeasuredPool(BaseModel):
     refresh_seconds: int
     attributes: dict[str, str]
 
+    def issued(self) -> int | None:
+        """When the pool's credential was issued, in Unix seconds, or `None` where its files hold no readable time."""
+        try:
+            return int((self.credentials_dir / CREDENTIAL_ISSUED_FILE).read_text(encoding="utf-8").strip())
+        except OSError, ValueError:
+            return None
+
 
 #: Every pool this process has open, read at each metrics export.
 _OPEN_POOLS: Final[list[_MeasuredPool]] = []
@@ -333,14 +340,12 @@ def _limit(_options: metrics.CallbackOptions) -> list[metrics.Observation]:
 
 def _credential_issued(_options: metrics.CallbackOptions) -> list[metrics.Observation]:
     """When each open pool's credential was issued. A pool whose files hold no readable time reports none."""
-    issued: list[metrics.Observation] = []
-    for measured in tuple(_OPEN_POOLS):
-        try:
-            stamp = int((measured.credentials_dir / CREDENTIAL_ISSUED_FILE).read_text(encoding="utf-8").strip())
-        except OSError, ValueError:
-            continue
-        issued.append(metrics.Observation(stamp, measured.attributes))
-    return issued
+    return [metrics.Observation(issued, measured.attributes) for measured in tuple(_OPEN_POOLS) if (issued := measured.issued()) is not None]
+
+
+def _credential_dated(_options: metrics.CallbackOptions) -> list[metrics.Observation]:
+    """1 for each open pool whose credential carries a readable issue time, and 0 for one whose does not."""
+    return [metrics.Observation(int(measured.issued() is not None), measured.attributes) for measured in tuple(_OPEN_POOLS)]
 
 
 def _credential_refresh(_options: metrics.CallbackOptions) -> list[metrics.Observation]:
@@ -379,6 +384,12 @@ def _pool_instruments(meter: metrics.Meter) -> _PoolInstruments:
             "When the pool's database credential was issued, in Unix seconds. One older than two refreshes is no longer renewed, "
             "and the pool cannot log in once it expires."
         ),
+    )
+    meter.create_observable_gauge(
+        "database.credential.dated",
+        callbacks=[_credential_dated],
+        unit="{credential}",
+        description="1 while the pool's database credential carries a readable issue time and 0 while it does not, so its age is unknown.",
     )
     meter.create_observable_gauge(
         "database.credential.refresh",
@@ -610,7 +621,7 @@ class Database:
         attributes = self._measured.attributes
         started = perf_counter()
         # `None` leaves the access mode to the server, so a standby refuses a write. `False`, which the pool leaves on a
-        # connection that served a read (SQLAlchemy 2.1.9), begins `READ WRITE` whatever `default_transaction_read_only` says.
+        # connection that served a read (SQLAlchemy 2.1.10), begins `READ WRITE` whatever `default_transaction_read_only` says.
         access: dict[str, bool | None] = {"postgresql_readonly": True if read_only else None}
         try:
             await session.connection(execution_options=access)
@@ -697,13 +708,13 @@ def database_dependency(settings: DatabaseSettings, *, threads: ThreadSet, appli
 def _trace_every_engine() -> None:
     """Trace the statements of every engine built after this call. Later calls do nothing.
 
-    `opentelemetry-instrument` skips SQLAlchemy, because the instrumentation (0.66b2) declares `sqlalchemy < 2.1.0` and
-    2.1.9 is installed, so it is installed here without that check. Its one metric repeats `db.client.connection.count`
-    under an older name and is dropped. A span carries a statement's text with placeholders and no bound value.
+    The instrumentation gets no meter: its one metric is `db.client.connection.count` (0.67b2), which `_pool_instruments`
+    exports already, so each connection would count twice. A span carries a statement's text with placeholders and no
+    bound value.
     """
     instrumentor = SQLAlchemyInstrumentor()
     if not instrumentor.is_instrumented_by_opentelemetry:
-        instrumentor.instrument(skip_dep_check=True, meter_provider=NoOpMeterProvider())
+        instrumentor.instrument(meter_provider=NoOpMeterProvider())
 
 
 def _failed_without_values(context: ExceptionContext) -> None:
@@ -782,7 +793,7 @@ def open_database(settings: DatabaseSettings, *, application_name: str) -> Datab
     if not isinstance(engine.pool, QueuePool):
         raise TypeError(f"a pool on the catalog's database must be a QueuePool, got {type(engine.pool).__name__}")
     # Registered on the dialect's class so that it runs before the instrumentation's handler, which is on the engine.
-    # SQLAlchemy 2.1.9 ignores `insert=True` for an engine's `handle_error`.
+    # SQLAlchemy 2.1.10 ignores `insert=True` for an engine's `handle_error`.
     dialect = type(engine.sync_engine.dialect)
     if not event.contains(dialect, "handle_error", _failed_without_values):
         event.listen(dialect, "handle_error", _failed_without_values)

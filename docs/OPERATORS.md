@@ -48,7 +48,7 @@ in production, no OpenFGA:
   and sets no quota ([ADR 0234](adr/0234-a-warehouses-byte-quota-is-the-platform-stores-and-a-full-store-is-answered-507.md)).
   A write through the catalog's doors that the store refuses at its quota is answered 507 and recorded once at WARN as
   `object_store_full`; a client writing on a vended credential reads the store's own refusal. The words the catalog
-  recognises are RustFS's ("Bucket quota exceeded", measured on 1.0.3): on another store, a full bucket reads as a 500
+  recognises are RustFS's ("Bucket quota exceeded", measured on 1.0.7): on another store, a full bucket reads as a 500
   until that store's words are added to `lakehouse.storage.outage`.
 
 The lakehouse runs no compute and submits no job
@@ -546,8 +546,12 @@ per 7 days, one previous key kept. The signer re-resolves its key within 5 minut
 key leaves the list at the next rotation.
 
 **Loss.** A dev OpenBao replacement with no outgoing pod to carry from (a deleted pod, a drained node) mints every
-identity afresh and the old public keys go with the old store. Events signed before the loss are refused once
-enforcement is on (acked and counted); every signer re-resolves within 5 minutes once the store admits its login again.
+identity afresh and the old public keys go with the old store. The seed does so only when the headless Service
+`sjobod-openbao-pods` lists its own pod alone. While another pod of the store is listed and the Service does not answer, the
+seed stops with `cannot read secret/<name> behind the Service` and the addresses it found, and tries again: bring the listed
+pod back, or, when its node is lost for good, delete that pod with `--force` so that it leaves the list. Events
+signed before the loss are refused once enforcement is on (acked and counted); every signer re-resolves within 5 minutes
+once the store admits its login again.
 
 **Every replacement invalidates every store token, a surge one included.** The store's tokens live in memory with it.
 Each service has its token ask the store about itself every 15 s (`auth/token/lookup-self`, which the rendered policy
@@ -718,7 +722,7 @@ consumers, never a service's, which arrive under an inbox of its own). A publish
 message of the stream it publishes into, since the bus scopes that call by stream and no finer. No service's user may
 create a consumer (each catalog replica reads CATALOG_CONTROL by sequence instead): the bus holds a consumer's deliver
 subject to no grant of its creator, so a create grant would let its holder have the bus copy a stream's messages onto a
-subject it may not publish (nats-server 2.15.2). Port 8222 is unauthenticated by design.
+subject it may not publish (nats-server 2.15.4). Port 8222 is unauthenticated by design.
 
 ## 8 · Credentials: generated for the dev store, provisioned for a real one
 
@@ -898,15 +902,15 @@ write the answer's `username` and `password`, and the time of issue (`issued_at`
 at `/var/run/secrets/sjobod/database`, never as environment.
 
 - ESO issues a new credential every `postgres.catalog.credentials.refreshSeconds` (900 s) and never renews or revokes
-  one: each lives its lease out, and the engine drops its role then. ESO v2.10.0 can issue two at one refresh
-  (external-secrets#7373), so a consumer holds up to eight live credentials at the chart's defaults, more for a lease
-  after a refresh off the schedule.
+  one: each lives its lease out, and the engine drops its role then. A consumer holds up to four live credentials at the
+  chart's defaults, more for a lease after a refresh off the schedule, and up to eight under ESO before 3.0.0, which can
+  issue two at one refresh (external-secrets#7373).
 - The kubelet updates the mounted files. A pod reads them at every new connection and replaces a pooled connection after
   `postgres.catalog.pool.recycleSeconds` (900 s), so each connection is used inside its credential's life with no
   restart. The render refuses `recycleSeconds + refreshSeconds + 120 + catalog.requestDeadlineSeconds >= ttlSeconds`.
 - `DatabaseCredentialNotRenewed` pages when a pool's credential is older than two refreshes for 5 minutes, about
-  twenty-five minutes before its lease ends at the chart's defaults, and `DatabaseCredentialUndated` warns when a pool
-  exports no time of issue ([what to
+  twenty-five minutes before its lease ends at the chart's defaults, and `DatabaseCredentialUndated` warns when a pod's
+  credential carries no readable time of issue, so its age is unknown ([what to
   do](runbooks/RUNBOOK-oncall.md#the-catalogs-database-unavailable-or-its-pool-exhausted)).
 - To end a credential early, revoke its lease (`bao lease revoke -prefix database/creds/<release>-catalog`): its role is
   dropped, its sessions end, and the catalog answers 503 until ESO writes the next one. Its `force-sync` annotation
@@ -1080,7 +1084,7 @@ The issuer's password is the store's, so in development the client's own provisi
 lakehouse's own fixture creates `sjobod_issuer` with the password its seed holds (§ 9). A connection is written with
 `verify_connection=false`, so the store takes it before the issuer exists and the first issue connects.
 
-**The database's CA.** OpenBao 2.2.0's PostgreSQL plugin takes no CA in its configuration: it reads `sslrootcert` from
+**The database's CA.** OpenBao 2.7.4's PostgreSQL plugin takes no CA in its configuration: it reads `sslrootcert` from
 the connection URL as a file on the store's own server. So after the host and database a client's URL carries only
 `key=value` pairs of `sslmode`, `connect_timeout`, `application_name` and `target_session_attrs`, each once, with no
 `%`, `#` or second `?` (a percent-encoded `sslrootcert` is still the file the server opens), and a connection with
@@ -1117,7 +1121,7 @@ on each connection it opens.
 password at once, so until then the seed reports the pass unconverged and retries. Writing it again on each pass keeps
 the password; `clients/<id>/database/rotate-role/<role>` rotates it now. A Postgres made anew under a living store does
 not hold that password, so its login is refused until the next rotation: once the new server's CA has arrived, rotate it
-by hand. A static role declared with another login is deleted and written again (2.2.0 refuses to change a static role's
+by hand. A static role declared with another login is deleted and written again (2.7.4 refuses to change a static role's
 login in place). A connection's leased and static roles share one set of names, so the seed deletes the roles an entry
 stops declaring before it writes any, and a role moved from leased to static, or back, is written on the same pass; the
 logins the leased role issued are revoked first. A static role the entry stops declaring is deleted, and the login stays

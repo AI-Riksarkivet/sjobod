@@ -39,7 +39,7 @@ at the release escapes for good.
 - A pipeline names each input its run read as a table the committer may read, or its commit is refused.
 - A run that declares nothing is accepted, and an erasure says it cannot reach what that run wrote.
 
-## Considered options
+## Alternatives considered
 
 - **A settle window before a release:** a delay narrows the gap and does not close it.
 - **Read Lance's transactions instead of a record:** the format does not promise one, and a version cleaned up before it was

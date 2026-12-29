@@ -30,7 +30,7 @@ the active tab, so a panel is destroyed when it is hidden, moved, maximized over
 - A layout follows a person on one browser only.
 - horizon-layout is a young dependency with one maintainer. It is small enough to carry in this repository if it stops.
 
-## Considered options
+## Alternatives considered
 
 - **Stay on dockview 7:** no fixes after it.
 - **dockview 8 with its enterprise package:** keyboard control sits behind a separate licence. Without that package the dock loses

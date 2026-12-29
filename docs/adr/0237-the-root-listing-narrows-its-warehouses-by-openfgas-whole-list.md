@@ -66,7 +66,7 @@ neither answer said it was cut (measured 2026-12-22).
   a rotation of the commit-id key. The reader starts the listing again.
 - A listing whose list was cut costs at most 1,000 checks a request, and `openfga_list_objects_possibly_truncated` is logged each time.
 
-## Considered options
+## Alternatives considered
 
 - **OpenFGA's experimental `weighted_graph_check`:** on v1.23.1 the same check ended at the deadline already with 10 namespaces of 20
   tables each.

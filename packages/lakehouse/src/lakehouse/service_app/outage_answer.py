@@ -1,6 +1,6 @@
 """Answers a request that failed because the object store was out or full, and raises nothing on.
 
-An exception handler for `Exception` could answer it too, but Starlette (1.10.0) raises the exception again after such a
+An exception handler for `Exception` could answer it too, but Starlette (1.11.2) raises the exception again after such a
 handler, and the server would log each outage as a crash.
 """
 

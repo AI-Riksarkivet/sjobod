@@ -76,29 +76,54 @@ data:
         rm -f "$STORE_KEYS/init"
       done
     }
-    svc_get() {
-      if got=$(BAO_ADDR=http://{{ include "lance.openbaoHost" . }}:{{ .Values.openbao.port }} BAO_CLIENT_TIMEOUT=5s bao kv get -field="$2" "secret/$1" 2>&1); then return 0; fi
-      case "$got" in
-        "No value found at"*|*"connect: connection refused") got=; return 3 ;;
+    # The store a pass carries keys over from.
+    service=http://{{ include "lance.openbaoHost" . }}:{{ .Values.openbao.port }}
+    behind=$service
+    # A connection that fails does not prove that no other store holds the keys. The pass turns to this pod's own store only
+    # when that one was seeded whole before, or when the list of the store's pods holds this pod alone.
+    turned_to_own() {
+      listing=
+      [ "$behind" = "$service" ] || return 1
+      case "$1" in
+        *"Code: "[0-9]*) return 1 ;;
+        *'Get "http'*|*"context deadline exceeded"*) ;;
+        *) return 1 ;;
       esac
-      echo "cannot read secret/$1 behind the Service, refusing to write over it: $got" >&2
+      if bao kv get -field=pod secret/openbao-seeded >/dev/null 2>&1; then
+        behind=$BAO_ADDR; echo "the Service gives no answer; this pod's own store was seeded before and holds its keys"; return 0
+      fi
+      pods=
+      if [ -n "${STORE_PODS:-}" ]; then pods=$(getent ahostsv4 "$STORE_PODS" | awk '{print $1}' | sort -u | paste -sd' ' -); fi
+      if [ -n "${POD_IP:-}" ] && [ "$pods" = "$POD_IP" ]; then
+        behind=$BAO_ADDR; echo "the Service gives no answer, and this pod is the store's only one: there is nothing to carry over"; return 0
+      fi
+      listing=" (the store's pods at ${STORE_PODS:-no name, STORE_PODS is unset}: ${pods:-none listed}; this pod: ${POD_IP:-unknown, POD_IP is unset})"
+      return 1
+    }
+    svc_get() {
+      if got=$(BAO_ADDR=$behind BAO_CLIENT_TIMEOUT=5s bao kv get -field="$2" "secret/$1" 2>&1); then return 0; fi
+      case "$got" in
+        "No value found at"*) got=; return 3 ;;
+      esac
+      if turned_to_own "$got"; then svc_get "$1" "$2"; return; fi
+      echo "cannot read secret/$1 behind the Service, refusing to write over it: $got$listing" >&2
       exit 1
     }
     svc_field() {
-      if got=$(BAO_ADDR=http://{{ include "lance.openbaoHost" . }}:{{ .Values.openbao.port }} BAO_CLIENT_TIMEOUT=5s bao kv get -field="$2" "secret/$1" 2>&1); then return 0; fi
+      if got=$(BAO_ADDR=$behind BAO_CLIENT_TIMEOUT=5s bao kv get -field="$2" "secret/$1" 2>&1); then return 0; fi
       case "$got" in
-        "No value found at"*|*"connect: connection refused"|"Field \"$2\" not present in secret"*) got=; return 3 ;;
+        "No value found at"*|"Field \"$2\" not present in "*) got=; return 3 ;;
       esac
-      echo "cannot read secret/$1 behind the Service, refusing to write over it: $got" >&2
+      if turned_to_own "$got"; then svc_field "$1" "$2"; return; fi
+      echo "cannot read secret/$1 behind the Service, refusing to write over it: $got$listing" >&2
       exit 1
     }
     store_list() {
-      a=$1; shift
+      a=$1; shift; listing=
       if listed=$(BAO_ADDR=$a BAO_CLIENT_TIMEOUT=5s bao "$@" 2>&1); then listed=$(printf '%s\n' "$listed" | tr -d ' ",[]'); return 0; fi
-      case "$listed" in
-        "{}"|*"connect: connection refused") listed=; return 0 ;;
-      esac
-      echo "cannot list $* at $a, refusing to seed without knowing what Sjöbod no longer declares: $listed" >&2
+      [ "$listed" != "{}" ] || { listed=; return 0; }
+      if [ "$a" = "$service" ] && turned_to_own "$listed"; then store_list "$behind" "$@"; return; fi
+      echo "cannot list $* at $a, refusing to seed without knowing what Sjöbod no longer declares: $listed$listing" >&2
       exit 1
     }
     {{- if or $signers $nats }}
@@ -206,7 +231,7 @@ data:
     revoke_undeclared() {
       : > "$B/revoked"
       store_list "$BAO_ADDR" kv list -format=json secret/; here=$listed
-      store_list "http://{{ include "lance.openbaoHost" . }}:{{ .Values.openbao.port }}" kv list -format=json secret/; there=$listed
+      store_list "$behind" kv list -format=json secret/; there=$listed
       for name in $(printf '%s\n%s\n' "$here" "$there" | grep '^nats-user-' | sort -u); do
         u=${name#nats-user-}
         case " {{ join " " $natsUsers }} " in *" $u "*) continue ;; esac
@@ -508,7 +533,8 @@ data:
     }
     converge_clients() {
       [ -f "${STORE_CLIENTS:-/nonexistent}/clients.sh" ] || return 0
-      if STORE_KUBERNETES_AUTH={{ .Values.externalSecrets.kubernetesAuthPath }} STORE_SERVICE_ADDR=http://{{ include "lance.openbaoHost" . }}:{{ .Values.openbao.port }} \
+      carry_from=$behind; [ "$behind" = "$service" ] || carry_from=
+      if STORE_KUBERNETES_AUTH={{ .Values.externalSecrets.kubernetesAuthPath }} STORE_SERVICE_ADDR=$carry_from \
         sh "$STORE_CLIENTS/clients.sh"; then
         rm -f "$HOME/seed/clients-failed"
       else
@@ -521,12 +547,13 @@ data:
     seed
     tick=0
     while sleep 5; do
-      tick=$((tick + 1))
+      tick=$((tick + 1)); behind=$service
       if [ -f "$HOME/seed/clients-failed" ] && [ $((tick % 12)) -eq 0 ]; then converge_clients; fi
       if [ -f "$0" ] && [ "$(rendered)" != "$self" ]; then
         {{- if $nats }}
         # Without the root the Service serves, the seed would mint one the running bus refuses.
-        if ! svc_get nats-root nsc >/dev/null; then echo "Sjöbod's seed changed, and the Service serves no bus trust root yet; waiting" >&2; continue; fi
+        # In a subshell, so that a store it cannot read leaves this seed running.
+        if ! (svc_get nats-root nsc) >/dev/null; then echo "Sjöbod's seed changed, and the Service serves no bus trust root yet; waiting" >&2; continue; fi
         {{- end }}
         echo "Sjöbod's seed changed; minting a pair for any new signing identity and seeding again"
         rm -rf "$HOME/seed/nats"

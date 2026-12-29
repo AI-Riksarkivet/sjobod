@@ -12,8 +12,8 @@ catalog's pair would also be the parent of every credential a client is handed.
 RustFS, like AWS STS and Ceph RGW, serves `AssumeRoleWithWebIdentity`. It verifies a token's signature, issuer, audience
 and expiry against an OpenID provider, and with `RUSTFS_IDENTITY_OPENID_CLAIM_NAME=sub` and no role policy it grants the
 canned policy the token's `sub` names and refuses a `sub` that names none. A session's request is allowed only where its
-session policy and that policy both allow it. Measured on 1.0.3 with a stand-in issuer
-(`scripts/rustfs_web_identity_measure.py`): another ServiceAccount's token, another audience, an expired token and a forged
+session policy and that policy both allow it. Measured on 1.0.3 with a stand-in issuer:
+another ServiceAccount's token, another audience, an expired token and a forged
 one are each refused.
 
 ## Decision
@@ -34,7 +34,7 @@ one are each refused.
    offline and Dagger lanes'.
 5. **The issuer mirror serves the store as well as OpenFGA**, wherever the cluster's issuer is private.
 
-## Considered options
+## Alternatives considered
 
 - **`AssumeRole` signed by a user rotated through the secret store.** The key outlives every session it signs, and the
   rotation it needs is the problem, not the remedy.

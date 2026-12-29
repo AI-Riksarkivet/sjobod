@@ -32,7 +32,7 @@ Projects, warehouses and grants that exist only because a door was called are lo
 - Converging adds no workload and no identity, since the catalog is already the authorization store's only client.
 - One grant's failure is counted and leaves the others to the tick. A tick on an estate as declared changes nothing.
 
-## Considered options
+## Alternatives considered
 
 - **Fold the project and the warehouse into one tenant object:** Lakekeeper, Polaris, Gravitino and Unity Catalog all put the
   tenant one level above the object that holds storage.

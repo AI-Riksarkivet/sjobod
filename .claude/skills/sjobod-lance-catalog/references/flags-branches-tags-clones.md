@@ -204,7 +204,7 @@ under `ON DELETE CASCADE`) owing the hide and holding the reference file's text,
 from (`sjobod.trash.<digest>`, refused at the tag doors as `sjobod.clone.*` is), deletes the reference file, and only
 then clears the row's step (`tables.hidden_branches.hide`; the file's name is `branch_layout.ref_file_name`).
 
-Lance's own delete removes `tree/<branch>/`, and a branch recreated where it was cut holds none of its commits;
+A destroyed branch's files are gone, and a branch recreated where it was cut holds none of its commits;
 without the tag the parent's cleanup deletes files the hidden branch reads (both measured on pylance 14.0.3; the
 format says nothing of a directory without its reference file). A hidden branch has no reference file, so Lance
 refuses its checkout ("Ref not found", measured on pylance 15.0.0) wherever a door opens it (404 code 22), and a
@@ -220,10 +220,17 @@ nothing inside their deadline, with the cut point and the deadline and no person
 long a branch deleted now is kept, 0 where it is deleted for good.
 
 The `catalog-branch-trash` timer (`catalog.api.branch_trash`) completes or undoes a step a request left owed past its
-lease (`hidden_branches.settle`), then deletes each row past its deadline with Lance's own branch delete, under the
+lease (`hidden_branches.settle`), then destroys the branch of each row past its deadline, under the
 table's history fence for hidden-branch work (`hidden_branches.purge`), which excludes every other holder, a reclaim
 included. An undrop returns a table's row to a live object's instead of deleting it, so its hidden branches stay; the
 table's ending deletes them with its row.
+
+Every door that ends a branch destroys it through `catalog.core.branch_refs.destroy_branch`, never Lance's
+`branches.delete`: that removes the highest directory under `tree/` that no listed branch uses, and with it the hidden
+branches beside and inside the ended one (pylance 15.0.0). The helper refuses a branch that a tag names or another is
+forked from, as Lance does, deletes the branch's own files and no other's, and then its reference, so a delete that stops
+before that is finished by the next, whether that one hides or destroys. It then deletes the files once more, for a writer
+that committed meanwhile; if that fails on a listed branch, such files stay.
 
 `?purge=true` on the delete destroys at once, and `catalog.branchTrash.enabled=false` (`LANCE_BRANCH_TRASH_ENABLED`)
 makes every branch delete final without touching the table trash. Recording an erasure deletes every hidden branch of

@@ -1,7 +1,7 @@
 """Every uvicorn the chart launches ends its drain before the kubelet's SIGKILL ([[LH-183]]).
 
 After SIGTERM uvicorn stops accepting, waits for the requests in flight, and only then runs the lifespan's
-`finally`. `timeout_graceful_shutdown` defaults to `None` (uvicorn 0.51.0, `config.py:230`), so that wait
+`finally`. `timeout_graceful_shutdown` defaults to `None` (uvicorn 0.58.0, `config.py:236`), so that wait
 has no end: one slow request holds the process until SIGKILL at `terminationGracePeriodSeconds`, and the
 teardown never runs. The chart renders `--timeout-graceful-shutdown` from the `lifecycle` block that also
 sets each pod's grace period and preStop sleep:

@@ -28,15 +28,15 @@ SCHEMA = pa.schema(
         pa.field("id", pa.int64(), nullable=False, metadata=PK),
         pa.field("payload", pa.string()),
         pa.field("st", pa.struct([pa.field("k", pa.int64(), nullable=False, metadata={"lance-schema:unenforced-primary-key": "on"})]), nullable=False),
+        pa.field("ext", pa.opaque(pa.struct([pa.field("k", pa.int64(), nullable=False, metadata=PK)]), "key", "acme"), nullable=False),
     ]
 )
+#: Keys as a client that knows neither the key nor its nullability types them.
+_KEYS = pa.array([{"k": 1}, {"k": 2}])
 
 
 def _rows(metadata: dict[bytes, bytes] | None = None) -> pa.Table:
-    table = pa.table(
-        {"id": [1, 2], "payload": ["a", "b"], "st": [{"k": 1}, {"k": 2}]},
-        schema=SCHEMA,
-    )
+    table = pa.table([pa.array([1, 2]), pa.array(["a", "b"]), *(_KEYS.cast(SCHEMA.field(name).type) for name in ("st", "ext"))], schema=SCHEMA)
     return table.replace_schema_metadata(metadata) if metadata else table
 
 
@@ -68,6 +68,14 @@ CASES: dict[str, tuple[str, Any]] = {
     "lineage.* in an insert overwrite payload": ("/v1/table/lance_catalog$m$t/insert?mode=overwrite", _rows({b"lineage.dataset_id": b"victim$payroll"})),
     # A create that overwrites a table makes a new version of it, so the key must stay.
     "a create overwrite without the primary key": ("/v1/table/lance_catalog$m$t/create?mode=overwrite", _rows().drop_columns(["id"])),
+    "a create overwrite with a key in another extension type": (
+        "/v1/table/lance_catalog$m$t/create?mode=overwrite",
+        _rows().set_column(3, "ext", _KEYS.cast(pa.opaque(_KEYS.type, "other", "acme"))),
+    ),
+    "a create overwrite with a null in a nested key field": (
+        "/v1/table/lance_catalog$m$t/create?mode=overwrite",
+        _rows().set_column(3, "ext", pa.array([{"k": 1}, {"k": None}]).cast(pa.opaque(_KEYS.type, "key", "acme"))),
+    ),
     "drop the primary key": ("/v1/table/lance_catalog$m$t/drop_columns", {"columns": ["id"]}),
     "drop a struct holding a key field": ("/v1/table/lance_catalog$m$t/drop_columns", {"columns": ["st"]}),
     "drop a nested key field": ("/v1/table/lance_catalog$m$t/drop_columns", {"columns": ["st.k"]}),
@@ -124,6 +132,8 @@ def test_an_overwrite_keeps_the_tables_provenance(tier: tuple[TestClient, str], 
         assert client.post("/v1/table/lance_catalog$m$t/branches/create", json={"name": branch}).status_code == 200
         query += f"&branch={branch}"
     payload = pa.Table.from_arrays(_rows().columns, schema=pa.schema([f.remove_metadata() for f in SCHEMA]))
+    if door == "create":
+        payload = payload.set_column(2, "st", _KEYS).set_column(3, "ext", _KEYS.cast(pa.opaque(_KEYS.type, "key", "acme")))
     if loose:
         payload = payload.set_column(0, pa.field("id", pa.float64(), nullable=False), pa.array([1.0, 2.0]))
     before = _ref(location, branch).schema

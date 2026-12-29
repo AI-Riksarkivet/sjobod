@@ -79,9 +79,9 @@ spec:
           resources: {{- toYaml .Values.resources | nindent 12 }}
       volumes:
         - name: run
-          emptyDir: {}
+          emptyDir: { sizeLimit: 16Mi }
         - name: tmp
-          emptyDir: {}
+          emptyDir: { sizeLimit: 64Mi }
         - name: password
           secret: { secretName: {{ .Values.name }}-auth, defaultMode: 0440 }
   volumeClaimTemplates:

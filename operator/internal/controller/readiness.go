@@ -20,7 +20,7 @@ const ResourcesMetric = "sjobod.operator.resources"
 // The attributes of ResourcesMetric.
 const (
 	KindAttribute = "sjobod.operator.kind"
-	// ReadyAttribute is "true" or "false" as text: GreptimeDB 1.1.1 drops a boolean attribute, and the two counts of a
+	// ReadyAttribute is "true" or "false" as text: GreptimeDB before 1.3.0 drops a boolean attribute, and the two counts of a
 	// kind then overwrite each other.
 	ReadyAttribute = "sjobod.operator.ready"
 )

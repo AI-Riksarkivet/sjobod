@@ -12,6 +12,8 @@ import pyarrow as pa
 import pyarrow.compute as pc
 from lance_namespace import InvalidInputError
 
+from catalog.core.arrow_fields import storage_array
+
 
 __all__ = ["encoded", "encoded_rows", "kernel"]
 
@@ -34,8 +36,7 @@ def encoded(array: pa.Array | pa.ChunkedArray) -> pa.Array:
     """Encode each value of `array`, a null included, as a `large_binary` array that holds no null."""
     if isinstance(array, pa.ChunkedArray):
         array = array.combine_chunks()
-    if isinstance(array, pa.ExtensionArray):
-        array = array.storage
+    array = storage_array(array)
     if isinstance(array, pa.DictionaryArray):
         array = array.dictionary_decode()
     valid = kernel("is_valid", array)

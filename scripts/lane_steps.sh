@@ -30,23 +30,30 @@ forward() {
 # since <seconds since the epoch>: seconds since then.
 since() { echo $(($(date +%s) - $1)); }
 
-# audit_line <selector> <RFC 3339 time> <file>: wait for the first audit report a maintenance pod <selector> picks logs
-# after <time>, into <file>.
+# audit_line <selector> <RFC 3339 time> <file>: wait for an audit that began after <time>, and write the report a
+# maintenance pod <selector> picks logged of it to <file>.
+#
+# It is the second one reported since <time>. The first may have begun before <time>, when what it reads was not up yet.
+# The queue holds one audit at a time, so the second began after the first had ended.
 audit_line() {
   local selector="$1" after="$2" file="$3" started
   started="$(date +%s)"
   while :; do
     kubectl logs -l "$selector" --since-time="$after" --tail=-1 --max-log-requests=8 >"$WORK/maintenance.log" 2>&1 || true
-    grep -E ' (reconcile_clean|reconcile_drift) total=' "$WORK/maintenance.log" | head -1 >"$file" || true
-    [ -s "$file" ] && return 0
-    [ "$(since "$started")" -lt 300 ] || { echo "!! no audit reported by $selector in 300 s after $after:" >&2; tail -40 "$WORK/maintenance.log" >&2; return 1; }
+    # A line begins with its time, and kubectl prints one pod's log after another's.
+    grep -E ' (reconcile_clean|reconcile_drift) total=' "$WORK/maintenance.log" | sort | sed -n 2p >"$file" || true
+    if [ -s "$file" ]; then
+      # A report names what it could not check, and only these lines say why.
+      grep -E " source='[^']+' error=" "$WORK/maintenance.log" >&2 || true
+      return 0
+    fi
+    [ "$(since "$started")" -lt 300 ] || { echo "!! no audit that began after $after reported by $selector in 300 s:" >&2; tail -40 "$WORK/maintenance.log" >&2; return 1; }
     sleep 5
   done
 }
 
-# held_errors <RFC 3339 time> <pod>...: fail when a pod logged a HELD_ERROR line since <time>. It prints each such line and
-# the exception names of the traceback after it, but not the database driver's statement and parameters, which hold the
-# request's values.
+# held_errors <RFC 3339 time> <pod>...: fail when a pod logged a HELD_ERROR line since <time>. It prints each such line, and
+# of the traceback after it the exceptions with their messages, which can quote a statement and a request's values.
 held_errors() {
   local after="$1" pod found=0
   shift

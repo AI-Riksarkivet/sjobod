@@ -167,12 +167,12 @@ def _cut_from(hidden: HiddenBranch) -> int | tuple[str, int]:
 def hide(table: DoorTable, so: StorageOptions, *, name: str, listed: object, hiding: Hiding, telling: Telling) -> None:
     """Hide the branch `name` until the deadline in `hiding`. `listed` is its entry in the table's branch listing.
 
-    After any of these errors the branch still exists, and the delete can be repeated.
+    After any of these errors the delete can be repeated while the branch is listed. Once it is not, the catalog finishes it.
 
     Raises:
         ServiceUnavailableError: The store did not remove the reference file.
         ConcurrentModificationError: Another request is restoring the branch or deleting it for good.
-        OSError: The store refused to read the reference file or to write the tag.
+        OSError: The store refused a step.
     """
     entry = listed if isinstance(listed, dict) else {}
     hidden = HiddenBranch(
@@ -198,7 +198,8 @@ def hide(table: DoorTable, so: StorageOptions, *, name: str, listed: object, hid
     if branch_refs.reference_stands(table.location, so, name):
         raise ServiceUnavailableError(f"the object store did not remove the reference of branch {name!r}; delete it again")
     if not branch_refs.branch_stands(table.location, so, name):
-        # Its versions were deleted meanwhile, which can happen when this took longer than its hold. Nothing can be restored.
+        # A delete that stopped half-way took its versions, and may have left its other files. Nothing can be restored.
+        branch_refs.destroy_branch(dataset, so, location=table.location, name=name)
         _release(dataset, hidden)
         end = partial(hidden_branch_rows.end, table_uuid=hidden.table_uuid, name=name, by=by)
         _written(table.database, end, of=hidden, landed=_ended, telling=telling, news="table_branch_deleted")
@@ -220,15 +221,18 @@ def _put_back(hidden: HiddenBranch, so: StorageOptions) -> None:
 def restore(table: DoorTable, so: StorageOptions, hidden: HiddenBranch, *, by: str, telling: Telling) -> bool:
     """Put a hidden branch back. The caller must have claimed its row for the restore under the token `by`.
 
-    `False` when the branch's versions are gone. Its tag and its row are removed all the same, and nothing is announced.
+    `False` when the branch's versions are gone. Its other files, its tag and its row are then removed, and nothing is announced.
 
     Raises:
         OSError: The store refused a step. The row still owes the restore, and the catalog completes it later.
     """
     stands = branch_refs.branch_stands(hidden.location, so, hidden.name)
+    dataset = table.open_unchecked(so)
     if stands:
         _put_back(hidden, so)
-    _release(table.open_unchecked(so), hidden)
+    else:
+        branch_refs.destroy_branch(dataset, so, location=hidden.location, name=hidden.name)
+    _release(dataset, hidden)
     end = partial(hidden_branch_rows.end, table_uuid=hidden.table_uuid, name=hidden.name, by=by)
     _written(table.database, end, of=hidden, landed=_ended, telling=telling, news="table_branch_created" if stands else None)
     return stands
@@ -302,23 +306,12 @@ def _purge_held(so: StorageOptions, database: Database, hold: history_holds.Hold
     if held is None:
         return False
     dataset = _open(held, so)
-    if branch_refs.branch_stands(held.location, so, held.name):
-        _put_back(held, so)  # Lance deletes only a branch it lists
-        if held.name in dataset.branches.list():
-            dataset.branches.delete(held.name)
-    else:
-        _forget_reference(held, so)
+    branch_refs.destroy_branch(dataset, so, location=held.location, name=held.name)
     _still_held(hold)
     _release(dataset, held)
     database.write_blocking(partial(hidden_branch_rows.end, table_uuid=held.table_uuid, name=held.name, by=by))
     log.info("hidden_branch_purged", extra={"table_uuid": held.table_uuid, "branch": held.name, "dropped_at": held.dropped_at.isoformat()})
     return True
-
-
-def _forget_reference(hidden: HiddenBranch, so: StorageOptions) -> None:
-    """Delete the reference file of a branch whose versions are gone. Lance would list a branch nobody can open."""
-    if branch_refs.reference_stands(hidden.location, so, hidden.name):
-        delete_table_object(hidden.location, so, branch_refs.reference(hidden.name))
 
 
 def settle(so: StorageOptions, database: Database, *, hidden: HiddenBranch, now: datetime, telling: Telling) -> Settled:
@@ -391,10 +384,12 @@ def _settle_held(so: StorageOptions, database: Database, hold: history_holds.Hol
         return "kept"
     if stands and step == "restore":
         _put_back(held, so)
+    dataset = _open(held, so)
     if not stands:
-        _forget_reference(held, so)
+        # A delete that stopped half-way took its versions, and may have left its other files.
+        branch_refs.destroy_branch(dataset, so, location=held.location, name=held.name)
     _still_held(hold)
-    _release(_open(held, so), held)
+    _release(dataset, held)
     news: BranchNews | None = None
     if stands and step == "restore":
         news = "table_branch_created"

@@ -82,8 +82,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   finding that adds a guard, wrapper or shim names the failure observed: every finding is fixed, so a false one becomes
   code.
 - **Four facts judge every design, GitOps first (owner, 2026-10-12 and 2026-10-18): GitOps, cloud native,
-  Lance-namespace/table-idiomatic, zero trust, always.** Put them in every agent brief, every mattpocock skill step
-  (`/grill-with-docs`, `/to-spec`, `/to-tickets`, `/implement`, `/tdd`, `/code-review`) and every option, naming the fact
+  Lance-namespace/table-idiomatic, zero trust, always.** Put them in every agent brief, every step of the
+  workflow (§ Agent skills: the interview, the spec, the plan, the build, the review) and every option, naming the fact
   each one meets or breaks, before offering it. **GitOps**: the estate is what git declares. Every object, value,
   identity and policy is rendered from the repo and converges when a reconciler re-applies it (Argo CD applies the
   chart and the tenant resources; the catalog converges the estate's own grants the chart declares, and the Sjöbod
@@ -105,8 +105,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   answer is researched and decided, with the evidence reported; only product scope, risk appetite, priority, facts
   outside the repo and outward-facing actions go to the owner. Justify a design from `lance_docs/`, never from what
   Lakekeeper chose (owner, 2026-10-10). When the owner asks how or whether, answer in plain prose with one
-  recommendation and the next command, not a menu. `/implement`, `/to-spec`, `/to-tickets`, `/grill-with-docs` and
-  `/wayfinder` are started by the owner only.
+  recommendation and the next command, not a menu. An interview, a spec, a plan and a build (§ Agent skills) are
+  started by the owner only, also where the skill behind the step would start by itself.
 - **Delegation** (owner, 2026-10-05): implementer, reviewer and workflow agents run Opus at medium effort
   (no `opus-medium` agent type is defined: `general-purpose` with model `opus` at medium effort); read-only sweeps may use Sonnet. A review round fixes every finding in code the row
   added or changed, LOWs included (owner, 2026-10-26: a LOW parked in a row's own code costs a row later), and parks
@@ -132,7 +132,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   anything in `.docker/` (`--name=frontend` is the console). **`docker build`
   and `docker buildx build` must not appear** in the `Makefile`, `scripts/` or `.github/workflows/`;
   `scripts/dagger-image.sh` is the single seam every build goes through.
-  **`dagger` in this file and in `docs/` means `scripts/dagger.sh`**: the CLI `dagger.json` names, on Sjöbod's own engine
+  **`dagger` in this file and in `docs/` means `scripts/dagger.sh`**: the CLI `mise.toml` pins, on Sjöbod's own engine
   (`sjobod-dagger-engine`, `make dagger-engine`). A host's own `dagger` is another repository's version, and one that names
   no engine removes every `dagger-engine-*` container on the host.
   The dockerfile stays the single source of truth — Dagger changes the *driver*, not the definition, so
@@ -147,17 +147,21 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
   not building anything" exemption. No module is needed for an ad-hoc service:
   `dagger core container from --address=<img> with-exposed-port --port=<p> with-default-args
   --args=<cmd> as-service up --ports=<host>:<p>`.
+- **`mise.toml` holds the version of every command-line tool** (uv, Bun, Dagger, helm, kubectl and nine more), and `mise.lock`
+  its digest (ADR 0242). `make`, the scripts, the git hooks, the Dagger lanes and CI take the tools from there, never the
+  host's own, and nothing else downloads one. By hand: `scripts/tools.sh <tool> …`. To move a version, change `mise.toml`, run
+  `bin/mise lock` and commit both; `make lint` names each place that gives the same tool another version.
 - **JS/TS uses Bun exclusively.** Use `bun` / `bunx`. `npm`, `npx`, `pnpm`, `pnpx` are not on PATH and MCP install commands assume `bunx`.
 - **The JS/TS plane lives in `frontend/`** — its own bun workspace root (its own `package.json`, `bun.lock`). Every bun call is **scoped to it**: `bun --cwd=frontend run <task>`. Use the `--cwd=` form — `bun --cwd <path>` with a space silently no-ops.
 - **JS/TS lint + format is oxlint + oxfmt**, not ESLint/Prettier (both deleted). Svelte support comes from `@rsvelte/oxlint-plugin` (lint) and `@rsvelte/fmt` (format); configs live at `frontend/.oxlintrc.json` and `frontend/.oxfmtrc.json`. `lint` / `fmt` / `fmt:check` are per-package scripts the workspace root runs over every package (`bun run --filter '*'`), from `frontend/`.
-- **Python uses uv** (Python 3.15, uv 0.13) with Ruff + `ty` for type-checking. Run Python via `uv run <cmd>`; type-check via `uv run ty check` (the locked ty; `uvx ty` resolves the newest release and drifts from the lock).
+- **Python uses uv** (Python 3.15, uv 0.14) with Ruff + `ty` for type-checking. Run Python via `uv run <cmd>`; type-check via `uv run ty check` (the locked ty; `uvx ty` resolves the newest release and drifts from the lock).
 - Identifiers and env vars carry **no `ra-`/`ra_` prefix** (legacy from the ra-batch migration). Env vars are `SJOBOD_*`.
 
 ## Common commands
 
 | Goal                         | Command                                                                  |
 | ---------------------------- | ------------------------------------------------------------------------ |
-| First-time setup             | `make install` (= `bun --cwd=frontend install` + `uv sync --all-packages` + git hooks + `make k3s-deps` (subcharts) + `make claude-bootstrap`, which installs the ra-skills and mattpocock plugins) |
+| First-time setup             | `make install` (= `mise.toml`'s tools + `bun --cwd=frontend install` + `uv sync --all-packages` + git hooks + `make k3s-deps` (subcharts) + `make claude-bootstrap`, which installs the plugins `.claude/settings.json` enables) |
 | Build everything             | `make build`                                                             |
 | Run tests (excludes e2e)     | `make test` (= `uv run pytest -m "not e2e" -n 16`)                       |
 | Single Python test           | `uv run pytest services/catalog/tests/<file>.py::test_name`             |
@@ -167,6 +171,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 | Scan dockerfiles + chart     | `make scan-config` (trivy misconfig + secret detection)                  |
 | Scan git history for secrets | `make scan-secrets` (trufflehog; gates on VERIFIED credentials only)     |
 | Scan a built image           | `make scan-image NAME=rest-catalog` (`NAME=frontend` is the console)     |
+| Scan the development services | `make scan-fixtures` (their images; `deploy/fixtures/trivyignore.yaml` holds the exceptions) |
 | Frontend gates               | `make frontend-check` (check, lint, fmt:check, unit tests, knip); e2e `bun --cwd=frontend run test:e2e` |
 | Documentation site           | `make docs` (builds it into `site/`, fails on a dead link or a missing picture); `make docs-pictures` (the console's pictures in it) |
 | Bootstrap Claude Code config | `make claude-bootstrap`                                                  |
@@ -196,7 +201,7 @@ make dev-registry    # ONCE per host: the registry fixture (deploy/fixtures/regi
 make dagger-engine   # ONCE per host: a Dagger engine that may push to that (plain-HTTP) registry
 make k3s-build       # each image git pins that the registry lacks, built from the commit its tag names
 make k3s-up          # the fixtures + the release
-make k9s             # inspect the cluster (installed into .localbin by `make bootstrap`)
+make k9s             # inspect the cluster
 ```
 
 Images are built by Dagger and pushed to that registry:
@@ -234,9 +239,8 @@ and the dev bus's signer's), from the commit its tag names; `scripts/dagger-imag
   explicit 60 GB cap (`DAGGER_MAX_USED_SPACE` to change it), and the script recreates the engine when
   the CONFIG changes, not only when the version does.
 - **The dev registry.** Every rebuild pushes a uniquely tagged image and nothing removes the old
-  ones: measured **113 tags of one web image**, 83.9 GB. The registry is created with
-  `REGISTRY_STORAGE_DELETE_ENABLED=true` — without it `registry:2` refuses DELETE and nothing can be
-  reclaimed at all.
+  ones: measured **113 tags of one web image**, 83.9 GB. `make registry-gc` deletes the
+  old tags through the registry's API, which the `registry:3` image allows as it comes.
 
 Both are safe to wipe: every artefact is reproducible with `dagger call image … publish`,
 and k3s holds running images in its own containerd cache.
@@ -364,6 +368,8 @@ build straight from the root uv workspace via `uv sync --package <name>`, one do
   browser suite is its own Playwright suite (`frontend/console/e2e`).
 - `scripts/` — **all** dev/ops scripts, shell + Python. **No production-state-changing CLIs** — data enters, and moves
   between tables, only through the catalog's namespace doors.
+- `skills/` — the guide for AI assistants that USE the lakehouse (`skills/sjobod/SKILL.md`), which people copy to their own
+  assistant. The skills for working ON it are in `.claude/skills/`.
 - `docs/` — the documentation site (Zensical; its menu is `zensical.toml`). What each part does stands once, in `README.md`
   § What each part does, and `docs/index.md` includes it.
 - `deploy/` — the overlays (`values-*.yaml`), the alert rules, kind and k3s configs, and `deploy/fixtures/<name>`: the
@@ -467,7 +473,7 @@ Key facts that aren't obvious from any single file:
 - **The code names no reference product** (owner, 2026-11-07: "I don't like you mentioning lakekeeper in code"). A
   comment, docstring, test, chart value or script states the rationale itself; the comparison with Lakekeeper (or any
   catalog the research reads) stays in questions, ADRs, `docs/`, issue bodies and commit messages.
-  `scripts/code_names_no_reference_product.py` enforces it in `make lint` and `dagger call lint`.
+  `scripts/refused_names.py` enforces it in `make lint` and `dagger call lint`.
 
 ## Agent skills
 
@@ -475,22 +481,33 @@ Key facts that aren't obvious from any single file:
 
 GitHub Issues of this repository, one issue per row (`LH-243: …`), ordered by the pinned `Phase 1 map` issue. See `docs/agents/issue-tracker.md`.
 
-### Workflow (the mattpocock skills, plugin `mattpocock-skills`)
+### Workflow (Addy Osmani's skills, plugin `agent-skills`)
 
-Work moves idea → ship along one path, and `/ask-matt` explains any step. Every step holds its output to the four
-facts in § Engineering principles, GitOps first (GitOps, cloud native, Lance-namespace/table-idiomatic, zero trust):
+Work moves idea → ship along one path, each step by its skill. **Before any work, a small fix included, take the skill that
+fits it and follow it through its verification**: `docs/agents/workflow.md` says which goes with which work, and the brief of
+every agent names the skills it reads. Every step holds its output to the four facts in § Engineering principles, GitOps
+first (GitOps, cloud native, Lance-namespace/table-idiomatic, zero trust). The commands keep their `/agent-skills:`
+prefix: a bare `/plan`, `/review` or `/ship` is Claude Code's own, and its `/ship` opens a pull request.
 
-1. `/grill-with-docs` sharpens an idea by interview and records terms in `CONTEXT.md` and decisions as ADRs.
-2. `/to-spec` writes the spec as an issue; `/to-tickets` splits it into rows with native blocking edges.
-3. `/implement <#row>` builds one row: `/tdd` red-green slices at the seams, the type checker and single test
-   files as it goes, the full suite once, then `/code-review` (Standards and Spec reviewers in parallel; one
-   round, every finding in the row's own code fixed), then a commit. `/clear` between rows.
-4. `/triage` admits rows nobody on the team wrote; `/diagnosing-bugs` takes a hard bug to a red test first.
+1. `/agent-skills:interview-me` sharpens an idea by interview. A term it settles goes into `CONTEXT.md` and a decision
+   into an ADR before the session ends.
+2. `/agent-skills:spec` writes the spec as an issue; `/agent-skills:plan` splits it into rows with native blocking edges.
+3. `/agent-skills:build <#row>` builds one row: red-green slices at the seams, the type checker and single test files as
+   it goes, the full suite once, then the review (a standards and a spec reviewer side by side; one round, every finding
+   in the row's own code fixed), then a commit. `/clear` between rows.
+4. Rows nobody on the team wrote come in by `docs/agents/issue-tracker.md` § Triage, and
+   `/agent-skills:debugging-and-error-recovery` takes a hard bug to a red test first.
+
+These skills are written for any project. **Where one says otherwise, this repository's rule holds**, and
+`docs/agents/workflow.md` lists each such place. The spec and its rows are issues, never `SPEC.md` or `tasks/`; coherent
+rows land in one commit on `main`, never through a branch or a pull request; integration tests are the keepers; a reviewer
+lists only what it would block the merge for; and for a plane, the skill § Claude Code project config names comes first,
+then the `ra-skills` one.
 
 **Every row, whoever works it, follows the collaboration rules in `docs/agents/issue-tracker.md`:**
 
 - **Claim first.** `gh issue edit <n> --add-assignee @me` is the first write, before a branch or a test. An
-  assigned row is its assignee's; take the next one from the map's frontier (first unassigned, unblocked row).
+  assigned row is its assignee's; take the first unassigned, unblocked row in the map's order.
 - **Coherent rows ship together, straight to `main`** (owner, 2026-10-14: one person works the repo, and a CI round
   costs 30-40 min for nothing the local gates miss; owner, 2026-11-07: "bunching tickets that are coherent or similar
   and just doing them", since a commit, build, deploy and read-back per small row is time spent on ceremony). Open rows
@@ -502,10 +519,13 @@ facts in § Engineering principles, GitOps first (GitOps, cloud native, Lance-na
 - **Reference a row with `Refs #n`, never a closing keyword.** `Closes`/`Fixes` in a commit or a PR body closes the
   issue on push or merge, and a row closes only when its fix is deployed and read back live: close it by hand
   with a comment naming the helm revision.
+- **Publish the finding, never what found it** (owner, 2026-12-27: "just findings", "make this a hard rule"). An issue,
+  a commit, a comment or a doc says what is wrong, where, and how to show that it fails. It names no tool, scanner,
+  model or rule id that turned the problem up, and does not say that one did.
 
 ### Triage labels
 
-The five default roles (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
+An issue in triage has one of five states (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.
 
 ### Domain docs
 
@@ -530,6 +550,7 @@ Single-context: root `CONTEXT.md` plus `docs/adr/`. See `docs/agents/domain.md`.
 | RustFS: the dev/CI fixture, its security, admin API, S3 behaviour, operations | `sjobod-rustfs` |
 | Writing, changing, deleting or auditing any test; a test audit or prune | `testing-python` + `sjobod-testing` |
 | Anything under `chart/`, a subchart or CRD, `helm upgrade`, a value that never reaches a pod, the 1 MiB release ceiling | `sjobod-helm` |
+| `mise.toml`, `mise.lock`, a tool that is missing or at another version than its pin | `mise`: mise's own, linked by `make claude-bootstrap` |
 | Lance's own API (write, scan, index choice) or a table's health | `lance-user-guide`, `lance-table-maintenance`: upstream's, pinned in `skills-lock.json`, `lance_docs/` still the authority. On a governed table only `doctor.py`'s read-only check applies; its compaction, index update and cleanup are Sjöbod maintenance's pass and its due list (`GET /management/v1/maintenance/due`), committed through the catalog's doors, so `maintain.py submit` never runs against the estate |
 
 These skills are maintained against the code and **will drift** — when you find a claim that contradicts a file, fix the skill in the same commit as the code. A correction replaces the wrong sentence in place; the section does not grow.

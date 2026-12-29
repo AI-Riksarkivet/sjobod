@@ -60,7 +60,7 @@ func (m *Sjobod) NatsAuth(
 	}
 
 	return m.base(src).
-		With(withRenderableChart).
+		With(withRenderableChart(src)).
 		WithDirectory("/src/.localbin/postgres", postgres).
 		WithDirectory("/opt/nats-auth", tools).
 		WithFile("/opt/nats-auth/values.yaml", values).

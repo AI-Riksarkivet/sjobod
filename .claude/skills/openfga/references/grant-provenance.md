@@ -33,16 +33,21 @@ So the review query is a direct filter, not a correlation:
 
 ```sql
 -- "who granted bob writer on db1$users, and when?"
-SELECT timestamp, "audit.subject" AS granted_by, "audit.outcome"
-FROM opentelemetry_logs
-WHERE "audit.action"   = 'access_grant'
-  AND "audit.resource" = 'table:<uuid of db1$users>'
-  AND "audit.grantee"  = 'user:bob'
-  AND "audit.relation" = 'writer'
+SELECT timestamp,
+       json_get_string(log_attributes, '["audit.subject"]') AS granted_by,
+       json_get_string(log_attributes, '["audit.outcome"]') AS outcome
+FROM lance_audit
+WHERE timestamp > now() - INTERVAL '30 days'
+  AND json_get_string(log_attributes, '["audit.action"]')   = 'access_grant'
+  AND json_get_string(log_attributes, '["audit.resource"]') = 'table:<uuid of db1$users>'
+  AND json_get_string(log_attributes, '["audit.grantee"]')  = 'user:bob'
+  AND json_get_string(log_attributes, '["audit.relation"]') = 'writer'
 ORDER BY timestamp DESC;
 ```
 
-Audit rows ride the OTLP log pipeline into GreptimeDB (#41). `configure_audit(enabled=…)` gates the
+This is the development estate's store: its gateway sends the `lance.audit` scope to a table of its own in GreptimeDB,
+`lance_audit`, with the fields in one JSON column. A name that holds dots stands in brackets and quotes, or it is read as a
+path and answers null. A platform with another store asks the same fields there. `configure_audit(enabled=…)` gates the
 stream at the logger, so a service with audit disabled emits nothing at all — check that first when a
 review comes back empty, before concluding a grant was never made.
 
@@ -52,8 +57,8 @@ field set above is a test, not a convention.
 
 ## What this does NOT cover, and why that is a deliberate boundary
 
-- **Grants written outside the grant API.** `seed_ownership` (a create door granting the creator) and
-  `scripts/seed_estate.py` write tuples through `fga_writes.write_tuples`, which stamps a `TupleOrigin`
+- **Grants written outside the grant API.** `seed_ownership` (a create door granting the creator)
+  writes tuples through `fga_writes.write_tuples`, which stamps a `TupleOrigin`
   (`grant_api`, `seed`, …) but is a different row shape from the `access_grant` verb above. Read the
   origin when a grant has no `access_grant` row: it usually means the grant was *implied by creating
   the object*, and a project's creator is then its row's `created_by` (`sjobod.projects`).

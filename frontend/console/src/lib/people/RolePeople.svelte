@@ -23,6 +23,7 @@
 		type RoleHolder,
 	} from '#lib/remote/people.api.ts';
 	import type { Gate } from '#lib/remote/my-permissions.svelte.ts';
+	import { holderName } from './holder-name.ts';
 	import PrincipalField from './PrincipalField.svelte';
 	import { roleRefusedInWords } from './refused.ts';
 	import RoleOwners from './RoleOwners.svelte';
@@ -44,10 +45,14 @@
 
 	const read = $derived(fetchProjectRole({ project, role: role.id }));
 	const answer = $derived(read.current);
-	const byUser = (holders: readonly RoleHolder[] | null | undefined): RoleHolder[] =>
-		(holders ?? []).toSorted((a, b) => (a.user < b.user ? -1 : 1));
-	const assignees = $derived(answer?.ok ? byUser(answer.data.assignees) : []);
-	const owners = $derived(answer?.ok ? byUser(answer.data.owners) : []);
+	const byName = (holders: readonly RoleHolder[] | null | undefined): RoleHolder[] =>
+		(holders ?? []).toSorted(
+			(a, b) =>
+				holderName(a.user, roles).localeCompare(holderName(b.user, roles)) ||
+				a.user.localeCompare(b.user),
+		);
+	const assignees = $derived(answer?.ok ? byName(answer.data.assignees) : []);
+	const owners = $derived(answer?.ok ? byName(answer.data.owners) : []);
 	const git = $derived(managedByGit(role));
 	const managed = $derived(!git && manage === 'allowed');
 	/** The self-view answers nothing about a role, so an owner is known by the role's own list of them. */
@@ -135,7 +140,7 @@
 	{:else}
 		<ul class="m-0 flex list-none flex-col gap-1 p-0" aria-label={`Assignees of role ${role.name}`}>
 			{#each assignees as { user, since } (user)}
-				{@const nested = roleIdOf(user)}
+				{const nested = $derived(roleIdOf(user))}
 				<li class="flex flex-wrap items-center gap-2 text-sm" data-testid="assignee">
 					{#if nested !== null}<span>role {roleName(nested)}</span>{/if}
 					<Subject value={user} />
@@ -200,7 +205,7 @@
 	onconfirm={remove}
 >
 	{#snippet children(user)}
-		{@const nested = roleIdOf(user)}
+		{const nested = $derived(roleIdOf(user))}
 		{#if nested === null}<Subject value={user} />{:else}Everyone in role {roleName(nested)}{/if} loses
 		every grant made to the role. Access given to them another way stays.
 	{/snippet}

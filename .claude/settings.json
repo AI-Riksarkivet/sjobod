@@ -26,7 +26,7 @@
     "architecture-diagram@ra-skills": true,
     "svelte-flow@ra-skills": true,
     "dapr-skills@diagrid-labs": true,
-    "mattpocock-skills@claude-plugins-official": true,
+    "agent-skills@addy-agent-skills": true,
     "postgres-skills@postgres-skills": true
   },
   "extraKnownMarketplaces": {
@@ -76,6 +76,12 @@
       "source": {
         "source": "github",
         "repo": "microsoft/postgres-skills"
+      }
+    },
+    "addy-agent-skills": {
+      "source": {
+        "source": "github",
+        "repo": "addyosmani/agent-skills"
       }
     }
   }

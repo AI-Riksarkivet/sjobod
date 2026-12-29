@@ -3,30 +3,32 @@
 #
 #   scripts/fixtures.sh <name>... [-- <extra helm args for every fixture named>]
 #   scripts/fixtures.sh --vendor [<name>...]   vendor each local fixture chart's dependencies (all by default), no cluster
+#   scripts/fixtures.sh --images [<name>...]   print every image the fixtures run (all by default), no cluster
 #
 # Not for production: a fixture stands in for what a platform team runs (deploy/fixtures/README.md).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+. "$ROOT/scripts/tools.sh"
 HELM="$ROOT/scripts/helm.sh"
 MARK="sjobod.dev/fixture=not-for-production"
 
 fixture_names() { local d; for d in "$ROOT"/deploy/fixtures/*/; do d="${d%/}"; printf '%s\n' "${d##*/}"; done; }
 
-VENDOR_ONLY=false
-if [ "${1:-}" = "--vendor" ]; then
-  VENDOR_ONLY=true; shift
+MODE=install
+if [ "${1:-}" = "--vendor" ] || [ "${1:-}" = "--images" ]; then
+  MODE="${1#--}"; shift
   if [ "$#" -eq 0 ]; then mapfile -t ALL_FIXTURES < <(fixture_names); set -- "${ALL_FIXTURES[@]}"; fi
 fi
 
 # The kubectl calls below must reach the cluster scripts/helm.sh picks, so this repeats its choice.
 K3S="$HOME/.kube/k3s.yaml"
-if ! "$VENDOR_ONLY" && [ -z "${KUBECONFIG:-}" ] && [ -r "$K3S" ]; then
+if [ "$MODE" = install ] && [ -z "${KUBECONFIG:-}" ] && [ -r "$K3S" ]; then
   if [ -z "${SJOBOD_EXPECT_CONTEXT:-}" ] || [ "$(KUBECONFIG="$K3S" kubectl config current-context 2>/dev/null || true)" = "$SJOBOD_EXPECT_CONTEXT" ]; then
     export KUBECONFIG="$K3S"
   fi
 fi
-if ! "$VENDOR_ONLY" && [ -n "${SJOBOD_EXPECT_CONTEXT:-}" ] && [ "$(kubectl config current-context)" != "$SJOBOD_EXPECT_CONTEXT" ]; then
+if [ "$MODE" = install ] && [ -n "${SJOBOD_EXPECT_CONTEXT:-}" ] && [ "$(kubectl config current-context)" != "$SJOBOD_EXPECT_CONTEXT" ]; then
   echo "kubectl's context is $(kubectl config current-context), not $SJOBOD_EXPECT_CONTEXT" >&2; exit 2
 fi
 
@@ -38,6 +40,10 @@ while [ "$#" -gt 0 ]; do
 done
 set -- "${NAMES[@]}"
 [ "$#" -gt 0 ] || { echo "usage: $0 <fixture>... (one of: $(fixture_names | tr '\n' ' '))" >&2; exit 2; }
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+RENDER="$WORK/render.yaml"
 
 for name in "$@"; do
   dir="$ROOT/deploy/fixtures/$name"
@@ -51,21 +57,14 @@ for name in "$@"; do
   # An upstream chart names REPO and VERSION; a fixture's own chart is a directory beside its fixture.env.
   if [ -n "$REPO" ]; then
     [ -n "$VERSION" ] || { echo "deploy/fixtures/$name/fixture.env names REPO without VERSION" >&2; exit 2; }
-    SOURCE=("$CHART" --repo "$REPO" --version "$VERSION")
+    [ "$MODE" = vendor ] && continue
+    "$ROOT/scripts/again.sh" "$HELM" pull "$CHART" --repo "$REPO" --version "$VERSION" --destination "$WORK" >/dev/null
+    SOURCE="$WORK/$CHART-$VERSION.tgz"
   else
-    SOURCE=("$dir/$CHART")
-    # `helm dependency build` resolves only repositories the local helm config knows, so add each one the chart declares.
-    if grep -q '^dependencies:' "$dir/$CHART/Chart.yaml"; then
-      REPOS=()
-      while read -r repo; do
-        REPOS+=("fixture-$(printf '%s' "$repo" | sha256sum | cut -c1-8)")
-        "$HELM" repo add "${REPOS[-1]}" "$repo" >/dev/null
-      done < <("$HELM" dependency list "$dir/$CHART" | awk 'NR > 1 && $3 ~ /^https?:/ { print $3 }' | sort -u)
-      "$HELM" repo update "${REPOS[@]}" >/dev/null
-      "$HELM" dependency build "$dir/$CHART" >/dev/null
-    fi
+    SOURCE="$dir/$CHART"
+    "$ROOT/scripts/chart_deps.sh" "$SOURCE"
+    [ "$MODE" = vendor ] && continue
   fi
-  "$VENDOR_ONLY" && continue
   VALUES=()
   [ -f "$dir/values.yaml" ] && VALUES+=(-f "$dir/values.yaml")
   # SET_FILES names files outside the fixture's chart that a value is read from, as `<key>=<path from the repo root>`,
@@ -74,6 +73,11 @@ for name in "$@"; do
     [ -f "$ROOT/${pair#*=}" ] || { echo "deploy/fixtures/$name/fixture.env: SET_FILES names ${pair#*=}, which does not exist" >&2; exit 2; }
     VALUES+=(--set-file "${pair%%=*}=$ROOT/${pair#*=}")
   done
+  if [ "$MODE" = images ]; then
+    "$HELM" template "$RELEASE" "$SOURCE" --namespace "$NAMESPACE" --skip-tests "${VALUES[@]}" \
+      | sed -nE 's/^[ -]*image: *"?([^" ]+)"? *$/\1/p'
+    continue
+  fi
 
   # Take over the objects this fixture renders that exist already, under another Helm release or none. Each is annotated
   # helm.sh/resource-policy=keep first, or the old release's next upgrade would delete it.
@@ -84,8 +88,6 @@ for name in "$@"; do
   # its data. These are annotated keep after the install.
   OWN=()
   REPARENTED=()
-  RENDER="$(mktemp)"
-  trap 'rm -f "$RENDER"' EXIT
   # A chart may render an object only if the cluster serves its API, so this render is given what the cluster serves, as
   # the install is: every group/version and each kind at each of them. `kubectl api-resources` names a kind at its
   # group's preferred version only. Read again for each fixture, because an earlier one can install CRDs.
@@ -108,7 +110,7 @@ with ThreadPoolExecutor(8) as pool:
         print("--api-versions=" + api)
 ')"
   mapfile -t CAPABILITIES <<<"$capabilities"
-  "$HELM" template "$RELEASE" "${SOURCE[@]}" --namespace "$NAMESPACE" --include-crds "${CAPABILITIES[@]}" "${VALUES[@]}" "${EXTRA[@]}" >"$RENDER"
+  "$HELM" template "$RELEASE" "$SOURCE" --namespace "$NAMESPACE" --include-crds "${CAPABILITIES[@]}" "${VALUES[@]}" "${EXTRA[@]}" >"$RENDER"
   # shellcheck disable=SC2016 # a Python program, read by python3 and not by the shell
   held="$( { kubectl get --namespace "$NAMESPACE" --ignore-not-found -o json -f "$RENDER" 2>/dev/null || true; } \
     | python3 -c '
@@ -148,7 +150,6 @@ for item in items(sys.stdin.read()):
     # "-" for an absent field: `read` collapses runs of blanks, so an empty namespace would shift the owner left.
     print(item["kind"], meta["name"], meta.get("namespace") or "-", owner or "-", action, selector(item), selector(new))
 ' "$RELEASE" <(kubectl create --dry-run=client -o json -f "$RENDER" 2>/dev/null || echo '{}'))"
-  rm -f "$RENDER"
   if [ -n "$held" ]; then
     while read -r kind obj ns owner action old new; do
       NS=()
@@ -169,16 +170,10 @@ for item in items(sys.stdin.read()):
       kubectl annotate "$kind" "$obj" "${NS[@]}" helm.sh/resource-policy=keep --overwrite >/dev/null
       echo ">> $name: $kind/$obj (release $owner) kept and handed to release $RELEASE"
     done <<<"$held"
-    # Helm 4 applies server-side and refuses a field the object's controller has set, so it needs --force-conflicts too.
-    # The controller sets such a field again. Helm 3 has no such flag.
     OWN=(--take-ownership)
-    major="$("$HELM" version --template '{{.Version}}')" || { echo "!! helm version failed" >&2; exit 2; }
-    major="${major#v}"; major="${major%%.*}"
-    [[ "$major" =~ ^[0-9]+$ ]] || { echo "!! cannot read helm's major version from '$major'" >&2; exit 2; }
-    [ "$major" -ge 4 ] && OWN+=(--force-conflicts)
   fi
 
-  echo ">> fixture $name: ${SOURCE[*]} as release $RELEASE in $NAMESPACE"
+  echo ">> fixture $name: ${SOURCE##*/} as release $RELEASE in $NAMESPACE"
   # WAIT=false is for a fixture whose pod needs something Sjöbod's own install creates, such as the object store's root
   # credential. --reset-values, so nothing an earlier install was given stays on. A failed install has still created the
   # workloads, and the old release's next upgrade would delete them, so they are marked keep below before its status is
@@ -186,7 +181,7 @@ for item in items(sys.stdin.read()):
   READY=(--wait --timeout 600s)
   [ "$WAIT" = "false" ] && READY=()
   installed=0
-  "$HELM" upgrade --install "$RELEASE" "${SOURCE[@]}" \
+  "$HELM" upgrade --install "$RELEASE" "$SOURCE" \
     --namespace "$NAMESPACE" --create-namespace --reset-values "${VALUES[@]}" "${OWN[@]}" "${EXTRA[@]}" \
     --description "Sjöbod fixture: not for production" "${READY[@]}" || installed=$?
   for entry in "${REPARENTED[@]}"; do

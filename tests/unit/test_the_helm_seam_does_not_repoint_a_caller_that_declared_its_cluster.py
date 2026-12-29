@@ -57,7 +57,7 @@ def _run(tmp_path: Path, *args: str, env_extra: dict[str, str]) -> tuple[subproc
     env = {
         **{k: v for k, v in os.environ.items() if k not in ("KUBECONFIG", "SJOBOD_EXPECT_CONTEXT")},
         "HOME": str(_home(tmp_path)),
-        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "TOOLS_PATH": str(bin_dir),
         "STUB_KUBECONFIG_SEEN": str(seen),
         **env_extra,
     }
@@ -122,7 +122,7 @@ def test_an_unreadable_kubeconfig_says_so_instead_of_blaming_the_context(tmp_pat
 
 @pytest.mark.parametrize("subcommand", ["template"])
 def test_a_read_only_subcommand_still_bypasses_everything(tmp_path: Path, subcommand: str) -> None:
-    """`make bootstrap` runs these on a host without a cluster."""
+    """`make k3s-deps` runs these on a host without a cluster."""
     done, _ = _run(tmp_path, subcommand, env_extra={})
 
     assert done.returncode == 0, done.stderr

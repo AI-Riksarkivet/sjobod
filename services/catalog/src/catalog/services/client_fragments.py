@@ -13,10 +13,11 @@ from typing import TYPE_CHECKING, Final, Protocol, cast
 import pyarrow as pa
 from lance.file import LanceFileReader
 from lance.fragment import DataFile, FragmentMetadata
-from lance_namespace import InvalidInputError, ServiceUnavailableError
+from lance_namespace import ConcurrentModificationError, InvalidInputError, ServiceUnavailableError
 from pydantic import BaseModel, ConfigDict, InstanceOf, ValidationError
 
 from catalog.core import blobs, encoding
+from catalog.core.arrow_fields import children, fields_within, storage_type
 from catalog.core.scan_bounds import row_width, rows_a_batch
 from lakehouse.lancekit.base_refs import normalise, store_of
 from lakehouse.lancekit.features import describe_foreign_data_file_versions
@@ -136,7 +137,8 @@ def verify_against_footers(
     added: Sequence[tuple[FragmentMetadata, DataFile]],
     *,
     table: lance.LanceDataset,
-    earlier: Iterable[lance.LanceDataset] = (),
+    earlier: Iterable[lance.LanceDataset],
+    since: Callable[[int], Iterable[lance.LanceDataset | None]],
 ) -> None:
     """Refuse a data file that does not hold what its fragment declares.
 
@@ -154,10 +156,14 @@ def verify_against_footers(
         so: The options to read the files with.
         added: The data files the commit adds, each with its fragment.
         table: The version that the files are added to.
-        earlier: Older versions of the table, one of which a late writer may have written its files under. Only read when
-            the columns of `table` are not those the footers name.
+        earlier: The versions a late writer may have written its files under. Only read when the columns of `table` are not
+            those the footers name.
+        since: Answers the versions after the one numbered and before the commit, with `None` for one that does not open.
+            Only asked about the version of `earlier` that the files fit.
 
     Raises:
+        ConcurrentModificationError: A column of the files was dropped since, and another column may have its field id. What
+            `since` raises passes through.
         InvalidInputError: A footer contradicts its fragment, or a file is not a readable Lance file.
         ServiceUnavailableError: The store did not answer for a footer.
     """
@@ -176,7 +182,7 @@ def verify_against_footers(
         for (fragment, data_file), footer in zip(added, footers, strict=True)
     ]
     now = field_shapes(table)
-    _refuse_other_columns(written, now, table=table, earlier=earlier)
+    _refuse_other_columns(written, now, table=table, earlier=earlier, since=since)
     for file in written:
         _refuse_a_part_left_out(file, now)
 
@@ -190,13 +196,21 @@ class _Written(BaseModel):
 
 
 def _refuse_other_columns(
-    written: Sequence[_Written], now: Mapping[int, FieldShape], *, table: lance.LanceDataset, earlier: Iterable[lance.LanceDataset]
+    written: Sequence[_Written],
+    now: Mapping[int, FieldShape],
+    *,
+    table: lance.LanceDataset,
+    earlier: Iterable[lance.LanceDataset],
+    since: Callable[[int], Iterable[lance.LanceDataset | None]],
 ) -> None:
     """Refuse files that declare other field ids than their footers' columns have, in `table` or in one of `earlier`.
 
     A writer names the columns as they were at the version it opened, and another commit may have renamed or dropped one
     since. The version is the client's word, so an id the table still has must stand for what it stood for there. Lance
     reads a file by its ids and skips one the table no longer has.
+
+    Lance gives a dropped column's id to the next column added (pylance 15.0.0), which looks like a rename in the versions on
+    either side. So every version since must have the id too, and one that does not open may have lacked it.
     """
     late: list[_Written] = []
     refusal: InvalidInputError | None = None
@@ -215,8 +229,14 @@ def _refuse_other_columns(
                 _refuse_other_field_ids(file, table=version)
         except InvalidInputError:
             continue
-        if _stand_for_the_same(declared, field_shapes(version), now):
+        if not _stand_for_the_same(declared, field_shapes(version), now):
+            continue
+        if all(later is not None and declared & now.keys() <= field_shapes(later).keys() for later in since(version.version)):
             return
+        raise ConcurrentModificationError(
+            "commit refused: a column the files were written with may have been dropped since and its field id given to another column; "
+            "open the table again and retry"
+        )
     raise refusal
 
 
@@ -339,8 +359,7 @@ def _ids_held(column: pa.Field, field: _LanceField, declared: pa.Field, *, rule:
     """The field ids a file lists, in order, for a footer's `column` as the table's field `declared`; `None` when it is not that field.
 
     A file may hold only some children of a struct, in any order: an append may leave out a nullable one, and an update of
-    one child writes that child alone (pylance 15.0.0). `whole` asks for every child: in a packed struct, which is one
-    column, and in a map's entries.
+    one child writes that child alone (pylance 15.0.0). `whole` asks for every child, as a map's entries have.
     """
     if blobs.is_blob_field(declared):
         return [field.id()] if _is_blob_descriptor(column) else None
@@ -348,11 +367,16 @@ def _ids_held(column: pa.Field, field: _LanceField, declared: pa.Field, *, rule:
         return [field.id()] if _is_stored_json(column) else None
     if not field.children():
         return [field.id()] if column.type.equals(declared.type) else None
-    if column.type.id != declared.type.id or (pa.types.is_fixed_size_list(declared.type) and column.type.list_size != declared.type.list_size):
+    stored_type, wanted_type = storage_type(column.type), storage_type(declared.type)
+    # `id` is one value for every extension type, so it tells one from a plain type, and the storage types are compared beside it.
+    if column.type.id != declared.type.id or stored_type.id != wanted_type.id:
         return None
-    packed = rule.packs(declared)
-    whole = whole or packed or bool(pa.types.is_map(declared.type))
-    pairs = _paired_children(column.type, field, declared, whole=whole)
+    if pa.types.is_fixed_size_list(wanted_type) and stored_type.list_size != wanted_type.list_size:
+        return None
+    if _is_packed(column, rule=rule):
+        return None
+    whole = whole or bool(pa.types.is_map(wanted_type))
+    pairs = _paired_children(stored_type, field, wanted_type, whole=whole)
     if pairs is None:
         return None
     ids = [field.id()] if rule.at_2_0 else []
@@ -361,18 +385,24 @@ def _ids_held(column: pa.Field, field: _LanceField, declared: pa.Field, *, rule:
         if beneath is None:
             return None
         ids.extend(beneath)
-    return [field.id()] if packed else ids
+    return ids
 
 
-def _paired_children(stored: pa.DataType, field: _LanceField, declared: pa.Field, *, whole: bool) -> list[tuple[pa.Field, _LanceField, pa.Field]] | None:
+def _is_packed(column: pa.Field, *, rule: _ColumnRule) -> bool:
+    """Whether a file holds the struct `column` as one column, which a reader of the table's own fields misreads."""
+    packs = encoding.packs_at_2_0 if rule.at_2_0 else encoding.packs
+    return bool(pa.types.is_struct(storage_type(column.type))) and packs(column)
+
+
+def _paired_children(stored: pa.DataType, field: _LanceField, declared: pa.DataType, *, whole: bool) -> list[tuple[pa.Field, _LanceField, pa.Field]] | None:
     """Each child the file holds, in its order, with the child of `declared` it is.
 
     `None` when the file holds a child the table does not have, one child twice, no child, or not every child where `whole`
     asks for it.
     """
-    wanted = [(child, declared.type.field(i)) for i, child in enumerate(field.children())]
-    found = [stored.field(i) for i in range(stored.num_fields)]
-    if not pa.types.is_struct(declared.type):
+    wanted = list(zip(field.children(), children(declared), strict=True))
+    found = children(stored)
+    if not pa.types.is_struct(declared):
         return [(child, *pair) for child, pair in zip(found, wanted, strict=True)] if len(found) == len(wanted) else None
     by_name = {arrow.name: (child, arrow) for child, arrow in wanted}
     names = [child.name for child in found]
@@ -393,13 +423,13 @@ def _refuse_other_field_ids(file: _Written, *, table: lance.LanceDataset) -> Non
         declared = table.schema.field(column.name)
         held = _ids_held(column, field, declared, rule=rule)
         if held is None:
-            raise _refuse(index, path, _mismatch(column, declared))
+            raise _refuse(index, path, _mismatch(column, declared, rule=rule))
         ids.extend(held)
     if file.data_file.fields != ids:
         raise _refuse(index, path, f"its columns are the table's field ids {ids} in that order, and it declares {file.data_file.fields}")
 
 
-def _mismatch(column: pa.Field, declared: pa.Field) -> str:
+def _mismatch(column: pa.Field, declared: pa.Field, *, rule: _ColumnRule) -> str:
     """Why a footer's column is not the table's field `declared`."""
     if blobs.is_blob_field(declared):
         return f"the table's blob column {column.name!r} is not a blob descriptor in the file"
@@ -410,6 +440,8 @@ def _mismatch(column: pa.Field, declared: pa.Field) -> str:
         )
     if _is_json(declared):
         return f"its column {column.name!r} is {column.type}, and the table's JSON is stored as Lance writes it, large_binary marked lance.json"
+    if packed := next((field.name for field in fields_within([column]) if _is_packed(field, rule=rule) and not _is_blob_descriptor(field)), None):
+        return f"its column {column.name!r} holds the struct {packed!r} as one packed column, and the table's fields are stored apart"
     return f"its column {column.name!r} is {column.type} and the table's is {declared.type}"
 
 
@@ -424,17 +456,13 @@ class _LanceField(Protocol):
 class _ColumnRule(BaseModel):
     """Which field ids a data file of one format version lists.
 
-    A 2.0 file lists every field, parents first. A later one lists only the leaves, where a packed struct counts as a leaf
+    A 2.0 file lists every field, parents first. A later one lists only the leaves
     (`lance_docs/lance/format/table/index.md` § Data Files).
     """
 
     model_config = ConfigDict(frozen=True)
 
     at_2_0: bool
-
-    def packs(self, declared: pa.Field) -> bool:
-        """Whether the file holds the struct `declared` as one column. A 2.0 file does for any `packed` value (13.0.0)."""
-        return encoding.packs_at_2_0(declared) if self.at_2_0 else encoding.packs(declared)
 
 
 _LEAVES_ONLY: Final = _ColumnRule(at_2_0=False)
@@ -460,16 +488,16 @@ def field_shapes(table: lance.LanceDataset) -> dict[int, FieldShape]:
     found: dict[int, FieldShape] = {}
 
     def walk(field: _LanceField, declared: pa.Field, *, parent: int | None, prefix: str, within: str | None) -> None:
-        path, children = f"{prefix}{field.name()}", field.children()
+        path, stored = f"{prefix}{field.name()}", storage_type(declared.type)
         sql = None if within is None else f"{within}`{field.name().replace('`', '``')}`"
-        nested = bool(children) and not blobs.is_blob_field(declared)
-        length = f"[{declared.type.list_size}]" if pa.types.is_fixed_size_list(declared.type) else ""
-        kind = f"nested {declared.type.id}{length}{' packed' if encoding.packs(declared) else ''}" if nested else str(declared.type)
+        nested = bool(field.children()) and not blobs.is_blob_field(declared)
+        length = f"[{stored.list_size}]" if pa.types.is_fixed_size_list(stored) else ""
+        kind = f"nested {stored.id}{length}" if nested else str(declared.type)
         found[field.id()] = FieldShape(path=path, parent=parent, type=kind, nullable=declared.nullable, sql=sql)
         if nested:
-            beneath = f"{sql}." if sql is not None and pa.types.is_struct(declared.type) else None
-            for i, child in enumerate(children):
-                walk(child, declared.type.field(i), parent=field.id(), prefix=f"{path}.", within=beneath)
+            beneath = f"{sql}." if sql is not None and pa.types.is_struct(stored) else None
+            for child, arrow in zip(field.children(), children(stored), strict=True):
+                walk(child, arrow, parent=field.id(), prefix=f"{path}.", within=beneath)
 
     schema = table.schema
     for field in table.lance_schema.fields():

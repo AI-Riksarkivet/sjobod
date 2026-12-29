@@ -5,7 +5,7 @@ catalog's database).
 
 ## Context
 
-A catalog commit already carries its run, job, author and inputs ([ADR 0156](0156-the-audit-grilling-amends-0155.md),
+A catalog commit already carries its run, job, author and inputs ([ADR 0156](0156-provenance-travels-in-the-specs-context-and-one-judge-decides-every-write.md),
 [ADR 0191](0191-a-rename-is-one-renamed-dataset-and-a-commit-names-its-writers-run-as-parent.md)), the run rule is judged in the
 catalog, and erasure relies on the catalog's own record of each writing table's declared inputs
 ([ADR 0183](0183-an-erasure-names-every-table-a-run-declared-it-read-whatever-lineage-has-recorded.md)). A lineage service beside it
@@ -38,14 +38,16 @@ the record.
   one it did not name.
 - The catalog serves the feed and the lineage reads as well as the write path, so those reads must scale apart from it. The feed
   bounds how many pages a replica serves at once and answers 429 past them.
-- A lineage read asks the rung a describe asks, `can_get_metadata`, and no rung of its own. A table's history door already shows each
+- A lineage read asks the rung a describe asks, `can_get_metadata`, and no rung of its own. A table that has ended (its
+  row is gone, or its drop is released) has no grant left to ask, so its last name is also shown to who holds
+  `can_administer` on the project it was in or `can_administer_estate`. Until then it is judged on its own grants alone. A table's history door already shows each
   commit's author to the same readers, and every other table in an answer is judged on its own.
 - The estate's event-feed account (`event_reader`, `can_read_event_feed` on the estate root) is served whole events, every output's
   schema facet and storage location among them. Granting `event_reader` discloses every table's schema and location on the estate.
 - A declared input is kept for good. No commit, door or reconcile pass deletes one, since none can tell every commit that failed from
   one that landed with its answer lost.
 
-## Considered options
+## Alternatives considered
 
 - **Apache AGE in Postgres.** Cypher has no unique constraints and AGE's `MERGE` duplicates nodes under concurrent writers. Its
   variable-length match enumerates paths, and lineage has one path per run between the same two tables. A walk over table-to-table

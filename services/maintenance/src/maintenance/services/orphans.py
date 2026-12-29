@@ -225,8 +225,7 @@ def _classify_against_floor(orphans: list[OrphanFile], ds: lance.LanceDataset, d
 def listed_at_or_below(mtime_epoch: float, floor: float) -> bool:
     """Whether a file listed at `mtime_epoch` was surely modified at or before `floor`.
 
-    An S3 listing can drop the fraction of a second (pyarrow does on RustFS 1.0.3), so a whole-second time stands for any
-    moment of that second.
+    An S3 listing can drop the fraction of a second, so a whole-second time stands for any moment of that second.
     """
     latest = mtime_epoch + 1 if mtime_epoch.is_integer() else mtime_epoch
     return latest <= floor

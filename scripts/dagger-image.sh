@@ -16,13 +16,11 @@ set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 NAME="" TAG="" MODE="" ADDRESS="" OUT="" FROM="" SRC=""
-EXTRA_ARGS=()
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --name)    NAME="$2"; shift 2 ;;
     --tag)     TAG="$2"; shift 2 ;;
-    --arg)     EXTRA_ARGS+=(--build-arg "$2"); shift 2 ;;
     --push)    MODE="push"; ADDRESS="$2"; shift 2 ;;
     --out)     MODE="out"; OUT="$2"; shift 2 ;;
     --from)    FROM="$2"; shift 2 ;;
@@ -66,7 +64,6 @@ VERSION="${VERSION:-}"
 
 fn=(call image --name="$NAME" --build-date="$BUILD_DATE" --vcs-ref="$VCS_REF" --version="$VERSION")
 [[ -n "$SRC" ]] && fn+=(--src="$SRC")
-[[ ${#EXTRA_ARGS[@]} -gt 0 ]] && fn+=("${EXTRA_ARGS[@]}")
 # --from <reference>: deliver that published image in place of a build.
 if [[ -n "$FROM" ]]; then fn=(core container from --address="$FROM"); fi
 

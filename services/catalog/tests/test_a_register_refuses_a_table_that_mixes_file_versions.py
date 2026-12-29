@@ -128,6 +128,12 @@ def _indexed_twice_on_one_fragment(uri: Path) -> None:
     lance.LanceDataset.commit(str(uri), lance.LanceOperation.CreateIndex(new_indices=overlapping, removed_indices=[]), read_version=dataset.version)
 
 
+def _holding_a_packed_struct(uri: Path) -> None:
+    point = pa.field("point", pa.struct([("x", pa.float32()), ("y", pa.float32())]), metadata={"lance-encoding:packed": "true"})
+    rows = pa.table({"shape": pa.array([{"point": {"x": 1.0, "y": 2.0}}], pa.struct([point]))})
+    lance.write_dataset(rows, str(uri), data_storage_version="2.2", enable_stable_row_ids=True)
+
+
 def _carrying_a_flag_lance_does_not_know(uri: Path) -> None:
     """Set bit 30 in the manifest's reader and writer flags, which pylance refuses to open.
 
@@ -157,6 +163,7 @@ class TestThePublicDoor:
             pytest.param(_opted_into_managed_blobs, 400, 13, ("lance.blob.managed", "without them"), id="a-flag-locking-key"),
             pytest.param(_opted_into_inline_deletions, 400, 13, ("lance.deletions.inline_max_bytes", "without them"), id="a-flag-locking-config-key"),
             pytest.param(_indexed_twice_on_one_fragment, 400, 13, ("'id_idx'", "more than one of its segments"), id="overlapping-index-segments"),
+            pytest.param(_holding_a_packed_struct, 400, 13, ("'shape.point'", "lance-encoding:packed", "to a new dataset without"), id="a-packed-struct"),
         ],
     )
     def test_a_refused_table_is_refused_and_the_namespace_is_unchanged(

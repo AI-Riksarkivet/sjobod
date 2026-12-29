@@ -185,6 +185,14 @@ _DOORS: Final = frozendict(
         "a-batch-deregister-is-its-doors-owner-rung": Door(
             path="/v1/table/batch-commit", body={"operations": [{"deregister_table": {"id": TABLE.split("$")}}]}, rung="owner", below="writer", answers=406
         ),
+        "a-batch-declare-is-a-creators-on-the-namespace": Door(
+            path="/v1/table/batch-commit",
+            body={"operations": [{"declare_table": {"id": f"{NS}$new".split("$")}}]},
+            rung="creator",
+            below="reader",
+            on=(NS,),
+            answers=406,
+        ),
         "a-batch-of-versions-is-a-writer-write": Door(
             path="/v1/table/version/batch-create",
             body={"entries": [{"id": TABLE.split("$"), "version": 2, "manifest_path": "_versions/2.manifest"}]},

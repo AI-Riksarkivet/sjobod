@@ -802,6 +802,8 @@ def test_every_door_that_ends_a_tables_bytes_ends_its_data_directory_with_them( 
             final = warehoused.client.post(f"/v1/table/{quote(destroyed, safe='$')}/drop", params={"purge": "true"}, json={})
             assert final.status_code == 200, final.text
             warehoused.lose_the_bucket(bucket)
+        case _:
+            assert before is None, f"no step is called {before!r}"
 
     match door:
         case "table":

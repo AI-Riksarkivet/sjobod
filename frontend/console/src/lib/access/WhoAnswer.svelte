@@ -65,9 +65,9 @@
 {:else if !answer.ok}
 	<AnswerFailed failure={answer} onretry={() => void read.refresh()} />
 {:else}
-	{@const who = answer.data}
-	{@const kind = kindWords(who.place.kind)}
-	{@const href = accessHref(null, who.place.kind, who.place.id)}
+	{const who = $derived(answer.data)}
+	{const kind = $derived(kindWords(who.place.kind))}
+	{const href = $derived(accessHref(null, who.place.kind, who.place.id))}
 	<h2 class="m-0 text-lg [overflow-wrap:anywhere]" data-testid="answer">
 		{headline(who)}
 		{kind}
@@ -97,8 +97,8 @@
 			</Table.Header>
 			<Table.Body>
 				{#each shown as person (person.key)}
-					{@const label = principalLabel(person.key)}
-					{@const enough = person.basis.by === 'alone' ? person.basis.ways.length : 0}
+					{const label = $derived(principalLabel(person.key))}
+					{const enough = $derived(person.basis.by === 'alone' ? person.basis.ways.length : 0)}
 					<OpeningRow
 						key={person.key}
 						label="Why {label.text}"

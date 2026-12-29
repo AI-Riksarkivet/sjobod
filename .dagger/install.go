@@ -10,17 +10,10 @@ import (
 )
 
 const (
-	k3sImage       = "rancher/k3s:v1.31.2-k3s1"
-	registryImage  = "registry:2.8.3"
-	craneImage     = "gcr.io/go-containerregistry/crane:v0.20.3@sha256:fc86bcad43a000c2a1ca926a1e167db26c053cebc3fa5d14285c72773fb8c11d"
-	kubectlVersion = "v1.31.2"
+	k3sImage      = "rancher/k3s:v1.36.8-k3s1"
+	registryImage = "registry:3.1.5"
+	craneImage    = "gcr.io/go-containerregistry/crane:v0.22.1@sha256:1f968817b95790bed063f71175aa6b8ff879fa17064020415f3e18bb6e6a36e1"
 )
-
-// kubectlSHA256 is the digest of kubectlVersion's binary per architecture, from dl.k8s.io's `kubectl.sha256` files.
-var kubectlSHA256 = map[string]string{
-	"amd64": "399e9d1995da80b64d2ef3606c1a239018660d8b35209fba3f7b0bc11c631c68",
-	"arm64": "bb9fd6e5a92c2e2378954a2f1a8b4ccb2e8ba5a3635f870c3f306a53b359f971",
-}
 
 // k3sEntrypoint moves the container's processes out of the root cgroup before k3s starts. Under cgroup v2 the kubelet
 // cannot otherwise enable the controllers its pods need. Taken from moby's hack/dind (Apache 2.0).
@@ -66,7 +59,7 @@ func (m *Sjobod) InstallFromEmpty(
 		return "", err
 	}
 
-	tool := withRenderableChart(m.base(src))
+	tool := m.base(src).With(withRenderableChart(src))
 	if err := m.pushSourceImages(ctx, src, tool, registry); err != nil {
 		return "", err
 	}
@@ -76,7 +69,7 @@ func (m *Sjobod) InstallFromEmpty(
 	}
 
 	kubeconfig := dag.CacheVolume("sjobod-install-from-empty-kubeconfig-" + run)
-	cluster := installer(tool, emptyCluster(registry, kubeconfig, run, withoutMetrics), kubeconfig, run).
+	cluster := installer(src, tool, emptyCluster(registry, kubeconfig, run, withoutMetrics), kubeconfig, run).
 		WithEnvVariable("BUS_SIGNER", signer.ref)
 	return runInstall(ctx, cluster, "Sjöbod from empty")
 }
@@ -156,6 +149,8 @@ func emptyCluster(registry *dagger.Service, kubeconfig *dagger.CacheVolume, run 
 	if metrics == withoutMetrics {
 		disabled += ",metrics-server"
 	}
+	// The kubelet's directory is in memory here, so what a pod writes to an emptyDir counts against its container's memory limit.
+	// On a node's disk it does not.
 	return dag.Container().From(k3sImage).
 		WithNewFile("/usr/bin/entrypoint.sh", k3sEntrypoint, dagger.ContainerWithNewFileOpts{Permissions: 0o755}).
 		WithNewFile("/etc/rancher/k3s/registries.yaml", k3sRegistries).
@@ -176,10 +171,10 @@ func emptyCluster(registry *dagger.Service, kubeconfig *dagger.CacheVolume, run 
 		})
 }
 
-// installer is `tool` with kubectl, bound to `k3s` as sjobod-k3s; a command it runs starts with clusterReady.
-func installer(tool *dagger.Container, k3s *dagger.Service, kubeconfig *dagger.CacheVolume, run string) *dagger.Container {
+// installer is `tool` with the kubectl `src` pins, bound to `k3s` as sjobod-k3s; a command it runs starts with clusterReady.
+func installer(src *dagger.Directory, tool *dagger.Container, k3s *dagger.Service, kubeconfig *dagger.CacheVolume, run string) *dagger.Container {
 	return tool.
-		WithFile("/usr/local/bin/kubectl", kubectlBinary(), dagger.ContainerWithFileOpts{Permissions: 0o755}).
+		With(withTools(src, "kubectl")).
 		WithServiceBinding("sjobod-k3s", k3s).
 		WithMountedCache("/kc", kubeconfig).
 		WithEnvVariable("RUN", run).
@@ -222,16 +217,4 @@ func ranScript(ctx context.Context, cluster *dagger.Container, script string, wh
 		return nil, "", fmt.Errorf("%s did not complete (exit %d):\n%s", what, code, out)
 	}
 	return run, out, nil
-}
-
-// kubectlBinary is the pinned kubectl for the container's own architecture.
-func kubectlBinary() *dagger.File {
-	return dag.Container().
-		From(chartsBaseImage).
-		WithExec([]string{"apt-get", "update"}).
-		WithExec([]string{"apt-get", "install", "-y", "--no-install-recommends", "curl", "ca-certificates"}).
-		WithExec([]string{"sh", "-c", fetchPinned(kubectlSHA256,
-			"https://dl.k8s.io/release/"+kubectlVersion+"/bin/linux/${a}/kubectl", "/usr/local/bin/kubectl") +
-			"chmod 0755 /usr/local/bin/kubectl"}).
-		File("/usr/local/bin/kubectl")
 }

@@ -141,7 +141,7 @@
 		{/if}
 		<ul class="m-0 flex list-none flex-col gap-2 p-0">
 			{#each shown as role (role.id)}
-				{@const git = managedByGit(role)}
+				{const git = $derived(managedByGit(role))}
 				<li
 					class="rounded-lg border"
 					data-testid="role-row"
@@ -230,7 +230,7 @@
 {/if}
 
 {#if describing}
-	{@const role = describing}
+	{const role = $derived(describing)}
 	<OneFieldDialog
 		title="Describe role {role.name}"
 		explanation="What the role is for. Leave it empty for no description."

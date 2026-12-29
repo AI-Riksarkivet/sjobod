@@ -28,10 +28,11 @@ const laneStoreAudience = "sjobod-object-store"
 // rotates it.
 const laneTokenSeconds = "14400"
 
-// laneIdentity is one run's stand-in issuer and the catalog's token it signed.
+// laneIdentity is one run's stand-in issuer, the catalog's token it signed, and the directory of the key it signs with.
 type laneIdentity struct {
 	Issuer       *dagger.Service
 	CatalogToken *dagger.File
+	Keys         *dagger.Directory
 }
 
 func (m *Sjobod) laneIdentity(src *dagger.Directory) laneIdentity {
@@ -47,6 +48,7 @@ func (m *Sjobod) laneIdentity(src *dagger.Directory) laneIdentity {
 			WithDirectory("/state", keys).
 			WithExec(append(issuer, "mint", "/state", laneIssuer, laneCatalogSubject, laneStoreAudience, laneTokenSeconds, "/out/token")).
 			File("/out/token"),
+		Keys: keys,
 	}
 }
 
@@ -64,17 +66,17 @@ func trustingLaneIssuer(store *dagger.Container, issuer *dagger.Service) *dagger
 }
 
 // provisionLaneStore makes the catalog's bucket and grants the catalog's identity the canned policy the chart renders for
-// it, with scripts/rustfs_admin.py, which the provisioning hook runs too.
+// it, with `python -m catalog.object_store`, which the provisioning hook runs too.
 func (m *Sjobod) provisionLaneStore(ctx context.Context, src *dagger.Directory, store *dagger.Service, host string) error {
 	render := `RELEASE=sjobod . scripts/stack_values.sh && helm template sjobod ./chart "${HELM_SET[@]}"` +
 		" --api-versions external-secrets.io/v1/ExternalSecret --api-versions generators.external-secrets.io/v1alpha1/Password" +
 		" --api-versions generators.external-secrets.io/v1alpha1/VaultDynamicSecret" +
 		" --show-only templates/object-store-identities.yaml"
-	_, err := withRenderableChart(m.base(src)).
+	_, err := m.base(src).With(withRenderableChart(src)).
 		WithServiceBinding(host, store).
 		WithMountedSecret("/run/secrets/rustfs/secret_key", dag.SetSecret("lane-store-root-secret", "rustfsadmin")).
 		WithExec([]string{"bash", "-ceu", render + " | uv run --no-sync python scripts/lane_store_issuer.py policy catalog > /tmp/policy.json\n" +
-			"uv run --no-sync python scripts/rustfs_admin.py --endpoint http://" + host + ":9000 --root-access-key rustfsadmin" +
+			"uv run --no-sync python -m catalog.object_store --endpoint http://" + host + ":9000 --root-access-key rustfsadmin" +
 			" --root-secret-file /run/secrets/rustfs/secret_key --bucket lance-catalog" +
 			` --policy "` + laneCatalogSubject + `=$(cat /tmp/policy.json)"`}).
 		Sync(ctx)

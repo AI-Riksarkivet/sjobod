@@ -47,6 +47,9 @@ logger = logging.getLogger(__name__)
 
 #: How long a door is waited for, so one slow answer does not hold up the datasets behind it.
 _TIMEOUT_SECONDS = 10.0
+#: How long a connection to the catalog is waited for, however long the answer may take: a Service with no ready pod can
+#: leave it unanswered (seen on k3s 1.36.8). Linux sends a lost SYN again after a second, so this outlasts a few.
+_CONNECT_SECONDS = 5.0
 #: How long past the catalog's request deadline a door whose work grows with the estate is waited for, so the catalog's
 #: own answer at its deadline (503, code 17) arrives before this side gives up.
 _PAST_THE_CATALOGS_DEADLINE_S = 5.0
@@ -618,7 +621,12 @@ def _answered(settings: MaintenanceCatalogDoor, door: Door) -> httpx.Response:
     headers = service_headers(settings)
     try:
         response = door_client().request(
-            door.method, f"{settings.catalog_url.rstrip('/')}{door.path}", params=door.params, json=_sent(door.body), headers=headers, timeout=door.wait_s
+            door.method,
+            f"{settings.catalog_url.rstrip('/')}{door.path}",
+            params=door.params,
+            json=_sent(door.body),
+            headers=headers,
+            timeout=httpx.Timeout(door.wait_s, connect=_CONNECT_SECONDS),
         )
     except httpx.HTTPError as exc:
         raise VendUndecided(f"the catalog's door could not be asked for {door.answer} for {door.asked_for}: {exc}") from exc

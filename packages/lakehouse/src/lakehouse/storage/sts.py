@@ -7,7 +7,7 @@ from xml.etree import ElementTree as ET
 from botocore import UNSIGNED
 from botocore.config import Config
 
-from lakehouse.storage.client import S3EnvSettings, aws_session, tls_verification
+from lakehouse.storage.client import aws_session, ca_bundle
 from lakehouse.storage.errors import StoreUnansweredError
 
 
@@ -47,7 +47,7 @@ def sts_client(*, region: str, endpoint: str | None = None) -> STSClient:
         retries={"max_attempts": 3, "mode": "standard"},
         signature_version=UNSIGNED,
     )
-    client = aws_session().client("sts", region_name=region, endpoint_url=endpoint, config=cfg, verify=tls_verification(S3EnvSettings()))
+    client = aws_session().client("sts", region_name=region, endpoint_url=endpoint, config=cfg, verify=ca_bundle())
     client.meta.events.register("before-parse.sts", _withhold_an_unreadable_answer)
     return client
 

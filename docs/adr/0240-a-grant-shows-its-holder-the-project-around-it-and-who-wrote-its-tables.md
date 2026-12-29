@@ -38,7 +38,7 @@ key by a membership or by a list of grants, so whoever reads a table saw a code 
   page would tell them when a table they may not see is written.
 - A reader of a table learns who works on it by name, or by email where the issuer gives no name.
 
-## Considered options
+## Alternatives considered
 
 - **The console joins the projects from the warehouses**, as it did: every other client would have to, and the project's own doors would
   go on refusing whom the listing led there.

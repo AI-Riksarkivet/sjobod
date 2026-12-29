@@ -27,7 +27,7 @@ class DriftCountRow(SQLModel, table=True):
 async def put_counts(session: AsyncSession, counts: Mapping[str, int]) -> None:
     """Write each category's count. A category that is not in `counts` keeps its last one."""
     if not counts:
-        # An insert of no rows compiles to one row of defaults (SQLAlchemy 2.1.9), which the table refuses.
+        # An insert of no rows compiles to one row of defaults (SQLAlchemy 2.1.10), which the table refuses.
         return
     statement = insert(DriftCountRow).values([{"category": category, "items": items} for category, items in counts.items()])
     await session.exec(statement.on_conflict_do_update(index_elements=["category"], set_={"items": statement.excluded["items"]}))

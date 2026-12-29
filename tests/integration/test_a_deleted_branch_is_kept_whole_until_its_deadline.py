@@ -28,6 +28,9 @@ from lakehouse.database import Database
 from lakehouse.events.control_events import CatalogControlEvent
 from lakehouse.naming import UUID_PROPERTY
 from lakehouse.records.history_holds import HistoryEndedError, HistoryFencedError, HistoryWork, TableHistory
+from lakehouse.storage import stored_objects
+from lakehouse.storage.errors import StoreUnansweredError
+from lakehouse.storage.options import StorageOptions
 from tests import seeding
 from tests.integration.live_catalog import catalog_bus, catalog_tick, live_catalog
 from tests.postgres_server import PostgresDatabase
@@ -179,6 +182,113 @@ def test_a_deleted_branch_past_its_deadline_is_deleted_for_good(tmp_path: Path, 
         assert (ticked.purged, ticked.failed, left, catalog.post(_RESTORE, json={"name": _BRANCH}).status_code) == (1, 0, (False, [], []), 404)
 
 
+def _destroyed_by_the_door(catalog: httpx.Client, database_url: str) -> None:
+    del database_url
+    assert catalog.post(_DELETE, params={"purge": "true"}, json={"name": _BRANCH}).status_code == 200
+
+
+def _destroyed_by_the_door_at_the_second_try(catalog: httpx.Client, database_url: str) -> None:
+    """The first delete stops once the branch's own files are gone."""
+    del database_url
+    delete, calls = stored_objects.delete_objects, iter(["its files"])
+
+    def stopped(*args: Any, **kwargs: Any) -> None:
+        if next(calls, None) is None:
+            raise StoreUnansweredError("the store did not answer the delete")
+        delete(*args, **kwargs)
+
+    with pytest.MonkeyPatch.context() as store:
+        store.setattr(stored_objects, "delete_objects", stopped)
+        assert catalog.post(_DELETE, params={"purge": "true"}, json={"name": _BRANCH}).status_code == 503
+    assert catalog.post(_DELETE, params={"purge": "true"}, json={"name": _BRANCH}).status_code == 200
+
+
+def _destroyed_by_a_plain_delete_once_its_versions_went(catalog: httpx.Client, database_url: str) -> None:
+    """The first delete stops after the branch's versions, and the second would keep the branch for the grace period."""
+    del database_url
+    delete = stored_objects.delete_objects
+
+    def stopped(uri: str, options: StorageOptions, paths: list[str]) -> None:
+        delete(uri, options, [path for path in paths if "/_versions/" in path])
+        raise StoreUnansweredError("the store did not answer the delete")
+
+    with pytest.MonkeyPatch.context() as store:
+        store.setattr(stored_objects, "delete_objects", stopped)
+        assert catalog.post(_DELETE, params={"purge": "true"}, json={"name": _BRANCH}).status_code == 503
+    assert catalog.post(_DELETE, json={"name": _BRANCH}).status_code == 200
+
+
+def _destroyed_by_the_door_beside_a_writer(catalog: httpx.Client, database_url: str) -> None:
+    """The writer's file arrives once the branch's own files are gone and its reference is not."""
+    del database_url
+    delete, late = stored_objects.delete_objects, _root(catalog) / "tree" / _BRANCH / "data" / "late.lance"
+
+    def beside(uri: str, options: StorageOptions, paths: list[str]) -> None:
+        if any("/_refs/branches/" in path for path in paths):
+            late.parent.mkdir(parents=True, exist_ok=True)
+            late.write_bytes(b"rows")
+        delete(uri, options, paths)
+
+    with pytest.MonkeyPatch.context() as store:
+        store.setattr(stored_objects, "delete_objects", beside)
+        assert catalog.post(_DELETE, params={"purge": "true"}, json={"name": _BRANCH}).status_code == 200
+
+
+def _destroyed_by_the_timer(catalog: httpx.Client, database_url: str) -> None:
+    from catalog.api import branch_trash
+
+    assert catalog.post(_DELETE, json={"name": _BRANCH}).status_code == 200
+    with psycopg.connect(database_url, autocommit=True) as connection:
+        connection.execute(
+            "UPDATE sjobod.hidden_branches SET dropped_at = clock_timestamp() - interval '2 days', deadline = clock_timestamp() - interval '1 minute'"
+            " WHERE name = %s",
+            (_BRANCH,),
+        )
+    assert catalog_tick(str(catalog.base_url), branch_trash.tick).purged == 1
+
+
+def _destroyed_by_an_erasures_release(catalog: httpx.Client, database_url: str) -> None:
+    """The release destroys the branch and cuts it again from main."""
+    from catalog.api import erasure_release
+
+    uuid = catalog.post(f"/v1/table/{_TABLE}/describe", json={}).json()["properties"][UUID_PROPERTY]
+    seeding.put_erasure_release(
+        database_url, "1" * 32, table_uuid=uuid, location=str(_root(catalog)), refs=[f"branch:{_BRANCH}"], due_at=datetime.now(UTC) - timedelta(minutes=1)
+    )
+    assert catalog_tick(str(catalog.base_url), erasure_release.tick).changed == 2
+
+
+@pytest.mark.parametrize(
+    "destroyed",
+    [
+        _destroyed_by_the_door,
+        _destroyed_by_the_door_at_the_second_try,
+        _destroyed_by_a_plain_delete_once_its_versions_went,
+        _destroyed_by_the_door_beside_a_writer,
+        _destroyed_by_the_timer,
+        _destroyed_by_an_erasures_release,
+    ],
+)
+def test_destroying_a_branch_leaves_the_deleted_branches_beside_and_inside_it(
+    destroyed: Callable[[httpx.Client, str], None], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, catalog_database: PostgresDatabase
+) -> None:
+    kept = {"team/kept": 20, f"{_BRANCH}/inner": 30}
+    with _a_table_with_a_branch_holding_a_commit(tmp_path, monkeypatch) as catalog:
+        root = _root(catalog)
+        for name, value in kept.items():
+            # Written straight to the table, since the doors refuse a branch inside another.
+            lance.dataset(str(root)).create_branch(name)
+            assert catalog.post(f"/v1/table/{_TABLE}/insert", params={"branch": name}, content=_rows(value), headers=_ARROW).status_code == 200
+            assert catalog.post(_DELETE, json={"name": name}).status_code == 200
+
+        destroyed(catalog, catalog_database.url)
+
+        restored = {name: catalog.post(_RESTORE, json={"name": name}).status_code for name in kept}
+        assert (restored, list((root / "tree" / _BRANCH).glob("data/*"))) == (dict.fromkeys(kept, 200), [])
+        held = {name: sorted(lance.dataset(str(root)).checkout_version((name, None)).to_table()["id"].to_pylist()) for name in kept}
+        assert held == {name: [1, 2, value] for name, value in kept.items()}
+
+
 def test_a_deleted_branch_inside_its_grace_period_is_left_by_the_tick(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from catalog.api import branch_trash
 
@@ -249,6 +359,13 @@ def _cut_then_destroyed(catalog: httpx.Client, database_url: str, monkeypatch: p
     assert catalog.post(_DELETE, params={"purge": "true"}, json={"name": _BRANCH}).status_code == 200
 
 
+def _purge_cut_after_its_versions_went(catalog: httpx.Client, database_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A purge that deleted the branch's versions and stopped before its other files."""
+    assert catalog.post(_DELETE, json={"name": _BRANCH}).status_code == 200
+    _owed_by_a_request_that_died(database_url, "purge")
+    shutil.rmtree(_root(catalog) / "tree" / _BRANCH / "_versions")
+
+
 def _restore_cut_before_its_tag_went(catalog: httpx.Client, database_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """A restore that put the reference file back and stopped before it released the tag."""
     reference = _reference(catalog).read_text()
@@ -289,6 +406,10 @@ def _readable(catalog: httpx.Client) -> object:
     return _branch_ids(catalog)
 
 
+def _files(catalog: httpx.Client) -> object:
+    return [str(path) for path in (_root(catalog) / "tree").rglob("*") if path.is_file()]
+
+
 def _gone(catalog: httpx.Client) -> object:
     return catalog.post(_RESTORE, json={"name": _BRANCH}).status_code, _BRANCH in lance.dataset(str(_root(catalog))).branches.list()
 
@@ -299,6 +420,7 @@ def _gone(catalog: httpx.Client) -> object:
         pytest.param(_cut_before_the_tag, [], 0, _writable, (200, [1, 2, 10, 11]), id="hide cut before its tag: undone, the branch stands"),
         pytest.param(_cut_before_its_step_was_cleared, [(_BRANCH, None)], 1, _restorable, (200, [1, 2, 10]), id="hide cut after the reference went: kept"),
         pytest.param(_cut_then_destroyed, [], 0, _gone, (404, False), id="hide cut, then destroyed: ended, nothing comes back"),
+        pytest.param(_purge_cut_after_its_versions_went, [], 0, _files, [], id="purge cut after the versions went: completed, no file is left"),
         pytest.param(_restore_cut_before_its_tag_went, [], 0, _readable, [1, 2, 10], id="restore cut: completed, the branch stands"),
         pytest.param(_restore_cut_past_its_deadline, [], 0, _gone, (404, False), id="restore cut past its deadline: deleted for good"),
         pytest.param(_restore_cut_then_an_erasure_recorded, [], 0, _gone, (409, False), id="restore cut while an erasure is in flight: deleted for good"),
@@ -465,8 +587,9 @@ def test_a_deleted_branch_whose_versions_are_gone_is_not_restored(tmp_path: Path
         refused = catalog.post(_RESTORE, json={"name": _BRANCH})
 
         dataset = lance.dataset(str(root))
-        left = (list(dataset.branches.list()), _hidden(catalog_database.url), len(dataset.tags.list()))
-        assert (refused.status_code, *left) == (404, [], [], 0)
+        files = [path for path in (root / "tree").rglob("*") if path.is_file()]
+        left = (list(dataset.branches.list()), _hidden(catalog_database.url), len(dataset.tags.list()), files)
+        assert (refused.status_code, *left) == (404, [], [], 0, [])
 
 
 def test_a_branch_inside_a_deleted_one_whose_versions_are_gone_stays_kept_whatever_stops_the_restore(

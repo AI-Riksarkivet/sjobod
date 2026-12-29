@@ -29,11 +29,11 @@ A change works a row — a GitHub issue of this repository, title `LH-243: …` 
 3. **Red check** (`testing-python` § The red check), with `<src-root>` = `<member>/src` and the scope
    `<member>/tests tests/integration <the directories step 1 found> -m "not e2e" -n 16`.
 4. **State the net test delta in the commit message**: `tests: +N −M`.
-5. **Per-test coverage runs under `COVERAGE_CORE=pytrace`.** On Python 3.15 coverage 7.15.2 has no C tracer and defaults
-   to its `sys.monitoring` core, which records a line only for the FIRST test that runs it: a test that runs 42
-   production lines showed 3 beside the other tests of its file. The union of executed lines is right under either core;
-   the zero-line and subset-twin finders (`testing-python` → `references/pruning.md`) are right only under `pytrace`.
-   The suite runs about 1.7× as long under it, and a timing-sensitive test can fail there and pass alone.
+5. **Per-test coverage runs under `COVERAGE_CORE=ctrace`.** On Python 3.15 coverage 7.18.1 defaults to its
+   `sys.monitoring` core, which records a line only for the FIRST test that runs it and warns `no-sysmon-context`: of 24
+   tests that each run 5 or 6 lines of one module, it gave 21 none. The union of executed lines is right under either
+   core; the zero-line and subset-twin finders (`testing-python` → `references/pruning.md`) are right only under
+   `ctrace`, or `pytrace`, which records the same. A timing-sensitive test can fail under a tracer and pass alone.
 
 Done when: each closes-when clause names the one test that pins it, that test was red with the fix
 reverted, and the commit message carries the delta.
@@ -103,9 +103,6 @@ sharing a worker with the rest of its file.
 
 ## Skips and prose
 
-- **Skips not to copy**: `pytest.skip("helm not available")` in `chart_render.render_text` and every
-  file `git grep -l 'helm not available'` lists. CI provides helm,
-  so the skip only hides the test on a developer box.
 - **Shapes not to copy**: a test that reads the Makefile, `pyproject.toml`, source or prose instead of running code.
   Don't write a new test in that shape: a code-shape rule goes to ruff or an import-linter contract, and a behaviour
   claim drives the code.

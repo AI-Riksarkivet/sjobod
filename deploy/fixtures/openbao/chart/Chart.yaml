@@ -5,4 +5,4 @@ description: >-
   and seed, its administrator token generated in-cluster. A platform runs its own store; Sjöbod names it.
 type: application
 version: 0.1.0
-appVersion: 2.2.0
+appVersion: 2.7.4

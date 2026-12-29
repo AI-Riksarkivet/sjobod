@@ -123,6 +123,8 @@
 		};
 	}
 
+	const byName = (a: Row, b: Row): number => a.name.localeCompare(b.name);
+
 	function folderNode(kind: 'warehouse' | 'namespace', id: string): Row {
 		const node = nodeOf(kind, id);
 		const base: Row = {
@@ -145,8 +147,12 @@
 		];
 		const again = (!kids.ok && passing(kids)) || (leaves?.ok === false && passing(leaves));
 		const listed: Row[] = [
-			...(kids.ok ? kids.data.namespaces.map((ns) => folderNode('namespace', ns)) : []),
-			...(leaves?.ok ? leaves.data.tables.map((t) => tableNode(childId(id, t))) : []),
+			...(kids.ok
+				? kids.data.namespaces.map((ns) => folderNode('namespace', ns)).toSorted(byName)
+				: []),
+			...(leaves?.ok
+				? leaves.data.tables.map((t) => tableNode(childId(id, t))).toSorted(byName)
+				: []),
 		];
 		const children: Row[] = again
 			? [

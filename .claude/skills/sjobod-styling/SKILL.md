@@ -34,10 +34,11 @@ after editing the sha) and read the commits in between for anything a consumer m
 `frontend/console/src/app.css`:
 
 ```css
+@layer theme, base, xyflow, components, utilities;   /* first: it places Svelte Flow's own layer */
 @import 'tailwindcss';
 @import '@ui-kit/core/styles.css';
-@import '@xyflow/svelte/dist/style.css'                 layer(base);
-@import './lib/flow/styles.css'                         layer(base);   /* …immediately after it */
+@import '@xyflow/svelte/style.css';                     /* comes in its own layer, `xyflow` */
+@import './lib/flow/styles.css'                         layer(xyflow); /* …immediately after it */
 @import 'horizon-layout/horizon-layout.css'             layer(base);
 @import '@ui-kit/core/styles/horizon-layout.css'     layer(base);   /* …immediately after it */
 ```
@@ -125,19 +126,18 @@ the library's `sidebar` (with `useSidebar`, `IsMobile` and `SHELL_COLLAPSE_BREAK
 `page-nav.svelte` renders an `<a>` where a sidebar button would emit a `<button>` through the component's `child`
 snippet (merged with `mergeProps` from `bits-ui`): reach for `child` instead of forking a component to change its tag.
 
-## Third-party stylesheets — `layer(base)`, always
+## Third-party stylesheets — always in a layer under `utilities`
 
-A vendor sheet ships unlayered CSS whose selectors out-specify Tailwind utilities, so the console's own `class=` on
-that library's content silently loses. Import it into `base` and every utility sits above it.
+A vendor sheet that ships unlayered CSS wins over every Tailwind utility, so the console's own `class=` on
+that library's content silently loses. Import it into `base` and every utility sits above it. Svelte Flow 2 layers its own
+sheet: importing that into `base` would nest the layer, so the first line of `app.css` puts `xyflow` between `base` and
+`utilities`.
 
 The xyflow sheet needs **two** lines, in order: the vendor sheet, then `#lib/flow/styles.css`, which maps `--xy-*`
 onto the tokens. Skip the second and the vendor's light-mode hex defaults survive: the Controls widget and every edge
 label render as a white blob on a dark canvas. Every `--xy-*` resolves through a token that follows the mode, and the
-vendor's own `.dark` palette is only the `--xy-*-default` fallbacks. The canvas still carries the page's mode
-(`colorMode={appearance.dark ? 'dark' : 'light'}`, in `GraphCanvas`, the console's one mount of
-`<SvelteFlow>`): Svelte Flow stamps `colorMode` on its root as a class, `light` when unset, and the design system
-declares its light token set on `.light` too, so an unset mode paints every token inside the canvas light under the
-page's light text (`e2e/projects/project-overview.spec.ts` measures the hierarchy's node names in both modes).
+vendor's own `.dark` palette is only the `--xy-*-default` fallbacks. Svelte Flow 2 follows the page's `.dark` by itself and
+puts no class on its root, so `GraphCanvas`, the console's one mount of `<SvelteFlow>`, passes it no mode.
 
 ## Theming the workbench dock — `--hl-*`, zero JavaScript
 

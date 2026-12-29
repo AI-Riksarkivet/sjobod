@@ -6,11 +6,14 @@ on:
   # New advisories appear without a push, and the image scans and the backup lane are too slow for one.
   schedule:
     - cron: '0 3 * * *'
+  # A run started by hand does what the night's does, so a fix for a red night is seen the same day.
+  workflow_dispatch:
 
 # Every commit on main gets a verdict, so main's group is keyed by commit. `cancel-in-progress: false` alone does not give
-# that: a group holds one pending run, and a newer run cancels it.
+# that: a group holds one pending run, and a newer run cancels it. The event is part of the key, so a run started by hand
+# does not wait for the push's.
 concurrency:
-  group: ci-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
+  group: ci-${{ github.ref }}${{ github.ref == 'refs/heads/main' && format('-{0}-{1}', github.event_name, github.sha) || '' }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 # Every action is pinned by commit, so a moved tag cannot change what runs.
@@ -25,7 +28,7 @@ jobs:
   ms-test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/dagger
       - name: Tests — offline pytest suite, -m "not e2e" (Dagger)
         env:
@@ -42,7 +45,7 @@ jobs:
       matrix:
         gate: [lint, typecheck, openapi, docs, charts, chart-tests, alert-rules-drill, go-fmt, operator-check, nats-auth, install-from-empty, gitops-from-empty, release-handoff]
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/dagger
       - name: dagger call ${{ matrix.gate }}
         env:
@@ -52,10 +55,10 @@ jobs:
   # The lines a push or pull request adds (scripts/comment_history_gate.py). The diff is made here, because the tree Dagger
   # gets has no `.git`, and it needs the full history. The first push of a branch names a previous tip of forty zeros.
   ms-comment-gate:
-    if: github.event_name != 'schedule'
+    if: ${{ !contains('schedule workflow_dispatch', github.event_name) }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - uses: ./.github/actions/dagger
@@ -82,7 +85,7 @@ jobs:
       matrix:
         leg: [audit, scan-config]
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/dagger
       - name: dagger call ${{ matrix.leg }}
         env:
@@ -94,7 +97,7 @@ jobs:
   supply-chain-secrets:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - uses: ./.github/actions/dagger
@@ -104,17 +107,17 @@ jobs:
         run: dagger call scan-secrets
 
   # Nightly, because each image must be built first. It finds the advisories no lockfile shows, those of the base image's own
-  # packages. An advisory with no fix yet does not fail it. The development fixture's image, bus-signer, is not scanned.
+  # packages. An advisory with no fix yet does not fail it.
   supply-chain-images:
     name: supply-chain-image-${{ matrix.image }}
-    if: github.event_name == 'schedule'
+    if: contains('schedule workflow_dispatch', github.event_name)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        image: [rest-catalog, frontend, operator]
+        image: [rest-catalog, frontend, operator, bus-signer]
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/dagger
       - name: Reclaim runner disk
         run: |
@@ -124,31 +127,34 @@ jobs:
           DAGGER_NO_NAG: "1"
         run: dagger call scan-image --name=${{ matrix.image }}
 
-  # `make fga-test` runs the same checks on a developer's machine. A change here belongs there too.
+  # The images the development services run, which others build. Nightly, because an advisory comes without a change here.
+  supply-chain-fixtures:
+    if: contains('schedule workflow_dispatch', github.event_name)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/dagger
+      - name: dagger call scan-fixtures
+        env:
+          DAGGER_NO_NAG: "1"
+        run: dagger call scan-fixtures
+
   ms-authz:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: OpenFGA model test
-        run: |
-          FGA_V=0.9.0
-          bash scripts/fetch_pinned.sh "https://github.com/openfga/cli/releases/download/v${FGA_V}/fga_${FGA_V}_linux_amd64.tar.gz" "$RUNNER_TEMP/fga.tgz"
-          tar xzf "$RUNNER_TEMP/fga.tgz" -C /usr/local/bin fga
-          AUTH=packages/lakehouse/src/lakehouse/governed/auth
-          fga model validate --file $AUTH/model.fga
-          fga model test --tests $AUTH/model.fga.yaml
-          # The services load model.json, which must be what model.fga transforms to. jq sorts the keys.
-          fga model transform --file $AUTH/model.fga > /tmp/model.transformed.json
-          jq -S . /tmp/model.transformed.json > /tmp/model.a.json
-          jq -S . $AUTH/model.json > /tmp/model.b.json
-          diff -u /tmp/model.b.json /tmp/model.a.json || { echo "model.json drifted from model.fga"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/tools
+        with:
+          names: fga,jq
+      - name: OpenFGA model test (make fga-test)
+        run: make fga-test
 
   web-gate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/dagger
-      - name: Frontend bun gate — svelte-check + unit + lint + fmt (Dagger)
+      - name: The console's checks (scripts/frontend_check.sh, in Dagger)
         env:
           DAGGER_NO_NAG: "1"
         run: dagger call frontend
@@ -157,11 +163,10 @@ jobs:
   web-e2e:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - uses: oven-sh/setup-bun@4bc047ad259df6fc24a6c9b0f9a0cb08cf17fbe5 # v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/tools
         with:
-          # `--frozen-lockfile` needs the bun version that wrote the lockfile, which `packageManager` pins.
-          bun-version-file: frontend/package.json
+          names: bun
 
       - name: Install (frozen lockfile)
         working-directory: frontend
@@ -179,7 +184,7 @@ jobs:
 
       - name: Upload Playwright traces on failure
         if: failure()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: playwright-report
           path: frontend/console/test-results/
@@ -195,38 +200,25 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sessions: ${{ fromJSON(github.event_name == 'schedule' && '["cleanup"]' || '["lane", "phase1"]') }}
+        sessions: ${{ fromJSON(contains('schedule workflow_dispatch', github.event_name) && '["cleanup"]' || '["lane", "phase1"]') }}
     # The bring-up takes about 10 minutes and a session group about 21, and an outage drill may wait up to 300 s for the
     # signer to read its key again.
     timeout-minutes: 50
-    if: github.event_name == 'schedule' || github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    if: contains('schedule workflow_dispatch push', github.event_name) || github.event.pull_request.head.repo.full_name == github.repository
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/dagger
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
         with:
-          version: "0.13.10"
-          enable-cache: true
+          tools: bun,fga,helm,jq,kind,kubectl,uv
 
       - name: Sync dependencies (Linux-only lockfile)
         run: uv sync --frozen --all-packages --all-groups
-
-      - name: Install Helm
-        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
-      - name: Bootstrap the pinned toolchain into .localbin
-        run: make bootstrap
 
       # The kind node and its images need a few GB. This shows when a runner has become too small.
       - name: Runner disk headroom
         run: df -h / | tail -1
 
       # The lane's sessions end with the console in a browser.
-      - uses: oven-sh/setup-bun@4bc047ad259df6fc24a6c9b0f9a0cb08cf17fbe5 # v2
-        if: matrix.sessions == 'lane'
-        with:
-          bun-version-file: frontend/package.json
       - name: Install the console's browser test
         if: matrix.sessions == 'lane'
         run: |
@@ -238,7 +230,7 @@ jobs:
 
       - name: Upload the browser test's picture on failure
         if: failure() && matrix.sessions == 'lane'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: console-in-a-browser
           path: frontend/console/test-results/
@@ -262,9 +254,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: [governance-chain, rustfs-lifecycle, rustfs-provisioning, smoke-rustfs, operator-lane, schema-compat, upgrade-from-previous]
+        lane: [governance-chain, rustfs-lifecycle, rustfs-provisioning, operator-lane, schema-compat, upgrade-from-previous]
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # These two lanes build the previous release from a commit in the history (deploy/upgrade-from.yaml). The depths are
           # strings because a bare 0 is false in an expression, and `&& 0 || 1` would always give 1.
@@ -288,9 +280,9 @@ jobs:
   e2e-backup-restore:
     runs-on: ubuntu-latest
     needs: ms-test
-    if: github.event_name == 'schedule' || github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    if: contains('schedule workflow_dispatch push', github.event_name) || github.event.pull_request.head.repo.full_name == github.repository
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: Does this change touch what the lane proves?
@@ -300,7 +292,7 @@ jobs:
           BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
         run: |
           set -euo pipefail
-          if [ "$EVENT" = schedule ]; then echo "run=true" >>"$GITHUB_OUTPUT"; exit 0; fi
+          case "$EVENT" in schedule | workflow_dispatch) echo "run=true" >>"$GITHUB_OUTPUT"; exit 0 ;; esac
           if [ -z "$BASE" ] || [ "$BASE" = 0000000000000000000000000000000000000000 ]; then BASE=origin/main; fi
           merge_base="$(git merge-base HEAD "$BASE")"
           paths='^(scripts/estate_backup\.sh|scripts/backup_restore\.sh|scripts/lane_steps\.sh|\.dagger/backup_restore\.go|tests/e2e-py/backup_restore\.py|docs/runbooks/RUNBOOK-restore\.md|chart/.*|services/catalog/src/catalog/core/commit_ids\.py|services/catalog/src/catalog/core/lineage_emit\.py|services/catalog/src/catalog/api/commit_reconcile\.py|services/maintenance/src/maintenance/services/reconcile\.py)$'

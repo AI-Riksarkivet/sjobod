@@ -205,7 +205,7 @@
 	{:else if detail === null}
 		<Spinner label="Reading the table…" showLabel />
 	{:else if detail.declared}
-		{@const active = DECLARED_TABS.find((known) => known === tab) ?? DECLARED_TABS[0]}
+		{const active = $derived(DECLARED_TABS.find((known) => known === tab) ?? DECLARED_TABS[0])}
 		<div class="flex flex-col gap-4">
 			<DetailTabs tabs={[...DECLARED_TABS]} {active} onselect={address.select} />
 			<!-- Hidden on the other tabs, so that rows being typed are kept. -->

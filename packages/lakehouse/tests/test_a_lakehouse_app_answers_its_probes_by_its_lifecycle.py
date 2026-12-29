@@ -245,8 +245,8 @@ def test_a_probe_on_the_probes_port_is_answered_while_the_serving_loop_is_held()
     assert (ready.status_code, ready.json()) == (200, {"status": "ready", "components": {}})
 
 
-def _delays(reader: InMemoryMetricReader) -> HistogramDataPoint:
-    """How late each beat of the loop came, as exported."""
+def _delays(reader: InMemoryMetricReader) -> tuple[float, float]:
+    """How late the most punctual and the latest beat of the loop came, as exported."""
     data = reader.get_metrics_data()
     assert data is not None, "nothing was exported"
     (point,) = [
@@ -258,7 +258,9 @@ def _delays(reader: InMemoryMetricReader) -> HistogramDataPoint:
         for point in metric.data.data_points
         if isinstance(point, HistogramDataPoint)
     ]
-    return point
+    assert point.min is not None, "no beat was measured"
+    assert point.max is not None, "no beat was measured"
+    return point.min, point.max
 
 
 def test_liveness_on_the_probes_port_fails_while_the_serving_loop_is_held_and_the_delay_is_exported_once_it_turns(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -286,8 +288,8 @@ def test_liveness_on_the_probes_port_fails_while_the_serving_loop_is_held_and_th
         held = once(503)
         let_go()
         freed = once(200)
-        delays = _delays(reader)
+        least, most = _delays(reader)
 
     assert (turning, held, freed) == ([(200, {"status": "ok"})] * 5, (503, {"status": "stalled"}), (200, {"status": "ok"}))
     # A beat on time is late by less than the pause between two, and the held one by the half second that failed liveness.
-    assert delays.min < 0.02 < 0.4 < delays.max
+    assert least < 0.02 < 0.4 < most

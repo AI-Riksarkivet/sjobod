@@ -48,7 +48,8 @@ spec:
             limits: { cpu: "200m", memory: "256Mi" }
           args:
             - python
-            - /srv/rustfs_admin.py
+            - -m
+            - catalog.object_store
             - --endpoint
             - {{ include "lance.s3Endpoint" $ | quote }}
             - --root-access-key

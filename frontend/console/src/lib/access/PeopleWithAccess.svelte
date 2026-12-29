@@ -173,9 +173,9 @@
 {/snippet}
 
 {#snippet where(way: Way)}
-	{@const level = facts.levels[way.grant.at]}
-	{@const role = way.roles[0]}
-	{@const above = level && accessHref(scopeOf(page.params), level.kind, level.id)}
+	{const level = $derived(facts.levels[way.grant.at])}
+	{const role = $derived(way.roles[0])}
+	{const above = $derived(level && accessHref(scopeOf(page.params), level.kind, level.id))}
 	{#if role !== undefined && reach.project !== null}
 		<Link class={TEXT_LINK} href={roleHref(reach.project, role)}>Who is in the role</Link>
 	{/if}
@@ -216,9 +216,9 @@
 	</Table.Header>
 	<Table.Body>
 		{#each shown as person (person.key)}
-			{@const label = principalLabel(person.key)}
-			{@const machine = machineOf(person.key)}
-			{@const also = alsoWords(person)}
+			{const label = $derived(principalLabel(person.key))}
+			{const machine = $derived(machineOf(person.key))}
+			{const also = $derived(alsoWords(person))}
 			<OpeningRow
 				key={person.key}
 				label="Why {label.text} can reach this {kind}"
@@ -247,7 +247,7 @@
 				</Table.Cell>
 				{#snippet why()}
 					{#each person.ways as way, i (way.grant)}
-						{@const role = way.roles.at(-1)}
+						{const role = $derived(way.roles.at(-1))}
 						<OneWay
 							text={i === 0 ? reason(person, way) : further(person, i)}
 							grant={way.grant}
@@ -296,7 +296,7 @@
 <p class="text-muted-foreground m-0 max-w-[72ch] text-xs">{MEANS[kind]}</p>
 
 {#each idle as grant (grant)}
-	{@const role = roleIdOf(grant.subject) ?? ''}
+	{const role = $derived(roleIdOf(grant.subject) ?? '')}
 	<p class="m-0 flex flex-wrap items-center gap-3">
 		{idleWords(grant, facts, Date.now())}
 		{@render takeBack(grant, roleWords(role, facts.roles))}

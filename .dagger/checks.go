@@ -6,9 +6,7 @@ import (
 	"dagger/sjobod/internal/dagger"
 )
 
-// Lint runs what `make lint` runs: ruff over the whole tree, the repository's own gates, yamllint and shellcheck.
-//
-// `uv run`, not `uvx`, which resolves the newest ruff instead of the locked one.
+// Lint runs scripts/lint.sh, as `make lint` does.
 func (m *Sjobod) Lint(
 	ctx context.Context,
 	// +defaultPath="/"
@@ -16,24 +14,14 @@ func (m *Sjobod) Lint(
 	src *dagger.Directory,
 ) (string, error) {
 	return m.base(src).
-		WithExec([]string{"uv", "run", "--no-sync", "ruff", "check", "."}).
-		WithExec([]string{"uv", "run", "--no-sync", "ruff", "format", "--check", "."}).
-		WithExec([]string{"uv", "run", "--no-sync", "python", "scripts/lakehouse_names_no_client.py"}).
-		WithExec([]string{"uv", "run", "--no-sync", "python", "scripts/code_names_no_reference_product.py"}).
-		WithExec([]string{"uv", "run", "--no-sync", "python", "scripts/the_repository_names_no_institution.py"}).
-		WithExec([]string{"uv", "run", "--no-sync", "python", "scripts/the_former_name_is_gone.py"}).
-		WithExec([]string{"uv", "run", "--no-sync", "python", "scripts/the_lakehouse_runs_no_dapr.py"}).
-		WithExec([]string{"uv", "run", "--no-sync", "python", "scripts/one_audit_writer.py"}).
-		WithExec([]string{"uv", "run", "--no-sync", "yamllint", "--strict", "chart", "deploy", "operator/charts"}).
-		WithExec([]string{"uv", "run", "--no-sync", "python", "scripts/every_ci_lane_has_a_make_target.py"}).
-		WithExec([]string{"uv", "run", "--no-sync", "python", "scripts/every_e2e_suite_runs_in_a_lane.py"}).
-		WithFile("/usr/local/bin/shellcheck", dag.Container().From(shellcheckImage).File("/bin/shellcheck")).
-		WithExec([]string{"bash", "scripts/shellcheck.sh"}).
+		WithEnvVariable("UV_NO_SYNC", "1").
+		With(withTools(src, "shellcheck")).
+		// For scripts/one_version_each.sh.
+		WithFile(miseBinary, miseBase(src).File(miseBinary)).
+		WithEnvVariable("MISE_INSTALL_PATH", miseBinary).
+		WithExec([]string{"bash", "scripts/lint.sh"}).
 		Stdout(ctx)
 }
-
-// shellcheckImage is the shellcheck both lint gates run. `make shellcheck` reads the pin off this line with sed.
-const shellcheckImage = "koalaman/shellcheck:v0.11.0@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d"
 
 // CommentGate checks the comments on the lines a change adds (scripts/comment_history_gate.py). The caller makes the
 // diff, because a tree handed to a Dagger function carries no `.git`.
@@ -62,7 +50,7 @@ func (m *Sjobod) Typecheck(
 }
 
 // goImage is the Go toolchain of the gates, at the release operator/go.mod's `go` directive names.
-const goImage = "golang:1.26.12-trixie@sha256:b2c8c53becd3d01a624909c470eb30447fd04bbdd6785b24dfc6ec9842f73045"
+const goImage = "golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50"
 
 // GoFmt fails where a file of `.dagger` is not gofmt-formatted; GoFmtFixed formats them.
 func (m *Sjobod) GoFmt(

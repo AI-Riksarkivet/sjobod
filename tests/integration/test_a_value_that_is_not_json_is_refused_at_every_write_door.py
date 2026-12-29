@@ -23,6 +23,11 @@ def _json(*docs: str) -> pa.Array:
     return pa.array(docs, type=pa.json_(pa.utf8()))
 
 
+def _in_an_extension_type(note: pa.Array) -> pa.Array:
+    struct = pa.StructArray.from_arrays([note], names=["note"])
+    return pa.ExtensionArray.from_storage(pa.opaque(struct.type, "doc", "acme"), struct)
+
+
 def _rows(row: int, doc: pa.Array) -> bytes:
     return encode_arrow_stream(pa.table({"id": pa.array([row], pa.int64()), "doc": doc}))
 
@@ -56,6 +61,12 @@ def _version(client: TestClient) -> int:
             _rows(2, pa.MapArray.from_arrays(pa.array([0, 1], pa.int32()), pa.array(["k"]), _json("{not json"))),
             "column 'doc[].value' holds a value that is not JSON at position 0",
             id="a-maps-value",
+        ),
+        pytest.param(
+            "lance_catalog$db$fresh/create",
+            _rows(2, _in_an_extension_type(_json("{not json"))),
+            "column 'doc.note' holds a value that is not JSON at position 0",
+            id="beneath-an-extension-type",
         ),
         pytest.param(
             "lance_catalog$db$t/insert",

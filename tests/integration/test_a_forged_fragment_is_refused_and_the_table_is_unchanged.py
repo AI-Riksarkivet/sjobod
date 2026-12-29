@@ -44,7 +44,7 @@ _BLOB_SCHEMA = pa.schema(
 )
 #: Those thresholds put these inline, in one packed sidecar, and in a dedicated sidecar.
 _PAYLOADS = (b"i" * 1024, b"p" * (100 * 1024), b"d" * (5 * 1024 * 1024))
-#: The same payloads inside a struct and a list. All blob columns of a data file share its sidecars.
+#: The same payloads inside a struct, a list and an extension type. All blob columns of a data file share its sidecars.
 _NESTED_IMG = blob_field("img", inline_size_threshold=64 * 1024, dedicated_size_threshold=4 * 1024 * 1024)
 _NESTED_BLOB_SCHEMA = pa.schema(
     [
@@ -52,6 +52,7 @@ _NESTED_BLOB_SCHEMA = pa.schema(
         _BLOB_SCHEMA.field("source_uri"),
         pa.field("page", pa.struct([_NESTED_IMG])),
         pa.field("pages", pa.list_(blob_field("item", inline_size_threshold=64 * 1024, dedicated_size_threshold=4 * 1024 * 1024))),
+        pa.field("scan", pa.opaque(pa.struct([_NESTED_IMG]), "scan", "acme")),
     ]
 )
 
@@ -59,7 +60,7 @@ _NESTED_BLOB_SCHEMA = pa.schema(
 def _blob_rows(units: list[tuple[str, bytes]], external_base: str | None = None, *, nested: bool = False) -> pa.Table:
     """Rows for `(source uri, bytes)` units: an external blob naming the uri when the table has a base, else the bytes.
 
-    `nested` puts each payload in `page.img` and as the one element of `pages`.
+    `nested` puts each payload in `page.img`, as the one element of `pages`, and in `scan.img`.
     """
     ids = pa.array([int(hashlib.sha256(uri.encode()).hexdigest()[:15], 16) for uri, _ in units], pa.int64())
     sources = pa.array([uri for uri, _ in units], pa.string())
@@ -73,6 +74,7 @@ def _blob_rows(units: list[tuple[str, bytes]], external_base: str | None = None,
             sources,
             pa.StructArray.from_arrays([blob_array(values)], fields=[_NESTED_IMG]),
             pa.ListArray.from_arrays(pa.array(range(len(units) + 1), pa.int32()), blob_array(values), type=pages),
+            pa.ExtensionArray.from_storage(_NESTED_BLOB_SCHEMA.field("scan").type, pa.StructArray.from_arrays([blob_array(values)], fields=[_NESTED_IMG])),
         ],
         schema=_NESTED_BLOB_SCHEMA,
     )
@@ -279,21 +281,20 @@ def _named_by(transaction_uuid: str) -> Callable[[_Staged], list[dict[str, Any]]
     return forge
 
 
-def _external(uri: str, *, nested: bool = False) -> Callable[[_Staged], list[dict[str, Any]]]:
+def _external(uri: str, *, only_in: str | None = None) -> Callable[[_Staged], list[dict[str, Any]]]:
     """A fragment whose payload names `uri`, outside every base, as an external blob.
 
-    `nested` names it only as the element of `pages`, with `page` null.
+    `only_in` is the one column of the nested schema that names it, the others being null.
     """
 
     def forge(staged: _Staged) -> list[dict[str, Any]]:
         target = uri.format(bucket=staged.estate.bucket, base=staged.estate.external_base)
         if "secret" in target:
             staged.estate.put_uri(target, b"SECRET")
-        batch = _blob_rows([(target, b"")], external_base=staged.estate.external_base, nested=nested)
-        if nested:
-            page = batch.column("page").combine_chunks()
-            null_page = pa.StructArray.from_arrays(page.flatten(), fields=list(page.type), mask=pa.array([True]))
-            batch = batch.set_column(batch.schema.get_field_index("page"), _NESTED_BLOB_SCHEMA.field("page"), null_page)
+        batch = _blob_rows([(target, b"")], external_base=staged.estate.external_base, nested=only_in is not None)
+        for column in {"page", "pages", "scan"} - {only_in} if only_in else ():
+            null = batch.column(column).take(pa.array([None], pa.int64()))
+            batch = batch.set_column(batch.schema.get_field_index(column), batch.schema.field(column), null)
         written = lance.fragment.write_fragments(batch, staged.location, storage_options=staged.estate.key.in_clear(), allow_external_blob_outside_bases=True)
         return [json.loads(json.dumps(written[0].to_json()))]
 
@@ -351,6 +352,30 @@ def _declared_2_2(staged: _Staged) -> list[dict[str, Any]]:
     return _with_file(file_major_version=2, file_minor_version=2)(staged)
 
 
+_ONE_FIELD_STRUCTS = pa.table({"id": pa.array([1, 2], pa.int64()), "p": [{"x": 1}, {"x": 2}]})
+
+
+def _of_one_field_structs(estate: _Estate) -> _Staged:
+    table = f"lance_catalog$db$p{uuid.uuid4().hex[:8]}"
+    location = estate.create(table, _ONE_FIELD_STRUCTS)
+    return _Staged(estate, table, location, _write(location, _ONE_FIELD_STRUCTS, estate.key.in_clear())[0])
+
+
+def _packed(staged: _Staged) -> list[dict[str, Any]]:
+    """The staged rows in a file that packs `p`, under the field ids of the table's unpacked columns.
+
+    A packed struct of one field is one column of the file, as its field alone is.
+    """
+    fields = _ONE_FIELD_STRUCTS.schema.set(1, _ONE_FIELD_STRUCTS.schema.field("p").with_metadata({"lance-encoding:packed": "true"}))
+    elsewhere = f"s3://{staged.estate.bucket}/elsewhere/packed"
+    options = staged.estate.key.in_clear()
+    held = lance.write_dataset(_ONE_FIELD_STRUCTS.cast(fields), elsewhere, data_storage_version="2.2", storage_options=options)
+    file = held.get_fragments()[0].metadata.files[0]
+    key = f"elsewhere/packed/data/{file.path}"
+    staged.put(file.path, staged.estate.s3.get_object(Bucket=staged.estate.bucket, Key=key)["Body"].read())
+    return _with_file(path=file.path, file_size_bytes=file.file_size_bytes)(staged)
+
+
 def _missing_sidecar(sidecar_id: int) -> Callable[[_Staged], list[dict[str, Any]]]:
     """The staged fragment with one sidecar deleted. A sidecar's file name is its id in 32 binary digits, lowest first."""
 
@@ -387,10 +412,17 @@ def _missing_sidecar(sidecar_id: int) -> Callable[[_Staged], list[dict[str, Any]
         ),
         pytest.param(
             lambda estate: _raw_with_a_base(estate, nested=True),
-            _external("s3://{bucket}/elsewhere/secret.bin", nested=True),
+            _external("s3://{bucket}/elsewhere/secret.bin", only_in="pages"),
             "of blob column 'pages[0]' points at 's3://",
             id="nested-external-blob-absolute-uri",
         ),
+        pytest.param(
+            lambda estate: _raw_with_a_base(estate, nested=True),
+            _external("s3://{bucket}/elsewhere/secret.bin", only_in="scan"),
+            "of blob column 'scan.img' points at 's3://",
+            id="external-blob-absolute-uri-in-an-extension-type",
+        ),
+        pytest.param(_of_one_field_structs, _packed, "holds the struct 'p' as one packed column", id="packed-struct-of-one-field"),
         pytest.param(_raw_with_a_base, _external("{base}absent.bin"), "which does not exist", id="external-blob-missing-target"),
         pytest.param(
             _raw,
@@ -462,8 +494,8 @@ def test_a_blob_written_into_a_fragment_the_table_holds_is_judged_as_a_new_fragm
 
 
 def test_a_writers_own_blob_fragments_commit_through_every_check(estate: _Estate) -> None:
-    """Blobs of every placement, and an external blob under the table's approved base, in fields inside a struct and a
-    list."""
+    """Blobs of every placement, and an external blob under the table's approved base, in fields inside a struct, a list and
+    an extension type."""
     table = f"lance_catalog$db$b{uuid.uuid4().hex[:8]}"
     location = estate.create(table, _no_rows(nested=True), estate.external_base)
     source = f"{estate.external_base}page-external.tif"
@@ -483,38 +515,14 @@ def test_a_writers_own_blob_fragments_commit_through_every_check(estate: _Estate
     expected = [*_PAYLOADS, b"external-page"]
     assert [row["page"]["img"] for row in payloads] == expected
     assert [row["pages"] for row in payloads] == [[payload] for payload in expected]
+    assert [row["scan"]["img"] for row in payloads] == expected
     assert estate.version_residue(location) == []
 
 
-def test_a_writers_own_fragment_of_a_packed_struct_commits(estate: _Estate) -> None:
-    """A packed struct is one column of the data file, at the top level and inside a struct that is not packed."""
-    inner = pa.struct([pa.field("a", pa.int64()), pa.field("b", pa.string())])
-    packed = {"lance-encoding:packed": "true"}
-    schema = pa.schema(
-        [
-            pa.field("id", pa.int64()),
-            pa.field("p", pa.struct([pa.field("x", pa.float32()), pa.field("label", pa.string())]), metadata=packed),
-            pa.field("q", pa.struct([pa.field("y", pa.float32()), pa.field("inner", inner, metadata=packed)])),
-        ]
-    )
-    table = f"lance_catalog$db$p{uuid.uuid4().hex[:8]}"
-    location = estate.create(table, schema.empty_table())
-    rows = pa.Table.from_pylist(
-        [{"id": i, "p": {"x": float(i), "label": f"l{i}"}, "q": {"y": float(i), "inner": {"a": i, "b": f"b{i}"}}} for i in (1, 2)], schema=schema
-    )
-    staged = _write(location, rows, estate.key.in_clear())
-    before = estate.open(location).version
-
-    refused = _commit(_Staged(estate, table, location, staged[0]), staged, before)
-
-    assert refused is None, refused.text
-    assert estate.ids(location) == [1, 2]
-
-
-def test_a_writers_own_fragment_of_a_struct_a_2_0_file_packs_commits(estate: _Estate) -> None:
-    """File version 2.0 packs a struct whatever its `packed` value says, `false` included, so the struct is one column."""
+def test_a_writers_own_fragment_of_a_struct_in_a_2_0_file_commits(estate: _Estate) -> None:
+    """A 2.0 file lists the struct's own field id before those of its children; a later file lists the children's alone."""
     point = pa.struct([pa.field("x", pa.float32()), pa.field("y", pa.int32())])
-    schema = pa.schema([pa.field("id", pa.int64()), pa.field("p", point, metadata={"lance-encoding:packed": "false"})])
+    schema = pa.schema([pa.field("id", pa.int64()), pa.field("p", point)])
     rows = pa.Table.from_pylist([{"id": i, "p": {"x": float(i), "y": i}} for i in (1, 2)], schema=schema)
     location = f"s3://{estate.bucket}/legacy20"
     lance.write_dataset(rows.slice(0, 1), location, data_storage_version="2.0", enable_stable_row_ids=True, storage_options=estate.key.in_clear())

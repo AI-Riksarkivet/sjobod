@@ -268,7 +268,7 @@
 	<span class="text-muted-foreground">{word}</span>
 {/snippet}
 {#snippet fileCell({ column, row }: OpenedFile)}
-	{@const file = column.files?.[row] ?? null}
+	{const file = $derived(column.files?.[row] ?? null)}
 	{#if file === null}
 		{@render nothing('null')}
 	{:else}
@@ -281,11 +281,11 @@
 	{/if}
 {/snippet}
 {#snippet valueCell({ column, row }: OpenedFile)}
-	{@const value = column.values.get(row) as unknown}
+	{const value = $derived(column.values.get(row) as unknown)}
 	{#if value === null || value === undefined}
 		{@render nothing('null')}
 	{:else}
-		{@const text = valueText(column.field, value)}
+		{const text = $derived(valueText(column.field, value))}
 		{#if text.short === ''}
 			{@render nothing('empty')}
 		{:else if text.cut}

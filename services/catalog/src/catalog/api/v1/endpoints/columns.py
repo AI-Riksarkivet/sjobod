@@ -216,7 +216,8 @@ async def update_field_metadata(
     A body that changes only `sjobod.*` keys needs `can_classify` on the table. Any other change needs `can_write_data`, and
     `can_classify` too when the body also changes a `sjobod.*` key or sets `replace`. Each `sjobod.*` value set needs
     `can_apply` on that classification. A field the table does not have is refused with 404. A key that changes how Lance
-    reads a column, such as `lance-encoding:packed`, is refused with 400 once the table holds rows.
+    reads a column, such as `lance-encoding:blob`, is refused with 400 once the table holds rows, and
+    `lance-encoding:packed` and `packed` always.
     """
     segments = parse_identifier(id)
     body.id = reconcile_body_id(segments, body.id)

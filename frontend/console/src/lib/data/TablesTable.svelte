@@ -1,7 +1,7 @@
 <script lang="ts">
 	// Tables, a row each, with their rows, size, last change and labels. A row opens the table's page.
 	//
-	// No listing holds a table's figures, so they are read per table, for the page shown. A sort by one of them reads up to
+	// The listing holds no figures, so they are read beside it, for the page shown. A sort by one of them reads up to
 	// `FIGURE_SORT_LIMIT` tables, and a table whose figures are not read sorts last.
 	import type { Snippet } from 'svelte';
 	import { untrack } from 'svelte';
@@ -36,7 +36,11 @@
 	import LabelIndexNotice from './LabelIndexNotice.svelte';
 	import { labelChips, type Attachments, type Labels } from './labels.ts';
 	import type { FoundTable } from './remote/catalog.api.ts';
-	import { fetchTableFigures } from './remote/table-figures.api.ts';
+	import {
+		fetchTableFigures,
+		TABLES_A_READ,
+		type TableFigures,
+	} from './remote/table-figures.api.ts';
 
 	let {
 		tables,
@@ -72,19 +76,37 @@
 		hrefOf?: (scope: Scope, table: string) => string;
 	} = $props();
 
-	/** Those asked for since the last commit. */
-	const figures = new SvelteMap<string, ReturnType<typeof fetchTableFigures>>();
+	type FiguresRead = ReturnType<typeof fetchTableFigures>;
+	/** The read each table is in, of those asked for since the last commit. */
+	const figures = new SvelteMap<string, FiguresRead>();
+	/** The last answered read of each table before that commit, shown until the new one is answered. */
+	const earlier = new SvelteMap<string, FiguresRead>();
 
 	function askFigures(ids: readonly string[]): void {
 		untrack(() => {
-			for (const id of ids) if (!figures.has(id)) figures.set(id, fetchTableFigures(id));
+			const missing = ids.filter((id) => !figures.has(id));
+			for (let from = 0; from < missing.length; from += TABLES_A_READ) {
+				const together = missing.slice(from, from + TABLES_A_READ);
+				const read = fetchTableFigures(together);
+				for (const id of together) figures.set(id, read);
+			}
 		});
+	}
+
+	/** `undefined` until read, and `null` where they could not be. */
+	function figuresOf(id: string): TableFigures | null | undefined {
+		const latest = figures.get(id)?.current;
+		const answer = latest?.ok ? latest : (earlier.get(id)?.current ?? latest);
+		if (answer === undefined) return undefined;
+		const found = answer.ok ? answer.data.get(id) : undefined;
+		return found?.state === 'read' || found?.state === 'declared' ? found : null;
 	}
 
 	let opened = false;
 	// A commit may have changed any table.
 	liveRead(commitTick, () => {
 		if (opened) {
+			for (const [id, read] of figures) if (read.current !== undefined) earlier.set(id, read);
 			figures.clear();
 			askFigures(wanted);
 		}
@@ -138,19 +160,21 @@
 	);
 	const rows = $derived(
 		kept.map((r): Row => {
-			const known = figures.get(r.id)?.current;
+			const known = figuresOf(r.id);
 			return {
 				...r,
 				rows: known?.rows ?? undefined,
 				bytes: known?.size?.bytes ?? undefined,
-				modified: instant(known?.modified ?? null),
+				modified: instant(known?.committed_at ?? null),
 			};
 		}),
 	);
 
 	/** Those of the tables listed, and those picked, which may hold no table any more. */
 	const namespaces = $derived(
-		[...new Set([...all.map((r) => r.namespace), ...wantedNamespaces])].sort(),
+		[...new Set([...all.map((r) => r.namespace), ...wantedNamespaces])].sort((a, b) =>
+			a.localeCompare(b),
+		),
 	);
 	/** Whether they are all in one warehouse, which their names then need not say. */
 	const oneWarehouse = $derived(!more && new Set(namespaces.map(warehouseOf)).size === 1);
@@ -262,7 +286,7 @@
 	/** A table outside this is never read, and its cells say so. */
 	const read = $derived(new Set(wanted));
 	const unread = $derived(
-		sortedByFigure ? wanted.filter((id) => figures.get(id)?.current === undefined).length : 0,
+		sortedByFigure ? wanted.filter((id) => figuresOf(id) === undefined).length : 0,
 	);
 
 	function open(row: Row): void {
@@ -300,19 +324,21 @@
 	>
 {/snippet}
 {#snippet figureCell({ row, of }: { row: Row; of: 'rows' | 'size' | 'modified' })}
-	{@const known = figures.get(row.id)?.current}
+	{const known = $derived(figuresOf(row.id))}
 	{#if known === undefined && !read.has(row.id)}
 		<span class="text-muted-foreground">Not read</span>
 	{:else if known === undefined}
 		<Skeleton class="ml-auto h-3.5 w-14" aria-hidden="true" /><span class="sr-only">Reading</span>
-	{:else if known[of] === undefined}
+	{:else if known === null}
 		<span class="text-muted-foreground">Unavailable</span>
 	{:else if of === 'rows' && typeof known.rows === 'number'}
 		{figure(known.rows)}
 	{:else if of === 'size' && known.size}
 		{sizeInWords(known.size)}
-	{:else if of === 'modified' && typeof known.modified === 'string'}
-		{#if row.modified === undefined}{known.modified}{:else}<Moment at={known.modified} />{/if}
+	{:else if of === 'modified' && typeof known.committed_at === 'string'}
+		{#if row.modified === undefined}{known.committed_at}{:else}<Moment
+				at={known.committed_at}
+			/>{/if}
 	{:else}
 		—
 	{/if}

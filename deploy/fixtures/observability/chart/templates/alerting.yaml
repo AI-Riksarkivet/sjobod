@@ -49,10 +49,11 @@ spec:
         checksum/rules: {{ $rules | sha256sum }}
     spec:
       serviceAccountName: {{ $name }}
-      securityContext: { runAsNonRoot: true, runAsUser: 65534, fsGroup: 65534 }
+      securityContext: { runAsNonRoot: true, runAsUser: 65534, fsGroup: 65534, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: vmalert
           image: {{ $al.vmalertImage }}
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } }
           args:
             - -rule=/etc/alerting/rules.yml
             - -datasource.url={{ include "observability.store" . }}/v1/prometheus
@@ -94,10 +95,11 @@ spec:
         app.kubernetes.io/component: alertmanager
     spec:
       serviceAccountName: {{ $name }}
-      securityContext: { runAsNonRoot: true, runAsUser: 65534, fsGroup: 65534 }
+      securityContext: { runAsNonRoot: true, runAsUser: 65534, fsGroup: 65534, seccompProfile: { type: RuntimeDefault } }
       containers:
         - name: alertmanager
           image: {{ $al.alertmanagerImage }}
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ["ALL"] } }
           args:
             - --config.file=/etc/alertmanager/alertmanager.yml
             - --storage.path=/alertmanager
@@ -111,7 +113,7 @@ spec:
       volumes:
         - name: config
           configMap: { name: {{ $name }}-alertmanager }
-        - { name: data, emptyDir: {} }
+        - { name: data, emptyDir: { sizeLimit: 64Mi } }
 ---
 apiVersion: v1
 kind: Service

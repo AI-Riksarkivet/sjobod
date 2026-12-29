@@ -1256,7 +1256,8 @@ export interface paths {
          *     the first response. The key is refused with 400 for any other request.
          *
          *     Refused with 404 when no dropped namespace has the name or the caller can see none that had it (403 where the caller
-         *     sees nothing above it); with 409 when its time to be restored has ended, when several held the
+         *     sees nothing above it), and when the namespace above it does not exist: restore that one, which brings back what was
+         *     dropped with it; with 409 when its time to be restored has ended, when several held the
          *     name and `uuid` is missing (the answer lists them), when another object has taken the name of the namespace, of its
          *     parent or of something in it, or when a namespace above it is being dropped.
          */
@@ -2513,6 +2514,9 @@ export interface paths {
          *     Requires `can_get_metadata` on the table. The answer goes forward at most `depth` links and holds at most 500 tables,
          *     and each link carries the newest commit that declared it. Tables the caller may not see are left out with their links.
          *     `complete` is false when any was left out or more lie beyond.
+         *
+         *     A table that has ended (its drop released, or deregistered) is shown, under its last recorded name, only to an admin of
+         *     the project it was in and to an admin of the estate.
          */
         get: operations["GetTableDownstream"];
         put?: never;
@@ -2536,21 +2540,28 @@ export interface paths {
          * Erase Subject
          * @description Record the obligation to erase every row that matches a predicate, on main and every branch.
          *
-         *     Requires `can_drop`. No row is deleted here: run your own job, which deletes the rows, compacts the fragments that held
-         *     them and drops the table's indexes, then call `POST /management/v1/table/{id}/erasure/{obligation_id}/verify`, and
-         *     rebuild the indexes once the obligation is released. The obligation keeps a digest of the predicate and never the
-         *     predicate itself, so keep it: the verification needs the same text. Open obligations are listed with their deadline at
-         *     `GET /management/v1/erasures`.
+         *     Requires `can_drop`. No row is deleted here: run your own job, which deletes the rows by their row ids, because the
+         *     table's history keeps the filter of a delete, compacts the fragments that held them and drops the table's indexes. Where
+         *     a column was retyped or dropped, the old values stay in the table's files, so the job also updates the rows of those
+         *     fragments, which writes them anew. Then call `POST /management/v1/table/{id}/erasure/{obligation_id}/verify`, which
+         *     names whatever the job still has to do, and rebuild the indexes once the obligation is released. The obligation keeps a
+         *     digest of the predicate and never the predicate itself, so keep it: the verification needs the same text. Open
+         *     obligations are listed with their deadline at `GET /management/v1/erasures`.
          *
          *     Two things change at once. Every `lance.auto_cleanup.*` config key is removed from every branch, because the job's
          *     commits would be refused with one set. Every deleted branch that could still be restored is deleted for good, because
          *     its files may hold the rows.
          *
+         *     In the predicate, name every column that holds the person by the name it has now, and allow for null where a column was
+         *     added later: an older version without the column counts as having null there, so write
+         *     `name = 'alice' AND (city = 'Y1' OR city IS NULL)`.
+         *
          *     `follows` names an obligation on a table this one was derived from, which stays open until every derived table has an
          *     obligation following it.
          *
-         *     A predicate Lance cannot parse, and a `follows` that names no obligation, are refused with 400. If the store cannot be
-         *     read the answer is 503. Either way no obligation is recorded.
+         *     A predicate Lance cannot parse, one that names a column Lance adds to every read (such as `_rowid`), and a `follows`
+         *     that names no obligation, are refused with 400. If the store cannot be read the answer is 503. Either way no obligation
+         *     is recorded.
          */
         post: operations["EraseSubject"];
         delete?: never;
@@ -2575,6 +2586,28 @@ export interface paths {
          *     Requires `can_maintain`. Send the predicate the obligation was recorded with; another one is refused with 400. An
          *     obligation of another table, or one already released, is refused with 409.
          *
+         *     The predicate's columns are the ones each branch has now. An older version is also asked in the columns that were, or may
+         *     have been, one of these before a retype, a rename or a drop. So a version can count as holding the subject because of a
+         *     dropped or renamed column that happens to have a matching value, or because it has more such columns than can be tried.
+         *     Old values are cast to the type the column has now, and one that cannot be cast, such as the text `070-1234567` in a
+         *     column that is a number now, counts as null. So does a column that a version does not have: `consent IS NOT TRUE` finds
+         *     every row from before `consent` was added, and `name = 'alice' AND city = 'Y1'` finds none from before `city` was.
+         *     `report.absent_columns` names the columns where that happened.
+         *
+         *     A list, struct or map that only gained fields since is read as it was, unless another column of the predicate has old
+         *     values beside it. In that case, or if it lost a field, or one was retyped or renamed, or if the predicate needs a field
+         *     that it gained, the older version counts as holding the subject until the job has written the rows anew. If its values
+         *     were updated in place, so does every version since, the current one included.
+         *
+         *     A row that matched while a column was null may not be found once its files have a value for that column. A column that had
+         *     the predicate's name at another time than when its file was written may not be found either, since a compaction writes
+         *     files anew with the names of that day. Nor may a column that a later overwrite of the table moved, or a value in a packed
+         *     struct that lost a field, since every read of it returns another field's values (pylance 15.0.0).
+         *     `report.unasked_columns` names the old columns that were not searched.
+         *
+         *     A column of the predicate that was dropped since must be added again: without it the answer is 400 for main, and a branch
+         *     stays open until it has the column or is deleted.
+         *
          *     A 200 does not mean the erasure is done: read `report.settled`. It is true when no branch's current version holds the
          *     rows, deleted rows and indexes included, and whatever is left in older versions is held only by the tags and branches
          *     `report.pinned_by` names. The obligation is then released. If anything is still held, the release of what holds it is
@@ -2582,8 +2615,10 @@ export interface paths {
          *     Otherwise the obligation stays open and `obligation.open_surfaces` names what is still owed. An index built after the
          *     obligation was recorded always keeps it open, so drop the table's indexes and rebuild them after the release.
          *
-         *     The call deletes the tags that hold the rows, lists them in `report.untagged` and announces each as deleted. It also
-         *     deletes the old versions nothing holds any more.
+         *     The call deletes the tags that hold the rows, or whose version is damaged, lists them in `report.untagged` and announces
+         *     each as deleted. It also deletes the old versions nothing holds any more. If the store does not answer for a tag's
+         *     version, the tag stays and the obligation stays open. If it does not answer while the predicate is tried or files outside
+         *     the table are looked up, the answer is 503 and nothing was deleted.
          *
          *     Each table derived from this one is a surface `derived:<uuid>`, open until an obligation recorded on that table
          *     follows this one. Derived tables the caller may not see are not named, only counted in one surface `derived`.
@@ -2867,8 +2902,10 @@ export interface paths {
          *     Without `version`, the answer is the table's last write: the newest recorded commit that changed its rows or columns,
          *     passing over index changes, compactions and metadata changes.
          *
-         *     Requires `can_get_metadata` on the table. Tables the caller may not see are left out, and `complete` is then false. A
-         *     branch that was deleted and created again under its name answers only for the versions it has had since.
+         *     Requires `can_get_metadata` on the table. Tables the caller may not see are left out, and `complete` is then false. One
+         *     that has ended (its drop released, or deregistered) is shown, under its last recorded name, only to an admin of the
+         *     project it was in and to an admin of the estate. A branch that was deleted and created again under its name answers only
+         *     for the versions it has had since.
          *
          *     Refused with 404 when the table has no such branch or no such commit is recorded, and with 503 when the table's
          *     branches cannot be read.
@@ -2955,7 +2992,8 @@ export interface paths {
          *     the first response. The key is refused with 400 for any other request.
          *
          *     Refused with 404 when no dropped table has the name or the caller can see none that had it (403 where the caller sees
-         *     nothing above it). It is refused with 409 after the recovery window ended, when several
+         *     nothing above it), and when its namespace does not exist (code 1): restore the namespace, which brings back the tables
+         *     dropped with it. It is refused with 409 after the recovery window ended, when several
          *     tables were dropped under the name and `uuid` is not sent (the error lists them), when another table holds the
          *     name, and when the namespace was replaced or is being dropped. A refused restore leaves the table in the trash.
          */
@@ -2980,6 +3018,9 @@ export interface paths {
          *     Requires `can_get_metadata` on the table. The answer goes back at most `depth` links and holds at most 500 tables, and
          *     each link carries the newest commit that declared it. Tables the caller may not see are left out with their links.
          *     `complete` is false when any was left out or more lie beyond.
+         *
+         *     A table that has ended (its drop released, or deregistered) is shown, under its last recorded name, only to an admin of
+         *     the project it was in and to an admin of the estate.
          */
         get: operations["GetTableUpstream"];
         put?: never;
@@ -3008,6 +3049,33 @@ export interface paths {
         get: operations["SearchTables"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/management/v1/tables/figures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Read Table Figures
+         * @description The size, the number of rows and the last change of up to 100 tables.
+         *
+         *     `size` is what `GET /management/v1/table/{id}/size` answers for the table, and `rows` and `committed_at` are the `rows`
+         *     and `timestamp` of the newest version its history lists. They need `can_get_metadata` on the table. One the caller may
+         *     not see is answered `not_found`, as one that does not exist, and a table that cannot be read is answered `unreadable`:
+         *     neither fails the others. A store, a database or an authorization service that does not answer fails the request with
+         *     503. A replica serves one of these requests at a time while up to nine wait, and refuses one more 429 with
+         *     `Retry-After`.
+         */
+        post: operations["ReadTableFigures"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4183,9 +4251,10 @@ export interface paths {
          *     the first response. The key is refused with 400 for any other request, and with 409 (code 14) when it is not known
          *     whether an `Overwrite` sent under it was written: read the table, then use a new key.
          *
-         *     Refused with 400 when the body is not an Arrow IPC stream, when `storage_options` are sent, or when the properties
-         *     ask for a format other than Lance, and with 404 when the namespace does not exist or the caller cannot see it (403
-         *     where the caller sees nothing above it).
+         *     Refused with 400 when the body is not an Arrow IPC stream, when `storage_options` are sent, when the properties ask
+         *     for a format other than Lance, and when a field has the key `lance-encoding:packed` or `packed`, or a property the
+         *     first of them, since Lance can answer a read of one field of a packed struct with another field's values. Refused with
+         *     404 when the namespace does not exist or the caller cannot see it (403 where the caller sees nothing above it).
          */
         post: operations["CreateTable"];
         delete?: never;
@@ -4950,7 +5019,8 @@ export interface paths {
          *     A body that changes only `sjobod.*` keys needs `can_classify` on the table. Any other change needs `can_write_data`, and
          *     `can_classify` too when the body also changes a `sjobod.*` key or sets `replace`. Each `sjobod.*` value set needs
          *     `can_apply` on that classification. A field the table does not have is refused with 404. A key that changes how Lance
-         *     reads a column, such as `lance-encoding:packed`, is refused with 400 once the table holds rows.
+         *     reads a column, such as `lance-encoding:blob`, is refused with 400 once the table holds rows, and
+         *     `lance-encoding:packed` and `packed` always.
          */
         post: operations["UpdateFieldMetadata"];
         delete?: never;
@@ -8049,7 +8119,7 @@ export interface components {
         };
         /**
          * DroppedTag
-         * @description A tag that was deleted because its version had the subject's data or could not be read.
+         * @description A tag that was deleted because its version had the subject's data or was damaged.
          */
         DroppedTag: {
             /**
@@ -8236,6 +8306,11 @@ export interface components {
          */
         ErasureReport: {
             /**
+             * Absent Columns
+             * @description Columns of the predicate that a remaining version does not have, and that nothing in some of its files is tied to by an id or a name. They counted as null there, so `name = 'alice' AND city = 'Y1'` finds no row of a version from before `city` was added. If such a version can have the subject's data, record a new erasure whose predicate allows for it: `name = 'alice' AND (city = 'Y1' OR city IS NULL)`. A version that a query or its deleted rows already show to hold the subject, or that could not be read, is not searched for these. This list alone keeps no erasure open.
+             */
+            absent_columns?: string[];
+            /**
              * Bytes Reclaimed
              * @description How many bytes were freed.
              * @default 0
@@ -8272,7 +8347,7 @@ export interface components {
             release?: components["schemas"]["PinRelease"] | null;
             /**
              * Residual Versions
-             * @description The versions that still have the subject's data, in visible rows, in deleted rows or in an index, or that could not be read. Each is `<ref>@<version>`, with `main` for main. The erasure is not complete while there are any.
+             * @description The versions that still have the subject's data, in visible rows, in deleted rows, in a column that was retyped, renamed or dropped, or in an index, or that cannot be proved free of it, because they could not be read or have too many old columns to try. Each is `<ref>@<version>`, with `main` for main. The erasure is not complete while there are any.
              */
             residual_versions?: string[];
             /**
@@ -8291,6 +8366,11 @@ export interface components {
              * @description The id of the table.
              */
             table: string;
+            /**
+             * Unasked Columns
+             * @description Columns that data files of the remaining versions still have, that the newest version of the same branch does not have as they are, and in which the subject was not looked for, or not for every column that the predicate names. Nothing in the files ties them to the predicate's columns, but one of them can have had such a name for a time, which a compaction or a rename leaves no trace of. Names are as in the files, with dots for nested columns, so a column that was renamed since is here under its old name, and one from before an overwrite can have a name that the newest version has too. If one of them had the subject's data, update every row of the fragments that hold it, which writes them anew, and verify again, or record a new erasure if this one was released. A version that a query or its deleted rows already show to hold the subject, or that could not be read, is not searched for these. This list alone keeps no erasure open.
+             */
+            unasked_columns?: string[];
             /**
              * Untagged
              * @description Every tag that this verification deleted. Each one is announced as a `table_tag_deleted` control event.
@@ -10877,7 +10957,7 @@ export interface components {
             outcome: string;
             /**
              * Surface
-             * @description The place. In these names `<ref>` is `main` or the name of a branch. The newest version of a ref: `main` or `branch:<name>` (its rows), `compact:<ref>` (rows that are deleted but still in its files) and `index:<ref>` (its user indexes). The history: `tag:<name>`, `history:<ref>` and `dangling:<ref>@<version>`. Data outside the table's own files: `data_base:<name>`, `external_base:<name>`, `mem_wal`, and `bases:<ref>` where that data could not be looked up. Tables whose writes declared this table as an input: `derived:<uuid>`, and `derived` for those that could not be read or that you may not see. The verification itself: `branches` and `tags` (listing them) and `verify`. `notice` is telling the table's owners about a scheduled release.
+             * @description The place. In these names `<ref>` is `main` or the name of a branch. The newest version of a ref: `main` or `branch:<name>` (its rows), `compact:<ref>` (data still in its files that no query returns) and `index:<ref>` (its user indexes). The history: `tag:<name>`, `history:<ref>` and `dangling:<ref>@<version>`. Data outside the table's own files: `data_base:<name>`, `external_base:<name>`, `mem_wal`, and `bases:<ref>` where that data could not be looked up. Tables whose writes declared this table as an input: `derived:<uuid>`, and `derived` for those that could not be read or that you may not see. The verification itself: `branches` and `tags` (listing them) and `verify`. `notice` is telling the table's owners about a scheduled release.
              */
             surface: string;
         };
@@ -10950,6 +11030,41 @@ export interface components {
              * @description Version of the table to check existence. If not specified, server should resolve it to the latest version.
              */
             version?: number | null;
+        };
+        /**
+         * TableFigures
+         * @description What was read of one table. `size`, `rows` and `committed_at` are present only when `state` is `read`.
+         *
+         *     `rows` is absent also where Lance recorded no count. `state` is one of:
+         *
+         *     - `read`: the figures are main's latest version's.
+         *     - `declared`: the table holds no version, and the catalog knows of none it ever held.
+         *     - `unreadable`: the table exists and its figures cannot be read: its store refuses the catalog or is gone, its files are
+         *       damaged or gone, its warehouse is deactivated, or it changed during the request.
+         *     - `not_found`: no table has the name, or the caller may not see it. Also where a create, a drop or another change of the
+         *       name was left unfinished and the store that tells whether the name holds a table refuses the catalog or is gone.
+         */
+        TableFigures: {
+            /** Committed At */
+            committed_at?: string | null;
+            /** Name */
+            name: string;
+            /** Rows */
+            rows?: number | null;
+            size?: components["schemas"]["TableSize"] | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "read" | "declared" | "unreadable" | "not_found";
+        };
+        /**
+         * TableFiguresListing
+         * @description The figures of the tables asked about: one entry for each name, in the order asked.
+         */
+        TableFiguresListing: {
+            /** Tables */
+            tables: components["schemas"]["TableFigures"][];
         };
         /**
          * TableFileFormat
@@ -11070,6 +11185,14 @@ export interface components {
              * @description Version number
              */
             version: number;
+        };
+        /**
+         * TablesNamed
+         * @description The tables asked about, each by its full name (`<warehouse>$<namespace>$<table>`).
+         */
+        TablesNamed: {
+            /** Tables */
+            tables: string[];
         };
         /**
          * TagContents
@@ -14418,7 +14541,7 @@ export interface operations {
                 delimiter?: string | null;
             };
             header?: {
-                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
+                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) while the catalog has yet to complete or undo what the first request left unfinished, which takes it about 15 minutes: send it again under the same key. It is refused 409 (code 14) too where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
                 "Idempotency-Key"?: string | null;
             };
             path: {
@@ -15653,7 +15776,7 @@ export interface operations {
                 delimiter?: string | null;
             };
             header?: {
-                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
+                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) while the catalog has yet to complete or undo what the first request left unfinished, which takes it about 15 minutes: send it again under the same key. It is refused 409 (code 14) too where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
                 "Idempotency-Key"?: string | null;
             };
             path: {
@@ -18473,7 +18596,7 @@ export interface operations {
                 delimiter?: string | null;
             };
             header?: {
-                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
+                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) while the catalog has yet to complete or undo what the first request left unfinished, which takes it about 15 minutes: send it again under the same key. It is refused 409 (code 14) too where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
                 "Idempotency-Key"?: string | null;
             };
             path: {
@@ -18609,6 +18732,62 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TableSearchListing"];
+                };
+            };
+            /** @description Validation Error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    /** @description How many seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ReadTableFigures: {
+        parameters: {
+            query?: {
+                /** @description The separator used in the identifier. Must be `$`, the default; any other is refused with 400. */
+                delimiter?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TablesNamed"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TableFiguresListing"];
                 };
             };
             /** @description Validation Error */
@@ -19547,7 +19726,7 @@ export interface operations {
                 delimiter?: string | null;
             };
             header?: {
-                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
+                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) while the catalog has yet to complete or undo what the first request left unfinished, which takes it about 15 minutes: send it again under the same key. It is refused 409 (code 14) too where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
                 "Idempotency-Key"?: string | null;
             };
             path: {
@@ -20310,7 +20489,7 @@ export interface operations {
                 delimiter?: string | null;
             };
             header?: {
-                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
+                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) while the catalog has yet to complete or undo what the first request left unfinished, which takes it about 15 minutes: send it again under the same key. It is refused 409 (code 14) too where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
                 "Idempotency-Key"?: string | null;
             };
             path: {
@@ -20528,7 +20707,7 @@ export interface operations {
                 delimiter?: string | null;
             };
             header?: {
-                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
+                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) while the catalog has yet to complete or undo what the first request left unfinished, which takes it about 15 minutes: send it again under the same key. It is refused 409 (code 14) too where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
                 "Idempotency-Key"?: string | null;
             };
             path: {
@@ -22101,7 +22280,7 @@ export interface operations {
                 delimiter?: string | null;
             };
             header?: {
-                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
+                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) while the catalog has yet to complete or undo what the first request left unfinished, which takes it about 15 minutes: send it again under the same key. It is refused 409 (code 14) too where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
                 "Idempotency-Key"?: string | null;
                 "x-lance-originator"?: string | null;
                 /** @description The id of the run that writes, a UUID. */
@@ -22431,7 +22610,7 @@ export interface operations {
                 delimiter?: string | null;
             };
             header?: {
-                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
+                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) while the catalog has yet to complete or undo what the first request left unfinished, which takes it about 15 minutes: send it again under the same key. It is refused 409 (code 14) too where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
                 "Idempotency-Key"?: string | null;
             };
             path: {
@@ -22546,7 +22725,7 @@ export interface operations {
                 delimiter?: string | null;
             };
             header?: {
-                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
+                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) while the catalog has yet to complete or undo what the first request left unfinished, which takes it about 15 minutes: send it again under the same key. It is refused 409 (code 14) too where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
                 "Idempotency-Key"?: string | null;
                 "x-lance-originator"?: string | null;
             };
@@ -22653,7 +22832,7 @@ export interface operations {
                 delimiter?: string | null;
             };
             header?: {
-                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
+                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) while the catalog has yet to complete or undo what the first request left unfinished, which takes it about 15 minutes: send it again under the same key. It is refused 409 (code 14) too where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
                 "Idempotency-Key"?: string | null;
             };
             path: {
@@ -22865,7 +23044,7 @@ export interface operations {
                 delimiter?: string | null;
             };
             header?: {
-                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
+                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) while the catalog has yet to complete or undo what the first request left unfinished, which takes it about 15 minutes: send it again under the same key. It is refused 409 (code 14) too where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
                 "Idempotency-Key"?: string | null;
             };
             path: {
@@ -23594,7 +23773,7 @@ export interface operations {
                 delimiter?: string | null;
             };
             header?: {
-                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
+                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) while the catalog has yet to complete or undo what the first request left unfinished, which takes it about 15 minutes: send it again under the same key. It is refused 409 (code 14) too where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
                 "Idempotency-Key"?: string | null;
                 "x-lance-originator"?: string | null;
                 /** @description The id of the run that writes, a UUID. */
@@ -23720,7 +23899,7 @@ export interface operations {
                 delimiter?: string | null;
             };
             header?: {
-                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
+                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) while the catalog has yet to complete or undo what the first request left unfinished, which takes it about 15 minutes: send it again under the same key. It is refused 409 (code 14) too where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
                 "Idempotency-Key"?: string | null;
                 "x-lance-originator"?: string | null;
                 /** @description The id of the run that writes, a UUID. */
@@ -23938,7 +24117,7 @@ export interface operations {
                 delimiter?: string | null;
             };
             header?: {
-                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
+                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) while the catalog has yet to complete or undo what the first request left unfinished, which takes it about 15 minutes: send it again under the same key. It is refused 409 (code 14) too where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
                 "Idempotency-Key"?: string | null;
             };
             path: {
@@ -24053,7 +24232,7 @@ export interface operations {
                 delimiter?: string | null;
             };
             header?: {
-                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
+                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) while the catalog has yet to complete or undo what the first request left unfinished, which takes it about 15 minutes: send it again under the same key. It is refused 409 (code 14) too where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
                 "Idempotency-Key"?: string | null;
             };
             path: {
@@ -24168,7 +24347,7 @@ export interface operations {
                 delimiter?: string | null;
             };
             header?: {
-                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
+                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) while the catalog has yet to complete or undo what the first request left unfinished, which takes it about 15 minutes: send it again under the same key. It is refused 409 (code 14) too where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
                 "Idempotency-Key"?: string | null;
                 "x-lance-originator"?: string | null;
             };
@@ -25010,7 +25189,7 @@ export interface operations {
                 delimiter?: string | null;
             };
             header?: {
-                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
+                /** @description Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) while the catalog has yet to complete or undo what the first request left unfinished, which takes it about 15 minutes: send it again under the same key. It is refused 409 (code 14) too where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between. */
                 "Idempotency-Key"?: string | null;
                 "x-lance-originator"?: string | null;
             };

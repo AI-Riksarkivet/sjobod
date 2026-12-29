@@ -1,6 +1,6 @@
 """An object store that did not answer is told apart from one that refused, in the error of each client that reads it.
 
-An outage is answered 503, which a caller retries. Each pyarrow message is pyarrow 25.0.0's own, and each native or
+An outage is answered 503, which a caller retries. Each pyarrow message is pyarrow 27.0.0's own, and each native or
 flattened one pylance 14.0.3's.
 """
 

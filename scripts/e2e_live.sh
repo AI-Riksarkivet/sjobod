@@ -12,13 +12,11 @@ set -euo pipefail
 
 RELEASE="${RELEASE:-sjobod}"
 export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/k3s.yaml}"
-BIN="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/.localbin"
-export PATH="$BIN:$PATH"
+. "$(dirname "${BASH_SOURCE[0]}")/tools.sh"
 
 step() { printf '\n\033[1m>> %s\033[0m\n' "$*"; }
 fail() { printf '\033[31m!! %s\033[0m\n' "$*" >&2; exit 1; }
 
-command -v kubectl >/dev/null || fail "kubectl is not on PATH"
 kubectl get ns >/dev/null 2>&1 || fail "no reachable cluster (KUBECONFIG=$KUBECONFIG)"
 
 . "$(dirname "${BASH_SOURCE[0]}")/e2e_credentials.sh"
@@ -64,11 +62,10 @@ OIDC_AUDIENCE="$(kubectl get deploy "$RELEASE-catalog" -o jsonpath='{.spec.templ
 mint() { password_grant "http://$DEX/dex/token" "$DEX_CLIENT" "$DEX_SECRET" "openid email federated:id audience:server:client_id:$OIDC_AUDIENCE" "$1" password; }
 ALICE="$(mint alice@example.com)"
 [ -n "$ALICE" ] || fail "Dex issued no token for alice — is auth enabled and dex reachable at $DEX?"
-printf '   alice=%s…\n' "${ALICE:0:18}"
+echo "   alice is signed in"
 
-step "3/4 reading the estate's own secrets"
+step "3/4 minting the suites' store token"
 # The suites reach the store as an identity of their own, never with its root key pair.
-. "$(dirname "$0")/suites_store_token.sh"
 minted="$(suites_store_token "$RELEASE")" || fail "could not mint a store token for sjobod-e2e-suites (is deploy/values-e2e-suites.yaml in the release?)"
 keep store-token "$minted"
 keep token "$ALICE"

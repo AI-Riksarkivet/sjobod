@@ -56,7 +56,7 @@ in `CLAUDE.md`. Add a line when a trap costs a session, and delete one when the 
 - **The estate already has the tool.** twice in one day I rebuilt an instrument Sjöbod ships; its comment named the trap I then hit.
 - **Absence in a narrow search is not absence.** five wrong claims in a day from greps of the wrong place, form, region, query shape, or my own output; a one-overlay render is the same mistake.
 - **The environment is part of the measurement.** host-vs-container, default-vs-deployed, serial-vs-parallel, empty-vs-populated store; a check that reads a live system is data-dependent.
-- **An alert rule that passes promtool can still match nothing.** promtool judges series written by hand; read the expression back from a store that a real service exports to. GreptimeDB 1.1.1 drops a boolean metric attribute, so an attribute is text, `"true"` or `"false"`; met twice, on a purge counter and on the operator's gauge.
+- **An alert rule that passes promtool can still match nothing.** promtool judges series written by hand; read the expression back from a store that a real service exports to. GreptimeDB before 1.3.0 drops a boolean metric attribute, so an attribute is text, `"true"` or `"false"`; met twice, on a purge counter and on the operator's gauge.
 - **A mock that answers more than the door hides a read that asks for too little.** the console's mock sent a table's schema with every describe, where the catalog sends it only for `load_detailed_metadata=true`; 309 browser tests passed over an empty column list.
 - **An unrun lane rots silently.** 3 lanes outside CI absorbed 3 estate-wide changes in silence; a gate with no caller gates nothing. Checked by `scripts/every_e2e_suite_runs_in_a_lane.py` (`make lint`): every e2e marker is selected by a lane, or says `runs in no CI lane:` and why.
 - **A read-only prompt does not make an agent read-only.** subagents amended my commits and tried a live `kubectl delete`; a prompt is not a capability boundary.
@@ -69,7 +69,8 @@ in `CLAUDE.md`. Add a line when a trap costs a session, and delete one when the 
 - **A watch window must outlast the worst case.** LH-183 watcher expired 18 min before the recycle; capture `logs --previous` + pod JSON first when an event may have passed.
 - **A resume reruns everything after the first miss.** workflow resume is prefix-cached; one early interrupted item reran 14 skeptics; hand-author a continuation for only the missing items.
 - **Zero lines is not zero value.** chart renders and import-time values guard real behaviour with 0 run-phase lines; wave 1 deleted 12 such guards; red-check them before deleting.
-- **Helm leaves drift it did not make.** a 3-way merge never repairs an out-of-band change to an unchanged manifest; diff live objects against `helm get manifest` when a rolled pod fails on something its spec did not change.
+- **An upgrade puts back only what the chart renders.** `scripts/helm.sh` sets every rendered field again, also one changed by hand in an object whose manifest did not change; a field the chart does not render stays (Helm 4.3.3: a hand-set replica count went back to 1, a variable added with `kubectl set env` stayed). Diff live objects against `helm get manifest` when a rolled pod fails on something its spec did not change.
+- **A Service without a running pod may give no answer.** k3s since November 2026 (from 1.34.13, 1.35.10, 1.36.6 and 1.37.2 on) leaves a connection to it open until the client's own limit, where earlier releases refuse it at once (k3s-io/k3s#15115; measured 2026-12-28: refused after 1 s on 1.31.2, nothing in 8 s on 1.36.8). Never read "nobody serves" from a failed connection, and give each try of a wait a time limit.
 - **A terminating pod still answers.** wait until the pod is GONE before a fault injection; read the replacement by name after a rollout; assert the path, not just the end state.
 - **Check the clock before a timestamp.** read `date -u` in the step that writes any time; helm/kubectl print local CEST (UTC+2), twice misstamped the Ledger 2026-10-04.
 - **An fsGroup also locks the SA token.** 2026-10-10: fsGroup re-owns the projected token 0640; a privilege-dropping server cannot read it (broke ESO via OpenBao, rev 293); prefer per-volume 0444; fix every 0400 mount at once.
@@ -78,7 +79,7 @@ in `CLAUDE.md`. Add a line when a trap costs a session, and delete one when the 
 - **A Dagger lane uploads the whole host tree.** `+defaultPath="/"` sends ~15 GB here and looks hung for 30+ min; run lanes with --src a clean `git ls-files` copy.
 - **Build the local loop before the CI round.** 2026-10-12: seven blind 30-40 min CI rounds; a local Dagger k3s found the cause in minutes; reproduce first.
 - **The node runs out of inotify before memory.** 2026-10-14: root held 127 of 128 instances (one per container, the containerd shim OOM watch); the Dagger engine dnsmasq exited 5 and builds died on DNS; `make k3s-install` sets 8192.
-- **A RustFS admin route refuses a bare `?`.** a call with an empty query string answers 400 "failed to decode query"; send no `?` when there are no parameters (`scripts/rustfs_admin.py`, XC-083, found against a real RustFS 1.0.3, 2026-10-18).
+- **A RustFS admin route refuses a bare `?`.** a call with an empty query string answers 400 "failed to decode query"; send no `?` when there are no parameters (`catalog.object_store`, XC-083, found against a real RustFS 1.0.3, 2026-10-18).
 - **A new required store field restarts the first pods.** a pod that boots before the dev seed writes the field fails closed until the seed lands (4 restarts, about 2 min, rev 32); the old pods serve meanwhile, so read the previous log before calling it a fault.
 - **A port-forward hides a keep-alive close.** a server's close of an idle connection reaches the client only as its next request fails (`RemoteDisconnected`, XC-094 on the kind lane, 2026-10-17; again 2026-10-18, a scratch tenant's teardown after 7-8.5 s idle); every e2e client closes each request (`byo_scenario.CLOSE_EACH_REQUEST`), since a POST must not be retried.
 - **natscli will not edit a key-value bucket's stream without a terminal.** `nats stream edit KV_<bucket> --config -f`
@@ -88,8 +89,8 @@ in `CLAUDE.md`. Add a line when a trap costs a session, and delete one when the 
 - **An empty JetStream stream has no sequence 0.** a fresh stream reports 0 at both ends and a get of sequence 0 answers 400; read by sequence only while `messages` > 0 (XC-094, 2026-10-17).
 - **A route that comes back refuses a stream copied to every server for up to 10 s.** On the route's first connection
   the JetStream metadata leader forgets that peer's config and stats until the peer's next STATSZ, sent every 10 s, and
-  placing a stream on every server answers 10005 `peer offline` until then (nats-server 2.15.2 `route.go` and
-  `selectPeerGroup`; measured 2026-11-25: 0 to 10.1 s over seven trials). The stream Job rides it out on Kubernetes'
+  placing a stream on every server answers 10005 `peer offline` until then (nats-server 2.15.4 `route.go` and
+  `selectPeerGroup`; measured 2026-12-27: 0.1 to 10.6 s over eight trials). The stream Job rides it out on Kubernetes'
   back-off; a run that retries at once falls inside it, so the nats-auth rig waits as Kubernetes does (`JOB_BACKOFF`).
 - **A stock client may decline a spec op itself.** pylance's `RestNamespace` implements 51 of the 54: `UpdateFieldMetadata`, `BatchCreateTableVersions` and `BatchCommitTables` fall to the base class, which answers code 0 and sends nothing; a probe read that as the catalog declining (XC-092, 2026-10-17). Drive those through `lance_namespace_urllib3_client`.
 - **A namespace and a table share an id.** the `dir` backend keeps one object-id space, so a table created at a child namespace's id answers 409 code 14 ("concurrently created"), not TableAlreadyExists (XC-092, 2026-10-17).
@@ -117,7 +118,7 @@ in `CLAUDE.md`. Add a line when a trap costs a session, and delete one when the 
   push for two days. RustFS 1.0.1 and 1.0.3 take the same write: run Sjöbod's own writer against the pinned and a current
   release before changing Sjöbod (XC-033, 2026-10-17; XC-163, 2026-10-18).
 - **A dev-mode OpenBao prints its root token to its log.** `server -dev` writes `Root Token:` and `Unseal Key:` to stdout
-  even with `-dev-root-token-id` (openbao 2.2.0 `command/server.go:2720,2732`), so any log reader holds the store; an
+  even with `-dev-root-token-id` (openbao 2.7.4 `internal/command/server.go:2968,2981`), so any log reader holds the store; an
   in-memory server from a config file starts uninitialized and logs only that a root token was generated (XC-165,
   measured 2026-10-18).
 - **A Lance table's history is paid for on every open.** On an S3 store Lance lists `_versions/` to find the latest

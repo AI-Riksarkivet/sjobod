@@ -76,7 +76,7 @@ func releaseChartNamed(name string) (releaseChart, error) {
 
 const (
 	// cosignImage signs and verifies a release, so it is pinned by digest: a tag can be moved.
-	cosignImage = "ghcr.io/sigstore/cosign/cosign:v3.1.4@sha256:0f06154836d2de34f887a5c273506d52ca43edaa1d9e53e6510fa78a48f69c2d"
+	cosignImage = "ghcr.io/sigstore/cosign/cosign:v3.1.7@sha256:14c59b6bf8c81a92558aef3628978860e0ca4997797cff8d1bb363d61266134d"
 	// releaseIssuer is GitHub Actions' OIDC issuer, which a release's signing certificate names.
 	releaseIssuer = "https://token.actions.githubusercontent.com"
 	// releaseScanSeverity are the severities no fixable finding in a release image may have. Trivy rates a Debian LTS
@@ -252,7 +252,7 @@ func (m *Sjobod) Publish(
 			sboms[ref] = m.sbomContainer(dag.Container(dagger.ContainerOpts{Platform: platform}).WithRegistryAuth(host, username, password).From(ref), image.name)
 		}
 	}
-	published, err := signer.publishRelease(ctx, withRegistryLogin(withRenderableChart(m.base(src)), host, username, password), registry, version, children, sboms)
+	published, err := signer.publishRelease(ctx, withRegistryLogin(m.base(src).With(withRenderableChart(src)), host, username, password), registry, version, children, sboms)
 	if err != nil {
 		return "", err
 	}
@@ -726,7 +726,7 @@ func (m *Sjobod) ReleaseDryRun(
 		fmt.Fprintf(&report, "image  %s  passed the scan gate (no fixable %s), signed and its SBOM attested, both verified\n", ref, releaseScanSeverity)
 	}
 
-	charts, err := signer.publishCharts(ctx, withRenderableChart(m.base(src)).WithServiceBinding("sjobod-registry", registry), dryRunRegistry, version, digests, "--plain-http")
+	charts, err := signer.publishCharts(ctx, m.base(src).With(withRenderableChart(src)).WithServiceBinding("sjobod-registry", registry), dryRunRegistry, version, digests, "--plain-http")
 	if err != nil {
 		return "", err
 	}
@@ -798,7 +798,7 @@ func (m *Sjobod) ReleaseHandoff(
 	if err != nil {
 		return "", err
 	}
-	fetcher := withCrane(withRenderableChart(m.base(src))).WithServiceBinding("sjobod-registry", registry)
+	fetcher := withCrane(m.base(src).With(withRenderableChart(src))).WithServiceBinding("sjobod-registry", registry)
 
 	var report strings.Builder
 	pushed := make([]string, 0, len(releaseImages)*len(releasePlatforms))
@@ -1166,7 +1166,7 @@ func (m *Sjobod) Lakehouse(
 	}
 	run := time.Now().UTC().Format(time.RFC3339Nano)
 	release := releaseSigner{cosign: cosign(nil), verify: []string{"--certificate-identity", releaseIdentity(repository, version), "--certificate-oidc-issuer", releaseIssuer}}
-	fetcher := withCrane(withRenderableChart(m.tools(src)))
+	fetcher := withCrane(m.tools(src).With(withRenderableChart(src)))
 	archive, err := release.verifiedChart(ctx, fetcher, chartRef, version)
 	if err != nil {
 		return nil, err
@@ -1202,7 +1202,7 @@ func (m *Sjobod) Lakehouse(
 	if err != nil {
 		return nil, fmt.Errorf("starting the cluster: %w", err)
 	}
-	cluster := installer(tool, k3s, kubeconfig, run)
+	cluster := installer(src, tool, k3s, kubeconfig, run)
 	// The session's registry holds the catalog image alone, so the console is off.
 	install := cluster.WithEnvVariable("CHART", lakehouseChart).WithEnvVariable("CONSOLE_ENABLED", "false")
 	if values != nil {

@@ -35,7 +35,7 @@ authorization is the implementation's.
   longer one of its own.
 - An install from git grants no client anything.
 
-## Considered options
+## Alternatives considered
 
 - **Refuse the whole call 403 when one asked object lies outside the scope:** a client reads a 403 as "this service may not ask"
   and fails every gate closed, so one foreign or dropped table in a batch would take a scoped client down. A 403 beside a

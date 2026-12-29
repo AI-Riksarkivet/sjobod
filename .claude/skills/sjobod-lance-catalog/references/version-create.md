@@ -48,20 +48,36 @@ The judge checks:
   `sjobod.*` metadata unchanged, judged by Lance field id so a rename keeps a label (by path for an Overwrite, whose
   ids Lance mints by position);
 - no `lance.auto_cleanup.*` and no change to `sjobod.*` config;
+- no `lance-encoding:*` key added or changed to a value Lance cannot honour, and no `lance-encoding:structural-encoding`
+  added or changed at all;
+- no field with `lance-encoding:packed` or `packed` (`encoding.PACKED_KEYS`), whatever its value and also when the
+  followed version had it, so a branch or an older version that holds a packed struct takes only a write of rows or
+  columns that leaves no field with the key: a drop of the column, an Overwrite (at the catalog's own doors `create` with
+  `mode=Overwrite`, since `insert` with `mode=overwrite` keeps the key and is refused), or taking the key away
+  from a struct that no file holds packed. Lance cannot read a packed file without the key, so over one the key stays,
+  whatever its value: Lance refuses to take it away at 2.1 and later, and `encoding.require_no_new_invalid_encoding` does
+  for 2.0 files, which Lance would let through. A commit that also replaces every packed file may take it away at 2.0; at
+  2.1 and later `managed_versions._refuse_an_emptied_column` refuses that too, since a packed file names the struct's own
+  field id and an unpacked one does not. The catalog's own doors judge the same, a plain insert before Lance
+  commits it (`tables.writes._append`). A branch create and a hidden branch's restore keep a version as it is and are not judged;
 - feature flags the commit adds;
 - the base list unchanged and sanctioned, and no added file through a base;
 - a new fragment naming a held file, no file, or (on an Append) an overlay, a deletion file or row ids below the
   table's `next_row_id`;
 - each added file well formed, present at its declared size and agreeing with its footer, at the table's file version
-  (`client_fragments`; a struct may be held in part, and a JSON column is stored as `large_binary` marked
-  `lance.json`);
+  (`client_fragments`; a struct may be held in part but never packed, and a JSON column is stored as `large_binary`
+  marked `lance.json`);
 - each held file as the followed version describes it, a field id at most replaced by `-2`
   (`managed_versions._refuse_changed_held_files`, never by its footer, which keeps the columns it was written under),
   with its stable row ids and every column its files held;
 - the versions each row says it was created and last updated at (`row_versions`);
 - the id counters, which rise by no more than the commit adds (`managed_versions._refuse_false_counters`);
-- an added file's columns under the names of the version its writer opened, at most 100 back
-  (`_versions_a_late_writer_opened`);
+- an added file's columns under the names of the version its writer opened, among the 100 up to the one its transaction
+  read (`_versions_a_late_writer_opened`). Lance gives a dropped column's field id to the next one added and rebases an
+  append over both (pylance 15.0.0), so a file written under older names is refused 409 code 14 where one of its ids was
+  missing from a version since, such a version does not open, or there are more than 1,000 of them (`_versions_since`,
+  one manifest read each); a rename keeps the id and passes, and an id that now belongs to a column of another type is
+  refused 400 code 13;
 - a field id the commit brings in that a held file still carries (a dropped column's), and a field turned not nullable
   over a null;
 - another deletion file than the fragment had, by the rows it deletes and the number the fragment states;
@@ -71,10 +87,16 @@ The judge checks:
   described, whose bitmap gains only a new fragment of rows it covered and keeps none where the commit writes the
   indexed column anew (`held_indices`), and a new index with its files, except a vector index covering no fragment,
   which Lance writes until there is enough to train on;
+- no index the followed version did not have, by name, that Lance misreads (`catalog.services.misread_indices`: FM over a
+  nullable field, a field of type null, a field beneath a column named `null` in any case; `alter_columns` judges the
+  same);
+- an `UpdateConfig` planned on an older version: a replacement of config or metadata that has changed since, or a field's
+  metadata where the field's id names another field now, is refused (`managed_versions._refuse_a_stale_metadata_update`);
 - what a new index's files hold is not judged, so whoever may commit an index can hide rows from the queries that use
   it;
 - blob sidecars against the table's recorded external bases, every descriptor wherever its blob field lies beneath a
-  Struct, List or LargeList;
+  Struct, List or LargeList, also one that an extension type wraps (`core.arrow_fields`, by which the catalog's
+  checks of a schema descend; `lakehouse.arrow_ipc` judges a request's stream with a walk of its own);
 - the primary key across new rows and carried rows (`primary_keys.refuse_repeats_in_version`, across every row when
   the commit names another key, over at most `MOST_ROWS_A_KEY_IS_NAMED_OVER` rows; every catalog door's commit meets
   it too, in `tables.commits.commit_stamped`);

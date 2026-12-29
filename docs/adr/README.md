@@ -4,6 +4,11 @@ One file per decision, `NNNN-<slug>.md`, numbered in the order the decisions wer
 code and docs cite a permanent record. A title keeps the label a decision was first cited by (`P1.1`, `#38b`, `#3-A`, …),
 and the table below finds a record by it.
 
+A record is made of these parts, in this order: the `**Status:**` line; `## Context`, what forced the decision, with what was
+measured; `## Decision`; `## Consequences`, what it costs and what follows from it; and `## Alternatives considered`, each
+with the reason it was not taken, where there were any. The oldest records are shorter and hold the decision and its reason
+under bold words in place of headings.
+
 A new decision is a new file with the next number. A record a later decision changes in part is corrected in place and
 names that decision. A record a later decision replaces whole, or whose subject has left this repository, is deleted: its
 row stays, with the reason and the last commit that holds it.
@@ -121,7 +126,7 @@ history at `64ef118a9`, the last commit that holds every client.
 | 0110 | R4, R25 | Serialization is a projection from gold, served by its own service (R4, R25, 2026-07-24) | deleted: its subject left this repository (last in 00ac8e85f) |
 | 0111 | R26 | Gold carries its lineage as a JSONB column (R26, 2026-07-28) | deleted: superseded by 0156 (last in 00ac8e85f) |
 | [0114](0114-lance-ns-s-frontend-toolchain-and-zone-directory-win-r10-r11.md) | R10, R11 | lance-ns's frontend toolchain and zone directory win (R10, R11, 2026-07-27) | amended |
-| [0115](0115-dagger-tracks-the-newest-release-r12-2026-07-27.md) | R12 | Dagger tracks the newest release (R12, 2026-07-27) | accepted |
+| [0115](0115-dagger-tracks-the-newest-release-r12-2026-07-27.md) | R12 | Dagger tracks the newest release (R12, 2026-07-27) | amended |
 | [0116](0116-the-otel-collector-is-the-only-log-shipper-r13-2026-07-27.md) | R13 | The OTel Collector is the only log shipper (R13, 2026-07-27) | amended |
 | 0117 | merge decision 4, R14 | nginx is retired, and the FastAPI gateway is the in-cluster edge (merge decision 4, R14, 2026-07-24) | deleted: superseded by 0165 (last in 00ac8e85f) |
 | 0118 | R19 | common merges into service-kit (R19, 2026-07-27) | deleted: superseded by 0195 (last in 00ac8e85f) |
@@ -156,7 +161,7 @@ history at `64ef118a9`, the last commit that holds every client.
 | [0153](0153-the-app-chart-is-the-product.md) | XC-085 | The app chart is the product; operators, compute and observability are prerequisites (2026-10-11) | amended |
 | [0154](0154-the-lakehouse-runs-no-ingest-and-no-workflow-engine.md) | LH-461 | The lakehouse runs no ingest and no workflow engine; data enters through the catalog's namespace doors (2026-10-12) | accepted |
 | [0155](0155-the-medallion-is-tier-governance-in-the-catalog.md) | LH-461 | Write governance is in the catalog's write path; the lakehouse runs no stage, no training and no engine (2026-10-12) | amended |
-| [0156](0156-the-audit-grilling-amends-0155.md) | LH-464 | Provenance travels in the spec's Context, and one judge decides every write (2026-10-12) | amended |
+| [0156](0156-provenance-travels-in-the-specs-context-and-one-judge-decides-every-write.md) | LH-464 | Provenance travels in the spec's Context, and one judge decides every write (2026-10-12) | amended |
 | [0157](0157-stock-clients-commit-through-managed-versioning.md) | C3 | Stock clients commit through managed versioning (2026-10-12) | amended |
 | 0158 | LH-468 | Provenance is a Sjöbod service; the lineage graph is bring-your-own | deleted: superseded by 0231 (last in 00ac8e85f) |
 | [0159](0159-four-owner-rulings-recorded-from-agent-memory.md) | LH-063 | A table writer writes every branch of it (2026-10-12) | amended |
@@ -242,3 +247,4 @@ history at `64ef118a9`, the last commit that holds every client.
 | [0239](0239-the-doors-that-read-or-rewrite-rows-run-in-pods-of-their-own.md) | LH-648 | The doors that read or rewrite rows run in pods of their own (2026-12-25) | accepted |
 | [0240](0240-a-grant-shows-its-holder-the-project-around-it-and-who-wrote-its-tables.md) | owner | A grant shows its holder the project around it, and who wrote its tables (2026-12-26) | accepted |
 | [0241](0241-the-product-is-called-sjobod.md) | owner | The product is called Sjöbod (2026-12-26) | accepted |
+| [0242](0242-mise-holds-the-version-of-every-command-line-tool.md) | owner | mise holds the version of every command-line tool (2026-12-27) | accepted |

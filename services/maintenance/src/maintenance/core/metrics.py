@@ -134,7 +134,7 @@ def create_signature_refused_series() -> None:
     """Create every door and reason series of the refused count at 0.
 
     Call it after `opentelemetry-instrument` has installed the MeterProvider: an add made before then is dropped
-    (opentelemetry-sdk 1.44.0).
+    (opentelemetry-sdk 1.46.2).
     """
     for door in get_args(SignatureDoor.__value__):
         for reason in get_args(RefusalReason.__value__):
@@ -168,7 +168,7 @@ def record_trash_purge(
 
     Every point carries `dry_run`, since a preview counts its refusals as a real run does.
     """
-    # A string: GreptimeDB v1.1.1 drops a boolean attribute, which would merge the two series.
+    # A string: GreptimeDB before 1.3.0 drops a boolean attribute, which would merge the two series.
     attributes = {"lance.maintenance.dry_run": "true" if dry_run else "false"}
     planned_by_kind = planned_by_kind or {}
     for kind in _KINDS:

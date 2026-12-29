@@ -43,7 +43,7 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-#: JetStream's error codes for a publish that expects an empty subject and finds a message there (nats-server 2.15.2). A
+#: JetStream's error codes for a publish that expects an empty subject and finds a message there (nats-server 2.15.4). A
 #: replicated stream answers 10164 while another publish on the subject is still being agreed.
 _HELD_ALREADY: Final = frozenset({10071, 10164})
 _EXPECT_NOTHING: Final = frozendict({"Nats-Expected-Last-Subject-Sequence": "0"})
@@ -450,7 +450,7 @@ class TaskQueue:
         stream = TASKS_STREAM if area == "task" else SCHEDULES_STREAM
         prefix = f"maintenance.{area}.{kind}."
         found: set[str] = set()
-        # One answer names at most 100,000 subjects (nats-server 2.15.2).
+        # One answer names at most 100,000 subjects (nats-server 2.15.4).
         while True:
             page = await self._api(f"$JS.API.STREAM.INFO.{stream}", {"subjects_filter": f"{prefix}*", "offset": len(found)}, _SubjectsPage)
             before = len(found)

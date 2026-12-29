@@ -171,8 +171,11 @@ async def search_page(session: AsyncSession, wanted: TableSearch, *, after: Sear
     ]
 
 
-async def settled_by_name(session: AsyncSession, names: Collection[str]) -> dict[str, TableRow]:
-    """The table each of `names` names, by name, where exactly one standing row holds it and owes no step."""
+async def settled_by_name(session: AsyncSession, names: Collection[str]) -> dict[str, TableRow | None]:
+    """The table each of `names` names, by name, or `None` where its row owes a step or two standing rows hold the name.
+
+    A name no standing row holds is left out.
+    """
     rows = await session.exec(
         select(GovernedObjectRow).where(
             col(GovernedObjectRow.kind) == literal_column("'table'"),
@@ -183,7 +186,7 @@ async def settled_by_name(session: AsyncSession, names: Collection[str]) -> dict
     held: dict[str, list[TableRow]] = {}
     for found in map(table_row, rows):
         held.setdefault(found.name, []).append(found)
-    return {name: standing[0] for name, standing in held.items() if len(standing) == 1 and standing[0].owed_step is None}
+    return {name: standing[0] if len(standing) == 1 and standing[0].owed_step is None else None for name, standing in held.items()}
 
 
 class Beneath(BaseModel):

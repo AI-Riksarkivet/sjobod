@@ -37,8 +37,9 @@ spec:
         - name: registry
           image: {{ .Values.image }}
           env:
-            # `make registry-gc` deletes tags through the API, which the registry refuses without this.
-            - { name: REGISTRY_STORAGE_DELETE_ENABLED, value: "true" }
+            # The image's own settings serve profiles and metrics to anyone on port 5001, and log at debug level.
+            - { name: REGISTRY_HTTP_DEBUG_ADDR, value: "" }
+            - { name: REGISTRY_LOG_LEVEL, value: info }
           ports:
             # k3s pulls from localhost and the Dagger engine pushes to the bridge's address, both on the node's own port.
             - { containerPort: 5000, hostPort: {{ .Values.port }}, protocol: TCP }

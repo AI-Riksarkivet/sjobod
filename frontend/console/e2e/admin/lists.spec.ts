@@ -188,7 +188,9 @@ test('the filters behind one button narrow the tables by label and namespace, an
 	page,
 }) => {
 	await seed(page, {
-		'GET /management/v1/tables': { tables: ['acme$raw$a', 'acme$raw$b', 'acme$gold$c'] },
+		'GET /management/v1/tables': {
+			tables: ['acme$Zone$d', 'acme$raw$a', 'acme$raw$b', 'acme$gold$c'],
+		},
 	});
 	await seedLabels(page);
 	await page.goto('/projects/acme/tables');
@@ -210,12 +212,12 @@ test('the filters behind one button narrow the tables by label and namespace, an
 	// Two picks of one filter widen it; a pick of another narrows it.
 	await labels.getByRole('checkbox', { name: 'owner' }).click();
 	await expect(row('c')).toBeVisible();
-	await menu
-		.getByRole('group', { name: 'Namespace' })
-		.getByRole('checkbox', { name: 'raw' })
-		.click();
+	const namespaces = menu.getByRole('group', { name: 'Namespace' }).getByRole('checkbox');
+	for (const [i, name] of ['gold', 'raw', 'Zone'].entries())
+		await expect(namespaces.nth(i)).toHaveAccessibleName(name);
+	await namespaces.nth(1).click();
 	await expect(row('c')).toHaveCount(0);
-	await expect(page.getByTestId('list-count')).toHaveText('1 of 3 tables');
+	await expect(page.getByTestId('list-count')).toHaveText('1 of 4 tables');
 	await page.keyboard.press('Escape');
 
 	const chips = page.getByRole('list', { name: 'Filters' }).getByRole('listitem');
@@ -238,7 +240,7 @@ test('the filters behind one button narrow the tables by label and namespace, an
 	await expect(menu.getByRole('checkbox', { name: 'gold' })).toBeVisible();
 	await expect(page.getByTestId('list-count')).toHaveCount(0);
 	answer();
-	await expect(page.getByTestId('list-count')).toHaveText('2 of 3 tables');
+	await expect(page.getByTestId('list-count')).toHaveText('2 of 4 tables');
 
 	// From an old link, for a label that nothing carries and a namespace that has lost its tables.
 	await seed(page, { 'GET /management/v1/tables': { tables: ['acme$gold$c'] } });

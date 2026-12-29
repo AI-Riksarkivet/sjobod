@@ -1,15 +1,16 @@
-# Triage Labels
+# Triage labels
 
-The skills speak in terms of five canonical triage roles. This file maps those roles to the actual label strings used in this repo's issue tracker.
+Triage (`issue-tracker.md` § Triage) gives an issue one state and one category. Each label is the word itself.
 
-| Label in mattpocock/skills | Label in our tracker | Meaning                                  |
-| -------------------------- | -------------------- | ---------------------------------------- |
-| `needs-triage`             | `needs-triage`       | Maintainer needs to evaluate this issue  |
-| `needs-info`               | `needs-info`         | Waiting on reporter for more information |
-| `ready-for-agent`          | `ready-for-agent`    | Fully specified, ready for an AFK agent  |
-| `ready-for-human`          | `ready-for-human`    | Requires human implementation            |
-| `wontfix`                  | `wontfix`            | Will not be actioned                     |
+| Label | Meaning |
+| --- | --- |
+| `needs-triage` | The owner has yet to judge this issue |
+| `needs-info` | It waits for its reporter, or for a decision of the owner |
+| `ready-for-agent` | Fully specified: an agent can work it without asking |
+| `ready-for-human` | It needs a person, or something outside this repository |
+| `wontfix` | Judged, and not going to be done |
+| `bug` | Category: something is broken |
+| `enhancement` | Category: something new, or better than before |
 
-When a skill mentions a role (e.g. "apply the AFK-ready triage label"), use the corresponding label string from this table.
-
-Edit the right-hand column to match whatever vocabulary you actually use.
+`parked` stands beside these: found, not admitted by the owner, uncounted and unscheduled. `duplicate` is a row closed in
+favour of the one its comment names.

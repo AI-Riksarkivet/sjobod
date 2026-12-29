@@ -21,6 +21,10 @@ from lakehouse.governed import fga_ids
 LEASE = request_lease.LEASE
 
 
+class DropAtWorkError(Exception):
+    """A request is still changing the object, so whether the filed change landed cannot be told yet."""
+
+
 class _Evidence(BaseModel):
     """What the store shows once a change has landed.
 

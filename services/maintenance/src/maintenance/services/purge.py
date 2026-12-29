@@ -416,7 +416,7 @@ def delete_location(
     as the table's row holds it. `before_each_delete` is called before each request that deletes, and can stop the delete
     by raising.
 
-    Objects are deleted by key. pyarrow's directory delete writes a marker object at the parent (pyarrow 25.0.0), which the
+    Objects are deleted by key. pyarrow's directory delete writes a marker object at the parent (pyarrow 27.0.0), which the
     session vended for this record may not do.
 
     Raises:

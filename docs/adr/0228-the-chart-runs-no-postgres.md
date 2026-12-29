@@ -31,7 +31,7 @@ maintain. Owner: "The database is managed by the plattform team".
 - The development Postgres is not durable. Losing its volume loses the grants made at the doors; the catalog converges the declared
   ones again.
 
-## Considered options
+## Alternatives considered
 
 - **An optional bundled Postgres subchart, called not production ready:** a second way to run what the platform already runs. Sjöbod
   packages its database as it does its secret store, object store, bus and identity provider.

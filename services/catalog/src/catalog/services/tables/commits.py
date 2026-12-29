@@ -89,6 +89,10 @@ _RETRY_WAIT_SECONDS: Final = 0.05
 _RETRY_WAIT_CAP_SECONDS: Final = 0.4
 
 
+#: Checks an attempt from the version it was planned on and the version it staged, and raises to refuse it.
+type StagedJudge = Callable[[lance.LanceDataset, lance.LanceDataset], None]
+
+
 def _turn_for_the_next_attempt(table: table_claims.DoorTable, ref: str | None, held: ExitStack, *, turn: str | None, attempt: int) -> str | None:
     """After a lost race, take the branch's turn if the commit does not have it, and return it. It is held until `held` ends.
 
@@ -113,6 +117,7 @@ def commit_stamped[T](
     branch: str | None = None,
     opened: lance.LanceDataset | None = None,
     fence: KeyFence | None = None,
+    judge: StagedJudge | None = None,
 ) -> Landed[T]:
     """Commit a planned transaction with extra transaction properties.
 
@@ -134,6 +139,7 @@ def commit_stamped[T](
         branch: The branch to commit to, or `None` for main.
         opened: The dataset, if the caller has it open. The first plan uses it.
         fence: Finds a commit that an earlier request with the same idempotency key has made.
+        judge: Checks each attempt before it is committed. What it raises refuses the commit.
 
     Raises:
         CommittedUnderKey: An earlier request with the same key has committed this write.
@@ -145,7 +151,7 @@ def commit_stamped[T](
         InvalidTableStateError: The commit breaks the table's data contract.
         ServiceUnavailableError: The object store or the database did not answer.
     """
-    return _land(_stamped_commit(table, so, properties, branch=branch), plan, opened=opened, fence=fence)
+    return _land(_stamped_commit(table, so, properties, branch=branch, judge=judge), plan, opened=opened, fence=fence)
 
 
 def commit_stamped_keeping_labels[T](
@@ -156,6 +162,7 @@ def commit_stamped_keeping_labels[T](
     plan: Callable[[lance.LanceDataset], tuple[Transaction, T]],
     branch: str | None = None,
     opened: lance.LanceDataset | None = None,
+    judge: StagedJudge | None = None,
 ) -> Landed[T]:
     """Do what `commit_stamped` does, and refuse a commit that removes or changes the `sjobod.*` metadata of a column.
 
@@ -165,12 +172,14 @@ def commit_stamped_keeping_labels[T](
     Raises:
         InvalidInputError: The commit changes such metadata, or `commit_stamped` refuses it.
     """
-    commit = _stamped_commit(table, so, properties, branch=branch).model_copy(update={"keeps_labels": True})
+    commit = _stamped_commit(table, so, properties, branch=branch, judge=judge).model_copy(update={"keeps_labels": True})
     return _land(commit, plan, opened=opened)
 
 
-def _stamped_commit(table: table_claims.DoorTable, so: StorageOptions, properties: dict[str, str], *, branch: str | None) -> _StampedCommit:
-    return _StampedCommit(table=table, so=so, properties=properties, ref=recorded_branch(branch), author=properties.get(AUTHOR_PROPERTY))
+def _stamped_commit(
+    table: table_claims.DoorTable, so: StorageOptions, properties: dict[str, str], *, branch: str | None, judge: StagedJudge | None
+) -> _StampedCommit:
+    return _StampedCommit(table=table, so=so, properties=properties, ref=recorded_branch(branch), author=properties.get(AUTHOR_PROPERTY), judge=judge)
 
 
 def _land[T](
@@ -287,6 +296,8 @@ class _StampedCommit(BaseModel):
     author: str | None
     #: Whether to refuse a commit that changes a column's `sjobod.*` metadata.
     keeps_labels: bool = False
+    #: The operation's own check of an attempt, called before any other.
+    judge: StagedJudge | None = None
 
     @property
     def operation(self) -> str:
@@ -472,7 +483,9 @@ def _commit_detached(commit: _StampedCommit, dataset: lance.LanceDataset, transa
 
 
 def _judge_attempt(commit: _StampedCommit, attempt: _Attempt) -> None:
-    """Refuse a commit with a lost label, a bad encoding, a repeated primary key or a broken data contract."""
+    """Refuse a commit that its own check refuses, or with a lost label, a bad encoding, a repeated primary key or a broken data contract."""
+    if commit.judge is not None:
+        commit.judge(attempt.dataset, attempt.detached)
     if commit.keeps_labels:
         _refuse_a_lost_label(attempt.dataset, attempt.detached)
     encoding.require_no_new_invalid_encoding(attempt.dataset, attempt.detached)
@@ -567,12 +580,12 @@ def _read_attempt_files(
 ) -> CommittedFiles | None:
     """List the files that a refused attempt added, or return `None` where they cannot be read.
 
-    That is a store that does not answer, or a schema pyarrow cannot make, such as a blob type on bytes. An error here
-    would hide why the attempt was refused.
+    That is a store that does not answer, or a schema pyarrow cannot make, such as a blob type on bytes or a map without
+    its value. An error here would hide why the attempt was refused.
     """
     try:
         return committed_files.added(before, after, table_location=table.location, branch=branch, so=so, transaction=transaction)
-    except (OSError, TypeError) as exc:
+    except (OSError, TypeError, pa.ArrowInvalid) as exc:
         log.warning("commit_attempt_files_unread", extra={"table": table.segments, "transaction": transaction.uuid, "error": str(exc)[:300]})
         return None
 

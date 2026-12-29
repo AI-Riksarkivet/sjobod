@@ -378,7 +378,7 @@ func warehouseGranted(_ context.Context, o client.Object) []reconcile.Request {
 		return nil
 	}
 
-	return []reconcile.Request{{NamespacedName: client.ObjectKey{Namespace: grant.Namespace, Name: warehouseNamed(grant.Spec.Target)}}}
+	return []reconcile.Request{{Namespace: grant.Namespace, Name: warehouseNamed(grant.Spec.Target)}}
 }
 
 // sameID are the other resources that declare the warehouse o declares.

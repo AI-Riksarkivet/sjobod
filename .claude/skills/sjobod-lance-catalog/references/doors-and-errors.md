@@ -145,11 +145,25 @@ large values and build of them is held to the request's budget: where Lance pick
 `add_columns`, an erasure) by `rows_a_batch_building`, which answers the batch and refuses where one row a batch does
 not fit (400).
 
+SQL that pylance 15.0.0 answers as something else than it says is refused 400 there too, one call a door with the columns
+it names (`catalog.core.expression_meaning.refuse_misread_expressions`; a merge's are `merge_schema`'s). The forms, their
+right spelling and what is let through are in `docs/API.md`. Beside a type Lance misreads, the module takes only the shapes
+measured to be right and refuses the rest; a shape is added there once it is measured. A new door that takes a caller's SQL calls both. The catalog's
+own SQL does not pass through it: `erasure_columns` joins a predicate's copies with OR. The module goes with the upgrade to
+the first release that holds the fixes, all of them in v17.0.0-beta.6.
+
+## A change Lance would misread is refused
+
+What the request and the table's schema tell is refused (400) before Lance runs: a merge's key, and rows that hold only
+part of a struct (`tables.merge_judge`). Where only the stored rows tell, as at the column doors (`tables.schema`), the
+door passes `judge` to `tables.commits.commit_stamped`, which calls it with the version followed and the staged one before
+the finalize; a refusal leaves the table as it was.
+
 ## 503, 429 and Retry-After
 
 Every raised 503 (code 17) is answered with `Retry-After: 5` and the detail "Service Unavailable" (a 5xx's redacted
 detail is its status in words), the catalog's database's outage among them (ADR 0230 §12), and every raised
-`ThrottlingError` (429, code 21: the commit feed's seats, `catalog.api.load_shed.Seats`) with `Retry-After: 1`
+`ThrottlingError` (429, code 21: the commit feed's seats and the queue for many tables' figures, `catalog.api.load_shed`) with `Retry-After: 1`
 (`ns_errors._HEADERS`). A refusal whose `Retry-After` window differs from its status's (maintenance mode, the signing
 gate) is built, with `envelope.problem_response`, and one answered in a pure-ASGI layer before the app's handlers (the
 write shed) with `envelope.send_problem`; a request past its deadline is answered 503 with none.
@@ -235,8 +249,10 @@ there or nothing was intended; the recoverable drop, whose row carries the id th
 release refuses while a filing on the object stands, so no purge ends a row before its drop is told; a table's create
 (not Overwrite), declare, register, undrop, rename and deregister and a namespace's create and undrop are judged too,
 a create on the uuid it minted before it wrote and passes to `creation.create_table`, landed once the name resolves,
-written, to it) or `"unknown"` (refused 409 code 14, the claim kept: restore, an undrop still owed, which the catalog
-may take back, a create with mode=Overwrite, a namespace's drop, a project's and a warehouse's delete).
+written, to it) or `"unknown"` (refused 409 code 14, the claim kept: restore, a create with mode=Overwrite, a
+namespace's drop, a project's and a warehouse's delete). Where the lost attempt's row still owes its create, register,
+rename or undrop, which the catalog may yet take back, the judge raises `DropAtWorkError`: the resend is refused 409 code
+14 with the claim kept and is told to send the same key again, and once the step is settled the key answers or runs.
 
 A second run is refused as unknown too when the name now names another object than the claim captured, and a judge
 whose read fails (a store or database that does not answer) is. A drop, a deregister and a rename keep on their claim

@@ -38,7 +38,7 @@ OpenFGA holds the tuple.
 - A filing whose evidence this code cannot read exactly is never judged: nothing of it is sent, and it is removed and counted
   (`CatalogEventsFilingDeletedUnread`).
 
-## Considered options
+## Alternatives considered
 
 - **Announce after the change, best effort:** a lost revoke tells nobody, and the person finds out from a 403 in the middle of
   work.

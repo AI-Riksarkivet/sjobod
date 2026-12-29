@@ -168,7 +168,7 @@ test('a panel in its own window opens its menus there, and the page follows its 
 	page,
 	context,
 }) => {
-	// No `page.route` here: with one, Playwright 1.65 holds back the stylesheets of a window opened as `about:blank`.
+	// No `page.route` here: with one, Playwright 1.66 holds back the stylesheets of a window opened as `about:blank`.
 	await seedTable(page);
 	await page.goto(`/workbench?table=${TABLE}`);
 	await expect(tab(page, 'Rows')).toBeVisible();

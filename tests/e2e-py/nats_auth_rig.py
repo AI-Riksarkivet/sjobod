@@ -447,7 +447,7 @@ _LOG_END_LINES = 30
 
 #: How long Kubernetes waits before a failed Job's second and third run. The stream Job needs a wait of this length:
 #: after a server's route to the others comes back, a stream copied to every server is refused ("peer offline") for up to
-#: 10 s (nats-server 2.15.2).
+#: 10 s (nats-server 2.15.4).
 JOB_BACKOFF: Final = (10.0, 20.0)
 
 

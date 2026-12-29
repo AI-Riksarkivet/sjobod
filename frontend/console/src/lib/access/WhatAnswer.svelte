@@ -38,8 +38,8 @@
 {:else if !answer.ok}
 	<AnswerFailed failure={answer} onretry={() => void read.refresh()} />
 {:else}
-	{@const { who, truncated } = answer.data}
-	{@const name = who.role ?? principalLabel(who.key).text}
+	{const { who, truncated } = $derived(answer.data)}
+	{const name = $derived(who.role ?? principalLabel(who.key).text)}
 	<h2 class="m-0 text-lg [overflow-wrap:anywhere]" data-testid="answer">
 		{who.role === null ? name : `The role ${name}`}
 		{claimWords(question.relation, true)}
@@ -60,7 +60,7 @@
 			</Table.Header>
 			<Table.Body>
 				{#each shown as { object, place } (object)}
-					{@const href = accessHref(null, place.kind, place.id)}
+					{const href = $derived(accessHref(null, place.kind, place.id))}
 					<Table.Row class="hover:bg-transparent">
 						<Table.Cell class="whitespace-normal [overflow-wrap:anywhere]">
 							{#if href}<Link class={TEXT_LINK} {href}

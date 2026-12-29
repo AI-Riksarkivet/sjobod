@@ -11,6 +11,7 @@ import re
 import ssl
 import tempfile
 import threading
+import time
 import urllib.parse
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
@@ -68,15 +69,18 @@ class _Forwarding(http.server.ThreadingHTTPServer):
         self.seen: list[StoreRequest] = []
         #: The requests answered instead of forwarded, and with what; None forwards everything.
         self.answered_instead: _Answer | None = None
+        #: How many seconds to hold back the store's answer to a request.
+        self.held_back: Callable[[StoreRequest], float] = lambda _: 0.0
 
     def record(self, request: StoreRequest) -> None:
-        """Keep `request`.
+        """Keep `request`, and hold back its answer as long as `held_back` says.
 
         Call it before the client is answered: afterwards the client may already have read `taken`, and its last requests
         would count towards whatever runs next.
         """
         with self.lock:
             self.seen.append(request)
+        time.sleep(self.held_back(request))
 
 
 class _Relaying(http.server.BaseHTTPRequestHandler):
@@ -172,6 +176,15 @@ class CountedStore:
         """During the block, answer 503 to each request `requests` selects, and forward the rest."""
         with self._answering(_Answer(requests=requests, status=503, reason="Service Unavailable", body=_UNAVAILABLE)):
             yield
+
+    @contextmanager
+    def answering_late(self, requests: Callable[[StoreRequest], bool], *, seconds: float) -> Generator[None]:
+        """During the block, the store does what each request `requests` selects asks, and answers it `seconds` later."""
+        held_back, self._server.held_back = self._server.held_back, lambda request: seconds if requests(request) else 0.0
+        try:
+            yield
+        finally:
+            self._server.held_back = held_back
 
     @contextmanager
     def _answering(self, answer: _Answer) -> Generator[None]:

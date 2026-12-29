@@ -21,7 +21,8 @@ description: "What Sjöbod is, what each of its parts does, and where to read on
 
     ---
 
-    [The console](getting-started/console.md), page by page. [Use Sjöbod from Python](getting-started/python.md).
+    [The console](getting-started/console.md), page by page. [Use Sjöbod from Python](getting-started/python.md), or
+    [with an AI assistant](getting-started/assistants.md).
     What a write must fulfil: [write governance](WRITE-GOVERNANCE.md) and [the data contract](DATA-CONTRACT.md).
     Where data came from: [lineage](LINEAGE.md).
 

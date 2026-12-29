@@ -217,13 +217,11 @@ former lineage account, named from `<release>-sa-catalog` in `LANCE_OWN_ACCOUNTS
 `openfga_tuple_migration_step_skipped`, runs no later migration (they wait, named in its `waiting`), and the boot goes
 on.
 
-## Seeding an estate
+## Filling an estate
 
-A seed that writes tuples straight to OpenFGA makes projects no registry knows ("ghost projects"), so the repository
-ships none. `scripts/seed_estate.py` drives the real doors in hierarchy order — `POST /management/v1/projects` →
+Projects, warehouses, roles and grants are what git declares in `deploy/tenants/`, which `make k3s-tenants` applies and
+the operator reconciles. Tuples written straight to OpenFGA make projects no registry knows ("ghost projects"). Whatever
+creates objects through the doors goes in hierarchy order: `POST /management/v1/projects` →
 `POST /management/v1/warehouses` → `POST /v1/namespace/{warehouse}${ns}/create` →
 `POST /v1/table/{warehouse}${ns}${table}/declare` → a project's roles and their assignees →
-`POST /management/v1/access/tuples` LAST — so every guard runs and a state that cannot be reached through the UI
-cannot be seeded either.
-
-A grant whose create failed is SKIPPED rather than written; writing it is exactly how a ghost is made.
+`POST /management/v1/access/tuples` last.

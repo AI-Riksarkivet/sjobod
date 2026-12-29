@@ -13,7 +13,7 @@
 -- ender holds: a role nobody logs in as, owning the one function the issuer may call. The function ends the sessions on
 -- the catalog's database whose login role no longer exists and takes no argument, so the issuer names no session it
 -- ends. The engine drops a credential's role and then calls it, at every revocation and at every issue, each set in one
--- transaction (OpenBao 2.2.0's postgres plugin runs a statement set so). Postgres takes no lock on a role at login, so a
+-- transaction (OpenBao 2.7.4's postgres plugin runs a statement set so). Postgres takes no lock on a role at login, so a
 -- drop refuses no login until it commits: a session that logs in between the drop and its commit is ended by the next
 -- issue or revocation (pinned by services/catalog/tests/test_the_catalogs_database_credential_is_renewed_without_a_restart.py).
 --

@@ -53,6 +53,12 @@ There is **no `projects/` layer**. One Python image, `.docker/rest-catalog.docke
 **root** `uv.lock` and serves the lakehouse's `catalog` and `maintenance`. The console builds from `.docker/frontend.dockerfile`
 (`make console-image`), and the operator from `.docker/operator.dockerfile`, which copies `operator/` alone.
 
+## `skills/` — the guide for AI assistants
+
+`skills/sjobod/SKILL.md` tells an assistant how to use the lakehouse, and people copy it to their own
+([Use Sjöbod with an AI assistant](../getting-started/assistants.md)). It is no part of an image. The skills for working on
+Sjöbod itself are in `.claude/skills/`.
+
 ## Workspace membership
 
 The Python plane globs its members — `[tool.uv.workspace] members = ["packages/*", "services/*"]` in the root
@@ -63,6 +69,10 @@ its one member, `workspaces = ["console"]` in `frontend/package.json`.
 
 ## Toolchain
 
+- **Every command-line tool** has its version in `mise.toml` and its digest in `mise.lock`, and `make`, the scripts, the git
+  hooks, the Dagger lanes and CI install it from there
+  ([ADR 0242](../adr/0242-mise-holds-the-version-of-every-command-line-tool.md); moving a version is in
+  [Contributing](../contributions/CONTRIBUTING.md#tools)).
 - **Python** via [uv](https://docs.astral.sh/uv/) (3.15), linted/formatted with **Ruff** (line length 160) and
   type-checked with **ty** (`uv run ty check`).
 - **JS/TS** via **Bun** exclusively — `npm`/`npx`/`pnpm` are not on PATH. **oxlint** + **oxfmt** (tabs, single quotes,

@@ -299,7 +299,7 @@ async def test_a_store_whose_history_cannot_be_read_is_not_written(monkeypatch: 
 @pytest.mark.asyncio
 async def test_a_history_past_the_page_bound_is_refused_not_read_as_absent(monkeypatch: pytest.MonkeyPatch, own_threads: ThreadSet) -> None:
     """A model read as absent would be written again."""
-    monkeypatch.setattr(fga_provision, "MODEL_MAX_PAGES", 2)
+    monkeypatch.setattr(fga_provision, "_MODEL_MAX_PAGES", 2)
     fake = _OpenFga([[_ESTATE]], [[_stored(f"model-{n}", NEWER) for n in range(3)]])
     _install(monkeypatch, fake, OLDER)
 

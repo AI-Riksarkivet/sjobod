@@ -14,7 +14,6 @@ from catalog.core.lineage_emit import (
     MERGE_INSERT,
     BaseLineageEmitter,
     EmitFields,
-    InputPin,
     InputRef,
     build_write_event,
     emit_write_event,
@@ -48,22 +47,6 @@ def _facets(event: dict) -> dict:
     merged = dict(_written(event).get("facets") or {})
     merged.update((event.get("run") or {}).get("facets") or {})
     return merged
-
-
-def test_build_write_event_stamps_the_project_so_watchers_can_be_found() -> None:
-    """People who watch a project are found by `sjobod_lance.project`. Without it only the author would be told."""
-    event = build_write_event(
-        table_id="acme-raw$images",
-        namespace="acme-raw",
-        author="alice",
-        version=1,
-        operation=CREATE_TABLE,
-        run_id="r1",
-        event_time="2026-06-24T00:00:00+00:00",
-        job_namespace="lance-catalog",
-        project="acme",
-    )
-    assert event["dataset"]["facets"][LANCE_FACET].get("project") == "acme"
 
 
 def test_build_write_event_omits_an_unsafe_project_rather_than_qualifying_with_it() -> None:
@@ -151,23 +134,6 @@ def test_a_derived_write_event_pins_each_input_at_its_version_and_branch_under_t
         "draft",
         False,
     )
-
-
-def test_emit_write_event_carries_the_pinned_source_version_through() -> None:
-    """Without the version nobody can tell later which rows the write was made from."""
-    em = LineageEmitterDouble()
-    asyncio.run(
-        emit_write_event(
-            em,
-            ["db1", "dest"],
-            author="alice",
-            version=9,
-            operation=MERGE_INSERT,
-            inputs=[InputPin(segments=["db1", "src"], version=5)],
-            uuids=NO_OBJECT_UUIDS,
-        )
-    )
-    assert em.writes[0]["inputs"] == [InputRef(name="db1$src", version=5)]
 
 
 def test_emit_write_event_root_table_has_empty_namespace() -> None:

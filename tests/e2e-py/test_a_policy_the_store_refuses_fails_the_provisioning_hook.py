@@ -1,6 +1,6 @@
 """The store's users, policies and client buckets are what the provisioning hook declares, or the hook fails.
 
-The hook runs `scripts/rustfs_admin.py` on every install and upgrade (`chart/templates/object-store-provisioning.yaml`).
+The hook runs `python -m catalog.object_store` on every install and upgrade (`chart/templates/object-store-provisioning.yaml`).
 Run by `make rustfs-provisioning`, against a throwaway RustFS.
 """
 
@@ -13,7 +13,7 @@ import uuid
 
 import pytest
 from botocore.exceptions import ClientError
-from throwaway_rustfs import SCRIPT, ThrowawayStore, admin, s3_client
+from throwaway_rustfs import ThrowawayStore, admin, s3_client
 
 
 pytestmark = pytest.mark.rustfs_provisioning
@@ -27,16 +27,16 @@ def _policy(statement: dict[str, object]) -> dict[str, object]:
 
 #: A grant the store takes.
 FINDS_THE_BUCKET = _policy({"Effect": "Allow", "Action": ["s3:GetBucketLocation"], "Resource": [f"arn:aws:s3:::{BUCKET}"]})
-#: The same grant with its Resource line dropped. It passes the script's own check, and RustFS refuses it.
+#: The same grant with its Resource line dropped. It passes the command's own check, and RustFS refuses it.
 NAMES_NO_RESOURCE = _policy({"Effect": "Allow", "Action": ["s3:GetBucketLocation"]})
 
 
 def _provision(
     store: ThrowawayStore, *, policies: dict[str, dict[str, object]], prune: bool = False, client_buckets: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
-    """Run the script once, with arguments as the hook passes them."""
+    """Run the hook's command once, with arguments as the hook passes them."""
     argv = [
-        sys.executable, str(SCRIPT),
+        sys.executable, "-m", "catalog.object_store",
         "--endpoint", store.endpoint,
         "--root-access-key", store.root_access_key,
         "--root-secret-file", str(store.root_secret_file),
@@ -52,7 +52,7 @@ def _provision(
 
 
 def test_a_policy_the_store_refuses_fails_the_run_and_leaves_the_stored_one(rustfs_store: ThrowawayStore) -> None:
-    """A refusal the script let through would report a good upgrade while the store kept the old policy."""
+    """A refusal the command let through would report a good upgrade while the store kept the old policy."""
     name = f"system:serviceaccount:refusal:sa-{uuid.uuid4().hex[:8]}"
     provisioned = _provision(rustfs_store, policies={name: FINDS_THE_BUCKET})
     assert provisioned.returncode == 0, provisioned.stderr
@@ -61,7 +61,7 @@ def test_a_policy_the_store_refuses_fails_the_run_and_leaves_the_stored_one(rust
 
     assert refused.returncode == 1, refused.stdout + refused.stderr
     assert re.search(
-        rf"^!! rustfs_admin: add-canned-policy \{{'name': '{re.escape(name)}'\}} refused: HTTP 400 .*InvalidRequest", refused.stderr, re.MULTILINE
+        rf"^!! object_store: add-canned-policy \{{'name': '{re.escape(name)}'\}} refused: HTTP 400 .*InvalidRequest", refused.stderr, re.MULTILINE
     ), refused.stderr
     assert json.dumps(admin(rustfs_store).get("list-canned-policies")[name]).count(f"arn:aws:s3:::{BUCKET}") == 1, (
         "the refused document replaced the stored one"

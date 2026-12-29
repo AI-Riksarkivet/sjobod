@@ -1,7 +1,6 @@
-# syntax=docker/dockerfile:1.11
 # The NATS auth-callout signer of the development fixture and the nats-auth lane (deploy/fixtures/nats/callout). A platform
 # runs its own.
-FROM golang:1.27-alpine AS build
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS build
 WORKDIR /src
 COPY deploy/fixtures/nats/callout/go.mod deploy/fixtures/nats/callout/go.sum ./
 RUN go mod download

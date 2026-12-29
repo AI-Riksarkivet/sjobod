@@ -63,7 +63,8 @@ class ResolvedTable(BaseModel):
     claim: TableRow | None = None
     #: The name names no table because its namespace does not exist.
     namespace_absent: bool = False
-    #: The backend's answer to a plain describe of the name. `None` when the name names no table.
+    #: The backend's answer to a plain describe of the name. `None` when the name names no table, or was resolved from its row
+    #: alone.
     described: DescribeTableResponse | None = None
 
     @property
@@ -209,8 +210,8 @@ class DoorTable:
         """Refuse unless the location's row is unchanged and not in the trash. Blocking.
 
         Raises:
-            TableNotFoundError: The name names no table.
-            TableChangedError: The row changed, or its table was dropped.
+            TableNotFoundError: The name names no table, or its table is dropped.
+            TableChangedError: The row changed, or a drop or an undrop of the table is unfinished.
             ServiceUnavailableError: The catalog's database did not answer.
         """
         self.require_held_as(self._database.read_blocking(partial(rows.at_path, location=self.location)))
@@ -221,12 +222,15 @@ class DoorTable:
         Reading the row here would take a second connection while the transaction holds the first.
 
         Raises:
-            TableNotFoundError: The name names no table.
-            TableChangedError: The row changed, or its table was dropped.
+            TableNotFoundError: The name names no table, or its table is dropped.
+            TableChangedError: The row changed, or a drop or an undrop of the table is unfinished.
         """
         location = self.location
-        if not _same_table(now, self._resolved.claim) or (now is not None and now.dropped):
+        if not _same_table(now, self._resolved.claim):
             self._refuse(location)
+        if now is not None and now.dropped:
+            log.warning("door_table_dropped", extra={"table": self.segments, "location": location, "owed_step": now.owed_step})
+            raise _dropped(fga_ids.canonical_object_id(self.segments), now)
 
     def require_named(self) -> None:
         """Refuse unless the name still resolves to the same location and the row is unchanged. Blocking.
@@ -452,6 +456,19 @@ class DoorTable:
             lambda: open_resolved_dataset_unchecked(self.location, so, self.segments, version=None, branch=branch), partial(self.require_held_as, now)
         )
 
+    def open_before_held(self, so: StorageOptions) -> lance.LanceDataset:
+        """`open` of main without the check that the table is unchanged, for a caller that checks many tables at once. Blocking.
+
+        Security: answer nothing read through the handle, nor this call's error, until `require_held_as` has passed on a row
+        read after this returned. Until then the handle may be of a table the caller was not authorized for.
+
+        Raises:
+            TableNotFoundError: The name names no table, or no dataset can be read at its location.
+            InvalidTableStateError: The table declares a base the catalog did not allow.
+            ServiceUnavailableError: The store or the catalog's database did not answer.
+        """
+        return open_resolved_dataset(self.location, so, self.segments, judge=self._judge)
+
     def _opened(
         self,
         opener: _Open,
@@ -653,6 +670,21 @@ class TurnWaitRefusedError(ConcurrentModificationError):
     """
 
 
+def _dropped(holder: str, now: TableRow) -> TableChangedError | TableNotFoundError:
+    """The error of a door on a table that is dropped, or that a drop or an undrop has not finished with."""
+    if now.owed_step is None:
+        return TableNotFoundError(f"table not found: {holder}")
+    return TableChangedError(f"the {now.owed_step} of table {holder} is unfinished; the catalog settles it within about 15 minutes, so retry then")
+
+
+async def lost_turn(session: AsyncSession, holder: str, *, location: str, verb: str) -> ConcurrentModificationError | TableNotFoundError:
+    """The error of a request that may not `verb` the table at `location`, because its row is no longer as it was read."""
+    now = await rows.at_path(session, location=location)
+    if now is not None and now.dropped:
+        return _dropped(holder, now)
+    return ConcurrentModificationError(f"cannot {verb} {holder}: it changed while this request was being served; describe it and retry")
+
+
 def _same_table(now: TableRow | None, read: TableRow | None) -> bool:
     """Whether the row is unchanged. No row then and no row now counts as unchanged."""
     if now is None or read is None:
@@ -763,31 +795,30 @@ def mark(
         then: Called with the request's token after the mark lands, to write more in the same transaction.
 
     Raises:
-        TableNotFoundError: The name names no table.
+        TableNotFoundError: The name names no table, or its table is dropped.
         ProtectedTableError: The table is protected and `force` is not set.
         ConcurrentModificationError: The row changed since it was read, or owes another step.
         UnidentifiedTableError: No row holds the table's location.
         ServiceUnavailableError: The catalog's database did not answer.
     """
     holder = fga_ids.canonical_object_id(table.segments)
-    if table.location is None:
+    location = table.location
+    if location is None:
         raise TableNotFoundError(f"table not found: {holder}")
     read = table.require_row()
     by = uuid4().hex
 
-    async def marking(session: AsyncSession) -> rows.TableRow | None:
+    async def marking(session: AsyncSession) -> rows.TableRow:
         marked = await table_rows.mark(session, read, step=step, by=by, force=force, detail=detail)
         if marked is None:
             require_not_protected(protected=await table_rows.only_protected(session, read), kind="table", obj_id=holder, force=force)
-        elif then is not None:
+            log.warning("door_refused_changed_table", extra={"table": holder, "verb": verb})
+            raise await lost_turn(session, holder, location=location, verb=verb)
+        if then is not None:
             await then(session, by)
         return marked
 
-    marked = database.write_blocking(marking)
-    if marked is None:
-        log.warning("door_refused_changed_table", extra={"table": holder, "verb": verb})
-        raise ConcurrentModificationError(f"cannot {verb} {holder}: it changed while this request was being served; describe it and retry")
-    return Marked(row=marked, step=step, by=by)
+    return Marked(row=database.write_blocking(marking), step=step, by=by)
 
 
 def settle(database: Database, marked: Marked, *, name: str | None = None) -> bool:

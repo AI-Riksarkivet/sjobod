@@ -12,6 +12,8 @@ import pyarrow as pa
 from lance.schema import LanceSchema
 from lance_namespace import InternalError, InvalidInputError
 
+from catalog.core.arrow_fields import storage_type
+
 
 class _LanceField(Protocol):
     """A field of a Lance schema, with the `metadata` getter pylance's stub leaves out."""
@@ -90,8 +92,8 @@ def _field_json(field: pa.Field, stored: _LanceField | None) -> dict[str, Any]:
 
     `stored` is `None` for a fixed-size list's item, for which Lance has no field.
     """
-    data_type = field.type.storage_type if isinstance(field.type, pa.BaseExtensionType) else field.type
-    answered: dict[str, Any] = {"name": field.name, "nullable": field.nullable, "type": _type_json(data_type, stored.children() if stored is not None else ())}
+    beneath = stored.children() if stored is not None else ()
+    answered: dict[str, Any] = {"name": field.name, "nullable": field.nullable, "type": _type_json(storage_type(field.type), beneath)}
     metadata = stored.metadata if stored is not None else _text(field.metadata or {})
     if metadata:
         answered["metadata"] = dict(metadata)

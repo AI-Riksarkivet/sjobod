@@ -91,6 +91,13 @@ def test_an_expression_nests_calls_up_to_the_limit(call: str) -> None:
         pytest.param(f"any_element(d, 'l = ''{'x' * 65_000}''')", f"any_element(d, 'l = ''{'x' * 65_536}''')", "quoted predicates", id="predicate-bytes"),
         pytest.param("arrow_cast(v, 'Utf8')", f"arrow_cast(v, '{'List(' * 103}')", "515 characters", id="type-name"),
         pytest.param("json_extract(j, '$.a')", "json_extract(j, '$**.a')", r"holds \*\*", id="json-path"),
+        pytest.param("json_exists(j, '$.a[0, 1]')", "json_exists(j, '$.a[0 to 1]')", r"calls json_exists\(\) with .* range", id="json-range"),
+        pytest.param(
+            """json_extract_with_type(j, '$["1 to 2"][last]')""",
+            "json_extract_with_type(j, '$.a[2, 0TO last - 1]')",
+            r"calls json_extract_with_type\(\) with .* range",
+            id="json-range-to-the-last",
+        ),
         pytest.param("(" * 64 + "v" + ")" * 64, "(" * 65 + "v" + ")" * 65, "brackets over 64 deep", id="brackets"),
         pytest.param(
             f"t = '){'[' * 128}{' ' * (1 << 20)}{'[' * 128}'",

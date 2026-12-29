@@ -1,27 +1,35 @@
 # Quick Start
 
 This page gets you from a fresh clone to a running estate. On a new computer, `scripts/new-machine.sh` walks through
-all of it: the toolchain, the clone, and the k3s estate installed from empty.
+all of it: the clone, the tools, and the k3s estate installed from empty.
 
 ## Prerequisites
 
-- **[uv](https://docs.astral.sh/uv/)** — Python 3.15 toolchain and workspace manager.
-- **[Bun](https://bun.sh)** — the only JavaScript runtime/package manager used
-  (`npm`/`npx`/`pnpm` are intentionally not on PATH).
-- **Docker Engine** — runs the [Dagger](https://dagger.io) engine and nothing else. Dagger builds every image, and
-  `scripts/dagger.sh` fetches its CLI.
-- For the in-cluster estate: a host that can run **k3s** (`make k3s-install` installs it with helm).
+- **git**, **curl** and **make**.
+- **Docker Engine** — runs the [Dagger](https://dagger.io) engine and nothing else. Dagger builds every image.
+- For the in-cluster estate: a host that can run **k3s** (`make k3s-install` installs it).
+
+Every other tool comes by itself: uv for Python, Bun for the console, helm, kubectl and ten more. The first `make` downloads
+them with [mise](https://mise.jdx.dev) at the versions `mise.toml` pins, and checks each against its digest in `mise.lock`.
+What your computer already has is neither used nor changed.
+
+To have the same tools in your own shell after that, add this line to `~/.bashrc`, with the path of your clone:
+
+```bash
+eval "$(~/Desktop/sjobod/bin/mise activate bash)"
+```
+
+They come first only inside the clone. For a single command, `scripts/tools.sh kubectl get pods` does the same.
 
 ## Install
 
 ```bash
-make install        # dependencies, git hooks, subcharts, Claude Code's plugins
+make install        # tools, dependencies, git hooks, subcharts, Claude Code's plugins
 make test           # the tests that need no cluster
 make check          # format, lint, types, contracts, generated files current
 ```
 
-Both need helm and the Dagger engine. On a new computer first run `make k3s-install`, `make dagger-engine` (below),
-`make bootstrap` and `make k3s-deps`.
+The last two need the Dagger engine: on a new computer, run `make dagger-engine` (below) before them.
 
 !!! warning "Shared virtualenv"
     A plain `uv sync` prunes the shared venv to the root + dev members. To keep
@@ -35,7 +43,7 @@ an object store, so they run in-cluster. Development installs those prerequisite
 release, before Sjöbod's:
 
 ```bash
-make k3s-install      # one-time: k3s + helm (sudo)
+make k3s-install      # one-time: k3s (sudo)
 make dev-registry     # one-time: the image registry; restarts k3s (sudo)
 make dagger-engine    # one-time: a Dagger engine that may push to that registry
 make k3s-build        # build the images git pins that the registry lacks
@@ -60,14 +68,17 @@ gave them. [The console](console.md) shows what each page is for.
 
 ### Fill it with something to look at
 
-More demo projects, warehouses, namespaces and grants are optional. The seed goes through the catalog's doors, and the
-estate requires a sign-in, so it needs the estate admin's Dex `id_token` in a file only you can read. Forward the catalog's
-port in another terminal (`SEED_CATALOG_URL` names another address):
+In the console, open the project `default`, then **Warehouses**, and make one with **New warehouse**. On its **Connect** tab
+press **Copy token**, and put the token in a file only you can read. Then run the first three parts of
+[Use Sjöbod from Python](python.md), up to and including "Name the run and its inputs", with these set:
 
 ```bash
-kubectl port-forward svc/sjobod-catalog 2333:2333
-make seed-dev TOKEN_FILE=<file holding the id_token>
+export SJOBOD_CATALOG_URL=http://localhost:8080/api/catalog
+export SJOBOD_TOKEN_FILE=<file holding the token> SJOBOD_WAREHOUSE=<your warehouse>
 ```
+
+The tables `orders` and `totals` then stand under `sales` in your warehouse. The page of `totals` shows its rows, its
+versions, and the job and the table it was made from.
 
 See [Deployment](../architecture/deployment.md) for the prerequisites, the images, how a new build reaches the release
 and the in-cluster loop.

@@ -67,7 +67,9 @@ Rows of `sjobod.provenance` (one an announced commit: run, job, author, table, r
 JSONB; `SELECT, INSERT`), `sjobod.provenance_links` (one a pair of tables, confirmed by a commit or a clone's
 registration, never deleted; `SELECT, INSERT, UPDATE`), `sjobod.provenance_declared` (one row a pair of tables a door
 declared before a commit, never deleted; `SELECT, INSERT`) and `sjobod.provenance_tables` (where each named table was
-last seen; `SELECT, INSERT, UPDATE`) in the catalog's database, revision 0008 (0009 makes the declarations one row a
+last seen, and the `project` of its warehouse with that project's `created_at` in `project_created_at`, revision 0050, both
+written once and only while the table's row stands and owes no step;
+`SELECT, INSERT, UPDATE`) in the catalog's database, revision 0008 (0009 makes the declarations one row a
 pair, indexed by input for erasure's walk; 0010 indexes `sjobod.provenance` by table and `recorded_at`, the commit
 reconcile's one read a table), the one seam `catalog.services.provenance` (ADR 0231).
 

@@ -605,7 +605,7 @@ def provision_bucket(bucket: str, storage_options: StorageOptions, *, warehouse_
         made = False
     except ObjectNotFoundError:
         made = _create(client, bucket, region=storage_options.region or DEFAULT_REGION)
-    # Read even after a create: another create may have made and marked the bucket first, and RustFS 1.0.3, and S3 in
+    # Read even after a create: another create may have made and marked the bucket first, and RustFS 1.0.7, and S3 in
     # us-east-1 for the caller's own bucket, answer CreateBucket on an existing bucket with success.
     tags = _bucket_tags(client, bucket)
     marked = tags.get(BUCKET_MARK)

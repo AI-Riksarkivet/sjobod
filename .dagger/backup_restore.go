@@ -10,7 +10,7 @@ import (
 )
 
 // awsCLIImage is the S3 client scripts/estate_backup.sh runs, which the rustfs fixture pins too.
-const awsCLIImage = "amazon/aws-cli:2.39.6@sha256:eccdb3ec77e159d43ca6a750a70738c546883138be7f094498294a1477ec7e42"
+const awsCLIImage = "amazon/aws-cli:2.44.8@sha256:907b541299a1205cec6fb80ac7c4aec3c7bff7159b1cf5e2241a03fe253e60a1"
 
 // backupRestoreValues run maintenance's audit every minute, so one runs after the seed and one after the restore. Vended
 // credentials keep their 900 s, which the lane waits out twice: RustFS issues no shorter session.
@@ -60,7 +60,7 @@ func (m *Sjobod) BackupRestore(
 	if err != nil {
 		return "", fmt.Errorf("starting the cluster: %w", err)
 	}
-	cluster := installer(withRenderableChart(m.base(src)), k3s, kubeconfig, run).
+	cluster := installer(src, m.base(src).With(withRenderableChart(src)), k3s, kubeconfig, run).
 		WithDirectory("/usr/local/aws-cli", dag.Container().From(awsCLIImage).Directory("/usr/local/aws-cli")).
 		WithEnvVariable("PATH", "/usr/local/aws-cli/v2/current/bin:${PATH}", dagger.ContainerWithEnvVariableOpts{Expand: true}).
 		WithNewFile("/work/lane-values.yaml", backupRestoreValues).

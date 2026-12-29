@@ -224,7 +224,7 @@ def _aligned_as_lance_reads_it() -> pa.ipc.IpcReadOptions:
     """Read options that put every buffer at a 64-byte boundary, copying only those that are not there already.
 
     IPC promises 8 bytes, and pylance panics on a buffer below its type's own alignment, such as a decimal128 that pyarrow
-    wrote after an int8 column. `Alignment.DataTypeSpecific` does not fix that one (pyarrow 25.0.0, pylance 12.0.0).
+    wrote after an int8 column. `Alignment.DataTypeSpecific` does not fix that one (pyarrow 27.0.0, pylance 12.0.0).
     """
     return pa.ipc.IpcReadOptions(ensure_alignment=pa.ipc.Alignment.At64Byte)
 

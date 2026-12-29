@@ -1,11 +1,10 @@
 """Which Dagger engine `scripts/dagger-image.sh` builds an image on.
 
 A push needs this repository's engine, whose configuration allows the plain HTTP of the development registry. A build to a
-file (`--out`) needs no engine of ours, so in CI it uses the one Dagger starts itself. The Dagger CLI and the container
-listing are stubs, in a checkout of the test's own.
+file (`--out`) needs no engine of ours, so in CI it uses the one Dagger starts itself. The scripts run in a checkout of the
+test's own, and the Dagger CLI and the container listing are stubs.
 """
 
-import json
 import os
 import subprocess
 from pathlib import Path
@@ -41,16 +40,16 @@ def _build(tmp_path: Path, *delivery: str, cache_volume: bool = False, engine: s
     """Run the script for the image `rest-catalog`. Returns how it ended and the calls the CLI got."""
     checkout = tmp_path / "checkout"
     (checkout / "scripts").mkdir(parents=True)
-    for script in ("dagger-image.sh", "dagger.sh"):
+    for script in ("dagger-image.sh", "dagger.sh", "tools.sh"):
         (checkout / "scripts" / script).symlink_to(_SCRIPTS / script)
-    (checkout / "dagger.json").write_text(json.dumps({"engineVersion": "v0.0.0-test"}, indent=2))
-    _executable(checkout / ".localbin" / "dagger-0.0.0-test", _CLI_STUB)
+    _executable(tmp_path / "tools" / "dagger", _CLI_STUB)
     _executable(tmp_path / "bin" / "dagger", _HOST_DAGGER_STUB)
     _executable(tmp_path / "bin" / "docker", _CONTAINERS_STUB)
 
     log = tmp_path / "calls.log"
     env = {name: value for name, value in os.environ.items() if name != "DAGGER_ENGINE"} | {
         "PATH": f"{tmp_path / 'bin'}{os.pathsep}{os.environ['PATH']}",
+        "TOOLS_PATH": str(tmp_path / "tools"),
         "STUB_LOG": str(log),
         "STUB_VOLUME_ABSENT": "0" if cache_volume else "1",
         "DAGGER_ENGINE_NAME": "absent-engine",

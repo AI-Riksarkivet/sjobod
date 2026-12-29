@@ -34,15 +34,24 @@ commit therefore has its event and its provenance, or neither. A declared input 
 reconcile pass deletes one.
 
 A table is recorded under the uuid the catalog minted for it, so a rename does not split its lineage, and its current
-name is read from the table's row at each answer; a table that no longer stands is answered under the name it was
-last recorded with, as `standing: false`. A link is recorded only when a commit declared its input: a source outside
-the catalog's tables is not a table and is not linked.
+name is read from the table's row at each answer; a dropped table is answered under the name it was last recorded with, as
+`standing: false`. Once it has ended its grants are gone while its provenance stays, so an answer shows its last name only to an
+admin of the project it was in and to an admin of the estate. It is left out for every other reader, and their answer says
+`complete: false`. Where no project is recorded, as for a table that had ended before the catalog kept the project or a
+registered clone that no commit named afterwards, or where the project itself was deleted, only an admin of the estate sees
+the name. A new project under the same id does not show it.
+A deregister, or the delete of its warehouse, ends a table at once. A dropped table ends when maintenance releases it after
+its deadline, and until then its own grants alone show it, also when it can no longer be restored.
+
+A link is recorded only when a commit declared its input: a source outside the catalog's tables is not a table and is not
+linked.
 
 ## The doors
 
 All under the catalog's `/management/v1/table/{id}/`, all `GET`, each asking `can_get_metadata` on the named table, as
 a describe does. Every other table an answer names is judged on its own uuid with the same relation: a table the reader
-may not see is left out with every link that touches it, and the answer says `complete: false`.
+may not see is left out with every link that touches it, and the answer says `complete: false`. A table that has ended is
+judged on its project and the estate as well (above).
 
 | Door | Answers |
 |---|---|

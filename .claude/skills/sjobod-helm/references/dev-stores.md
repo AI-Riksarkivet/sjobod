@@ -20,7 +20,10 @@
   The `seed` container in that pod writes only to its own server and gates the pod's readiness on a key it writes last,
   and a rollout surges first so the seed can carry each signing identity's Ed25519 pair (`signing-public-<key name>`,
   then `signing-key-<key name>`) over from the outgoing pod (`test_the_dev_openbao_is_seeded_by_its_own_pod.py`); a
-  `mint` init container on a memory volume makes the candidates. A replacement with no outgoing pod (a deleted pod, a
+  `mint` init container on a memory volume makes the candidates. A connection to the Service that fails does not tell the
+  seed that no other store exists: it makes new keys only when the headless Service `<name>-pods`
+  (`publishNotReadyAddresses`) lists its pod alone (`STORE_PODS`, `POD_IP`), goes on from its own store when that one was
+  seeded before, and stops otherwise, naming the addresses it found. A replacement with no outgoing pod (a deleted pod, a
   drained node) mints every pair afresh: the old public keys go with the old store, and every enforcing door (the
   catalog's commit feed and control lane, maintenance's arrival lane) refuses what was signed before the loss. Signers
   re-resolve their key within 5 minutes and heal in place, so restart the signers after a non-surge replacement rather

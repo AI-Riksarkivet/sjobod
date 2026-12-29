@@ -1,10 +1,10 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mockMe, signIn, takeRights, TOKEN } from './session';
 import { MOCK_CATALOG } from './ports';
 import { accessGraph, expectPerson, giveAccess, peopleOn } from '../access-page';
 import { openSettings } from '../page-settings';
 import { cellUnder } from '../table-cell';
-import { tableSize } from '../table-figures';
+import { FIGURES_DOOR, tableFigures, tableSize } from '../table-figures';
 import { warehouse } from '../warehouse';
 
 // A namespace's page: its tables, its maintenance policy and its grants. The writes must reach the namespace's paths and
@@ -78,19 +78,35 @@ test('renders the header, table roster, and policy chips from the mocked list + 
 	page,
 }) => {
 	await seed(page, {
-		'GET /v1/namespace/gold/list': { namespaces: ['deep'] },
-		'GET /management/v1/table/gold%24catalog/size': tableSize(2048),
-		'GET /management/v1/table/gold%24catalog/history?limit=1': {
-			table: 'gold$catalog',
-			versions: [{ version: 1, rows: 1200, timestamp: '2023-12-01T10:00:00Z' }],
+		'GET /management/v1/tables': { tables: [...TABLES.tables, 'gold$Zinc'] },
+		'GET /v1/namespace/gold/list': { namespaces: ['Zone', 'deep'] },
+		[FIGURES_DOOR]: {
+			tables: [
+				tableFigures('gold$catalog', {
+					rows: 1200,
+					size: tableSize(2048),
+					at: '2023-12-01T10:00:00Z',
+				}),
+			],
 		},
 	});
 	await page.goto('/projects/acme/namespaces/gold');
 	await expect(page.getByRole('heading', { name: 'gold', exact: true })).toBeVisible();
-	// Two tables of its own and one in the namespace `deep`.
-	await expect(page.getByTestId('namespace-count')).toHaveText('3 tables');
+	// Three tables of its own and one in the namespace `deep`.
+	await expect(page.getByTestId('namespace-count')).toHaveText('4 tables');
 	const main = page.locator('#main-content');
 	await expect(await cellUnder(page, 'deep', 'Tables, nested included')).toHaveText('1');
+	const linksIn = (table: Locator) => table.getByRole('cell').getByRole('link');
+	await expect(linksIn(page.getByRole('table', { name: 'Namespaces in this one' }))).toHaveText([
+		'deep',
+		'Zone',
+	]);
+	const rows = page.getByRole('columnheader', { name: 'Rows', exact: true });
+	await expect(linksIn(page.getByRole('table').filter({ has: rows }))).toHaveText([
+		'catalog',
+		'metrics',
+		'Zinc',
+	]);
 	const catalog = page.getByRole('cell').getByRole('link', { name: 'catalog', exact: true });
 	await expect(catalog).toHaveAttribute('href', '/projects/acme/tables/gold%24catalog');
 	await expect(await cellUnder(page, catalog, 'Rows')).toHaveText('1,200');

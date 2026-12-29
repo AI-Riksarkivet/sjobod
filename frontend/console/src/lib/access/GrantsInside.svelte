@@ -146,7 +146,7 @@
 			</Table.Header>
 			<Table.Body>
 				{#each grants as g (rowKey(g))}
-					{@const ends = endsInWords(g.expires_at, Date.now())}
+					{const ends = $derived(endsInWords(g.expires_at, Date.now()))}
 					<Table.Row class="hover:bg-transparent">
 						<Table.Cell class="min-w-24 pl-0 align-baseline whitespace-normal">
 							<div class="flex flex-wrap items-baseline gap-1">
@@ -159,7 +159,7 @@
 						</Table.Cell>
 						<Table.Cell class="align-baseline whitespace-normal [overflow-wrap:anywhere]">
 							{#if g.trashed}
-								{@const { expires_at: deadline } = g.trashed}
+								{const { expires_at: deadline } = $derived(g.trashed)}
 								{g.kind}
 								{catalogPath(g.name)}
 								<Badge variant="secondary">Dropped</Badge>

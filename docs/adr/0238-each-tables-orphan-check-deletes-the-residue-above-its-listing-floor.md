@@ -38,7 +38,7 @@ Three things make a direct delete sound:
 - A stranded file of a kind the check never deletes holds the table at a daily check and pages nobody: a staged manifest, which the
   table's pass reclaims, or a key outside Lance's directories.
 
-## Considered options
+## Alternatives considered
 
 - **A metadata-only commit that raises the floor**, so that Lance's cleanup lists the residue: it costs a version per raise and a door
   of its own, and reclaims nothing until the manifests beneath the raise are cleaned, which a table that keeps many versions never

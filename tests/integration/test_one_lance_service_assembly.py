@@ -135,7 +135,7 @@ def _a_guards_refusal() -> Exception:
     return refusal
 
 
-#: What pylance says when RustFS 1.0.3 refuses a write because the bucket is at its quota.
+#: What pylance says when RustFS 1.0.7 refuses a write because the bucket is at its quota.
 _STORE_IS_FULL = (
     "LanceError(IO): single PUT of t/data/0011.lance failed after 3.787728ms (4000491 bytes, LANCE_INITIAL_UPLOAD_SIZE=5242880 bytes, "
     "LANCE_UPLOAD_CONCURRENCY=10): Generic S3 error: Error performing PUT http://store:9000/b/t/data/0011.lance in 1.721584ms - Server returned "

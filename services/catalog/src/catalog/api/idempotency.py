@@ -27,7 +27,7 @@ from catalog.api.dependencies import DatabaseDep, app_wire
 from catalog.api.security import Caller, CurrentToken
 from catalog.core.run_context import INPUTS_HEADER, JOB_HEADER, JOB_NAMESPACE_HEADER, RUN_ID_HEADER
 from catalog.services import idempotency_records, request_lease
-from catalog.services.announcement_intents import Evidence
+from catalog.services.announcement_intents import DropAtWorkError, Evidence
 from catalog.services.tables.commits import KeyFence
 from lakehouse.database import Database
 from lakehouse.governed import fga_ids
@@ -54,7 +54,9 @@ IdempotencyKeyHeader = Annotated[
             "still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered "
             "with the first request's response where the catalog can prove that its change was made: a table's create, "
             "declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an "
-            "insert, merge_insert, update or delete. It is refused 409 (code 14) where the outcome cannot be known and "
+            "insert, merge_insert, update or delete. It is refused 409 (code 14) while the catalog has yet to complete or "
+            "undo what the first request left unfinished, which takes it about 15 minutes: send it again under the same "
+            "key. It is refused 409 (code 14) too where the outcome cannot be known and "
             "running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's "
             "drop, a project's or a warehouse's delete), or where the name now names another object: read the object, "
             "then send a new key. In every other case the resend runs again on what it finds, so it may be refused "
@@ -184,8 +186,8 @@ class Converge(BaseModel):
     replay: idempotency_records.Replay | None = None
     #: What an attempt that ended without an answer had recorded, when this one took the key over from it.
     taken_over: idempotency_records.TakenOver | None = None
-    #: Set when this attempt was refused because the lost one's outcome cannot be told. The claim is then kept, or the
-    #: next resend would run as a new request.
+    #: Set when this attempt was refused because the lost one's outcome cannot be told, or not yet. The claim is then
+    #: kept, or the next resend would run as a new request.
     outcome_unknown: bool = False
 
     @property
@@ -336,8 +338,9 @@ class KeyedDoor(BaseModel):
 
         Raises:
             InvalidInputError: The key was used for another operation, object or request.
-            ConcurrentModificationError: An attempt under the key still runs, or the outcome of a lost one cannot be told:
-                `takeover` is `"unknown"`, its evidence could not be read, or the name now names another object.
+            ConcurrentModificationError: An attempt under the key still runs, the catalog has yet to settle what a lost one
+                left unfinished, or the outcome of a lost one cannot be told: `takeover` is `"unknown"`, its evidence could
+                not be read, or the name now names another object.
         """
         converge = await self._begin(target=target, qualifier="", captured=captured)
         taken = converge.taken_over
@@ -351,6 +354,12 @@ class KeyedDoor(BaseModel):
                 landed = all([await takeover(evidence) for evidence in intent.evidence])
             except ServiceUnavailableError:
                 raise
+            except DropAtWorkError as at_work:
+                self.converge = converge.model_copy(update={"outcome_unknown": True})
+                raise ConcurrentModificationError(
+                    f"the attempt under idempotency key {converge.held.key} was lost before it answered, and the catalog has yet to settle "
+                    f"its change ({at_work}): send the request again under the same key in a few minutes"
+                ) from at_work
             except Exception as exc:  # evidence that cannot be read shows neither outcome
                 raise self._refused_unknown(converge, converge.held.key) from exc
             if landed:

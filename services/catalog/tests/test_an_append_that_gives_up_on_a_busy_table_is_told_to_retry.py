@@ -46,7 +46,7 @@ def test_an_append_lance_gives_up_on_is_answered_as_a_conflict_to_retry(tmp_path
     def gives_up(*_args: object, **_kwargs: object) -> None:
         raise OSError(_GAVE_UP)
 
-    monkeypatch.setattr(lance.LanceDataset, "insert", gives_up)
+    monkeypatch.setattr(lance.LanceDataset, "commit", gives_up)
     exported = Exported()
     monkeypatch.setattr(commit_attempts, "_attempts", exported.meter.create_counter("catalog.commit.attempts"))
 

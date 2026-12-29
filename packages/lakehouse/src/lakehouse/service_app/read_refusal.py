@@ -1,6 +1,6 @@
 """A refusal that an ASGI layer decides while the app reads the request's body.
 
-Raising from the read is not enough: FastAPI (0.140.13) answers any exception from it with a 400 of its own. So the refusal
+Raising from the read is not enough: FastAPI (0.169.0) answers any exception from it with a 400 of its own. So the refusal
 is sent from the read itself, what the app sends after it is dropped, and the exception that stops the app is swallowed.
 """
 

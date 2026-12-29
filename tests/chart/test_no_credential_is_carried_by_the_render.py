@@ -10,7 +10,7 @@ import subprocess
 import pytest
 import yaml
 
-from tests.chart.chart_render import DEFAULT_ARGS, OIDC_ARGS, PROD_ARGS, REPO, render_chart_text, render_text
+from tests.chart.chart_render import DEFAULT_ARGS, OIDC_ARGS, PROD_ARGS, REPO, helm_template, render_chart_text, render_text
 from tests.chart.chart_yaml import FAST_LOADER
 
 
@@ -36,10 +36,8 @@ def test_a_cluster_less_render_mints_no_credential(overlay: str) -> None:
     assert first == second, f"{overlay}: two renders differ, so the render minted something the release then stores"
 
 
-#: Helm's refusal of a key the schema does not declare, as two releases word it: 3.16.4, which the lanes pin
-#: (`- postgres: Additional property password is not allowed`), and 3.22.0
-#: (`- at '/postgres': additional properties 'password' not allowed`).
-_UNDECLARED_KEY = re.compile(r"- (?:at '/)?(?P<at>\w+)'?: [Aa]dditional propert(?:y|ies) '?(?P<key>\w+)'? (?:is )?not allowed")
+#: Helm's refusal of a key the schema does not declare.
+_UNDECLARED_KEY = re.compile(r"- at '/(?P<at>\w+)': additional properties '(?P<key>\w+)' not allowed")
 
 
 def test_a_credential_passed_as_a_value_is_refused_naming_it() -> None:
@@ -120,8 +118,7 @@ def test_a_render_for_a_cluster_without_a_prerequisite_fails_naming_it(api: str,
     """The chart installs neither the External Secrets Operator nor the bus."""
     pairs = zip(OIDC_ARGS[::2], OIDC_ARGS[1::2], strict=True)
     without = tuple(arg for flag, value in pairs if api not in value for arg in (flag, value))
-    argv = ["helm", "template", "sjobod", str(REPO / "chart"), *without, *DEFAULT_ARGS]
-    refused = subprocess.run(argv, capture_output=True, text=True, check=False)  # noqa: S603, S607
+    with pytest.raises(subprocess.CalledProcessError) as refused:
+        helm_template("sjobod", str(REPO / "chart"), *without, *DEFAULT_ARGS)
 
-    assert refused.returncode != 0
-    assert message in refused.stderr
+    assert message in refused.value.stderr

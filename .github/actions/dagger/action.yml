@@ -1,18 +1,15 @@
 name: Dagger CLI and engine
-description: Installs the Dagger CLI at the module's engineVersion, checked against a digest in this repository, and starts the engine, retrying the engine pull alone.
+description: Installs the Dagger CLI mise.toml pins, with the other tools a job names, and starts the engine, retrying the engine pull alone.
+inputs:
+  tools:
+    description: The tools to install beside the Dagger CLI, as mise.toml names them, comma-separated.
+    default: ""
 runs:
   using: composite
   steps:
-    # No install script is fetched at run time: the release job's token can push packages, so whatever this step runs could
-    # publish in Sjöbod's name. scripts/dagger.sh checks the archive against the sha256 committed there.
-    - name: Install Dagger CLI (the module's engineVersion, digest-checked)
-      shell: bash
-      run: |
-        set -euo pipefail
-        mkdir -p "$RUNNER_TEMP/bin"
-        ln -sfn "$(bash scripts/dagger.sh --path)" "$RUNNER_TEMP/bin/dagger"
-        echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-        "$RUNNER_TEMP/bin/dagger" version
+    - uses: ./.github/actions/tools
+      with:
+        names: dagger${{ inputs.tools && format(',{0}', inputs.tools) }}
     # Starting the engine pulls its image, and registry.dagger.io resets connections often enough to fail jobs. The retry is a
     # step of its own, so a test that fails is never run again. Three attempts over 30 s were too few (measured 2026-09-24).
     - name: Warm the Dagger engine

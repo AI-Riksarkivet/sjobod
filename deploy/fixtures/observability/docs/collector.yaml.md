@@ -22,7 +22,7 @@ pod rather than a DaemonSet: `file_log` reads the node it lands on, which is rig
 
 ## `apiVersion: rbac.authorization.k8s.io/v1`
 
-`k8sattributes` reads pods, namespaces, replica sets and nodes to enrich a record, and the prometheus receiver lists pods
+`k8s_attributes` reads pods, namespaces, replica sets and nodes to enrich a record, and the prometheus receiver lists pods
 to find what to scrape. Both work across the cluster and only read. `nodes/proxy` is left out: nothing here reads the
 kubelet, and that right hands its holder the kubelet's API through the API server, which includes running a command in
 every pod on the node.
@@ -35,7 +35,8 @@ server, behind the cluster's own CA and authentication. This init container fetc
 own ServiceAccount token. Every ServiceAccount may read it by default (the `system:service-account-issuer-discovery`
 binding), so the fixture grants nothing for it.
 
-The keys are read once, when the pod starts. After a rotation of the cluster's signing key the Collector refuses tokens
+The keys are fetched once, when the pod starts. The extension can also read a key set from a URL (`jwks_url`), but it
+sends no token, which the API server asks for. After a rotation of the cluster's signing key the Collector refuses tokens
 until it is restarted: `kubectl -n observability rollout restart deploy/otel-collector`.
 
 ## `oidc:`
@@ -65,7 +66,7 @@ is the record's severity.
 
 Sjöbod's pods export their logs over OTLP already, with the trace each belongs to, so the copy read from the file is dropped.
 
-The pod's label alone cannot tell the two copies apart, because `k8sattributes` stamps `lance.dev/logs=otlp` on both. A
+The pod's label alone cannot tell the two copies apart, because `k8s_attributes` stamps `lance.dev/logs=otlp` on both. A
 filter on the label drops the original with its copy: every application log is lost while each pipeline reports healthy.
 `log.file.path` tells them apart, since `file_log` sets it and an OTLP record never carries it. The third condition drops only
 lines that open with a date, the services' own format, or with `{"time":`, the operator's, so uvicorn's lines and a
@@ -88,21 +89,24 @@ The filter reads the record's instrumentation scope and never its text. The SDK 
 that made the record, so `lance.audit` selects exactly that logger's records. `make lint` keeps every other writer off that
 logger.
 
-## `otlphttp/traces:`
+## `otlp_http/traces:`
 
 Traces need GreptimeDB's trace header (`x-greptime-pipeline-name`), and metrics and logs must not carry it, so each
 destination has an exporter of its own.
 
-Every exporter queues and retries, because `batch` holds its records in memory and loses them when the process dies. The
-queue is on disk (`storage: file_storage`), so it also survives a restart of the Collector. The extension's id must appear
-in `service.extensions`: a queue that names an extension nobody registered passes `otelcol validate` and then stops the
+Every exporter queues on disk (`storage: file_storage`), retries, and batches as it reads its queue (`batch`), by the
+number of records (`sizer: items`): a batch that names no sizer takes the queue's bytes, and nearly every export is then a
+request of its own. A sender is answered 200 once its records are in the queue, so a Collector that is killed sends them after
+its restart. A batch processor in the pipeline would answer first and hold them in memory. The extension's id must appear in
+`service.extensions`: a queue that names an extension nobody registered passes `otelcol validate` and then stops the
 Collector at start with `no storage client extension found`.
 
-The queue shares its volume with `file_log`'s read offsets, so `queue_size` and the volume's `sizeLimit` bound it; without a
-bound a store outage would fill the node. `max_elapsed_time` ends a retry after five minutes, and the queue carries the data
+The queues share their volume with `file_log`'s read offsets, so each of the four is bounded in bytes (`queue_size`, 256 MiB)
+to fit the volume's `sizeLimit` together; without a bound a store outage would fill the node. A full queue refuses an export
+with 503, which the sender retries. `max_elapsed_time` ends a retry after five minutes, and the queue carries the data
 from there.
 
-## `otlphttp/audit:`
+## `otlp_http/audit:`
 
 `x-greptime-log-table-name` names the table GreptimeDB writes these records to. Everything else is as in the shared
 exporter.

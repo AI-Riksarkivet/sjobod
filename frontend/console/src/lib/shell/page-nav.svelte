@@ -95,12 +95,12 @@
 {/snippet}
 
 {#snippet rows(items: PageNavLeaf[], groupIndex: number)}
-	{@const notes = refusals(items)}
+	{const notes = $derived(refusals(items))}
 	<Sidebar.Menu>
 		{#each items as leaf (leaf.title)}
-			{@const describedBy = leaf.unavailable
-				? noteId(groupIndex, notes.indexOf(leaf.unavailable))
-				: undefined}
+			{const describedBy = $derived(
+				leaf.unavailable ? noteId(groupIndex, notes.indexOf(leaf.unavailable)) : undefined,
+			)}
 			<Sidebar.MenuItem>
 				<Sidebar.MenuButton
 					tooltipContent={leaf.unavailable ? `${leaf.title}: ${leaf.unavailable}` : leaf.title}
@@ -154,10 +154,10 @@
 				</Sidebar.GroupContent>
 			</Sidebar.Group>
 		{:else}
-			{@const label = group.label}
-			{@const open = groupOpen(group, pathname)}
+			{const label = $derived(group.label)}
+			{const open = $derived(groupOpen(group, pathname))}
 			<!-- Marks the heading of a closed group that holds the current page. -->
-			{@const marked = !open && holdsActive(group.items, pathname)}
+			{const marked = $derived(!open && holdsActive(group.items, pathname))}
 			<Collapsible.Root
 				{open}
 				onOpenChange={(next) => (chosen[label] = next)}

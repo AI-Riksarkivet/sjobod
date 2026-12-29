@@ -15,9 +15,10 @@
 # STORE_CLIENTS        the directory of documents
 # STORE_CLIENT_CAS     the directory of the clients' database CAs, the same path the store's server reads them at
 # STORE_KUBERNETES_AUTH the Kubernetes auth mount the roles are written under
-# STORE_SERVICE_ADDR   the store behind the Service, read for an issuer password the outgoing pod holds (optional)
+# STORE_SERVICE_ADDR   the store behind the Service, read for an issuer password the outgoing pod holds; empty
+#                      when no other store can hold one
 set -eu
-# shellcheck disable=SC3040 # the sh this runs under, busybox, openbao/openbao:2.2.0's, takes it and fails a failed producer's pipe (measured 2026-12-21)
+# shellcheck disable=SC3040 # the sh this runs under, busybox, openbao/openbao:2.7.4's, takes it and fails a failed producer's pipe
 set -o pipefail
 DOCS=${STORE_CLIENTS:?the directory of the clients documents}
 AUTH=${STORE_KUBERNETES_AUTH:?the Kubernetes auth mount}
@@ -81,7 +82,7 @@ carried() {
   [ -n "${STORE_SERVICE_ADDR:-}" ] || return 3
   if got=$(BAO_ADDR=$STORE_SERVICE_ADDR BAO_CLIENT_TIMEOUT=5s bao kv get -field=password "$1" 2>&1); then return 0; fi
   case "$got" in
-    "No value found at"*|*"connect: connection refused"*|*"preflight capability check returned 403"*) return 3 ;;
+    "No value found at"*|*"preflight capability check returned 403"*) return 3 ;;
   esac
   echo "cannot read $1 behind the Service, refusing to give the connection another password: $got" >&2
   exit 1
@@ -115,7 +116,7 @@ for n in $(declared database-config-); do
     fi
   fi
 done
-# Roles and static roles share one namespace in a connection's engine (2.2.0: "Role and Static Role names must be
+# Roles and static roles share one namespace in a connection's engine (2.7.4: "Role and Static Role names must be
 # unique"), so the ones no longer declared go before any is written: a role a client moves from leased to static, or
 # back, is written on the same pass.
 for m in $(printf '%s\n' "$wanted" | grep '/database/$' || true); do
@@ -141,10 +142,10 @@ for n in $(declared database-role-); do
   bao write "clients/$id/database/roles/$r" @"$DOCS/database-role-$n.json" >/dev/null
 done
 # Writing a static role sets its login's password at once, through the issuer, so it needs the client's Postgres up and
-# the login granted to the issuer; writing it again keeps the password (measured on 2.2.0).
+# the login granted to the issuer; writing it again keeps the password (measured on 2.7.4).
 for n in $(declared database-static-role-); do
   id=${n%%.*}; r=${n#*.}
-  # A static role's login cannot change in place (2.2.0: "cannot update static account username"), so a role declared
+  # A static role's login cannot change in place (2.7.4: "cannot update static account username"), so a role declared
   # with another login is deleted first; the login it rotated stays the client's.
   want=$(sed -n 's/.*"username":"\([^"]*\)".*/\1/p' "$DOCS/database-static-role-$n.json")
   if have=$(bao read -field=username "clients/$id/database/static-roles/$r" 2>/dev/null) && [ "$have" != "$want" ]; then

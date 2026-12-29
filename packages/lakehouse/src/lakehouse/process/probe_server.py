@@ -61,7 +61,7 @@ class LoopBeat:
             self.mark()
             slept = monotonic()
             await asyncio.sleep(BEAT_SECONDS)
-            # uvloop 0.23.0 keeps whole milliseconds and may wake just early; the SDK warns on a negative value and drops it.
+            # uvloop 0.24.0 keeps whole milliseconds and may wake just early; the SDK warns on a negative value and drops it.
             _DELAY.record(max(0.0, monotonic() - slept - BEAT_SECONDS))
 
     def alive(self) -> bool:
@@ -77,7 +77,7 @@ class _ProbeProtocol(H11Protocol):
 
     def __init__(self, config: uvicorn.Config, server_state: ServerState, app_state: dict[str, Any], _loop: asyncio.AbstractEventLoop | None = None) -> None:
         super().__init__(config, server_state, app_state, _loop)
-        # uvicorn 0.54.0's `access_log=False` empties the process's one access logger, the serving port's too.
+        # uvicorn 0.58.0's `access_log=False` empties the process's one access logger, the serving port's too.
         self.access_log = False
 
 

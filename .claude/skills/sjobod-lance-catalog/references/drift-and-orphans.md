@@ -27,7 +27,7 @@ The reconciler reports cross-store drift and deletes nothing until its report ru
 own (`maintenance.services.audit`), each a NATS message schedule the worker asserts at its start and every 15 minutes,
 so a purged schedules stream heals: the hourly AUDIT (`maintenance.queue.auditSchedule`, `@hourly`) walks no storage,
 so it opens no table and lists no bucket, and the daily SCAN (`scanSchedule`, `0 30 0 * * *`, a six-field cron:
-nats-server 2.15.2 refuses a five-field one) adds the storage walk (discovery: `unregistered_datasets`,
+nats-server 2.15.4 refuses a five-field one) adds the storage walk (discovery: `unregistered_datasets`,
 `absent_datasets` and the walk's own `incomplete` notes), then the trash purge that report certifies.
 
 The purge's gate (`purge.report_is_clean`) is the drift report alone: no gating finding, no category unavailable but

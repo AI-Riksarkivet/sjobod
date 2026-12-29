@@ -5,11 +5,9 @@ comment that tells the code's history passes, because no pattern tells it from a
 (`docs/adr/0044-comments-carry-rationale-and-provenance-never-a-changelog.md`).
 
 Usage:
-    uv run python scripts/comment_history_gate.py --staged        # pre-commit (prek.toml)
-    uv run python scripts/comment_history_gate.py --base origin/main
-    uv run python scripts/comment_history_gate.py --diff changes.diff     # a tree with no .git (CI's Dagger lane)
-    uv run python scripts/comment_history_gate.py --paths a.py b.ts   # whole files, for a new file
-    uv run python scripts/comment_history_gate.py --report            # whole tree, ADVISORY, never gates
+    uv run python scripts/comment_history_gate.py --staged              # pre-commit (prek.toml)
+    uv run python scripts/comment_history_gate.py --worktree            # `make comment-gate`
+    uv run python scripts/comment_history_gate.py --diff changes.diff   # a tree with no .git (CI's Dagger lane)
 """
 
 import argparse
@@ -281,24 +279,8 @@ def scan_untracked() -> list[Finding]:
     return findings
 
 
-def scan_tree() -> list[Finding]:
-    """Findings in every tracked file, for `--report`."""
-    findings: list[Finding] = []
-    for path in _git("ls-files").splitlines():
-        if not is_gated(path):
-            continue
-        source = _content(path, staged=False)
-        if source is None:
-            continue
-        findings.extend(scan_source(path, source))
-    return findings
-
-
 def main(argv: list[str] | None = None) -> int:
-    args = _parse_args(argv)
-    if args.report:
-        return _report()
-    findings = _gated_findings(args)
+    findings = _gated_findings(_parse_args(argv))
     if findings is None:
         return 2
     if not findings:
@@ -311,48 +293,17 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--staged", action="store_true", help="gate the staged diff (the pre-commit entry point)")
     mode.add_argument("--worktree", action="store_true", help="gate every uncommitted change against HEAD, untracked files whole")
-    mode.add_argument("--base", metavar="REF", help="gate this branch's added lines against REF's merge-base")
-    mode.add_argument("--paths", nargs="+", metavar="FILE", help="gate whole files (a newly added file has no base to diff)")
     mode.add_argument("--diff", metavar="FILE", help="gate the added lines of a `git diff --unified=0` in FILE, against the files on disk")
-    mode.add_argument("--report", action="store_true", help="ADVISORY whole-tree count; always exits 0")
     return parser.parse_args(argv)
 
 
-def _report() -> int:
-    """Print every match in the tree. Always 0."""
-    findings = scan_tree()
-    for finding in findings:
-        print(finding.render())
-    print(f"\n{len(findings)} pre-existing line(s) match. ADVISORY ONLY — the rule is forward-only and these are not gated.")
-    return 0
-
-
 def _gated_findings(args: argparse.Namespace) -> list[Finding] | None:
-    """The matches on the lines the mode gates, or None when a named file or merge-base does not exist."""
+    """The matches on the lines the mode gates, or None when the diff it names does not exist."""
     if args.diff:
         return _diff_file_findings(Path(args.diff))
-    if args.paths:
-        missing = [path for path in args.paths if not Path(path).is_file()]
-        if missing:
-            print(f"no such file: {', '.join(missing)} — a gate asked about a file it cannot read has judged nothing.", file=sys.stderr)
-            return None
-        findings = []
-        for path in args.paths:
-            resolved = Path(path).resolve()
-            relative = str(resolved.relative_to(REPO_ROOT)) if resolved.is_relative_to(REPO_ROOT) else path
-            findings.extend(scan_source(relative, resolved.read_text(encoding="utf-8", errors="replace")))
-    elif args.staged:
-        findings = scan_changes(_diff("--cached"), staged=True)
-    elif args.worktree:
-        findings = [*scan_changes(_diff("HEAD"), staged=False), *scan_untracked()]
-    else:
-        try:
-            base = _git("merge-base", "HEAD", args.base).strip()
-        except subprocess.CalledProcessError:
-            print(f"cannot resolve a merge-base against {args.base!r} — fetch it, or name a ref this clone has.", file=sys.stderr)
-            return None
-        findings = scan_changes(_diff(base), staged=False)
-    return findings
+    if args.staged:
+        return scan_changes(_diff("--cached"), staged=True)
+    return [*scan_changes(_diff("HEAD"), staged=False), *scan_untracked()]
 
 
 def _diff_file_findings(changes: Path) -> list[Finding] | None:

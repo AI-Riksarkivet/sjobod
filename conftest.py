@@ -35,14 +35,9 @@ _HARNESS_OTLP_VARS = (
 )
 
 
-def _strip_harness_otlp() -> None:
-    """Drop every ambient OTLP variable."""
-    for name in _HARNESS_OTLP_VARS:
-        os.environ.pop(name, None)
-
-
 # At import: a module that builds an exporter at module scope reads these during collection, before any fixture runs.
-_strip_harness_otlp()
+for _name in _HARNESS_OTLP_VARS:
+    os.environ.pop(_name, None)
 
 
 # A governed service refuses to boot with authentication off unless this acknowledges it, and most tests build an app with
@@ -52,15 +47,6 @@ os.environ.setdefault("SJOBOD_INSECURE_ALLOW_UNAUTHENTICATED", "true")
 # `require_env_pair` refuses to sign with a static key pair nobody acknowledged. The suites boot services on one against
 # moto or a local root; a test of the refusal deletes this variable.
 os.environ.setdefault("SJOBOD_INSECURE_ALLOW_STATIC_STORE_KEY", "true")
-
-
-@pytest.fixture(scope="session", autouse=True)
-def _no_harness_telemetry() -> None:
-    """Strip again once collection is over: an app built during it may have read them back from a developer's `.env`.
-
-    The values are not restored at teardown.
-    """
-    _strip_harness_otlp()
 
 
 #: The doors whose callers read a projected token file, `SJOBOD_<DOOR>_IDENTITY_TOKEN_FILE`.

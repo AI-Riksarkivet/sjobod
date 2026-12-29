@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Render the production overlay (values-prod.yaml) and check what it must hold for security and availability. It needs helm
-# and the vendored chart/charts/*.tgz. Run it with `make prod-render-check`.
+# Render the production overlay (values-prod.yaml) and check what it must hold for security and availability. It needs the
+# vendored chart/charts/*.tgz. Run it with `make prod-render-check`.
 set -euo pipefail
+. "$(dirname "${BASH_SOURCE[0]}")/tools.sh"
 
 CHART="${CHART:-chart}"
 PROD_VALUES="${PROD_VALUES:-deploy/values-prod.yaml}"
@@ -53,7 +54,7 @@ grep -q "default-deny" "$OUT" || fail "prod NetworkPolicy set missing default-de
 grep -q "name: sjobod-allow-secret-store-egress" "$OUT" || fail "prod NetworkPolicy set missing the egress that admits only the secret store's readers"
 # Egress is denied by default, so each of these needs a policy that admits the peers its value names.
 for row in object-store:203.0.113.20/32 bus:198.51.100.30/32 issuer:203.0.113.30/32 postgres:198.51.100.40/32; do
-  grep -A40 "name: sjobod-allow-${row%%:*}-egress$" "$OUT" | grep -q "cidr: ${row#*:}" \
+  grep -q "cidr: ${row#*:}" < <(grep -A40 "name: sjobod-allow-${row%%:*}-egress$" "$OUT") \
     || fail "prod's NetworkPolicy must admit the ${row%%:*}'s clients to the peers its egress value states (${row#*:})"
 done
 # NetworkPolicies add up, so the general ingress rule must leave out each pod with a rule of its own, or that rule limits
@@ -62,7 +63,7 @@ grep -qF "values: [openbao, postgres, rustfs, nats, authorization-controller, ca
   || fail "the general intra-namespace ingress allow must exclude the pods with a rule of their own (openbao, postgres, rustfs, nats, authorization-controller, catalog-rows)"
 grep -q "name: sjobod-nats-clients" "$OUT" || fail "prod NetworkPolicy set missing the nats-clients (4222) rule"
 for port in 4222 6222; do
-  grep -A40 "name: sjobod-nats-clients" "$OUT" | grep -q "port: $port" \
+  grep -q "port: $port" < <(grep -A40 "name: sjobod-nats-clients" "$OUT") \
     || fail "the nats-clients rule must admit port $port"
 done
 
@@ -74,7 +75,7 @@ grep -qE "^  name: sjobod-(sa-)?openbao" "$OUT" && fail "prod must not render a 
 grep -q 'https://vault.example.com:8200' "$OUT" || fail "prod's secret readers must read openbao.externalAddr"
 
 # 3. The NATS bus is the platform's. Sjöbod renders only the Job that declares its streams on it.
-awk '/^kind: StatefulSet$/{f=1} f&&/^  name: /{print $2; f=0}' "$OUT" | grep -qx 'sjobod-nats' \
+grep -qx 'sjobod-nats' < <(awk '/^kind: StatefulSet$/{f=1} f&&/^  name: /{print $2; f=0}' "$OUT") \
   && fail "prod must not render a NATS server (it is a prerequisite)"
 grep -q 'S="tls://nats.example.com:4222"' "$OUT" || fail "prod's stream Job must provision Sjöbod's streams on the bus nats.url names"
 
@@ -123,7 +124,7 @@ rows_mem=$(rendered_limit sjobod-catalog-rows)
 # engine.
 grep -q 'value: "https://otlp.example.com:4318/v1/otlp"' "$OUT" || fail "prod's services must export to observability.export.endpoint"
 # Without this rule the default denial of egress would drop every export silently.
-grep -A30 "name: sjobod-allow-telemetry-export-egress$" "$OUT" | grep -q "cidr: 203.0.113.10/32" \
+grep -q "cidr: 203.0.113.10/32" < <(grep -A30 "name: sjobod-allow-telemetry-export-egress$" "$OUT") \
   || fail "prod's NetworkPolicy must let the services reach the OTLP gateway observability.export.egress names"
 grep -qE "name: sjobod-(vmalert|alertmanager|greptimedb-standalone|perses)$" "$OUT" \
   && fail "prod must not render an observability store, dashboard or alert engine (they are the platform's)"

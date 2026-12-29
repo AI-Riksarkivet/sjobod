@@ -10,7 +10,7 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import lance
 import lance_namespace
@@ -90,8 +90,8 @@ def _catalog(ns: LanceNamespace, control: Path, clock: _Clock, *, lane: ControlE
         yield client
 
 
-def _record(client: TestClient, table: str = "lance_catalog$db$subjects") -> dict[str, Any]:
-    response = client.post(f"/management/v1/table/{table}/erasure", json={"predicate": PREDICATE})
+def _record(client: TestClient, table: str = "lance_catalog$db$subjects", *, predicate: str = PREDICATE) -> dict[str, Any]:
+    response = client.post(f"/management/v1/table/{table}/erasure", json={"predicate": predicate})
     assert response.status_code == 202, response.text
     return response.json()
 
@@ -127,7 +127,8 @@ def test_the_door_records_an_obligation_and_commits_nothing(tmp_path: Path, cata
     ("steps", "named"),
     [
         pytest.param(("compact", "drop_indices"), "main", id="the-delete"),
-        pytest.param(("delete", "drop_indices"), "compact:main", id="the-compaction"),
+        # An index built after the delete does not have the deleted row, so a scan through it would miss the row.
+        pytest.param(("delete", "rebuild_indices"), "compact:main", id="the-compaction"),
         pytest.param(("delete", "compact"), "index:main", id="the-index-drop"),
         pytest.param(("delete", "compact", "rebuild_indices"), "index:main", id="an-index-rebuilt-rather-than-dropped"),
     ],
@@ -177,12 +178,23 @@ def _a_released_one(client: TestClient, ns: LanceNamespace, erasure_job: Any, _p
     return obligation, lambda: _verify(client, obligation)
 
 
+def _one_misread_since_a_retype(client: TestClient, ns: LanceNamespace, erasure_job: Any, _pool: Database) -> tuple[str, _Refused]:  # noqa: ANN401 — conftest.ErasureJob
+    """Lance adds the two numbers in the column's type, and 200 is no int8."""
+    predicate = f"{PREDICATE} OR visits = 100 + 100"
+    table = lance.dataset(open_by_name(ns, StorageOptions(), _TABLE_ID).uri)
+    table.add_columns(pa.schema([("visits", pa.int64())]))
+    obligation = _record(client, predicate=predicate)["obligation_id"]
+    table.alter_columns(cast("Any", {"path": "visits", "data_type": pa.int8()}))
+    return obligation, lambda: _verify(client, obligation, predicate)
+
+
 @pytest.mark.parametrize(
-    ("arrange", "answer"),
+    ("arrange", "answer", "said"),
     [
-        pytest.param(_another_predicate, (400, 13), id="a-predicate-other-than-the-obligations"),
-        pytest.param(_another_tables, (409, 19), id="another-tables-obligation"),
-        pytest.param(_a_released_one, (409, 19), id="a-released-obligation"),
+        pytest.param(_another_predicate, (400, 13), "the predicate is not the one", id="a-predicate-other-than-the-obligations"),
+        pytest.param(_one_misread_since_a_retype, (400, 13), "give the column its earlier type again", id="a-predicate-misread-since-a-retype"),
+        pytest.param(_another_tables, (409, 19), "this table holds no erasure obligation", id="another-tables-obligation"),
+        pytest.param(_a_released_one, (409, 19), "was released at", id="a-released-obligation"),
     ],
 )
 def test_a_verification_the_obligation_does_not_admit_is_refused_and_changes_nothing(
@@ -190,6 +202,7 @@ def test_a_verification_the_obligation_does_not_admit_is_refused_and_changes_not
     erasure_job: Any,  # noqa: ANN401 — conftest.ErasureJob
     arrange: Callable[[TestClient, LanceNamespace, Any, Database], tuple[str, _Refused]],
     answer: tuple[int, int],
+    said: str,
     catalog_pool: Database,
 ) -> None:
     ns = _subjects(tmp_path / "data", catalog_pool=catalog_pool)
@@ -201,6 +214,7 @@ def test_a_verification_the_obligation_does_not_admit_is_refused_and_changes_not
 
     assert (response.status_code, response.headers["content-type"]) == (answer[0], "application/problem+json"), response.text
     assert response.json()["code"] == answer[1]
+    assert said in response.json()["detail"]
     assert after == before
 
 
@@ -230,15 +244,24 @@ def test_each_tag_the_verification_drops_is_announced_on_the_control_lane(tmp_pa
     ]
 
 
-def test_an_obligation_following_one_the_catalog_never_recorded_is_refused_and_nothing_is_recorded(tmp_path: Path, catalog_pool: Database) -> None:
-    """An obligation may say it follows one on a source table. Following an unknown one would leave the source's open for ever
-    while its requester believes this table is covered."""
+@pytest.mark.parametrize(
+    ("body", "said"),
+    [
+        # It would leave the source's obligation open for ever while its requester believes this table is covered.
+        pytest.param({"predicate": PREDICATE, "follows": "0" * 32}, "follows names no erasure obligation", id="following-one-never-recorded"),
+        pytest.param({"predicate": f"{PREDICATE} LIMIT 1"}, "predicate is not one whole expression", id="with-a-predicate-lance-misreads"),
+    ],
+)
+def test_an_obligation_that_could_not_be_fulfilled_is_refused_and_nothing_is_recorded(
+    tmp_path: Path, body: dict[str, str], said: str, catalog_pool: Database
+) -> None:
     ns = _subjects(tmp_path / "data", catalog_pool=catalog_pool)
     with _catalog(ns, tmp_path / "control", _Clock()) as client:
-        response = client.post("/management/v1/table/lance_catalog$db$subjects/erasure", json={"predicate": PREDICATE, "follows": "0" * 32})
+        response = client.post("/management/v1/table/lance_catalog$db$subjects/erasure", json=body)
         listed = client.get("/management/v1/erasures").json()["obligations"]
 
     assert (response.status_code, response.json()["code"], listed) == (400, 13, []), response.text
+    assert said in response.json()["detail"]
 
 
 @pytest.fixture

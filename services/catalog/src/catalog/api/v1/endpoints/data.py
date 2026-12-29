@@ -51,7 +51,17 @@ from catalog.api.dependencies import (
 from catalog.api.query_bodies import AnalyzeBody, CountBody, ExplainBody, QueryBody, columns_named
 from catalog.api.security import Caller, CurrentToken
 from catalog.api.sjobod_params import SjobodDataBase, SjobodExternalBlobBase
-from catalog.core import encoding, expression_bounds, expression_reads, formats, lance_refusals, provenance_guard, query_bounds, version_retention
+from catalog.core import (
+    encoding,
+    expression_bounds,
+    expression_meaning,
+    expression_reads,
+    formats,
+    lance_refusals,
+    provenance_guard,
+    query_bounds,
+    version_retention,
+)
 from catalog.core.formats import reject_unsupported_properties
 from catalog.core.identifiers import parse_identifier, reconcile_body_id
 from catalog.core.lineage_emit import DELETE, INSERT, MERGE_INSERT, OVERWRITE_TABLE, UPDATE
@@ -136,9 +146,10 @@ async def create_table(
     the first response. The key is refused with 400 for any other request, and with 409 (code 14) when it is not known
     whether an `Overwrite` sent under it was written: read the table, then use a new key.
 
-    Refused with 400 when the body is not an Arrow IPC stream, when `storage_options` are sent, or when the properties
-    ask for a format other than Lance, and with 404 when the namespace does not exist or the caller cannot see it (403
-    where the caller sees nothing above it).
+    Refused with 400 when the body is not an Arrow IPC stream, when `storage_options` are sent, when the properties ask
+    for a format other than Lance, and when a field has the key `lance-encoding:packed` or `packed`, or a property the
+    first of them, since Lance can answer a read of one field of a packed struct with another field's values. Refused with
+    404 when the namespace does not exist or the caller cannot see it (403 where the caller sees nothing above it).
     """
     # The request is checked before its key is claimed, so an invalid one claims none.
     create_mode = CreateMode.parse(mode)
@@ -650,17 +661,21 @@ def _refuse_unbounded_expressions(query: QueryTableRequest | AnalyzeTableQueryPl
     )
 
 
-def _refuse_large_values(
+def _judge_expressions_on_the_table(
     dataset: lance.LanceDataset, query: QueryTableRequest | AnalyzeTableQueryPlanRequest, built: list[expression_bounds.Built], *, within: str = ""
 ) -> None:
-    """Refuse a query whose filter or aliases read more of a table's large values at once than one request may hold.
+    """Refuse a query whose filter or aliases Lance would misread, or read more of a table's large values at once than one request may hold.
 
     Lance evaluates an alias over the rows it answers and skips, not over the table (pylance 15.0.0). Call this before
     `find_the_skipped_rows_too`, which adds the skipped rows to `k`.
     """
     condition, *aliases = built
     answered = (query.k + (query.offset or 0)) * max(1, len(query.vector.multi_vector or []))
+    named = (query.columns.column_aliases if query.columns else None) or {}
     with lance_refusals.caller_query("invalid query", dataset):
+        expression_meaning.refuse_misread_expressions(
+            dataset.schema, predicates=[(f"{within}filter", query.filter)], values=[(f"{within}columns.column_aliases", sql) for sql in named.values()]
+        )
         expression_reads.refuse_a_scan_past_the_budget(dataset, f"{within}filter", condition)
         for alias in aliases:
             expression_reads.refuse_a_scan_past_the_budget(dataset, f"{within}columns.column_aliases", alias, rows=answered)
@@ -718,7 +733,7 @@ def query_table(
     # held to that version: a location added since could otherwise answer another table's rows.
     judged = table.open(so, version=body.version)
     query_bounds.refuse_an_unbounded_result(judged, body, max_bytes=settings.query_max_response_mb << 20)
-    _refuse_large_values(judged, body, built)
+    _judge_expressions_on_the_table(judged, body, built)
     query_bounds.find_the_skipped_rows_too(body)
     body.version = int(judged.version)
     with lance_refusals.caller_query("invalid query", judged, columns=columns_named(body)):
@@ -802,7 +817,7 @@ def explain_table_query_plan(*, id: str, body: ExplainBody, table: DoorTableDep,
     _refuse_a_text_query_no_plan_shows(body.query)
     built = _refuse_unbounded_expressions(body.query, within="query.")
     judged = table.open(so, version=body.query.version)
-    _refuse_large_values(judged, body.query, built, within="query.")
+    _judge_expressions_on_the_table(judged, body.query, built, within="query.")
     query_bounds.find_the_skipped_rows_too(body.query)
     body.query.version = int(judged.version)
     with lance_refusals.caller_query("invalid query", judged, columns=columns_named(body.query)):
@@ -843,7 +858,7 @@ def analyze_table_query_plan(
     built = _refuse_unbounded_expressions(body)
     judged = table.open(so, version=body.version)
     query_bounds.refuse_an_unbounded_result(judged, body, max_bytes=settings.query_max_response_mb << 20)
-    _refuse_large_values(judged, body, built)
+    _judge_expressions_on_the_table(judged, body, built)
     query_bounds.find_the_skipped_rows_too(body)
     body.version = int(judged.version)
     with lance_refusals.caller_query("invalid query", judged, columns=columns_named(body)):

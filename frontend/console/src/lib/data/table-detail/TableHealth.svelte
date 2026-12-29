@@ -115,7 +115,12 @@
 			{:else if pass.data === null}
 				<p>Maintenance has not run on this table yet.</p>
 			{:else}
-				{@const { attempted_at: at, outcome, summary, consecutive_failures: failures } = pass.data}
+				{const {
+					attempted_at: at,
+					outcome,
+					summary,
+					consecutive_failures: failures,
+				} = $derived(pass.data)}
 				<p>
 					<Moment {at} />.
 					{#if outcome === 'failed'}
@@ -161,7 +166,7 @@
 						: `The table is not among the first ${figure(DUE_PAGES * DUE_PAGE_LIMIT)} that something waits on, and the rest was not read.`}
 				</p>
 			{:else}
-				{@const { compaction, indices, version } = due.data.record}
+				{const { compaction, indices, version } = $derived(due.data.record)}
 				{#if compaction}
 					<p>
 						A compaction would rewrite {figure(compaction.candidate_fragments)} of its {plural(

@@ -5,7 +5,7 @@ description: The console, Sjöbod's one SvelteKit 3 + Svelte 5 single-page app i
 
 # Sjöbod frontend — the console
 
-Every JS/TS file lives under `frontend/`, its own bun 1.4.4 workspace root (`package.json`, `bun.lock`, `knip.json`,
+Every JS/TS file lives under `frontend/`, its own bun 1.5.0 workspace root (`package.json`, `bun.lock`, `knip.json`,
 `.oxlintrc.json`, `.oxfmtrc.json`, `patches/`). Invoke everything scoped: `bun --cwd=frontend run <task>`.
 The `--cwd=` form matters — `bun --cwd <path>` with a space silently no-ops. There is no Turborepo: the root scripts
 are plain bun (`bun run --filter '*' <task>` or explicit sequences), so a task over a package runs only if that
@@ -89,7 +89,7 @@ the shell's menu becomes the design system's own sheet, which is all a narrow wi
 
 `vite.config.ts` serves `/config.json` from `CONSOLE_CONFIG_FILE`, else the committed `frontend/console/dev/config.json`
 (issuer `http://localhost:8080/dex`, client `sjobod-console`, the chart's scopes), so a dev server signs in against
-whichever issuer that file names. Under `vite dev` SvelteKit sends the `csp` option as a header (kit 3.1.1), so the dev
+whichever issuer that file names. Under `vite dev` SvelteKit sends the `csp` option as a header (kit 3.7.0), so the dev
 server widens `connect-src` by exactly the issuer's origin, as `serve.ts` does for the image; the built app's own policy
 is untouched. The Vite origin (:5173) is cross-origin to Dex on :8080, which answers CORS for it (the Dex fixture's
 `console.allowedOrigins`). The image is `.docker/frontend.dockerfile` (`make console-image` → an OCI tarball named
@@ -107,9 +107,9 @@ fetched from GitHub at the commit `bun.lock` records, compiled from source), the
 | `bun --cwd=frontend run lint` / `fmt:check` | oxlint / rsvelte-fmt in the console |
 | `bun --cwd=frontend run knip` | the whole JS graph at once (`knip.json`) |
 | `bun --cwd=frontend run test:e2e` | the console's Playwright suite, which builds the app |
-| `make frontend-check` | check, lint, fmt:check, test and knip |
+| `make frontend-check` | check, lint, fmt:check, test and knip (`scripts/frontend_check.sh`): every one runs, and it fails if any did |
 | `bunx playwright test --config playwright.live.config.ts` in `frontend/console` | the console of an installed lakehouse, with nothing mocked (`e2e/live/`): two people of the development Dex sign in, and one shares a table with the other. `scripts/e2e_stack.sh` runs it at the end of its `lane` sessions |
-| CI | `dagger call frontend` (check, test, lint, fmt:check, every one run and the job failing if any did), `web-e2e` (`test:e2e`) and `e2e-stack (lane)` |
+| CI | `dagger call frontend` (the same script), `web-e2e` (`test:e2e`) and `e2e-stack (lane)` |
 
 Lint is **oxlint** (`svelte/require-each-key: error`, `svelte/no-reactive-reassign: error`,
 `svelte/no-navigation-without-resolve: error`, via `@rsvelte/oxlint-plugin`);

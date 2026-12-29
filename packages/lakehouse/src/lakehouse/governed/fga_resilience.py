@@ -176,7 +176,7 @@ def retrying[T](policy: RetryPolicy) -> Callable[[Callable[..., Awaitable[T]]], 
     return retry(
         retry=retry_if_exception(_is_worth_sending_again),
         stop=stop_after_attempt(policy.attempts) | stop_after_delay(policy.overall_budget_seconds),
-        wait=wait_exponential_jitter(initial=policy.backoff_seconds, max=policy.max_backoff_seconds),
+        wait=wait_exponential_jitter(multiplier=policy.backoff_seconds, max=policy.max_backoff_seconds),
         before_sleep=_log_retry,
         reraise=True,
     )

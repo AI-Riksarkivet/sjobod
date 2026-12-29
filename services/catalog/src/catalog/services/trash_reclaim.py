@@ -18,6 +18,7 @@ from lance_namespace import NamespaceNotFoundError, TableNotFoundError
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.core.config import CatalogStore
+from catalog.core.identifiers import is_spelled_as_a_uuid
 from catalog.core.vending import ReclaimScope
 from lakehouse.database import Database
 from lakehouse.lancekit.base_refs import decoded_path, decoded_segments, key_uri, store_of
@@ -34,14 +35,16 @@ _UNRELEASED: Final = "the record is not released yet: its grants go, told to eac
 
 
 async def read_record(session: AsyncSession, kind: TrashKind, uuid: str) -> TrashRecord:
-    """The trash record of an object.
+    """The trash record of an object, by its uuid spelled exactly as in its grants.
+
+    Another spelling of the uuid is no record's, since whoever acts on the record names the object's grants by it.
 
     Raises:
         TableNotFoundError: No trashed table holds that uuid.
         NamespaceNotFoundError: No trashed namespace holds that uuid.
     """
-    record = await trash.get(session, uuid, kind=kind)
-    if record is not None:
+    record = await trash.get(session, uuid, kind=kind) if is_spelled_as_a_uuid(uuid) else None
+    if record is not None and record.uuid == uuid:
         return record
     if kind == "namespace":
         raise NamespaceNotFoundError(f"no trashed namespace holds the uuid {uuid}")
@@ -52,7 +55,7 @@ def _settling(record: TrashRecord) -> str | None:
     """Why the record must wait for a drop or undrop that is still under way, or `None`."""
     if record.owed_step is None:
         return None
-    return f"a {record.owed_step} of the object is still settling; the catalog completes or withdraws it within its lease"
+    return f"the {record.owed_step} of the object is still settling; the catalog completes or withdraws it within its lease"
 
 
 async def place_holder(session: AsyncSession, record: TrashRecord) -> TableRow | None:

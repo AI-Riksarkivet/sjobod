@@ -14,8 +14,8 @@ pages nowhere (black-hole); set it to a Slack/PagerDuty webhook to actually page
 
 ## `- -datasource.headers=Content-Type:application/x-www-form-urlencoded`
 
-vmalert v1.106.1 POSTs each query with its parameters in the URL and no Content-Type, and GreptimeDB v1.1.1 refuses
+vmalert v1.159.0 POSTs each query with its parameters in the URL and no Content-Type, and GreptimeDB v1.3.3 refuses
 that with HTTP 415 ("Form requests must have `Content-Type: application/x-www-form-urlencoded`"), so every rule loads
-and none evaluates. Measured 2026-10-11 against the fixture: the same POST with this header answers 200 (an empty
-form body leaves the URL parameters in force), as do a GET and a form-bodied POST. `make alert-rules-drill` queries
+and none evaluates: measured without this header, 73 of 73 rules fail, and with it none (an empty form body leaves the
+URL parameters in force). `make alert-rules-drill` queries
 with GET, which is why it never saw this.

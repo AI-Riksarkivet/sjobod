@@ -9,9 +9,9 @@ import asyncio
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from urllib.parse import quote
 
-import boto3
 import httpx
 import lance
 import pyarrow as pa
@@ -19,14 +19,13 @@ import pytest
 import respx
 from botocore.exceptions import ClientError
 from pydantic import BaseModel, ConfigDict, SecretStr
-from throwaway_rustfs import ThrowawayStore, admin, canned_policy, s3_client
+from throwaway_rustfs import ThrowawayStore, admin, canned_policy, catalog_vendor, s3_client, vended_client
 
-from catalog.core.vending import ReclaimScope
+from catalog.core.vending import ReclaimScope, VendedSession
 from lakehouse.database import Database
 from lakehouse.events.control_emit import NoopControlEmitter
 from lakehouse.storage.credential import S3KeyPair
 from lakehouse.storage.objectfs import lance_storage_options
-from lakehouse.storage.options import StorageOptions
 from maintenance.core.config import MaintenanceSettings
 from maintenance.services.purge import purge_expired_trash
 from maintenance.services.reconcile import CATEGORIES, ReconcileReport
@@ -57,8 +56,7 @@ class _Reclaim(BaseModel):
     #: The parent's key pair. The purge's own reads are signed with it, so they reach more here than maintenance's own
     #: identity would.
     parent: tuple[str, str]
-    #: The vended session's key, secret and token.
-    issued: tuple[str, str, str]
+    vended: VendedSession
 
     def keys(self, bucket: str) -> set[str]:
         listed = s3_client(self.store, *self.parent).list_objects_v2(Bucket=bucket)
@@ -79,17 +77,8 @@ class _Reclaim(BaseModel):
         )
 
 
-def _options(store: ThrowawayStore, access_key: str, secret_key: str, session_token: str | None = None) -> StorageOptions:
-    key_pair = S3KeyPair(access_key_id=access_key, secret_access_key=SecretStr(secret_key), session_token=SecretStr(session_token) if session_token else None)
-    return lance_storage_options(store.endpoint, key_pair, "us-east-1")
-
-
-def _sts(store: ThrowawayStore, access_key: str, secret_key: str):  # noqa: ANN202 — boto3's client type is generated at runtime
-    return boto3.client("sts", endpoint_url=store.endpoint, aws_access_key_id=access_key, aws_secret_access_key=secret_key, region_name="us-east-1")
-
-
 @pytest.fixture
-def reclaim(rustfs_store: ThrowawayStore, postgres_database: PostgresDatabase) -> _Reclaim:
+def reclaim(rustfs_store: ThrowawayStore, postgres_database: PostgresDatabase, tmp_path: Path) -> _Reclaim:
     suffix = uuid.uuid4().hex[:8]
     control, data = f"ctl-{suffix}", f"data-{suffix}"
     root = s3_client(rustfs_store, rustfs_store.root_access_key, rustfs_store.root_secret())
@@ -100,7 +89,7 @@ def reclaim(rustfs_store: ThrowawayStore, postgres_database: PostgresDatabase) -
     store_admin.put("add-canned-policy", {"name": policy}, canned_policy("catalog").encode())
     store_admin.put("add-user", {"accessKey": parent}, json.dumps({"secretKey": secret, "status": "enabled"}).encode())
     store_admin.put("set-user-or-group-policy", {"policyName": policy, "userOrGroup": parent, "isGroup": "false"}, b"")
-    own = _options(rustfs_store, parent, secret)
+    own = lance_storage_options(rustfs_store.endpoint, S3KeyPair(access_key_id=parent, secret_access_key=SecretStr(secret)), "us-east-1")
     rows = pa.table({"id": pa.array([1, 2], pa.int64())})
     # The name needs an escape, so the table's data and its reservation marker lie under two spellings of its location.
     name = f"räk{suffix}"
@@ -122,13 +111,8 @@ def reclaim(rustfs_store: ThrowawayStore, postgres_database: PostgresDatabase) -
         released_at=released_at,
     )
     s3_client(rustfs_store, parent, secret).put_object(Bucket=control, Key=_CONTROL_OBJECT, Body=b"{}")
-    scope = ReclaimScope(location=location)
-    issued = _sts(rustfs_store, parent, secret).assume_role(
-        RoleArn="arn:aws:iam::123456789012:role/reclaim",
-        RoleSessionName="reclaim",
-        Policy=json.dumps(scope.policy(), separators=(",", ":")),
-        DurationSeconds=900,
-    )["Credentials"]
+    vended = catalog_vendor(rustfs_store, tmp_path).vend_reclaim(ReclaimScope(location=location), session_name="reclaim")
+    assert vended is not None
     return _Reclaim(
         store=rustfs_store,
         control=control,
@@ -138,7 +122,7 @@ def reclaim(rustfs_store: ThrowawayStore, postgres_database: PostgresDatabase) -
         location=location,
         control_object=_CONTROL_OBJECT,
         parent=(parent, secret),
-        issued=(issued["AccessKeyId"], issued["SecretAccessKey"], issued["SessionToken"]),
+        vended=vended,
     )
 
 
@@ -153,7 +137,7 @@ def _clean_report() -> ReconcileReport:
 def test_the_purge_deletes_a_trashed_tables_bytes_under_its_reclaim_session(
     reclaim: _Reclaim, maintenance_database: Database, postgres_database: PostgresDatabase
 ) -> None:
-    vended = {"mode": "direct", "credentials": {"storage_options": _options(reclaim.store, *reclaim.issued).in_clear()}}
+    vended = {"mode": "direct", "credentials": {"storage_options": reclaim.vended.as_storage_options().in_clear()}}
 
     def _ended(_request: httpx.Request) -> httpx.Response:
         # The catalog deletes the table's row when it ends the table.
@@ -187,7 +171,7 @@ def test_the_purge_deletes_a_trashed_tables_bytes_under_its_reclaim_session(
     ],
 )
 def test_a_reclaim_session_is_refused_a_delete_outside_its_tables_bytes(reclaim: _Reclaim, place: str, key: str) -> None:
-    client = s3_client(reclaim.store, *reclaim.issued)
+    client = vended_client(reclaim.store, reclaim.vended)
 
     with pytest.raises(ClientError) as refused:
         client.delete_object(Bucket=reclaim.data if place == "data" else reclaim.control, Key=key)

@@ -233,12 +233,7 @@ def object_client(storage_options: StorageOptions) -> client.S3Client:
     Raises:
         MissingStoreCredentialError: The options carry no whole key pair.
     """
-    key_pair = storage_options.signing_pair()
-    region = storage_options.region or client.DEFAULT_REGION
-    if not storage_options.endpoint:
-        # `s3_client` would use the deployment's own endpoint, and send this credential there.
-        return client.aws_s3_client(key_pair=key_pair, region=region)
-    return client.s3_client(storage_options.endpoint, key_pair=key_pair, region=region)
+    return client.s3_client(storage_options.endpoint, key_pair=storage_options.signing_pair(), region=storage_options.region)
 
 
 def s3_filesystem(storage_options: StorageOptions) -> pafs.FileSystem:

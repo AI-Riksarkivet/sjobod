@@ -140,7 +140,7 @@ func start(ctx context.Context) (<-chan error, error) {
 
 	operatorConfig := &rest.Config{
 		Host: kubeURL, BearerToken: kubeToken,
-		TLSClientConfig: rest.TLSClientConfig{CAFile: filepath.Join(pki, "ca.crt")},
+		CAFile: filepath.Join(pki, "ca.crt"),
 	}
 
 	otel.SetMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(metrics)))
@@ -165,11 +165,12 @@ func start(ctx context.Context) (<-chan error, error) {
 // layOut installs the resource definitions, the namespaces and the operator's ServiceAccount with its Role, and returns
 // the cluster administrator's client.
 func layOut(ctx context.Context) (*kubernetes.Clientset, error) {
-	adminConfig := &rest.Config{Host: kubeURL, TLSClientConfig: rest.TLSClientConfig{
+	adminConfig := &rest.Config{
+		Host:     kubeURL,
 		CAFile:   filepath.Join(pki, "ca.crt"),
 		CertFile: filepath.Join(pki, "admin.crt"),
 		KeyFile:  filepath.Join(pki, "admin.key"),
-	}}
+	}
 	if _, err := envtest.InstallCRDs(adminConfig, envtest.CRDInstallOptions{
 		Paths:              []string{"../../charts/sjobod-operator-crds/templates"},
 		ErrorIfPathMissing: true,
@@ -197,12 +198,12 @@ func layOut(ctx context.Context) (*kubernetes.Clientset, error) {
 	}
 
 	for _, name := range []string{namespace, neighbour, elsewhere} {
-		if err := admin.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name}}); err != nil {
+		if err := admin.Create(ctx, &corev1.Namespace{Name: name}); err != nil {
 			return nil, fmt.Errorf("creating namespace %s: %w", name, err)
 		}
 	}
 
-	if err := admin.Create(ctx, &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: operatorAccount, Namespace: namespace}}); err != nil {
+	if err := admin.Create(ctx, &corev1.ServiceAccount{Name: operatorAccount, Namespace: namespace}); err != nil {
 		return nil, err
 	}
 
@@ -263,15 +264,15 @@ func grantChartRole(ctx context.Context) error {
 
 // bindChartRole makes the Role and its binding the chart renders into a namespace the operator watches.
 func bindChartRole(ctx context.Context, watched string) error {
-	role := &rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Name: operatorAccount, Namespace: watched}, Rules: chartRules}
+	role := &rbacv1.Role{Name: operatorAccount, Namespace: watched, Rules: chartRules}
 	if err := admin.Create(ctx, role); err != nil {
 		return err
 	}
 
 	return admin.Create(ctx, &rbacv1.RoleBinding{
-		ObjectMeta: metav1.ObjectMeta{Name: operatorAccount, Namespace: watched},
-		RoleRef:    rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: operatorAccount},
-		Subjects:   []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Name: operatorAccount, Namespace: namespace}},
+		Name: operatorAccount, Namespace: watched,
+		RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: operatorAccount},
+		Subjects: []rbacv1.Subject{{Kind: rbacv1.ServiceAccountKind, Name: operatorAccount, Namespace: namespace}},
 	})
 }
 
@@ -348,8 +349,8 @@ func declare(t *testing.T, ns, name, id string) client.ObjectKey {
 	t.Helper()
 
 	project := &sjobodv1alpha1.LakehouseProject{
-		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
-		Spec:       sjobodv1alpha1.LakehouseProjectSpec{ID: id},
+		Name: name, Namespace: ns,
+		Spec: sjobodv1alpha1.LakehouseProjectSpec{ID: id},
 	}
 	if err := admin.Create(t.Context(), project); err != nil {
 		t.Fatalf("applying %s/%s: %v", ns, name, err)

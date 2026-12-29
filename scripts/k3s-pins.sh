@@ -21,9 +21,8 @@ fi
 
 # The deployed estate, unless the caller names another context.
 : "${SJOBOD_EXPECT_CONTEXT:=default}"
-export SJOBOD_EXPECT_CONTEXT
 
-KUBECONFIG="${KUBECONFIG:-$HOME/.kube/k3s.yaml}"
+export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/k3s.yaml}"
 CHECK_ONLY=""
 TAGS=()
 if [[ "${1:-}" == "--check-only" ]]; then CHECK_ONLY=1; shift; fi
@@ -77,12 +76,13 @@ emit(tags, digests)
   echo ">> set ${TAGS[*]} in $OUT"
   exit 0
 fi
+[ -n "${KUBECTL:-}" ] || . "$(dirname "${BASH_SOURCE[0]}")/tools.sh"
 KUBECTL="${KUBECTL:-kubectl}"
 # Named here because the context's own namespace may hold no workload, and the check would then pass without checking.
 NS=(--namespace "${RELEASE_NAMESPACE:-default}")
 
 # shellcheck disable=SC2016 # a Python program, read by python and not by the shell
-"$KUBECTL" "${NS[@]}" get deploy,statefulset -o json | $PY_BIN -c '
+"$KUBECTL" --context "$SJOBOD_EXPECT_CONTEXT" "${NS[@]}" get deploy,statefulset -o json | $PY_BIN -c '
 import json, sys
 
 # image stem -> {tag or digest: the workloads that run it}

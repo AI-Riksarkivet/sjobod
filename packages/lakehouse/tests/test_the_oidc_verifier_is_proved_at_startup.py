@@ -96,6 +96,17 @@ async def test_a_background_refresh_is_one_trace_which_fails_when_an_issuer_did(
     )
 
 
+def test_an_issuers_keys_come_only_from_a_server_whose_certificate_verifies(sa_issuer: Any) -> None:
+    """Its certificate is signed by a CA of its own, so the verifier that is not told of that CA must read nothing."""
+    bearer = str(sa_issuer.fetch_token_file)
+    asked = len(sa_issuer.fetches)
+
+    untold = oidc.OIDCVerifier(sa_issuer.issuer, "sjobod", 300, fetch_token_file=bearer).refresh()
+
+    assert ([issuer for issuer, _reason in untold], sa_issuer.fetches[asked:]) == ([sa_issuer.issuer], [])
+    assert oidc.OIDCVerifier(sa_issuer.issuer, "sjobod", 300, fetch_token_file=bearer, ca_file=str(sa_issuer.ca_file)).refresh() == []
+
+
 @pytest.fixture
 def clock() -> Iterator[list[float]]:
     yield [1_000.0]

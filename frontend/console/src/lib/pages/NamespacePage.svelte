@@ -80,7 +80,7 @@
 		tablesAnswer?.ok
 			? tablesAnswer.data.tables
 					.filter((t) => parentNamespace(t.name) === ns)
-					.sort((a, b) => (a.name < b.name ? -1 : 1))
+					.sort((a, b) => a.name.localeCompare(b.name))
 			: null,
 	);
 
@@ -124,7 +124,7 @@
 
 	const childrenRead = $derived(reads.children ?? (live ? fetchWarehouseNamespaces(ns) : null));
 	const childrenAnswer = $derived(childrenRead?.current);
-	const children = $derived(childrenAnswer?.ok ? [...childrenAnswer.data.namespaces].sort() : []);
+	const children = $derived(childrenAnswer?.ok ? childrenAnswer.data.namespaces : []);
 
 	// Read only for a namespace the reader can see: the catalog refuses the rest.
 	const policyRead = $derived(live ? fetchNamespacePolicy({ namespace: ns }) : null);

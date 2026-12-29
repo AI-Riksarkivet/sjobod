@@ -37,7 +37,7 @@ A console shipped apart from the product leaves an install of the product with n
 - An event's promise is what the lakehouse emits: each grant names the person it concerns, and each run names its tables by
   uuid. It does not say who was told.
 
-## Considered options
+## Alternatives considered
 
 - **The inbox in a repository of its own:** rejected by the owner. The events and their contract already serve any notifier.
 - **The console as a development release beside the product:** an install of the product would have no UI.

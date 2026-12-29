@@ -1,4 +1,4 @@
-"""Stand-ins for the `bao`, `nk` and `nsc` CLIs, for the tests that run the seed scripts.
+"""Stand-ins for the `bao`, `getent`, `nk` and `nsc` CLIs, for the tests that run the seed scripts.
 
 A call a stand-in does not know fails, so measure the real CLI's answer before adding one.
 """
@@ -6,12 +6,13 @@ A call a stand-in does not know fails, so measure the real CLI's answer before a
 from pathlib import Path
 
 
-#: Answers as OpenBao 2.2.0's CLI does, from two directories of `key=value` files chosen by BAO_ADDR: `$STORES/local` for
+#: Answers as OpenBao 2.7.4's CLI does, from two directories of `key=value` files chosen by BAO_ADDR: `$STORES/local` for
 #: 127.0.0.1:8200 and `$STORES/served` at $SERVICE_ADDR.
 #:
-#: A test stages a fault with a file beside them: `<name>.refused` refuses the connection, `<name>.forbidden` answers 403, and
-#: `local.readonly` fails every write. The local store starts uninitialized, and `local.state` holds `sealed` or `unsealed`
-#: after that. The served store is always unsealed. A store answers only the tokens in `<name>.tokens`.
+#: A test stages a fault with a file beside them: `<name>.refused` refuses the connection, `<name>.unanswered` leaves
+#: it without an answer, `<name>.forbidden` answers 403, and `local.readonly` fails every write. The local store starts
+#: uninitialized, and `local.state` holds `sealed` or `unsealed` after that. The served store is always unsealed. A store
+#: answers only the tokens in `<name>.tokens`.
 #:
 #: A list that names nothing prints `{}` and exits 2, a delete of an absent name succeeds, and the policy list always holds
 #: the built-in `default` and `root`.
@@ -48,6 +49,7 @@ fi
 if [ -e "$store.refused" ]; then
   echo "Get \\"$BAO_ADDR/v1/sys/internal/ui/mounts/secret\\": dial tcp 10.43.63.224:8200: connect: connection refused" >&2; exit 2
 fi
+if [ -e "$store.unanswered" ]; then echo "context deadline exceeded" >&2; exit 2; fi
 if [ -e "$store.forbidden" ]; then printf 'Error making API request.\\n\\nCode: 403. Errors:\\n\\n* permission denied\\n' >&2; exit 2; fi
 token=${BAO_TOKEN:-$(cat "$HOME/.vault-token" 2>/dev/null)}
 grep -qxF -- "$token" "$store.tokens" 2>/dev/null || { printf 'Error making API request.\\n\\nCode: 403. Errors:\\n\\n* permission denied\\n' >&2; exit 2; }
@@ -111,10 +113,20 @@ fi
 if [ "$1 $2" = "kv get" ]; then
   field=${3#-field=}
   if [ -f "$store/$4" ] && line=$(grep "^$field=" "$store/$4"); then printf '%s\\n' "${line#*=}"; exit 0; fi
+  [ ! -f "$store/$4" ] || { echo "Field \\"$field\\" not present in map" >&2; exit 1; }
   echo "No value found at ${4%%/*}/data/${4#*/}" >&2; exit 2
 fi
 case "$1" in auth|write|policy) exit 0 ;; esac
 echo "bao stand-in: unhandled call: $*" >&2; exit 99
+"""
+
+#: Answers `getent ahostsv4 <name>` as musl's does in openbao/openbao 2.2.0 and 2.7.4 for a headless Service: two lines for each
+#: address in `$STORES/pods` when the name is $PODS_NAME, and nothing with exit 2 for another name or an empty list.
+GETENT = """\
+#!/bin/sh
+[ "$#" -eq 2 ] && [ "$1" = ahostsv4 ] || { echo "getent stand-in: unexpected call: $*" >&2; exit 99; }
+[ "$2" = "$PODS_NAME" ] && [ -s "$STORES/pods" ] || exit 2
+while read -r ip; do printf '%-15s STREAM %s\\n%-15s DGRAM  %s\\n' "$ip" "${2%.}" "$ip" "${2%.}"; done < "$STORES/pods"
 """
 
 #: `nk -gen user -pubout` hands out the next pair from $NK_PAIRS (two lines: the seed, then the public key), fails on the call

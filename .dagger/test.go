@@ -7,20 +7,22 @@ import (
 )
 
 // natsImage is the server version the NATS fixture deploys (deploy/fixtures/nats).
-const natsImage = "nats:2.15.2-alpine"
+const natsImage = "nats:2.15.4-alpine"
 
-// withRenderableChart gives a container what it needs to render the chart: the pinned helm and the subcharts, which
+// withRenderableChart gives a container what it needs to render the chart: the helm `src` pins and the subcharts, which
 // chart/charts/ holds only after `make k3s-deps`, since git ignores it.
-func withRenderableChart(c *dagger.Container) *dagger.Container {
-	return c.
-		WithExec([]string{"apt-get", "update"}).
-		// git is for the comment gate's tests, which make a repository.
-		WithExec([]string{"apt-get", "install", "-y", "--no-install-recommends", "make", "ca-certificates", "git"}).
-		WithFile("/usr/local/bin/helm", helmBinary()).
-		// `make k3s-deps` runs again on every source change, so what helm fetches is cached.
-		WithMountedCache("/root/.cache/helm", dag.CacheVolume("sjobod-helm-cache")).
-		WithMountedCache("/root/.local/share/helm", dag.CacheVolume("sjobod-helm-data")).
-		WithExec([]string{"make", "k3s-deps"})
+func withRenderableChart(src *dagger.Directory) dagger.WithContainerFunc {
+	return func(c *dagger.Container) *dagger.Container {
+		return c.
+			WithExec([]string{"apt-get", "update"}).
+			// git is for the comment gate's tests, which make a repository.
+			WithExec([]string{"apt-get", "install", "-y", "--no-install-recommends", "make", "ca-certificates", "git"}).
+			With(withTools(src, "helm")).
+			// `make k3s-deps` runs again on every source change, so what helm fetches is cached.
+			WithMountedCache("/root/.cache/helm", dag.CacheVolume("sjobod-helm-cache")).
+			WithMountedCache("/root/.local/share/helm", dag.CacheVolume("sjobod-helm-data")).
+			WithExec([]string{"make", "k3s-deps"})
+	}
 }
 
 // Test runs the offline pytest suite: every testpath but tests/chart, which ChartTests runs, without the `e2e` marker.
@@ -83,6 +85,6 @@ func pytestArgv() []string {
 // root conftest.py starts for each worker.
 func (m *Sjobod) pytestLane(src *dagger.Directory) *dagger.Container {
 	return m.base(src).
-		With(withRenderableChart).
+		With(withRenderableChart(src)).
 		WithFile("/usr/local/bin/openfga", dag.Container().From(openfgaImage).File("/openfga"))
 }

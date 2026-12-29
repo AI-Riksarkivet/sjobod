@@ -27,8 +27,8 @@
 			{/if}
 		{/snippet}
 		{#snippet children(detail)}
-			{@const ids = detail.warehouses.map((w) => w.id)}
-			{@const places = fetchTablePlaces(ids)}
+			{const ids = $derived(detail.warehouses.map((w) => w.id))}
+			{const places = $derived(fetchTablePlaces(ids))}
 			<PageHead icon={KIND_ICONS.project} name={project}>
 				{#snippet beside()}{#if declaredInGit(detail)}<DeclaredInGit />{/if}{/snippet}
 				{#snippet actions()}<ProjectSettings {detail} />{/snippet}

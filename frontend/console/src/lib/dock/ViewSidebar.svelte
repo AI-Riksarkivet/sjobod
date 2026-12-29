@@ -89,7 +89,7 @@
 	{:else}
 		<ul class="m-0 flex list-none flex-col gap-px p-0">
 			{#each views.views as v (v.id)}
-				{@const isActive = v.id === views.activeId}
+				{const isActive = $derived(v.id === views.activeId)}
 				<li class="flex items-center gap-0.5">
 					<Button
 						variant="ghost"

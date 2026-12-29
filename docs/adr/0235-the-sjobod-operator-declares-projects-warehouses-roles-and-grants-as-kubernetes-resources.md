@@ -57,7 +57,7 @@ cannot declare a grant on a namespace or to a person.
 - Go is a third product plane, with its own gates in `make check` and the Dagger lanes.
 - A mistaken delete or an Argo CD prune never removes a warehouse of tables.
 
-## Considered options
+## Alternatives considered
 
 Read from an operator that installs a catalog server, a Terraform provider and two operators for other catalogs:
 

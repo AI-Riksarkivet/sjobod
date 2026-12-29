@@ -15,7 +15,7 @@
 	// Draws the access graph and its legend. The caller composes and filters the graph.
 	import { Hourglass } from '@lucide/svelte';
 	import { MarkerType } from '@xyflow/svelte';
-	import { GraphCanvas, type Sized } from '#lib/flow/index.ts';
+	import { GraphCanvas, sized, type Sized } from '#lib/flow/index.ts';
 	import {
 		CHIP,
 		place,
@@ -65,7 +65,7 @@
 			id: n.id,
 			type: 'access' as const,
 			position: placed.nodes.get(n.id) ?? { x: 0, y: 0 },
-			measured: CHIP,
+			...sized(CHIP),
 			data: {
 				note: null,
 				...describe(n),

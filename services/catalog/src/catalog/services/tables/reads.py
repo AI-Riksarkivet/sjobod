@@ -11,6 +11,7 @@ from lance_namespace import CountTableRowsRequest, InvalidInputError, InvalidTab
 from pydantic import BaseModel
 
 from catalog.core.expression_bounds import refuse_unbounded_expressions
+from catalog.core.expression_meaning import refuse_misread_expressions
 from catalog.core.expression_reads import rows_a_batch_building
 from catalog.core.lance_refusals import caller_query, caller_sql, raise_if_store_outage
 from catalog.core.scan_bounds import row_width, rows_a_batch
@@ -65,6 +66,7 @@ def count_rows(table: table_claims.DoorTable, so: StorageOptions, req: CountTabl
         if req.predicate is None:
             counted = dataset.count_rows()
         else:
+            refuse_misread_expressions(dataset.schema, predicates=[("predicate", req.predicate)])
             counted = dataset.scanner(filter=req.predicate, batch_size=rows_a_batch_building(dataset, "predicate", [condition])).count_rows()
     return RowCount(count=int(counted), version=int(dataset.version))
 

@@ -913,7 +913,7 @@ securityContext:
 {{- range $client, $entry := $clients }}
 {{- $own := $entry.buckets | default list -}}
 {{- range $own }}
-{{- /* RustFS 1.0.3 reserves the bucket name `rustfs`. */ -}}
+{{- /* RustFS 1.0.7 reserves the bucket name `rustfs`. */ -}}
 {{- if or (has . $lakehouse) (eq . "rustfs") }}{{- fail (printf "objectStore.provisioning.clients.%s: bucket %q is the lakehouse's, which no client is granted" $client .) }}{{- end -}}
 {{- if has . $buckets }}{{- fail (printf "objectStore.provisioning.clients.%s: bucket %q is declared by another client" $client .) }}{{- end -}}
 {{- $buckets = append $buckets . -}}{{- $owners = append $owners (printf "%s=%s" . $client) -}}
@@ -934,9 +934,7 @@ securityContext:
 {{- $bucket := first (splitList "/" .) -}}{{- $key := trimPrefix (printf "%s/" $bucket) . -}}
 {{- if or (not (has $bucket $own)) (eq $key "") (eq $key .) }}{{- fail (printf "objectStore.provisioning.clients.%s.policies.%s: prefix %q is not a key pattern in one of the client's own buckets" $client $name .) }}{{- end -}}
 {{- $resources = append $resources (printf "arn:aws:s3:::%s" .) -}}
-{{- /* RustFS does not match the prefix `x/` against `x/*`, so the folder's own prefix is granted beside the pattern. */ -}}
-{{- $listedKeys := ternary (list (trimSuffix "*" $key) $key) (list $key) (and (hasSuffix "/*" $key) (ne $key "*")) -}}
-{{- $_ := set $keys $bucket (concat (get $keys $bucket | default list) $listedKeys) -}}
+{{- $_ := set $keys $bucket (append (get $keys $bucket | default list) $key) -}}
 {{- end -}}
 {{- if not $resources }}{{- fail (printf "objectStore.provisioning.clients.%s.policies.%s names no prefix" $client $name) }}{{- end -}}
 {{- $statements := list -}}

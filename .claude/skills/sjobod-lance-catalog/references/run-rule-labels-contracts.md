@@ -68,6 +68,14 @@ uuid (left out, `complete` false; a table reached only through one is `via_hidde
 own commits newest first by `recorded_at` (`provenance.project_commits`; a table's project is its name's warehouse's),
 each judged on its table.
 
+A table that has ended (no `sjobod.governed_objects` row, or one with `released_at`) has no grants left, so the three
+doors also ask `can_administer` on the project recorded for it and `can_administer_estate` on the root, in the same batch
+(`table_lineage._shown_by`), and show it with `standing` false where one holds. The recorded project counts only while a
+project of that id and `created_at` has a row (`provenance.seen`), so one created again under a freed id shows nothing. It
+is the first one recorded, never taken while the table owes a step: its warehouse can be deleted then and the id taken by
+another project (`provenance._SEE`). Until it has ended a table is never judged this way, also one whose undrop is
+already refused and whose release maintenance still owes. The commits door leaves an ended table out for everyone.
+
 ## How a write names its run
 
 The run is `catalog.core.run_context`: on `create`, `insert` and `merge_insert` it comes from the spec Context headers

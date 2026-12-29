@@ -231,7 +231,7 @@ class _Passage:
             return
         # The connection may have named the key as its own, and the rows pods then never see it.
         self._sends_a_key = "Idempotency-Key" in headers
-        # So that the rows pod's records join this request's trace. The aiohttp instrumentation (0.66b2) writes the header
+        # So that the rows pod's records join this request's trace. The aiohttp instrumentation (0.67b2) writes the header
         # too, but only in a process that `opentelemetry-instrument` launched.
         propagate.inject(headers)
         query = self._scope["query_string"]

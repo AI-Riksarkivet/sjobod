@@ -42,6 +42,8 @@ is named in the config with its reason:
   its own `<style>` block. Tailwind utilities are not, by design.
 - `no-inline-styles` / `require-optimized-style-attribute` — every hit is a runtime-computed geometry
   value. No class can express those.
+- `unknown_code` compares a `svelte-ignore` code with the list of the compiler the plugin was built from, which is
+  older than the console's Svelte. `svelte-check` reports a code that Svelte does not know.
 - `no-unassigned-vars`, in `.svelte` only — oxlint reads the `<script>` and not the markup, so a
   variable assigned by `bind:this={el}` looks unassigned.
 
@@ -53,12 +55,12 @@ type-checked against the route tree. SvelteKit 3 reads a string that starts with
 without it as a pathname (`resolve('auth/login?redirect=…')`). A path that carries a catalog name or id is
 written in the route-id form with parameters, `resolve('/projects/[project]/tables/[table]', { project, table:
 encodeURIComponent(id) })`: a name interpolated into a route id is split into segments and one shaped like
-a route group is dropped (`resolve_route` in kit 3.1.1), so a namespace named `(staging)` would link to the
+a route group is dropped (`resolve_route` in kit 3.7.0), so a namespace named `(staging)` would link to the
 list page. `no-navigation-without-base` and `no-goto-without-base` are OFF: they ask for the `base` string
 concatenated by hand, which SvelteKit 3 no longer exports, and report every `resolve(...)` href and `goto`.
 
-The rule reports every `href` and every `goto` whose argument is not a `resolve(...)` call, a query
-(`goto('?…')`), a `URL` and a `goto(<call>)` included (measured with oxlint 1.79.0). A navigation that
+In a `.svelte` file the rule reports every `href` and every `goto` whose argument is not a `resolve(...)` call, a query
+(`goto('?…')`), a `URL` and a `goto(<call>)` included (measured with oxlint 1.99.0); in a `.ts` or `.svelte.ts` file it reports nothing. A navigation that
 is not to a route says why in an
 `eslint-disable-next-line svelte/no-navigation-without-resolve -- <reason>` comment, which oxlint
 honours in `<script>` and in markup. The reasons in use: the current page's own URL with another query, tab or
@@ -67,15 +69,20 @@ selection; the return path read from the OIDC state; and an href that `#lib/scop
 object or a project. `oxlint --report-unused-disable-directives` calls those
 in `<script>` unused, and so does the Svelte autofixer, whose rule (eslint-plugin-svelte's) does not
 report those forms; both are wrong for this gate: rsvelte's port reports them, and removing any one
-fails the lint. The console's shell (`console/src/lib/shell`) is
+in a `.svelte` file fails the lint. The console's shell (`console/src/lib/shell`) is
 exempt: it renders the root paths of the nav config it is handed, which are what `resolve()` gives in a
 console with no base path.
 
 ## Type-checking
 
-`svelte-check` owns `.svelte` and runs on TypeScript 6. `typescript@7` (the native Go compiler) ships no
-JavaScript compiler API, and `svelte-check` calls into it, so TypeScript 7 cannot be the `typescript`
-dependency while `svelte-check` is in the toolchain, and every file, `.ts` included, is checked by it.
+`svelte-check` checks every file, `.ts` included, on TypeScript 6. Two things keep TypeScript 7 (the native Go
+compiler) out, both measured with 7.1.2:
+
+- Under Bun, `svelte-kit sync` and `svelte-check --tsgo` stop as they start TypeScript 7's API
+  (`stdout._handle.fd` is undefined, [bun#39747](https://github.com/oven-sh/bun/issues/39747)), and this toolchain has
+  no Node.
+- `openapi-typescript`, which writes the API types, calls the JavaScript compiler API that TypeScript 7 does not have
+  ([openapi-typescript#2841](https://github.com/openapi-ts/openapi-typescript/issues/2841)).
 
 The console's `check` runs `svelte-check` three times. `tsconfig.json` extends `$app/tsconfig` and covers the
 app (`src`, `vite.config.ts`), whose `types: ["$app/types"]` and browser libs describe code that runs in
@@ -119,13 +126,3 @@ before its cleanup deregisters its dismissable and escape layers, and the patch 
 instead of the closing layer's reactive prop, so Escape raises no Svelte `derived_inert` warning; and the date-range
 field copies an outside `value` with an end and no start into its inputs, which the library's `DateRangePicker` needs. On a
 `bits-ui` or `@ui-kit/core` upgrade, take the patch the library pins at that commit.
-
-## Knip and SvelteKit's generated `$app`
-
-`console/tsconfig.json` extends `$app/tsconfig`, which `svelte-kit sync` writes; it is no package. Knip 6.45.1 reads
-the `extends` as a dependency and reports `$app` unlisted, and `ignoreDependencies` cannot silence it (knip's
-package-name parser returns nothing for a `$` specifier, so the ignore list is never consulted), so `knip.json`
-ignores the `unlisted` issue type for that one file (`ignoreIssues`).
-
-Knip takes every file that a `#lib/…` import names for an entry file, and an entry file's exports count as used. With the
-console's imports written that way, an export nobody reads passes unseen, so its workspace sets `includeEntryExports`.

@@ -16,7 +16,7 @@ test-only bypass in the app. Ports are declared in `e2e/ports.ts` and `e2e/admin
 record from `e2e/warehouse.ts`, typed by the catalog's contract, so that a field the catalog adds is added in one place.
 A read the browser makes can also be stubbed per spec with `page.route`, except in a spec that opens a popout: with a
 route on the context, Playwright holds the stylesheet requests of a window opened as `about:blank`, and the window
-renders unstyled for a reason the app does not have (Playwright 1.65). On a host that runs the cluster, a failure with
+renders unstyled for a reason the app does not have (Playwright 1.66). On a host that runs the cluster, a failure with
 `net::ERR_NETWORK_CHANGED` in its trace (`--trace retain-on-failure`) is a pod that started or ended, and leaves a blank
 page or a read that failed: `sjobod-rustfs-bucket-events` starts one every five minutes, on the minute.
 

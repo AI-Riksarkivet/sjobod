@@ -24,7 +24,7 @@ idled.
 - A poll costs one read of the subject's last message and one per message after the caller's cursor.
 - Every replica judges each event twice, once following and once serving.
 
-## Considered options
+## Alternatives considered
 
 - **A shared buffer in a NATS key-value bucket:** the stream already is that record, and a second copy adds a writer.
 - **Keep the affinity and add replicas:** the affinity is why added replicas served no more.

@@ -37,6 +37,7 @@ from lakehouse.storage.outage import reads_as_store_outage
 
 
 __all__ = [
+    "ROW_COLUMNS",
     "caller_query",
     "caller_sql",
     "clean_lance_message",
@@ -359,11 +360,11 @@ def caller_sql(action: str) -> Generator[None]:
 
 
 #: The columns Lance adds to every read, which no schema holds (pylance 15.0.0).
-_ADDED_TO_A_READ = frozenset({"_rowid", "_rowaddr", "_rowoffset", "_row_created_at_version", "_row_last_updated_at_version"})
+ROW_COLUMNS = frozenset({"_rowid", "_rowaddr", "_rowoffset", "_row_created_at_version", "_row_last_updated_at_version"})
 
 
 def _is_a_column(dataset: lance.LanceDataset, path: str) -> bool:
-    return path in _ADDED_TO_A_READ or path in dataset.schema.names or dataset.lance_schema.field(path) is not None
+    return path in ROW_COLUMNS or path in dataset.schema.names or dataset.lance_schema.field(path) is not None
 
 
 @contextmanager

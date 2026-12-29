@@ -245,7 +245,7 @@ database.
 - ESO can issue two credentials at one refresh. The extra one is never delivered and lives its lease out, so a consumer holds up to
   twice the live credentials its lease and refresh imply, and more for a lease after a refresh off the schedule.
 
-## Not chosen
+## Alternatives considered
 
 - **Keep the records on the object store and harden them.** No new dependency, but each new kind of record pays for its own
   arbitration.

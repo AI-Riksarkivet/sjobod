@@ -21,6 +21,7 @@ from sqlalchemy import ColumnElement, delete, exists, func, literal, or_, update
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from catalog.core import branch_refs
 from catalog.core.rows import ErasureObligationRow
 from catalog.core.rows import ErasureReleaseRow as Row
 from catalog.core.version_retention import recorded_branch
@@ -111,6 +112,7 @@ class Prepared(BaseModel):
 
     claimed: ReleaseRecord
     dataset: SkipValidation[lance.LanceDataset]
+    storage_options: StorageOptions
     token: str
 
 
@@ -292,7 +294,7 @@ def prepare(database: Database, record: ReleaseRecord, *, token: str, storage_op
     claimed = _claimed(held, tags=tags, plan=plan)
     if not database.write_blocking(partial(_record_plan, claimed=claimed, token=token)):
         raise ReleaseLostError
-    return Prepared(claimed=claimed, dataset=dataset, token=token)
+    return Prepared(claimed=claimed, dataset=dataset, storage_options=storage_options, token=token)
 
 
 def coming(prepared: Prepared) -> list[RefChange]:
@@ -327,7 +329,7 @@ def perform(database: Database, prepared: Prepared) -> list[RefChange]:
     claimed, dataset = prepared.claimed, prepared.dataset
     changes: list[RefChange] = []
     if claimed.phase == "deleting":
-        changes += _delete(dataset, claimed)
+        changes += _delete(dataset, prepared.storage_options, claimed)
         claimed = claimed.model_copy(update={"phase": "recreating"})
         if not database.write_blocking(partial(_advance, release_id=claimed.release_id, phase="recreating", token=prepared.token)):
             raise ReleaseLostError
@@ -354,7 +356,7 @@ def finish(database: Database, prepared: Prepared) -> None:
 def _plan(dataset: lance.LanceDataset, record: ReleaseRecord) -> tuple[list[str], list[Recreate]]:
     """The tags to delete and the branches to recreate, parents first, read from the table as it stands now.
 
-    Lance refuses to delete a branch that a tag names or another branch is cut from, so both join the plan.
+    A branch that a tag names or another branch is cut from cannot be deleted, so both join the plan.
     """
     forks = {str(name): recorded_branch(meta.get("parent_branch")) for name, meta in (dataset.branches.list() or {}).items()}
     named = {ref.split(":", 1)[1] for ref in record.refs if ref.startswith("branch:")} | {step.branch for step in record.plan}
@@ -391,8 +393,8 @@ def _claimed(record: ReleaseRecord, *, tags: list[str], plan: list[Recreate]) ->
         return record.model_copy(update={"phase": "deleting", "tags": tags, "plan": plan})
     if record.phase == "recreating":
         return record
-    # A branch or tag made in the subtree since the plan was recorded would make Lance refuse a delete on every tick, so it
-    # joins the plan. It comes back at the recorded head, as its parent does.
+    # A branch or tag made in the subtree since the plan was recorded would have a delete refused on every tick, so it joins
+    # the plan. It comes back at the recorded head, as its parent does.
     recorded = {step.branch for step in record.plan}
     version = record.plan[0].version if record.plan else None
     newcomers = [step if version is None else step.model_copy(update={"version": version}) for step in plan if step.branch not in recorded]
@@ -453,7 +455,7 @@ def hand_back(database: Database, release_id: str, *, token: str, error: str) ->
         log.warning("erasure_release_hand_back_failed", extra={"release": release_id, "error_type": type(exc).__name__})
 
 
-def _delete(dataset: lance.LanceDataset, record: ReleaseRecord) -> list[RefChange]:
+def _delete(dataset: lance.LanceDataset, so: StorageOptions, record: ReleaseRecord) -> list[RefChange]:
     """Delete every planned tag, then every branch, children first. One already gone is skipped."""
     changes: list[RefChange] = []
     listed = dataset.tags.list() or {}
@@ -464,7 +466,7 @@ def _delete(dataset: lance.LanceDataset, record: ReleaseRecord) -> list[RefChang
     branches = dataset.branches.list() or {}
     for step in reversed(record.plan):
         if step.branch in branches:
-            dataset.branches.delete(step.branch)
+            branch_refs.destroy_branch(dataset, so, location=record.location, name=step.branch)
             changes.append(
                 record.change(
                     "table_branch_deleted", {"branch": step.branch, "release_id": record.release_id}, incarnation=identifier_of(branches[step.branch])

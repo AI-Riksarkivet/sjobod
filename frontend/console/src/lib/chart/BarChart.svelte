@@ -159,7 +159,7 @@
 		>
 			{#if width > 0}
 				{#each bars as bar, i (bar.key)}
-					{@const high = heightOf(bar.value)}
+					{const high = $derived(heightOf(bar.value))}
 					{#if active === i}
 						<rect class="fill-muted" x={x(i)} y="0" width={x.bandwidth()} height={HEIGHT} />
 					{/if}

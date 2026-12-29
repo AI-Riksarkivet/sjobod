@@ -50,7 +50,7 @@ What is a leaf of one job alone stays at the top of the library.
 - A module's logger is named by its path, so moving one renames its records. Meters are named by hand and do not move.
 - A test that replaces a name patches it on the module that reads it.
 
-## Considered options
+## Alternatives considered
 
 - **The name `runtime` for the process:** maintenance has a `runtime` module of its own, and the two would read as one.
 - **`errors` or `exceptions` for the problems:** they read as the standard library's, and the store has an `errors` module.

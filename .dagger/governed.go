@@ -12,7 +12,7 @@ import (
 const (
 	openfgaImage  = "openfga/openfga:v1.23.1"
 	dexImage      = "ghcr.io/dexidp/dex:v2.46.1"
-	fgaPostgresIm = "postgres:19-alpine"
+	fgaPostgresIm = "postgres:19.0-alpine"
 )
 
 const (
@@ -212,9 +212,6 @@ func (m *Sjobod) GovernanceChain(
 	// +defaultPath="/"
 	// +optional
 	src *dagger.Directory,
-	// Run the narrated demo (scripts/governance_demo.py) instead of the assertions.
-	// +optional
-	demo bool,
 ) (string, error) {
 	stack, err := m.governedStack(ctx, src)
 	if err != nil {
@@ -251,12 +248,7 @@ echo "the catalog never became live"; exit 1`}).
 		// Alice owns the estate here, as the chart's bootstrap hook seeds an owner on a release. The catalog creates the
 		// OpenFGA store at boot, so this comes after the wait.
 		WithExec([]string{"sh", "-c", "uv run --no-sync python scripts/lane_estate_owner.py " + laneIDP + "~alice"}).
-		With(func(c *dagger.Container) *dagger.Container {
-			if demo {
-				return c.WithExec([]string{"sh", "-c", "uv run --no-sync python scripts/governance_demo.py"})
-			}
-			// `--require-live` fails the lane on a skipped test.
-			return c.WithExec([]string{"sh", "-c", "uv run --no-sync pytest tests/e2e-py/test_governance_e2e.py -v -rs --require-live"})
-		}).
+		// `--require-live` fails the lane on a skipped test.
+		WithExec([]string{"sh", "-c", "uv run --no-sync pytest tests/e2e-py/test_governance_e2e.py -v -rs --require-live"}).
 		Stdout(ctx)
 }

@@ -44,12 +44,12 @@ Changing it later would break every client that exists by then. Today there is o
 
 ## Consequences
 
-- `scripts/the_former_name_is_gone.py` refuses the former name in every file and in every path (`make lint`). It holds the name in rot13, so
+- `scripts/refused_names.py` refuses the former name in every file and in every path (`make lint`). It holds the name in rot13, so
   that a search for it finds nothing.
 - The lanes that upgrade a previous release start from this change, since no earlier release has the new names.
 - An event or a commit written under the former name is not read as provenance by an installation of this one.
 
-## Options not taken
+## Alternatives considered
 
 - **The new name on the outside and the former one inside.** A client would still meet the former name in headers, settings, event types and
   tables of the database, and the two names would have to be explained for as long as the product lives.

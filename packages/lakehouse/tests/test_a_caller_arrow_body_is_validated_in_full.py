@@ -77,7 +77,7 @@ def _field_metadata_rewritten(field: pa.Field, values: list[Any], good: bytes) -
 _TWO_BATCHES = pa.Table.from_batches([pa.record_batch({"v": ["hello", "world"]}), pa.record_batch({"v": ["abc", "defghij"]})])
 
 
-#: IPC promises 8-byte alignment; decimal128 after an int8 column lands at 8 mod 16 (pyarrow 25.0.0).
+#: IPC promises 8-byte alignment; decimal128 after an int8 column lands at 8 mod 16 (pyarrow 27.0.0).
 _DECIMAL_AFTER_INT8 = pa.table({"a": pa.array([1, 2, 3], pa.int8()), "d": pa.array([Decimal("1.5"), None, Decimal("2.25")], pa.decimal128(10, 2))})
 
 

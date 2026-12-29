@@ -2,7 +2,15 @@
 # Install the governed stack and its platform fixtures on a kind cluster, then run the e2e suites against it. `make e2e-ci`
 # and the CI job both run this.
 #
-# Safe to run again on an existing cluster. Env overrides: CLUSTER, RELEASE, KEEP_STACK=1.
+# Safe to run again on an existing cluster. What a caller may set:
+#   CLUSTER, RELEASE    the kind cluster and the Helm release, both `sjobod` by default
+#   CATALOG_IMG         the catalog's image as <name>:<tag>, whose tag the operator's image takes too
+#   PUBLISHED_VERSION   install this published release and build nothing; it needs PUBLISHED_CHARTS
+#   PUBLISHED_CHARTS    the registry that release's charts are in, read only with PUBLISHED_VERSION
+#   E2E_SESSIONS        `all` (default: lane, then phase1), `lane`, `phase1` or `cleanup`
+#   E2E_CHAOS           `0` leaves the drills out of the phase1 session
+#   CI                  `true` deletes the cluster when the run ends
+#   KEEP_STACK          `1` keeps the cluster where CI is `true`; elsewhere it is always kept
 set -euo pipefail
 
 CLUSTER="${CLUSTER:-sjobod}"
@@ -36,11 +44,10 @@ published_reference() {
   "$(dirname "$0")/helm.sh" show values "$chart" "${CHART_VERSION[@]}" \
     | uv run --no-project --with pyyaml python -c "import sys, yaml; i = yaml.safe_load(sys.stdin)['image']; print($reference)" "$name"
 }
-BIN="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/.localbin"
-export PATH="$BIN:$PATH"
-
+. "$(dirname "${BASH_SOURCE[0]}")/tools.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/e2e_credentials.sh"
 
+WORK="$(mktemp -d)"
 PF_PIDS=()
 cleanup() {
   local rc=$?
@@ -106,6 +113,7 @@ for p in json.load(sys.stdin)["items"]:
   if [ "${KEEP_STACK:-0}" != "1" ] && [ "${CI:-}" = "true" ]; then
     kind delete cluster --name "$CLUSTER" 2>/dev/null || true
   fi
+  rm -rf "$WORK"
   return $rc
 }
 trap cleanup EXIT
@@ -113,16 +121,7 @@ trap cleanup EXIT
 step() { echo; echo "==> $*"; }
 
 step "1/8 chart deps + the images the render schedules (built while the cluster comes up)"
-# `helm dependency build` needs every https repository Chart.yaml declares, a disabled component's too. helm resolves an
-# `oci://` one without a repo add.
-while read -r url; do
-  [ -n "$url" ] || continue
-  name="$(printf '%s' "$url" | sed -E 's#^https?://([^./]+).*#\1#')"
-  helm repo add "$name" "$url" >/dev/null 2>&1 || true
-done <<EOF
-$(grep -oE '^\s+repository:\s+https?://\S+' chart/Chart.yaml | awk '{print $2}' | sort -u)
-EOF
-helm repo update >/dev/null && helm dependency build ./chart >/dev/null
+scripts/chart_deps.sh chart
 
 # shellcheck source=scripts/stack_values.sh
 . "$(dirname "$0")/stack_values.sh"
@@ -149,7 +148,8 @@ if [ -z "$SIDE_LOADED" ]; then
   exit 1
 fi
 
-IMAGE_DIR="$(mktemp -d)"
+IMAGE_DIR="$WORK/images"
+mkdir "$IMAGE_DIR"
 build_image() {
   local img="$1" stem="$2" published=""
   if [ -n "$PUBLISHED_VERSION" ]; then
@@ -171,7 +171,7 @@ lance-operator:$TAG operator"
 PF_PIDS+=("$BUILD_PID")
 
 step "2/8 cluster + platform fixtures"
-kind get clusters 2>/dev/null | grep -qx "$CLUSTER" || kind create cluster --name "$CLUSTER" --config deploy/kind/kind-config.yaml --wait 180s
+grep -qx "$CLUSTER" < <(kind get clusters 2>/dev/null) || kind create cluster --name "$CLUSTER" --config deploy/kind/kind-config.yaml --wait 180s
 # Without this, helm and kubectl act on whatever cluster the environment names, the live estate included.
 # SJOBOD_EXPECT_CONTEXT makes scripts/helm.sh refuse any other context.
 kind export kubeconfig --name "$CLUSTER"
@@ -184,9 +184,9 @@ export SJOBOD_EXPECT_CONTEXT="kind-$CLUSTER"
 step "3/8 side-load the images"
 wait "$BUILD_PID" || { cat "$IMAGE_DIR/build.log"; echo "!! an image build failed (log above)" >&2; exit 1; }
 grep '^>> ' "$IMAGE_DIR/build.log" || true
-# A rebuilt `:dev` image does not reach a running pod, so each archive's config and manifest digests are recorded here and
-# check_fresh holds every running container to them.
-FRESH="$(mktemp)"
+# A rebuilt `:dev` image does not reach a running pod, so each archive's config, manifest and index digests are recorded here
+# and check_fresh holds every running container to them.
+FRESH="$WORK/fresh"
 while read -r img stem; do
   [ -n "$img" ] || continue
   digests="$(python3 -c '
@@ -196,7 +196,7 @@ with tarfile.open(sys.argv[1]) as archive:
     manifest = json.load(archive.extractfile("index.json"))["manifests"][0]["digest"].split(":", 1)[1]
 print(config, manifest)' "$IMAGE_DIR/$stem.tar")"
   kind load image-archive "$IMAGE_DIR/$stem.tar" --name "$CLUSTER" >/dev/null
-  echo "$img $digests" >>"$FRESH"
+  echo "$img $digests $(tar -xOf "$IMAGE_DIR/$stem.tar" index.json | sha256sum | cut -d' ' -f1)" >>"$FRESH"
   echo "   loaded $img (image id ${digests:0:12}…)"
 done <<<"$SIDE_LOADED"
 rm -rf "$IMAGE_DIR"
@@ -211,7 +211,7 @@ HELM_SET+=(--set-string vending.endpoint="http://$NODE_IP:$STORE_PORT")
 step "4/8 deploy the governed stack (auth, maintenance and telemetry on, no client)"
 # A Job that exhausts its backoff has its pod deleted, and that pod's log with it, so every Job pod's log is recorded while
 # the install runs.
-JOB_LOGS="$(mktemp)"
+JOB_LOGS="$WORK/job"
 ( while sleep 5; do
     for p in $(kubectl get pods -l batch.kubernetes.io/job-name -o jsonpath='{.items[*].metadata.name}' 2>/dev/null); do
       { echo "=== $p $(date -u +%T)"
@@ -247,7 +247,7 @@ kubectl apply -f deploy/tenants/local.yaml -f deploy/tenants/e2e-suites.yaml
 kubectl wait --for=condition=Ready --timeout=300s -f deploy/tenants/local.yaml -f deploy/tenants/e2e-suites.yaml
 
 # check_fresh: fail unless every running container of a side-loaded image serves the archive this run built. `imageID`
-# names the config or the manifest digest, depending on how containerd recorded the import.
+# names the config, the manifest or the index digest, depending on how containerd recorded the import.
 check_fresh() {
 kubectl get pods -o json >"$FRESH.pods" || return 1
 python3 -c '
@@ -287,7 +287,7 @@ forward() {
       pod="$(ready_pods "$service" | awk '{print $1}')"
       if [ -z "$pod" ]; then sleep 1; continue; fi
       kubectl port-forward "pod/$pod" "$ports" >>"$log" 2>&1 & child=$!
-      while kill -0 "$child" 2>/dev/null && ready_pods "$service" | tr ' ' '\n' | grep -qx "$pod"; do sleep 2; done
+      while kill -0 "$child" 2>/dev/null && grep -qx "$pod" < <(ready_pods "$service" | tr ' ' '\n'); do sleep 2; done
       kill "$child" 2>/dev/null || true
       wait "$child" 2>/dev/null || true
     done ) & PF_PIDS+=($!)
@@ -310,7 +310,6 @@ echo "   catalog=$c dex=$d"
 [ "$c" = "200" ] && [ "$d" = "200" ] || { echo "!! services never became ready"; exit 1; }
 
 step "6/8 mint the suites' own store identity"
-. "$(dirname "$0")/suites_store_token.sh"
 STORE_TOKEN="$(suites_store_token "$RELEASE")" || { echo "!! could not mint a store token for sjobod-e2e-suites"; exit 1; }
 keep store-token "$STORE_TOKEN"
 
@@ -431,7 +430,7 @@ fi
 if runs phase1; then
   CHAOS=(--chaos)
   [ "${E2E_CHAOS:-1}" = "1" ] || CHAOS=()
-  KEPT="$(mktemp -d)/kept-drive.json"
+  KEPT="$WORK/kept-drive.json"
   mint_service_token
   if "${PYTEST[@]}" tests/e2e-py -m phase1 "${CHAOS[@]}" --keep-drive "$KEPT"; then
     # `make e2e-soak` waits five minutes before it reads the kept run again; here it reads at once. It then removes the

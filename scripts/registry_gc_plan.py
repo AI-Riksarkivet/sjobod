@@ -19,7 +19,7 @@ from pydantic import BaseModel
 #: A `<name>: "<tag>"` line in `deploy/values-live-pins.yaml`.
 _PIN_RE = re.compile(r'\s*([A-Za-z0-9._-]+):\s*"([^"]+)"\s*$')
 
-#: Every type an image is stored as. Asked for a type this list lacks, registry 2.8 answers an OCI manifest with a 404.
+#: Every type an image is stored as. Asked for a type this list lacks, registry 3.1.5 answers an OCI manifest with a 404.
 _MANIFEST_TYPES: Final = (
     "application/vnd.oci.image.index.v1+json, "
     "application/vnd.oci.image.manifest.v1+json, "

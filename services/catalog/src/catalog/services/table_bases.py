@@ -28,9 +28,9 @@ from lance_namespace import (
 )
 from pydantic import BaseModel, ConfigDict, Field, SkipValidation
 
-from catalog.core import blobs, formats, native, vending
+from catalog.core import blobs, encoding, formats, native, vending
 from catalog.core.base_judge import BaseJudge, GovernedStorage
-from catalog.core.identifiers import is_spelled_as_a_uuid
+from catalog.core.identifiers import MAX_S3_KEY_BYTES, is_spelled_as_a_uuid
 from catalog.core.namespace import RegisteredDataset, registered_dataset_facts
 from catalog.core.vending import IAM_POLICY_SYNTAX, CredentialVendor
 from catalog.services import clone_ending_records, provenance
@@ -49,9 +49,6 @@ from lakehouse.storage.options import StorageOptions
 
 
 log = logging.getLogger(__name__)
-
-#: The longest object key S3 takes, in bytes of UTF-8 (https://docs.aws.amazon.com/AmazonS3/latest/userguide/object-keys.html).
-_MAX_S3_KEY_BYTES: Final = 1024
 
 
 def create_entries(external_blob_bases: Sequence[str], data_bases: Sequence[tuple[str, str]]) -> list[base_registry.RecordedBase]:
@@ -132,8 +129,8 @@ def require_registrable_location(location: str | None, *, root: str, control_roo
             "or '..', or hold a control character, a '?' or a separator its escapes add, because such a spelling does not name the location "
             "the store would open"
         )
-    if (size := len("/".join(decoded).encode())) > _MAX_S3_KEY_BYTES:
-        raise InvalidInputError(f"register location is {size} bytes of UTF-8, and an S3 key holds at most {_MAX_S3_KEY_BYTES}")
+    if (size := len("/".join(decoded).encode())) > MAX_S3_KEY_BYTES:
+        raise InvalidInputError(f"register location is {size} bytes of UTF-8, and an S3 key holds at most {MAX_S3_KEY_BYTES}")
     if held := [token for token in IAM_POLICY_SYNTAX if any(token in segment for segment in decoded)]:
         raise InvalidInputError(
             f"register location {stated!r} holds IAM policy syntax {held}: every credential vended for the table names its location, "
@@ -516,9 +513,13 @@ def judge_registered_table(ns: LanceNamespace, so: StorageOptions, segments: lis
     bases is not refused. The dataset is opened with `so`, so where the table's warehouse has an endpoint of its own, a
     dataset there can read as absent and pass unjudged.
 
+    An older version or another branch may hold a packed struct. No write of rows or columns is taken there that leaves a field
+    with the key, and a read of one field of the struct can answer another field's values.
+
     Raises:
         InvalidInputError: The dataset mixes data file versions, has no stable row ids, has overlapping index segments,
-            carries config the catalog refuses, or declares a base that is not admitted.
+            carries config the catalog refuses, has a field with `lance-encoding:packed` or `packed`, or declares a base that
+            is not admitted.
         PermissionDeniedError: It is a shallow clone of a table the catalog does not govern.
         UnsupportedOperationError: It holds a MemWAL, or pylance cannot open it because of a feature flag.
         ServiceUnavailableError: The store or the catalog's database did not answer.
@@ -590,6 +591,12 @@ def _refuse_an_unservable_dataset(facts: RegisteredDataset, *, table: str, locat
     if facts.flag_locking:
         log.warning("register_refused_flag_locking_keys", extra={"table": table, "location": location, "keys": facts.flag_locking})
         formats.refuse_flag_locking_keys(facts.flag_locking, door=f"the dataset at {location!r} cannot be registered")
+    if facts.packed:
+        log.warning("register_refused_packed_structs", extra={"table": table, "location": location, "fields": facts.packed})
+        raise InvalidInputError(
+            f"the dataset at {location!r} carries {' or '.join(encoding.PACKED_KEYS)} on {facts.packed}: Lance can answer a read of one field of a "
+            "packed struct with another field's values. Write its rows to a new dataset without the key, then register that."
+        )
     if facts.mem_wal:
         log.warning("register_refused_mem_wal", extra={"table": table, "location": location})
         raise UnsupportedOperationError(f"the dataset at {location!r} cannot be registered: {formats.MEM_WAL_NOT_SERVED}")

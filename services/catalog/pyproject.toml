@@ -9,32 +9,31 @@ dependencies = [
     # on, and the signing seam ([[LH-064]]) every verifier of its events shares, so both sides hold one definition of what
     # was signed.
     "lakehouse",
-    "fastapi>=0.115",
-    "pydantic>=2.7",
-    "pydantic-settings>=2.5",
-    "uvicorn[standard]>=0.30",
-    "httpx>=0.27",
+    "fastapi>=0.169",
+    "pydantic>=2.14",
+    "pydantic-settings>=2.16",
+    "uvicorn[standard]>=0.58",
+    "httpx>=0.29",
     "pyarrow",
     "pylance[otel]>=15.0.0",
     "lance-namespace>=0.13.0,<0.14",
-    # >=0.10.4 with `lakehouse`: the shared FGA write path rides `on_duplicate_writes=IGNORE`.
-    "openfga-sdk>=0.10.4",
+    "openfga-sdk>=0.11.0",
     # Declared for the `botocore.exceptions` imports (`ClientError` handling in the credentials door
     # and the warehouse registry). Every CLIENT — S3 and STS alike — is built by `lakehouse.storage`.
-    "boto3>=1.35",
+    "boto3>=1.45",
     # Declared for the judges of a commit's rows (`catalog.services.managed_versions`, `catalog.services.row_digests`,
     # `catalog.core.primary_keys`), which hold them as arrays, and for the bracket count of a caller's SQL
     # (`catalog.core.expression_bounds`). pylance 15.0.0 installs numpy only under its `numpy` extra
     # (its METADATA), so nothing else brings it into the image.
     "numpy>=2.5",
-    "tenacity>=9.1.4",
-    "cachetools>=6",
+    "tenacity>=9.2.1",
+    "cachetools>=8",
     # Seals a listing's page tokens (`catalog.api.pagination`).
-    "cryptography>=49",
+    "cryptography>=51",
     # Passes a row door's request on to the rows pods (`catalog.api.row_doors`): it reads an answer while it still sends the
-    # body, which httpx (0.28.1) does not. `multidict` and `yarl` are the types it takes headers and an address as.
-    "aiohttp>=3.14.4",
-    "multidict>=6",
+    # body, which httpx (0.29.0) does not. `multidict` and `yarl` are the types it takes headers and an address as.
+    "aiohttp>=3.14.5",
+    "multidict>=7",
     "yarl>=1",
 ]
 
@@ -49,8 +48,8 @@ packages = ["src/catalog"]
 lakehouse = { workspace = true }
 
 # The catalog's import contracts, run by `make lint-imports` (ADR 0224). The service's layers: the app (`main`)
-# assembles the doors and the lifespan, beside the schema command (`schema`, the release's migration and a pod's wait)
-# and the database's revisions (`migrations`), each independent of the others; the doors (`api`: the routes, the authorization, the request's dependencies,
+# assembles the doors and the lifespan, beside the schema command (`schema`, the release's migration and a pod's wait), the
+# store's provisioning command (`object_store`, the chart's hook) and the database's revisions (`migrations`), each independent of the others; the doors (`api`: the routes, the authorization, the request's dependencies,
 # the control lane, the governed create's sequence and the boot-time converges) call the services; the services (the
 # table operations, the registries and records under the control root, erasure, maintenance, the reconcilers) read and
 # answer with the request and response models (`schemas`, with the types a service shares with them); and those stand
@@ -71,10 +70,10 @@ root_package = "catalog"
 
 [[tool.importlinter.contracts]]
 id = "catalog-imports-down-its-layers"
-name = "ADR 0224: the catalog imports down its layers, main, the schema command and the revisions over api over services over schemas over core"
+name = "ADR 0224: the catalog imports down its layers, main, the two commands and the revisions over api over services over schemas over core"
 type = "layers"
 containers = ["catalog"]
-layers = ["main | schema | migrations", "api", "services", "schemas", "core"]
+layers = ["main | schema | object_store | migrations", "api", "services", "schemas", "core"]
 exhaustive = true
 
 [[tool.importlinter.contracts]]
@@ -93,7 +92,7 @@ layers = [
     "creation",
     "commits | destroy | reads | refs",
     "hidden_branches",
-    "versions | sizes | rewrite_bounds",
+    "versions | sizes | rewrite_bounds | merge_judge",
 ]
 exhaustive = true
 

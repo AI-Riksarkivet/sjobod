@@ -83,6 +83,13 @@ async def _opens(resolver: Resolver, table: FoundTable, segments: list[str]) -> 
     return await objects.listed_object(resolver, "table", table.name, segments=segments) == _object(table)
 
 
+def store_can_never_tell(exc: Exception) -> bool:
+    """Whether `exc` is a store's lasting refusal or damage in it, and neither an outage nor a fault of the catalog's own."""
+    # An `UnsupportedOperationError` is a warehouse recorded at another store than the estate's.
+    lasting = isinstance(exc, UnsupportedOperationError) or any(words in str(exc) for words in _STORE_WORDS)
+    return lasting and not reads_as_store_outage(exc)
+
+
 async def _told(table: FoundTable, asked: Awaitable[bool]) -> bool:
     """What a warehouse's store tells of `table`, or, with a log line, whether to list it where the store can never tell.
 
@@ -92,9 +99,7 @@ async def _told(table: FoundTable, asked: Awaitable[bool]) -> bool:
     try:
         return await asked
     except (InternalError, OSError, RuntimeError, UnsupportedOperationError) as exc:
-        # An `UnsupportedOperationError` is a warehouse recorded at another store than the estate's.
-        lasting = isinstance(exc, UnsupportedOperationError) or any(words in str(exc) for words in _STORE_WORDS)
-        if not lasting or reads_as_store_outage(exc):
+        if not store_can_never_tell(exc):
             raise
         log.error(
             "listing_unreadable_table",

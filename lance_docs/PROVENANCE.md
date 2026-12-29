@@ -56,8 +56,37 @@ measuring on the installed pylance"). Measured examples of the gap:
 - **Moving a table to stable row ids** (`lance/guide/row_ids.md:66`: `LanceDataset.migrate_to_stable_row_ids`). pylance
   15.0.0 has no such method (measured 2026-12-23), so a table still gets stable row ids only when it is created.
 - **`packed`.** `lance/format/file/encoding.md` § Compression Configuration says the knob takes any string; pylance
-  13.0.0 packs a struct on `true`, `1`, `yes` or `on` in any case and ignores every other value, while a 2.0 file packs
-  on any value (measured 2026-10-26, `catalog.core.encoding`).
+  15.0.0 packs a struct on `true`, `1`, `yes` or `on` in any case and ignores every other value, while a 2.0 file packs
+  on any value. Lance also obeys the older key `packed`, without the prefix (`PACKED_KEYS`,
+  `rust/lance-core/src/datatypes/field.rs:124` at v15.0.0), on those four values at every file version (measured
+  2026-12-28, `catalog.core.encoding`).
+- **A packed struct is read wrong.** pylance 15.0.0 answers one field of a packed struct that is a column of its own
+  with the values of its first field, without an error: a column or an expression over `person.name` answers
+  `person.alias`, and a filter on it matches the wrong rows, so a `delete` or an `update` with that filter changes the
+  wrong rows. One inside an unpacked struct reads right by field. A drop of one field breaks both: the others then read
+  as another field's values, or no read of the struct works. A new type for one field fails, or with a rename leaves a
+  struct no read of which works (measured 2026-12-28, file version 2.2). So the catalog refuses both keys, whatever
+  their value, at create, at register and in every write of rows or columns, also one to a version that already had the
+  key. The fixes are lance #13363 (a read of some fields), #12700 (a drop is refused) and #13909 (a retype): v17.0.0-beta.6 holds all
+  three, while v16.0.0-rc.3 and v16.1.0-beta.1 hold only #12700. The refusal goes with the first release that holds all
+  three.
+- **What pylance 15.0.0 gets wrong without an error, and the catalog refuses or does itself** (measured 2026-12-28): SQL
+  (`catalog.core.expression_meaning`), merges (`catalog.services.tables.merge_judge`), column changes
+  (`catalog.services.tables.schema`), indexes (`catalog.services.misread_indices`), a late write whose column was dropped and
+  its field id given to another (`catalog.services.client_fragments`, `catalog.services.tables.writes`), and a branch's delete
+  that takes the files of a deleted sibling (`catalog.core.branch_refs`). v17.0.0-beta.6 holds the fixes. At the upgrade take
+  each out in turn: its tests must then show the right answer in place of the refusal.
+- **A JSON path with a range of positions** (`$.items[0 to 1]`) never returns over a list too short for it (measured
+  2026-12-28; fixed in v17.0.0-beta.6), so `catalog.core.expression_bounds` refuses every range.
+- **Searches of an index that pylance 15.0.0 answers wrong and the catalog lets through** (measured 2026-12-28).
+  Vector search with a `lower_bound` or `upper_bound` over a quantized index loses rows within the bounds: IVF_PQ with a
+  `refine_factor` (lance #13394), IVF_RQ with a lower bound of 0 (#13940), and every quantized cosine index, whose
+  `_distance` is about twice the cosine distance (#12295, #12091). With few rows left by the filter the bound is ignored
+  (#11369). `bypass_vector_index` answers the bounds right. No table has a vector index yet: decide on these bounds before
+  the first one. Text search misses a phrase that repeats a word when `slop` is over 0 (#13127) and some fuzzy searches for
+  all of several words in a large vocabulary (#11839), and `+a -b` beside a filter can answer other rows while a fragment
+  is not indexed (#11258). v17.0.0-beta.6 holds all of these fixes.
+- **Not measured, for want of an x86 host:** cosine search over multivectors (#12172, a zero token, and #12186, float64).
 - **A new Blob v2 table is Managed by default** (`lance/format/table/blob.md` § Capability and compatibility,
   `lance/guide/blob.md`; in v16.0.0-rc.2): a create whose schema holds a Blob v2 field at file version 2.2 or 2.3 records
   `lance.blob.managed = "true"` and sets `2^14` unless the creator writes `"false"`. pylance 15.0.0 makes a table
@@ -79,7 +108,7 @@ measuring on the installed pylance"). Measured examples of the gap:
 - **The functions a caller's SQL may call change with each release.** The catalog bounds what an expression builds by a
   rule per function (`catalog.core.expression_bounds`); one with no rule is taken to answer no more than its arguments
   together and 128 bytes. `services/catalog/tests/test_no_expression_builds_more_than_its_rule_counts.py` builds each of the
-  394 names in `pylance_15_functions.txt` beside it and holds the answer to its rule. At an upgrade that test and list
+  395 names in `pylance_15_functions.txt` beside it and holds the answer to its rule. At an upgrade that test and list
   replace reading the names by hand: write the new release's names to the list, run the test, and give a rule to each
   function it reports. The test does not see a function that parses a text by recursion. The docs already
   name `filter_elements` and `transform_elements`, which 15.0.0 lacks and the rules cover, and slices (`items[2:4]`,

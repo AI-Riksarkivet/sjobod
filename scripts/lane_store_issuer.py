@@ -130,6 +130,8 @@ def main() -> None:
             mint(args.state, issuer=args.issuer, subject=args.subject, audience=args.audience, ttl=args.ttl, out=args.out)
         case "policy":
             print(policy(args.component, sys.stdin.read()))
+        case _:
+            parser.error(f"no command {args.command!r}")
 
 
 if __name__ == "__main__":

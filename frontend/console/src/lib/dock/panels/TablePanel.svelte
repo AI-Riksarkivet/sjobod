@@ -45,7 +45,7 @@
 	{:else if answer.data.declared}
 		<NothingHere>Nothing has been written to this table yet.</NothingHere>
 	{:else if layer}
-		{@const detail = answer.data}
+		{const detail = $derived(answer.data)}
 		<BitsConfig defaultPortalTo={layer}>
 			{#key table}
 				{@render children(table, detail, async () => {

@@ -679,6 +679,22 @@ def _stamp_a_scheme_lance_does_not_know(stock: lance_namespace.LanceNamespace) -
     _opened(stock).update_field_metadata({"v": {"lance-encoding:compression": "bogus"}})
 
 
+def _add_a_packed_struct(stock: lance_namespace.LanceNamespace) -> None:
+    point = pa.field("point", pa.struct([("x", pa.float32()), ("y", pa.float32())]), metadata={"lance-encoding:packed": "true"})
+    _opened(stock).add_columns(pa.schema([point]))
+
+
+def _add_a_struct_in_an_extension_type(stock: lance_namespace.LanceNamespace) -> None:
+    point = pa.struct([("x", pa.float32()), ("y", pa.float32())])
+    _opened(stock).add_columns(pa.schema([pa.field("point", pa.opaque(point, "point", "acme"))]))
+
+
+def _overwrite_labelling_a_field_in_an_extension_type(stock: lance_namespace.LanceNamespace) -> None:
+    point = pa.StructArray.from_arrays([pa.array([1.0])], fields=[pa.field("x", pa.float64(), metadata={"sjobod.classification": "pii"})])
+    rows = _keyed([9], ["z"]).append_column("point", pa.ExtensionArray.from_storage(pa.opaque(point.type, "point", "acme"), point))
+    lance.write_dataset(rows, namespace_client=stock, table_id=_TABLE, mode="overwrite")
+
+
 def _restore_version_1(stock: lance_namespace.LanceNamespace) -> None:
     _opened(stock).checkout_version(1).restore()
 
@@ -724,6 +740,20 @@ def _rewrite(stock: lance_namespace.LanceNamespace, *, compacted: list[int], rep
         table_id=_UNKEYED,
         namespace_client_managed_versioning=True,
     )
+
+
+def _take_a_packing_from_2_0_files(packed: str) -> Callable[[lance_namespace.LanceNamespace], None]:
+    """Take `lance-encoding:packed` away from a struct of `lance_catalog$db$u`, whose files were written at 2.0 under the value `packed`."""
+
+    def stage(stock: lance_namespace.LanceNamespace) -> None:
+        rows = pa.table({"n": [1], "box": [{"w": 1, "h": 2}]})
+        lance.write_dataset(rows, namespace_client=stock, table_id=_UNKEYED, mode="create", data_storage_version="2.2", enable_stable_row_ids=True)
+        uri = lance.dataset(namespace_client=stock, table_id=_UNKEYED).uri
+        keyed = rows.schema.set(1, rows.schema.field("box").with_metadata({"lance-encoding:packed": packed}))
+        lance.write_dataset(rows.cast(keyed), uri, mode="overwrite", data_storage_version="2.0")
+        lance.dataset(namespace_client=stock, table_id=_UNKEYED).update_field_metadata({"box": {"lance-encoding:packed": None}})
+
+    return stage
 
 
 def _rewrite_losing_a_replaced_fragments_rows(stock: lance_namespace.LanceNamespace) -> None:
@@ -787,6 +817,40 @@ def _scalar_index_with_no_files_and_no_fragments(stock: lance_namespace.LanceNam
     _commit_an_index(stock, replace(built, uuid=str(uuid.uuid4()), fragment_ids=Bitmap([]), files=[]))
 
 
+def _index_a_new_table(column: str, index_type: Any, rows: pa.Table) -> Callable[[lance_namespace.LanceNamespace], None]:  # noqa: ANN401 — pylance's literal of index types
+    """Index `column` of `lance_catalog$db$u`, made with `rows`."""
+
+    def stage(stock: lance_namespace.LanceNamespace) -> None:
+        lance.write_dataset(rows, namespace_client=stock, table_id=_UNKEYED, mode="create", data_storage_version="2.2", enable_stable_row_ids=True)
+        # pylance reports a refused index as a RuntimeError.
+        with contextlib.suppress(RuntimeError):
+            lance.dataset(namespace_client=stock, table_id=_UNKEYED).create_scalar_index(column, index_type)
+
+    return stage
+
+
+def _replace_config_from_an_old_handle(stock: lance_namespace.LanceNamespace) -> None:
+    """Clear the config of `lance_catalog$db$u` from a handle that never saw the key another client set."""
+    lance.write_dataset(pa.table({"n": [1]}), namespace_client=stock, table_id=_UNKEYED, mode="create", data_storage_version="2.2", enable_stable_row_ids=True)
+    late = lance.dataset(namespace_client=stock, table_id=_UNKEYED)
+    lance.dataset(namespace_client=stock, table_id=_UNKEYED).update_config({"seed": "winner"})
+    late.update_config({}, replace=True)
+
+
+def _describe_a_field_of_an_overwritten_table(stock: lance_namespace.LanceNamespace) -> None:
+    """Describe field `a` of `lance_catalog$db$u` from a handle opened before an overwrite gave its id to `other`.
+
+    Lance itself refuses while it can still read the overwrite's version, so an append follows it and it is cleaned up.
+    """
+    lance.write_dataset(pa.table({"a": [1]}), namespace_client=stock, table_id=_UNKEYED, mode="create", data_storage_version="2.2", enable_stable_row_ids=True)
+    late = lance.dataset(namespace_client=stock, table_id=_UNKEYED)
+    rows = pa.table({"other": [1], "a": [1]})
+    lance.write_dataset(rows, namespace_client=stock, table_id=_UNKEYED, mode="overwrite")
+    appended = lance.write_dataset(rows, namespace_client=stock, table_id=_UNKEYED, mode="append")
+    lance.dataset(appended.uri).cleanup_old_versions(older_than=timedelta(0))
+    late.update_field_metadata({"a": {"unit": "m"}})
+
+
 def _data_staged_under_an_index_label(stock: lance_namespace.LanceNamespace) -> None:
     """A staged manifest that adds a fragment while its transaction says CreateIndex.
 
@@ -839,12 +903,37 @@ def _a_delete_of_the_newest_fragment(dataset: lance.LanceDataset) -> lance.Lance
         pytest.param(_opt_into_spilled_row_lineage, 400, 13, ("lance_catalog$db$t", 4), id="spilled-row-lineage-is-not-opted-into"),
         pytest.param(_opt_into_inline_deletions, 400, 13, ("lance_catalog$db$t", 4), id="inline-deletions-are-not-opted-into"),
         pytest.param(_stamp_a_scheme_lance_does_not_know, 400, 13, ("lance_catalog$db$t", 4), id="an-encoding-knob-lance-cannot-honour-is-not-stamped"),
+        pytest.param(_add_a_packed_struct, 400, 13, ("lance_catalog$db$t", 4), id="a-packed-struct-is-not-added"),
+        pytest.param(
+            _overwrite_labelling_a_field_in_an_extension_type,
+            400,
+            13,
+            ("lance_catalog$db$t", 4),
+            id="a-field-in-an-extension-type-is-not-labelled-by-an-overwrite",
+        ),
+        pytest.param(_take_a_packing_from_2_0_files("true"), 400, 13, ("lance_catalog$db$u", 3), id="a-packing-the-files-have-is-not-taken-away"),
+        pytest.param(_take_a_packing_from_2_0_files("false"), 400, 13, ("lance_catalog$db$u", 3), id="a-packing-2-0-files-have-under-false-is-not-taken-away"),
         pytest.param(_rewrite_losing_a_replaced_fragments_rows, 400, 13, ("lance_catalog$db$u", 4), id="a-rewrite-loses-no-row"),
         pytest.param(_rewrite_duplicating_a_carried_fragments_rows, 400, 13, ("lance_catalog$db$u", 4), id="a-rewrite-duplicates-no-row"),
         pytest.param(_rewrite_changing_a_carried_rows_value, 400, 13, ("lance_catalog$db$u", 4), id="a-rewrite-changes-no-value"),
         pytest.param(_index_read_through_a_base, 400, 13, ("lance_catalog$db$t", 4), id="an-index-is-read-from-the-tables-own-indices"),
         pytest.param(_index_with_no_files, 400, 13, ("lance_catalog$db$t", 4), id="an-index-names-files-that-are-there"),
         pytest.param(_scalar_index_with_no_files_and_no_fragments, 400, 13, ("lance_catalog$db$t", 4), id="a-scalar-index-has-files-whatever-it-covers"),
+        pytest.param(
+            _index_a_new_table("v", "FM", pa.table({"v": ["x"]})), 400, 13, ("lance_catalog$db$u", 2), id="an-fm-index-is-not-built-on-a-nullable-column"
+        ),
+        pytest.param(
+            _index_a_new_table("n", "ZONEMAP", pa.table({"n": pa.nulls(1)})), 400, 13, ("lance_catalog$db$u", 2), id="a-column-of-type-null-is-not-indexed"
+        ),
+        pytest.param(
+            _index_a_new_table("`NULL`.n", "BITMAP", pa.table({"NULL": [{"n": 1}]})),
+            400,
+            13,
+            ("lance_catalog$db$u", 2),
+            id="a-field-beneath-a-column-named-null-is-not-indexed",
+        ),
+        pytest.param(_replace_config_from_an_old_handle, 400, 13, ("lance_catalog$db$u", 3), id="config-is-not-replaced-from-an-old-handle"),
+        pytest.param(_describe_a_field_of_an_overwritten_table, 400, 13, ("lance_catalog$db$u", 4), id="a-field-is-not-described-by-the-id-another-has-taken"),
         pytest.param(_initialise_mem_wal, 406, 0, ("lance_catalog$db$t", 4), id="a-mem-wal-is-not-served"),
         pytest.param(_data_staged_under_an_index_label, 400, 13, ("lance_catalog$db$t", 4), id="an-index-commit-changes-no-data"),
     ],
@@ -1012,6 +1101,16 @@ def _indexed_then_appended(stock: lance_namespace.LanceNamespace) -> None:
     lance.write_dataset(_keyed([8], ["y"]), namespace_client=stock, table_id=_TABLE, mode="append")
 
 
+def _name_a_packing_past_the_catalog(stock: lance_namespace.LanceNamespace) -> None:
+    """A struct whose files hold its fields apart, with the key set on it by a writer the catalog did not judge."""
+    _opened(stock).add_columns({"box": "named_struct('w', id, 'h', id)"})
+    lance.dataset(_opened(stock).uri).update_field_metadata({"box": {"lance-encoding:packed": "true"}})
+
+
+def _take_the_packing_away(stock: lance_namespace.LanceNamespace) -> None:
+    _opened(stock).update_field_metadata({"box": {"lance-encoding:packed": None}})
+
+
 def _optimize_the_index(stock: lance_namespace.LanceNamespace) -> None:
     _opened(stock).optimize.optimize_indices(index_names=["id_idx"])
 
@@ -1054,6 +1153,22 @@ _RUNGED: list[Any] = [
     pytest.param(_restore_version_1, None, {"table": ("writer", "maintainer")}, {"table": ("owner",)}, "lance_catalog$db$t", id="a-restore-is-the-owners"),
     pytest.param(_compact, None, {"table": ("writer",)}, {"table": ("reader", "maintainer")}, "lance_catalog$db$t", id="a-compaction-is-a-maintainers"),
     pytest.param(_append_a_new_key, None, {"table": ("reader", "maintainer")}, {"table": ("writer",)}, "lance_catalog$db$t", id="an-append-is-a-writers"),
+    pytest.param(
+        _add_a_struct_in_an_extension_type,
+        None,
+        {"table": ("reader", "maintainer")},
+        {"table": ("writer",)},
+        "lance_catalog$db$t",
+        id="a-column-of-an-extension-type-is-a-writers",
+    ),
+    pytest.param(
+        _take_the_packing_away,
+        _name_a_packing_past_the_catalog,
+        {"table": ("reader", "maintainer")},
+        {"table": ("writer",)},
+        "lance_catalog$db$t",
+        id="a-packing-the-files-do-not-have-is-a-writers-to-take-away",
+    ),
     pytest.param(
         _optimize_the_index,
         _indexed_then_appended,
@@ -1371,7 +1486,7 @@ def test_an_insert_a_create_and_a_stock_commit_read_the_namespace_manifest_only_
     assert (insert_reads, stock_reads, create_reads) == (4 * 3, (1 + 3 + 4) * 3, created_with)
 
 
-def test_a_plain_insert_opens_its_branch_once_and_lists_the_branches_once(served_through_a_proxy: Served, catalogs_store: store_requests.CountedStore) -> None:
+def test_a_plain_insert_opens_its_branch_twice_and_lists_the_branches_once(served_through_a_proxy: Served, catalogs_store: store_requests.CountedStore) -> None:
     """A listing of a branch's versions takes longer the more it has, and a listing of the branches reads each of them."""
     served, arrow = served_through_a_proxy, {**_TOKEN, "content-type": ARROW_STREAM_MEDIA_TYPE}
     _created(served)
@@ -1389,8 +1504,33 @@ def test_a_plain_insert_opens_its_branch_once_and_lists_the_branches_once(served
     branches = sum(request.lists(f"{prefix}/_refs/branches/") for request in taken)
     [landed] = [request.path for request in taken if request.method == "PUT" and "/tree/dev/_versions/" in request.path]
     of_the_new_version = [request.method for request in taken if request.path == landed]
-    # The versions are listed by the open and by Lance's own commit. The new one is read once, for the files it added.
-    assert (versions, branches, of_the_new_version) == (2, 1, ["PUT", "GET"])
+    # The versions are listed by the open, by the look after the rows are written and by Lance's own commit. The new one is read
+    # once, for the files it added.
+    assert (versions, branches, of_the_new_version) == (3, 1, ["PUT", "GET"])
+
+
+def test_a_plain_insert_lands_once_when_the_store_is_late_to_answer_for_its_manifest(
+    served_through_a_proxy: Served, catalogs_store: store_requests.CountedStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Lance drops a commit that outlasts `commit_timeout`, also one whose manifest the store has taken (pylance 15.0.0). A
+    second of waiting stands for a hundred here: a limit that the door sets is cut to a hundredth."""
+    served, arrow = served_through_a_proxy, {**_TOKEN, "content-type": ARROW_STREAM_MEDIA_TYPE}
+    _created(served)
+    table, rows = f"{served.url}/v1/table/lance_catalog$db$late", encode_arrow_stream(pa.table({"id": [1]}))
+    assert httpx.post(f"{table}/create", content=rows, headers=arrow, timeout=60).status_code == 200
+    commit = lance.LanceDataset.commit
+
+    def sooner(*args: Any, **kwargs: Any) -> lance.LanceDataset:  # noqa: ANN401 — Lance's own arguments
+        if "commit_timeout" in kwargs:
+            kwargs["commit_timeout"] /= 100
+        return commit(*args, **kwargs)
+
+    monkeypatch.setattr(lance.LanceDataset, "commit", sooner)
+    with catalogs_store.answering_late(lambda request: request.method == "PUT" and "/_versions/" in request.path, seconds=1):
+        inserted = httpx.post(f"{table}/insert", content=rows, headers=arrow, timeout=60)
+
+    counted = httpx.post(f"{table}/count_rows", json={}, headers=_TOKEN, timeout=60)
+    assert (inserted.status_code, counted.text) == (200, "2"), inserted.text
 
 
 def test_a_commit_on_a_table_whose_latest_version_does_not_open_is_refused_as_internal_and_lands_nothing(served: Served) -> None:
@@ -2308,10 +2448,17 @@ def test_a_tables_contract_is_held_on_every_commit_a_stock_client_or_a_door_make
     assert _answered(served, f"{_CONTRACT_DOOR}/delete") == (200, None)
     assert httpx.post(f"{served.url}{_CONTRACT_DOOR}/describe", headers=_TOKEN).json()["contract"] is None
     assert _answered(served, f"{table}/drop_columns", {"columns": ["w"]}) == (200, None)
+
+    # A contract states the fields of a struct in an extension type as it states a plain struct's.
+    _add_a_struct_in_an_extension_type(stock)
+    point = {"name": "point", "logicalType": "object", "properties": [{"name": "x", "physicalType": "float"}]}
+    assert _answered(served, f"{_CONTRACT_DOOR}/set", _with_v(point, "3.0.0")) == (200, None)
+    assert _answered(served, f"{table}/drop_columns", {"columns": ["point.x"]}) == (409, 19)
     assert [(e.action, e.extra.get("version")) for e in announced.events if "contract" in e.action] == [
         ("table_contract_set", "1.0.0"),
         ("table_contract_set", "2.0.0"),
         ("table_contract_deleted", "2.0.0"),
+        ("table_contract_set", "3.0.0"),
     ]
 
 

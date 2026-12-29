@@ -161,15 +161,16 @@ tests:
               summary: "The catalog pool's database credential has not been renewed for two refreshes"
               description: "The credential the catalog pool logs in with was issued 36m 0s ago, more than two of its refreshes: ESO, the secret store or the kubelet stopped delivering the next one. When its lease ends the pool's logins are refused: the catalog then answers 503 at every door that reads its database, and maintenance's passes fail. The ExternalSecret <release>-database-<consumer> says whether ESO renewed it, in its status and events; if it did, the kubelet stopped updating the pod's files, and a new pod reads the current ones. Runbook: docs/runbooks/RUNBOOK-oncall.md#the-catalogs-database-unavailable-or-its-pool-exhausted"
 
-  # A pool exports its refresh and no issue time: fires at 15m and not at 14m. A pool that exports both: quiet.
+  # One of two catalog replicas holds a credential without an issue time: fires at 15m and not at 14m. Maintenance's pool
+  # holds one with it: quiet.
   - interval: 1m
     input_series:
-      - series: 'database_credential_refresh_seconds{service_name="maintenance", db_client_connection_pool_name="sjobod-maintenance@sjobod-postgres:5432/catalog"}'
-        values: "900x30"
-      - series: 'database_credential_refresh_seconds{service_name="catalog", db_client_connection_pool_name="sjobod-catalog@sjobod-postgres:5432/catalog"}'
-        values: "900x30"
-      - series: 'database_credential_issued_seconds{service_name="catalog", db_client_connection_pool_name="sjobod-catalog@sjobod-postgres:5432/catalog"}'
+      - series: 'database_credential_dated{service_name="catalog", db_client_connection_pool_name="sjobod-catalog@sjobod-postgres:5432/catalog", k8s_pod_name="sjobod-catalog-a"}'
         values: "0x30"
+      - series: 'database_credential_dated{service_name="catalog", db_client_connection_pool_name="sjobod-catalog@sjobod-postgres:5432/catalog", k8s_pod_name="sjobod-catalog-b"}'
+        values: "1x30"
+      - series: 'database_credential_dated{service_name="maintenance", db_client_connection_pool_name="sjobod-maintenance@sjobod-postgres:5432/catalog"}'
+        values: "1x30"
     alert_rule_test:
       - eval_time: 14m
         alertname: DatabaseCredentialUndated
@@ -179,12 +180,12 @@ tests:
         exp_alerts:
           - exp_labels:
               severity: warning
-              service: maintenance
-              service_name: maintenance
-              db_client_connection_pool_name: sjobod-maintenance@sjobod-postgres:5432/catalog
+              service: catalog
+              service_name: catalog
+              db_client_connection_pool_name: sjobod-catalog@sjobod-postgres:5432/catalog
             exp_annotations:
-              summary: "The maintenance pool's database credential carries no issue time"
-              description: "The maintenance pool exports the refresh its credential is renewed at but not when that credential was issued: its files hold no readable `issued_at`, so DatabaseCredentialNotRenewed cannot page for it. The chart's ExternalSecret <release>-database-<consumer> writes the stamp and the pod's credential volume projects it. Runbook: docs/runbooks/RUNBOOK-oncall.md#the-catalogs-database-unavailable-or-its-pool-exhausted"
+              summary: "The catalog pool's database credential carries no issue time"
+              description: "A replica of the catalog pool cannot tell when its credential was issued: the credential's files hold no readable `issued_at`, so DatabaseCredentialNotRenewed cannot page for it. The chart's ExternalSecret <release>-database-<consumer> writes the stamp and the pod's credential volume projects it. Runbook: docs/runbooks/RUNBOOK-oncall.md#the-catalogs-database-unavailable-or-its-pool-exhausted"
 
   # A burst of timeouts inside one 5-minute window, or another service's pool: quiet.
   - interval: 1m
@@ -1417,6 +1418,20 @@ tests:
             exp_annotations:
               summary: "A lakehouse timer runs on no replica"
               description: "The timer catalog-events-relay has claimed no window for three of its periods and is not held by a read-only window, or every turn it took in fifteen minutes could not read or claim its window, so its work runs on no replica: each replica's loop takes the timer's lock and claims the window in its row of the catalog's database (`sjobod.timer_windows`), and none has, or one replica's tick hangs holding the timer's lock. Read the service's `timer_claim_unread` WARN logs for the error (the catalog's database, or the service's login at it) and `timer_work_failed` for a tick that raises. Runbook: docs/runbooks/RUNBOOK-oncall.md#a-timer-has-stopped"
+
+  # An hourly timer in a read-only window of five hours takes one held turn an hour: quiet, also late in the hour.
+  - interval: 5m
+    input_series:
+      - series: 'timer_last_claimed_seconds{timer="catalog-commit-walk"}'
+        values: "0+0x60"
+      - series: 'timer_period_seconds{timer="catalog-commit-walk"}'
+        values: "3600+0x60"
+      - series: 'timer_turns_total{timer="catalog-commit-walk",outcome="held"}'
+        values: "0+0x11 1+0x11 2+0x11 3+0x11 4+0x12"
+    alert_rule_test:
+      - eval_time: 4h50m
+        alertname: LakehouseTimerStopped
+        exp_alerts: []
 
   # A timer whose first turns could not read the claim and whose next one found the window claimed: quiet. That turn's series
   # begins at one, which an increase does not see.

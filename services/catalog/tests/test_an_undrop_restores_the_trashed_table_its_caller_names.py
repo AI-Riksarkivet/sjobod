@@ -452,3 +452,18 @@ def test_ending_a_namespace_the_trash_holds_a_table_of_asks_for_the_recovery_win
     ), refused.text
     with estate.holding((estate.person("alice"), "owner", estate.ESTATE)):
         _ok(estate, path, json=body)
+
+
+@pytest.mark.parametrize(("kind", "inner"), [("table", "lance_catalog$db$t"), ("namespace", "lance_catalog$db$nested")])
+def test_an_undrop_refused_for_want_of_its_namespace_leaves_that_namespace_restorable_at_once(estate: Any, kind: str, inner: str) -> None:  # noqa: ANN401 — the conftest's GovernedCatalog
+    if kind == "table":
+        _create(estate, rows=2)
+    else:
+        _ok(estate, f"/v1/namespace/{inner}/create", json={})
+    _ok(estate, "/v1/namespace/lance_catalog$db/drop", json={"behavior": "Cascade"})
+
+    refused = estate.client.post(f"/management/v1/{kind}/{inner}/undrop", headers=estate.bearer("alice"))
+
+    assert (refused.status_code, refused.json()["code"]) == (404, 1), refused.text
+    _ok(estate, "/management/v1/namespace/lance_catalog$db/undrop")
+    _ok(estate, f"/v1/{kind}/{inner}/describe", json={})

@@ -186,8 +186,7 @@ _VALUES = ("--set", "image.localImages=true", "-f", str(REPO / "deploy/values-lo
 
 def test_a_clients_declared_bucket_and_policy_are_what_the_hook_converges_on() -> None:
     """The hook makes the bucket as the client's and writes its policy, and the catalog reserves the bucket, so no
-    warehouse is created over it. The policy lists `out/` as well as `out/*`: listing the folder itself sends a prefix
-    `out/*` does not match."""
+    warehouse is created over it. `out/*` covers a listing of the folder itself, which sends the prefix `out/`."""
     docs = render(*_VALUES, "--set-json", f"objectStore.provisioning.clients={json.dumps({'client': _CLIENT})}")
 
     hooks = {
@@ -215,7 +214,7 @@ def test_a_clients_declared_bucket_and_policy_are_what_the_hook_converges_on() -
                     "Effect": "Allow",
                     "Action": ["s3:ListBucket"],
                     "Resource": ["arn:aws:s3:::client-exports"],
-                    "Condition": {"StringLike": {"s3:prefix": ["out/", "out/*"]}},
+                    "Condition": {"StringLike": {"s3:prefix": ["out/*"]}},
                 },
             ],
         }
@@ -246,7 +245,13 @@ def _client(**changes: object) -> dict[str, object]:
             'bucket "client-exports" is declared by another client',
             id="another-clients-bucket",
         ),
-        pytest.param(_client(actions=["s3:*"]), (), "s3:ListMultipartUploadParts", id="an-action-outside-the-vocabulary"),
+        pytest.param(
+            _client(actions=["s3:*"]),
+            (),
+            "- at '/objectStore/provisioning/clients/client/policies/writer/actions/0': value must be one of 's3:GetObject', 's3:PutObject', "
+            "'s3:DeleteObject', 's3:AbortMultipartUpload', 's3:ListMultipartUploadParts', 's3:ListBucket'\n",
+            id="an-action-outside-the-vocabulary",
+        ),
         pytest.param(
             {"client": _CLIENT},
             ("--set", "objectStore.enabled=false", "--set", "objectStore.externalEndpoint=https://s3.example"),

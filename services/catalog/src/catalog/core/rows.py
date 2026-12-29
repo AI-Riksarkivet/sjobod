@@ -176,6 +176,12 @@ class ProvenanceTableRow(SQLModel, table=True):
     #: row.
     name: str = Field(sa_column=Column(Text, nullable=False))
     seen_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=False, server_default=func.now()))
+    #: The project of the table's warehouse, written once. `None` for a table of the estate's own warehouse, one that had
+    #: ended before its project was recorded, or one named only while it owed a step, such as a registered clone no later
+    #: commit named. No foreign key, since the row outlives the project.
+    project: str | None = Field(default=None, sa_column=Column(Text(collation="C"), nullable=True))
+    #: That project's `created_at`, which tells it from a later one under the same id.
+    project_created_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
 
 
 #: The step a request owes a hidden branch. It is written before the store is touched and cleared after, so a step a

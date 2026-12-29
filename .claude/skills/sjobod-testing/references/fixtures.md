@@ -175,8 +175,4 @@ dagger core container from --address="$IMG" with-exposed-port --port=4222 \
 manifests and is cached per verbatim flag tuple, once per xdist worker. `render_text(*flags)` returns
 Helm's raw stdout; use it for size budgets, because parsing drops comments. The result is a tuple
 because it is shared: never mutate it. Render through this module rather than a `subprocess` helm of
-your own.
-
-`render_text` calls `pytest.skip("helm not available")` when helm is absent: the missing-tool skip
-SKILL.md says not to copy. It finds helm on `PATH` (`make k3s-install` installs it) or at
-`.localbin/helm`; the CI lane installs its own.
+your own: it runs `scripts/helm.sh`, which brings the helm `mise.toml` pins, whatever the PATH holds.

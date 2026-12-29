@@ -225,12 +225,17 @@ def _left_in_versions(bucket: str, moto_url: str, location: str, name: str) -> s
     return name
 
 
+#: A grace that a manifest just written is already past. Zero is too long: the store's clock is read from a `Date` header,
+#: which holds whole seconds, while RustFS stamps an object with the fraction, so the stamp can lie after that clock.
+_OVER = timedelta(seconds=-1)
+
+
 @pytest.mark.parametrize(
     ("staged_grace", "detached_grace", "policy", "pod_ahead", "kept", "next_pass"),
     [
-        pytest.param(timedelta(0), timedelta(0), KEEP_ONE, timedelta(0), set(), timedelta(hours=24), id="a-manifest-no-commit-can-land-goes"),
+        pytest.param(_OVER, _OVER, KEEP_ONE, timedelta(0), set(), timedelta(hours=24), id="a-manifest-no-commit-can-land-goes"),
         # A commit still at work may need its detached manifest, so one is kept for an hour whatever a staged one's grace.
-        pytest.param(timedelta(0), None, KEEP_ONE, timedelta(0), {"detached"}, timedelta(hours=1), id="a-detached-one-stays-inside-its-own-grace"),
+        pytest.param(_OVER, None, KEEP_ONE, timedelta(0), {"detached"}, timedelta(hours=1), id="a-detached-one-stays-inside-its-own-grace"),
         # The store stamped the manifest, so its age is judged by the store's clock. The pod's runs two hours ahead here.
         pytest.param(
             timedelta(hours=1),
@@ -242,8 +247,8 @@ def _left_in_versions(bucket: str, moto_url: str, location: str, name: str) -> s
             id="one-inside-its-grace-by-the-stores-clock-stays-until-it-ends",
         ),
         pytest.param(
-            timedelta(0),
-            timedelta(0),
+            _OVER,
+            _OVER,
             {"cleanup_enabled": False},
             timedelta(0),
             {"staged", "detached"},

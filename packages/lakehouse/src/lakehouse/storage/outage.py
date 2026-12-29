@@ -4,7 +4,7 @@ An outage says nothing of the target. Read as absence it would answer 404 for a 
 as denied access or a missing bucket, is no outage, because a retry meets it again.
 
 Lance and pyarrow raise the same types for an outage and for bad data, so the message is all there is to read. The markers
-below are their words as of pylance 14.0.3 and pyarrow 25.0.0; check them when either is upgraded. A 400 on a `HEAD` has no
+below are their words as of pylance 14.0.3 and pyarrow 27.0.0; check them when either is upgraded. A 400 on a `HEAD` has no
 body, so a `RequestTimeout` there cannot be told from another 400 and is not read as an outage. A 501 is a capability the
 store lacks, which a retry meets again, so it is no outage either.
 """
@@ -33,7 +33,7 @@ _TIMED_OUT_MARKERS = ("<Code>RequestTimeout</Code>", "AWS Error REQUEST_TIMEOUT"
 _NO_ANSWER_MARKERS = _TRANSPORT_MARKERS + _SERVER_ERROR_MARKERS + _THROTTLED_MARKERS + _TIMED_OUT_MARKERS
 
 
-#: RustFS 1.0.3's words for a write past its bucket's quota, a 400 `InvalidRequest`. Another store's words are added here.
+#: RustFS 1.0.7's words for a write past its bucket's quota, a 400 `InvalidRequest`. Another store's words are added here.
 _QUOTA_MARKERS = ("Bucket quota exceeded",)
 
 

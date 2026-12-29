@@ -7,7 +7,7 @@ is at fault (503, audited `verifier_unavailable`, the fault itself in the servic
 third type reaches the door's `except Exception` branch and is answered 500, so each
 503 case below also pins that its raise site uses the subclass the door catches.
 
-On PyJWT 2.15.1 / httpx 0.28.1, these paths reach the door as a type outside PyJWT's own taxonomy unless `oidc.py`
+On PyJWT 2.15.1 / httpx 0.29.0, these paths reach the door as a type outside PyJWT's own taxonomy unless `oidc.py`
 classifies them:
 
 * a discovery document or a key set that is not JSON (a proxy's sign-in page), or nested past pydantic-core's own JSON
@@ -555,6 +555,16 @@ def test_a_request_whose_wait_for_a_refetch_runs_out_is_told_the_idp_is_away(
     assert cut[0] == 503, cut[1]
     assert _call(idp, token, client=client)[0] == 200
     assert idp.fetches[JWKS_PATH] == 2
+
+
+def test_a_provider_that_ends_its_issuer_in_a_slash_signs_people_in(idp: _IdP, rsa_key: rsa.RSAPrivateKey) -> None:
+    """Its tokens name the issuer as its document does, and the deployment may name it without the slash."""
+    slashed = f"{idp.issuer}/"
+    idp.documents[DISCOVERY_PATH] = _discovery(slashed, jwks_path=JWKS_PATH.removeprefix("/"))
+
+    status, body = _call(idp, _token(idp, rsa_key, "RS256", iss=slashed))
+
+    assert status == 200, body
 
 
 # ── the caller's fault ──────────────────────────────────────────────────────────────────────────────

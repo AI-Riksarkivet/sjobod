@@ -11,7 +11,7 @@ and the door that opens the table picks by the column's type.
 
 import re
 from collections import Counter
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from typing import Final
 
 import numpy as np
@@ -20,14 +20,20 @@ from pydantic import BaseModel, ConfigDict
 
 
 __all__ = [
+    "LAMBDA_CALLS",
     "MAX_CALLER_SQL_NESTING",
     "MAX_CALLER_SQL_OPERATORS",
     "MAX_COLUMN_COPIES",
     "MAX_OWN_BYTES",
+    "QUOTED_PREDICATE_CALLS",
     "Built",
     "LoneOperand",
+    "Token",
     "lone_literal_or_column",
+    "read_tokens",
     "refuse_unbounded_expressions",
+    "unquoted_path",
+    "with_columns",
 ]
 
 
@@ -136,6 +142,24 @@ def refuse_unbounded_expressions(expressions: Sequence[tuple[str, str | None]]) 
     return built
 
 
+def with_columns(sql: str, replacements: Mapping[str, str]) -> str:
+    """Put another expression in the place of columns, wherever `sql` names them.
+
+    Args:
+        sql: An expression that `refuse_unbounded_expressions` has accepted. The answer needs that check again.
+        replacements: SQL by the column's path, as `Built.copies` spells it. Other columns stay as they are.
+    """
+    reader = _Reader(read_tokens(sql), _Request(), column_item_bytes=1)
+    reader.whole()
+    written: list[str] = []
+    end = 0
+    for token in reader.columns:
+        if (replacement := replacements.get(_path(token.text))) is not None:
+            written += [sql[end : token.start], replacement]
+            end = token.start + len(token.text)
+    return "".join([*written, sql[end:]])
+
+
 def _shown(name: str) -> str:
     """A caller's name for a refusal, cut short since the caller chooses its length."""
     return repr(name if len(name) <= 200 else f"{name[:200]}...")
@@ -210,12 +234,12 @@ def _read_field(field: str, sql: str | None, request: _Request) -> Built:
     return Built(own_bytes=own_bytes, copies=copies, text_copies=text_copies)
 
 
-def _judged_tokens(sql: str, request: _Request) -> list[_Token]:
+def _judged_tokens(sql: str, request: _Request) -> list[Token]:
     """The words of an expression whose shape is within the limits, so that reading them is cheap."""
     structure = _SIGNED_ITEM.sub(" ", request.take(sql))
     if _UNCOUNTABLE_SQL.search(structure):
         raise _UnboundedError("holds a comment or a $ outside quotes, which is not accepted in an expression")
-    tokens = _tokens(sql)
+    tokens = read_tokens(sql)
     operators = sum(1 for _ in _OPERATOR.finditer(structure))
     if operators > MAX_CALLER_SQL_OPERATORS:
         raise _UnboundedError(
@@ -312,19 +336,24 @@ _TOKEN = re.compile(
 _NAME_PART = re.compile(_PART)
 
 
-class _Token(BaseModel):
+class Token(BaseModel):
+    """One word, literal or sign of an expression. `kind` is the name of its group in `_TOKEN`."""
+
     model_config = ConfigDict(frozen=True)
 
     kind: str
     text: str
+    #: Where it begins in the expression.
+    start: int
 
 
-def _tokens(sql: str) -> list[_Token]:
-    found: list[_Token] = []
+def read_tokens(sql: str) -> list[Token]:
+    """The words of an expression that `refuse_unbounded_expressions` has accepted."""
+    found: list[Token] = []
     for match in _TOKEN.finditer(sql):
         if len(found) == _MAX_TOKENS:
             raise _UnboundedError(f"is too long: at most {_MAX_TOKENS} words, numbers and signs are accepted, and a list of literals counts as one")
-        token = _Token(kind=match.lastgroup or "symbol", text=match[0])
+        token = Token(kind=match.lastgroup or "symbol", text=match[0], start=match.start())
         if token.kind in {"text", "listed"} and _nests_deeper(token.text, _MAX_TEXT_NESTING):
             raise _UnboundedError(f"holds a text that nests brackets over {_MAX_TEXT_NESTING} deep, which is the most accepted")
         found.append(token)
@@ -338,8 +367,8 @@ _INFIX: Final = frozenset(
     {"at", "collate", "div", "escape", "isnull", "match", "member", "notnull", "operator", "overlaps", "regexp", "rlike", "similar", "xor"}
 )
 _CONSTANTS: Final = frozenset({"null", "true", "false"})
-_LAMBDA_CALLS: Final = frozenset({"array_any_match", "any_match", "list_any_match", "array_filter", "list_filter"})
-_QUOTED_PREDICATE_CALLS: Final = frozenset({"any_element", "filter_elements", "transform_elements"})
+LAMBDA_CALLS: Final = frozenset({"array_any_match", "any_match", "list_any_match", "array_filter", "list_filter"})
+QUOTED_PREDICATE_CALLS: Final = frozenset({"any_element", "filter_elements", "transform_elements"})
 
 
 class LoneOperand(BaseModel):
@@ -361,6 +390,12 @@ def lone_literal_or_column(sql: str) -> LoneOperand | None:
     return LoneOperand(column=_path(match[0])) if match.lastgroup == "name" else None
 
 
+def unquoted_path(path: str) -> str:
+    """The dotted `path` without its backticks. A name that SQL cannot read is the column's own."""
+    named = lone_literal_or_column(path)
+    return path if named is None or named.column is None else named.column
+
+
 def _path(name: str) -> str:
     return ".".join(part[0].strip("`") for part in _NAME_PART.finditer(name))
 
@@ -368,7 +403,7 @@ def _path(name: str) -> str:
 class _Reader:
     """Reads an expression once, from left to right, and keeps the largest value built anywhere in it."""
 
-    def __init__(self, tokens: Sequence[_Token], request: _Request, *, column_item_bytes: int | None) -> None:
+    def __init__(self, tokens: Sequence[Token], request: _Request, *, column_item_bytes: int | None) -> None:
         self._tokens = tokens
         self._request = request
         #: What every column is taken for, as in ``_Size.item_bytes``.
@@ -376,6 +411,8 @@ class _Reader:
         self._at = 0
         self._largest = _Size()
         self._parameter: str | None = None
+        #: The words read so far that name a column of the table.
+        self.columns: list[Token] = []
 
     def whole(self) -> _Size:
         while self._at < len(self._tokens):
@@ -503,17 +540,18 @@ class _Reader:
         column = _Size({path: 1})
         if self._parameter is None:  # a lambda's parameter is an item of a list, whatever the column holds
             column.item_bytes = self._column_item_bytes
+            self.columns.append(self._tokens[self._at - 1])
         self._keep(column)
         return column
 
     def _call(self, name: str) -> _Size:
-        if name in _LAMBDA_CALLS:
+        if name in LAMBDA_CALLS:
             built = self._call_with_a_lambda(name)
         else:
             arguments = self._bracket()
             if not arguments:
                 built = _Size()
-            elif name in _QUOTED_PREDICATE_CALLS:
+            elif name in QUOTED_PREDICATE_CALLS:
                 built = self._call_with_a_quoted_predicate(name, arguments)
             elif name in _SEARCHES:
                 self._keep(_searched(arguments))
@@ -920,9 +958,16 @@ def _cast_to_an_arrow_type(name: str, arguments: list[_Value]) -> _Size:
     return built
 
 
+#: `[0 to 2]` or `[0 to last]`. Over a list too short for it Lance counts to 2^64 and never answers (pylance 15.0.0, fixed in v17.0.0-beta.6).
+_JSON_RANGE: Final = re.compile(r"[\[,]\s*(?:last|[-+\d])[-+\d\s]*to", re.IGNORECASE)
+
+
 def _follow_a_json_path(name: str, arguments: list[_Value]) -> _Size:
-    if "**" in _parsed(name, arguments):
+    path = _parsed(name, arguments)
+    if "**" in path:
         raise _UnboundedError(f"calls {name}() with a path that holds **, which is not accepted: name each step of the path")
+    if _JSON_RANGE.search(path):
+        raise _UnboundedError(f"calls {name}() with a path that holds a range of positions, which is not accepted: name each position, such as `$.items[0, 1]`")
     return _size(arguments[0])
 
 
@@ -976,7 +1021,7 @@ _RULES: Final = frozendict[str, _Rule](
         "encode": _text_times(2),
         **dict.fromkeys(("string_to_array", "string_to_list"), _text_times(_TEXT_ITEM)),
         **dict.fromkeys(("to_char", "date_format"), _format),
-        **dict.fromkeys(("json_extract", "json_exists", "json_array_length", "json_array_contains"), _follow_a_json_path),
+        **dict.fromkeys(("json_extract", "json_extract_with_type", "json_exists", "json_array_length", "json_array_contains"), _follow_a_json_path),
         **dict.fromkeys(("st_geomfromtext", "st_geometryfromtext", "st_wkttosql"), _times_given(5)),
         "st_dump": _times_given(3),
         "st_astext": _text_times(40),

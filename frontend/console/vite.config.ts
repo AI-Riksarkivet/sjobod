@@ -42,7 +42,7 @@ function consoleConfig(): Plugin {
 			res.setHeader('cache-control', 'no-store');
 			res.end(readFileSync(file));
 		};
-	// Under `vite dev` SvelteKit (3.1.1) sends `csp` as a response header, whose `connect-src 'self'`
+	// Under `vite dev` SvelteKit (3.7.0) sends `csp` as a response header, whose `connect-src 'self'`
 	// would block the discovery and token requests to a cross-origin issuer.
 	const allowIssuer =
 		(file: string): Connect.NextHandleFunction =>

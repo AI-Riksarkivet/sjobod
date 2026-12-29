@@ -26,7 +26,7 @@ table, which may keep the subject under columns of its own.
 5. **The verification's own tag drops are announced on the control lane**, naming the tag and the obligation. A tag delete
    makes no version, so no commit announces it.
 
-## Considered options
+## Alternatives considered
 
 - **Count any obligation on the derived table.** One for another subject would release this one. The owner: "it must never
   be forgotten".
