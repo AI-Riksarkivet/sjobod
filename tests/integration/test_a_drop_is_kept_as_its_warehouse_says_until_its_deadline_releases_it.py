@@ -12,7 +12,7 @@ import uuid
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from typing import Any, LiteralString, cast, override
+from typing import Any, LiteralString, NoReturn, cast, override
 
 import psycopg
 import pytest
@@ -26,7 +26,9 @@ from lakehouse.governed.fga_ids import user_object
 from lakehouse.naming import UUID_PROPERTY
 from lakehouse.process.correlation import continuing
 from maintenance.core.config import get_settings as maintenance_settings
+from maintenance.services import trash_release
 from maintenance.services.arrival import Arrivals
+from maintenance.services.credentials import MaintenanceDenied
 from maintenance.services.queue import TaskQueue
 from maintenance.services.queue_wire import Task
 from maintenance.services.trash_task import run_trash_task
@@ -553,6 +555,49 @@ def test_a_drops_trash_task_holds_itself_until_its_release_then_releases_its_rec
     assert released is not None and released["released_at"] is not None, f"the task did not release its record: {released}"
     assert waiting is not None and waiting["released_at"] is None, "the task released a record it does not name"
     assert (len(queue.held), queue.queued) == (1, []), "a released record held or queued anything more"
+
+
+def _an_undrop_stopped(estate: _Estate, dropped: str, _patch: pytest.MonkeyPatch) -> None:
+    with psycopg.connect(estate.database_url) as owner:
+        owner.execute("UPDATE sjobod.governed_objects SET owed_step = 'undrop', owed_by = 'an-undrop', owed_since = now() WHERE object_uuid = %s", (dropped,))
+
+
+def _the_catalog_raises(refusal: Exception) -> Callable[[_Estate, str, pytest.MonkeyPatch], None]:
+    def refused(*_args: object) -> NoReturn:
+        raise refusal
+
+    def patched(_estate: _Estate, _dropped: str, patch: pytest.MonkeyPatch) -> None:
+        patch.setattr(trash_release, "release_trash", refused)
+
+    return patched
+
+
+@pytest.mark.parametrize(
+    "obstacle",
+    [
+        pytest.param(_an_undrop_stopped, id="a-request-still-owes-a-step"),
+        pytest.param(_the_catalog_raises(MaintenanceDenied("the catalog refuses this release")), id="the-catalog-refuses"),
+        pytest.param(_the_catalog_raises(ConnectionError("the catalog does not answer")), id="the-catalog-does-not-answer"),
+    ],
+)
+def test_a_trash_task_that_cannot_release_its_drop_yet_is_held_for_another_try(
+    estate: _Estate, maintenance_database: Database, monkeypatch: pytest.MonkeyPatch, obstacle: Callable[[_Estate, str, pytest.MonkeyPatch], None]
+) -> None:
+    raw = estate.warehouse(f"wh-{uuid.uuid4().hex[:6]}", "raw")
+    dropped = estate.create_table(f"{raw}$t")
+    location = estate.location(f"{raw}$t")
+    estate.post(f"/v1/table/{raw}$t/drop")
+    estate.age(dropped)
+    obstacle(estate, dropped, monkeypatch)
+    started = datetime.now(UTC)
+
+    queue = residue_task.run_once(estate.catalog, maintenance_database, dropped, maintenance_settings())
+
+    kept = estate.record(dropped)
+    assert kept is not None and kept["released_at"] is None
+    ((held, at),) = queue.held
+    assert (held.uuid, held.location) == (dropped, location)
+    assert at > started, "the next try is due before this one"
 
 
 @pytest.fixture
