@@ -14,6 +14,7 @@ estate. The scan's purge also runs only when the drift report of the same scan i
 """
 
 import logging
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from functools import partial
@@ -757,20 +758,11 @@ async def purge_record(record: TrashRecord, settings: MaintenanceSettings, *, da
 
 def _record_metrics(out: TrashPurgeReport) -> None:
     """Count the run's records by kind, zeros included."""
-    purged: dict[str, int] = {}
-    refused: dict[str, int] = {}
-    planned: dict[str, int] = {}
-    for entry in out.purged:
-        purged[entry.kind] = purged.get(entry.kind, 0) + 1
-    for refusal in out.refused:
-        refused[refusal.kind] = refused.get(refusal.kind, 0) + 1
-    for plan in out.would_purge:
-        planned[plan.kind] = planned.get(plan.kind, 0) + 1
     record_trash_purge(
-        purged_by_kind=purged,
-        refused_by_kind=refused,
+        purged_by_kind=Counter(entry.kind for entry in out.purged),
+        refused_by_kind=Counter(refusal.kind for refusal in out.refused),
         bytes_reclaimed=sum(p.bytes_deleted for p in out.purged),
-        planned_by_kind=planned,
+        planned_by_kind=Counter(plan.kind for plan in out.would_purge),
         dry_run=out.dry_run,
     )
 
