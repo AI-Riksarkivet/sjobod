@@ -16,7 +16,7 @@ import pyarrow.ipc as ipc
 import pytest
 from fastapi.concurrency import run_in_threadpool
 from fastapi.testclient import TestClient
-from lance_namespace import InvalidInputError, ServiceUnavailableError
+from lance_namespace import InvalidInputError, RegisterTableRequest, ServiceUnavailableError, connect
 from pydantic import SecretStr
 
 from catalog.core.config import Settings
@@ -28,7 +28,9 @@ from lakehouse.naming import UUID_PROPERTY
 from lakehouse.storage.credential import S3KeyPair
 from lakehouse.storage.objectfs import lance_storage_options
 from lakehouse.storage.options import StorageOptions
+from maintenance.core import metrics as maintenance_metrics
 from tests import seeding
+from tests.exported_points import Exported
 from tests.integration import residue_task
 from tests.postgres_server import PostgresDatabase
 
@@ -503,12 +505,13 @@ def test_a_destructive_drop_of_a_registered_place_holding_no_dataset_is_refused_
     assert _uuid(moto_client, table), "the refused drop took the name"
 
 
-def test_a_trash_task_the_purge_refuses_holds_itself_for_a_wait_that_doubles(
-    moto_client: TestClient, moto_endpoint: str, maintenance_database: Database, catalog_database: PostgresDatabase
+def test_a_trash_task_the_purge_refuses_is_counted_and_holds_itself_for_a_wait_that_doubles(
+    moto_client: TestClient, moto_endpoint: str, maintenance_database: Database, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Nothing else deletes what a drop left, so a refused task must come back.
+    """Nothing else deletes what a drop left, so a refused task must come back, and the count pages somebody meanwhile.
 
-    It is refused here because maintenance is set up for another bucket than the table's.
+    It is refused first because maintenance is set up for another bucket than the table's, and then because a live table
+    stands at the dropped one's location.
     """
     namespace = f"lance_catalog$waiting{uuid.uuid4().hex[:8]}"
     assert moto_client.post(f"/v1/namespace/{namespace}/create", json={}).status_code == 200
@@ -516,16 +519,28 @@ def test_a_trash_task_the_purge_refuses_holds_itself_for_a_wait_that_doubles(
     assert created.status_code == 200, created.text
     table_uuid = _uuid(moto_client, f"{namespace}$t")
     assert moto_client.post(f"/v1/table/{namespace}$t/drop?purge=true", json={}).status_code == 200
-    elsewhere = residue_task.settings_on(moto_endpoint, f"elsewhere-{uuid.uuid4().hex[:8]}")
-    waits = []
 
-    for _ in range(2):
-        asked = datetime.now(UTC)
-        held = residue_task.run_once(moto_client, maintenance_database, table_uuid, elsewhere).held
-        waits.append([round((at - asked).total_seconds() / elsewhere.retry_seconds) for _, at in held])
+    exported = Exported()
+    monkeypatch.setattr(maintenance_metrics, "_trash_refused", exported.meter.create_counter("maintenance.trash.purge_refused"))
+
+    def _wait(bucket: str) -> list[int]:
+        """How many retry periods after now the task holds itself for."""
+        settings, asked = residue_task.settings_on(moto_endpoint, bucket), datetime.now(UTC)
+        held = residue_task.run_once(moto_client, maintenance_database, table_uuid, settings).held
+        return [round((at - asked).total_seconds() / settings.retry_seconds) for _, at in held]
+
+    first = _wait(f"elsewhere-{uuid.uuid4().hex[:8]}")
+    options = lance_storage_options(moto_endpoint, S3KeyPair(access_key_id="test", secret_access_key=SecretStr("test")), "us-east-1").in_clear()
+    stock = connect("dir", {"root": f"s3://{BUCKET}", **{f"storage.{key}": value for key, value in options.items()}})
+    place = created.json()["location"].removeprefix(f"s3://{BUCKET}/")
+    stock.register_table(RegisterTableRequest(id=[f"stands{uuid.uuid4().hex[:8]}"], location=place))
+    left = _objects_under(moto_endpoint, place)
+    second = _wait(BUCKET)
 
     record = seeding.read_trash(catalog_database.url, table_uuid)
-    assert (waits, record is not None and record["residue"]) == ([[1], [2]], True), (waits, record)
+    assert (first, second, record is not None and record["residue"]) == ([1], [2], True), record
+    assert left and _objects_under(moto_endpoint, place) == left
+    assert {attributes["lance.maintenance.kind"]: value for attributes, value in exported.points("maintenance.trash.purge_refused")}["table"] == 2
 
 
 def test_a_drop_whose_base_record_the_database_does_not_answer_drops_nothing_and_answers_503(moto_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
