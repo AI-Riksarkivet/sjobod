@@ -183,9 +183,9 @@ auth:
     # -- Claims a person's subject is read from, the first the token carries winning (SJOBOD_OIDC_SUBJECT_CLAIMS); empty is `sub`. Name another where `sub` is not a stable id (Entra's `oid`). Never set beside `connectors`.
     subjectClaims: []
     # -- How the issuer marks a token issued to a client for itself, where `sub` is not the client's id (SJOBOD_OIDC_CLIENT_MARKER): `{claim: client_id}` for Keycloak, `{claim: idtyp, value: app}` for Entra, whose tenant must turn that claim on or its apps read as people. Never a claim every token carries. Empty: a token is a client's when its `sub` is its `client_id` (RFC 9068).
-    clientMarker: {} # @schema additionalProperties: true
+    clientMarker: {} # @schema additionalProperties: false; patternProperties: {"^(claim|value)$": {"type": "string"}}
     # -- Further issuers people and clients sign in at (SJOBOD_OIDC_PROVIDERS), each `{issuer, idpId, discoveryUrl, subjectClaims, connectors, clientMarker}` read as the keys above. Each issuer is https and named once, and no two share an idp id. `egress` must admit them under networkPolicy.enabled.
-    providers: []
+    providers: [] # @schema item: object; itemProperties: {"issuer": {"type": "string"}, "idpId": {"type": "string"}, "discoveryUrl": {"type": "string"}, "subjectClaims": {"type": "array", "items": {"type": "string"}}, "connectors": {"type": "object", "additionalProperties": {"type": "string"}}, "clientMarker": {"type": "object", "additionalProperties": false, "properties": {"claim": {"type": "string"}, "value": {"type": "string"}}}}
     # Renaming a connector in Dex re-keys no grant when the new name maps to the same idp id here.
     # -- For a Dex that brokers several providers, the idp id of each connector's people, keyed by connector id (SJOBOD_OIDC_CONNECTORS): `{ldap: corp}` makes user `u` of connector `ldap` the principal `corp~u`. Takes the same names as `idpId`, which then names the issuer's clients alone. The development Dex's `local` connector is `dex` unless named here.
     connectors: {} # @schema additionalProperties: true
