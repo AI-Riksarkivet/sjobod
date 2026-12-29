@@ -272,6 +272,44 @@ def test_a_namespace_record_is_ended_and_deletes_nothing(
     assert (doors.routes["credentials"].call_count, doors.routes["end"].call_count) == (0, 1)
 
 
+def _namespace(properties: dict[str, str] | None) -> Callable[[_Estate], object]:
+    return lambda estate: estate.ns.create_namespace(CreateNamespaceRequest(id=["archive"], properties=properties))
+
+
+@pytest.mark.parametrize(
+    ("kind", "make_stand", "ended"),
+    [
+        pytest.param("namespace", _namespace({UUID_PROPERTY: _ARCHIVE_UUID}), False, id="the-same-namespace"),
+        pytest.param("namespace", _namespace(None), False, id="a-namespace-of-no-known-uuid"),
+        pytest.param("namespace", _namespace({UUID_PROPERTY: _GONE_UUID}), True, id="another-namespace-of-its-name"),
+        pytest.param("table", lambda estate: estate.create_table("archive"), False, id="a-table-of-its-name"),
+        pytest.param("table", lambda estate: estate.create_table("orders"), True, id="only-a-table-of-another-name"),
+    ],
+)
+def test_the_record_of_an_object_without_bytes_is_ended_unless_the_object_stands_again(  # noqa: PLR0913 — the fixtures and the case
+    maintenance_database: Database,
+    catalog_database: PostgresDatabase,
+    tmp_path: Path,
+    kind: trash.TrashKind,
+    make_stand: Callable[[_Estate], object],
+    ended: bool,
+) -> None:
+    """A namespace, or a table that was only declared, has no location to be told by.
+
+    A namespace is told by its uuid, since another may have taken the free name, and such a table by its name.
+    """
+    estate = _Estate(tmp_path, maintenance_database, catalog_database)
+    make_stand(estate)
+    estate.put_record("archive", uuid=_ARCHIVE_UUID, location="", kind=kind)
+
+    out = _run(estate)
+
+    assert ([p.id for p in out.purged], [(r.id, "still registered" in r.reason) for r in out.refused]) == (
+        (["archive"], []) if ended else ([], [("archive", True)])
+    )
+    assert (estate.record("archive", kind=kind) is None) is ended
+
+
 def test_an_unreadable_manifest_refuses_every_record(maintenance_database: Database, catalog_database: PostgresDatabase, tmp_path: Path) -> None:
     """The namespace index says which tables are live. If a damaged one were read as empty, live tables would be deleted."""
     estate = _Estate(tmp_path, maintenance_database, catalog_database)
