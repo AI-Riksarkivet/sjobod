@@ -10,7 +10,7 @@ from collections.abc import Collection, Mapping, Sequence
 from typing import Literal
 
 from fastapi.concurrency import run_in_threadpool
-from lance_namespace import LanceNamespace, NamespaceNotFoundError
+from lance_namespace import LanceNamespace, NamespaceNotFoundError, TableNotFoundError
 
 from catalog.api.authz.rungs import TRASH_DOORS
 from catalog.api.dependencies import Resolver
@@ -31,6 +31,7 @@ __all__ = [
     "listed_namespaces",
     "listed_object",
     "listed_tables",
+    "named_object",
     "namespace_parent",
     "owned_object",
     "parent_now",
@@ -110,6 +111,24 @@ async def trashed_at_or_above(resolver: Resolver, fga_type: str, segments: list[
         trashed = {record.uuid for record in await resolver.trashed(kind, segments[:depth])}
         objects += [fga_ids.object_of(kind, uuid) for uuid in sorted(trashed)]
     return objects
+
+
+async def named_object(resolver: Resolver, fga_type: str, segments: list[str]) -> tuple[str, str | None]:
+    """The OpenFGA object an endpoint's path names, and its name: `table:<uuid>` and the table's name, for one.
+
+    A classification label, a warehouse and a project are their own ids, and answer no name.
+
+    Raises:
+        TableNotFoundError: No table has the name.
+        NamespaceNotFoundError: No namespace has the name.
+    """
+    canonical = fga_ids.canonical_object_id(segments)
+    if fga_type not in ("table", "namespace"):
+        return f"{fga_type}:{canonical}", None
+    obj = await resolver.object(fga_type, segments)
+    if obj is None:
+        raise (TableNotFoundError if fga_type == "table" else NamespaceNotFoundError)(f"{fga_type} not found: {canonical}")
+    return obj, canonical
 
 
 async def listed_object(resolver: Resolver, kind: Literal["table", "namespace"], name: str, *, segments: list[str]) -> str | None:

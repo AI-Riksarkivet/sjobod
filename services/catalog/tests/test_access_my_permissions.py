@@ -75,7 +75,7 @@ def test_every_action_is_answered_in_one_batch_as_a_check_of_each_answers_it(
 
     answer = catalog.ok(f"{door}/access/my-permissions", "alice", json={})
 
-    obj, relations = answer["object"], access._can_relations(kind)
+    obj, relations = answer["object"], access.can_relations(kind)
     assert batches_to_openfga == [[(alice, sight if relation == "can_get_metadata" else relation, obj) for relation in relations]]
     assert list(answer["permissions"]) == list(relations)
     assert answer["permissions"] == _one_check_each(catalog.store, alice, relations, obj)

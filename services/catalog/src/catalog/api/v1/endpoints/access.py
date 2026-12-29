@@ -27,7 +27,7 @@ from catalog.api import announcing, declared_grants
 from catalog.api.announcing import Announcer, AnnouncerDep
 from catalog.api.authz import decisions, door_gates, grant_authority, hierarchy, userset_members
 from catalog.api.authz.context import AuthzContext, AuthzContextDep
-from catalog.api.authz.objects import listed_object
+from catalog.api.authz.objects import listed_object, named_object
 from catalog.api.authz.rungs import DECLARED_GRANTS_SUFFIX, MOST_TABLES_IN_A_BATCH, UUID_KEYED
 from catalog.api.declared import DECLARES_WAREHOUSES, admit_change, admit_read
 from catalog.api.dependencies import DatabaseDep, FgaClientDep, Resolver, ResolverDep, SettingsDep, TrashedUuidQuery
@@ -88,31 +88,13 @@ warehouses_router = APIRouter(prefix="/management/v1/warehouses", tags=["access"
 _MEMBERS_DOOR_RUNGS: Final[frozendict[str, frozenset[str]]] = frozendict({"project": frozenset({"admin", "member"})})
 
 
-async def _target(resolver: Resolver, fga_type: str, segments: list[str]) -> tuple[str, str | None]:
-    """The OpenFGA object the path's id names, and its name: `table:<uuid>` and the table's name, for one.
-
-    A classification label, a warehouse and a project are their own ids, and answer no name.
-
-    Raises:
-        TableNotFoundError: No table has the name.
-        NamespaceNotFoundError: No namespace has the name.
-    """
-    canonical = fga_ids.canonical_object_id(segments)
-    if fga_type not in ("table", "namespace"):
-        return f"{fga_type}:{canonical}", None
-    obj = await resolver.object(fga_type, segments)
-    if obj is None:
-        raise (TableNotFoundError if fga_type == "table" else NamespaceNotFoundError)(f"{fga_type} not found: {canonical}")
-    return obj, canonical
-
-
 def _grantable_relations(fga_type: str) -> tuple[str, ...]:
     """The relations granted here on `fga_type`: those with a `can_grant_<relation>`, without the members endpoints' own."""
     gated = {action.removeprefix("can_grant_") for action in grant_authority.grant_actions(fga_type)} - _MEMBERS_DOOR_RUNGS.get(fga_type, frozenset())
     return tuple(r for r in fga_model.relations_of(fga_type) if r in gated)
 
 
-def _can_relations(fga_type: str) -> tuple[str, ...]:
+def can_relations(fga_type: str) -> tuple[str, ...]:
     """Every `can_*` action the loaded model defines on `fga_type`, sorted.
 
     OpenFGA refuses a relation its model lacks, and callers read that refusal as an outage (503).
@@ -123,8 +105,8 @@ def _can_relations(fga_type: str) -> tuple[str, ...]:
 async def _access_list(context: AuthzContext, *, resolver: Resolver, fga_type: str, id: str) -> AccessListResponse:
     client = decisions.require_fga(context.settings, context.client, feature="access review")
     segments = parse_identifier(id)
-    obj, name = await _target(resolver, fga_type, segments)
-    relations = _can_relations(fga_type)
+    obj, name = await named_object(resolver, fga_type, segments)
+    relations = can_relations(fga_type)
     subject = caller_subject(context.token)
     try:
         # A TaskGroup cancels the siblings of a failed question, so no retry loop outlives the refused request.
@@ -459,7 +441,7 @@ async def list_namespace_grants(
     403 (code 15) where the caller sees nothing above it, 400 (code 13) for a malformed `user` or a `relation` nobody can
     be granted there, 406 where authorization is off, and 503 when a store does not answer.
     """
-    obj, name = await _target(resolver, "namespace", parse_identifier(id))
+    obj, name = await named_object(resolver, "namespace", parse_identifier(id))
     subject = None if user is None else fga_ids.grantee_object(user)
     return await _grants_in(
         context,
@@ -551,7 +533,7 @@ async def list_namespace_declared_grants(*, id: str, context: AuthzContextDep, r
     caller cannot see, or with 403 (code 15) where the caller sees nothing above it and is not that identity, 406 where
     authorization is off, and 503 when a store does not answer.
     """
-    obj, _ = await _target(resolver, "namespace", parse_identifier(id))
+    obj, _ = await named_object(resolver, "namespace", parse_identifier(id))
     return await _declared_grants(context, database=database, obj=obj)
 
 
@@ -568,10 +550,10 @@ async def _access_check(
     A relation the model lacks is refused here (400), since OpenFGA's own refusal of it would read as an outage.
     """
     client = decisions.require_fga(context.settings, context.client, feature="access simulation")
-    if body.relation not in _can_relations(fga_type):
+    if body.relation not in can_relations(fga_type):
         raise InvalidInputError(f"{body.relation!r} is not a can_* relation on {fga_type}")
     segments = parse_identifier(id)
-    obj, name = await _target(resolver, fga_type, segments)
+    obj, name = await named_object(resolver, fga_type, segments)
     subject = caller_subject(context.token)
     # `grantee_object` qualifies the user, so ask with `check_fga_user`: `fga_reads.check` would qualify it a second time,
     # to `user:user:…`, and deny everybody.
@@ -622,9 +604,9 @@ async def _my_permissions(context: AuthzContext, *, resolver: Resolver, fga_type
     if context.token is None:
         raise UnauthenticatedError("the permission self-view needs an authenticated caller")
     segments = parse_identifier(id)
-    obj, name = await _target(resolver, fga_type, segments)
+    obj, name = await named_object(resolver, fga_type, segments)
     subject = fga_ids.user_object(context.token.subject)
-    relations = _can_relations(fga_type)
+    relations = can_relations(fga_type)
     # The route's gate has checked that the caller may see the object.
     (permissions,) = await _permissions_of(client, subject, [_SelfQuestion(obj=obj, relations=relations)])
     return MyPermissionsResponse(object=obj, name=name, subject=subject, permissions=permissions)
@@ -813,7 +795,7 @@ async def _standing(resolver: Resolver, fga_type: str, segments: list[str]) -> t
         TableNotFoundError: No standing table has the name and uuid.
         NamespaceNotFoundError: No standing namespace has.
     """
-    obj, name = await _target(resolver, fga_type, segments)
+    obj, name = await named_object(resolver, fga_type, segments)
     if resolver.wanted_uuid is not None and fga_type in UUID_KEYED and obj != f"{fga_type}:{resolver.wanted_uuid}":
         absent = TableNotFoundError if fga_type == "table" else NamespaceNotFoundError
         raise absent(f"no {fga_type} {name} has the uuid {resolver.wanted_uuid!r}")
@@ -888,7 +870,7 @@ async def _change_access(
     actor = caller_subject(context.token)
     grantee = fga_ids.grantee_object(body.user)
     if change.granted:
-        objects = [await _target(resolver, fga_type, segments)]
+        objects = [await named_object(resolver, fga_type, segments)]
     elif target.declaring and target.ledger is not None:
         objects = await _declared_on(resolver, target, target.ledger, segments=segments, grantee=grantee)
     else:
@@ -1331,7 +1313,7 @@ async def list_my_permissions(*, context: AuthzContextDep, resolver: ResolverDep
         raise UnauthenticatedError("the permission self-view needs an authenticated caller")
     asked: list[tuple[str, ...]] = []
     for item in body.items:
-        defined = _can_relations(item.kind)
+        defined = can_relations(item.kind)
         if item.relations is not None and (unknown := sorted(set(item.relations) - set(defined))):
             raise InvalidInputError(f"{', '.join(map(repr, unknown))} is not a can_* relation on {item.kind}")
         if item.uuid is not None and item.kind not in UUID_KEYED:
@@ -1371,7 +1353,7 @@ async def _access_graph(context: AuthzContext, *, resolver: Resolver, fga_type: 
     """The object, every subject granted a relation on it directly, and what contains it, audited."""
     client = decisions.require_fga(context.settings, context.client, feature="access graph")
     segments = parse_identifier(id)
-    obj, name = await _target(resolver, fga_type, segments)
+    obj, name = await named_object(resolver, fga_type, segments)
     subject = caller_subject(context.token)
     try:
         tuples = await fga_reads.read_object_tuples(client, obj)
@@ -1482,7 +1464,7 @@ async def _read_managed_access(client: OpenFgaClient | None, settings: FgaSettin
     segments = parse_identifier(id)
     if (client := decisions.wired(settings, client)) is None:
         return ManagedAccessResponse(object=f"{fga_type}:{fga_ids.canonical_object_id(segments)}", managed_access=False)
-    obj, name = await _target(resolver, fga_type, segments)
+    obj, name = await named_object(resolver, fga_type, segments)
     tuples = await fga_reads.read_object_tuples(client, obj)
     return ManagedAccessResponse(object=obj, name=name, managed_access=any(t.object == obj and t.relation == "managed_access" for t in tuples))
 
@@ -1530,7 +1512,7 @@ async def _set_managed_access(
     """Switch managed access on or off; a repeat changes nothing."""
     client = decisions.require_fga(context.settings, context.client, feature="managed access")
     segments = parse_identifier(id)
-    obj, name = await _target(resolver, fga_type, segments)
+    obj, name = await named_object(resolver, fga_type, segments)
     actor = caller_subject(context.token)
     tup = fga_writes.ClientTuple(user=_MANAGED_ACCESS_SUBJECT, relation="managed_access", object=obj)
 
