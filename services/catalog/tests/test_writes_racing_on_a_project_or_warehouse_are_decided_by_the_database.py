@@ -8,7 +8,7 @@ import asyncio
 import itertools
 import threading
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from concurrent.futures import Future, ThreadPoolExecutor, wait
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -523,8 +523,20 @@ def test_a_delete_whose_plan_meets_a_table_removed_since_it_listed_is_told_to_re
     assert answers == ((409, 14), 200), (told.text, ended.text)
 
 
+def _held_once[**P, R](write: Callable[P, Awaitable[R]], gate: _Gate) -> Callable[P, Awaitable[R]]:
+    """`write`, which waits at `gate` the first time anything reaches it."""
+
+    async def held(*args: P.args, **kwargs: P.kwargs) -> R:
+        await asyncio.to_thread(gate.wait_once)
+        return await write(*args, **kwargs)
+
+    return held
+
+
 _WAREHOUSE_GRANT = ("/management/v1/warehouse/acme-wh/access/grant", "POST", {"user": "dex~erin", "relation": "reader"})
 _PROJECT_MEMBER = ("/management/v1/projects/acme/members", "PUT", {"user": "dex~erin", "relation": "member"})
+#: Where the test's role is, `{role}` standing for its id.
+_ROLE: Final = "/management/v1/projects/acme/roles/{role}"
 
 
 @pytest.mark.parametrize(
@@ -539,6 +551,15 @@ _PROJECT_MEMBER = ("/management/v1/projects/acme/members", "PUT", {"user": "dex~
             id="a-project-grant",
         ),
         pytest.param(_PROJECT_MEMBER, "/management/v1/projects/acme", "project:acme", 200, id="a-project-member"),
+        pytest.param(
+            ("/management/v1/projects/acme/access/grant", "POST", {"user": "role:{role}#assignee", "relation": "describer"}),
+            _ROLE,
+            "role:{role}",
+            200,
+            id="a-grant-to-a-role",
+        ),
+        pytest.param((f"{_ROLE}/assignees", "PUT", {"user": "dex~erin"}), _ROLE, "role:{role}", 200, id="a-person-put-in-a-role"),
+        pytest.param((f"{_ROLE}/owners", "PUT", {"user": "dex~erin"}), _ROLE, "role:{role}", 200, id="a-roles-owner"),
         # The grant's transaction is ended before it writes, as a lost connection would end it, so it holds no row and the
         # delete runs meanwhile. The grant takes back what it wrote, and its unanswered commit is a 500.
         pytest.param(_WAREHOUSE_GRANT, "/management/v1/warehouses/acme-wh", "warehouse:acme-wh", 500, id="a-warehouse-grant-whose-hold-was-lost"),
@@ -558,28 +579,27 @@ def test_a_grant_written_while_its_object_is_deleted_outlives_nothing(  # noqa: 
     if obj.startswith("warehouse:"):
         body = {"id": "acme-wh", "project": "acme", "bucket": f"lake-{token_hex(4)}"}
         assert estate.client.post("/management/v1/warehouses", json=body, headers=estate.bearer(ROOT)).status_code == 200
-    reached, release = threading.Event(), threading.Event()
-    write = fga_writes.write_tuples
-
-    async def authorized_then_held(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — the write's own arguments and answer
-        # The grant is authorized by now, and writes once the test has sent the delete.
-        reached.set()
-        await asyncio.to_thread(release.wait, 30)
-        return await write(*args, **kwargs)
-
-    monkeypatch.setattr(fga_writes, "write_tuples", authorized_then_held)
     path, method, sent = grant
+    if obj.startswith("role:"):
+        made = estate.client.post("/management/v1/projects/acme/roles", json={"name": "readers"}, headers=estate.bearer(ROOT))
+        assert made.status_code == 201, made.text
+        path, delete, obj = (text.replace("{role}", made.json()["id"]) for text in (path, delete, obj))
+        sent = {field: text.replace("{role}", made.json()["id"]) for field, text in sent.items()}
+    # The grant is authorized by its first write, and makes it once the test has sent the delete.
+    gate = _Gate()
+    for name in ("write_tuples", "commit_unless_changed"):
+        monkeypatch.setattr(fga_writes, name, _held_once(getattr(fga_writes, name), gate))
     with ThreadPoolExecutor(max_workers=2) as pool:
         granting = pool.submit(lambda: estate.client.request(method, path, json=sent, headers=estate.bearer(ROOT)))
-        assert reached.wait(30), "the grant never reached its write"
+        assert gate.reached.wait(30), "the grant never reached its write"
         if answered != 200:
             assert end_open_transactions(two_connections) == 1, "the grant held no transaction open at its write"
         deleting = pool.submit(lambda: estate.client.delete(delete, headers=estate.bearer(ROOT)))
         until_waiting_on_a_lock(two_connections, 1, unless=deleting.done)
-        release.set()
+        gate.release.set()
         granted, deleted = granting.result(timeout=60), deleting.result(timeout=60)
 
-    left = {held for held in estate.store.tuples() if obj in (held[0], held[2])}
+    left = {held for held in estate.store.tuples() if obj in (held[0].partition("#")[0], held[2])}
     assert ((granted.status_code, deleted.status_code), left) == ((answered, 200), set()), (granted.text, deleted.text)
 
 
