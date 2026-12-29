@@ -118,7 +118,7 @@ it; "measured" alone was seen once and nothing repeats it. Details in `reference
   `maintain`-tier vend, which gets and deletes and puts nothing of the table (a pass's two commits are the catalog's,
   ADR 0204), and the trash purge deletes a due record's bytes with a reclaim session the catalog vends for that one
   record (`POST /management/v1/trash/{kind}/{uuid}/credentials`, `catalog.core.vending.ReclaimScope`: list and delete
-  over its location and data directories, nothing on the control root); both are session policies under the catalog's
+  over its location and data directories and nothing else); both are session policies under the catalog's
   own identity. The trash records themselves, their release stamp and their end are the catalog's own writes (ADR 0197).
   A write credential can still overwrite an object in place: no Sjöbod policy requires a conditional write. RustFS 1.0.7
   enforces `s3:if-none-match` in one (`rustfs@1.0.7:crates/policy/src/policy/function/key_name.rs:242-243`; measured), but

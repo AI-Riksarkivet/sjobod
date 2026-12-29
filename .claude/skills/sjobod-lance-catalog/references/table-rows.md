@@ -243,8 +243,8 @@ the decode, and a last one that ends with a space — pylance drops the tab from
 drops a `#` with what follows and a space at the end, and the store keeps a `?` under a re-encoded name; every judge
 asks the same rule); a segment holding IAM policy syntax once decoded
 (`vending.IAM_POLICY_SYNTAX`: `*` and `?`, which IAM reads as wildcards, and `${`, a policy variable, in every policy
-a credential for the table is scoped by); a segment beginning with `_` once decoded; one equal to or containing the
-control root; and one overlapping a configured base. Any other `%` is a name: `describe_table` answers a registered
+a credential for the table is scoped by); a segment beginning with `_` once decoded; and one
+overlapping a configured base. Any other `%` is a name: `describe_table` answers a registered
 location's non-ASCII characters percent-encoded (`räksmörgås` -> `r%C3%A4ksm%C3%B6rg%C3%A5s`), so a rule refusing
 every `%` would strand those tables.
 

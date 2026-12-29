@@ -58,7 +58,7 @@ Under `web_identity` both spec doors name the store in an answer that holds no k
 
 `maintain` (`can_vend_maintain`) gets and deletes on the whole prefix for cleanup and puts nothing of the table (ADR
 0204: maintenance's commits are the catalog's, at its maintainer doors), with an explicit Deny of delete on
-`<prefix>/_refs/*` (`lakehouse.lancekit.table_layout.REFS_GLOB`), plus, on the control root nothing, and get/delete on
+`<prefix>/_refs/*` (`lakehouse.lancekit.table_layout.REFS_GLOB`), plus get/delete on
 the table's own data directories, those of its declared bases its base record holds as `data` entries
 (`vending.VendableBases`); every other base is read-only at every tier.
 
@@ -90,8 +90,8 @@ maintenance's probe asks no vend for such a table.
 
 An external blob base is per table, on request, and never vended. A create registers one only when the request names
 it in the door's `external_blob_base` query parameter (never a schema or property key, which is refused), inside a
-`LANCE_EXTERNAL_BLOB_BASES` entry approved for the table's warehouse and outside every governed root and bucket (the
-catalog and control roots, reserved and warehouse-claimed buckets: `table_bases.requested_external_blob_base`); a
+`LANCE_EXTERNAL_BLOB_BASES` entry approved for the table's warehouse and outside the governed root and buckets (the
+catalog's root, reserved and warehouse-claimed buckets: `table_bases.requested_external_blob_base`); a
 plain create registers none, so Lance refuses its `Blob.from_uri` rows. Each approved base names its warehouses, and
 nothing admits a free pointer: `LANCE_EXTERNAL_BLOB_BASES` is a JSON object, base URI to warehouse ids (chart
 `vending.externalBlobBases`, a map whose schema refuses an entry naming none), so a source approved for one tenant is

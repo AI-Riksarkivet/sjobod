@@ -207,7 +207,7 @@ client `maintenance.services.credentials`), each asking `can_reclaim_trash` on t
   claiming the row for the release in one statement (`trashing.claim_release`), announces a catalog-signed
   `grant_revoked` per person and stamps the row (`trashing.confirm_release`);
 - `POST .../credentials` vends a released table record's bytes session (`vending.ReclaimScope`: list and delete over
-  its location in both spellings and its data directories, nothing on the control root, a whole-bucket place refused,
+  its location in both spellings and its data directories and nothing else, a whole-bucket place refused,
   and none while a registered clone's tag stands on the table, `trash_reclaim.clone_refusal`, ADR 0198 §1);
 - `DELETE ...` ends a released object once its place holds nothing (`catalog.services.object_endings.end_trashed`: its
   policy and contract, the records it holds under its uuid, its base record and with it a clone's tags, then its row,
@@ -322,8 +322,7 @@ it removed is announced, and so is the root's drop, under this door, though anot
 
 Anything making a DESTRUCTIVE decision reads strictly, and only enumeration reads tolerantly. The trash is rows of the
 catalog's database, shaped by its columns and checks (revision 0012), so no trashed object is unreadable, and a read
-the database does not answer raises (503 code 17) and decides nothing. A record on the control root you cannot read
-may be the one the decision is about.
+the database does not answer raises (503 code 17) and decides nothing.
 
 Every such refusal tells an outage from a record (`lakehouse.problems.outage.store_refusal`): a store that did not
 answer is 503 code 17, which a retry may clear; a record that is there and cannot be read as one is 500 code 18, which

@@ -98,8 +98,8 @@ labels, maintenance's due row and its cadence stamps (`sjobod.maintenance_due`, 
 row's delete deletes, a write of either racing that delete writing nothing
 (`governed_objects.written_while_it_stands`); an erasure obligation and its release (each naming `uuid`/`table_uuid`);
 a table's commit authors, filings, marks, committed files, history holds and commit turns, which its row's delete
-deletes (a take after it fails the foreign key: `HistoryEndedError`, `CommitTurnBusyError`); nothing is kept for an
-object on the control root.
+deletes (a take after it fails the foreign key: `HistoryEndedError`, `CommitTurnBusyError`); the object store keeps
+no record of an object.
 
 A door resolves the uuid from the name it is addressed by as the request resolved it (`ResolvedTable.require_uuid`,
 `objects.identify_namespace`; a deliberate fresh read is `objects.standing`) and refuses `InternalError` for an object

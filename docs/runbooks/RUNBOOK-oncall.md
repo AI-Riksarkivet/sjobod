@@ -454,7 +454,7 @@ that the refs still keep the subject's bytes.
 ## Object store down: data plane
 
 **Symptom.** Catalog reads/writes fail; Lance datasets unreadable. Every catalog pod goes `NotReady` while its read of
-the control root fails (`dependency_unavailable` naming `dependency=store`).
+its root fails (`dependency_unavailable` naming `dependency=store`).
 
 **Cause.** In development the object store is the `rustfs` fixture (`deploy/fixtures/rustfs`, StatefulSet
 `sjobod-rustfs`), a data-plane single point of failure. The production answer is the platform's managed S3
