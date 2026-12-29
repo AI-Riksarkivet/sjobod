@@ -123,7 +123,7 @@ def verify_fragment_data_files(location: str, so: StorageOptions, fragments: lis
 def object_sizes(uris: Sequence[str], *, so: StorageOptions) -> list[int | None]:
     """The size of each object, or `None` for one that is absent."""
     if uris and all(on_s3(uri) for uri in uris):
-        infos = s3_filesystem(so).get_file_info([uri.removeprefix("s3://") for uri in uris])
+        infos = s3_filesystem(so).get_file_info([decoded_path(uri) for uri in uris])
     else:
         infos = [fs.get_file_info(path) for fs, path in (dataset_fs(uri, so) for uri in uris)]
     return _file_sizes(infos)
