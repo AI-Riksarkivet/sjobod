@@ -246,6 +246,9 @@ async def verify_erasure(
 
     `report.complete` covers every version kept on every branch. A data file that no version names and that is younger
     than 7 days is not checked, because it may belong to a write still running.
+
+    The files are read as the object store serves them now. A store that keeps older versions of its objects, or a copy or
+    backup of it, holds the rows until the platform lets those expire, which this answer does not cover.
     """
     segments = parse_identifier(id)
     canonical = fga_ids.canonical_object_id(segments)
