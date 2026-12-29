@@ -48,6 +48,10 @@ ref deepest first and verifies every retained version. A store that does not ans
 was asked about stays, its surface `failed`, and where files outside the table are looked up the door answers 503 before
 anything is deleted, since the cleanup can delete the last version that names such a file.
 
+`erasure.py` holds the steps. What they lean on stands beside it: `erasure_probe` judges one version, `erasure_history`
+reads a table's refs and versions, `erasure_pins` says what keeps a version, `erasure_outside` looks past the table's own
+files, and `erasure_report` is what the door answers.
+
 Every predicate probe reads the data with `use_scalar_index=False`: measured on pylance 13.0.0, a BTREE rebuilt after
 the delete answers 0 rows behind the deletion vector where the data answers 1. A predicate that names one of
 Lance's own row columns (`lance_refusals.ROW_COLUMNS`) is refused 400 at both doors: a deleted row has a null `_rowid`.

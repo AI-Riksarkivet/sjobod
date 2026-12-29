@@ -27,7 +27,7 @@ from tables_by_name import open_by_name
 from catalog.core import scan_bounds
 from catalog.core.config import Settings
 from catalog.core.identifiers import with_minted_uuid
-from catalog.services import erasure, erasure_columns, erasure_probe
+from catalog.services import erasure_columns, erasure_outside, erasure_probe
 from catalog.services.erasure import ref_heads, verify
 from catalog.services.erasure_report import ErasureReport
 from catalog.services.tables.creation import create_table
@@ -1810,7 +1810,7 @@ def test_a_store_that_does_not_answer_costs_no_version_that_names_an_external_pa
         raise OSError("LanceError(IO): Generic S3 error: error sending request for url (http://store/t)")
 
     with monkeypatch.context() as away, suppress(ServiceUnavailableError):
-        away.setattr(erasure, "_held_outside", _no_answer)
+        away.setattr(erasure_outside, "_held_outside", _no_answer)
         _verify(uri, predicate=f"pii = '{_IDENTIFIER}'")
     report = _verify(uri, predicate=f"pii = '{_IDENTIFIER}'")
 
