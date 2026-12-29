@@ -9,15 +9,16 @@ Don't redo any of it in a suite. At import, before collection builds any app, th
   directly.
 
 On request the root `conftest.py` also serves the identity and authorization plane for real: `sa_issuer` and
-`dex_issuer` (loopback issuers that mint tokens), `openfga` (the pinned OpenFGA server in memory, one per xdist worker,
-failing the test when the binary is missing) and `openfga_store` (a fresh store on it holding the bundled model, with
-`write()` for seeding tuples as the catalog's declaration does), `postgres` (the development fixture's pinned Postgres,
-on ICU's `en-US-u-ka-shifted` collation as a deployed database orders text (not C), one per xdist worker on a loopback
-port, failing the test when `.localbin/postgres` is missing; the plugin `tests/postgres_fixtures.py` over
-`tests/postgres_server.py`) and `postgres_database` (a database of the test's own, cloned from the worker's template,
-which the development fixture's own `provision.sql` and the revisions build: the three base roles nobody logs in as and
-the issuer, as the platform's DBA provisions them, and the schema migrated by the migration Job's own
-`catalog.core.schema.migrate`; dropped when the test passes and kept, named in the report, when it fails).
+`dex_issuer` (loopback issuers that mint tokens), `openfga` (the pinned OpenFGA server in memory, one per xdist worker
+at a time, replaced after 150 tests because it never gives a store's memory back, failing the test when the binary is
+missing) and `openfga_store` (a fresh store on it holding the bundled model, with `write()` for seeding tuples as the
+catalog's declaration does), `postgres` (the development fixture's pinned Postgres, on ICU's `en-US-u-ka-shifted`
+collation as a deployed database orders text (not C), one per xdist worker on a loopback port, failing the test when
+`.localbin/postgres` is missing; the plugin `tests/postgres_fixtures.py` over `tests/postgres_server.py`) and
+`postgres_database` (a database of the test's own, cloned from the worker's template, which the development fixture's
+own `provision.sql` and the revisions build: the three base roles nobody logs in as and the issuer, as the platform's
+DBA provisions them, and the schema migrated by the migration Job's own `catalog.core.schema.migrate`; dropped when the
+test passes and kept, named in the report, when it fails).
 
 Every database credential is issued and revoked as the store's database engine does it, logged in as the issuer, each
 statement set in one transaction (`tests.database_credentials`; a revocation the server refuses changes nothing and
