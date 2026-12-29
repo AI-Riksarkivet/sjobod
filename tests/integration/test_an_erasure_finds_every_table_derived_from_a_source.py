@@ -279,12 +279,6 @@ def test_a_table_whose_door_stopped_after_its_commit_holds_the_erasure(catalog: 
     assert (_derived(verified), _open(verified)) == ([(f"derived:{cleaned}", "failed")], ([f"derived:{cleaned}"], "open"))
 
 
-@pytest.fixture
-def two_connections(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Two connections in the catalog's pool, for two requests at once. Ask for it before the catalog."""
-    monkeypatch.setenv("SJOBOD_DATABASE_POOL_SIZE", "2")
-
-
 class _Counter:
     """Stands in for a counter and keeps what each `add` counted."""
 
@@ -306,7 +300,11 @@ def late_derived_counter(monkeypatch: pytest.MonkeyPatch) -> _Counter:
 
 
 def test_a_table_declared_before_the_release_and_found_after_it_is_listed_late(
-    two_connections: None, late_derived_counter: _Counter, catalog: GovernedCatalog, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch
+    two_connections: PostgresDatabase,
+    late_derived_counter: _Counter,
+    catalog: GovernedCatalog,
+    catalog_database: PostgresDatabase,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """`cleaned` declares `raw` as its input while the erasure is verified, too late to be seen, and the erasure is released.
     The reconcile timer then lists `cleaned` on it, once, and raises the alert's counter.

@@ -603,13 +603,6 @@ def test_a_tables_policy_describe_says_what_governs_it_now(real_ns_client: TestC
     assert governing() == (True, {"kind": "table", "id": table, "retention_days": 7, **steps, "compact_enabled": False})
 
 
-@pytest.fixture
-def pooling_two(catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch) -> PostgresDatabase:
-    """The catalog's database with a pool of two, so that two requests can each hold a connection."""
-    monkeypatch.setenv("SJOBOD_DATABASE_POOL_SIZE", "2")
-    return catalog_database
-
-
 @pytest.mark.parametrize(
     ("meanwhile", "kept"),
     [
@@ -622,7 +615,7 @@ def pooling_two(catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPa
     ],
 )
 def test_a_policy_set_holds_its_row_so_a_request_landing_meanwhile_acts_after_it(
-    pooling_two: PostgresDatabase, client: TestClient, fake_ns: MagicMock, monkeypatch: pytest.MonkeyPatch, meanwhile: str, kept: dict[str, object]
+    two_connections: PostgresDatabase, client: TestClient, fake_ns: MagicMock, monkeypatch: pytest.MonkeyPatch, meanwhile: str, kept: dict[str, object]
 ) -> None:
     """A set changes only the settings it names, so it reads the policy before it writes. The test stops the first set
     between the two. A second request must wait there, or the first would write back what it had read."""
@@ -659,7 +652,7 @@ def test_a_policy_set_holds_its_row_so_a_request_landing_meanwhile_acts_after_it
             if meanwhile == "set"
             else pool.submit(client.post, f"{door}/delete")
         )
-        until_waiting_on_a_lock(pooling_two, 1, unless=second.done)
+        until_waiting_on_a_lock(two_connections, 1, unless=second.done)
         released.set()
         answers = (first.result().status_code, second.result().status_code)
 

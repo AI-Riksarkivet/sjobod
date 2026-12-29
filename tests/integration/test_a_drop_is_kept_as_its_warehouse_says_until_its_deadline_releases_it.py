@@ -444,7 +444,7 @@ def test_a_warehouse_whose_trash_an_undrop_would_restore_is_deleted_only_with_wh
 
 
 def test_a_destroying_drop_landed_inside_a_warehouses_delete_keeps_the_warehouse_until_its_bytes_are_purged(
-    two_connections: None, estate: _Estate, catalog_database: PostgresDatabase, maintenance_database: Database
+    two_connections: PostgresDatabase, estate: _Estate, catalog_database: PostgresDatabase, maintenance_database: Database
 ) -> None:
     """The delete has found no destroyed table, and waits for the warehouse's row, which the test holds. The drop lands
     then, so the delete must look again before it ends the row."""
@@ -473,7 +473,7 @@ def test_a_destroying_drop_landed_inside_a_warehouses_delete_keeps_the_warehouse
 
 
 def test_a_recoverable_drop_landed_inside_a_warehouses_delete_is_ended_by_the_deletes_reissue(
-    two_connections: None, estate: _Estate, catalog_database: PostgresDatabase
+    two_connections: PostgresDatabase, estate: _Estate, catalog_database: PostgresDatabase
 ) -> None:
     """The delete has read the trash, and waits for the warehouse's row, which the test holds. The drop lands then. Its
     record would outlive the warehouse, and maintenance refuses the records of a deleted one, so the delete must stop."""
@@ -637,12 +637,6 @@ def test_the_trash_task_of_a_table_that_was_restored_queues_a_pass_for_it(estate
     assert (queue.held, queue.queued) == ([], [Task(kind="table", uuid=restored, location=location)])
 
 
-@pytest.fixture
-def two_connections(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Gives the catalog two database connections. The tests' default of one cannot hold two requests at once."""
-    monkeypatch.setenv("SJOBOD_DATABASE_POOL_SIZE", "2")
-
-
 def _until_expired(database: PostgresDatabase, object_uuid: str) -> None:
     """Waits until the drop's deadline has passed by the database's clock, which is the one that judges it."""
     deadline = time.monotonic() + 20
@@ -663,7 +657,7 @@ def _until_expired(database: PostgresDatabase, object_uuid: str) -> None:
     ],
 )
 def test_an_undrop_racing_the_trashs_expiry_has_exactly_one_winner(
-    two_connections: None, estate: _Estate, catalog_database: PostgresDatabase, held: LiteralString, winner: str
+    two_connections: PostgresDatabase, estate: _Estate, catalog_database: PostgresDatabase, held: LiteralString, winner: str
 ) -> None:
     """The undrop is asked in time, but the deadline passes while a lock holds it, and then the release is asked.
 
@@ -693,7 +687,7 @@ def test_an_undrop_racing_the_trashs_expiry_has_exactly_one_winner(
     assert (restored, row is not None and row["released_at"] is not None) == (winner == "undrop", winner == "release")
 
 
-def test_two_ends_of_one_record_at_once_owe_one_purge(two_connections: None, estate: _Estate, catalog_database: PostgresDatabase) -> None:
+def test_two_ends_of_one_record_at_once_owe_one_purge(two_connections: PostgresDatabase, estate: _Estate, catalog_database: PostgresDatabase) -> None:
     """Each request brings an event of its own id, and only the one that ended the record owes its event."""
     namespace = _released_namespace(estate)
     events = [_told("namespace_purged", namespace) for _ in range(2)]
