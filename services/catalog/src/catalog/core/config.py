@@ -129,12 +129,6 @@ class CatalogStore(CatalogStorageSettings, CatalogReadBounds):
     """Where the catalog keeps its tables, and the options for reaching them with the current credential."""
 
     root: str = Field(default="s3://lance-catalog", alias="LANCE_REST_ROOT")
-    control_root: str = Field(default="", alias="LANCE_CONTROL_ROOT")
-
-    @property
-    def registry_root(self) -> str:
-        """The control root, which is `root` unless `LANCE_CONTROL_ROOT` is set."""
-        return self.control_root or self.root
 
     def s3_key_pair(self) -> S3KeyPair:
         """The credential for the store now: the session the catalog's token was exchanged for, or the environment's pair.
@@ -396,7 +390,7 @@ class Settings(
         Security: a warehouse on one of them would give its project control over every other project's data there.
         """
         named = {b.strip() for b in self.reserved_buckets.split(",") if b.strip()}
-        for uri in (self.root, self.registry_root, *self.multibase_data_base_list):
+        for uri in (self.root, *self.multibase_data_base_list):
             if on_s3(uri) and (bucket := split_s3_uri(uri)[0]):
                 named.add(bucket)
         return frozenset(named)

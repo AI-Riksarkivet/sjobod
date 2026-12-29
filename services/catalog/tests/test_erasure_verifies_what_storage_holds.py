@@ -1499,8 +1499,8 @@ def _door(namespace: Any, settings: Settings) -> Generator[TestClient]:
         yield test_client
 
 
-def _settings(tmp_path: Path) -> Settings:
-    return catalog_settings(LANCE_CONTROL_ROOT=str(tmp_path / "control"))
+def _settings() -> Settings:
+    return catalog_settings()
 
 
 def _recorded(namespace: LanceNamespace, settings: Settings, erasure_job: Any) -> str:  # noqa: ANN401 — conftest.ErasureJob
@@ -1518,7 +1518,7 @@ def _verified(client: TestClient, obligation_id: str) -> Any:  # noqa: ANN401 �
 
 def test_the_door_verifies_the_location_it_resolved_without_resolving_it_again(tmp_path: Path, erasure_job: Any, catalog_pool: Database) -> None:  # noqa: ANN401 — conftest.ErasureJob
     """A namespace that fails later must not turn a finished erasure into a 500."""
-    namespace, settings = _namespace(tmp_path / "data", catalog_pool=catalog_pool), _settings(tmp_path)
+    namespace, settings = _namespace(tmp_path / "data", catalog_pool=catalog_pool), _settings()
     obligation = _recorded(namespace, settings, erasure_job)
     with _door(_ResolvesOnce(namespace), settings) as client:
         response = _verified(client, obligation)
@@ -1569,10 +1569,6 @@ def _created(root: Path, table: Callable[[Path], pa.Table], *, external: bool, c
         data_bases=None if external else bases,
     )
     return ns
-
-
-def _control(root: Path) -> Path:
-    return root.parent / "control"
 
 
 def _payloads(base: Path) -> pa.Table:
@@ -1738,7 +1734,7 @@ def test_no_object_under_the_table_root_holds_the_identifier_or_the_report_names
     """
     root = tmp_path / "data"
     predicate = f"pii = '{_IDENTIFIER}'"
-    settings = catalog_settings(LANCE_CONTROL_ROOT=str(_control(root)))
+    settings = catalog_settings()
     namespace = build(root, catalog_pool)
     assert _stored_under(root), "the byte oracle must find the identifier before the erasure"
     with _door(namespace, settings) as client:
@@ -1864,7 +1860,7 @@ def test_a_predicate_lance_refuses_answers_400_and_records_nothing(tmp_path: Pat
     ns = _namespace(tmp_path / "data", catalog_pool=catalog_pool)
     location = open_by_name(ns, StorageOptions(), _TABLE_ID).uri
     before = _history(location)
-    with _door(ns, _settings(tmp_path)) as client:
+    with _door(ns, _settings()) as client:
         response = client.post("/management/v1/table/db$subjects/erasure", json={"predicate": predicate})
         listed = client.get("/management/v1/erasures").json()["obligations"]
 

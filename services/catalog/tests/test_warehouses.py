@@ -36,10 +36,6 @@ from tests.catalog_settings import catalog_settings, governed_settings
 from tests.postgres_server import PostgresDatabase
 
 
-def _root(tmp_path: Any) -> str:
-    return f"file://{tmp_path}"
-
-
 #: Outside us-east-1 S3 refuses a create that names no `LocationConstraint`, and answers a second create of one's own
 #: bucket `BucketAlreadyOwnedByYou`. us-east-1 answers that one 200.
 _WEST = StorageOptions.from_flat({"access_key_id": "k", "secret_access_key": "s", "region": "eu-west-1"})
@@ -207,7 +203,7 @@ class _BucketCatalogs:
 
 def _request(settings: Settings) -> Request:
     """A request with the one piece of app state the create reads."""
-    return request_on(connections=_BucketCatalogs(Path(settings.registry_root.removeprefix("file://"))))
+    return request_on(connections=_BucketCatalogs(Path(settings.root)))
 
 
 #: The estate, on which every estate-admin door asks. Read from `Settings`, so that a grant seeded here is one they see.
@@ -279,7 +275,7 @@ def test_estate_admin_creates_a_project_and_the_project_then_governs_itself(
     estate_admin = ("user:dex~alice", "admin", _ROOT_OBJECT)
     openfga_store.write(estate_admin, ("user:dex~bob", "owner", _ROOT_OBJECT))
     monkeypatch.setattr(warehouses, "provision_bucket", lambda bucket, so, **claim: None)
-    settings = governed_settings(control_root=_root(tmp_path))
+    settings = governed_settings(root=str(tmp_path))
 
     with pytest.raises(PermissionDeniedError):
         _create_project_as(settings, person("bob"), proj_ep.CreateProjectRequest(id="acme"), openfga_store)
@@ -305,7 +301,7 @@ def test_a_machine_that_mints_a_project_names_its_person_admin_and_holds_nothing
 
     provisioner = fga_ids.user_object("kubernetes~system:serviceaccount:ops:provisioner")
     openfga_store.write((provisioner, "admin", _ROOT_OBJECT))
-    settings = governed_settings(control_root=_root(tmp_path))
+    settings = governed_settings(root=str(tmp_path))
     machine = ServicePrincipal.for_account("system:serviceaccount:ops:provisioner")
 
     # A service account is a machine whichever Kubernetes namespace it is in.
@@ -338,7 +334,7 @@ def test_an_ordinary_user_cannot_mint_a_tenant_through_any_door(
     openfga_store.write(("user:dex~alice", "admin", _ROOT_OBJECT))
     provisioned: list[str] = []
     monkeypatch.setattr(warehouses, "provision_bucket", lambda bucket, so, **claim: provisioned.append(bucket))
-    settings = governed_settings(control_root=_root(tmp_path))
+    settings = governed_settings(root=str(tmp_path))
 
     with pytest.raises(PermissionDeniedError):
         _create_project_as(settings, person("mallory"), proj_ep.CreateProjectRequest(id="evil"), openfga_store)
@@ -349,19 +345,18 @@ def test_an_ordinary_user_cannot_mint_a_tenant_through_any_door(
     assert openfga_store.tuples() == {("user:dex~alice", "admin", _ROOT_OBJECT)}
 
 
-def test_reserved_bucket_set_folds_in_the_control_and_multibase_buckets() -> None:
+def test_reserved_bucket_set_folds_in_the_multibase_buckets() -> None:
     # A warehouse on any of these buckets would give one project's admins the platform's, or every tenant's, data there.
     s = catalog_settings(
         root="s3://lance-catalog",
-        control_root="s3://lance-control/registry",
         multibase_data_bases="s3://lance-data-1, s3://lance-data-2/prefix",
         reserved_buckets="lance-source",
     )
-    assert s.reserved_bucket_set == frozenset({"lance-catalog", "lance-control", "lance-data-1", "lance-data-2", "lance-source"})
+    assert s.reserved_bucket_set == frozenset({"lance-catalog", "lance-data-1", "lance-data-2", "lance-source"})
 
 
 def test_reserved_bucket_set_defaults_collapse_to_the_root_bucket() -> None:
-    # By default the control root is the catalog's root and there are no data bases. A `file://` root has no bucket.
+    # By default there are no data bases. A `file://` root has no bucket.
     s = catalog_settings()
     assert s.reserved_bucket_set == frozenset({"lance-catalog"})
     local = catalog_settings(root="file:///tmp/cat")

@@ -70,8 +70,8 @@ def namespace(tmp_path: Path, catalog_pool: Database) -> LanceNamespace:
 
 
 @pytest.fixture
-def client(namespace: LanceNamespace, tmp_path: Path) -> Iterator[TestClient]:
-    settings = catalog_settings(LANCE_CONTROL_ROOT=str(tmp_path / "control"))
+def client(namespace: LanceNamespace) -> Iterator[TestClient]:
+    settings = catalog_settings()
     application = FastAPI(lifespan=catalog_database_lifespan)
     install_problem_handlers(application, logging.getLogger(__name__))
     application.include_router(door.table_router)

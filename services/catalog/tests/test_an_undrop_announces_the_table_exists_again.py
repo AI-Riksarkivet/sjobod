@@ -58,7 +58,6 @@ def client(tmp_path: Path, emitted: list[dict[str, Any]], monkeypatch: pytest.Mo
     ns = connect("dir", {"root": str(tmp_path / "data")})
     warehouses.ensure_catalog_row(ns, "lance_catalog")
     ns.create_namespace(CreateNamespaceRequest(id=NS.split("$"), properties=with_minted_uuid(None)))
-    control = tmp_path / "control"
     for table_id in TABLES:
         rows = pa.table({"id": pa.array([1, 2, 3], pa.int64())})
         create_table(
@@ -80,8 +79,7 @@ def client(tmp_path: Path, emitted: list[dict[str, Any]], monkeypatch: pytest.Mo
     application.include_router(namespace_drop.spec_router)
     application.include_router(namespace_undrop.management_router)
     application.include_router(table_undrop.management_router)
-    control.mkdir(exist_ok=True)
-    settings = catalog_settings(control_root=str(control), trash_grace_days=7, root=str(tmp_path / "data"))
+    settings = catalog_settings(trash_grace_days=7, root=str(tmp_path / "data"))
     for dependency, value in (
         (SettingsDep, settings),
         (NamespaceDep, ns),

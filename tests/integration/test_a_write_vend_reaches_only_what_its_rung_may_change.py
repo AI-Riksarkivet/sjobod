@@ -81,7 +81,6 @@ def estate(moto_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, catal
     for key, value in {
         "LANCE_REST_IMPL": "dir",
         "LANCE_REST_ROOT": f"s3://{bucket}",
-        "LANCE_CONTROL_ROOT": f"s3://{bucket}",
         "LANCE_S3_ENDPOINT": moto_url,
         "LANCE_S3_WEB_IDENTITY_TOKEN_FILE": str(token),
         "LANCE_S3_STS_ENDPOINT": moto_url,

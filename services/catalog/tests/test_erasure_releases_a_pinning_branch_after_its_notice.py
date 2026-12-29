@@ -111,10 +111,10 @@ type Release = Callable[[], release_tick.ErasureReleaseTick]
 
 @contextmanager
 def _catalog(  # noqa: PLR0913 (the app's collaborators)
-    ns: LanceNamespace, tmp_path: Path, *, grace_days: int, emitter: ControlEmitterDouble, clock: _Clock, catalog_pool: Database, **store: str
+    ns: LanceNamespace, *, grace_days: int, emitter: ControlEmitterDouble, clock: _Clock, catalog_pool: Database, **store: str
 ) -> Generator[tuple[TestClient, Release]]:
     """The erasure doors on one app, and the release's tick on it. `store` is an S3 endpoint, for a table on S3."""
-    settings = catalog_settings(LANCE_CONTROL_ROOT=str(tmp_path / "control"), LANCE_ERASURE_RELEASE_GRACE_DAYS=grace_days, **store)
+    settings = catalog_settings(LANCE_ERASURE_RELEASE_GRACE_DAYS=grace_days, **store)
     application = erasure_doors(ns, settings)
 
     table = f"table:{_table_uuid(ns, catalog_pool)}"
@@ -177,7 +177,7 @@ def test_a_settled_erasure_tells_each_person_then_releases_its_pin_at_the_deadli
     ns = _tagged_over_a_plain_delete(tmp_path / "data", catalog_pool=catalog_pool)
     emitter, clock = ControlEmitterDouble(), _Clock()
 
-    with _catalog(ns, tmp_path, grace_days=7, emitter=emitter, clock=clock, catalog_pool=catalog_pool) as (client, run_release):
+    with _catalog(ns, grace_days=7, emitter=emitter, clock=clock, catalog_pool=catalog_pool) as (client, run_release):
         obligation = _record(client)
         erasure_job(open_by_name(ns, StorageOptions(), _TABLE_ID).uri, PREDICATE).run()
         verified = _verify(client, obligation)
@@ -208,7 +208,7 @@ def test_a_settled_erasure_tells_each_person_then_releases_its_pin_at_the_deadli
         application.state.bus = None
         setattr(application.state, SIGNING_STATE, None)
         assert client.portal is not None
-        relayed = client.portal.call(events_relay.tick, Tick(application, catalog_settings(LANCE_CONTROL_ROOT=str(tmp_path / "control"))))
+        relayed = client.portal.call(events_relay.tick, Tick(application, catalog_settings()))
         run_release()
         again = _verify(client, _record(client))
 
@@ -268,7 +268,7 @@ def test_a_release_cut_short_is_finished_at_the_reference_it_recorded(
     emitter, clock = ControlEmitterDouble(), _Clock()
     _scheduled(ns, catalog_database, catalog_pool, "0" * 32, due_at=clock.now)
 
-    with _catalog(ns, tmp_path, grace_days=0, emitter=emitter, clock=clock, catalog_pool=catalog_pool) as (_client, run_release):
+    with _catalog(ns, grace_days=0, emitter=emitter, clock=clock, catalog_pool=catalog_pool) as (_client, run_release):
         recorded = open_by_name(ns, StorageOptions(), _TABLE_ID).version
         if dies_in == "recreate":
             _dies_once(monkeypatch, lance.LanceDataset, "create_branch", after=0)
@@ -300,7 +300,7 @@ def test_a_tick_on_an_earlier_read_releases_what_a_tick_since_added_to_the_plan(
     ns = _pinned_subtree(tmp_path / "data", catalog_pool=catalog_pool)
     emitter, clock = ControlEmitterDouble(), _Clock()
     _scheduled(ns, catalog_database, catalog_pool, "3" * 32, due_at=clock.now)
-    with _catalog(ns, tmp_path, grace_days=0, emitter=emitter, clock=clock, catalog_pool=catalog_pool) as (_client, run_release):
+    with _catalog(ns, grace_days=0, emitter=emitter, clock=clock, catalog_pool=catalog_pool) as (_client, run_release):
         recorded = open_by_name(ns, StorageOptions(), _TABLE_ID).version
         _dies_once(monkeypatch, branch_refs, "destroy_branch", after=1)
         run_release()
@@ -328,7 +328,7 @@ def test_a_release_waits_while_a_reclaim_holds_the_tables_history(tmp_path: Path
     branches, tags = _branches(ns), open_by_name(ns, StorageOptions(), _TABLE_ID).tags.list()
     seeding.put_history_hold(catalog_database.url, table_uuid, work="reclaim")
 
-    with _catalog(ns, tmp_path, grace_days=0, emitter=emitter, clock=clock, catalog_pool=catalog_pool) as (_client, run_release):
+    with _catalog(ns, grace_days=0, emitter=emitter, clock=clock, catalog_pool=catalog_pool) as (_client, run_release):
         tick = run_release()
 
     assert tick.changed == 0, tick
@@ -345,7 +345,7 @@ def test_a_release_whose_table_was_deregistered_releases_its_pins_and_ends(tmp_p
     emitter, clock = ControlEmitterDouble(), _Clock()
     table_uuid = _scheduled(ns, catalog_database, catalog_pool, "1" * 32, due_at=clock.now)
 
-    with _catalog(ns, tmp_path, grace_days=0, emitter=emitter, clock=clock, catalog_pool=catalog_pool) as (_client, run_release):
+    with _catalog(ns, grace_days=0, emitter=emitter, clock=clock, catalog_pool=catalog_pool) as (_client, run_release):
         seeding.end_trash(catalog_database.url, table_uuid)
         tick = run_release()
 
@@ -375,7 +375,7 @@ def test_a_failing_release_holds_back_no_other_and_one_with_no_bytes_left_ends(
     monkeypatch.setattr(erasure_release, "due", partial(erasure_release.due, limit=1))
     monkeypatch.setattr(release_tick, "_attempts", exported.meter.create_counter("attempts"), raising=False)
 
-    with _catalog(ns, tmp_path, grace_days=0, emitter=emitter, clock=clock, catalog_pool=catalog_pool, s3_endpoint=moto_url) as (_client, run_release):
+    with _catalog(ns, grace_days=0, emitter=emitter, clock=clock, catalog_pool=catalog_pool, s3_endpoint=moto_url) as (_client, run_release):
         for _ in range(4):
             run_release()
 
@@ -393,7 +393,7 @@ def test_a_release_the_database_refuses_leaves_the_obligation_open_and_nobody_to
     """Otherwise people would be told of a release nothing will perform."""
     ns = _tagged_over_a_plain_delete(tmp_path / "data", catalog_pool=catalog_pool)
     emitter = ControlEmitterDouble()
-    with _catalog(ns, tmp_path, grace_days=7, emitter=emitter, clock=_Clock(), catalog_pool=catalog_pool) as (client, _run_release):
+    with _catalog(ns, grace_days=7, emitter=emitter, clock=_Clock(), catalog_pool=catalog_pool) as (client, _run_release):
         obligation = _record(client)
         erasure_job(open_by_name(ns, StorageOptions(), _TABLE_ID).uri, PREDICATE).run()
         with psycopg.connect(catalog_database.url, autocommit=True) as superuser:
@@ -423,7 +423,7 @@ def test_a_release_another_tick_holds_is_taken_over_only_once_its_lease_has_pass
     _scheduled(ns, catalog_database, catalog_pool, "2" * 32, due_at=clock.now, claimed_by="another-tick")
     seeding.age_erasure_release_claim(catalog_database.url, "2" * 32, by=held_for)
 
-    with _catalog(ns, tmp_path, grace_days=0, emitter=emitter, clock=clock, catalog_pool=catalog_pool) as (_client, run_release):
+    with _catalog(ns, grace_days=0, emitter=emitter, clock=clock, catalog_pool=catalog_pool) as (_client, run_release):
         tick = run_release()
 
     left = seeding.erasure_release(catalog_database.url, "2" * 32)
@@ -498,7 +498,7 @@ def test_a_failed_surface_is_answered_and_stored_in_the_catalogs_words(
 ) -> None:
     """Every maintainer of the table can read the obligation, so it says what failed and never what the failure said."""
     ns = _tagged_over_a_plain_delete(tmp_path / "data", catalog_pool=catalog_pool)
-    with _catalog(ns, tmp_path, grace_days=7, emitter=ControlEmitterDouble(), clock=_Clock(), catalog_pool=catalog_pool) as (client, _run_release):
+    with _catalog(ns, grace_days=7, emitter=ControlEmitterDouble(), clock=_Clock(), catalog_pool=catalog_pool) as (client, _run_release):
         plant(client, monkeypatch)
         obligation = _record(client)
         erasure_job(open_by_name(ns, StorageOptions(), _TABLE_ID).uri, PREDICATE).run()

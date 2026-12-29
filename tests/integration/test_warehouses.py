@@ -31,8 +31,8 @@ from tests.postgres_server import PostgresDatabase
 from tests.store_answers import answered
 
 
-def _settings(tmp_path: Any, store: str, *, reserved: str = "") -> Settings:
-    return catalog_settings(impl="dir", root="s3://lance-catalog", s3_endpoint=store, control_root=f"file://{tmp_path}", reserved_buckets=reserved)
+def _settings(store: str, *, reserved: str = "") -> Settings:
+    return catalog_settings(impl="dir", root="s3://lance-catalog", s3_endpoint=store, reserved_buckets=reserved)
 
 
 def _catalog(settings: Settings, bucket: str) -> LanceNamespace:
@@ -88,8 +88,8 @@ def test_a_registry_listing_pages_by_creation_and_id_reading_one_page_of_rows(  
     assert (pages, rows) == ([["r-c", "r-a"], ["r-b", "r-d"], ["r-e"]], [[3], [3], [1]])
 
 
-def test_create_list_get_warehouse(client: TestClient, tmp_path: Any, moto_url: str) -> None:
-    s = _settings(tmp_path, moto_url)
+def test_create_list_get_warehouse(client: TestClient, moto_url: str) -> None:
+    s = _settings(moto_url)
     app_of(client).dependency_overrides[request_settings] = lambda: s
     _mk_projects(client, "acme")
 
@@ -112,12 +112,12 @@ def test_create_list_get_warehouse(client: TestClient, tmp_path: Any, moto_url: 
     assert (got.status_code, got.json()) == (200, body)
 
 
-def test_a_project_holding_warehouses_refuses_its_delete_naming_each_one(client: TestClient, tmp_path: Any, moto_url: str) -> None:
+def test_a_project_holding_warehouses_refuses_its_delete_naming_each_one(client: TestClient, moto_url: str) -> None:
     """A protected project is refused with the same code, so a client tells the two apart by the problem's type.
 
     `holds` lists what to delete first. Warehouses of another project must not show in the answer.
     """
-    app_of(client).dependency_overrides[request_settings] = lambda: _settings(tmp_path, moto_url)
+    app_of(client).dependency_overrides[request_settings] = lambda: _settings(moto_url)
     _mk_projects(client, "acme", "globex")
     for warehouse, project in (("wh-b", "acme"), ("wh-a", "acme"), ("wh-g", "globex")):
         made = client.post("/management/v1/warehouses", json={"id": warehouse, "project": project})
@@ -137,9 +137,9 @@ def test_a_project_holding_warehouses_refuses_its_delete_naming_each_one(client:
     assert client.get("/management/v1/projects/acme").status_code == 200, "a refusal removes nothing"
 
 
-def test_an_empty_project_is_retired_with_no_grant_to_revoke(client: TestClient, tmp_path: Any, moto_url: str) -> None:
+def test_an_empty_project_is_retired_with_no_grant_to_revoke(client: TestClient, moto_url: str) -> None:
     """With authorization off there are no grants, and the answer must not claim to have revoked any."""
-    app_of(client).dependency_overrides[request_settings] = lambda: _settings(tmp_path, moto_url)
+    app_of(client).dependency_overrides[request_settings] = lambda: _settings(moto_url)
     _mk_projects(client, "acme")
 
     retired = client.delete("/management/v1/projects/acme")
@@ -283,7 +283,6 @@ class _ScopedVendor:
 def test_a_warehouse_is_routable_only_on_a_store_that_passes_the_storage_probe(  # noqa: PLR0913 — the fixtures and the case
     client: TestClient,
     catalog_database: PostgresDatabase,
-    tmp_path: Any,
     moto_url: str,
     monkeypatch: pytest.MonkeyPatch,
     ignores: str | None,
@@ -302,7 +301,7 @@ def test_a_warehouse_is_routable_only_on_a_store_that_passes_the_storage_probe( 
     """
     vending = _VendingStore(ignores=ignores)
     monkeypatch.setattr(wh_ep.storage_probe, "s3_client", lambda *a, **k: vending.signed_as(k["key_pair"].access_key_id))
-    app_of(client).dependency_overrides[request_settings] = lambda: _settings(tmp_path, moto_url)
+    app_of(client).dependency_overrides[request_settings] = lambda: _settings(moto_url)
     app_of(client).dependency_overrides[get_vendor] = lambda: _ScopedVendor(vending, unreachable=unreachable, encrypts_with=encrypts_with)
     _mk_projects(client, "acme")
 
@@ -324,10 +323,10 @@ def test_a_warehouse_is_routable_only_on_a_store_that_passes_the_storage_probe( 
     assert vending.keys == {}, f"the probe left objects in the warehouse's bucket: {sorted(vending.keys)}"
 
 
-def test_create_warehouse_cross_project_collision_409(client: TestClient, tmp_path: Any, moto_url: str) -> None:
+def test_create_warehouse_cross_project_collision_409(client: TestClient, moto_url: str) -> None:
     # Registered in a second project, the warehouse would open its tables to that project's readers. The first project
     # may send its create again, as it must after one that failed halfway.
-    app_of(client).dependency_overrides[request_settings] = lambda: _settings(tmp_path, moto_url)
+    app_of(client).dependency_overrides[request_settings] = lambda: _settings(moto_url)
     _mk_projects(client, "acme", "evil")
     assert client.post("/management/v1/warehouses", json={"id": "wh-x", "project": "acme"}).status_code == 200
     r = client.post("/management/v1/warehouses", json={"id": "wh-x", "project": "evil"})
@@ -335,9 +334,9 @@ def test_create_warehouse_cross_project_collision_409(client: TestClient, tmp_pa
     assert client.post("/management/v1/warehouses", json={"id": "wh-x", "project": "acme"}).status_code == 200
 
 
-def test_create_warehouse_bucket_claimed_by_another_warehouse_409(client: TestClient, tmp_path: Any, moto_url: str) -> None:
+def test_create_warehouse_bucket_claimed_by_another_warehouse_409(client: TestClient, moto_url: str) -> None:
     # The caller names the bucket. On another project's bucket, their maintenance policy could delete its old versions.
-    app_of(client).dependency_overrides[request_settings] = lambda: _settings(tmp_path, moto_url)
+    app_of(client).dependency_overrides[request_settings] = lambda: _settings(moto_url)
     _mk_projects(client, "acme", "evil")
     assert client.post("/management/v1/warehouses", json={"id": "wh-a", "project": "acme", "bucket": "acme-wh"}).status_code == 200
     rival = client.post("/management/v1/warehouses", json={"id": "wh-evil", "project": "evil", "bucket": "acme-wh"})
@@ -345,10 +344,10 @@ def test_create_warehouse_bucket_claimed_by_another_warehouse_409(client: TestCl
     assert ((rival.status_code, rival.json()["code"]), (same.status_code, same.json()["code"])) == ((409, 2), (409, 2)), (rival.text, same.text)
 
 
-def test_create_warehouse_reserved_bucket_refused(client: TestClient, tmp_path: Any, moto_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_create_warehouse_reserved_bucket_refused(client: TestClient, moto_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
     provisioned: list[str] = []
     monkeypatch.setattr(wh_svc, "provision_bucket", lambda bucket, so, **claim: provisioned.append(bucket))
-    app_of(client).dependency_overrides[request_settings] = lambda: _settings(tmp_path, moto_url, reserved="lance-source")
+    app_of(client).dependency_overrides[request_settings] = lambda: _settings(moto_url, reserved="lance-source")
     _mk_projects(client, "evil")
     for bucket in ("lance-catalog", "lance-source"):  # the catalog's own root, and one from `LANCE_RESERVED_BUCKETS`
         r = client.post("/management/v1/warehouses", json={"id": "wh-evil", "project": "evil", "bucket": bucket})
@@ -356,16 +355,16 @@ def test_create_warehouse_reserved_bucket_refused(client: TestClient, tmp_path: 
     assert provisioned == []
 
 
-def test_invalid_id_rejected_400(client: TestClient, tmp_path: Any, moto_url: str) -> None:
-    app_of(client).dependency_overrides[request_settings] = lambda: _settings(tmp_path, moto_url)
+def test_invalid_id_rejected_400(client: TestClient, moto_url: str) -> None:
+    app_of(client).dependency_overrides[request_settings] = lambda: _settings(moto_url)
     _mk_projects(client, "acme")
     # The id becomes the bucket's name, which takes no capitals and no underscore.
     assert client.post("/management/v1/warehouses", json={"id": "Bad_Name", "project": "acme"}).status_code == 400
 
 
-def test_recreate_does_not_reactivate_a_deactivated_warehouse(client: TestClient, tmp_path: Any, moto_url: str) -> None:
+def test_recreate_does_not_reactivate_a_deactivated_warehouse(client: TestClient, moto_url: str) -> None:
     # Tools send the same create again and again. Only the activate door may bring a warehouse back.
-    s = _settings(tmp_path, moto_url)
+    s = _settings(moto_url)
     app_of(client).dependency_overrides[request_settings] = lambda: s
     _mk_projects(client, "acme")
     created = client.post("/management/v1/warehouses", json={"id": "wh-a", "project": "acme"})
@@ -388,10 +387,10 @@ def test_recreate_does_not_reactivate_a_deactivated_warehouse(client: TestClient
     ],
 )
 def test_a_re_create_applies_the_protection_it_names_and_carries_it_when_it_names_none(
-    client: TestClient, tmp_path: Any, moto_url: str, armed: bool, declared: dict[str, bool], protected: bool | None
+    client: TestClient, moto_url: str, armed: bool, declared: dict[str, bool], protected: bool | None
 ) -> None:
     """A create without `protected` must not be read as `false`, or repeating it would take the protection away."""
-    s = _settings(tmp_path, moto_url)
+    s = _settings(moto_url)
     app_of(client).dependency_overrides[request_settings] = lambda: s
     _mk_projects(client, "acme")
     assert client.post("/management/v1/warehouses", json={"id": "wh-a", "project": "acme", "protected": armed}).status_code == 200
@@ -401,11 +400,11 @@ def test_a_re_create_applies_the_protection_it_names_and_carries_it_when_it_name
     assert (answer.status_code, answer.json().get("protected")) == (200, protected)
 
 
-def test_a_warehouse_declared_protected_refuses_its_delete(client: TestClient, tmp_path: Any, moto_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_warehouse_declared_protected_refuses_its_delete(client: TestClient, moto_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """The delete also asks for the bucket to be purged. It must be refused before any object is deleted."""
     purged: list[str] = []
     monkeypatch.setattr(wh_svc, "purge_bucket", lambda bucket, so, *, before_each_delete: purged.append(bucket) or 0)
-    s = _settings(tmp_path, moto_url)
+    s = _settings(moto_url)
     app_of(client).dependency_overrides[request_settings] = lambda: s
     _mk_projects(client, "acme")
     assert client.post("/management/v1/warehouses", json={"id": "wh-a", "project": "acme", "protected": True}).status_code == 200
@@ -422,13 +421,13 @@ def test_a_warehouse_declared_protected_refuses_its_delete(client: TestClient, t
     assert (client.get("/management/v1/warehouses/wh-a").status_code, purged) == (200, [])
 
 
-def test_a_warehouse_deleted_with_its_bytes_kept_holds_its_bucket_until_it_comes_back_or_its_bytes_go(client: TestClient, tmp_path: Any, moto_url: str) -> None:
+def test_a_warehouse_deleted_with_its_bytes_kept_holds_its_bucket_until_it_comes_back_or_its_bytes_go(client: TestClient, moto_url: str) -> None:
     """A plain delete keeps the data in the bucket, so nobody else may take the bucket over and read it.
 
     Only the same warehouse, in the same project, can come back on it, and the project cannot be deleted. After a delete
     that purges the bucket, its name is free for any project.
     """
-    app_of(client).dependency_overrides[request_settings] = lambda: _settings(tmp_path, moto_url)
+    app_of(client).dependency_overrides[request_settings] = lambda: _settings(moto_url)
     _mk_projects(client, "acme", "globex")
     assert client.post("/management/v1/warehouses", json={"id": "wh-kept", "project": "acme", "bucket": "kept-bkt"}).status_code == 200
     ended = client.delete("/management/v1/warehouses/wh-kept")
@@ -456,12 +455,12 @@ def test_a_warehouse_deleted_with_its_bytes_kept_holds_its_bucket_until_it_comes
 
 
 def test_a_replayed_delete_answers_the_first_one_and_leaves_a_warehouse_registered_since(
-    client: TestClient, tmp_path: Any, moto_url: str, monkeypatch: pytest.MonkeyPatch
+    client: TestClient, moto_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A client repeats its delete with the same `Idempotency-Key`. In between, a new warehouse was made under the same id."""
     purged: list[str] = []
     monkeypatch.setattr(wh_svc, "purge_bucket", lambda bucket, so, *, before_each_delete: purged.append(bucket) or 0)
-    app_of(client).dependency_overrides[request_settings] = lambda: _settings(tmp_path, moto_url)
+    app_of(client).dependency_overrides[request_settings] = lambda: _settings(moto_url)
     _mk_projects(client, "acme")
     keyed = {"Idempotency-Key": "6a1c9d5e-0f3b-4c2a-8e7d-1b2c3d4e5f70"}
     assert client.post("/management/v1/warehouses", json={"id": "wh-a", "project": "acme"}).status_code == 200
@@ -474,7 +473,7 @@ def test_a_replayed_delete_answers_the_first_one_and_leaves_a_warehouse_register
     assert (client.get("/management/v1/warehouses/wh-a").status_code, purged) == (200, ["wh-a"])
 
 
-def test_a_purge_that_fails_is_finished_by_the_same_call_again(client: TestClient, tmp_path: Any, moto_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_purge_that_fails_is_finished_by_the_same_call_again(client: TestClient, moto_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """The warehouse is removed only after its bucket is purged, so it is still there to be deleted again."""
     purged: list[str] = []
 
@@ -486,7 +485,7 @@ def test_a_purge_that_fails_is_finished_by_the_same_call_again(client: TestClien
         return 3
 
     monkeypatch.setattr(wh_svc, "purge_bucket", _a_store_that_fails_once)
-    app_of(client).dependency_overrides[request_settings] = lambda: _settings(tmp_path, moto_url)
+    app_of(client).dependency_overrides[request_settings] = lambda: _settings(moto_url)
     _mk_projects(client, "acme")
     assert client.post("/management/v1/warehouses", json={"id": "wh-a", "project": "acme"}).status_code == 200
 
@@ -499,6 +498,6 @@ def test_a_purge_that_fails_is_finished_by_the_same_call_again(client: TestClien
     assert client.get("/management/v1/warehouses/wh-a").status_code == 404
 
 
-def test_deactivate_missing_warehouse_404(client: TestClient, tmp_path: Any, moto_url: str) -> None:
-    app_of(client).dependency_overrides[request_settings] = lambda: _settings(tmp_path, moto_url)
+def test_deactivate_missing_warehouse_404(client: TestClient, moto_url: str) -> None:
+    app_of(client).dependency_overrides[request_settings] = lambda: _settings(moto_url)
     assert client.post("/management/v1/warehouses/ghost/deactivate").status_code == 404

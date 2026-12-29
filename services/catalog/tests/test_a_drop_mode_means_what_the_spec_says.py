@@ -27,7 +27,7 @@ from tests.unit.no_uuids import NO_OBJECT_UUIDS
 _GHOST_UUID = "5d2f8c1e-4b7a-4e9d-8c3f-0a1b2c3d4e5f"
 
 
-_SETTINGS = catalog_settings(trash_grace_days=0, control_root="file:///tmp/does-not-matter")
+_SETTINGS = catalog_settings(trash_grace_days=0)
 
 #: Where the door first meets the namespace gone: when it looks its name up, when a cascade lists what it holds, or when
 #: the backend drops it. Another request's drop can land between any two of them.

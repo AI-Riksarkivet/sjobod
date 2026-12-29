@@ -49,8 +49,8 @@ def namespace(tmp_path: Path, catalog_pool: Database) -> LanceNamespace:
 
 
 @pytest.fixture
-def client(namespace: LanceNamespace, tmp_path: Path) -> Iterator[TestClient]:
-    with TestClient(erasure_doors(namespace, catalog_settings(LANCE_CONTROL_ROOT=str(tmp_path / "control")))) as test_client:
+def client(namespace: LanceNamespace) -> Iterator[TestClient]:
+    with TestClient(erasure_doors(namespace, catalog_settings())) as test_client:
         yield test_client
 
 

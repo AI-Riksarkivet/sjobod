@@ -67,7 +67,6 @@ def catalog(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Settings:
         s3_secret_access_key="",
         s3_web_identity_token_file=str(token),
         s3_sts_endpoint="http://rustfs:9000",
-        LANCE_CONTROL_ROOT=str(tmp_path / "control"),
     )
     identity = settings.web_identity
     assert identity is not None, "the catalog holds no web identity, so it would sign with no session"

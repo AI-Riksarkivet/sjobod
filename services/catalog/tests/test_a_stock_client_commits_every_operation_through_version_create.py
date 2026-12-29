@@ -136,7 +136,6 @@ def served_on_s3(moto_url: str, monkeypatch: pytest.MonkeyPatch, openfga_store: 
     boto3.client("s3", endpoint_url=moto_url, region_name="us-east-1", aws_access_key_id="test", aws_secret_access_key="test").create_bucket(Bucket=bucket)
     env = {
         "LANCE_REST_ROOT": f"s3://{bucket}",
-        "LANCE_CONTROL_ROOT": f"s3://{bucket}",
         "LANCE_S3_ENDPOINT": moto_url,
         "LANCE_S3_ACCESS_KEY_ID": "test",
         "LANCE_S3_SECRET_ACCESS_KEY": "test",
@@ -161,7 +160,6 @@ def served_through_a_proxy(moto_url: str, catalogs_store: store_requests.Counted
     boto3.client("s3", endpoint_url=moto_url, region_name="us-east-1", aws_access_key_id="test", aws_secret_access_key="test").create_bucket(Bucket=bucket)
     env = {
         "LANCE_REST_ROOT": f"s3://{bucket}",
-        "LANCE_CONTROL_ROOT": f"s3://{bucket}",
         "LANCE_S3_ENDPOINT": catalogs_store.url,
         "LANCE_S3_VENDED_ENDPOINT": moto_url,
         "LANCE_S3_ACCESS_KEY_ID": "test",

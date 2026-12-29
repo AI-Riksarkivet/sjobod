@@ -39,7 +39,7 @@ class _Namespace:
 def _settings() -> Settings:
     # With FGA off the branch lookup is the only thing that can refuse.
     # What the base check reads. These tables declare no base outside their own root, so neither is reached.
-    return catalog_settings(control_root="/nonexistent/control", root="")
+    return catalog_settings(root="")
 
 
 def _door(location: str, database: Database, database_url: str) -> DoorTable:

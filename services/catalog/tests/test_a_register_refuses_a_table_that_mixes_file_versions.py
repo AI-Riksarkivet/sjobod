@@ -28,14 +28,13 @@ def root(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def catalog(root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+def catalog(root: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     """The catalog app as it boots, rooted on a local directory, with a recoverable drop configured."""
     from catalog.core.config import get_settings
 
     for key, value in {
         "LANCE_REST_IMPL": "dir",
         "LANCE_REST_ROOT": f"file://{root}",
-        "LANCE_CONTROL_ROOT": f"file://{tmp_path / 'control'}",
         "LANCE_TRASH_GRACE_DAYS": "1",
         "LANCE_CONTROL_EMIT_ENABLED": "false",
         "LANCE_S3_ACCESS_KEY_ID": "x",

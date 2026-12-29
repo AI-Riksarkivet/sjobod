@@ -38,7 +38,6 @@ def vending_catalog_env(store: VendingStore, monkeypatch: pytest.MonkeyPatch, **
     for key, value in {
         "LANCE_REST_IMPL": "dir",
         "LANCE_REST_ROOT": f"s3://{store.bucket}",
-        "LANCE_CONTROL_ROOT": f"s3://{store.bucket}",
         "LANCE_S3_ENDPOINT": store.url,
         "LANCE_S3_WEB_IDENTITY_TOKEN_FILE": store.token_file,
         "LANCE_S3_STS_ENDPOINT": store.url,

@@ -66,11 +66,11 @@ def ns(tmp_path: Path, catalog_pool: Database) -> LanceNamespace:
 
 
 @pytest.fixture
-def client(ns: LanceNamespace, tmp_path: Path) -> Iterator[TestClient]:
+def client(ns: LanceNamespace) -> Iterator[TestClient]:
     application = FastAPI(lifespan=catalog_database_lifespan)
     install_problem_handlers(application, logging.getLogger(__name__))
     application.include_router(version_door.spec_router)
-    settings = catalog_settings(LANCE_CONTROL_ROOT=str(tmp_path / "control"))
+    settings = catalog_settings()
     application.dependency_overrides[SettingsDep.__metadata__[0].dependency] = lambda: settings
     application.dependency_overrides[NamespaceDep.__metadata__[0].dependency] = lambda: ns
     application.dependency_overrides[StorageOptionsDep.__metadata__[0].dependency] = lambda: StorageOptions()

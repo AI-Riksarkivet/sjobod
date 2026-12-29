@@ -88,14 +88,13 @@ class _RecordingControl(ControlEmitterDouble):
 
 
 @pytest.fixture
-def app(ns, emitted: list[dict[str, Any]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[FastAPI]:  # noqa: ANN001
+def app(ns, emitted: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch) -> Iterator[FastAPI]:  # noqa: ANN001
     application = FastAPI(lifespan=catalog_database_lifespan)
     install_problem_handlers(application, logging.getLogger(__name__))
     application.include_router(branch_door.spec_router)
     application.include_router(tag_door.spec_router)
 
-    # Every ref door needs `registry_root`: it resolves the table and holds the table's history fence there.
-    settings = catalog_settings(control_root=str(tmp_path / "control"))
+    settings = catalog_settings()
     application.dependency_overrides[SettingsDep.__metadata__[0].dependency] = lambda: settings
     application.dependency_overrides[NamespaceDep.__metadata__[0].dependency] = lambda: ns
     application.dependency_overrides[StorageOptionsDep.__metadata__[0].dependency] = lambda: StorageOptions()

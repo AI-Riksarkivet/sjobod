@@ -171,7 +171,7 @@ def test_the_door_reads_the_store_the_table_lives_in_with_the_requests_options(t
         return ErasureReport(table="db$subjects", predicate=PREDICATE)
 
     monkeypatch.setattr(door.erasure, "verify", _record)
-    application = erasure_doors(ns, catalog_settings(LANCE_CONTROL_ROOT=str(tmp_path / "control")))
+    application = erasure_doors(ns, catalog_settings())
     application.dependency_overrides[get_storage_options] = lambda: so
     with TestClient(application) as client:
         recorded = client.post("/management/v1/table/db$subjects/erasure", json={"predicate": PREDICATE})

@@ -85,7 +85,7 @@ def test_readiness_answers_within_the_probe_timeout_with_every_worker_thread_hel
 def test_a_call_on_the_process_own_threads_answers_with_every_worker_thread_held(burst: _Burst, own_threads: ThreadSet) -> None:
     """The health watch reads the store this way."""
     settings = get_settings()
-    store = store_dependency(settings.registry_root, settings.storage_options, required=True, threads=own_threads)
+    store = store_dependency(settings.root, settings.storage_options, required=True, threads=own_threads)
     portal = burst.client.portal
     assert portal is not None, "the client runs the app's event loop only inside its `with`"
 

@@ -235,7 +235,6 @@ def tenant(moto_url: str, monkeypatch: pytest.MonkeyPatch, openfga_store: Any, d
     for key, value in {
         "LANCE_REST_IMPL": "dir",
         "LANCE_REST_ROOT": f"s3://{control}",
-        "LANCE_CONTROL_ROOT": f"s3://{control}",
         "LANCE_S3_ENDPOINT": moto_url,
         "LANCE_S3_ACCESS_KEY_ID": "test",
         "LANCE_S3_SECRET_ACCESS_KEY": "test",

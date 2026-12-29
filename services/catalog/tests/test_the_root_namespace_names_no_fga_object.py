@@ -61,7 +61,6 @@ def test_a_cascade_drop_of_the_root_is_refused_before_any_table_is_touched(tmp_p
     for key, value in {
         "LANCE_REST_IMPL": "dir",
         "LANCE_REST_ROOT": f"file://{root}",
-        "LANCE_CONTROL_ROOT": f"file://{tmp_path / 'control'}",
         "LANCE_TRASH_GRACE_DAYS": "1",
         "LANCE_CONTROL_EMIT_ENABLED": "false",
         "LANCE_S3_ACCESS_KEY_ID": "x",

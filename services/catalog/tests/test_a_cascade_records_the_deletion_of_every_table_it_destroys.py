@@ -73,9 +73,7 @@ def app(ns, emitted: list[dict[str, Any]], tmp_path: Path, monkeypatch: pytest.M
     install_problem_handlers(application, logging.getLogger(__name__))
     application.include_router(namespace_drop.spec_router)
 
-    control = tmp_path / "control"
-    control.mkdir(exist_ok=True)
-    settings = catalog_settings(control_root=str(control), root=str(tmp_path / "data"), trash_grace_days=0)
+    settings = catalog_settings(root=str(tmp_path / "data"), trash_grace_days=0)
     application.dependency_overrides[SettingsDep.__metadata__[0].dependency] = lambda: settings
     application.dependency_overrides[NamespaceDep.__metadata__[0].dependency] = lambda: ns
     application.dependency_overrides[CurrentToken.__metadata__[0].dependency] = lambda: _CALLER
