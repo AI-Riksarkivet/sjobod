@@ -340,7 +340,7 @@ def test_describe_honours_a_version_pin_sent_in_the_spec_body(moto_client: TestC
     ("door", "post"),
     [
         ("arrow-create", lambda c: c.post("/v1/table/lance_catalog$ghostns$t9/create", content=encode_arrow_stream(pa.table({"id": [1]})), headers=ARROW)),
-        ("declare", lambda c: c.post("/v1/table/lance_catalog$ghostns$t9/declare", json={"schema": {"fields": []}})),
+        ("declare", lambda c: c.post("/v1/table/lance_catalog$ghostns$t9/declare", json={})),
         ("register", lambda c: c.post("/v1/table/lance_catalog$ghostns$t9/register", json={"location": "nope.lance"})),
     ],
 )
