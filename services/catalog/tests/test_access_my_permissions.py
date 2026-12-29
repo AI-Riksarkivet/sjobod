@@ -13,7 +13,7 @@ from openfga_sdk.api.open_fga_api import OpenFgaApi
 from openfga_sdk.client import OpenFgaClient
 
 from catalog.api.authz.context import AuthzContext
-from catalog.api.v1.endpoints import access
+from catalog.api.v1.endpoints import access, my_permissions
 from lakehouse.governed import fga_provision, fga_reads
 from tests.callers import person
 from tests.catalog_settings import catalog_settings, governed_settings
@@ -24,13 +24,13 @@ from tests.unit.named_resolver import NamedResolver
 NO_OBJECT = "00000000-0000-4000-8000-000000000001"
 
 
-def _run(*, fga_enabled: bool = True, token_present: bool = True) -> access.MyPermissionsResponse:
+def _run(*, fga_enabled: bool = True, token_present: bool = True) -> my_permissions.MyPermissionsResponse:
     """Drive `_my_permissions` on a namespace up to its refusal: neither case reaches OpenFGA."""
     client = cast("OpenFgaClient", object())
     settings = governed_settings() if fga_enabled else catalog_settings()
     token = person("alice") if token_present else None
     return asyncio.run(
-        access._my_permissions(AuthzContext(client=client, settings=settings, token=token), resolver=NamedResolver(), fga_type="namespace", id="gold")
+        my_permissions._my_permissions(AuthzContext(client=client, settings=settings, token=token), resolver=NamedResolver(), fga_type="namespace", id="gold")
     )
 
 
