@@ -1655,7 +1655,21 @@
         "externalReaders": {
           "description": "Clients that read the store, keyed by app id: `{<app>: {serviceAccount: <name>, secrets: [<name>]}}`, each under a role of its own bound to its ServiceAccount. A reader may hold `nats-user-<app>`, names of its own (`<app>-<name>`) and `signing-public-<name>`; the render refuses anything else, and an app id or ServiceAccount of the lakehouse's.",
           "type": "object",
-          "additionalProperties": true
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "serviceAccount": {
+                "type": "string"
+              },
+              "secrets": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
         },
         "identity": {
           "type": "object",

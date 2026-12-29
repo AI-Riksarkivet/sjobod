@@ -853,7 +853,7 @@ openbao:
   # -- Port of the development store's Service.
   port: 8200
   # -- Clients that read the store, keyed by app id: `{<app>: {serviceAccount: <name>, secrets: [<name>]}}`, each under a role of its own bound to its ServiceAccount. A reader may hold `nats-user-<app>`, names of its own (`<app>-<name>`) and `signing-public-<name>`; the render refuses anything else, and an app id or ServiceAccount of the lakehouse's.
-  externalReaders: {} # @schema additionalProperties: true
+  externalReaders: {} # @schema additionalProperties: {"type": "object", "additionalProperties": false, "properties": {"serviceAccount": {"type": "string"}, "secrets": {"type": "array", "items": {"type": "string"}}}}
   # Each service logs in with its pod's projected token, as role `<release>-<app id>`, whose policy reads that service's
   # secrets alone. The roles and policies render in `<release>-secret-store-identities`: the development store's seed
   # writes them, and a platform store's operator creates them.
