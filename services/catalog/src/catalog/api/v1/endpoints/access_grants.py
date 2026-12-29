@@ -6,6 +6,7 @@ check its own caller, or it is open to everybody signed in.
 
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager, nullcontext
+from functools import partial
 from typing import Annotated, Final, Literal
 
 from fastapi import APIRouter, Depends, Request
@@ -23,7 +24,7 @@ from catalog.api.security import actor_of
 from catalog.core.identifiers import parse_identifier
 from catalog.schemas import AccessGrantRequest, AccessGrantResponse
 from catalog.services import trash_doors
-from catalog.services.row_holds import GrantedTuple, standing_while_granted
+from catalog.services.row_holds import GrantedTuple, HeldRow, standing_while_granted
 from lakehouse.database import Database
 from lakehouse.governed import fga_ids, fga_model, fga_writes
 from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
@@ -102,10 +103,17 @@ class _AccessTarget(BaseModel):
 type _Hold = Callable[[GrantedTuple], AbstractAsyncContextManager[None]]
 
 
-async def _grant_access(
-    context: AuthzContext, *, announcer: Announcer, resolver: Resolver, target: _AccessTarget, hold: _Hold | None = None
-) -> AccessGrantResponse:
-    """Grant one relation, writing its tuple inside `hold` where the object has a row to hold.
+def _held_on(target: _AccessTarget) -> HeldRow | None:
+    """The row of the project or warehouse a grant is on, so that a delete of it finds the grant."""
+    match target.fga_type:
+        case "project" | "warehouse" as kind:
+            return HeldRow(kind=kind, id=target.id)
+        case _:
+            return None
+
+
+async def _grant_access(context: AuthzContext, *, announcer: Announcer, resolver: Resolver, database: Database, target: _AccessTarget) -> AccessGrantResponse:
+    """Grant one relation, holding the row of the project or warehouse it is on until its tuple is written.
 
     Raises:
         InvalidInputError: The subject is a principal under an idp id no configured issuer names.
@@ -118,7 +126,7 @@ async def _grant_access(
         target=target,
         change=_GRANT,
         store=fga_writes.write_tuples,  # noqa: TID251
-        hold=hold,
+        hold=partial(standing_while_granted, database, on=_held_on(target)),
     )
 
 
@@ -317,7 +325,7 @@ class _Ledger(BaseModel):
 
 
 async def _stored(granted: GrantedTuple, change: _AccessChange, *, store: fga_writes.TupleStore, ledger: _Ledger | None, hold: _Hold | None) -> None:
-    """Write or delete the tuple inside its object's hold, and keep the declaring identity's record of it.
+    """Write or delete the tuple inside `hold`, and keep the declaring identity's record of it.
 
     The record is written before a tuple that identity grants and removed after one it revokes. Anybody else's revoke of
     a recorded relation drops the record too.
@@ -342,7 +350,7 @@ async def _stored(granted: GrantedTuple, change: _AccessChange, *, store: fga_wr
 
 @table_router.post("/{id}/access/grant")
 async def grant_table_access(
-    *, id: str, context: AuthzContextDep, announcer: AnnouncerDep, resolver: ResolverDep, body: AccessGrantRequest
+    *, id: str, context: AuthzContextDep, announcer: AnnouncerDep, resolver: ResolverDep, database: DatabaseDep, body: AccessGrantRequest
 ) -> AccessGrantResponse:
     """Grant one relation on the table to a user or to a role's assignees.
 
@@ -353,7 +361,8 @@ async def grant_table_access(
     the caller cannot see, or 403 (code 15) where the caller sees nothing above it, 406 where authorization is off, and
     503 when the authorization service does not answer. A repeat answers `changed: false`. Announced as `grant_added`.
     """
-    return await _grant_access(context, announcer=announcer, resolver=resolver, target=_AccessTarget(fga_type="table", id=id, body=body))
+    target = _AccessTarget(fga_type="table", id=id, body=body)
+    return await _grant_access(context, announcer=announcer, resolver=resolver, database=database, target=target)
 
 
 @table_router.post("/{id}/access/revoke")
@@ -401,9 +410,8 @@ async def grant_namespace_access(
     nothing above it and does not apply git's declaration, 406 where authorization is off, and 503 when the authorization
     service does not answer. A repeat answers `changed: false`. Announced as `grant_added`.
     """
-    return await _grant_access(
-        context, announcer=announcer, resolver=resolver, target=_AccessTarget(fga_type="namespace", id=id, body=body, ledger=database, declaring=declaring)
-    )
+    target = _AccessTarget(fga_type="namespace", id=id, body=body, ledger=database, declaring=declaring)
+    return await _grant_access(context, announcer=announcer, resolver=resolver, database=database, target=target)
 
 
 @warehouse_router.post("/{id}/access/grant", dependencies=[Depends(require_warehouse_grant)])
@@ -429,17 +437,8 @@ async def grant_warehouse_access(
     declaration), 409 (code 14) once its deletion has started, 406 where authorization is off, and 503 when the
     authorization service does not answer. A repeat answers `changed: false`. Announced as `grant_added`.
     """
-
-    def hold(granted: GrantedTuple) -> AbstractAsyncContextManager[None]:
-        return standing_while_granted(database, kind="warehouse", object_id=id, granted=granted)
-
-    return await _grant_access(
-        context,
-        announcer=announcer,
-        resolver=resolver,
-        target=_AccessTarget(fga_type="warehouse", id=id, body=body, ledger=database, declaring=declaring),
-        hold=hold,
-    )
+    target = _AccessTarget(fga_type="warehouse", id=id, body=body, ledger=database, declaring=declaring)
+    return await _grant_access(context, announcer=announcer, resolver=resolver, database=database, target=target)
 
 
 @warehouse_router.post("/{id}/access/revoke", dependencies=[Depends(require_warehouse_revoke)])
@@ -490,17 +489,8 @@ async def grant_project_access(
     (code 14) once its deletion has started, 406 where authorization is off, and 503 when the authorization service does
     not answer. A repeat answers `changed: false`. Announced as `grant_added`.
     """
-
-    def hold(granted: GrantedTuple) -> AbstractAsyncContextManager[None]:
-        return standing_while_granted(database, kind="project", object_id=id, granted=granted)
-
-    return await _grant_access(
-        context,
-        announcer=announcer,
-        resolver=resolver,
-        target=_AccessTarget(fga_type="project", id=id, body=body, ledger=database, declaring=declaring),
-        hold=hold,
-    )
+    target = _AccessTarget(fga_type="project", id=id, body=body, ledger=database, declaring=declaring)
+    return await _grant_access(context, announcer=announcer, resolver=resolver, database=database, target=target)
 
 
 @project_router.post("/{id}/access/revoke", dependencies=[Depends(require_project_revoke)])
@@ -560,7 +550,7 @@ async def revoke_namespace_access(
 
 @classification_router.post("/{id}/access/grant")
 async def grant_classification_access(
-    *, id: str, context: AuthzContextDep, announcer: AnnouncerDep, resolver: ResolverDep, body: AccessGrantRequest
+    *, id: str, context: AuthzContextDep, announcer: AnnouncerDep, resolver: ResolverDep, database: DatabaseDep, body: AccessGrantRequest
 ) -> AccessGrantResponse:
     """Let a user or a role's assignees apply this classification label (`apply`), or grant it on (`pass_grants`).
 
@@ -571,7 +561,8 @@ async def grant_classification_access(
     authorization is off, and 503 when the authorization service does not answer. A repeat answers `changed: false`.
     Announced as `grant_added`.
     """
-    return await _grant_access(context, announcer=announcer, resolver=resolver, target=_AccessTarget(fga_type="classification", id=id, body=body))
+    target = _AccessTarget(fga_type="classification", id=id, body=body)
+    return await _grant_access(context, announcer=announcer, resolver=resolver, database=database, target=target)
 
 
 @classification_router.post("/{id}/access/revoke")

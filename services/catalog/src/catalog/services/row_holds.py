@@ -32,6 +32,15 @@ log = logging.getLogger(__name__)
 type HeldKind = Literal["project", "warehouse"]
 
 
+class HeldRow(BaseModel):
+    """The row a grant holds until its tuple is written."""
+
+    model_config = ConfigDict(frozen=True)
+
+    kind: HeldKind
+    id: str
+
+
 class GrantedTuple(BaseModel):
     """The tuple a grant writes, and who writes it."""
 
@@ -127,13 +136,18 @@ class AttemptTakenOverError(ConcurrentModificationError):
 
 
 @asynccontextmanager
-async def standing_while_granted(database: Database, *, kind: HeldKind, object_id: str, granted: GrantedTuple) -> AsyncGenerator[None]:
-    """Hold the object's row for the block that writes the tuple.
+async def standing_while_granted(database: Database, granted: GrantedTuple, *, on: HeldRow | None = None) -> AsyncGenerator[None]:
+    """Hold the row of the object a grant is on for the block that writes its tuple.
 
     The lock can be lost with its connection before the tuple is written. The grant is then kept if the same object still
     exists and is not being deleted. Otherwise it fails and the tuple is deleted again, unless the store already held it
     before this grant. Two cases are not repaired: an identical grant made in between is deleted too, and a time-limited
     grant that this one replaced is not restored.
+
+    Args:
+        database: The catalog's database.
+        granted: The tuple the block writes.
+        on: The project or warehouse the grant is on. `None` where it is on something without a row to hold.
 
     Raises:
         ProjectNotFoundError: There is no such project. Nothing was granted.
@@ -141,55 +155,57 @@ async def standing_while_granted(database: Database, *, kind: HeldKind, object_i
         ConcurrentModificationError: The object is being deleted. Nothing was granted.
         ServiceUnavailableError: OpenFGA did not answer. Nothing was granted.
     """
-    rows = _ROWS[kind]
+    if on is None:
+        yield
+        return
     since: datetime | None = None
     fresh = block_done = False
     try:
-        async with database.writing() as session, waiting_at_most(session, what=f"{kind} {object_id!r}"):
-            since = await _held_since(session, kind=kind, object_id=object_id)
+        async with database.writing() as session, waiting_at_most(session, what=f"{on.kind} {on.id!r}"):
+            since = await _held_since(session, on)
             fresh = not await granted.held()
             yield
             block_done = True
     except BaseException as exc:
         if not block_done:
             raise
-        if await _still_held(database, rows, object_id, held=since):
+        if await _still_held(database, on, held=since):
             if not isinstance(exc, Exception):
                 raise
-            log.warning("grant_hold_ended_early", extra={"kind": kind, "object": object_id, "error": said(exc)})
+            log.warning("grant_hold_ended_early", extra={"object": granted.tuple.object, "error": said(exc)})
             return
         if fresh:
-            await _taken_back(granted, kind=kind, object_id=object_id)
+            await _taken_back(granted)
         raise
 
 
-async def _held_since(session: AsyncSession, *, kind: HeldKind, object_id: str) -> datetime:
-    """Lock the object's row and return when the object was created, which tells it from a later one of the same id."""
-    rows = _ROWS[kind]
-    held = await rows.hold_while_granted(session, object_id)
+async def _held_since(session: AsyncSession, row: HeldRow) -> datetime:
+    """Lock the row and return when its object was created, which tells it from a later one of the same id."""
+    rows = _ROWS[row.kind]
+    held = await rows.hold_while_granted(session, row.id)
     if held is not None:
         return held
-    if not await rows.stands(session, object_id):
-        raise rows.absent(f"{kind} not found: {object_id}")
-    raise ConcurrentModificationError(f"{kind} {object_id!r} is being deleted; nothing was granted")
+    if await rows.stands(session, row.id):
+        raise ConcurrentModificationError(f"{row.kind} {row.id!r} is being deleted; nothing was granted")
+    raise rows.absent(f"{row.kind} not found: {row.id}")
 
 
-async def _still_held(database: Database, rows: _Rows, object_id: str, *, held: datetime | None) -> bool:
+async def _still_held(database: Database, row: HeldRow, *, held: datetime | None) -> bool:
     """Whether the same object still exists and is not being deleted. False where that cannot be read."""
     try:
         async with database.reading() as session:
-            return await rows.standing_since(session, object_id) == held
+            return await _ROWS[row.kind].standing_since(session, row.id) == held
     except Exception as exc:  # noqa: BLE001 — a delete may have missed the tuple, so an unread row counts as not held
-        log.warning("grant_hold_unread", extra={"object": object_id, "error": said(exc)})
+        log.warning("grant_hold_unread", extra={"object": f"{row.kind}:{row.id}", "error": said(exc)})
         return False
 
 
-async def _taken_back(granted: GrantedTuple, *, kind: HeldKind, object_id: str) -> None:
+async def _taken_back(granted: GrantedTuple) -> None:
     """Delete the tuple a grant wrote. A failure is logged, since the caller is told of the grant's own failure."""
     try:
         await granted.take_back()
     except Exception as exc:  # noqa: BLE001 — the grant's own failure is raised
-        log.error("grant_not_taken_back", extra={"kind": kind, "object": object_id, "error": said(exc)})
+        log.error("grant_not_taken_back", extra={"object": granted.tuple.object, "error": said(exc)})
 
 
 class DeleteRun(BaseModel):

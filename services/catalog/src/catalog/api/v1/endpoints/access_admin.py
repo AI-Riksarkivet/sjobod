@@ -8,7 +8,7 @@ import asyncio
 import logging
 import uuid
 from collections.abc import Sequence
-from contextlib import AbstractAsyncContextManager, nullcontext
+from contextlib import nullcontext
 from functools import lru_cache, partial
 from typing import Annotated, Final, Literal
 
@@ -55,7 +55,7 @@ from catalog.schemas import (
 )
 from catalog.services import declaration, object_names, principals, roles, scoped_grants, subject_tuples
 from catalog.services.announcement_intents import Announcement, ControlMessage, PrincipalRecorded
-from catalog.services.row_holds import GrantedTuple, standing_while_granted
+from catalog.services.row_holds import GrantedTuple, HeldRow, standing_while_granted
 from lakehouse.database import Database
 from lakehouse.events.control_events import CatalogControlEvent
 from lakehouse.governed import fga_ids, fga_model, fga_reads, fga_writes
@@ -371,17 +371,13 @@ _WRITE = _TupleChange(evaluated=True, event=AuditAction.ACCESS_TUPLE_WRITE, acti
 _DELETE = _TupleChange(evaluated=False, event=AuditAction.ACCESS_TUPLE_DELETE, action="grant_revoked", door="access_tuple_delete")
 
 
-def _hold(database: Database, granted: GrantedTuple) -> AbstractAsyncContextManager[None]:
-    """The hold on a project's or a warehouse's row that a tuple on it is written inside.
-
-    A delete of the object then finds the tuple. The estate's own warehouse has no row and is never deleted.
-    """
-    kind, _, object_id = granted.tuple.object.partition(":")
-    if kind == "project":
-        return standing_while_granted(database, kind="project", object_id=object_id, granted=granted)
-    if kind == "warehouse" and granted.tuple.object != FgaSettings.fga_default_warehouse_object:
-        return standing_while_granted(database, kind="warehouse", object_id=object_id, granted=granted)
-    return nullcontext()
+def _held_on(obj: str) -> HeldRow | None:
+    """The row of the project or warehouse a tuple is on. The estate's own warehouse has none and is never deleted."""
+    match obj.split(":", 1):
+        case ["project" | "warehouse" as kind, object_id] if obj != FgaSettings.fga_default_warehouse_object:
+            return HeldRow(kind=kind, id=object_id)
+        case _:
+            return None
 
 
 async def _change_tuple(
@@ -413,7 +409,7 @@ async def _change_tuple(
             if change is _WRITE and await fga_writes.is_stored(client, tup):
                 audit(change.event, AuditOutcome.SUCCESS, subject=actor, resource=tup.object, grantee=tup.user, relation=tup.relation, changed="nothing")
                 return _as_access_tuple(tup)
-            async with nullcontext() if held_in is None else _hold(held_in, granted):
+            async with nullcontext() if held_in is None else standing_while_granted(held_in, granted, on=_held_on(tup.object)):
                 stored = await store(client, [tup], actor=actor, origin="admin_api")
         except ServiceUnavailableError:
             # `store` audits its own success, but not its failure.

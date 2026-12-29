@@ -12,6 +12,7 @@ from unfiled_announcer import unfiled
 from catalog.api.authz.context import AuthzContext
 from catalog.api.v1.endpoints import access, access_grants
 from catalog.services.owed_control import NoControl
+from lakehouse.database import Database
 from lakehouse.governed import fga_reads, fga_writes
 from lakehouse.governed.audit import AUDIT_LOGGER, AuditOutcome
 from lakehouse.naming import UUID_PROPERTY
@@ -59,6 +60,8 @@ def _run(
             AuthzContext(client=client, settings=settings, token=token),
             announcer=unfiled(NoControl()),
             resolver=NamedResolver(),
+            # A grant on a table to a person names nothing whose row it holds.
+            database=cast(Database, object()),
             target=access_grants._AccessTarget(fga_type=fga_type, id=ident, body=body),
         )
     )
