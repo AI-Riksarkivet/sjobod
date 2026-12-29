@@ -69,6 +69,10 @@ SCHEMA: Final = "sjobod"
 #: How long opening one connection may take. A request waits for a connection under the pool's own acquire timeout.
 _CONNECT_TIMEOUT_SECONDS: Final = 5
 
+#: The formats psycopg reads and writes values in. The server's defaults are its administrator's choice: under another one
+#: a read or a write fails, or an empty entry of a list is stored as the text `NULL`.
+_SESSION_FORMATS: Final = "-c TimeZone=UTC -c client_encoding=UTF8 -c DateStyle=ISO -c IntervalStyle=postgres -c array_nulls=on"
+
 #: What the readiness check's connection appends to the application name.
 _HEALTH_SUFFIX: Final = "-health"
 #: What a held lock's connection appends to the application name.
@@ -682,7 +686,8 @@ async def _connect(address: DatabaseAddress, credential: DatabaseCredential, *, 
         application_name=application_name,
         # The server probes the client in the same way, so a client that vanishes loses its locks in about a minute.
         options=(
-            f"-c TimeZone=UTC -c role={address.database_role} -c idle_in_transaction_session_timeout={address.database_idle_in_transaction_timeout_seconds}s "
+            f"{_SESSION_FORMATS} -c role={address.database_role} "
+            f"-c idle_in_transaction_session_timeout={address.database_idle_in_transaction_timeout_seconds}s "
             f"-c statement_timeout={address.database_statement_timeout_seconds}s "
             f"-c tcp_keepalives_idle=30 -c tcp_keepalives_interval=10 -c tcp_keepalives_count=3 -c tcp_user_timeout=60000 {session}"
         ).strip(),
