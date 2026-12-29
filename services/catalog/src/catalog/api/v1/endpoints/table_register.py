@@ -103,7 +103,6 @@ async def register_table(
     body.location = table_bases.require_registrable_location(
         body.location,
         root=root,
-        control_root=context.settings.registry_root,
         # Of every warehouse: a credential for a table registered inside an approved location would open the files other
         # tables keep there.
         configured=[*context.settings.external_blob_base_list, *registration_context.data_allowlist],

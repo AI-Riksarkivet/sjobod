@@ -100,7 +100,7 @@ def requested_external_blob_base(
     return base
 
 
-def require_registrable_location(location: str | None, *, root: str, control_root: str, configured: Sequence[str]) -> str:
+def require_registrable_location(location: str | None, *, root: str, configured: Sequence[str]) -> str:
     """The location a register names, relative to the namespace `root`, refused when its path alone breaks a rule.
 
     Each segment is judged percent-decoded once, so an escape hides nothing:
@@ -111,7 +111,6 @@ def require_registrable_location(location: str | None, *, root: str, control_roo
     - No segment holds `*` or `${`, which would widen every credential vended for the table.
     - No segment begins with `_`, as every control prefix does.
     - The first segment is not a uuid, since the catalog lays out the tables it makes in such directories.
-    - It neither equals nor contains `control_root`. It may lie under it, as every table does where the two roots are one.
     - It overlaps no `configured` base. A table containing one could write the bytes its pointers name, and a table
       beneath one could be read through every table that registers the base.
 
@@ -143,8 +142,6 @@ def require_registrable_location(location: str | None, *, root: str, control_roo
             f"register location {stated!r} is in a uuid directory directly under the namespace root, where the catalog lays out the tables it makes"
         )
     absolute = f"{root.rstrip('/')}/{relative}"
-    if location_within(absolute, control_root):
-        raise InvalidInputError(f"register location {stated!r} contains the catalog's control root")
     for base in configured:
         if location_within(absolute, base) or location_within(base, absolute):
             raise InvalidInputError(f"register location {stated!r} overlaps a configured base, which every vended credential may read")
