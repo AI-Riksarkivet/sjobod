@@ -12,6 +12,7 @@ import uuid
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from types import ModuleType
 from typing import Any, LiteralString, NoReturn, cast, override
 
 import psycopg
@@ -26,12 +27,12 @@ from lakehouse.governed.fga_ids import user_object
 from lakehouse.naming import UUID_PROPERTY
 from lakehouse.process.correlation import continuing
 from maintenance.core.config import get_settings as maintenance_settings
-from maintenance.services import trash_release
+from maintenance.services import purge, trash_release
 from maintenance.services.arrival import Arrivals
 from maintenance.services.credentials import MaintenanceDenied
 from maintenance.services.queue import TaskQueue
 from maintenance.services.queue_wire import Task
-from maintenance.services.trash_task import run_trash_task
+from maintenance.services.trash_task import TrashUnreadableError, run_trash_task
 from tests import seeding
 from tests.catalog_sessions import until_waiting_on_a_lock
 from tests.control_emitter_double import ControlEmitterDouble
@@ -598,6 +599,26 @@ def test_a_trash_task_that_cannot_release_its_drop_yet_is_held_for_another_try(
     ((held, at),) = queue.held
     assert (held.uuid, held.location) == (dropped, location)
     assert at > started, "the next try is due before this one"
+
+
+@pytest.mark.parametrize("step", [pytest.param(trash_release, id="the-release"), pytest.param(purge, id="the-purge")])
+def test_a_trash_task_that_cannot_read_what_decides_fails_so_that_the_queue_hands_it_out_again(
+    estate: _Estate, maintenance_database: Database, monkeypatch: pytest.MonkeyPatch, step: ModuleType
+) -> None:
+    hot = estate.warehouse(f"wh-{uuid.uuid4().hex[:6]}", "raw", {"mode": "hard"})
+    destroyed = estate.create_table(f"{hot}$t")
+    location = estate.location(f"{hot}$t")
+    estate.post(f"/v1/table/{hot}$t/drop")
+
+    def _unreadable(*_args: object) -> NoReturn:
+        raise ConnectionError("the store does not answer")
+
+    monkeypatch.setattr(step, "liveness_across", _unreadable)
+
+    with pytest.raises(TrashUnreadableError, match="the store does not answer"):
+        residue_task.run_once(estate.catalog, maintenance_database, destroyed, maintenance_settings())
+
+    assert estate.record(destroyed) is not None and estate.objects_at(location)
 
 
 @pytest.fixture
