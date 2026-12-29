@@ -350,8 +350,9 @@ async def delete_role(
     Requires `can_delete` on the role, and `can_grant_admin` on each project the role makes people admins of. A role git
     declares is deleted only by the identity that applies the declaration, with 403 for others who could otherwise delete
     it. Refused with 404 when the role does not exist or the caller may not delete it, and with 409 (code 14), before
-    anything is revoked, when a project would be left without an admin. A delete that fails part-way may have revoked some
-    of the grants; the role is still listed, and deleting it again finishes the work.
+    anything is revoked, when a project would be left without an admin or a grant that names the role is still being
+    written. A delete that fails part-way may have revoked some of the grants; the role is still listed, and deleting it
+    again finishes the work.
     """
     wired, role = await _changeable_role(context=context, database=database, project_id=project_id, role_id=role_id, relation="can_delete")
     actor, announced = caller_subject(context.token), actor_of(context.token)
@@ -430,7 +431,7 @@ async def assign_role(
     access, or when git declares the role and the caller is not the identity that applies the declaration; with 400 when the
     assignee is neither a person nor another role of the project, when git declares this role but not that one, and when the
     roles would contain each other or be nested too deep; and with 409 (code 14) when the project's admins changed during the
-    call: send it again.
+    call or one of the roles is being deleted: send it again.
     """
     grantee = grant_authority.recorded_grantee(body.user)
     wired, role = await _changeable_role(

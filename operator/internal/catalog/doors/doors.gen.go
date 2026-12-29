@@ -1837,8 +1837,9 @@ type ClientInterface interface {
 	// Requires `can_delete` on the role, and `can_grant_admin` on each project the role makes people admins of. A role git
 	// declares is deleted only by the identity that applies the declaration, with 403 for others who could otherwise delete
 	// it. Refused with 404 when the role does not exist or the caller may not delete it, and with 409 (code 14), before
-	// anything is revoked, when a project would be left without an admin. A delete that fails part-way may have revoked some
-	// of the grants; the role is still listed, and deleting it again finishes the work.
+	// anything is revoked, when a project would be left without an admin or a grant that names the role is still being
+	// written. A delete that fails part-way may have revoked some of the grants; the role is still listed, and deleting it
+	// again finishes the work.
 	//
 	// Corresponds with DELETE /management/v1/projects/{project_id}/roles/{role_id} (the `DeleteRole` operationId).
 	DeleteRole(ctx context.Context, projectId string, roleId openapi_types.UUID, params *DeleteRoleParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -1894,7 +1895,7 @@ type ClientInterface interface {
 	// access, or when git declares the role and the caller is not the identity that applies the declaration; with 400 when the
 	// assignee is neither a person nor another role of the project, when git declares this role but not that one, and when the
 	// roles would contain each other or be nested too deep; and with 409 (code 14) when the project's admins changed during the
-	// call: send it again.
+	// call or one of the roles is being deleted: send it again.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -1915,7 +1916,7 @@ type ClientInterface interface {
 	// access, or when git declares the role and the caller is not the identity that applies the declaration; with 400 when the
 	// assignee is neither a person nor another role of the project, when git declares this role but not that one, and when the
 	// roles would contain each other or be nested too deep; and with 409 (code 14) when the project's admins changed during the
-	// call: send it again.
+	// call or one of the roles is being deleted: send it again.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -2987,8 +2988,9 @@ func (c *Client) CreateRole(ctx context.Context, projectId string, params *Creat
 // Requires `can_delete` on the role, and `can_grant_admin` on each project the role makes people admins of. A role git
 // declares is deleted only by the identity that applies the declaration, with 403 for others who could otherwise delete
 // it. Refused with 404 when the role does not exist or the caller may not delete it, and with 409 (code 14), before
-// anything is revoked, when a project would be left without an admin. A delete that fails part-way may have revoked some
-// of the grants; the role is still listed, and deleting it again finishes the work.
+// anything is revoked, when a project would be left without an admin or a grant that names the role is still being
+// written. A delete that fails part-way may have revoked some of the grants; the role is still listed, and deleting it
+// again finishes the work.
 //
 // Corresponds with DELETE /management/v1/projects/{project_id}/roles/{role_id} (the `DeleteRole` operationId).
 func (c *Client) DeleteRole(ctx context.Context, projectId string, roleId openapi_types.UUID, params *DeleteRoleParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -3084,7 +3086,7 @@ func (c *Client) UnassignRole(ctx context.Context, projectId string, roleId open
 // access, or when git declares the role and the caller is not the identity that applies the declaration; with 400 when the
 // assignee is neither a person nor another role of the project, when git declares this role but not that one, and when the
 // roles would contain each other or be nested too deep; and with 409 (code 14) when the project's admins changed during the
-// call: send it again.
+// call or one of the roles is being deleted: send it again.
 //
 // Takes any type of body and a specified content type.
 //
@@ -3115,7 +3117,7 @@ func (c *Client) AssignRoleWithBody(ctx context.Context, projectId string, roleI
 // access, or when git declares the role and the caller is not the identity that applies the declaration; with 400 when the
 // assignee is neither a person nor another role of the project, when git declares this role but not that one, and when the
 // roles would contain each other or be nested too deep; and with 409 (code 14) when the project's admins changed during the
-// call: send it again.
+// call or one of the roles is being deleted: send it again.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -6623,8 +6625,9 @@ type ClientWithResponsesInterface interface {
 	// Requires `can_delete` on the role, and `can_grant_admin` on each project the role makes people admins of. A role git
 	// declares is deleted only by the identity that applies the declaration, with 403 for others who could otherwise delete
 	// it. Refused with 404 when the role does not exist or the caller may not delete it, and with 409 (code 14), before
-	// anything is revoked, when a project would be left without an admin. A delete that fails part-way may have revoked some
-	// of the grants; the role is still listed, and deleting it again finishes the work.
+	// anything is revoked, when a project would be left without an admin or a grant that names the role is still being
+	// written. A delete that fails part-way may have revoked some of the grants; the role is still listed, and deleting it
+	// again finishes the work.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -6684,7 +6687,7 @@ type ClientWithResponsesInterface interface {
 	// access, or when git declares the role and the caller is not the identity that applies the declaration; with 400 when the
 	// assignee is neither a person nor another role of the project, when git declares this role but not that one, and when the
 	// roles would contain each other or be nested too deep; and with 409 (code 14) when the project's admins changed during the
-	// call: send it again.
+	// call or one of the roles is being deleted: send it again.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -6705,7 +6708,7 @@ type ClientWithResponsesInterface interface {
 	// access, or when git declares the role and the caller is not the identity that applies the declaration; with 400 when the
 	// assignee is neither a person nor another role of the project, when git declares this role but not that one, and when the
 	// roles would contain each other or be nested too deep; and with 409 (code 14) when the project's admins changed during the
-	// call: send it again.
+	// call or one of the roles is being deleted: send it again.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -10119,8 +10122,9 @@ func (c *ClientWithResponses) CreateRoleWithResponse(ctx context.Context, projec
 // Requires `can_delete` on the role, and `can_grant_admin` on each project the role makes people admins of. A role git
 // declares is deleted only by the identity that applies the declaration, with 403 for others who could otherwise delete
 // it. Refused with 404 when the role does not exist or the caller may not delete it, and with 409 (code 14), before
-// anything is revoked, when a project would be left without an admin. A delete that fails part-way may have revoked some
-// of the grants; the role is still listed, and deleting it again finishes the work.
+// anything is revoked, when a project would be left without an admin or a grant that names the role is still being
+// written. A delete that fails part-way may have revoked some of the grants; the role is still listed, and deleting it
+// again finishes the work.
 //
 // Returns a wrapper object for the known response body format(s).
 //
@@ -10204,7 +10208,7 @@ func (c *ClientWithResponses) UnassignRoleWithResponse(ctx context.Context, proj
 // access, or when git declares the role and the caller is not the identity that applies the declaration; with 400 when the
 // assignee is neither a person nor another role of the project, when git declares this role but not that one, and when the
 // roles would contain each other or be nested too deep; and with 409 (code 14) when the project's admins changed during the
-// call: send it again.
+// call or one of the roles is being deleted: send it again.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -10231,7 +10235,7 @@ func (c *ClientWithResponses) AssignRoleWithBodyWithResponse(ctx context.Context
 // access, or when git declares the role and the caller is not the identity that applies the declaration; with 400 when the
 // assignee is neither a person nor another role of the project, when git declares this role but not that one, and when the
 // roles would contain each other or be nested too deep; and with 409 (code 14) when the project's admins changed during the
-// call: send it again.
+// call or one of the roles is being deleted: send it again.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
