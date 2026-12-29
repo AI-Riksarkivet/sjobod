@@ -50,9 +50,9 @@ def stands_as_read(database: Database, held: TableRow) -> bool:
     return rows.get(held.path) == held
 
 
-def claimed_location(control_root: str, row: TableRow) -> str:
-    """The URI of a row's table. The row keeps only the decoded key; the store is the control root's."""
-    return key_uri(store_of(control_root), row.path)
+def claimed_location(catalog_root: str, row: TableRow) -> str:
+    """The URI of a row's table. The row keeps only the decoded key; the store is the catalog root's."""
+    return key_uri(store_of(catalog_root), row.path)
 
 
 class TableIds(BaseModel):

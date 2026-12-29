@@ -685,7 +685,7 @@ def read_for(location: str, held: TableRow, settings: MaintenanceSettings, *, da
     policy is kept under are missing, the readings come back without `owners`, and `name_dataset` refuses each dataset.
     """
     options = settings.storage_options()
-    root = f"s3://{split_s3_uri(location)[0]}" if on_s3(location) else settings.resolved_control_root
+    root = f"s3://{split_s3_uri(location)[0]}" if on_s3(location) else settings.catalog_root
     ids = table_ids_of(root, options, segments=held.segments)
     if ids is None:
         return None

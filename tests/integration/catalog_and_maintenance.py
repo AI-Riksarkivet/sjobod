@@ -96,7 +96,6 @@ def catalog_and_maintenance(
         "MAINTENANCE_S3_ACCESS_KEY_ID": "test",
         "MAINTENANCE_S3_SECRET_ACCESS_KEY": "test",
         "MAINTENANCE_S3_BUCKET": bucket,
-        "MAINTENANCE_CONTROL_ROOT": f"s3://{bucket}",
         **governed_env,
         **env,
     }.items():

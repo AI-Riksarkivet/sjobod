@@ -84,7 +84,6 @@ class _Estate:
                 "s3_access_key_id": "test",
                 "s3_secret_access_key": "test",
                 "s3_bucket": self.root.removeprefix("s3://"),
-                "control_root": self.root,
                 "min_versions_to_expire": 1,
                 "catalog_url": CATALOG_URL,
             }

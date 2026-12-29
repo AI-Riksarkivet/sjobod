@@ -516,7 +516,7 @@ def test_a_trash_task_the_purge_refuses_holds_itself_for_a_wait_that_doubles(
     assert created.status_code == 200, created.text
     table_uuid = _uuid(moto_client, f"{namespace}$t")
     assert moto_client.post(f"/v1/table/{namespace}$t/drop?purge=true", json={}).status_code == 200
-    elsewhere = residue_task.settings_on(moto_endpoint, f"elsewhere-{uuid.uuid4().hex[:8]}", control_root=f"s3://{BUCKET}")
+    elsewhere = residue_task.settings_on(moto_endpoint, f"elsewhere-{uuid.uuid4().hex[:8]}")
     waits = []
 
     for _ in range(2):

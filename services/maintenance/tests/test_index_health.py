@@ -86,7 +86,7 @@ def test_an_index_whose_describe_fails_decides_nothing_and_its_due_record_stays(
     """A store that did not answer says nothing about the index, so it must not read as "no index is due"."""
     uri = _indexed(tmp_path)
     lance.write_dataset(pa.table({"id": pa.array(range(200, 260), pa.int64())}), uri, mode="append")
-    settings = MaintenanceSettings(s3_bucket="lance-catalog", s3_secret_access_key=SecretStr("unit"), control_root=f"file://{tmp_path / 'control'}")
+    settings = MaintenanceSettings(s3_bucket="lance-catalog", s3_secret_access_key=SecretStr("unit"))
     question = DueQuestion(table="db$t", uuid="5c1f9e3a-7b2d-4e6f-8a0c-1d3b5e7f9a2c", location=uri, compact_enabled=False)
     seeding.put_table(catalog_database.url, question.uuid, name=question.table, location=uri)
     assert refresh_due(question, settings, database=maintenance_database, now=datetime.now(UTC)) == "due"

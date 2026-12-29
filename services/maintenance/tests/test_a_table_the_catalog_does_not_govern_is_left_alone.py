@@ -180,9 +180,8 @@ def test_a_refused_table_is_parked_only_while_it_stands_as_its_pass_read_it(  # 
         answered = catalog.post(request.url.raw_path.decode(), content=request.content, headers={"content-type": "application/json"})
         return httpx.Response(answered.status_code, content=answered.content, headers={"content-type": answered.headers["content-type"]})
 
-    settings = MaintenanceSettings.model_validate(
-        {"s3_bucket": "lake", "catalog_url": CATALOG, "min_versions_to_expire": 1, "control_root": str(tmp_path / "catalog")}
-    )
+    settings = MaintenanceSettings.model_validate({"s3_bucket": "lake", "catalog_url": CATALOG, "min_versions_to_expire": 1})
+    monkeypatch.setattr(MaintenanceSettings, "catalog_root", str(tmp_path / "catalog"))
     monkeypatch.setattr(table_pass, "resolve_plan", lambda *_a, **_k: CLEANUP_EVERYTHING.model_copy())
     task, now = TableTask(uuid=row.uuid, location=uri), datetime.now(UTC)
     caplog.set_level("INFO", logger=table_pass.__name__)

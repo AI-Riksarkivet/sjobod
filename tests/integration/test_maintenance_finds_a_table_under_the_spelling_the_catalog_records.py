@@ -201,7 +201,6 @@ def test_an_expired_record_reclaims_its_table_under_every_spelling_of_its_locati
             "s3_access_key_id": "test",
             "s3_secret_access_key": "test",
             "s3_bucket": estate.bucket,
-            "control_root": estate.root,
             "trash_purge_enabled": True,
             "catalog_url": CATALOG_URL,
         }

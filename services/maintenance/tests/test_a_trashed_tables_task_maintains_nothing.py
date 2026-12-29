@@ -35,10 +35,8 @@ def _dataset(path: Path) -> str:
 
 
 @pytest.fixture
-def settings(tmp_path: Path) -> MaintenanceSettings:
-    control = tmp_path / "control"
-    control.mkdir()
-    return MaintenanceSettings(MAINTENANCE_CONTROL_ROOT=str(control))
+def settings() -> MaintenanceSettings:
+    return MaintenanceSettings()
 
 
 def _governed(uri: str, table: str, database_url: str, monkeypatch: pytest.MonkeyPatch) -> TableTask:

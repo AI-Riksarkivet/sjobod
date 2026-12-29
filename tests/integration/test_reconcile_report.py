@@ -415,19 +415,18 @@ def test_a_full_run_changes_nothing_but_its_own_counts(stores: _Stores, tmp_path
     assert after == before
 
 
-def _settings_for_scan(tmp_path: Path) -> MaintenanceSettings:
+def _settings_for_scan() -> MaintenanceSettings:
     return MaintenanceSettings.model_validate(
         {
             "s3_endpoint": "",
             "s3_access_key_id": "x",
             "s3_secret_access_key": "x",
             "s3_bucket": "configured-bucket",
-            "control_root": f"file://{tmp_path}",
         }
     )
 
 
-def test_a_registry_only_bucket_is_scanned(tmp_path: Path) -> None:
+def test_a_registry_only_bucket_is_scanned() -> None:
     """A warehouse made through the catalog is in no configured list of buckets."""
     report = ReconcileReport(checked_at=datetime.now(UTC).isoformat())
     sources = Sources()
@@ -438,20 +437,20 @@ def test_a_registry_only_bucket_is_scanned(tmp_path: Path) -> None:
         seeding.warehouse({"id": "gone-wh", "bucket": "gone-bucket", "project": "gone", "status": "deactivated"}),
     ]
 
-    buckets = mod._scannable_buckets(report, _settings_for_scan(tmp_path), sources)
+    buckets = mod._scannable_buckets(report, _settings_for_scan(), sources)
 
     assert buckets[0] == "configured-bucket"
     assert set(buckets) == {"configured-bucket", "acme-bucket", "beta-bucket", "gone-bucket"}
     assert report.incomplete == []
 
 
-def test_an_unreadable_registry_is_reported_not_silently_narrowed(tmp_path: Path) -> None:
+def test_an_unreadable_registry_is_reported_not_silently_narrowed() -> None:
     """Only the configured bucket can be read then, and a count of zero would seem to speak for all of them."""
     report = ReconcileReport(checked_at=datetime.now(UTC).isoformat())
     sources = Sources()
     sources.warehouse_records_error = "control root unreachable"
 
-    buckets = mod._scannable_buckets(report, _settings_for_scan(tmp_path), sources)
+    buckets = mod._scannable_buckets(report, _settings_for_scan(), sources)
 
     assert buckets == ["configured-bucket"]
     assert [i.source for i in report.incomplete] == ["registry:warehouses"]
@@ -459,13 +458,13 @@ def test_an_unreadable_registry_is_reported_not_silently_narrowed(tmp_path: Path
     assert "control root unreachable" in report.incomplete[0].reason
 
 
-def test_a_registry_bucket_that_duplicates_the_configured_one_is_not_scanned_twice(tmp_path: Path) -> None:
+def test_a_registry_bucket_that_duplicates_the_configured_one_is_not_scanned_twice() -> None:
     """Every finding would be reported twice."""
     report = ReconcileReport(checked_at=datetime.now(UTC).isoformat())
     sources = Sources()
     sources.warehouse_records = [seeding.warehouse({"id": "w", "bucket": "configured-bucket", "project": "p"})]
 
-    assert mod._scannable_buckets(report, _settings_for_scan(tmp_path), sources) == ["configured-bucket"]
+    assert mod._scannable_buckets(report, _settings_for_scan(), sources) == ["configured-bucket"]
 
 
 def test_a_row_on_a_warehouse_root_that_names_another_warehouse_is_found(stores: _Stores, tmp_path: Path) -> None:

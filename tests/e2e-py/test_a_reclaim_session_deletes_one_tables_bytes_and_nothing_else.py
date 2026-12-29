@@ -70,7 +70,6 @@ class _Reclaim(BaseModel):
                 "s3_access_key_id": self.parent[0],
                 "s3_secret_access_key": self.parent[1],
                 "s3_bucket": self.control,
-                "control_root": f"s3://{self.control}",
                 "trash_purge_enabled": True,
                 "catalog_url": CATALOG,
             }

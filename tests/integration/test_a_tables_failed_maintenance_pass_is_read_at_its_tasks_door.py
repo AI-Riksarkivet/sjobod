@@ -96,7 +96,6 @@ class _Estate:
                 "s3_access_key_id": "test",
                 "s3_secret_access_key": "test",
                 "s3_bucket": bucket,
-                "control_root": f"s3://{bucket}",
                 "catalog_url": CATALOG_URL,
                 "bus": {"SJOBOD_BUS_URL": "nats://bus.test:4222", "SJOBOD_BUS_USER": "maintenance-worker"},
                 "min_versions_to_expire": 1,

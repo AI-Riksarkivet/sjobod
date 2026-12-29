@@ -354,7 +354,7 @@ async def _compare_stores(
     bucket_client: BucketLister | None,
 ) -> Reconciled:
     """Read every source once and build the report, without the walk's categories."""
-    resolved_namespace_root = namespace_root or f"s3://{settings.s3_bucket}"
+    resolved_namespace_root = namespace_root or settings.catalog_root
     storage_options = settings.storage_options()
     own_client: S3Client | None = None
     if bucket_client is None and on_s3(resolved_namespace_root):

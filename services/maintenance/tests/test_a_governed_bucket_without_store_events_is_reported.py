@@ -5,7 +5,6 @@ One bucket is configured, one sends events for deletes alone and holds two wareh
 
 import logging
 from collections.abc import Iterable, Sequence
-from pathlib import Path
 from typing import Any, cast
 
 import boto3
@@ -67,7 +66,6 @@ class _RefusingStore:
     ],
 )
 def test_the_audit_counts_each_governed_bucket_by_what_the_store_says_of_its_events(  # noqa: PLR0913 — the fixtures and the case
-    tmp_path: Path,
     moto_url: str,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -97,7 +95,6 @@ def test_the_audit_counts_each_governed_bucket_by_what_the_store_says_of_its_eve
             "MAINTENANCE_S3_ENDPOINT": moto_url,
             "MAINTENANCE_S3_ACCESS_KEY_ID": "test",
             "MAINTENANCE_S3_SECRET_ACCESS_KEY": SecretStr("test"),
-            "MAINTENANCE_CONTROL_ROOT": str(tmp_path),
             "MAINTENANCE_STORE_EVENTS_EXPECTED": expected,
         }
     )

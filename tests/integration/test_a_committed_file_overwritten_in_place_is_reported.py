@@ -139,7 +139,6 @@ class _Estate:
                 "s3_access_key_id": "test",
                 "s3_secret_access_key": "test",
                 "s3_bucket": self.bucket,
-                "control_root": f"s3://{self.bucket}",
                 "catalog_url": CATALOG_URL,
                 **extra,
             }

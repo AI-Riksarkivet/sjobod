@@ -1216,9 +1216,8 @@ class _StoreEvents:
     The worker ends an event it cannot handle on the third delivery, the last that the consumer allows.
     """
 
-    def __init__(self, fleet: _Fleet, control: Path, *, database_url: str, lane: Database) -> None:
+    def __init__(self, fleet: _Fleet, *, database_url: str, lane: Database) -> None:
         self.fleet = fleet
-        self.control = control
         self.database_url = database_url
         self.lane = lane
         self.handled: list[float] = []
@@ -1235,7 +1234,7 @@ class _StoreEvents:
 
     async def deliver(self, body: bytes) -> None:
         queue = await self.fleet.lane()
-        replica = StoreEvents(MaintenanceSettings(s3_bucket="b", control_root=str(self.control), commit_pass_delay_seconds=3600), queue, database=self.lane)
+        replica = StoreEvents(MaintenanceSettings(s3_bucket="b", commit_pass_delay_seconds=3600), queue, database=self.lane)
         loop = asyncio.get_running_loop()
 
         async def handle(event: bytes) -> int:
@@ -1299,13 +1298,11 @@ async def lane_database(
 
 @pytest_asyncio.fixture
 async def store_events(
-    fleet: _Fleet, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, postgres_database: PostgresDatabase, lane_database: Database
+    fleet: _Fleet, monkeypatch: pytest.MonkeyPatch, postgres_database: PostgresDatabase, lane_database: Database
 ) -> AsyncIterator[_StoreEvents]:
     # The real delay is random. With 6 s per delivery so far, the tests can tell which delivery a wait came after.
     monkeypatch.setattr(worker_queue, "redelivery_delay", lambda delivered: 6.0 * delivered)
-    control = tmp_path / "control"
-    control.mkdir()
-    made = _StoreEvents(fleet, control, database_url=postgres_database.url, lane=lane_database)
+    made = _StoreEvents(fleet, database_url=postgres_database.url, lane=lane_database)
     try:
         yield made
     finally:
@@ -1374,9 +1371,7 @@ class _Announcements(_StoreEvents):
 
     async def deliver(self, body: bytes) -> None:
         queue = await self.fleet.lane()
-        arrivals = Arrivals(
-            MaintenanceSettings(s3_bucket="b", control_root=str(self.control), commit_pass_delay_seconds=3600), queue, secrets=None, database=self.lane
-        )
+        arrivals = Arrivals(MaintenanceSettings(s3_bucket="b", commit_pass_delay_seconds=3600), queue, secrets=None, database=self.lane)
         loop = asyncio.get_running_loop()
 
         async def handle(announced: bytes) -> ArrivalOutcome:
@@ -1417,13 +1412,11 @@ class _Announcements(_StoreEvents):
 
 @pytest_asyncio.fixture
 async def announcements(
-    fleet: _Fleet, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, postgres_database: PostgresDatabase, lane_database: Database
+    fleet: _Fleet, monkeypatch: pytest.MonkeyPatch, postgres_database: PostgresDatabase, lane_database: Database
 ) -> AsyncIterator[_Announcements]:
     # The real delay is random. With 6 s per delivery so far, the test can tell which delivery a wait came after.
     monkeypatch.setattr(worker_queue, "redelivery_delay", lambda delivered: 6.0 * delivered)
-    control = tmp_path / "control"
-    control.mkdir()
-    made = _Announcements(fleet, control, database_url=postgres_database.url, lane=lane_database)
+    made = _Announcements(fleet, database_url=postgres_database.url, lane=lane_database)
     try:
         yield made
     finally:

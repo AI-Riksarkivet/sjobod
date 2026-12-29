@@ -313,4 +313,4 @@ async def _queued(
 
 def _held_tables(settings: MaintenanceStore, rows: list[table_rows.TableRow]) -> dict[str, str]:
     """Each table's location URI by its uuid."""
-    return {row.uuid: claimed_location(settings.resolved_control_root, row) for row in rows}
+    return {row.uuid: claimed_location(settings.catalog_root, row) for row in rows}

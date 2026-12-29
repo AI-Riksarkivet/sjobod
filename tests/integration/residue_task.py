@@ -36,14 +36,13 @@ class RecordingQueue:
         return True
 
 
-def settings_on(store_url: str, bucket: str, *, control_root: str | None = None) -> MaintenanceSettings:
+def settings_on(store_url: str, bucket: str) -> MaintenanceSettings:
     """Maintenance's settings for one bucket of the moto store at `store_url`."""
     return MaintenanceSettings(
         s3_bucket=bucket,
         s3_endpoint=store_url,
         s3_access_key_id="test",
         s3_secret_access_key=SecretStr("test"),
-        control_root=control_root or f"s3://{bucket}",
         catalog_url=CATALOG_URL,
     )
 

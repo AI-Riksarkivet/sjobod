@@ -63,9 +63,6 @@ class MaintenanceStore(StoreIdentitySettings):
     #: How many directories deep a bucket is walked to find datasets. A directory left unread at the limit makes the drift
     #: report incomplete, which stops the purge. Raising it lists more directories in every bucket.
     discovery_max_depth: int = Field(default=3, ge=1, le=16, alias="MAINTENANCE_DISCOVERY_MAX_DEPTH")
-    #: The catalog's control root. Set it only where the catalog's `LANCE_CONTROL_ROOT` is set; both default to the
-    #: primary bucket.
-    control_root: str = Field(default="", alias="MAINTENANCE_CONTROL_ROOT")
     #: The external blob bases the catalog approves, each with the warehouses it is approved for, as a JSON object. It must
     #: hold what the catalog's own setting holds: a base missing here is reported as a finding on every table that uses it.
     external_blob_bases: dict[str, list[str]] = Field(default_factory=dict, validation_alias="LANCE_EXTERNAL_BLOB_BASES")
@@ -79,9 +76,9 @@ class MaintenanceStore(StoreIdentitySettings):
         return [base.strip() for base in self.external_blob_bases if base.strip()]
 
     @property
-    def resolved_control_root(self) -> str:
-        """The catalog's control root, by default the primary bucket."""
-        return self.control_root or f"s3://{self.s3_bucket}"
+    def catalog_root(self) -> str:
+        """The catalog's own root, the primary bucket."""
+        return f"s3://{self.s3_bucket}"
 
     @model_validator(mode="after")
     def _one_store_identity(self) -> Self:
