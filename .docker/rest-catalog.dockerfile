@@ -70,9 +70,10 @@ ENV OMP_NUM_THREADS=1
 # libpq reads the trust store of `sslrootcert=system` through the OpenSSL psycopg-binary bundles (3.3.11), whose built-in
 # directory does not exist here. Without this variable, Postgres's certificate is refused.
 ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
-# At Lance's default level, a `lance::error` line quotes the value of a row whose cast failed (pylance 15.0.0). Lance reads
-# this variable when it is imported. The chart's `observability.lanceLog` replaces it.
-ENV LANCE_LOG=warn,lance::error=off
+# At Lance's default level, a `lance::error` line quotes the value of a row whose cast failed (pylance 15.0.0), and the two
+# `commit` loggers call each commit that the catalog takes from Lance a failed one. Lance reads this variable when it is
+# imported. The chart's `observability.lanceLog` replaces it.
+ENV LANCE_LOG=warn,lance::error=off,lance_table::io::commit::external_manifest=error,lance_table_runtime::commit::publish=error
 
 WORKDIR /srv
 # Root owns the venv, so the app's user cannot change its own code.
