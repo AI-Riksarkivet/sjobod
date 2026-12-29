@@ -43,7 +43,7 @@ export const isNumber = (type: DataType): boolean =>
 /** The fewest digits that are this number and no other of its width: a 32-bit 0.1 is not 0.10000000149011612. */
 function floatText(value: number, narrow: boolean): string {
 	if (narrow && Number.isFinite(value))
-		for (let digits = 1; digits < 9; digits++) {
+		for (let digits = 1; digits <= 9; digits++) {
 			const shorter = Number(value.toPrecision(digits));
 			if (Math.fround(shorter) === value) return String(shorter);
 		}

@@ -49,6 +49,7 @@ describe('valueText', () => {
 			'9007199254740993',
 		],
 		['a 32-bit float', vectorFromArray([0.1], new Float32()), '0.1'],
+		['a 32-bit float of nine digits', vectorFromArray([101.453804], new Float32()), '101.453804'],
 		['a 64-bit float', vectorFromArray([0.1 + 0.2], new Float64()), '0.30000000000000004'],
 	])('gives every digit of %s and no more', (_, vector, text) => {
 		expect(first(vector.data[0] as Data).short).toBe(text);
