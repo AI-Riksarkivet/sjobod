@@ -412,7 +412,8 @@ async def migrate(settings: MigrateSettings) -> str:
     roles = MigrationRoles(catalog=settings.database_catalog_role, maintenance=settings.database_maintenance_role)
     async with _migrators_credential(settings) as credential:
         connect = connector(settings, credential=credential, application_name=_MIGRATE_APPLICATION_NAME)
-        engine = create_async_engine("postgresql+psycopg://", async_creator=connect, poolclass=NullPool)
+        # A migration that waited for another must see what it committed, whatever the server's default level is.
+        engine = create_async_engine("postgresql+psycopg://", async_creator=connect, poolclass=NullPool, isolation_level="READ COMMITTED")
         try:
             connection = await _connect_patiently(engine)
             try:

@@ -75,7 +75,10 @@ def _stage(catalog_database: PostgresDatabase, staging: LiteralString) -> None:
 def test_two_migrations_at_once_leave_the_schema_at_head(
     postgres: PostgresServer, catalog_database: PostgresDatabase, migrator: IssuedCredential, tmp_path: Path
 ) -> None:
+    """The second applies nothing, also on a server whose default isolation level hides what the first committed."""
     _stage(catalog_database, "DROP SCHEMA sjobod CASCADE")
+    with psycopg.connect(catalog_database.url, autocommit=True) as superuser:
+        superuser.execute(sql.SQL("ALTER DATABASE {} SET default_transaction_isolation TO 'repeatable read'").format(sql.Identifier(catalog_database.name)))
     env = _migrator_env(postgres, catalog_database, migrator, tmp_path)
     with psycopg.connect(catalog_database.url) as holder, psycopg.connect(catalog_database.url, autocommit=True) as watcher:
         # An uncommitted schema of the same name makes both runs wait, so that they are under way at once.
