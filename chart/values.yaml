@@ -75,10 +75,6 @@ image:
   console: { repository: web-console }
 
 resources:
-  # -- CPU/memory of a lakehouse app container that has no tier of its own below.
-  default:
-    requests: { cpu: 50m, memory: 128Mi }
-    limits: { cpu: "1", memory: 512Mi }
   # The worker holds about 200 Mi idle and 256 Mi in a burst of passes.
   # -- CPU/memory of maintenance's worker pods.
   maintenanceWorker:

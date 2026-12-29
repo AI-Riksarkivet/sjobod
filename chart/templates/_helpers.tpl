@@ -659,8 +659,7 @@ lifecycle:
 {{- end -}}
 
 {{- define "lance.resources" -}}
-{{- $tier := (index .root.Values.resources .comp) | default .root.Values.resources.default -}}
-{{- toYaml $tier -}}
+{{- toYaml (required (printf "resources.%s is required" .comp) (index .root.Values.resources .comp)) -}}
 {{- end -}}
 
 {{- define "lance.spreadConstraints" -}}

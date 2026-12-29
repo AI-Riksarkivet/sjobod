@@ -156,37 +156,6 @@
     "resources": {
       "type": "object",
       "properties": {
-        "default": {
-          "description": "CPU/memory of a lakehouse app container that has no tier of its own below.",
-          "type": "object",
-          "properties": {
-            "requests": {
-              "type": "object",
-              "properties": {
-                "cpu": {
-                  "type": "string"
-                },
-                "memory": {
-                  "type": "string"
-                }
-              },
-              "additionalProperties": false
-            },
-            "limits": {
-              "type": "object",
-              "properties": {
-                "cpu": {
-                  "type": "string"
-                },
-                "memory": {
-                  "type": "string"
-                }
-              },
-              "additionalProperties": false
-            }
-          },
-          "additionalProperties": false
-        },
         "maintenanceWorker": {
           "description": "CPU/memory of maintenance's worker pods.",
           "type": "object",

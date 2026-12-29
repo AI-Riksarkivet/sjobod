@@ -278,7 +278,6 @@ revision is one Kubernetes Secret capped at 1 MiB. Template rationale is kept ou
 | readOnlyWindow | bool | `false` | Read-only window: the catalog refuses every write with 503 and Retry-After, vends read credentials only and holds its timers, and maintenance's worker takes no task. A change rolls both services. |
 | resources.catalog | object | `{"limits":{"cpu":"1","memory":"640Mi"},"requests":{"cpu":"250m","memory":"384Mi"}}` | CPU/memory of the catalog. |
 | resources.catalogRows | object | `{"limits":{"cpu":"1","memory":"3Gi"},"requests":{"cpu":"250m","memory":"512Mi"}}` | CPU/memory of the rows pods. |
-| resources.default | object | `{"limits":{"cpu":"1","memory":"512Mi"},"requests":{"cpu":"50m","memory":"128Mi"}}` | CPU/memory of a lakehouse app container that has no tier of its own below. |
 | resources.maintenanceWorker | object | `{"limits":{"cpu":"1","memory":"512Mi"},"requests":{"cpu":"50m","memory":"256Mi"}}` | CPU/memory of maintenance's worker pods. |
 | route.enabled | bool | `true` | Render the HTTPRoutes that publish `/api/*`, the console's `/` and, with the development Dex, `/dex`. |
 | route.hostnames | list | `[]` | Hostnames routed to this release. Required on a real deployment. Empty: every host the listener accepts. |
