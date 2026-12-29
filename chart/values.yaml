@@ -934,8 +934,10 @@ observability:
     # -- Audience of the ServiceAccount token each export presents as a bearer; the gateway verifies it against the cluster's issuer.
     audience: sjobod-otlp
   # The lines go to stderr, outside OTLP, so the platform's log collector must keep them. `lance::error` is off because its
-  # message can quote a row's value (pylance 15.0.0).
+  # message can quote a row's value (pylance 15.0.0). The two `commit` loggers warn that a commit failed or that its outcome
+  # is unknown at every update, delete, merge and schema change that the catalog takes from Lance to commit itself. What
+  # really fails is raised as well.
   # -- LANCE_LOG of the catalog and maintenance: one line for each file Lance creates or deletes and for each dataset it opens or commits. Empty turns them off. Keep `lance::error=off`: that logger prints a row's value.
-  lanceLog: "warn,lance::events::file_audit=info,lance::events::dataset_events=info,lance::error=off"
+  lanceLog: "warn,lance::events::file_audit=info,lance::events::dataset_events=info,lance::error=off,lance_table::io::commit::external_manifest=error,lance_table_runtime::commit::publish=error"
   # -- SJOBOD_LOG_LEVEL of every lakehouse container: the level of the lakehouse's own loggers. Libraries stay at INFO or above, and `auth.audit` alone switches the audit records.
   logLevel: INFO # @schema enum: [DEBUG, INFO, WARNING, ERROR, CRITICAL]

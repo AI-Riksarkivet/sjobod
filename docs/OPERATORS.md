@@ -64,6 +64,10 @@ dataset it opens or commits. Add one of these to the value while you look for a 
   and peak memory. `lance::events::io_events=info` adds each index and index part it loaded from the store.
 - **Does the store slow Lance down?** `lance::events::object_store::throttle=debug` logs each request the store
   throttled, and each change Lance made to its request rate.
+- **Why did a commit of Lance's own not go through?** `lance_table::io::commit::external_manifest=warn` and
+  `lance_table_runtime::commit::publish=warn`, in place of the default's `=error`, log the store's answer to it. Each
+  update, delete, merge and schema change that succeeds logs a failed commit there too, because the catalog takes the
+  commit from Lance and makes it itself.
 - **What uses the memory?** `lance::events::memory=info` logs the peak memory of each write, update and index build, step
   by step. It logs nothing unless the process runs with `LANCE_MEMORY_OBSERVE=1`, which the chart does not set.
 
