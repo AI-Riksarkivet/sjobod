@@ -265,6 +265,26 @@ def test_the_expiry_pass_reclaims_a_base_file_nothing_references(  # noqa: PLR09
         assert estate.files(directory) == {**branched, **current}, "the pass left the file though no other record names the directory any more"
 
 
+def test_the_expiry_pass_keeps_a_large_value_with_the_data_file_of_its_row(estate: _Estate) -> None:
+    """Lance writes a value past 64 kB to a file of its own, in a directory named after the data file, and no fragment lists it."""
+    table = f"lance_catalog$db$v{uuid.uuid4().hex[:8]}"
+
+    def _holding(value: bytes) -> pa.Table:
+        return pa.table({"id": pa.array([1], pa.int64()), "image": lance.blob_array([value * 200_000])})
+
+    location = estate.create(table, _holding(b"a"))
+    directory = estate.directory(location)
+    superseded = estate.files(directory)
+    estate.create(table, _holding(b"b"), mode="overwrite")
+    current = {name: size for name, size in estate.files(directory).items() if name not in superseded}
+    assert [sum("/" in name for name in files) for files in (superseded, current)] == [1, 1], f"precondition: each value has a file: {superseded}, {current}"
+
+    result = estate.maintained(table, location, now=datetime.now(UTC) + timedelta(days=8))
+
+    assert (result.error, result.refused, result.base_files_removed, result.base_fragments_holding_deleted_rows) == (None, None, len(superseded), 0), result
+    assert estate.files(directory) == current
+
+
 def test_the_expiry_pass_keeps_the_base_files_of_a_branch_a_recoverable_delete_hides(estate: _Estate) -> None:
     """Lance does not list a deleted branch, but restoring it needs every file it wrote."""
     name = f"r{uuid.uuid4().hex[:8]}"
