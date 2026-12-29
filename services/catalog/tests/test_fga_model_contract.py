@@ -221,11 +221,11 @@ def test_a_door_admits_the_rung_its_tier_names_and_refuses_the_one_below(
 
 def _types_served_by(suffix: str) -> set[str]:
     """The OpenFGA types whose `<type>_router` carries a route ending in `suffix`."""
-    from catalog.api.v1.endpoints import access as access_module
+    from catalog.api.v1.endpoints import access_grants
 
     return {
         name.removesuffix("_router")
-        for name, obj in vars(access_module).items()
+        for name, obj in vars(access_grants).items()
         if name.endswith("_router") and any(r.path.endswith(f"/{suffix}") for r in obj.routes)
     }
 
@@ -237,7 +237,7 @@ def test_grant_routes_are_intercepted_before_the_resolver(monkeypatch: pytest.Mo
     the revoke gate checks would answer 503 to every revoke.
     """
     from catalog.api.authz.rungs import GRANT_SUFFIXES
-    from catalog.api.v1.endpoints.access import _grantable_relations
+    from catalog.api.v1.endpoints.access_grants import _grantable_relations
 
     assert frozenset({"access/grant", "access/revoke"}) == GRANT_SUFFIXES
     # The types are read off the routes: `estate` declares `owner` but has no grant route, so it needs no grantable rung.
