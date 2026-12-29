@@ -68,7 +68,7 @@ within the deadline or not at all.
 
 ## A location is compared as the path it decodes to
 
-The storage walk (`reconcile._trashed_keys`) and the trash purge compare a row's location as the path it decodes to
+The storage walk (`drift_findings._trashed_keys`) and the trash purge compare a row's location as the path it decodes to
 (`base_refs.decoded_path`): a row holds the location `describe_table` answered, which percent-encodes a registered
 location (`…/r%C3%A4ksm%C3%B6rg%C3%A5s`), while discovery lists the decoded directory the store keeps (`…/räksmörgås`)
 and an event names the encoded one. Every other maintenance reader of a location the catalog records reads it the same

@@ -10,10 +10,10 @@ from lakehouse.lancekit.base_refs import normalise
 from maintenance.core.config import MaintenanceSettings
 from maintenance.services import reconcile as mod
 from maintenance.services.discovery import Discovery
+from maintenance.services.drift_findings import unregistered_datasets
 from maintenance.services.drift_report import ReconcileReport
 from maintenance.services.drift_sources import Sources
 from maintenance.services.naming import TableIds
-from maintenance.services.reconcile import _unregistered_datasets
 
 
 _TABLE = "s3://acme-wh/0d9c6f3e-7b2a-4c1e-9f5d-2a8b3c4d5e6f"
@@ -52,7 +52,7 @@ _TABLE = "s3://acme-wh/0d9c6f3e-7b2a-4c1e-9f5d-2a8b3c4d5e6f"
 def test_a_dataset_no_manifest_row_names_is_reported_by_its_location(discovered: list[str], registered: list[str], trashed: set[str], named: list[str]) -> None:
     names = TableIds(by_location={normalise(location): f"db$t{index}" for index, location in enumerate(registered)})
 
-    found = _unregistered_datasets(discovered=discovered, names=names, trashed=trashed)
+    found = unregistered_datasets(discovered=discovered, names=names, trashed=trashed)
 
     assert [f.location for f in found] == named
 

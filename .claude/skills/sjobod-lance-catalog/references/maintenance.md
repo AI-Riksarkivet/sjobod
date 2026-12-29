@@ -13,7 +13,7 @@ the catalog's database (`lakehouse.records.maintenance_due`), deleted with its t
 ## Read the code first
 
 Reclamation, scheduling and the GC design live in `services/maintenance` itself — read
-`services/maintenance/src/maintenance/services/{queue,queue_wire,queue_worker,queue_sampler,tasks,table_pass,orphan_check,orphans,expiry,arrival,store_events,committed_files,due,plan,trash_task,audit,purge,reconcile,index_health}.py`
+`services/maintenance/src/maintenance/services/{queue,queue_wire,queue_worker,queue_sampler,tasks,table_pass,orphan_check,orphans,expiry,arrival,store_events,committed_files,due,plan,trash_task,audit,purge,reconcile,drift_sources,drift_findings,drift_report,index_health}.py`
 and ADR 0198 with its amendments — plus `packages/lakehouse/src/lakehouse/records/clone_sources.py`, the tag a
 registered shallow clone holds on the source version it reads (ADR 0198 §1), which lives in the `lakehouse` library
 beside `base_registry`, whose `forget_base_record` releases that tag wherever a clone's base record is forgotten
