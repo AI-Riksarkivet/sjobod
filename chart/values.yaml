@@ -213,8 +213,8 @@ vending:
   # A vended session may use no KMS key this does not name, so a bucket whose default is a customer-managed key needs that
   # key here. Lance ignores an option it does not know and would write plaintext, so the catalog refuses an invalid pair at
   # boot. The key's own policy must grant the catalog's role.
-  # -- Server-side encryption of direct writes: `algorithm` (AES256, aws:kms or aws:kms:dsse) and, with a kms value only, `kmsKeyId` (the key's ARN under `web_identity`). Empty: the bucket's default.
-  encryption: {} # @schema additionalProperties: true
+  # -- Server-side encryption of direct writes: `algorithm` (AES256, aws:kms or aws:kms:dsse) and, with a kms value only, `kmsKeyId` (the key's ARN under `web_identity`) and `bucketKeyEnabled`. Empty: the bucket's default.
+  encryption: {} # @schema additionalProperties: false; patternProperties: {"^(algorithm|kmsKeyId)$": {"type": "string"}, "^bucketKeyEnabled$": {"type": "boolean"}}
   # The catalog reads an external pointer under its own identity, so a pointer outside every approved base would let a
   # writer read whatever the catalog can.
   #   externalBlobBases: { "s3://media-bucket/approved/": ["acme"] }

@@ -294,7 +294,7 @@ revision is one Kubernetes Secret capped at 1 MiB. Template rationale is kept ou
 | services.catalogRows.replicas | int | `1` | Replicas of the rows pods while `autoscaling.enabled` is off. Not rendered while it is on. |
 | signing.doors | string | `"enforce"` | What a door does with an event whose signature does not verify: "enforce" drops and counts it, "observe" only counts it, "off" does not check. Keep the quotes: YAML reads a bare off as false. |
 | signing.provisioned | bool | `false` | Attest that the platform's store holds `signing-public-<name>` and `signing-key-<name>` for every signer. The render names the missing attestation and fails until it is true. |
-| vending.encryption | object | `{}` | Server-side encryption of direct writes: `algorithm` (AES256, aws:kms or aws:kms:dsse) and, with a kms value only, `kmsKeyId` (the key's ARN under `web_identity`). Empty: the bucket's default. |
+| vending.encryption | object | `{}` | Server-side encryption of direct writes: `algorithm` (AES256, aws:kms or aws:kms:dsse) and, with a kms value only, `kmsKeyId` (the key's ARN under `web_identity`) and `bucketKeyEnabled`. Empty: the bucket's default. |
 | vending.endpoint | string | `""` | Object-store endpoint every vended credential names (LANCE_S3_VENDED_ENDPOINT). Empty: the catalog's own. https on a real deployment. |
 | vending.externalBlobBases | object | `{}` | Base URIs a blob column's external pointers may lead to, each with the warehouse ids whose tables may register it (LANCE_EXTERNAL_BLOB_BASES). Empty approves none. |
 | vending.mode | string | `"web_identity"` | How a client reaches a table's objects: `web_identity` vends a short-lived credential scoped to one table and tier; `mode_b` vends none, and bytes go through the catalog. |

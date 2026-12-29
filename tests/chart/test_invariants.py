@@ -209,6 +209,7 @@ def test_an_image_reference_that_helm_parsed_as_a_number_is_refused_at_render(ke
         pytest.param("postgres:\n  undeclared: oops\n", "/postgres", id="a-misspelt-key-of-a-block"),
         pytest.param("lifecycle:\n  undeclared: 1\n", "/lifecycle", id="a-misspelt-lifecycle-number"),
         pytest.param("nats:\n  auth:\n    users:\n      catalog:\n        undeclared: [x]\n", "/nats/auth/users/catalog", id="a-misspelt-field-of-a-bus-user"),
+        pytest.param("vending:\n  encryption:\n    undeclared: AES256\n", "/vending/encryption", id="a-misspelt-encryption-key"),
     ],
 )
 def test_a_values_file_naming_what_the_chart_does_not_declare_fails_the_render(tmp_path: Path, values: str, node: str) -> None:

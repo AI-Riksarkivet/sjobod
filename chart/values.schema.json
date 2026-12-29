@@ -467,9 +467,17 @@
           "type": "string"
         },
         "encryption": {
-          "description": "Server-side encryption of direct writes: `algorithm` (AES256, aws:kms or aws:kms:dsse) and, with a kms value only, `kmsKeyId` (the key's ARN under `web_identity`). Empty: the bucket's default.",
+          "description": "Server-side encryption of direct writes: `algorithm` (AES256, aws:kms or aws:kms:dsse) and, with a kms value only, `kmsKeyId` (the key's ARN under `web_identity`) and `bucketKeyEnabled`. Empty: the bucket's default.",
           "type": "object",
-          "additionalProperties": true
+          "patternProperties": {
+            "^(algorithm|kmsKeyId)$": {
+              "type": "string"
+            },
+            "^bucketKeyEnabled$": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
         },
         "externalBlobBases": {
           "description": "Base URIs a blob column's external pointers may lead to, each with the warehouse ids whose tables may register it (LANCE_EXTERNAL_BLOB_BASES). Empty approves none.",
