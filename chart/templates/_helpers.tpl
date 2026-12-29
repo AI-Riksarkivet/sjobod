@@ -474,7 +474,10 @@ spec:
 {{- $on := true -}}
 {{- range $path := splitList "," $paths -}}
 {{- $v := $.Values -}}
-{{- range $k := splitList "." $path }}{{- if kindIs "map" $v }}{{- $v = get $v $k }}{{- else }}{{- $v = false }}{{- end }}{{- end -}}
+{{- range $k := splitList "." $path -}}
+{{- if not (and (kindIs "map" $v) (hasKey $v $k)) }}{{- fail (printf "nats.auth.flagged: %s names no value of this chart" $path) }}{{- end -}}
+{{- $v = get $v $k -}}
+{{- end -}}
 {{- if not $v }}{{- $on = false }}{{- end -}}
 {{- end -}}
 {{- if $on -}}
