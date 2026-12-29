@@ -4,10 +4,14 @@ Managed access is stored as `user:*`, which a userset never meets, so asking Ope
 report grant authority no assignee has. The doors ask about one member holding nothing else.
 """
 
+import tracemalloc
 from collections.abc import Callable
 from typing import Any
 
 import pytest
+from lance_namespace import InvalidInputError
+
+from catalog.api.authz import userset_members
 
 
 _TABLE = "lance_catalog$db$t"
@@ -104,3 +108,17 @@ def test_a_userset_whose_relation_takes_no_user_is_refused(administered: Any, pa
 
     assert refused.status_code == 400, refused.text
     assert "takes no user" in refused.text
+
+
+def test_a_userset_of_a_made_up_relation_is_refused_and_not_remembered() -> None:
+    """The name comes from the request, so whatever is kept of it a caller can make grow."""
+    tracemalloc.start()
+    try:
+        for n in range(200):
+            with pytest.raises(InvalidInputError, match="names no relation the model defines"):
+                userset_members.as_a_member(f"role:stewards#{'made-up' * 30}{n}")
+        kept, _ = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+
+    assert kept < 50_000, f"200 refused names left {kept} bytes in memory"
