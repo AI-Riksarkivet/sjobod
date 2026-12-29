@@ -38425,7 +38425,7 @@
     },
     "/v1/table/{id}/schema_metadata/update": {
       "post": {
-        "description": "Merge a map of string values into the table's schema metadata, and answer the whole map as it stands afterwards.\n\nThe body is the map itself, or `{\"metadata\": {...}}` with an optional `id` and `branch` beside it. A key left out is\nkept, and a key set to null is deleted. The change is one new version of the table.\n\nA body branch that differs from the query's is refused with 400. So is a key under `lineage.*` or `sjobod.*`, set or\nnull, and a key that turns on a Lance feature the catalog does not serve.",
+        "description": "Merge a map of string values into the table's schema metadata, and answer the whole map as it stands afterwards.\n\nThe body is the map itself, or `{\"metadata\": {...}}` with an optional `id` and `branch` beside it, and any other field\nthere is refused with 400. A key left out is kept, and a key set to null is deleted. The change is one new version of the\ntable.\n\nA body branch that differs from the query's is refused with 400. So is a key under `lineage.*` or `sjobod.*`, set or\nnull, and a key that turns on a Lance feature the catalog does not serve.",
         "operationId": "UpdateTableSchemaMetadata",
         "parameters": [
           {

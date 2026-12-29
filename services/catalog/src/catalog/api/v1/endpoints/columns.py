@@ -19,11 +19,13 @@ from lance_namespace import (
     TableColumnNotFoundError,
     UpdateFieldMetadataRequest,
     UpdateFieldMetadataResponse,
+    UpdateTableSchemaMetadataRequest,
 )
 
 from catalog.api import lineage_deps
 from catalog.api.authz import decisions, door_gates
 from catalog.api.authz.context import AuthzContext, AuthzContextDep
+from catalog.api.body_fields import read_strictly
 from catalog.api.dependencies import (
     DataNamespaceDep,
     DoorTableDep,
@@ -264,8 +266,9 @@ async def update_table_schema_metadata(
 ) -> dict[str, str]:
     """Merge a map of string values into the table's schema metadata, and answer the whole map as it stands afterwards.
 
-    The body is the map itself, or `{"metadata": {...}}` with an optional `id` and `branch` beside it. A key left out is
-    kept, and a key set to null is deleted. The change is one new version of the table.
+    The body is the map itself, or `{"metadata": {...}}` with an optional `id` and `branch` beside it, and any other field
+    there is refused with 400. A key left out is kept, and a key set to null is deleted. The change is one new version of the
+    table.
 
     A body branch that differs from the query's is refused with 400. So is a key under `lineage.*` or `sjobod.*`, set or
     null, and a key that turns on a Lance feature the catalog does not serve.
@@ -273,10 +276,10 @@ async def update_table_schema_metadata(
     segments = parse_identifier(id)
     nested = body.get("metadata")
     if isinstance(nested, dict):
-        raw_id = body.get("id")
-        reconcile_body_id(segments, raw_id if isinstance(raw_id, list) else None)
-        raw_branch = body.get("branch")
-        branch = raw_branch if isinstance(raw_branch, str) and raw_branch else branch_named
+        # Without the map, whose values the model refuses as null, which here deletes a key.
+        beside = read_strictly(UpdateTableSchemaMetadataRequest, {name: value for name, value in body.items() if name != "metadata"})
+        reconcile_body_id(segments, beside.id)
+        branch = beside.branch or branch_named
         if branch_named is not None and branch != branch_named:
             raise InvalidInputError(f"the body names branch {branch!r} and the query branch {branch_named!r}; name one")
         raw = nested

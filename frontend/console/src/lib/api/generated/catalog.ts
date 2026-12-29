@@ -4826,8 +4826,9 @@ export interface paths {
          * Update Table Schema Metadata
          * @description Merge a map of string values into the table's schema metadata, and answer the whole map as it stands afterwards.
          *
-         *     The body is the map itself, or `{"metadata": {...}}` with an optional `id` and `branch` beside it. A key left out is
-         *     kept, and a key set to null is deleted. The change is one new version of the table.
+         *     The body is the map itself, or `{"metadata": {...}}` with an optional `id` and `branch` beside it, and any other field
+         *     there is refused with 400. A key left out is kept, and a key set to null is deleted. The change is one new version of the
+         *     table.
          *
          *     A body branch that differs from the query's is refused with 400. So is a key under `lineage.*` or `sjobod.*`, set or
          *     null, and a key that turns on a Lance feature the catalog does not serve.

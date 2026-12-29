@@ -58,6 +58,9 @@ def test_every_door_that_reads_a_model_refuses_a_field_the_model_lacks(real_ns_c
     [
         pytest.param("update", {"updates": [["v", "'z'"]], "predcate": "id = 1"}, "body.predcate", id="a-misspelt-predicate"),
         pytest.param("alter_columns", {"alterations": [{"path": "v", "rename": "w", "nulable": True}]}, "body.alterations.0.nulable", id="inside-a-list"),
+        # The map of metadata may be the body itself, so this door has no model.
+        pytest.param("schema_metadata/update", {"metadata": {"k": "v"}, "brnach": "dev"}, "body.brnach", id="beside-the-metadata"),
+        pytest.param("schema_metadata/update", {"metadata": {"k": "v"}, "branch": 7}, "body.branch", id="a-branch-that-is-not-text"),
     ],
 )
 def test_a_request_with_an_unknown_field_changes_nothing(real_ns_client: TestClient, door: str, body: dict[str, Any], field: str) -> None:

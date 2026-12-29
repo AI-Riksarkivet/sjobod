@@ -4,14 +4,15 @@ The spec's generated models drop a field they do not know, so an update with a m
 and answer 200.
 """
 
+from collections.abc import Mapping
 from functools import cache
 from typing import Any
 
 from fastapi.exceptions import RequestValidationError
-from pydantic import TypeAdapter, ValidationError
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 
-__all__ = ["refuse_undefined_fields"]
+__all__ = ["read_strictly", "refuse_undefined_fields"]
 
 
 @cache
@@ -39,3 +40,15 @@ def refuse_undefined_fields(body: object, body_type: type[Any]) -> None:
         refusal = _unreadable(exc)
         if any(error["type"] == "extra_forbidden" for error in refusal.errors()):
             raise refusal from exc
+
+
+def read_strictly[Model: BaseModel](model: type[Model], fields: Mapping[str, object]) -> Model:
+    """`fields` as `model`, for an endpoint that reads its body itself.
+
+    Raises:
+        RequestValidationError: A field is not the model's, or holds a value the model does not take.
+    """
+    try:
+        return model.model_validate(fields, extra="forbid")
+    except ValidationError as exc:
+        raise _unreadable(exc) from exc
