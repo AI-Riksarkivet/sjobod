@@ -41,7 +41,8 @@ a write: ADR 0221), `Clone` and unknown operations refused).
 
 ## What the judge checks
 
-The judge checks:
+`managed_versions.judge` asks the rules in `catalog/services/commit_rules/`, one module per thing they protect
+(`table_settings`, `data_files`, `rows`, `operations`, `indices`), all of which read one `judged.Judged`. It checks:
 
 - a create at 2.2 with stable row ids and no later change to either;
 - reserved schema metadata, the provenance and key columns (the key read by Lance's own parser) and field-level
