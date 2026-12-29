@@ -28,7 +28,8 @@ from catalog.core import scan_bounds
 from catalog.core.config import Settings
 from catalog.core.identifiers import with_minted_uuid
 from catalog.services import erasure, erasure_columns
-from catalog.services.erasure import ErasureReport, ref_heads, verify
+from catalog.services.erasure import ref_heads, verify
+from catalog.services.erasure_report import ErasureReport
 from catalog.services.tables.creation import create_table
 from catalog.services.tables.writes import read_arrow_body
 from lakehouse.arrow_ipc import encode_arrow_stream

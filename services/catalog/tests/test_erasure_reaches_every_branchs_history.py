@@ -13,7 +13,7 @@ import lance
 import pytest
 from erasure_rig import PREDICATE, SUBJECT, Erase, rows, verify_heads
 
-from catalog.services.erasure import ErasureReport
+from catalog.services.erasure_report import ErasureReport
 
 
 def _surviving(uri: str) -> set[str]:

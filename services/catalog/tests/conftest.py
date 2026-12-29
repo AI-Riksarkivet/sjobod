@@ -18,7 +18,8 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from pydantic import BaseModel
 
 from catalog.api.dependencies import get_control_emitter
-from catalog.services.erasure import ErasureReport, ref_heads
+from catalog.services.erasure import ref_heads
+from catalog.services.erasure_report import ErasureReport
 from tests.control_emitter_double import ControlEmitterDouble
 from tests.ended_traces import ended_spans
 from tests.governed_catalog import GovernedCatalog, governed_catalog_app

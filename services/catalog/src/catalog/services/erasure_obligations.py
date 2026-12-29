@@ -26,7 +26,7 @@ from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.core.rows import ErasureObligationRow as Row
-from catalog.services.erasure import OPEN_OUTCOMES, ErasureReport, PinRelease, SurfaceResult, shown
+from catalog.services.erasure_report import OPEN_OUTCOMES, ErasureReport, PinRelease, SurfaceResult, shown
 from lakehouse.governed import fga_ids
 
 

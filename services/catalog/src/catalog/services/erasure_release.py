@@ -25,7 +25,7 @@ from catalog.core import branch_refs
 from catalog.core.rows import ErasureObligationRow
 from catalog.core.rows import ErasureReleaseRow as Row
 from catalog.core.version_retention import recorded_branch
-from catalog.services.erasure import Pin
+from catalog.services.erasure_report import Pin
 from catalog.services.request_lease import LEASE
 from catalog.services.tables.versions import identifier_of, tag_incarnation
 from lakehouse.database import Database

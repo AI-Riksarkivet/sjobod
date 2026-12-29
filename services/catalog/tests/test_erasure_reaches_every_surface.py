@@ -15,7 +15,7 @@ import pytest
 from erasure_rig import SUBJECT, Erase, verify_heads
 
 from catalog.services import erasure
-from catalog.services.erasure import Pin
+from catalog.services.erasure_report import Pin
 
 
 _PREDICATE = "id = 1"

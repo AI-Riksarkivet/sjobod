@@ -27,11 +27,11 @@ from catalog.core.config import CatalogMaintenanceSettings, Settings
 from catalog.core.identifiers import parse_identifier
 from catalog.core.namespace import disarm_every_ref
 from catalog.schemas import ErasureRequest, ErasureVerifyRequest
-from catalog.services import erasure, erasure_derived, erasure_obligations, erasure_release, table_claims
+from catalog.services import erasure, erasure_derived, erasure_obligations, erasure_release, erasure_report, table_claims
 from catalog.services.announcement_intents import Announcement, ControlMessage, RefAt
-from catalog.services.erasure import ErasureReport, PinRelease, SurfaceResult
 from catalog.services.erasure_obligations import ErasureObligation, ErasureObligations, ErasureObligationView, ErasureVerification, ListingKey
 from catalog.services.erasure_release import ReleaseRecord
+from catalog.services.erasure_report import ErasureReport, PinRelease, SurfaceResult
 from catalog.services.owed_control import CatalogControl
 from catalog.services.tables import hidden_branches, versions
 from lakehouse.database import Database
@@ -292,7 +292,7 @@ async def verify_erasure(
         open_surfaces=",".join(surface.surface for surface in standing.open_surfaces),
     )
     hidden = await _hidden_derived([*report.surfaces, *standing.open_surfaces], context=context, late=standing.late_derived)
-    shown = report.model_copy(update={"surfaces": erasure.shown(report.surfaces, hidden=hidden)})
+    shown = report.model_copy(update={"surfaces": erasure_report.shown(report.surfaces, hidden=hidden)})
     return ErasureVerification(obligation=standing.view(clock(), table=canonical, hidden=hidden), report=shown)
 
 
@@ -379,7 +379,7 @@ async def list_erasure_obligations(
 
 async def _hidden_derived(surfaces: Sequence[SurfaceResult], *, late: Sequence[str], context: AuthzContext) -> frozenset[str]:
     """The derived tables the surfaces and `late` name on which the caller lacks `can_get_metadata`."""
-    keys = {key for surface in surfaces if (key := erasure.derived_key(surface.surface)) is not None} | set(late)
+    keys = {key for surface in surfaces if (key := erasure_report.derived_key(surface.surface)) is not None} | set(late)
     if not keys:
         return frozenset()
     if (authz := decisions.authorization(context)) is None:

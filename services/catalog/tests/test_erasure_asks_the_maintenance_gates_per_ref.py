@@ -19,7 +19,8 @@ from fastapi.testclient import TestClient
 from catalog.api.dependencies import get_storage_options
 from catalog.api.v1.endpoints import erasure as door
 from catalog.core.identifiers import with_minted_uuid
-from catalog.services.erasure import ErasureReport, ref_heads, verify
+from catalog.services.erasure import ref_heads, verify
+from catalog.services.erasure_report import ErasureReport
 from catalog.services.tables.creation import create_table
 from lakehouse.database import Database
 from lakehouse.records import history_holds

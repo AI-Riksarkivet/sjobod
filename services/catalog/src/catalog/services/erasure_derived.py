@@ -28,8 +28,8 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.core.config import Settings
 from catalog.services import erasure_obligations, provenance
-from catalog.services.erasure import OPEN_OUTCOMES, SurfaceResult, derived_key, derived_surface
 from catalog.services.erasure_obligations import ErasureObligation
+from catalog.services.erasure_report import OPEN_OUTCOMES, SurfaceResult, derived_key, derived_surface
 from lakehouse.database import Database
 from lakehouse.lancekit.base_refs import key_uri, store_of
 from lakehouse.records import table_rows, trash
@@ -188,7 +188,7 @@ class _Derivation(BaseModel):
 
 
 def _judged(key: str, name: str, standing: _Standing, *, obligation_id: str) -> SurfaceResult:
-    """Judge one derived table. The detail names it, so `catalog.services.erasure.shown` must filter it for a reader."""
+    """Judge one derived table. The detail names it, so `catalog.services.erasure_report.shown` must filter it for a reader."""
     surface = derived_surface(key)
     if key in standing.followed:
         return SurfaceResult(surface=surface, outcome="followed", detail=f"{name}, derived from this table: {_FOLLOWED}")
