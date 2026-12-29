@@ -91,7 +91,7 @@ The judge checks:
   nullable field, a field of type null, a field beneath a column named `null` in any case; `alter_columns` judges the
   same);
 - an `UpdateConfig` planned on an older version: a replacement of config or metadata that has changed since, or a field's
-  metadata where the field's id names another field now, is refused (`managed_versions._refuse_a_stale_metadata_update`);
+  metadata where the field's id names another field now, is refused (`operations._refuse_a_stale_metadata_update`);
 - what a new index's files hold is not judged, so whoever may commit an index can hide rows from the queries that use
   it;
 - blob sidecars against the table's recorded external bases, every descriptor wherever its blob field lies beneath a

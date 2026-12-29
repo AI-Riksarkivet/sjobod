@@ -185,8 +185,8 @@ def _refuse_not_null_over_nulls(version: Judged, before: _Shapes, after: _Shapes
 def refuse_forged_files(version: Judged) -> None:
     """Every added data file is named once, exists with its declared size, and has a footer that agrees with its fragment.
 
-    A `Restore` is left out: it brings back files of an older version, and `_refuse_a_restore_of_something_else` compares
-    them with that version.
+    A `Restore` is left out: it brings back files of an older version, and
+    `operations._refuse_a_restore_of_something_else` compares them with that version.
     """
     added = version.split.added_files
     if not added or version.staged.operation == "Restore":
