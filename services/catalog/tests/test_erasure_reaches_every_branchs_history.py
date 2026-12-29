@@ -14,6 +14,7 @@ import pytest
 from erasure_rig import PREDICATE, SUBJECT, Erase, rows, verify_heads
 
 from catalog.services.erasure_history import branch_depth
+from catalog.services.erasure_pins import holders_of
 from catalog.services.erasure_report import ErasureReport
 
 
@@ -401,7 +402,6 @@ def test_the_holder_walk_asks_each_version_once(start: tuple[str | None, int], f
 
     Asking a version once per path to it would double the store reads with every level of branches.
     """
-    import catalog.services.erasure as module
 
     class _Everywhere:
         """Every version of every ref retained, outside the window, and standing on one shared file."""
@@ -424,7 +424,7 @@ def test_the_holder_walk_asks_each_version_once(start: tuple[str | None, int], f
 
     history = _Everywhere()
 
-    held = module._holders(start, cast("Any", history), forks, tags={})
+    held = holders_of(start, cast("Any", history), forks, tags={})
 
     assert (held.branches, len(history.asked)) == (branches, len(set(history.asked)))
 

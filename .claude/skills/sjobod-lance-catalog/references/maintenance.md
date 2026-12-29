@@ -208,7 +208,7 @@ version a tag or a child branch pins (409, naming it), and judges every range be
 The reclaim also removes data files only those versions referenced, so a version a registered clone reads is kept by
 the clone's tag (ADR 0198 §1): this door refuses it as it refuses any tagged version, `maintenance/run` exempts it as
 every cleanup exempts a tagged version, and the erasure's verification reports the tag as a `held` surface it never
-drops, which the clone's own end releases (`erasure._HELD_BY_A_CLONE`).
+drops, which the clone's own end releases (`erasure_pins.HELD_BY_A_CLONE`).
 
 ## The table's history hold
 
