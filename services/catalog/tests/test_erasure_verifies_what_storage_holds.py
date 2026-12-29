@@ -27,7 +27,7 @@ from tables_by_name import open_by_name
 from catalog.core import scan_bounds
 from catalog.core.config import Settings
 from catalog.core.identifiers import with_minted_uuid
-from catalog.services import erasure, erasure_columns
+from catalog.services import erasure, erasure_columns, erasure_probe
 from catalog.services.erasure import ref_heads, verify
 from catalog.services.erasure_report import ErasureReport
 from catalog.services.tables.creation import create_table
@@ -924,7 +924,7 @@ class _Panic(BaseException):
             "the store did not answer, so whether it holds the subject is unknown: verify again",
             id="no-answer",
         ),
-        pytest.param(erasure, "_held", _Panic("index out of bounds"), "verifying again will not help", id="a-damaged-file-of-a-column-in-use"),
+        pytest.param(erasure_probe, "holds_a_match", _Panic("index out of bounds"), "verifying again will not help", id="a-damaged-file-of-a-column-in-use"),
     ],
 )
 def test_a_file_the_check_cannot_read_keeps_the_erasure_open(

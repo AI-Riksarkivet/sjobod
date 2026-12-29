@@ -23,27 +23,24 @@ An external payload is only reported if a version that still exists at the start
 import logging
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
-from enum import StrEnum
 from typing import Final, cast
 
 import lance
 import pyarrow as pa
 import pyarrow.fs as pafs
 from lance_namespace import InvalidInputError, ServiceUnavailableError, UnsupportedOperationError
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 from catalog.core.blobs import EXTERNAL_KIND, blob_descriptors, holds_blob
-from catalog.core.expression_bounds import Built, refuse_unbounded_expressions, share_a_value
 from catalog.core.expression_meaning import refuse_misread_expressions
 from catalog.core.expression_reads import matching_rows, rows_a_batch_building
-from catalog.core.lance_refusals import ROW_COLUMNS, caller_sql
+from catalog.core.lance_refusals import caller_sql
 from catalog.core.scan_bounds import columns_at, row_width, rows_a_batch
 from catalog.core.version_retention import MAIN_BRANCH
-from catalog.services.erasure_columns import ColumnMissingError, OldColumns, OldValues
+from catalog.services.erasure_columns import OldColumns
 from catalog.services.erasure_history import (
     History,
     Reference,
-    StorageListing,
     branch_depth,
     index_segments,
     inside_table,
@@ -55,9 +52,9 @@ from catalog.services.erasure_history import (
     version_named,
     with_descendants,
 )
+from catalog.services.erasure_probe import Predicate, Verdict, answers_with_a_match, holds_a_match, judged_as_recorded, judged_predicate, probe, some_of
 from catalog.services.erasure_report import DERIVED, OPEN_OUTCOMES, DroppedTag, ErasureReport, Pin, SurfaceResult
 from lakehouse.lancekit import branch_layout
-from lakehouse.lancekit.absence import reads_as_absent
 from lakehouse.lancekit.features import describe_gc_unsupported_flags, manifest_feature_flags
 from lakehouse.process.supervision import is_fault
 from lakehouse.records import clone_sources
@@ -85,45 +82,9 @@ def plan(dataset: lance.LanceDataset, predicate: str) -> None:
         InvalidInputError: Lance refuses or misreads it, or it could exhaust the process.
         ServiceUnavailableError: The store did not answer.
     """
-    judged = _judged(predicate)
+    judged = judged_predicate(predicate)
     refuse_misread_expressions(dataset.schema, predicates=[("predicate", predicate)])
     _plan(dataset, judged)
-
-
-def _describe_misread(columns: pa.Schema, predicate: str) -> str | None:
-    """Say how Lance would misread a predicate over these columns, or return `None` when it would not."""
-    try:
-        refuse_misread_expressions(columns, predicates=[("predicate", predicate)])
-    except InvalidInputError as exc:
-        return str(exc)
-    return None
-
-
-class _Predicate(BaseModel):
-    """The filter that matches the subject's rows, judged once for the many versions it is asked of."""
-
-    model_config = ConfigDict(frozen=True)
-
-    sql: str
-    built: Built
-
-
-def _judged(predicate: str) -> _Predicate:
-    [built] = refuse_unbounded_expressions([("predicate", predicate)])
-    if added := sorted(ROW_COLUMNS.intersection(path.casefold() for path in built.copies)):
-        # A deleted row has no row id, and an address names another row after a compaction.
-        raise InvalidInputError(f"an erasure predicate names the subject by the table's own columns, not by {added}")
-    return _Predicate(sql=predicate, built=built)
-
-
-def _judged_as_recorded(columns: pa.Schema, predicate: str) -> _Predicate:
-    judged = _judged(predicate)
-    if (misread := _describe_misread(columns, predicate)) is not None:
-        raise InvalidInputError(
-            f"{misread}. But this erasure takes only the predicate it was recorded with, and a column of it was given another type since: "
-            "give the column its earlier type again, and verify again"
-        )
-    return judged
 
 
 def ref_heads(dataset: lance.LanceDataset) -> dict[str, int]:
@@ -172,7 +133,7 @@ def verify(
         InvalidInputError: Lance refuses the predicate or misreads it, or it could exhaust the process.
         ServiceUnavailableError: The store did not answer when the predicate was tried, or when the files outside the table were looked up.
     """
-    judged = _judged_as_recorded(dataset.schema, predicate)
+    judged = judged_as_recorded(dataset.schema, predicate)
     named = _plan(dataset, judged)
     report = ErasureReport(table=table, predicate=predicate)
     if (listed := read_branches(dataset)) is None:
@@ -214,7 +175,7 @@ def verify(
     return report
 
 
-def _judge_heads(report: ErasureReport, history: History, branches: Collection[str], *, predicate: _Predicate) -> tuple[set[str | None], set[str]]:
+def _judge_heads(report: ErasureReport, history: History, branches: Collection[str], *, predicate: Predicate) -> tuple[set[str | None], set[str]]:
     """Check every head. Return the clean refs, and the index segments that were found free of the subject on them."""
     history.refs = [None, *sorted(branches)]
     clean: set[str | None] = set()
@@ -226,7 +187,7 @@ def _judge_heads(report: ErasureReport, history: History, branches: Collection[s
     return clean, proved
 
 
-def _drop_subject_tags(report: ErasureReport, history: History, *, every_head_clean: bool, predicate: _Predicate) -> None:
+def _drop_subject_tags(report: ErasureReport, history: History, *, every_head_clean: bool, predicate: Predicate) -> None:
     """Delete the tags on versions that have the subject's rows or are damaged.
 
     Other tags stay, because people use them to find the exact data they once worked with. So does the tag of a version for
@@ -264,7 +225,7 @@ def _drop_subject_tags(report: ErasureReport, history: History, *, every_head_cl
             report.surfaces.append(SurfaceResult(surface=f"tag:{name}", outcome="failed", detail="the tag could not be deleted"))
 
 
-def _judge_head(report: ErasureReport, history: History, *, ref: str | None, predicate: _Predicate) -> frozenset[str] | None:
+def _judge_head(report: ErasureReport, history: History, *, ref: str | None, predicate: Predicate) -> frozenset[str] | None:
     """Report on the head of one ref, and return its index segments, or `None` if it is not clean.
 
     There is one surface for each step of the job: the delete, the compaction and the indexes. Those after the first
@@ -277,23 +238,23 @@ def _judge_head(report: ErasureReport, history: History, *, ref: str | None, pre
         log.warning("erasure_head_unread", extra={"table": report.table, "ref": ref_label(ref), "error_type": type(exc).__name__})
         report.surfaces.append(SurfaceResult(surface=delete, outcome="failed", detail="the head could not be read"))
         return None
-    finding = _probe((ref, head), history, predicate)
+    finding = probe((ref, head), history, predicate)
     verdict, owed = finding.verdict, f"{version_name((ref, head))} {finding.detail or _OWED.get(finding.verdict, '')}"
-    if verdict in {_Verdict.ANSWERS, _Verdict.UNREADABLE}:
+    if verdict in {Verdict.ANSWERS, Verdict.UNREADABLE}:
         report.surfaces.append(SurfaceResult(surface=delete, outcome="failed", detail=owed))
         report.surfaces.extend(SurfaceResult(surface=surface, outcome="skipped", detail=_UNJUDGED) for surface in (compact, index))
         return None
-    if verdict is _Verdict.RECORDED:
+    if verdict is Verdict.RECORDED:
         report.surfaces.append(SurfaceResult(surface=delete, outcome="failed", detail=owed))
         report.surfaces.extend(SurfaceResult(surface=surface, outcome="clean") for surface in (compact, index))
         return None
     report.surfaces.append(SurfaceResult(surface=delete, outcome="clean"))
-    if verdict in {_Verdict.HIDDEN, _Verdict.REPLACED}:
+    if verdict in {Verdict.HIDDEN, Verdict.REPLACED}:
         report.surfaces.append(SurfaceResult(surface=compact, outcome="failed", detail=owed))
         report.surfaces.append(SurfaceResult(surface=index, outcome="skipped", detail=_UNJUDGED))
         return None
     report.surfaces.append(SurfaceResult(surface=compact, outcome="clean"))
-    if verdict is _Verdict.INDEXED:
+    if verdict is Verdict.INDEXED:
         report.surfaces.append(SurfaceResult(surface=index, outcome="failed", detail=owed))
         return None
     report.surfaces.append(SurfaceResult(surface=index, outcome="clean"))
@@ -376,7 +337,7 @@ def _reclaim_refs(
     return cutoffs
 
 
-def _plan(dataset: lance.LanceDataset, predicate: _Predicate) -> list[str]:
+def _plan(dataset: lance.LanceDataset, predicate: Predicate) -> list[str]:
     """Try the predicate on main, and return the paths of its columns. One that uses a column of a branch only is refused."""
     try:
         with caller_sql("invalid erasure predicate"):
@@ -393,7 +354,7 @@ def _plan(dataset: lance.LanceDataset, predicate: _Predicate) -> list[str]:
     return [path for path in predicate.built.copies if dataset.lance_schema.field_case_insensitive(path) is not None]
 
 
-def _verify(report: ErasureReport, history: History, *, first_listing: Mapping[str, Reference | None] | None, predicate: _Predicate) -> bool:
+def _verify(report: ErasureReport, history: History, *, first_listing: Mapping[str, Reference | None] | None, predicate: Predicate) -> bool:
     """Check every version that is left, and report which still have the subject's data and what keeps them.
 
     Branches are listed again, because one created meanwhile can have the data too.
@@ -474,45 +435,24 @@ def _dangling_detail(held: _Holders) -> str:
     )
 
 
-class _Verdict(StrEnum):
-    ANSWERS = "answers"
-    HIDDEN = "hidden"
-    REPLACED = "replaced"
-    INDEXED = "indexed"
-    RECORDED = "recorded"
-    CLEAN = "clean"
-    DANGLING = "dangling"
-    UNREADABLE = "unreadable"
-
-
-class _Finding(BaseModel):
-    """What the check of one version found."""
-
-    verdict: _Verdict
-    #: What the job still has to do, where `_OWED` cannot say it for every table.
-    detail: str = ""
-    #: What its files say of columns that a scan does not read.
-    old: OldValues = OldValues()
-
-
 #: What the job still has to do on a head. The text follows the head's name.
-_OWED: Final[frozendict[_Verdict, str]] = frozendict(
+_OWED: Final[frozendict[Verdict, str]] = frozendict(
     {
-        _Verdict.ANSWERS: "still answers the predicate: the job deletes the subject's rows on this ref, by row id",
-        _Verdict.UNREADABLE: (
+        Verdict.ANSWERS: "still answers the predicate: the job deletes the subject's rows on this ref, by row id",
+        Verdict.UNREADABLE: (
             "could not be read, so whether it holds the subject is unknown, and verifying again will not help. Either a file of it is damaged, "
             "or a column of the predicate has a type here that the predicate cannot be asked of: the job restores the file or the column's type, "
             "or deletes the branch"
         ),
-        _Verdict.HIDDEN: (
+        Verdict.HIDDEN: (
             "holds the subject's rows behind a deletion vector, their bytes still in its data files: the job compacts the fragments "
             "holding them with deletions materialised"
         ),
-        _Verdict.INDEXED: (
+        Verdict.INDEXED: (
             "keeps index segments nothing proves free of the subject, and a segment committed since the obligation was recorded is never "
             "proof: the job drops every user index, and rebuilds them once the obligation is released"
         ),
-        _Verdict.RECORDED: (
+        Verdict.RECORDED: (
             "was made by a delete whose filter names the subject, and a version keeps the filter of the delete that made it: the job commits "
             "once more on this ref, by updating one row for example, so that the version can be deleted"
         ),
@@ -522,7 +462,7 @@ _OWED: Final[frozendict[_Verdict, str]] = frozendict(
 _UNJUDGED: Final = "not judged: an earlier step on this ref is still owed"
 
 
-def _versions_still_matching(history: History, refs: Sequence[str | None], predicate: _Predicate) -> _Verification:
+def _versions_still_matching(history: History, refs: Sequence[str | None], predicate: Predicate) -> _Verification:
     """Check every version of the given refs. One that cannot be read counts as having the subject's data."""
     found = _Verification()
     for ref in refs:
@@ -534,193 +474,23 @@ def _versions_still_matching(history: History, refs: Sequence[str | None], predi
             continue
         for version in versions:
             name = version_name((ref, version))
-            finding = _probe((ref, version), history, predicate)
+            finding = probe((ref, version), history, predicate)
             verdict = finding.verdict
             found.unasked |= finding.old.unasked
             found.absent |= finding.old.absent
-            if verdict is _Verdict.DANGLING:
+            if verdict is Verdict.DANGLING:
                 found.dangling.append(name)
-            elif verdict is not _Verdict.CLEAN:
+            elif verdict is not Verdict.CLEAN:
                 found.residual.append(name)
-            if verdict is _Verdict.UNREADABLE:
+            if verdict is Verdict.UNREADABLE:
                 found.unreadable.append(name)
-            if verdict in {_Verdict.HIDDEN, _Verdict.REPLACED}:
+            if verdict in {Verdict.HIDDEN, Verdict.REPLACED}:
                 found.hidden.append(name)
-            if verdict is _Verdict.INDEXED:
+            if verdict is Verdict.INDEXED:
                 found.indexed.append(name)
-            if verdict is _Verdict.RECORDED:
+            if verdict is Verdict.RECORDED:
                 found.recorded.append(name)
     return found
-
-
-def _unread(exc: BaseException) -> _Finding:
-    """What a version that could not be read is found to be. Another look helps only if the store did not answer."""
-    detail = "could not be read because the store did not answer, so whether it holds the subject is unknown: verify again"
-    return _Finding(verdict=_Verdict.UNREADABLE, detail=detail if reads_as_store_outage(exc) else "")
-
-
-def _opened(reference: Reference, history: History, predicate: _Predicate) -> tuple[lance.LanceDataset, lance.LanceDataset] | _Finding:
-    """Open a version and the newest one of its ref, or say why the predicate cannot be asked there."""
-    try:
-        handle, head = history.cold.checkout_version(reference), history.head(reference[0])
-    except Exception as exc:  # noqa: BLE001
-        log.warning("erasure_verify_failed", extra={"reference": version_name(reference), "error_type": type(exc).__name__})
-        return _unread(exc)
-    if _describe_misread(head.schema, predicate.sql) is not None:
-        detail = "has a column of another type than main, with which Lance misreads the predicate: give the column main's type, or delete the branch"
-        return _Finding(verdict=_Verdict.UNREADABLE, detail=detail)
-    return handle, head
-
-
-def _probe(reference: Reference, history: History, predicate: _Predicate) -> _Finding:
-    """Check one version: its data, fragment by fragment if it cannot be read whole, its old columns, its indexes, and what made it."""
-    opened = _opened(reference, history, predicate)
-    if isinstance(opened, _Finding):
-        return opened
-    handle, head = opened
-    unread: _Finding | None = None
-    try:
-        if _held(handle, predicate):
-            return _Finding(verdict=_Verdict.ANSWERS if _visible(handle, predicate) else _Verdict.HIDDEN)
-        verdict = _Verdict.CLEAN
-    except BaseException as exc:  # a damaged file can make Lance panic
-        if not is_fault(exc):
-            raise
-        log.warning("erasure_verify_failed", extra={"reference": version_name(reference), "error_type": type(exc).__name__})
-        verdict, unread = None, _unread(exc)
-    try:
-        # Where the version lacks a column of the predicate, or has it with another type, a scan that found nothing proves
-        # nothing: a value that a retype changed matches the predicate as it is now, and the old type may take the predicate and
-        # not match. A field gained since is no such difference, but it may be why a scan failed.
-        scanned = history.columns.reads_the_same(handle, head, ref=reference[0]) or (
-            unread is None and history.columns.lacks_only_later_fields(handle, head, ref=reference[0])
-        )
-        if unread is not None and scanned:
-            verdict = _probe_fragments(handle, reference[1], predicate, listing=history.listing)
-            if verdict is _Verdict.UNREADABLE:
-                return unread
-            if verdict not in {_Verdict.CLEAN, _Verdict.DANGLING}:
-                return _Finding(verdict=verdict)
-        old = history.columns.judge(handle, head, ref=reference[0], scanned=scanned, gone=history.listing.gone)
-    except ColumnMissingError as exc:
-        return _Finding(verdict=_Verdict.UNREADABLE, detail=f"{exc}, which the predicate names: add the column again, or delete the branch")
-    except BaseException as exc:
-        if not is_fault(exc):
-            raise
-        log.warning("erasure_verify_files_failed", extra={"reference": version_name(reference), "error_type": type(exc).__name__})
-        return _unread(exc)
-    if old.fragments:
-        return _Finding(
-            verdict=_Verdict.REPLACED,
-            detail=(
-                "names a data file with the subject, or that cannot be proved free of them, in a column this version no longer reads from it, or "
-                f"reads under another name, because the column was retyped, dropped or renamed: the job updates every row of fragments {_some(old.fragments)}, "
-                "which writes them anew, and compacts"
-            ),
-            old=old,
-        )
-    if verdict is None:
-        verdict = _Verdict.DANGLING if old.lost else _Verdict.CLEAN
-    return _probe_beside_the_data(reference, handle, history, predicate=predicate, verdict=verdict).model_copy(update={"old": old})
-
-
-def _probe_beside_the_data(reference: Reference, handle: lance.LanceDataset, history: History, *, predicate: _Predicate, verdict: _Verdict) -> _Finding:
-    """Check the indexes of a version whose data gave `verdict`, then the delete that made it."""
-    finding = _probe_indexes(reference, handle, history, verdict=verdict)
-    if finding.verdict not in {_Verdict.CLEAN, _Verdict.DANGLING}:
-        return finding
-    return _probe_the_delete(reference, handle, predicate, verdict=finding.verdict)
-
-
-def _probe_indexes(reference: Reference, handle: lance.LanceDataset, history: History, *, verdict: _Verdict) -> _Finding:
-    """Check the indexes of a version whose data gave `verdict`."""
-    try:
-        unproved = _unproved_segments(handle, history, data_clean=verdict is _Verdict.CLEAN)
-    except Exception as exc:  # noqa: BLE001
-        log.warning("erasure_verify_indices_failed", extra={"reference": version_name(reference), "error_type": type(exc).__name__})
-        return _unread(exc)
-    return _Finding(verdict=_Verdict.INDEXED if unproved else verdict)
-
-
-def _probe_the_delete(reference: Reference, handle: lance.LanceDataset, predicate: _Predicate, *, verdict: _Verdict) -> _Finding:
-    """Check the filter of the delete that made a version whose data and indexes gave `verdict`.
-
-    Lance keeps that filter in the version's manifest and its transaction file (pylance 15.0.0), so a row that was deleted by
-    name leaves the name there. No other operation keeps a caller's filter.
-    """
-    try:
-        transaction = handle.read_transaction(reference[1])
-    except BaseException as exc:
-        if not is_fault(exc):
-            raise
-        if reads_as_absent(exc):
-            return _Finding(verdict=verdict)
-        log.warning("erasure_verify_transaction_failed", extra={"reference": version_name(reference), "error_type": type(exc).__name__})
-        return _unread(exc)
-    made_by = transaction.operation if transaction is not None else None
-    if isinstance(made_by, lance.LanceOperation.Delete) and share_a_value(made_by.predicate, predicate.sql, columns=predicate.built.copies):
-        return _Finding(verdict=_Verdict.RECORDED)
-    return _Finding(verdict=verdict)
-
-
-def _unproved_segments(handle: lance.LanceDataset, history: History, *, data_clean: bool) -> list[str]:
-    """Return the user index segments of a version that may still have the subject's keys.
-
-    A segment keeps the keys of rows that were deleted later, and a compaction can keep the segment and only change the
-    list of fragments it covers (pylance 13.0.0). So clean data says nothing about it, and neither does that list. A
-    segment is free of the subject only if
-
-    - it was found so on a clean head before the cleanup (`history.rebuilt`), or
-    - a trusted commit built it from the data, over the same fragments that it covers now, all of them are still
-      there, and the data of this version is clean, deleted rows included, or
-    - none of its files are left. That cannot be seen for a segment outside the table.
-    """
-    bases = {int(base_id): str(base.path) for base_id, base in handle.base_paths().items()}
-    root = str(handle.uri)
-    present = {int(fragment.fragment_id) for fragment in handle.get_fragments()}
-    unproved: list[str] = []
-    for uuid, (base_id, covered) in index_segments(handle).items():
-        if uuid in history.rebuilt:
-            continue
-        if base_id is None or inside_table(bases.get(int(base_id), ""), root):
-            if not history.listing.holds_index(uuid):
-                continue
-            if data_clean and (built := history.fresh_build(uuid)) is not None and built == covered and built <= present:
-                continue
-        unproved.append(uuid)
-    return sorted(unproved)
-
-
-def _probe_fragments(handle: lance.LanceDataset, version: int, predicate: _Predicate, *, listing: StorageListing) -> _Verdict:
-    """Check a version that cannot be read whole by its fragments.
-
-    A fragment that cannot be read is free of the subject only if all of its data files are gone. If one is there, or
-    its location is not known, the version is unreadable.
-    """
-    located = _data_file_locations(handle, version)
-    lost = False
-    for fragment in handle.get_fragments():
-        try:
-            if _held(fragment, predicate):
-                return _Verdict.ANSWERS if _visible(fragment, predicate) else _Verdict.HIDDEN
-            continue
-        except Exception as exc:  # noqa: BLE001
-            log.info("erasure_verify_fragment_unreadable", extra={"version": version, "error_type": type(exc).__name__})
-        if not all(listing.gone(located.get(f"data/{data_file.path}")) for data_file in fragment.data_files()):
-            return _Verdict.UNREADABLE
-        lost = True
-    return _Verdict.DANGLING if lost else _Verdict.CLEAN
-
-
-def _data_file_locations(handle: lance.LanceDataset, version: int) -> dict[str, str | None]:
-    """Map the path of each data file (`data/<file>`) to its full location, or to `None` if two bases have that path."""
-    located: dict[str, str | None] = {}
-    for row in handle.tracked_files(min_version=version).read_all().to_pylist():
-        if row["version"] != version or row["type"] != "data file":
-            continue
-        location = f"{str(row['base_uri']).rstrip('/')}/{row['path']}"
-        located[row["path"]] = location if located.get(row["path"], location) == location else None
-    return located
 
 
 class _Holders(BaseModel):
@@ -933,7 +703,7 @@ def _account_detail(account: _Account) -> list[str]:
     return parts
 
 
-def _record_held(report: ErasureReport, history: History, refs: Sequence[str | None], *, predicate: _Predicate, storage_options: StorageOptions) -> None:
+def _record_held(report: ErasureReport, history: History, refs: Sequence[str | None], *, predicate: Predicate, storage_options: StorageOptions) -> None:
     """Report the subject's data outside the table's own files, which no step of the erasure deletes.
 
     - `external_base:<name>`: files that an external blob value points at.
@@ -960,7 +730,7 @@ def _record_held(report: ErasureReport, history: History, refs: Sequence[str | N
     for surface, locations in sorted(held.items()):
         detail = (
             f"{len(locations)} files under this base hold the subject's bytes, or cannot be proved free of them, and nothing in the erasure "
-            f"rewrites or deletes them: {_some(locations)}"
+            f"rewrites or deletes them: {some_of(locations)}"
         )
         report.surfaces.append(SurfaceResult(surface=surface, outcome="held", detail=detail))
     try:
@@ -977,13 +747,13 @@ def _record_held(report: ErasureReport, history: History, refs: Sequence[str | N
         report.surfaces.append(SurfaceResult(surface="mem_wal", outcome="held", detail=detail))
 
 
-def _held_on_ref(history: History, ref: str | None, predicate: _Predicate) -> Iterator[tuple[str, set[str]]]:
+def _held_on_ref(history: History, ref: str | None, predicate: Predicate) -> Iterator[tuple[str, set[str]]]:
     """Yield what `_held_outside` finds in each version of a ref."""
     for version in sorted(history.versions(ref)):
         yield from _held_outside((ref, version), history, predicate).items()
 
 
-def _held_outside(reference: Reference, history: History, predicate: _Predicate) -> dict[str, set[str]]:
+def _held_outside(reference: Reference, history: History, predicate: Predicate) -> dict[str, set[str]]:
     """Map each surface to the files outside the table that have the subject's data in one version."""
     handle = history.cold.checkout_version(reference)
     bases = {int(base_id): base for base_id, base in handle.base_paths().items()}
@@ -998,7 +768,7 @@ def _held_outside(reference: Reference, history: History, predicate: _Predicate)
         head = history.head(reference[0])
         scanned = history.columns.lacks_only_later_fields(handle, head, ref=reference[0])
         try:
-            found = {int(fragment.fragment_id) for fragment, _ in foreign if scanned and _held(fragment, predicate)}
+            found = {int(fragment.fragment_id) for fragment, _ in foreign if scanned and holds_a_match(fragment, predicate)}
         except ValueError:  # how Lance refuses a predicate that needs a field the version lacks
             if history.columns.reads_the_same(handle, head, ref=reference[0]):
                 raise
@@ -1015,7 +785,7 @@ def _held_outside(reference: Reference, history: History, predicate: _Predicate)
 
 
 def _rows_with_blobs(
-    handle: lance.LanceDataset, history: History, predicate: _Predicate, *, ref: str | None, columns: Sequence[str]
+    handle: lance.LanceDataset, history: History, predicate: Predicate, *, ref: str | None, columns: Sequence[str]
 ) -> Iterator[pa.RecordBatch]:
     """Yield the subject's rows in one version, deleted ones included, with the blob columns.
 
@@ -1074,11 +844,6 @@ def _base_label(base: lance.DatasetBasePath) -> str:
     return str(getattr(base, "name", None) or base.path)
 
 
-def _some(names: Collection[str] | Collection[int], shown: int = 20) -> str:
-    listed = sorted(names)
-    return f"{listed[:shown]}" + (f" and {len(listed) - shown} more" if len(listed) > shown else "")
-
-
 def _mem_wal_objects(root: str, storage_options: StorageOptions) -> dict[str, int]:
     """Count the files of each MemWAL shard, as `<directory>/<shard>`."""
     fs, base = fs_and_base(root, storage_options)
@@ -1093,17 +858,7 @@ def _mem_wal_objects(root: str, storage_options: StorageOptions) -> dict[str, in
     return counts
 
 
-def _held(source: lance.LanceDataset | lance.LanceFragment, predicate: _Predicate) -> bool:
-    """Whether a row matches, a deleted one that is still in the data files included."""
-    return any(batch.num_rows for batch in matching_rows(source, predicate.sql, predicate.built, include_deleted_rows=True))
-
-
-def _visible(source: lance.LanceDataset | lance.LanceFragment, predicate: _Predicate) -> bool:
-    """Whether a query returns a matching row."""
-    return any(batch.num_rows for batch in matching_rows(source, predicate.sql, predicate.built))
-
-
-def _answers(history: History, reference: Reference, predicate: _Predicate) -> bool:
+def _answers(history: History, reference: Reference, predicate: Predicate) -> bool:
     """Whether a query of a tag's version returns matching rows. True as well if the version is damaged, since it may.
 
     Rows that were already deleted in that version do not count: whoever set the tag never saw them. Such a tag stays,
@@ -1117,10 +872,10 @@ def _answers(history: History, reference: Reference, predicate: _Predicate) -> b
         handle = history.cold.checkout_version(reference)
         if not history.columns.reads_the_same(handle, history.head(reference[0]), ref=reference[0]):
             try:
-                return _visible(handle, predicate)
+                return answers_with_a_match(handle, predicate)
             except ValueError:  # how Lance refuses the predicate; a store that does not answer is an `OSError`
                 return False
-        return _visible(handle, predicate)
+        return answers_with_a_match(handle, predicate)
     except BaseException as exc:
         if not is_fault(exc):
             raise

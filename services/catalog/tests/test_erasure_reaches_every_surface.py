@@ -162,7 +162,7 @@ def test_a_tag_on_a_version_that_cannot_be_read_is_dropped_unless_the_store_did_
     def _unread(*_: object, **__: object) -> bool:
         raise OSError(said)
 
-    monkeypatch.setattr(erasure, "_visible", _unread)
+    monkeypatch.setattr(erasure, "answers_with_a_match", _unread)
     report = erase(table)
 
     [surface] = [s for s in report.surfaces if s.surface == "tag:pinned"]
