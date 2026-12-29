@@ -14,6 +14,7 @@ from typing import Any, cast
 from uuid import uuid4
 
 import httpx
+import lance
 import psycopg
 import pyarrow as pa
 import pytest
@@ -328,6 +329,26 @@ def test_an_unreadable_manifest_refuses_every_record(maintenance_database: Datab
     assert "manifest could not be read" in out.refused[0].reason
     assert (orphan / "data.lance").exists()
     assert estate.record("team$orders") is not None
+
+
+@pytest.mark.parametrize("dropped_lies", ["around-a-live-table", "inside-a-live-table"])
+def test_a_dropped_table_whose_directory_overlaps_a_live_tables_keeps_its_files(
+    maintenance_database: Database, catalog_database: PostgresDatabase, tmp_path: Path, dropped_lies: str
+) -> None:
+    """The delete takes the directory whole, so it would take the live table's files as well."""
+    estate = _Estate(tmp_path, maintenance_database, catalog_database)
+    estate.create_table("outer")
+    lance.write_dataset(pa.table({"a": [1]}), estate.data / "outer.lance" / "inner.lance")
+    dropped, live = ("outer.lance", "outer.lance/inner.lance") if dropped_lies == "around-a-live-table" else ("outer.lance/inner.lance", "outer.lance")
+    estate.ns.deregister_table(DeregisterTableRequest(id=["outer"]))
+    estate.ns.register_table(RegisterTableRequest(id=["live"], location=live))
+    estate.put_record("gone", location=f"{estate.data_root}/{dropped}")
+    before = _fingerprint(tmp_path)
+
+    out = _run(estate)
+
+    assert (out.purged, [(r.id, r.reason) for r in out.refused]) == ([], [("gone", mod._LOCATION_LIVE)])
+    assert _fingerprint(tmp_path) == before
 
 
 def test_a_location_outside_the_maintained_estate_is_refused(maintenance_database: Database, catalog_database: PostgresDatabase, tmp_path: Path) -> None:
