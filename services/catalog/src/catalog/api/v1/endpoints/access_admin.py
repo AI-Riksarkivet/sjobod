@@ -546,7 +546,7 @@ async def check_access(
 
     Requires `can_administer_authz` on the estate. A table or namespace may be given by its name or its uuid, and `checked`
     answers which object was asked about. A userset such as `role:<id>#assignee` is checked as a member who holds nothing
-    else. `context` gives the values a condition reads: set `current_time` to ask about another moment than now.
+    else. Set `current_time` in `context` to ask about another moment than now.
 
     Refused with 400 for a type or relation the model does not define, and with 404 when a table or namespace given by
     its name does not exist.

@@ -284,10 +284,8 @@ class AccessModelResponse(BaseModel):
     """Each condition's parameters with their types: `{"non_expired_grant": {"grant_time": "timestamp", ...}}`."""
 
 
-class CheckContext(BaseModel):
-    """The values a check gives the model's conditions. One that no condition declares changes nothing."""
-
-    model_config = ConfigDict(extra="allow")
+class CheckContext(RequestBody):
+    """The values a check gives the model's conditions. The others are stored with each grant."""
 
     #: Read here because OpenFGA reads it only where a condition applies, and its refusal is answered as an outage.
     current_time: AwareDatetime | None = None

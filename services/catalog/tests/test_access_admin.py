@@ -661,28 +661,28 @@ def test_a_time_boxed_grant_is_honoured_until_its_window_ends(administered: Any,
 
 
 @pytest.mark.parametrize(
-    ("clock", "answer"),
+    ("context", "answer"),
     [
-        pytest.param("2026-07-29T10:00:00Z", (200, True, None, []), id="inside-the-window"),
-        pytest.param("2026-07-29T14:00:00Z", (200, False, None, []), id="past-the-window"),
-        pytest.param("not-a-time", (400, None, 13, ["body.context.current_time"]), id="no-time"),
-        pytest.param("2026-07-29T10:00:00", (400, None, 13, ["body.context.current_time"]), id="no-offset"),
+        pytest.param({"current_time": "2026-07-29T10:00:00Z"}, (200, True, None, []), id="inside-the-window"),
+        pytest.param({"current_time": "2026-07-29T14:00:00Z"}, (200, False, None, []), id="past-the-window"),
+        pytest.param({"current_time": "not-a-time"}, (400, None, 13, ["body.context.current_time"]), id="no-time"),
+        pytest.param({"current_time": "2026-07-29T10:00:00"}, (400, None, 13, ["body.context.current_time"]), id="no-offset"),
+        pytest.param({"curent_time": "2026-07-29T10:00:00Z"}, (400, None, 13, ["body.context.curent_time"]), id="misspelt"),
     ],
 )
-def test_a_check_is_answered_at_the_clock_its_caller_names(administered: Any, clock: str, answer: tuple[object, ...]) -> None:  # noqa: ANN401 — the catalog conftest's governed catalog
-    """OpenFGA reads the clock only where a condition applies and refuses one it cannot parse, so the door reads it first.
-    The context also names a parameter no condition declares, which changes no answer."""
+def test_a_check_is_answered_at_the_clock_its_caller_names(administered: Any, context: dict[str, str], answer: tuple[object, ...]) -> None:  # noqa: ANN401 — the catalog conftest's governed catalog
+    """OpenFGA reads the clock only where a condition applies and refuses one it cannot parse, so the door reads it first."""
     catalog, _ = administered
     check = {"user": catalog.person("alice"), "relation": "writer", "object": catalog.ESTATE}
     window = {"name": "non_expired_grant", "context": {"grant_time": "2026-07-29T09:00:00Z", "grant_duration": "4h"}}
     doors, bearer = "/management/v1/access", catalog.bearer("root")
     assert catalog.client.post(f"{doors}/tuples", json={**check, "condition": window}, headers=bearer).status_code == 200
 
-    checked = catalog.client.post(f"{doors}/check", json={**check, "context": {"current_time": clock, "undeclared": {"n": 1}}}, headers=bearer)
+    checked = catalog.client.post(f"{doors}/check", json={**check, "context": context}, headers=bearer)
 
     body = checked.json()
     assert (checked.status_code, body.get("allowed"), body.get("code"), [error["field"] for error in body.get("errors", [])]) == answer
-    assert clock not in checked.text
+    assert not any(clock in checked.text for clock in context.values())
 
 
 @pytest.mark.parametrize("obj", ["warehouse:acme", NAMESPACE, TABLE], ids=["warehouse", "namespace", "table"])

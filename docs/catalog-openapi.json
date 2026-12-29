@@ -2895,8 +2895,8 @@
         "type": "string"
       },
       "CheckContext": {
-        "additionalProperties": true,
-        "description": "The values a check gives the model's conditions. One that no condition declares changes nothing.",
+        "additionalProperties": false,
+        "description": "The values a check gives the model's conditions. The others are stored with each grant.",
         "properties": {
           "current_time": {
             "anyOf": [
@@ -15160,7 +15160,7 @@
     },
     "/management/v1/access/check": {
       "post": {
-        "description": "Check whether a subject holds a relation on an object of any type.\n\nRequires `can_administer_authz` on the estate. A table or namespace may be given by its name or its uuid, and `checked`\nanswers which object was asked about. A userset such as `role:<id>#assignee` is checked as a member who holds nothing\nelse. `context` gives the values a condition reads: set `current_time` to ask about another moment than now.\n\nRefused with 400 for a type or relation the model does not define, and with 404 when a table or namespace given by\nits name does not exist.",
+        "description": "Check whether a subject holds a relation on an object of any type.\n\nRequires `can_administer_authz` on the estate. A table or namespace may be given by its name or its uuid, and `checked`\nanswers which object was asked about. A userset such as `role:<id>#assignee` is checked as a member who holds nothing\nelse. Set `current_time` in `context` to ask about another moment than now.\n\nRefused with 400 for a type or relation the model does not define, and with 404 when a table or namespace given by\nits name does not exist.",
         "operationId": "CheckAccess",
         "parameters": [
           {
