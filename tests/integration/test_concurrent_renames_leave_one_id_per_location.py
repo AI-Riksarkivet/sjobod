@@ -64,7 +64,7 @@ def test_concurrent_renames_of_one_table_leave_one_live_id_on_its_location(real_
     # A loser may not learn the name the table was moved to.
     assert {body.get("detail") for body in losers} <= {
         "cannot rename lance_catalog$ns1$src: it changed while this request was being served; describe it and retry",
-        "table already exists: lance_catalog.ns1.d0",
+        "table already exists: lance_catalog$ns1$d0",
     }, losers
 
 
