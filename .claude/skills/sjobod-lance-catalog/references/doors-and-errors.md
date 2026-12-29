@@ -182,8 +182,9 @@ The published OpenAPI declares on every spec operation the error statuses `spec.
 body, and 406, which any of them may answer (`lakehouse.problems.spec_routes.UNSUPPORTED_STATUS`, ADR 0020 row 11);
 every other operation's 400 for a body or parameter it cannot read names the same `ProblemDetails` (ADR 0232: no door
 answers a 422, and the router refuses, 400, a query parameter the route does not declare, so a spec body field such as
-`version` is never read from the query), every operation's 503 names the optional `Retry-After` it carries (a probe's
-own 503 is kept), and every operation's `default` names the problem body.
+`version` is never read from the query, and a body field its model does not define, at any depth, which the spec's
+generated models would drop: `catalog.api.body_fields`, ADR 0243), every operation's 503 names the optional `Retry-After`
+it carries (a probe's own 503 is kept), and every operation's `default` names the problem body.
 
 `packages/lakehouse/tests/test_ns_errors_contract.py` pins the map against the ENUM, so the next spec-added code fails
 a test instead of a client.

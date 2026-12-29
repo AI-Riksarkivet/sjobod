@@ -9,6 +9,7 @@ from fastapi.routing import APIRoute
 from lance_namespace import InvalidInputError
 
 from catalog.api.authz.rungs import BATCH_PATHS, CREATE_ON_PARENT_SUFFIXES, MOST_TABLES_IN_A_BATCH, WAREHOUSE_NAME_SUFFIXES, resource_for, route_suffix
+from catalog.api.body_fields import refuse_undefined_fields
 from catalog.api.route_path import route_path
 from catalog.core.identifiers import parse_identifier, rename_destination, require_new_name
 from catalog.core.modes import DropMode
@@ -126,6 +127,7 @@ async def require_request_names(request: Request, delimiter: DelimiterQuery = No
             does not declare a query parameter; an identifier is empty or holds a segment that is not a name; the path id
             is a warehouse's or lies outside a warehouse's namespace on a route that cannot take it; a rename names another
             warehouse; or a batch names more than `MOST_TABLES_IN_A_BATCH` tables.
+        RequestValidationError: The body holds a field the route's model does not define.
     """
     await _require_what_the_stores_hold(request)
     _require_an_id_openfga_takes(request)
@@ -135,6 +137,7 @@ async def require_request_names(request: Request, delimiter: DelimiterQuery = No
             f"Send the identifier separated by {CATALOG_DELIMITER!r}, or omit `delimiter`."
         )
     _require_query_parameters_the_door_defines(request)
+    await _require_body_fields_the_door_defines(request)
     for segments in await _identifiers_given(request):
         if not segments:
             raise InvalidInputError("an object is given a name: an empty identifier names the root namespace, which no door makes")
@@ -189,6 +192,14 @@ def _require_query_parameters_the_door_defines(request: Request) -> None:
         raise InvalidInputError(
             f"this door defines no query parameter {', '.join(map(repr, undefined))}: it takes {', '.join(sorted(defined))}, and anything else rides the body"
         )
+
+
+async def _require_body_fields_the_door_defines(request: Request) -> None:
+    """Refuse a body field that the route's model, or a model inside it, does not define (ADR 0243)."""
+    route = request.scope.get("route")
+    body_type = route.body_field.field_info.annotation if isinstance(route, APIRoute) and route.body_field is not None else None
+    if body_type is not None and (body := await json_body_or_none(request)) is not None:
+        refuse_undefined_fields(body, body_type)
 
 
 def _require_a_name_inside_a_warehouse(request: Request) -> None:

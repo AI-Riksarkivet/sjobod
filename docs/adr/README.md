@@ -248,3 +248,4 @@ history at `64ef118a9`, the last commit that holds every client.
 | [0240](0240-a-grant-shows-its-holder-the-project-around-it-and-who-wrote-its-tables.md) | owner | A grant shows its holder the project around it, and who wrote its tables (2026-12-26) | accepted |
 | [0241](0241-the-product-is-called-sjobod.md) | owner | The product is called Sjöbod (2026-12-26) | accepted |
 | [0242](0242-mise-holds-the-version-of-every-command-line-tool.md) | owner | mise holds the version of every command-line tool (2026-12-27) | accepted |
+| [0243](0243-a-body-field-a-door-does-not-define-is-refused.md) | LH-678 | A body field a door does not define is refused (2026-12-29) | accepted |
