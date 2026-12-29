@@ -621,6 +621,22 @@ def test_a_trash_task_that_cannot_read_what_decides_fails_so_that_the_queue_hand
     assert estate.record(destroyed) is not None and estate.objects_at(location)
 
 
+def test_the_trash_task_of_a_table_that_was_restored_queues_a_pass_for_it(estate: _Estate, maintenance_database: Database) -> None:
+    raw = estate.warehouse(f"wh-{uuid.uuid4().hex[:6]}", "raw")
+    restored = estate.create_table(f"{raw}$t")
+    location = estate.location(f"{raw}$t")
+    estate.post(f"/v1/table/{raw}$t/drop")
+    estate.post(f"/management/v1/table/{raw}$t/undrop")
+    queue = residue_task.RecordingQueue()
+    task = Task(kind="trash", uuid=restored, trashed="table", location=location)
+
+    asyncio.run(
+        run_trash_task(task, settings=maintenance_settings(), queue=cast(TaskQueue, queue), control=ControlEmitterDouble(), database=maintenance_database)
+    )
+
+    assert (queue.held, queue.queued) == ([], [Task(kind="table", uuid=restored, location=location)])
+
+
 @pytest.fixture
 def two_connections(monkeypatch: pytest.MonkeyPatch) -> None:
     """Gives the catalog two database connections. The tests' default of one cannot hold two requests at once."""
