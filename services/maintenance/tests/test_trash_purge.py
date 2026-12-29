@@ -148,8 +148,12 @@ class _Estate:
         properties: dict[str, str] | None = None,
         namespace_uuid: str | None = None,
         released: bool = True,
+        laid_out: bool = True,
     ) -> str:
-        """Write the trash record of an object, by default dropped thirty days ago and released, and return its uuid."""
+        """Write the trash record of an object, by default dropped thirty days ago and released, and return its uuid.
+
+        `laid_out` is false for a table that was registered at a location its registrar gave.
+        """
         minted = uuid or str(uuid4())
         dropped = dropped_at or (datetime.now(UTC) - timedelta(days=30))
         seeding.put_trash(
@@ -164,6 +168,7 @@ class _Estate:
             properties=properties,
             namespace_uuid=namespace_uuid,
             released_at=datetime.now(UTC) - timedelta(days=1) if released else None,
+            **({} if kind == "namespace" else {"catalog_laid_out": laid_out}),
         )
         return minted
 
@@ -829,6 +834,16 @@ def _a_row_read_the_database_does_not_answer(estate: _Estate, _doors: respx.Mock
     return broken, ordinary
 
 
+def _a_directory_that_is_no_table(estate: _Estate, _doors: respx.MockRouter, _monkeypatch: pytest.MonkeyPatch) -> tuple[str, str | None]:
+    """Two dropped tables. The first was registered, and what lies at its location is not a table."""
+    stray = estate.data / "not-a-table"
+    stray.mkdir()
+    (stray / "someones-file.txt").write_bytes(b"z")
+    estate.put_record("team$a", location=f"file://{stray}", dropped_at=_NOW - timedelta(days=60), laid_out=False)
+    ordinary, _ = estate.drop_recoverably("team", "b", dropped_at=_NOW - timedelta(days=30))
+    return "team$a", ordinary
+
+
 def _bytes_the_store_refuses_to_delete(estate: _Estate, _doors: respx.MockRouter, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str | None]:
     """Two dropped tables. The store refuses to delete the first one's objects."""
     kept, location = estate.drop_recoverably("team", "a", dropped_at=_NOW - timedelta(days=60))
@@ -850,6 +865,7 @@ def _bytes_the_store_refuses_to_delete(estate: _Estate, _doors: respx.MockRouter
         pytest.param(_a_refusal_the_catalog_cannot_note, "still registered", id="a-refusal-the-catalog-cannot-note"),
         pytest.param(_a_row_read_the_database_does_not_answer, "ServiceUnavailableError", id="a-records-row-read-is-not-answered"),
         pytest.param(_bytes_the_store_refuses_to_delete, "StoreRefusedError", id="its-bytes-are-refused-deletion"),
+        pytest.param(_a_directory_that_is_no_table, "not-a-table", id="its-location-holds-no-table"),
     ],
 )
 def test_one_records_failure_is_its_refusal_and_the_run_goes_on(
