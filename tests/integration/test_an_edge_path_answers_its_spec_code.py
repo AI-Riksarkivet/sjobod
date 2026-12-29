@@ -68,7 +68,7 @@ def client(real_ns_client: TestClient) -> TestClient:
 
 
 _LIST_VIEW = encode_arrow_stream(pa.table({"x": pa.array([[1], [2]], pa.list_view(pa.int64()))}))
-_VIRTUAL = {"udf": "x", "udf_name": "f", "udf_version": "1", "input_columns": ["id"], "output_type": "int"}
+_VIRTUAL = {"udf": "x", "udf_name": "f", "udf_version": "1", "input_columns": ["id"]}
 _ADD_COLUMNS_VIRTUAL = {
     "input_columns": ["id"],
     "outputs": [{"column": "o", "struct_field": "o", "data_type": {"type": "int64"}, "nullable": True}],
