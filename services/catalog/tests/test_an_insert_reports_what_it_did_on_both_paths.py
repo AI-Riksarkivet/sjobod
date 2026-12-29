@@ -17,7 +17,7 @@ from lakehouse.arrow_ipc import encode_arrow_stream
 from lakehouse.database import Database
 from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
-from tests.door_tables import BODY_LIMIT, door_table, judged
+from tests.door_tables import BODY_LIMIT, door_table
 
 
 TABLE_ID = ["db", "rows"]
@@ -33,7 +33,7 @@ def _rows(start: int) -> pa.Table:
 def ns(tmp_path: Path, catalog_pool: Database):  # noqa: ANN201 — LanceNamespace is runtime-only
     namespace = connect("dir", {"root": str(tmp_path / "data")})
     namespace.create_namespace(CreateNamespaceRequest(id=TABLE_ID[:-1]))
-    registry = ControlRoot(control_root=str(tmp_path / "control"), storage_options={})
+    ControlRoot(control_root=str(tmp_path / "control"), storage_options={})
     create_table(
         namespace,
         StorageOptions(),
@@ -41,7 +41,7 @@ def ns(tmp_path: Path, catalog_pool: Database):  # noqa: ANN201 — LanceNamespa
         table=_rows(1),
         root=str(tmp_path / "data"),
         mode="create",
-        claims=judged(registry, catalog_pool),
+        database=catalog_pool,
         holder="$".join(TABLE_ID),
     )
     open_by_name(namespace, StorageOptions(), TABLE_ID).create_branch(BRANCH, None)

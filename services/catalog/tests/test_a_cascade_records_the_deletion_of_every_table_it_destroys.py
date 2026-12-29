@@ -31,7 +31,6 @@ from lakehouse.storage.options import StorageOptions
 from tests.callers import person
 from tests.catalog_database_lifespan import catalog_database_lifespan
 from tests.catalog_settings import catalog_settings
-from tests.door_tables import judged
 
 
 #: A person the dev Dex's password connector reports: `sub` is Dex's packing of its user id with the connector id,
@@ -50,7 +49,7 @@ def _table() -> pa.Table:
 def ns(tmp_path: Path, catalog_pool: Database):  # noqa: ANN201 — LanceNamespace, a runtime-only type
     namespace = connect("dir", {"root": str(tmp_path / "data")})
     namespace.create_namespace(CreateNamespaceRequest(id=[NS], properties=with_minted_uuid(None)))
-    registry = ControlRoot(control_root=str(tmp_path / "control"), storage_options={})
+    ControlRoot(control_root=str(tmp_path / "control"), storage_options={})
     for table_id in TABLES:
         create_table(
             namespace,
@@ -59,7 +58,7 @@ def ns(tmp_path: Path, catalog_pool: Database):  # noqa: ANN201 — LanceNamespa
             table=_table(),
             root=str(tmp_path / "data"),
             mode="create",
-            claims=judged(registry, catalog_pool),
+            database=catalog_pool,
             holder="$".join(table_id),
         )
     return namespace

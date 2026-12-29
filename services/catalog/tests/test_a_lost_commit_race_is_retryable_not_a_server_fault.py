@@ -58,7 +58,7 @@ from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
 from tests.catalog_sessions import until_waiting_on_a_lock
 from tests.database_credentials import IssuedCredential
-from tests.door_tables import door_table, judged
+from tests.door_tables import door_table
 from tests.exported_points import Exported
 from tests.postgres_fixtures import opened_pool
 from tests.postgres_server import ROLES, PostgresDatabase, PostgresServer
@@ -88,7 +88,7 @@ def ns(tmp_path: Path, catalog_pool: Database):  # noqa: ANN201 — LanceNamespa
         table=pa.table({"id": pa.array([1, 2, 3], pa.int64())}, schema=SCHEMA),
         root=str(tmp_path / "data"),
         mode="create",
-        claims=judged(ControlRoot(control_root=str(tmp_path / "control"), storage_options={}), catalog_pool),
+        database=catalog_pool,
         holder="$".join(TABLE_ID),
     )
     return namespace
@@ -245,9 +245,8 @@ def test_each_attempt_of_a_commit_is_counted_by_how_it_ended(table: DoorTable, t
         return update_table(table, StorageOptions(), request, transaction_properties={"sjobod.author": "alice", "sjobod.operation": "update"})
 
     def create() -> object:
-        claims = table_claims.TableClaims(control_root="", storage_options={}, database=table.database)
         rows, root = pa.table({"id": [1]}), str(tmp_path / "data")
-        return create_table(table.namespace, StorageOptions(), ["db", "made"], table=rows, root=root, mode="create", claims=claims, holder="db$made")
+        return create_table(table.namespace, StorageOptions(), ["db", "made"], table=rows, root=root, mode="create", database=table.database, holder="db$made")
 
     update()
     to_lose = 1_000
@@ -488,7 +487,7 @@ def _replace(table: DoorTable, rows: pa.Table, *, before_commit: Callable[[str, 
         root=str(Path(table.location).parent),
         mode="overwrite",
         holder="$".join(TABLE_ID),
-        claims=table_claims.TableClaims(control_root="", storage_options={}, database=table.database),
+        database=table.database,
         overwriting=table,
         before_commit=before_commit,
         transaction_properties={"sjobod.author": "alice", "sjobod.operation": "overwrite_table"},
@@ -591,7 +590,7 @@ def test_a_commit_lands_while_insert_appends_in_a_tight_loop_and_every_append_la
     them, about 30 s, even while it holds the turn. The namespace a change is planned through must therefore hide them.
     """
     seeded = pa.table({"id": pa.array([0], pa.int64()), "v": pa.array([0], pa.int64()), "w": pa.array([0], pa.int64())})
-    registry = ControlRoot(control_root=str(tmp_path / "control"), storage_options={})
+    ControlRoot(control_root=str(tmp_path / "control"), storage_options={})
     create_table(
         ns,
         StorageOptions(),
@@ -599,7 +598,7 @@ def test_a_commit_lands_while_insert_appends_in_a_tight_loop_and_every_append_la
         table=seeded,
         root=str(tmp_path / "data"),
         mode="create",
-        claims=judged(registry, catalog_pool),
+        database=catalog_pool,
         holder="$".join(APPENDED_TO),
     )
     stop = threading.Event()

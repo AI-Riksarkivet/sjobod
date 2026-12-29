@@ -24,7 +24,7 @@ from catalog.services.tables import creation, schema, writes
 from lakehouse.database import Database
 from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
-from tests.door_tables import door_table, judged
+from tests.door_tables import door_table
 
 
 @pytest.fixture
@@ -32,7 +32,7 @@ def table(tmp_path: Path, catalog_pool: Database) -> DoorTable:
     """`db$t` as a door acts on it."""
     backend = connect("dir", {"root": str(tmp_path)})
     backend.create_namespace(CreateNamespaceRequest(id=["db"]))
-    registry = ControlRoot(control_root=str(tmp_path / "control"), storage_options={})
+    ControlRoot(control_root=str(tmp_path / "control"), storage_options={})
     rows = pa.table({"id": [1, 2, 3], "v": ["a", "b", "c"]})
     creation.create_table(
         backend,
@@ -41,7 +41,7 @@ def table(tmp_path: Path, catalog_pool: Database) -> DoorTable:
         table=rows,
         root=str(tmp_path),
         mode="create",
-        claims=judged(registry, catalog_pool),
+        database=catalog_pool,
         holder="db$t",
     )
     return door_table(backend, ControlRoot(control_root=str(tmp_path / "control")), ["db", "t"], database=catalog_pool)

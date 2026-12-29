@@ -15,7 +15,7 @@ from catalog.services.tables.writes import update_table
 from lakehouse.database import Database
 from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
-from tests.door_tables import door_table, judged
+from tests.door_tables import door_table
 
 
 TABLE_ID = ["db", "rows"]
@@ -34,7 +34,7 @@ def ns(tmp_path: Path, catalog_pool: Database):  # noqa: ANN201 — LanceNamespa
     root = str(tmp_path / "data")
     namespace = connect("dir", {"root": root})
     namespace.create_namespace(CreateNamespaceRequest(id=TABLE_ID[:-1]))
-    registry = ControlRoot(control_root=str(tmp_path / "control"), storage_options={})
+    ControlRoot(control_root=str(tmp_path / "control"), storage_options={})
     create_table(
         namespace,
         StorageOptions(),
@@ -42,7 +42,7 @@ def ns(tmp_path: Path, catalog_pool: Database):  # noqa: ANN201 — LanceNamespa
         table=_table([1, 2, 3], "main"),
         root=root,
         mode="create",
-        claims=judged(registry, catalog_pool),
+        database=catalog_pool,
         holder="$".join(TABLE_ID),
     )
     dataset = open_by_name(namespace, StorageOptions(), TABLE_ID)

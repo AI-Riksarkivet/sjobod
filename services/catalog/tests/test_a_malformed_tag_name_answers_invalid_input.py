@@ -17,7 +17,7 @@ from catalog.services.tables.refs import create_tag
 from lakehouse.database import Database
 from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
-from tests.door_tables import door_table, judged
+from tests.door_tables import door_table
 
 
 TABLE_ID = ["db", "rows"]
@@ -41,7 +41,7 @@ def ns(tmp_path: Path, catalog_pool: Database):  # noqa: ANN201 — LanceNamespa
         table=pa.table({"id": pa.array([1], pa.int64())}, schema=SCHEMA),
         root=root,
         mode="create",
-        claims=judged(_registry(tmp_path), catalog_pool),
+        database=catalog_pool,
         holder="db$rows",
     )
     return namespace

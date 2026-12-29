@@ -31,7 +31,6 @@ from tests.callers import person
 from tests.catalog_database_lifespan import catalog_database_lifespan
 from tests.catalog_settings import catalog_settings
 from tests.control_emitter_double import ControlEmitterDouble
-from tests.door_tables import judged
 from tests.lineage_emitter_double import LineageEmitterDouble
 
 
@@ -53,7 +52,7 @@ def ns(tmp_path: Path, catalog_pool: Database):  # noqa: ANN201 — LanceNamespa
     root = str(tmp_path / "data")
     namespace = connect("dir", {"root": root})
     namespace.create_namespace(CreateNamespaceRequest(id=TABLE[:-1], properties=with_minted_uuid(None)))
-    registry = ControlRoot(control_root=str(tmp_path / "control"), storage_options={})
+    ControlRoot(control_root=str(tmp_path / "control"), storage_options={})
     created = create_table(
         namespace,
         StorageOptions(),
@@ -61,7 +60,7 @@ def ns(tmp_path: Path, catalog_pool: Database):  # noqa: ANN201 — LanceNamespa
         table=_table(),
         root=root,
         mode="create",
-        claims=judged(registry, catalog_pool),
+        database=catalog_pool,
         holder=TABLE_PATH,
     )
     # A second version for a tag to move to.

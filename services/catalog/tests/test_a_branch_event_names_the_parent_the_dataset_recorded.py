@@ -30,7 +30,6 @@ from tests.callers import person
 from tests.catalog_database_lifespan import catalog_database_lifespan
 from tests.catalog_settings import catalog_settings
 from tests.control_emitter_double import ControlEmitterDouble
-from tests.door_tables import judged
 from tests.lineage_emitter_double import LineageEmitterDouble
 
 
@@ -51,7 +50,7 @@ def ns(tmp_path: Path, catalog_pool: Database):  # noqa: ANN201 — LanceNamespa
     namespace = connect("dir", {"root": str(tmp_path / "data")})
     namespace.create_namespace(CreateNamespaceRequest(id=TABLE[:-1], properties=with_minted_uuid(None)))
     # The table's row holds its uuid, as the create door leaves it: the event names the table by that uuid.
-    registry = ControlRoot(control_root=str(tmp_path / "control"), storage_options={})
+    ControlRoot(control_root=str(tmp_path / "control"), storage_options={})
     created = create_table(
         namespace,
         StorageOptions(),
@@ -59,7 +58,7 @@ def ns(tmp_path: Path, catalog_pool: Database):  # noqa: ANN201 — LanceNamespa
         table=_table(1),
         root=str(tmp_path / "data"),
         mode="create",
-        claims=judged(registry, catalog_pool),
+        database=catalog_pool,
         holder=TABLE_PATH,
     )
     # A second version, so main's current version is not the default 1.

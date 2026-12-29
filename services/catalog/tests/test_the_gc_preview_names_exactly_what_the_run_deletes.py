@@ -28,7 +28,6 @@ from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
 from tests.catalog_database_lifespan import catalog_database_lifespan
 from tests.catalog_settings import catalog_settings
-from tests.door_tables import judged
 
 
 TABLE_ID = ["db", "rows"]
@@ -60,7 +59,7 @@ def namespace(tmp_path: Path, catalog_pool: Database) -> LanceNamespace:
         table=_rows(0),
         root=str(tmp_path / "data"),
         mode="create",
-        claims=judged(_registry(tmp_path), catalog_pool),
+        database=catalog_pool,
         holder="db$rows",
     )
     open_by_name(ns, StorageOptions(), TABLE_ID).insert(_rows(1))

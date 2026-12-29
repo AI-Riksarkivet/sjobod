@@ -50,7 +50,6 @@ from tests import seeding
 from tests.callers import person
 from tests.catalog_settings import catalog_settings, governed_settings
 from tests.control_emitter_double import ControlEmitterDouble
-from tests.door_tables import judged
 from tests.exported_points import Exported
 from tests.postgres_server import PostgresDatabase
 
@@ -63,7 +62,7 @@ def _created(root: Path, catalog_pool: Database) -> LanceNamespace:
     """The table `subjects` at v1, holding alice and bob."""
     ns = lance_namespace.connect("dir", {"root": str(root)})
     ns.create_namespace(CreateNamespaceRequest(id=_TABLE_ID[:-1], properties=with_minted_uuid(None)))
-    registry = ControlRoot(control_root=str(root.parent / "control"), storage_options={})
+    ControlRoot(control_root=str(root.parent / "control"), storage_options={})
     create_table(
         ns,
         StorageOptions(),
@@ -71,7 +70,7 @@ def _created(root: Path, catalog_pool: Database) -> LanceNamespace:
         table=rows(SUBJECT, "bob"),
         root=str(root),
         mode="create",
-        claims=judged(registry, catalog_pool),
+        database=catalog_pool,
         holder="db$subjects",
     )
     return ns

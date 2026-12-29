@@ -81,7 +81,6 @@ async def declare_table(
     req = body or DeclareTableRequest()
     req.id = reconcile_body_id(segments, req.id)
     canonical = fga_ids.canonical_object_id(segments)
-    claims = table_claims.claims_of(context.settings, database)
     # The database row comes first, then the grants, then the table itself, so no table stands without an owner. The row
     # owes the create until this request is done, and the catalog settles one that stopped.
     table_uuid = str(uuid4())
@@ -94,7 +93,7 @@ async def declare_table(
         so,
         segments,
         root=root,
-        claims=claims,
+        database=database,
         holder=canonical,
         table_uuid=table_uuid,
         before_register=grants,
@@ -103,7 +102,7 @@ async def declare_table(
     declaration = await _declare_or_take_back_the_grants(ns, declare=declare, grants=grants)
 
     async def _undo_declare() -> None:
-        await run_in_threadpool(partial(creation.take_back_the_declaration, ns, so, segments, claims=claims, declared=declaration))
+        await run_in_threadpool(partial(creation.take_back_the_declaration, ns, so, segments, database=database, declared=declaration))
 
     async def _take_back_declare() -> None:
         await object_grants.undo_then_take_back(context, segments=segments, uuid=table_uuid, undo=_undo_declare, reason="not_announced")

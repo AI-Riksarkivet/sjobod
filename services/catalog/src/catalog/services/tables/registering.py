@@ -74,7 +74,6 @@ class Registration(BaseModel):
     settings: Settings
     so: StorageOptions
     database: SkipValidation[Database]
-    claims: table_claims.TableClaims
     context: table_bases.RegistrationContext
 
     @property

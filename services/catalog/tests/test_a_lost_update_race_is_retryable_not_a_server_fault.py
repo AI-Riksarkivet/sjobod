@@ -19,7 +19,7 @@ from catalog.services.tables.writes import update_table
 from lakehouse.database import Database
 from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
-from tests.door_tables import door_table, judged
+from tests.door_tables import door_table
 
 
 TABLE_ID = ["db", "rows"]
@@ -39,7 +39,7 @@ def ns(tmp_path: Path, catalog_pool: Database):  # noqa: ANN201 — LanceNamespa
         table=pa.table({"id": pa.array([1, 2, 3], pa.int64()), "v": pa.array([0, 0, 0], pa.int64())}, schema=SCHEMA),
         root=str(tmp_path / "data"),
         mode="create",
-        claims=judged(ControlRoot(control_root=str(tmp_path / "control"), storage_options={}), catalog_pool),
+        database=catalog_pool,
         holder="$".join(TABLE_ID),
     )
     return namespace

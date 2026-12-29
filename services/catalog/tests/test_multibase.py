@@ -13,7 +13,7 @@ from catalog.services.tables import creation
 from lakehouse.database import Database
 from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
-from tests.door_tables import door_table, judged
+from tests.door_tables import door_table
 
 
 def _table() -> pa.Table:
@@ -49,7 +49,7 @@ def test_a_create_registers_its_bases_and_writes_its_data_only_to_its_own_direct
     create = partial(creation.create_table, ns, StorageOptions(), ["db", "t"], root=str(tmp_path / "data"), data_bases=approved, holder="db$t")
     rows = pa.table({"id": pa.array(range(_TWO_FILES), pa.int64())})
 
-    location = create(table=rows, mode="create", external_blob_bases=[media], claims=judged(control, catalog_pool)).response.location
+    location = create(table=rows, mode="create", external_blob_bases=[media], database=catalog_pool).response.location
 
     created = lance.dataset(location)
     registered = _registered(created)

@@ -27,7 +27,6 @@ from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
 from tests.catalog_database_lifespan import catalog_database_lifespan
 from tests.catalog_settings import catalog_settings
-from tests.door_tables import judged
 
 
 TABLE = ["db", "alpha"]
@@ -51,7 +50,7 @@ def ns(tmp_path: Path, catalog_pool: Database) -> LanceNamespace:
     root = str(tmp_path / "data")
     namespace = connect("dir", {"root": root})
     namespace.create_namespace(CreateNamespaceRequest(id=TABLE[:-1], properties=with_minted_uuid(None)))
-    registry = ControlRoot(control_root=str(tmp_path / "control"), storage_options={})
+    ControlRoot(control_root=str(tmp_path / "control"), storage_options={})
     create_table(
         namespace,
         StorageOptions(),
@@ -59,7 +58,7 @@ def ns(tmp_path: Path, catalog_pool: Database) -> LanceNamespace:
         table=pa.table({"id": pa.array([1], pa.int64())}),
         root=root,
         mode="create",
-        claims=judged(registry, catalog_pool),
+        database=catalog_pool,
         holder="db$alpha",
     )
     for value in range(2, LATEST + 1):

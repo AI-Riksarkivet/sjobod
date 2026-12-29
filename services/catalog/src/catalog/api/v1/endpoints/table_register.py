@@ -125,7 +125,6 @@ async def register_table(
         settings=context.settings,
         so=so,
         database=database,
-        claims=table_claims.claims_of(context.settings, database),
         context=registration_context,
     )
     async with database.reading() as session:

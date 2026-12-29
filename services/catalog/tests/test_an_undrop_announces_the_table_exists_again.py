@@ -34,7 +34,6 @@ from lakehouse.storage.options import StorageOptions
 from tests.callers import person
 from tests.catalog_database_lifespan import catalog_database_lifespan
 from tests.catalog_settings import catalog_settings
-from tests.door_tables import judged
 
 
 #: A person as Dex reports one: `sub` packs the user id with the connector id, and the principal is the user id under the
@@ -61,7 +60,7 @@ def client(tmp_path: Path, emitted: list[dict[str, Any]], monkeypatch: pytest.Mo
     warehouses.ensure_catalog_row(ns, "lance_catalog")
     ns.create_namespace(CreateNamespaceRequest(id=NS.split("$"), properties=with_minted_uuid(None)))
     control = tmp_path / "control"
-    registry = ControlRoot(control_root=str(control), storage_options={})
+    ControlRoot(control_root=str(control), storage_options={})
     for table_id in TABLES:
         rows = pa.table({"id": pa.array([1, 2, 3], pa.int64())})
         create_table(
@@ -71,7 +70,7 @@ def client(tmp_path: Path, emitted: list[dict[str, Any]], monkeypatch: pytest.Mo
             table=rows,
             root=str(tmp_path / "data"),
             mode="create",
-            claims=judged(registry, catalog_pool),
+            database=catalog_pool,
             holder="$".join(table_id),
         )
 

@@ -37,7 +37,7 @@ from lakehouse.database import Database
 from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
 from tests.catalog_settings import catalog_settings
-from tests.door_tables import BODY_LIMIT, judged
+from tests.door_tables import BODY_LIMIT
 
 
 _TABLE_ID = ["db", "subjects"]
@@ -1458,7 +1458,7 @@ def _table(root: Path, first: pa.Table, *more: pa.Table, catalog_pool: Database)
     """The table `subjects`, made through the catalog's create, with one fragment per batch."""
     ns = lance_namespace.connect("dir", {"root": str(root)})
     ns.create_namespace(CreateNamespaceRequest(id=_TABLE_ID[:-1], properties=with_minted_uuid(None)))
-    registry = ControlRoot(control_root=str(_control(root)))
+    ControlRoot(control_root=str(_control(root)))
     create_table(
         ns,
         StorageOptions(),
@@ -1466,7 +1466,7 @@ def _table(root: Path, first: pa.Table, *more: pa.Table, catalog_pool: Database)
         table=first,
         root=str(root),
         mode="create",
-        claims=judged(registry, catalog_pool),
+        database=catalog_pool,
         holder="$".join(_TABLE_ID),
     )
     for batch in more:
@@ -1565,7 +1565,7 @@ def _created(root: Path, table: Callable[[Path], pa.Table], *, external: bool, c
         table=payload,
         root=str(root),
         mode="create",
-        claims=judged(ControlRoot(control_root=str(_control(root))), catalog_pool),
+        database=catalog_pool,
         holder="$".join(_TABLE_ID),
         external_blob_bases=bases if external else None,
         data_bases=None if external else bases,

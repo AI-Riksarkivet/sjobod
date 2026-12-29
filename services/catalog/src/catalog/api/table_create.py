@@ -186,7 +186,6 @@ async def create_governed_table(
     # Keyed by the uuid each input was authorized as, so a rename since cannot put another table in the provenance.
     declared = await write_doors.declared_inputs(resolver, run)
     before_commit = await _declaring_inputs(database=database, resolver=resolver, declared=declared, table_id=table_id)
-    claims = table_claims.claims_of(context.settings, database)
     create = partial(
         creation.create_table,
         ns,
@@ -200,7 +199,7 @@ async def create_governed_table(
         properties=shape.properties,
         external_blob_bases=[external_base] if external_base else [],
         data_bases=data_base or None,
-        claims=claims,
+        database=database,
         holder=table_id,
         transaction_properties=_attempted(run_context.commit_properties(run, author=created_by, operation=operation), planned),
         # Whom the reconciler names if it has to announce this write again.
@@ -218,7 +217,7 @@ async def create_governed_table(
     async with announcer.announcing(door="create_table", target=target, announcements=announced) as filing:
         async with filing.changing():
             written = await _write_the_table(
-                create, kept=partial(creation.kept_table, ns, so, segments, claims=claims, holder=table_id), ns=ns, mode=mode, grants=grants
+                create, kept=partial(creation.kept_table, ns, so, segments, database=database, holder=table_id), ns=ns, mode=mode, grants=grants
             )
         response = await _govern_the_written(
             written,

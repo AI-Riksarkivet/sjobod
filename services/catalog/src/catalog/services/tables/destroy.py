@@ -23,7 +23,7 @@ from lance_namespace import (
 
 from catalog.core import native
 from catalog.core.table_objects import RESERVED_MARKER, dataset_fs
-from catalog.services import directory_endings, table_claims
+from catalog.services import directory_endings
 from lakehouse.database import Database
 from lakehouse.lancekit.base_refs import decoded_path, decoded_segments, location_in_store, normalise, store_of
 from lakehouse.lancekit.table_layout import VERSIONS_DIR, are_the_tables_own
@@ -66,7 +66,7 @@ def destroy_table(
     laid_out: bool,
     estate_roots: Sequence[str],
     table_uuid: str,
-    claims: table_claims.TableClaims,
+    database: Database,
     before_removal: Callable[[bool], None] | None = None,
 ) -> DropTableResponse:
     """Remove a table's name, and leave its bytes for maintenance's purge.
@@ -89,7 +89,7 @@ def destroy_table(
             must include a dataset.
         estate_roots: Locations of the platform's own. The table's may not be or contain one of them.
         table_uuid: The table's uuid.
-        claims: The database that holds the tables' rows.
+        database: The catalog's database, which holds the tables' rows.
         before_removal: Called after every check, right before the name is removed, with whether the location holds data.
             The caller marks the row dropped here, which keeps the location taken until the purge is done. When it
             raises, nothing was changed here.
@@ -113,7 +113,7 @@ def destroy_table(
         if removed is not None and decoded_path(str(removed.location or "")) != decoded_path(location):
             raise InternalError(f"the row removed for {table} named {removed.location!r}, not the location judged")
         if not holds_data:
-            empty_the_place(location, so, database=claims.database, table_uuid=table_uuid)
+            empty_the_place(location, so, database=database, table_uuid=table_uuid)
     except Exception as exc:
         raise _bytes_left(table, location, exc, held=holds_data) from exc
     if removed is None:

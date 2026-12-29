@@ -312,7 +312,7 @@ def declare_table(
     segments: list[str],
     *,
     root: str,
-    claims: table_claims.TableClaims | None,
+    database: Database | None,
     holder: str,
     table_uuid: str | None = None,
     before_register: Callable[[str, str], None] | None = None,
@@ -334,7 +334,7 @@ def declare_table(
     catalog settles it from what `__manifest` shows. A failure here undoes the steps in reverse, except what
     `before_register` wrote. Where `__manifest` does not answer, everything stays for the catalog to settle.
 
-    `claims` is `None` for a caller outside governance, which gets no row.
+    `database` is `None` for a caller outside governance, which gets no row.
 
     Raises:
         InvalidInputError: `segments` names no namespace. The backend cannot find such a table by its row.
@@ -347,9 +347,9 @@ def declare_table(
     minted = table_uuid or str(uuid.uuid4())
     location = f"{root.rstrip('/')}/{minted}"
     owed: table_claims.Marked | None = None
-    if claims is not None:
+    if database is not None:
         try:
-            owed = table_claims.claim(claims.database, location, table_uuid=minted, table=holder, laid_out=True, step="create")
+            owed = table_claims.claim(database, location, table_uuid=minted, table=holder, laid_out=True, step="create")
         except table_rows.LocationHeldError:
             raise ConcurrentModificationError(f"the location minted for table {holder} is held by another table; retry to be given another") from None
     recorded = False
@@ -362,11 +362,11 @@ def declare_table(
         if after_register is not None:
             after_register()
     except Exception as exc:
-        if (recorded := recorded or _registered_or_handed_over(ns, segments, claims=claims, owed=owed)) is None:
+        if (recorded := recorded or _registered_or_handed_over(ns, segments, database=database, owed=owed)) is None:
             raise
-        if recorded and not _row_removed(ns, segments, claims=claims, owed=owed, refused=exc):
+        if recorded and not _row_removed(ns, segments, database=database, owed=owed, refused=exc):
             raise
-        _unreserve(location, so, claims=claims, owed=owed, holder=holder)
+        _unreserve(location, so, database=database, owed=owed, holder=holder)
         # The backend reports a namespace with this id as either error, depending on the store. A retry would not help, so
         # the answer says what holds the id.
         if isinstance(exc, TableAlreadyExistsError | ConcurrentModificationError) and _namespace_holds(ns, segments):
@@ -375,24 +375,20 @@ def declare_table(
     return Declared(location=_described_location(ns, segments, fallback=location), owed=owed)
 
 
-def _registered_or_handed_over(
-    ns: LanceNamespace, segments: list[str], *, claims: table_claims.TableClaims | None, owed: table_claims.Marked | None
-) -> bool | None:
+def _registered_or_handed_over(ns: LanceNamespace, segments: list[str], *, database: Database | None, owed: table_claims.Marked | None) -> bool | None:
     """Whether a declaration that raised still recorded its name, as it does when only the answer was lost.
 
     `None` when `__manifest` does not answer. The create is then handed to the catalog.
     """
-    if claims is None or owed is None:
+    if database is None or owed is None:
         return False
     landed = table_claims.resolves_at(ns, segments, owed.path)
     if landed is None:
-        table_claims.leave_to_the_catalog(claims.database, owed)
+        table_claims.leave_to_the_catalog(database, owed)
     return landed
 
 
-def _row_removed(
-    ns: LanceNamespace, segments: list[str], *, claims: table_claims.TableClaims | None, owed: table_claims.Marked | None, refused: Exception
-) -> bool:
+def _row_removed(ns: LanceNamespace, segments: list[str], *, database: Database | None, owed: table_claims.Marked | None, refused: Exception) -> bool:
     """Remove the name a failing declaration recorded. `False` when another request took the create over and owns it now.
 
     Raises:
@@ -401,14 +397,14 @@ def _row_removed(
     """
     name = "$".join(segments)
     try:
-        if claims is not None and owed is not None and not table_claims.withdraw(claims.database, owed):
+        if database is not None and owed is not None and not table_claims.withdraw(database, owed):
             log.warning("create_taken_over", extra={"table": name, "location": owed.path})
             return False
         native.call(ns, "deregister_table", DeregisterTableRequest(id=segments))
     except Exception as exc:  # noqa: BLE001 — the declaration's own failure is what its caller is told
         log.error("declaration_row_not_removed", extra={"table": name, "error": said(exc)})
-        if claims is not None and owed is not None:
-            table_claims.leave_to_the_catalog(claims.database, owed)
+        if database is not None and owed is not None:
+            table_claims.leave_to_the_catalog(database, owed)
         raise PartiallyAppliedError(
             f"the table {name} was recorded, its declaration was then refused ({refused}), and its row could not be removed",
             extensions={"table": name, "recorded": True, "remedy": "the catalog settles it within minutes; then drop it if it still stands, and retry"},
@@ -416,7 +412,7 @@ def _row_removed(
     return True
 
 
-def take_back_the_declaration(ns: LanceNamespace, so: StorageOptions, segments: list[str], *, claims: table_claims.TableClaims, declared: Declared) -> None:
+def take_back_the_declaration(ns: LanceNamespace, so: StorageOptions, segments: list[str], *, database: Database, declared: Declared) -> None:
     """Undo a declaration after a later step of its request failed.
 
     Raises:
@@ -424,7 +420,7 @@ def take_back_the_declaration(ns: LanceNamespace, so: StorageOptions, segments: 
             has taken the create over.
     """
     owed, location = declared.owed, declared.location
-    if not _withdrawn(claims, owed, location=location) or not _name_and_row_ended(ns, segments, claims=claims, owed=owed, location=location, so=so):
+    if not _withdrawn(database, owed, location=location) or not _name_and_row_ended(ns, segments, database=database, owed=owed, location=location, so=so):
         raise ConcurrentModificationError(f"the table {'$'.join(segments)} is no longer this declaration's to drop")
 
 
@@ -469,12 +465,12 @@ def _reserve(location: str, so: StorageOptions) -> None:
         pass
 
 
-def _unreserve(location: str, so: StorageOptions, *, claims: table_claims.TableClaims | None, owed: table_claims.Marked | None, holder: str) -> None:
+def _unreserve(location: str, so: StorageOptions, *, database: Database | None, owed: table_claims.Marked | None, holder: str) -> None:
     """Delete the marker, then the table's row. A failure is logged, and the catalog ends the row later."""
     try:
         delete_table_object(location, so, RESERVED_MARKER)
-        if claims is not None and owed is not None:
-            table_claims.end(claims.database, owed)
+        if database is not None and owed is not None:
+            table_claims.end(database, owed)
     except Exception as exc:  # noqa: BLE001 — the declaration's own failure is what the caller is told
         log.error("declared_location_not_released", extra={"table": holder, "location": location, "error": said(exc)})
 
@@ -522,7 +518,7 @@ def create_table(
     properties: dict[str, str] | None = None,
     external_blob_bases: list[str] | None = None,
     data_bases: list[str] | None = None,
-    claims: table_claims.TableClaims | None = None,
+    database: Database | None = None,
     holder: str = "",
     transaction_properties: dict[str, str] | None = None,
     recorded_author: commit_rows.CommitCaller | None = None,
@@ -542,7 +538,7 @@ def create_table(
 
     `properties` go into the table's schema metadata, in the same commit as the rows.
 
-    `claims` makes the create governed: the catalog's database gets the table's row, its bases, its committed files and
+    `database` makes the create governed: it gets the table's row, its bases, its committed files and
     `recorded_author`. `holder`, the table's canonical id, is then required. `overwriting` is the table the caller was
     authorized to overwrite, and an `Overwrite` of a written table requires it.
 
@@ -558,7 +554,7 @@ def create_table(
         ConcurrentModificationError: The table, or the schema an `Overwrite` read, changed meanwhile.
         InvalidInputError: The rows repeat a key or hold a type or blob the table cannot store.
     """
-    if claims is not None and not holder:
+    if database is not None and not holder:
         raise ValueError("a governed create names the table that holds its location and data directories")
     external_blob_bases = external_blob_bases or []
     normalized = CreateMode.parse(mode)
@@ -581,7 +577,7 @@ def create_table(
                 ),
             )
         if normalized is CreateMode.EXIST_OK:
-            return CreatedTable(response=_kept_at(existing, so, claims=claims, holder=holder), readback=None)
+            return CreatedTable(response=_kept_at(existing, so, database=database, holder=holder), readback=None)
         raise TableAlreadyExistsError(f"Table already exists: {'$'.join(segments)}")
 
     # Before the declare, so a refused create leaves no name behind.
@@ -591,7 +587,7 @@ def create_table(
             overwriting.require_held()
         if before_writing_declared is not None:
             before_writing_declared(existing)
-        owed = table_claims.take_declared(claims.database, existing, table=holder) if claims is not None else None
+        owed = table_claims.take_declared(database, existing, table=holder) if database is not None else None
         return _write_blob_into(
             ns,
             _named_by_its_uuid(table, owed),
@@ -601,7 +597,7 @@ def create_table(
             properties=properties,
             external_blob_bases=external_blob_bases,
             data_bases=data_bases,
-            claims=claims,
+            database=database,
             owed=owed,
             transaction_properties=transaction_properties,
             recorded_author=recorded_author,
@@ -614,7 +610,7 @@ def create_table(
         so,
         segments,
         root=root,
-        claims=claims,
+        database=database,
         holder=holder,
         table_uuid=table_uuid,
         before_register=before_register,
@@ -629,7 +625,7 @@ def create_table(
         properties=properties,
         external_blob_bases=external_blob_bases,
         data_bases=data_bases,
-        claims=claims,
+        database=database,
         owed=declared.owed,
         transaction_properties=transaction_properties,
         recorded_author=recorded_author,
@@ -737,7 +733,7 @@ def _before_commit(hook: Callable[[str, str], None] | None, location: str, table
 
 
 def _record_written(
-    claims: table_claims.TableClaims | None,
+    database: Database | None,
     location: str,
     so: StorageOptions,
     *,
@@ -748,9 +744,8 @@ def _record_written(
 
     Recorded after the commit, because `write_dataset` writes and commits in one call.
     """
-    if claims is None or table_uuid is None:
+    if database is None or table_uuid is None:
         return None
-    database = claims.database
 
     def record_files(committed: recorded_files.CommittedFiles) -> None:
         if not database.file_blocking(partial(recorded_files.record, table_uuid=table_uuid, committed=committed)):
@@ -778,7 +773,7 @@ def _write_blob_into(
     properties: dict[str, str] | None,
     external_blob_bases: list[str],
     data_bases: list[str] | None = None,
-    claims: table_claims.TableClaims | None,
+    database: Database | None,
     owed: table_claims.Marked | None,
     transaction_properties: dict[str, str] | None = None,
     recorded_author: commit_rows.CommitCaller | None = None,
@@ -802,13 +797,13 @@ def _write_blob_into(
     """
     claim: base_registry.BaseClaim | None = None
     table_uuid = owed.row.uuid if owed is not None else None
-    record = _FirstVersionRecord(claims.database, owed, location=location, so=so, author=recorded_author) if claims is not None and owed is not None else None
+    record = _FirstVersionRecord(database, owed, location=location, so=so, author=recorded_author) if database is not None and owed is not None else None
     try:
         own_bases = table_data_bases(data_bases or [], uuid.uuid4().hex)
-        if claims is not None:
+        if database is not None:
             entries = table_bases.create_entries(external_blob_bases, [(base.path, base.name) for base in own_bases])
-            _claim_directories(claims, owed, entries)
-            claim = base_registry.claim_bases(claims.database, location, entries)
+            _claim_directories(database, owed, entries)
+            claim = base_registry.claim_bases(database, location, entries)
         _before_commit(before_commit, location, table_uuid, file_commit=file_commit)
         with writing_data(lineage_emit.CREATE_TABLE, attempt=1):
             dataset = _write_blob(
@@ -828,19 +823,19 @@ def _write_blob_into(
             record.settle_failure(exc)
         if isinstance(exc, TableAlreadyExistsError) and holds_a_version(location, so):
             commit_attempts.record(WrittenBy.CATALOG, lineage_emit.CREATE_TABLE, Ending.LOST)
-            if claims is not None:
-                table_claims.settle_the_create(claims.database, owed)
+            if database is not None:
+                table_claims.settle_the_create(database, owed)
             raise TableAlreadyExistsError(f"Table already exists: {'$'.join(segments)}") from exc
         # `BaseException`, because a Rust panic is one and must be rolled back too.
-        _roll_back_the_write(ns, segments, location=location, so=so, claim=claim, claims=claims, owed=owed)
+        _roll_back_the_write(ns, segments, location=location, so=so, claim=claim, database=database, owed=owed)
         if isinstance(exc, Exception | KeyboardInterrupt | SystemExit | GeneratorExit):
             with write_schema_errors():
                 raise
         raise InternalError("the table's first write panicked in Lance; the create was rolled back and may be retried") from exc
     commit_attempts.record(WrittenBy.CATALOG, lineage_emit.CREATE_TABLE, Ending.LANDED)
-    transaction_uuid = _record_written(claims, location, so, written=dataset, table_uuid=table_uuid)
-    if claims is not None:
-        table_claims.settle_the_create(claims.database, owed)
+    transaction_uuid = _record_written(database, location, so, written=dataset, table_uuid=table_uuid)
+    if database is not None:
+        table_claims.settle_the_create(database, owed)
     return CreatedTable(
         response=CreateTableResponse(location=location, version=dataset.version),
         readback=readback_of(dataset, segments, uri=dataset.uri, version=dataset.version, transaction_uuid=transaction_uuid),
@@ -858,7 +853,7 @@ def _stamped(table: pa.Table, properties: dict[str, str] | None) -> pa.Table:
     return table.replace_schema_metadata({**(table.schema.metadata or {}), **{key.encode(): value.encode() for key, value in properties.items()}})
 
 
-def _claim_directories(claims: table_claims.TableClaims, owed: table_claims.Marked | None, entries: list[base_registry.RecordedBase]) -> None:
+def _claim_directories(database: Database, owed: table_claims.Marked | None, entries: list[base_registry.RecordedBase]) -> None:
     """Claim the data directories among `entries` for the table being created.
 
     Raises:
@@ -868,7 +863,7 @@ def _claim_directories(claims: table_claims.TableClaims, owed: table_claims.Mark
         return
     minted = [entry.path for entry in entries if entry.role is base_registry.BaseRole.DATA]
     try:
-        table_claims.add_directories(claims.database, owed, minted)
+        table_claims.add_directories(database, owed, minted)
     except table_rows.LocationHeldError as held:
         raise InvalidTableStateError(f"a data directory minted for table {owed.row.name} overlaps the location of table {held.holder}") from None
 
@@ -891,7 +886,7 @@ def _roll_back_the_write(
     location: str,
     so: StorageOptions,
     claim: base_registry.BaseClaim | None,
-    claims: table_claims.TableClaims | None,
+    database: Database | None,
     owed: table_claims.Marked | None,
 ) -> None:
     """Undo a failed first write: its name, its files on the data bases, its row and its base record.
@@ -900,19 +895,19 @@ def _roll_back_the_write(
     not this write's to undo, the table stays declared and keeps what this write claimed. A step that fails is logged and
     left to the catalog.
     """
-    if not _withdrawn(claims, owed, location=location):
-        if claims is not None:
-            table_claims.settle_the_create(claims.database, owed)
+    if not _withdrawn(database, owed, location=location):
+        if database is not None:
+            table_claims.settle_the_create(database, owed)
         return
-    if _name_and_row_ended(ns, segments, claims=claims, owed=owed, location=location, so=so) and claims is not None:
-        _release_the_base_record(claims.database, location=location, claim=claim)
+    if _name_and_row_ended(ns, segments, database=database, owed=owed, location=location, so=so) and database is not None:
+        _release_the_base_record(database, location=location, claim=claim)
 
 
 def _name_and_row_ended(
     ns: LanceNamespace,
     segments: list[str],
     *,
-    claims: table_claims.TableClaims | None,
+    database: Database | None,
     owed: table_claims.Marked | None,
     location: str,
     so: StorageOptions,
@@ -923,38 +918,38 @@ def _name_and_row_ended(
     """
     if (
         _drop_the_declared_name(ns, segments, location=location)
-        and _data_directories_deleted(claims, owed, location=location, so=so)
-        and _end_the_row(claims, owed, location=location)
+        and _data_directories_deleted(database, owed, location=location, so=so)
+        and _end_the_row(database, owed, location=location)
     ):
         return True
-    if claims is not None and owed is not None:
-        table_claims.leave_to_the_catalog(claims.database, owed)
+    if database is not None and owed is not None:
+        table_claims.leave_to_the_catalog(database, owed)
     return False
 
 
-def _data_directories_deleted(claims: table_claims.TableClaims | None, owed: table_claims.Marked | None, *, location: str, so: StorageOptions) -> bool:
+def _data_directories_deleted(database: Database | None, owed: table_claims.Marked | None, *, location: str, so: StorageOptions) -> bool:
     """Delete a withdrawn create's files on the data bases, while its row still names their directories."""
-    if claims is None or owed is None:
+    if database is None or owed is None:
         return True
     try:
-        data_directories.delete_table_directories(claims.database, location, uuid=owed.row.uuid, storage_options=so)
+        data_directories.delete_table_directories(database, location, uuid=owed.row.uuid, storage_options=so)
     except Exception as exc:  # noqa: BLE001 — the write error is what the caller is told
         log.error("create_data_directories_delete_failed", extra={"location": location, "error": said(exc)})
         return False
     return True
 
 
-def _withdrawn(claims: table_claims.TableClaims | None, owed: table_claims.Marked | None, *, location: str) -> bool:
+def _withdrawn(database: Database | None, owed: table_claims.Marked | None, *, location: str) -> bool:
     """Withdraw the create, and say whether the name is now this request's to drop.
 
     False for a table another request declared, for a create that was taken over, and when the database does not answer.
     """
-    if claims is None or owed is None:
+    if database is None or owed is None:
         return True
     if owed.takes_over:
         return False
     try:
-        withdrawn = table_claims.withdraw(claims.database, owed)
+        withdrawn = table_claims.withdraw(database, owed)
     except Exception as exc:  # noqa: BLE001 — the write error is what the caller is told
         log.error("create_withdrawal_failed", extra={"location": location, "error": said(exc)})
         return False
@@ -963,12 +958,12 @@ def _withdrawn(claims: table_claims.TableClaims | None, owed: table_claims.Marke
     return withdrawn
 
 
-def _end_the_row(claims: table_claims.TableClaims | None, owed: table_claims.Marked | None, *, location: str) -> bool:
+def _end_the_row(database: Database | None, owed: table_claims.Marked | None, *, location: str) -> bool:
     """End the row of a withdrawn create and its data directories, and say whether it ended."""
-    if claims is None or owed is None:
+    if database is None or owed is None:
         return True
     try:
-        ended = table_claims.end(claims.database, owed)
+        ended = table_claims.end(database, owed)
     except Exception as exc:  # noqa: BLE001 — the write error is what the caller is told
         log.error("create_row_end_failed", extra={"location": location, "error": said(exc)})
         return False
@@ -991,7 +986,7 @@ def _release_the_base_record(database: Database, *, location: str, claim: base_r
 _ALREADY_WRITTEN = ("dataset already exists", "overwrite mode cannot register new bases")
 
 
-def kept_table(ns: LanceNamespace, so: StorageOptions, segments: list[str], *, claims: table_claims.TableClaims, holder: str) -> CreateTableResponse | None:
+def kept_table(ns: LanceNamespace, so: StorageOptions, segments: list[str], *, database: Database, holder: str) -> CreateTableResponse | None:
     """What an `ExistOk` create answers for a written table, or `None` when no table there has a version.
 
     Raises:
@@ -1000,12 +995,12 @@ def kept_table(ns: LanceNamespace, so: StorageOptions, segments: list[str], *, c
     existing = existing_location(ns, segments)
     if existing is None or not holds_a_version(existing, so):
         return None
-    return _kept_at(existing, so, claims=claims, holder=holder)
+    return _kept_at(existing, so, database=database, holder=holder)
 
 
-def _kept_at(location: str, so: StorageOptions, *, claims: table_claims.TableClaims | None, holder: str | None) -> CreateTableResponse:
-    if claims is not None and holder is not None:
-        table_claims.require_not_dropped(claims.database, location, table=holder)
+def _kept_at(location: str, so: StorageOptions, *, database: Database | None, holder: str | None) -> CreateTableResponse:
+    if database is not None and holder is not None:
+        table_claims.require_not_dropped(database, location, table=holder)
     return CreateTableResponse(location=location, version=open_dataset(location, storage_options=so.in_clear(), session=shared_lance_session()).version)
 
 

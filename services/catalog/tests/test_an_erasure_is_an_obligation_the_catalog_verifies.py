@@ -34,7 +34,6 @@ from tests import seeding
 from tests.callers import person
 from tests.catalog_settings import catalog_settings
 from tests.control_emitter_double import ControlEmitterDouble
-from tests.door_tables import judged
 from tests.postgres_server import PostgresDatabase
 
 
@@ -56,7 +55,7 @@ def _control(root: str | Path) -> Path:
 
 def _create(ns: LanceNamespace, root: str, table_id: list[str], catalog_pool: Database) -> None:
     """Create `table_id` at `root`: the subject beside bob in one fragment, with a BTREE index on `pii`."""
-    registry = ControlRoot(control_root=str(_control(root)), storage_options={})
+    ControlRoot(control_root=str(_control(root)), storage_options={})
     create_table(
         ns,
         StorageOptions(),
@@ -64,7 +63,7 @@ def _create(ns: LanceNamespace, root: str, table_id: list[str], catalog_pool: Da
         table=rows("bob", SUBJECT),
         root=root,
         mode="create",
-        claims=judged(registry, catalog_pool),
+        database=catalog_pool,
         holder="$".join(table_id),
     )
     open_by_name(ns, StorageOptions(), table_id).create_scalar_index("pii", "BTREE")

@@ -22,7 +22,7 @@ from lakehouse.arrow_ipc import encode_arrow_stream
 from lakehouse.database import Database
 from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
-from tests.door_tables import door_table, judged
+from tests.door_tables import door_table
 
 
 TABLE_ID = ["wh", "keyed"]
@@ -48,7 +48,7 @@ class _Keyed:
             table=pa.table({"id": pa.array([1], pa.int64())}),
             root=root,
             mode="create",
-            claims=judged(control, catalog_pool),
+            database=catalog_pool,
             holder="$".join(TABLE_ID),
         )
         self._table = door_table(self.namespace, control, TABLE_ID, database=catalog_pool)

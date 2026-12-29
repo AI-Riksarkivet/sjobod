@@ -86,8 +86,7 @@ async def drop_resolved[T](
     if table.location is None:
         raise TableNotFoundError(f"table not found: {canonical}")
     table.require_uuid()
-    claims = table_claims.claims_of(settings, database)
-    held = HeldDrop(ns=ns, settings=settings, database=database, table=table, claims=claims, canonical=canonical, dropping=dropping)
+    held = HeldDrop(ns=ns, settings=settings, database=database, table=table, canonical=canonical, dropping=dropping)
     if dropping.grace_days > 0:
         return await _drop_into_the_trash(held, owe=owe)
     return await destroy_held(held, so=so, owe=owe)
@@ -123,7 +122,6 @@ class HeldDrop(BaseModel):
     settings: SkipValidation[CatalogStore]
     database: SkipValidation[Database]
     table: ResolvedTable
-    claims: table_claims.TableClaims
     canonical: str
     dropping: Dropping
 
@@ -267,7 +265,7 @@ async def destroy_held[T](held: HeldDrop, *, so: StorageOptions, owe: Callable[[
         laid_out=held.table.require_row().catalog_laid_out,
         estate_roots=(held.settings.registry_root, held.settings.root),
         table_uuid=dropping.table_uuid,
-        claims=held.claims,
+        database=held.database,
         before_removal=before,
     )
     try:

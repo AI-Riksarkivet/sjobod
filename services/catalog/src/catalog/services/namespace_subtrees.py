@@ -447,7 +447,6 @@ async def _destroy_listed_table(
         ProtectedTableError: The table is protected, and the cascade does not force the drop.
         TableBytesLeftError: The table is gone, but its location, which held no data, could not be emptied.
     """
-    claims = table_claims.claims_of(settings, database)
     resolved = await run_in_threadpool(table_claims.resolve, ns, database, item.segments)
     if not table_claims.still_listed(resolved, listed_uuid=item.uuid):
         return False
@@ -456,7 +455,6 @@ async def _destroy_listed_table(
         settings=settings,
         database=database,
         table=resolved,
-        claims=claims,
         canonical=fga_ids.canonical_object_id(item.segments),
         dropping=retirement.Dropping(
             segments=item.segments,
