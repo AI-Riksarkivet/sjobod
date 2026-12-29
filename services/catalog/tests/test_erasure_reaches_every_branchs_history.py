@@ -13,6 +13,7 @@ import lance
 import pytest
 from erasure_rig import PREDICATE, SUBJECT, Erase, rows, verify_heads
 
+from catalog.services.erasure_history import branch_depth
 from catalog.services.erasure_report import ErasureReport
 
 
@@ -430,11 +431,9 @@ def test_the_holder_walk_asks_each_version_once(start: tuple[str | None, int], f
 
 def test_a_child_sorts_before_a_parent_whose_fork_point_cannot_be_read() -> None:
     """`y` is cut from `x`, whose own fork point is unreadable."""
-    import catalog.services.erasure as module
-
     forks: dict[str, tuple[str | None, int] | None] = {"work": (None, 2), "x": None, "y": ("x", 4)}
 
-    order = sorted(forks, key=lambda name: (-module._depth(name, forks), name))
+    order = sorted(forks, key=lambda name: (-branch_depth(name, forks), name))
 
     assert order.index("y") < order.index("x"), order
 
@@ -442,6 +441,4 @@ def test_a_child_sorts_before_a_parent_whose_fork_point_cannot_be_read() -> None
 @pytest.mark.timeout(10)
 def test_the_depth_walk_ends_on_a_cyclic_fork_map() -> None:
     """Lance's fork points form a tree, but a malformed `_refs` that loops must not hang the erasure door."""
-    import catalog.services.erasure as module
-
-    assert module._depth("a", {"a": ("b", 1), "b": ("a", 1)}) >= 1
+    assert branch_depth("a", {"a": ("b", 1), "b": ("a", 1)}) >= 1
