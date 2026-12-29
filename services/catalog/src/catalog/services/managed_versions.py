@@ -30,7 +30,7 @@ from lance_namespace import (
     TableBranchNotFoundError,
     UnsupportedOperationError,
 )
-from pydantic import BaseModel, InstanceOf
+from pydantic import BaseModel
 
 from catalog.core import encoding, formats, lineage_emit, manifest_bytes, primary_keys, provenance_guard, table_objects
 from catalog.core.arrow_fields import field_at
@@ -53,6 +53,18 @@ from catalog.services import (
     table_claims,
 )
 from catalog.services.commit_attempts import Ending, WrittenBy
+from catalog.services.commit_rules.judged import (
+    Judged,
+    StagedVersion,
+    committed_manifest,
+    deletions,
+    fields_by_file,
+    held_manifest,
+    index_uuids,
+    says_it_changes_no_value,
+    split_fragments,
+    version_named,
+)
 from catalog.services.misread_indices import refuse_new_misread_indices
 from catalog.services.tables import commits, versions
 from lakehouse.lancekit import features, manifest_names
@@ -128,46 +140,6 @@ def _listed_branches(table_location: str, so: StorageOptions) -> dict[str, objec
         if reads_as_store_outage(exc):
             raise ServiceUnavailableError("the object store did not answer listing the table's branches") from exc
         return {}
-
-
-class StagedVersion(BaseModel):
-    """A staged manifest, copied so that it can be judged and finalized, with what it states."""
-
-    #: The ref's own location, where its versions and the files it adds are.
-    location: str
-    #: The table's root.
-    table_location: str
-    #: `None` for main.
-    branch: str | None = None
-    #: The detached copy to judge.
-    detached_id: int
-    #: The unchanged copy to finalize. The writer can overwrite its own staged manifest at any time, but its credential is
-    #: denied a put of `_versions/*.manifest`, so what is finalized is what was judged.
-    finalize_id: int
-    #: The writer's own staged manifest.
-    staged_uri: str
-    version: int
-    #: The name of the Lance operation.
-    operation: str
-    #: The properties of the staged transaction, where a writer names its run.
-    properties: dict[str, str] = {}
-    #: The staged transaction, under whose uuid the commit's author is recorded.
-    transaction: InstanceOf[lance.Transaction]
-    #: The `commit_rows.manifest_digest` of the finalize copy.
-    manifest_digest: str = ""
-    #: `None` when the manifest states none.
-    max_fragment_id: int | None = None
-    #: `None` when the manifest states none.
-    next_row_id: int | None = None
-    #: The bytes that list its indices. `None` when it has none.
-    index_section: bytes | None = None
-    #: The result of `updates_existing_indices`.
-    updates_existing_indices: bool = False
-
-    @property
-    def creates(self) -> bool:
-        """Whether this is the table's first version."""
-        return self.branch is None and self.version == 1
 
 
 def _staged_uri(location: str, manifest_path: str) -> str:
@@ -408,86 +380,6 @@ def _open(staged: StagedVersion, so: StorageOptions) -> lance.LanceDataset:
     return open_dataset(staged.location, version=staged.detached_id, storage_options=so.in_clear() or None, session=shared_lance_session())
 
 
-class _Fragments(BaseModel):
-    """What a staged version adds to the one it follows."""
-
-    new: list[InstanceOf[lance.FragmentMetadata]]
-    #: The fragments of the version it follows that it keeps, each as that version has it and as this one does.
-    kept: list[tuple[InstanceOf[lance.FragmentMetadata], InstanceOf[lance.FragmentMetadata]]]
-    #: The data files it adds, to new fragments and to those it keeps, each with its fragment.
-    added_files: list[tuple[InstanceOf[lance.FragmentMetadata], InstanceOf[DataFile]]]
-
-
-def _split(proposed: lance.LanceDataset, current: lance.LanceDataset | None) -> _Fragments:
-    """The fragments and data files that `proposed` adds.
-
-    Raises:
-        InvalidInputError: A new fragment names a data file the table already has, which would bring back deleted rows.
-    """
-    held = {fragment.fragment_id: fragment.metadata for fragment in current.get_fragments()} if current is not None else {}
-    held_paths = {data_file.path for metadata in held.values() for data_file in metadata.files}
-    fragments = [fragment.metadata for fragment in proposed.get_fragments()]
-    new = [metadata for metadata in fragments if metadata.id not in held]
-    kept = [(held[metadata.id], metadata) for metadata in fragments if metadata.id in held]
-    for metadata in new:
-        resurrected = [data_file.path for data_file in metadata.files if data_file.path in held_paths]
-        if resurrected:
-            raise InvalidInputError(f"commit refused: new fragment {metadata.id} names data file(s) the table already holds: {resurrected[:5]}")
-    added = [(metadata, data_file) for metadata in [*new, *(after for _, after in kept)] for data_file in metadata.files if data_file.path not in held_paths]
-    return _Fragments(new=new, kept=kept, added_files=added)
-
-
-class _HeldManifest(BaseModel):
-    """What the manifest of the version that a commit follows holds and pylance does not expose."""
-
-    #: The first stable row id not yet given out.
-    next_row_id: int
-    #: `None` when no fragment id has been given out.
-    max_fragment_id: int | None
-    #: The section that lists its indices.
-    index_section: bytes | None
-
-
-class _Judged(BaseModel):
-    """What the rules of `judge` read: a staged version and the version it follows."""
-
-    staged: StagedVersion
-    so: StorageOptions
-    proposed: InstanceOf[lance.LanceDataset]
-    #: The version it follows. `None` for the table's first version.
-    current: InstanceOf[lance.LanceDataset] | None
-    split: _Fragments
-    #: Of `current`.
-    held: _HeldManifest | None
-
-    @property
-    def followed(self) -> lance.LanceDataset:
-        """The version this one follows; raises `InvalidInputError` when this is the table's first."""
-        if self.current is None:
-            raise InvalidInputError(f"commit refused: a {self.staged.operation} needs a version to follow, and this is the table's first")
-        return self.current
-
-    @property
-    def adds_data(self) -> bool:
-        """Whether it adds data files with rows the table did not have before."""
-        return bool(self.split.added_files) and self.staged.operation not in _CARRIES_HELD_ROWS
-
-    @property
-    def new_ids(self) -> set[int]:
-        return {metadata.id for metadata in self.split.new}
-
-    @property
-    def redeleted(self) -> set[int]:
-        """The fragments it keeps with another deletion file."""
-        return {after.id for before, after in self.split.kept if _deletions(before) != _deletions(after)}
-
-    @property
-    def taken_from(self) -> set[int]:
-        """The fragments of the followed version that it takes rows out of, whole or by a deletion file."""
-        kept = {metadata.id for metadata, _ in self.split.kept}
-        return self.redeleted | {fragment.fragment_id for fragment in self.followed.get_fragments() if fragment.fragment_id not in kept}
-
-
 def _refuse_changed_invariants(proposed: lance.LanceDataset, current: lance.LanceDataset | None) -> None:
     """A table is created with the file version and stable row ids of `CREATE_FORMAT`, and no commit changes them."""
     if current is None:
@@ -561,7 +453,7 @@ def _bases_by_id(dataset: lance.LanceDataset) -> dict[int, tuple[str, bool, str 
     return {base_id: (base.path, base.is_dataset_root, base.name) for base_id, base in dataset.base_paths().items()}
 
 
-def _refuse_bases(version: _Judged, judge: BaseJudge) -> None:
+def _refuse_bases(version: Judged, judge: BaseJudge) -> None:
     """The table's bases are unchanged and permitted, and every added data file is under the table's own location."""
     refs = features.manifest_base_path_refs(version.proposed)
     if version.current is not None and _bases_by_id(version.proposed) != _bases_by_id(version.current):
@@ -577,7 +469,7 @@ def _refuse_bases(version: _Judged, judge: BaseJudge) -> None:
         )
 
 
-def _refuse_foreign_file_versions(version: _Judged) -> None:
+def _refuse_foreign_file_versions(version: Judged) -> None:
     """Every added data file has the table's file version; another would set reader flag 256, which nothing removes."""
     added = [data_file for _, data_file in version.split.added_files]
     reason = features.describe_foreign_data_file_versions(version.proposed.data_storage_version, added)
@@ -590,7 +482,7 @@ def _refuse_foreign_file_versions(version: _Judged) -> None:
 _REPLACED: Final = -2
 
 
-def _refuse_changed_held_files(version: _Judged) -> None:
+def _refuse_changed_held_files(version: Judged) -> None:
     """A fragment the commit keeps names the files it had, described as they were, and those the commit adds.
 
     A footer cannot settle this, since it names the columns as they were when the file was written. So a held file is
@@ -642,7 +534,7 @@ def _refuse_a_changed_description(fragment_id: int, held: DataFile, named: DataF
         raise InvalidInputError(f"{where} with file_metadata_size_bytes={held.file_metadata_size_bytes}, and the commit says {named.file_metadata_size_bytes}")
 
 
-def _refuse_false_sizes(version: _Judged, kept: Sequence[tuple[lance.FragmentMetadata, lance.FragmentMetadata]]) -> None:
+def _refuse_false_sizes(version: Judged, kept: Sequence[tuple[lance.FragmentMetadata, lance.FragmentMetadata]]) -> None:
     """A held file keeps the size the table knew, and a size given to one that had none is the object's own.
 
     Lance fills such a size in with any commit (pylance 15.0.0), and finds the file's footer by it from then on.
@@ -695,7 +587,7 @@ def _refuse_changed_types(before: _Shapes, after: _Shapes) -> None:
             )
 
 
-def _refuse_a_dropped_field_id(version: _Judged, *, brought: set[int]) -> None:
+def _refuse_a_dropped_field_id(version: Judged, *, brought: set[int]) -> None:
     """No field id that the commit brings into the schema is one a held file still carries.
 
     A dropped column stays in its files, and its type is no longer known. Lance gives an added column an id above every one
@@ -711,7 +603,7 @@ def _refuse_a_dropped_field_id(version: _Judged, *, brought: set[int]) -> None:
             )
 
 
-def _refuse_an_emptied_column(version: _Judged, shapes: _Shapes) -> None:
+def _refuse_an_emptied_column(version: Judged, shapes: _Shapes) -> None:
     """Every column the version has that a kept fragment's files held is still in one of them. Lance reads a missing one as null."""
     for before, after in version.split.kept:
         left = {field_id for data_file in after.files for field_id in data_file.fields}
@@ -723,7 +615,7 @@ def _refuse_an_emptied_column(version: _Judged, shapes: _Shapes) -> None:
             )
 
 
-def _refuse_not_null_over_nulls(version: _Judged, before: _Shapes, after: _Shapes) -> None:
+def _refuse_not_null_over_nulls(version: Judged, before: _Shapes, after: _Shapes) -> None:
     """A field that turns not nullable has no null in the rows the table holds, as Lance's own `alter_columns` checks.
 
     Lance does not reach a field inside a list or a map, so that one stays nullable (pylance 15.0.0).
@@ -743,11 +635,6 @@ def _refuse_not_null_over_nulls(version: _Judged, before: _Shapes, after: _Shape
             raise InvalidInputError(f"commit refused: the commit makes {shape.path!r} not nullable, and the table holds a null there; fill it first")
 
 
-def _deletions(fragment: lance.FragmentMetadata) -> str | None:
-    """All a fragment says of its deletion file. `str` of one leaves out which file it is (pylance 15.0.0)."""
-    return None if fragment.deletion_file is None else fragment.deletion_file.json()
-
-
 @contextmanager
 def _reading_deletion_files(fragment_ids: set[int]) -> Generator[None]:
     """Refuse the commit when its fragments `fragment_ids` cannot be scanned beside the deletion files it gives them.
@@ -765,19 +652,19 @@ def _reading_deletion_files(fragment_ids: set[int]) -> Generator[None]:
         ) from exc
 
 
-def _refuse_a_false_count_of_deleted_rows(version: _Judged) -> None:
+def _refuse_a_false_count_of_deleted_rows(version: Judged) -> None:
     """A fragment whose deletion file the commit writes or describes anew says how many rows that file deletes.
 
     Lance counts a table's rows by this number and does not check it (pylance 15.0.0).
     """
     if version.staged.operation == "Restore":
         return
-    held = {before.id: _deletions(before) for before, _ in version.split.kept}
+    held = {before.id: deletions(before) for before, _ in version.split.kept}
     fragments = []
     said: dict[int, int] = {}
     for fragment in version.proposed.get_fragments():
         metadata = fragment.metadata
-        if metadata.deletion_file is None or _deletions(metadata) == held.get(metadata.id):
+        if metadata.deletion_file is None or deletions(metadata) == held.get(metadata.id):
             continue
         fragments.append(fragment)
         # A count of 0 reads back as `None` (pylance 15.0.0), which its type does not say.
@@ -796,7 +683,7 @@ def _refuse_a_false_count_of_deleted_rows(version: _Judged) -> None:
         raise InvalidInputError(f"commit refused: fragment(s) {wrong[:5]} state another number of deleted rows than their deletion files hold")
 
 
-def _refuse_forged_files(version: _Judged) -> None:
+def _refuse_forged_files(version: Judged) -> None:
     """Every added data file is named once, exists with its declared size, and has a footer that agrees with its fragment.
 
     A `Restore` is left out: it brings back files of an older version, and `_refuse_a_restore_of_something_else` compares
@@ -829,7 +716,7 @@ _MOST_VERSIONS_LATE: Final = 100
 _MOST_VERSIONS_SINCE: Final = 1000
 
 
-def _versions_a_late_writer_opened(version: _Judged) -> Iterator[lance.LanceDataset]:
+def _versions_a_late_writer_opened(version: Judged) -> Iterator[lance.LanceDataset]:
     """The versions whose columns the commit's files may have been written under, newest first.
 
     An `Append` states the version its writer opened, which comes first. An `Update` states the one it was rebased onto, and
@@ -839,11 +726,11 @@ def _versions_a_late_writer_opened(version: _Judged) -> Iterator[lance.LanceData
         return
     newest = min(version.staged.transaction.read_version, version.staged.version - 1)
     for number in range(newest, max(newest - _MOST_VERSIONS_LATE, 0), -1):
-        if (opened := _version_named(version, number)) is not None:
+        if (opened := version_named(version, number)) is not None:
             yield opened
 
 
-def _versions_since(version: _Judged, opened: int) -> Iterator[lance.LanceDataset | None]:
+def _versions_since(version: Judged, opened: int) -> Iterator[lance.LanceDataset | None]:
     """The versions between `opened` and the commit, with `None` for one that does not open.
 
     Raises:
@@ -855,10 +742,10 @@ def _versions_since(version: _Judged, opened: int) -> Iterator[lance.LanceDatase
             f"commit refused: a column was renamed or dropped since the files were written, {len(since)} versions ago; open the table again and retry"
         )
     for number in since:
-        yield _version_named(version, number)
+        yield version_named(version, number)
 
 
-def _refuse_unverified_blobs(version: _Judged, external_bases: Sequence[base_registry.RecordedBase]) -> None:
+def _refuse_unverified_blobs(version: Judged, external_bases: Sequence[base_registry.RecordedBase]) -> None:
     """Every blob that an added data file points to exists, under the table's location or one of `external_bases`.
 
     A `Restore` is left out as in `_refuse_forged_files`.
@@ -890,29 +777,7 @@ def _refuse_added_feature_flags(proposed: lance.LanceDataset, current: lance.Lan
         raise UnsupportedOperationError(f"commit refused: {reason}")
 
 
-def _committed_manifest(location: str, so: StorageOptions, version: int) -> bytes:
-    """The manifest file of a committed version, for what pylance does not expose of it."""
-    fs, base = table_objects.dataset_fs(location, so)
-    for name in manifest_names.committed_names(version):
-        try:
-            with fs.open_input_stream(f"{base.rstrip('/')}/_versions/{name}") as source:
-                return bytes(source.read())
-        except FileNotFoundError:
-            continue
-    raise InvalidInputError(f"commit refused: the table's version {version}, which the commit follows or names, has no committed manifest")
-
-
-def _held_manifest(location: str, so: StorageOptions, version: int) -> _HeldManifest:
-    manifest = _committed_manifest(location, so, version)
-    message = manifest_bytes.manifest_message(manifest)
-    return _HeldManifest(
-        next_row_id=manifest_bytes.varint_field(message, manifest_bytes.NEXT_ROW_ID_FIELD) or 0,
-        max_fragment_id=manifest_bytes.varint_field(message, manifest_bytes.MAX_FRAGMENT_ID_FIELD),
-        index_section=manifest_bytes.index_section(manifest),
-    )
-
-
-def _refuse_malformed_new_fragments(version: _Judged) -> None:
+def _refuse_malformed_new_fragments(version: Judged) -> None:
     """Every new fragment names a data file, and an appended one has no overlay or deletion file.
 
     Lance commits such fragments without an error, and an overlay can leave a table that does not open (pylance 12).
@@ -925,10 +790,6 @@ def _refuse_malformed_new_fragments(version: _Judged) -> None:
     carrying = [metadata.id for metadata in version.split.new if metadata.overlays or metadata.deletion_file is not None]
     if carrying:
         raise InvalidInputError(f"commit refused: appended fragment(s) {carrying[:5]} carry an overlay or a deletion file, which an append never writes")
-
-
-#: Operations whose files hold only rows the table already had at some version.
-_CARRIES_HELD_ROWS = frozenset({"Rewrite", "Restore"})
 
 
 @contextmanager
@@ -945,7 +806,7 @@ def _reading_row_metadata(fragment_ids: set[int]) -> Generator[None]:
         ) from exc
 
 
-def _refuse_false_rows(version: _Judged) -> None:
+def _refuse_false_rows(version: Judged) -> None:
     """No deleted row comes back, and a new row has a new id or the id of a row this commit takes out, as an update does.
 
     A row keeps the version it was created at, and its last updated one stays or becomes the version this commit makes. This
@@ -985,7 +846,7 @@ def _refuse_false_rows(version: _Judged) -> None:
         moved.refuse_unfound(floor=floor)
 
 
-def _rows_gone(version: _Judged, fragment_ids: set[int], *, restated: set[int]) -> Iterator[row_versions.RowVersions]:
+def _rows_gone(version: Judged, fragment_ids: set[int], *, restated: set[int]) -> Iterator[row_versions.RowVersions]:
     """The rows the commit takes out of the fragments. One it keeps gains no row and, if `restated`, no false version.
 
     Rows are compared by address, since a row deleted from a fragment by an update is live in another under the same id. A
@@ -1003,7 +864,7 @@ def _rows_gone(version: _Judged, fragment_ids: set[int], *, restated: set[int]) 
         yield before.where(~kept)
 
 
-def _read_again(version: _Judged, fragment_ids: set[int]) -> Iterator[row_versions.RowVersions]:
+def _read_again(version: Judged, fragment_ids: set[int]) -> Iterator[row_versions.RowVersions]:
     """The rows the commit leaves in the fragments `fragment_ids`, read beside the deletion files and row metadata it gives them."""
     with _reading_deletion_files(fragment_ids), _reading_row_metadata(fragment_ids):
         yield from row_versions.read(version.proposed, fragment_ids)
@@ -1013,7 +874,7 @@ def _read_again(version: _Judged, fragment_ids: set[int]) -> Iterator[row_versio
 _IDS_FROM_THE_PAST = frozenset({"Restore", "Rewrite"})
 
 
-def _refuse_false_counters(version: _Judged) -> None:
+def _refuse_false_counters(version: Judged) -> None:
     """The id counters never go down and rise by no more ids than the commit gives out, and a new fragment has a new id.
 
     The writer sets the counters in its manifest. One set too low would make a later write give two rows, or two
@@ -1065,12 +926,7 @@ def _fragments_by_id(dataset: lance.LanceDataset) -> dict[int, str]:
     return {fragment.fragment_id: _fragment_json(fragment.metadata) for fragment in dataset.get_fragments()}
 
 
-def _index_uuids(dataset: lance.LanceDataset) -> set[str]:
-    """The uuid of every index segment."""
-    return {str(segment.uuid) for index in dataset.describe_indices() for segment in index.segments}
-
-
-def _refuse_changed_data(version: _Judged) -> None:
+def _refuse_changed_data(version: Judged) -> None:
     """The commit changes no fragment, no column and no schema metadata."""
     before, after = _fragments_by_id(version.followed), _fragments_by_id(version.proposed)
     changed = sorted(fid for fid in before.keys() | after.keys() if before.get(fid) != after.get(fid))
@@ -1079,7 +935,7 @@ def _refuse_changed_data(version: _Judged) -> None:
     _refuse_a_changed_schema(version, version.followed)
 
 
-def _refuse_a_changed_schema(version: _Judged, before: lance.LanceDataset) -> None:
+def _refuse_a_changed_schema(version: Judged, before: lance.LanceDataset) -> None:
     """The columns, their field ids and the schema metadata are those of `before`.
 
     The ids are compared too: two columns of one type that trade ids trade their values, and Arrow's schema shows none.
@@ -1089,26 +945,7 @@ def _refuse_a_changed_schema(version: _Judged, before: lance.LanceDataset) -> No
         raise InvalidInputError(f"commit refused: a {version.staged.operation} changes no column and no schema metadata")
 
 
-def _version_named(version: _Judged, number: int) -> lance.LanceDataset | None:
-    """The version `number` of the ref, which a client's transaction names; `None` for one that does not open.
-
-    Only a version before the staged one is opened, since a detached manifest, which has a far higher number, is not one the
-    table ever had.
-
-    Raises:
-        ServiceUnavailableError: The object store did not answer.
-    """
-    if not 1 <= number < version.staged.version:
-        return None
-    try:
-        return open_dataset(version.staged.location, version=number, storage_options=version.so.in_clear() or None, session=shared_lance_session())
-    except (OSError, ValueError) as exc:
-        if reads_as_store_outage(exc):
-            raise ServiceUnavailableError(f"the object store did not answer reading the table's version {number}, which the commit names") from exc
-        return None
-
-
-def _refuse_a_restore_of_something_else(version: _Judged) -> None:
+def _refuse_a_restore_of_something_else(version: Judged) -> None:
     """A `Restore` holds the fragments, the schema and the indices of the version it names.
 
     Its files are not compared with their footers: they may name a column as it was called when they were written. Its
@@ -1117,7 +954,7 @@ def _refuse_a_restore_of_something_else(version: _Judged) -> None:
     operation = version.staged.transaction.operation
     if not isinstance(operation, lance.LanceOperation.Restore):
         raise InvalidInputError("commit refused: the transaction is not the Restore it says it is")
-    restored = _version_named(version, operation.version)
+    restored = version_named(version, operation.version)
     if restored is None:
         raise InvalidInputError(f"commit refused: the Restore names version {operation.version}, which the table does not have")
     before, after = _fragments_by_id(restored), _fragments_by_id(version.proposed)
@@ -1129,18 +966,18 @@ def _refuse_a_restore_of_something_else(version: _Judged) -> None:
     _refuse_a_changed_schema(version, restored)
     held = {fragment.fragment_id: fragment.metadata for fragment in restored.get_fragments()}
     _refuse_false_sizes(version, [(held[fragment.fragment_id], fragment.metadata) for fragment in version.proposed.get_fragments()])
-    if version.staged.index_section != manifest_bytes.index_section(_committed_manifest(version.staged.location, version.so, operation.version)):
+    if version.staged.index_section != manifest_bytes.index_section(committed_manifest(version.staged.location, version.so, operation.version)):
         raise InvalidInputError(f"commit refused: a Restore holds the indices of the version it names, {operation.version}, and this one lists others")
 
 
-def _refuse_a_reservation_beyond_the_table(version: _Judged) -> None:
+def _refuse_a_reservation_beyond_the_table(version: Judged) -> None:
     """A `ReserveFragments` changes nothing but `max_fragment_id`, and reserves at most one id for each row of the table.
 
     A rewrite cannot need more ids than there are rows. Without the limit one commit could use up all fragment ids, which
     end at 2^32 - 1, and leave a table nobody can write to.
     """
     _refuse_changed_data(version)
-    if _index_uuids(version.proposed) != _index_uuids(version.followed):
+    if index_uuids(version.proposed) != index_uuids(version.followed):
         raise InvalidInputError("commit refused: a ReserveFragments adds or removes no index")
     held = (version.held.max_fragment_id if version.held is not None else None) or 0
     reserved = (version.staged.max_fragment_id or 0) - held
@@ -1149,7 +986,7 @@ def _refuse_a_reservation_beyond_the_table(version: _Judged) -> None:
         raise InvalidInputError(f"commit refused: a ReserveFragments reserves between 1 and the table's {rows} rows of fragment ids, not {reserved}")
 
 
-def _refuse_a_rewrite_that_changes_rows(version: _Judged) -> None:
+def _refuse_a_rewrite_that_changes_rows(version: Judged) -> None:
     """A `Rewrite` replaces whole fragments with new ones that hold exactly their live rows.
 
     Lance does not check this: it commits a rewrite that loses rows or writes them twice (pylance 13).
@@ -1166,14 +1003,14 @@ def _refuse_a_rewrite_that_changes_rows(version: _Judged) -> None:
     maintenance.require_compactable(version.followed, version.staged.table_location, version.so)
 
 
-def _refuse_a_replacement_that_changes_values(version: _Judged) -> None:
+def _refuse_a_replacement_that_changes_values(version: Judged) -> None:
     """A `DataReplacement` that says `data_change=False` replaces files and changes no value.
 
     Lance takes its word: it keeps the replaced columns' indices and the rows' last-updated versions, so an index would
     answer with the old values (`lance_docs/lance/format/table/transaction.md` § DataReplacement). pylance reads a
     transaction that leaves the field out as `True` (15.0.0), as the format does.
     """
-    if not _says_it_changes_no_value(version):
+    if not says_it_changes_no_value(version):
         return
     _refuse_a_changed_schema(version, version.followed)
     without_files = frozenset({"files"})
@@ -1187,7 +1024,7 @@ def _refuse_a_replacement_that_changes_values(version: _Judged) -> None:
     replaced: set[int] = set()
     field_ids: set[int] = set()
     for before, after in version.split.kept:
-        if moved := _fields_by_file(before) ^ _fields_by_file(after):
+        if moved := fields_by_file(before) ^ fields_by_file(after):
             replaced.add(after.id)
             field_ids |= {field_id for _, field_id in moved}
     shapes = client_fragments.field_shapes(version.followed)
@@ -1196,17 +1033,7 @@ def _refuse_a_replacement_that_changes_values(version: _Judged) -> None:
     _refuse_rows_not_carried(version, replaced=replaced, written=replaced, columns=columns)
 
 
-def _says_it_changes_no_value(version: _Judged) -> bool:
-    operation = version.staged.transaction.operation
-    return isinstance(operation, lance.LanceOperation.DataReplacement) and not operation.data_change
-
-
-def _fields_by_file(fragment: lance.FragmentMetadata) -> set[tuple[str, int]]:
-    """Which data file holds which field."""
-    return {(data_file.path, field_id) for data_file in fragment.files for field_id in data_file.fields}
-
-
-def _refuse_rows_not_carried(version: _Judged, *, replaced: set[int], written: set[int], columns: list[str]) -> None:
+def _refuse_rows_not_carried(version: Judged, *, replaced: set[int], written: set[int], columns: list[str]) -> None:
     """The `written` fragments hold the live rows of the `replaced` ones with the same values in `columns`. Reads all of both.
 
     A `Rewrite` keeps both versions of each row too. Only a refused commit is read again, to say what is wrong with it.
@@ -1237,7 +1064,7 @@ def _refuse_rows_not_carried(version: _Judged, *, replaced: set[int], written: s
     raise InvalidInputError(f"commit refused: a {operation} keeps the values of every row it carries, and this one changes some of its {found.after} row(s)")
 
 
-def _refuse_a_stale_metadata_update(version: _Judged) -> None:
+def _refuse_a_stale_metadata_update(version: Judged) -> None:
     """An update planned on an older version undoes no newer change and names the fields it was planned for.
 
     Lance commits a replacement over the change of another client, and names a field by an id that an overwrite may have
@@ -1248,7 +1075,7 @@ def _refuse_a_stale_metadata_update(version: _Judged) -> None:
         raise InvalidInputError("commit refused: the transaction is not the UpdateConfig it says it is")
     if number == version.staged.version - 1:
         return
-    read, followed = _version_named(version, number), version.followed
+    read, followed = version_named(version, number), version.followed
     replaced = {
         "config": (operation.config_updates, lambda table: table.config()),
         "table metadata": (operation.table_metadata_updates, lambda table: table.metadata),
@@ -1272,7 +1099,7 @@ def _refuse_a_stale_metadata_update(version: _Judged) -> None:
 
 
 #: The extra rule of an operation, applied once the added files are known to be sound.
-_OPERATION_RULES: Final[frozendict[str, Callable[[_Judged], None]]] = frozendict(
+_OPERATION_RULES: Final[frozendict[str, Callable[[Judged], None]]] = frozendict(
     {
         "ReserveFragments": _refuse_a_reservation_beyond_the_table,
         "CreateIndex": _refuse_changed_data,
@@ -1284,7 +1111,7 @@ _OPERATION_RULES: Final[frozendict[str, Callable[[_Judged], None]]] = frozendict
 )
 
 
-def _refuse_beyond_the_operation(version: _Judged) -> None:
+def _refuse_beyond_the_operation(version: Judged) -> None:
     if (rule := _OPERATION_RULES.get(version.staged.operation)) is not None:
         rule(version)
 
@@ -1299,8 +1126,8 @@ class _AddedIndex(BaseModel):
     of_vectors: bool
 
 
-def _added_indices(version: _Judged) -> list[_AddedIndex]:
-    held = _index_uuids(version.current) if version.current is not None else set()
+def _added_indices(version: Judged) -> list[_AddedIndex]:
+    held = index_uuids(version.current) if version.current is not None else set()
     return [
         _AddedIndex(
             uuid=str(segment.uuid),
@@ -1315,14 +1142,14 @@ def _added_indices(version: _Judged) -> list[_AddedIndex]:
     ]
 
 
-def _declared_index_files(version: _Judged) -> dict[str, dict[str, int]]:
+def _declared_index_files(version: Judged) -> dict[str, dict[str, int]]:
     """The files that each added index says it has: uuid to file name to size."""
     transaction = version.proposed.read_transaction(version.staged.detached_id)
     new_indices = getattr(transaction.operation, "new_indices", None) if transaction is not None else None
     return {index.uuid: {file.path: file.size_bytes for file in index.files or []} for index in new_indices or []}
 
 
-def _refuse_changed_held_indices(version: _Judged) -> None:
+def _refuse_changed_held_indices(version: Judged) -> None:
     """The segments the table holds are described as they were. `_refuse_a_restore_of_something_else` compares a Restore's."""
     if version.held is None or version.staged.operation == "Restore" or version.staged.index_section in (None, version.held.index_section):
         return
@@ -1341,20 +1168,20 @@ def _refuse_changed_held_indices(version: _Judged) -> None:
     )
 
 
-def _refuse_stale_indices(version: _Judged) -> None:
+def _refuse_stale_indices(version: Judged) -> None:
     """No index covers a fragment where the commit writes the index's column anew.
 
     A `Restore` brings back the files with the indices of its version, and a commit that says it changes no value has had its
     values compared.
     """
-    if version.staged.operation == "Restore" or _says_it_changes_no_value(version):
+    if version.staged.operation == "Restore" or says_it_changes_no_value(version):
         return
-    rewritten = {after.id: {field_id for _, field_id in _fields_by_file(after) - _fields_by_file(before)} for before, after in version.split.kept}
+    rewritten = {after.id: {field_id for _, field_id in fields_by_file(after) - fields_by_file(before)} for before, after in version.split.kept}
     if any(rewritten.values()):
         held_indices.refuse_stale(version.proposed, rewritten)
 
 
-def _index_directory(version: _Judged, uuid: str, *, base_id: int | None = None) -> dict[str, int]:
+def _index_directory(version: Judged, uuid: str, *, base_id: int | None = None) -> dict[str, int]:
     """The files in the store under `_indices/<uuid>/`, by name, with their sizes: the ref's own, or those of a base."""
     location = version.staged.location if base_id is None else version.followed.base_paths()[base_id].path
     fs, base = table_objects.dataset_fs(location, version.so)
@@ -1362,13 +1189,13 @@ def _index_directory(version: _Judged, uuid: str, *, base_id: int | None = None)
     return {info.path.rsplit("/", 1)[-1]: info.size or 0 for info in fs.get_file_info(selector) if info.is_file}
 
 
-def _refuse_a_mem_wal(version: _Judged) -> None:
+def _refuse_a_mem_wal(version: Judged) -> None:
     """Refuse a MemWAL. It is an index without files, so the later index rules would refuse it with a misleading error."""
     if version.proposed.mem_wal_index_details() is not None:
         raise UnsupportedOperationError(f"commit refused: {formats.MEM_WAL_NOT_SERVED}")
 
 
-def _refuse_overlapping_segments(version: _Judged) -> None:
+def _refuse_overlapping_segments(version: Judged) -> None:
     """No two segments of an index that the version adds to cover the same fragment.
 
     This must run before any rule that reads index statistics: on such an index, that read makes Lance write a migration
@@ -1377,18 +1204,18 @@ def _refuse_overlapping_segments(version: _Judged) -> None:
     """
     if version.staged.operation == "Restore":
         return
-    held = _index_uuids(version.current) if version.current is not None else set()
+    held = index_uuids(version.current) if version.current is not None else set()
     if (overlap := overlapping_segments(version.proposed.describe_indices(), judged=held)) is not None:
         raise InvalidInputError(f"commit refused: {overlap.describe()}")
 
 
-def _refuse_an_index_lance_misreads(version: _Judged) -> None:
+def _refuse_an_index_lance_misreads(version: Judged) -> None:
     """No index that queries would be answered wrong through. A `Restore` adds none (`_refuse_a_restore_of_something_else`)."""
     if version.staged.operation != "Restore":
         refuse_new_misread_indices(version.current, version.proposed, door="version/create")
 
 
-def _refuse_an_index_outside_its_directory(version: _Judged) -> None:
+def _refuse_an_index_outside_its_directory(version: Judged) -> None:
     """Every added index is in the table's own `_indices/<uuid>/`, has the files it needs there, and opens.
 
     Lance commits an index without its files, and every query that uses it then fails (pylance 13). A `Restore` adds no index
@@ -1413,7 +1240,7 @@ def _refuse_an_index_read_through_a_base(index: _AddedIndex) -> None:
         )
 
 
-def _refuse_an_index_over_unknown_fragments(version: _Judged, index: _AddedIndex, *, unheld: set[int]) -> None:
+def _refuse_an_index_over_unknown_fragments(version: Judged, index: _AddedIndex, *, unheld: set[int]) -> None:
     """A fragment the index covers and the version does not hold is one the table is known to have held.
 
     Lance leaves a fragment in the bitmap when every row of it is deleted (`lance_docs/lance/format/index/index.md`
@@ -1429,7 +1256,7 @@ def _refuse_an_index_over_unknown_fragments(version: _Judged, index: _AddedIndex
             for segment in held.segments
             for fragment_id in segment.fragment_ids
         }
-    if unheld and (read := _version_named(version, version.staged.transaction.read_version)) is not None:
+    if unheld and (read := version_named(version, version.staged.transaction.read_version)) is not None:
         unheld -= {fragment.fragment_id for fragment in read.get_fragments()}
     if unheld:
         raise InvalidInputError(f"commit refused: index {index.name!r} covers fragment(s) {sorted(unheld)[:5]}, which the table is not known to have held")
@@ -1507,8 +1334,8 @@ def judge(
     contracts.require_kept(contract, current.schema if current is not None else None, proposed.schema, door="version/create")
     encoding.require_no_new_invalid_encoding(current, proposed)
     _refuse_config(proposed, current)
-    held = None if current is None else _held_manifest(staged.location, so, staged.version - 1)
-    version = _Judged(staged=staged, so=so, proposed=proposed, current=current, split=_split(proposed, current), held=held)
+    held = None if current is None else held_manifest(staged.location, so, staged.version - 1)
+    version = Judged(staged=staged, so=so, proposed=proposed, current=current, split=split_fragments(proposed, current), held=held)
     files = committed_files.added(
         current,
         proposed,
