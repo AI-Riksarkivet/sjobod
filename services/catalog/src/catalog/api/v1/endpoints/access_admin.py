@@ -74,29 +74,9 @@ _MAX_PAGE_SIZE = fga_reads.READ_PAGE_SIZE
 _MAINTENANCE = "maintenance"
 
 
-@lru_cache
-def _model_types() -> frozenset[str]:
-    """Every type the model defines."""
-    return frozenset(td["type"] for td in fga_model.load_model()["type_definitions"])
-
-
-@lru_cache
-def _defined_relations(fga_type: str) -> frozenset[str]:
-    """Every relation the model defines on the type, which a check may ask about."""
-    for td in fga_model.load_model()["type_definitions"]:
-        if td["type"] == fga_type:
-            return frozenset(td.get("relations") or {})
-    return frozenset()
-
-
-@lru_cache
 def _assignable_relations(fga_type: str) -> frozenset[str]:
     """The relations on the type that a tuple may name, which leaves out the derived `can_*` permissions."""
-    for td in fga_model.load_model()["type_definitions"]:
-        if td["type"] == fga_type:
-            meta = (td.get("metadata") or {}).get("relations") or {}
-            return frozenset(r for r, m in meta.items() if m.get("directly_related_user_types"))
-    return frozenset()
+    return frozenset(r for r in fga_model.relations_of(fga_type) if fga_model.type_restrictions(fga_type, r))
 
 
 @lru_cache
@@ -115,15 +95,10 @@ def _model_conditions() -> dict[str, dict[str, str]]:
     return out
 
 
-@lru_cache
 def _conditions_for(fga_type: str, relation: str) -> frozenset[str]:
     """The conditions the relation may be granted with, none when it can only be granted permanently."""
-    for td in fga_model.load_model()["type_definitions"]:
-        if td["type"] != fga_type:
-            continue
-        meta = ((td.get("metadata") or {}).get("relations") or {}).get(relation) or {}
-        return frozenset(t["condition"] for t in meta.get("directly_related_user_types") or [] if t.get("condition"))
-    return frozenset()
+    restrictions = (restriction.partition(" with ") for restriction in fga_model.type_restrictions(fga_type, relation))
+    return frozenset(condition for _, _, condition in restrictions if condition)
 
 
 def _validated_object(obj: str) -> str:
@@ -131,7 +106,7 @@ def _validated_object(obj: str) -> str:
     obj_type, sep, obj_id = obj.partition(":")
     if not sep or not obj_id:
         raise InvalidInputError(f"object must be '<type>:<id>', got {obj!r}")
-    if obj_type not in _model_types():
+    if obj_type not in fga_model.model_types():
         raise InvalidInputError(f"{obj_type!r} is not a type the authorization model defines")
     return obj
 
@@ -274,7 +249,7 @@ async def read_access_tuples(
     if object is not None:
         obj_filter: str | None = await _held_object(resolver, object)
     elif object_type is not None:
-        if object_type not in _model_types():
+        if object_type not in fga_model.model_types():
             raise InvalidInputError(f"{object_type!r} is not a type the authorization model defines")
         if user is None:
             raise InvalidInputError(
@@ -577,7 +552,7 @@ async def check_access(
     its name does not exist.
     """
     fga_type = _validated_object(body.object).partition(":")[0]
-    if body.relation not in _defined_relations(fga_type):
+    if not fga_model.defines(fga_type, body.relation):
         raise InvalidInputError(f"{body.relation!r} is not a relation the model defines on {fga_type}")
     obj, name = await _named(resolver, settings, body.object, database=database)
     user = _qualified_subject(body.user)
@@ -599,7 +574,7 @@ async def check_access(
 def _validated_relation(obj_or_type: str, relation: str) -> str:
     """The relation as given; refused unless the model defines it on the type."""
     fga_type = obj_or_type.partition(":")[0]
-    if relation not in _defined_relations(fga_type):
+    if not fga_model.defines(fga_type, relation):
         raise InvalidInputError(f"{relation!r} is not a relation the model defines on {fga_type}")
     return relation
 
@@ -614,7 +589,7 @@ async def list_access_objects(
     nothing else. `names` gives the current name of each table and namespace, and `truncated` is true when the answer may be
     missing objects. Refused with 400 for a type or relation the model does not define.
     """
-    if body.type not in _model_types():
+    if body.type not in fga_model.model_types():
         raise InvalidInputError(f"{body.type!r} is not a type the authorization model defines")
     relation = _validated_relation(body.type, body.relation)
     user = _qualified_subject(body.user)
@@ -662,9 +637,9 @@ async def list_access_users(
     """
     relation = _validated_relation(_validated_object(body.object), body.relation)
     obj, name = await _named(resolver, settings, body.object, database=database)
-    if body.user_type not in _model_types():
+    if body.user_type not in fga_model.model_types():
         raise InvalidInputError(f"{body.user_type!r} is not a type the authorization model defines")
-    if body.user_relation is not None and body.user_relation not in _defined_relations(body.user_type):
+    if body.user_relation is not None and not fga_model.defines(body.user_type, body.user_relation):
         raise InvalidInputError(f"{body.user_relation!r} is not a relation the model defines on {body.user_type}")
     if body.user_relation is not None:
         userset_members.require_a_member(body.user_type, body.user_relation)
