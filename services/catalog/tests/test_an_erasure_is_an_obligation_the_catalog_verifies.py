@@ -28,7 +28,6 @@ from catalog.services import warehouses
 from catalog.services.tables.creation import create_table
 from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE, encode_arrow_stream
 from lakehouse.database import Database
-from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
 from tests import seeding
 from tests.callers import person
@@ -55,7 +54,6 @@ def _control(root: str | Path) -> Path:
 
 def _create(ns: LanceNamespace, root: str, table_id: list[str], catalog_pool: Database) -> None:
     """Create `table_id` at `root`: the subject beside bob in one fragment, with a BTREE index on `pii`."""
-    ControlRoot(control_root=str(_control(root)), storage_options={})
     create_table(
         ns,
         StorageOptions(),

@@ -44,7 +44,6 @@ from catalog.services.tables.creation import create_table
 from lakehouse.database import Database
 from lakehouse.governed.fga_resilience import expect_list_deadline
 from lakehouse.governed.signing_key import SIGNING_STATE
-from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
 from tests import seeding
 from tests.callers import person
@@ -62,7 +61,6 @@ def _created(root: Path, catalog_pool: Database) -> LanceNamespace:
     """The table `subjects` at v1, holding alice and bob."""
     ns = lance_namespace.connect("dir", {"root": str(root)})
     ns.create_namespace(CreateNamespaceRequest(id=_TABLE_ID[:-1], properties=with_minted_uuid(None)))
-    ControlRoot(control_root=str(root.parent / "control"), storage_options={})
     create_table(
         ns,
         StorageOptions(),

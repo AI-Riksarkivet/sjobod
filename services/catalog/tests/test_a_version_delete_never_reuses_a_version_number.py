@@ -23,7 +23,6 @@ from catalog.services import maintenance
 from catalog.services.tables.creation import create_table
 from lakehouse.database import Database
 from lakehouse.problems.ns_errors import install_problem_handlers
-from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
 from tests.catalog_database_lifespan import catalog_database_lifespan
 from tests.catalog_settings import catalog_settings
@@ -50,7 +49,6 @@ def ns(tmp_path: Path, catalog_pool: Database) -> LanceNamespace:
     root = str(tmp_path / "data")
     namespace = connect("dir", {"root": root})
     namespace.create_namespace(CreateNamespaceRequest(id=TABLE[:-1], properties=with_minted_uuid(None)))
-    ControlRoot(control_root=str(tmp_path / "control"), storage_options={})
     create_table(
         namespace,
         StorageOptions(),

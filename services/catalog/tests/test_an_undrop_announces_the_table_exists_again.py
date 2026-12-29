@@ -29,7 +29,6 @@ from catalog.services.owed_control import NoControl
 from catalog.services.tables.creation import create_table
 from lakehouse.database import Database
 from lakehouse.problems.ns_errors import install_problem_handlers
-from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
 from tests.callers import person
 from tests.catalog_database_lifespan import catalog_database_lifespan
@@ -60,7 +59,6 @@ def client(tmp_path: Path, emitted: list[dict[str, Any]], monkeypatch: pytest.Mo
     warehouses.ensure_catalog_row(ns, "lance_catalog")
     ns.create_namespace(CreateNamespaceRequest(id=NS.split("$"), properties=with_minted_uuid(None)))
     control = tmp_path / "control"
-    ControlRoot(control_root=str(control), storage_options={})
     for table_id in TABLES:
         rows = pa.table({"id": pa.array([1, 2, 3], pa.int64())})
         create_table(

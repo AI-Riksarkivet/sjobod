@@ -24,7 +24,6 @@ from catalog.core import version_retention
 from catalog.services.tables.creation import create_table
 from lakehouse.database import Database
 from lakehouse.problems.ns_errors import install_problem_handlers
-from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
 from tests.catalog_database_lifespan import catalog_database_lifespan
 from tests.catalog_settings import catalog_settings
@@ -37,11 +36,6 @@ NESTED = "deeper"
 
 def _rows(start: int) -> pa.Table:
     return pa.table({"id": pa.array([start], pa.int64())})
-
-
-def _registry(tmp_path: Path) -> ControlRoot:
-    """The control root the doors read."""
-    return ControlRoot(control_root=str(tmp_path / "control"), storage_options={})
 
 
 @pytest.fixture

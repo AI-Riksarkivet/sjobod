@@ -25,12 +25,11 @@ from lance_namespace import (
     NamespaceNotFoundError,
     TableNotFoundError,
 )
-from pydantic import BaseModel, ConfigDict, SkipValidation
+from pydantic import BaseModel, ConfigDict
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.core import native
 from catalog.core.base_judge import BaseJudge
-from catalog.core.config import CatalogStore
 from catalog.core.namespace import open_resolved_dataset, open_resolved_dataset_unchecked
 from catalog.core.version_retention import recorded_branch
 from catalog.services import commit_rows, commit_turns, contracts, hidden_branch_rows, namespace_fences, provenance, table_rows
@@ -45,7 +44,6 @@ from lakehouse.problems.ns_errors import CommitOutcomeUnknownError
 from lakehouse.process.log_handler import said
 from lakehouse.records import committed_files, history_holds
 from lakehouse.records import table_rows as rows
-from lakehouse.records.control_root import ControlRoot
 from lakehouse.records.table_rows import TableRow
 from lakehouse.storage.options import StorageOptions
 from lakehouse.storage.outage import reads_as_store_outage
@@ -97,24 +95,6 @@ class ResolvedTable(BaseModel):
         return self.claim
 
 
-class TableClaims(ControlRoot):
-    """The control root, with the database that holds the tables' rows."""
-
-    model_config = ConfigDict(arbitrary_types_allowed=True)
-
-    database: SkipValidation[Database]
-
-
-def control_root(settings: CatalogStore) -> ControlRoot:
-    """The catalog's control root, with the credential that writes it."""
-    return ControlRoot(control_root=settings.registry_root, storage_options=settings.storage_options())
-
-
-def claims_of(settings: CatalogStore, database: Database) -> TableClaims:
-    """`control_root`, with the database that holds the tables' rows."""
-    return TableClaims(control_root=settings.registry_root, storage_options=settings.storage_options(), database=database)
-
-
 def resolve(ns: LanceNamespace, database: Database, segments: list[str]) -> ResolvedTable:
     """Resolve a table's name to its location and the row that holds it. Blocking.
 
@@ -156,7 +136,6 @@ class DoorTable:
     def __init__(
         self,
         ns: LanceNamespace,
-        claims: TableClaims,
         resolved: ResolvedTable,
         *,
         judge: BaseJudge,
@@ -165,7 +144,6 @@ class DoorTable:
         originator: str | None,
     ) -> None:
         self._ns = ns
-        self._claims = claims
         self._resolved = resolved
         self._judge = judge
         self._file_commit = file_commit

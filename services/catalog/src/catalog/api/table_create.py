@@ -173,7 +173,6 @@ async def create_governed_table(
         # The write is held to the table just authorized, whatever the name resolves to by then.
         overwriting = table_claims.DoorTable(
             ns,
-            table_claims.claims_of(context.settings, database),
             overwritten,
             judge=declared_base_judge(context.settings, database),
             file_commit=door_commit_filer(context.settings, database),

@@ -15,7 +15,6 @@ from catalog.api import pagination
 from catalog.api.v1.endpoints import versions as versions_ep
 from catalog.services import table_claims
 from lakehouse.database import Database
-from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
 from tests.door_tables import door_table
 
@@ -28,7 +27,6 @@ def _table_with(version_count: int, database: Database, root: pathlib.Path) -> t
         lance.write_dataset(pa.table({"id": [value]}), uri, mode="append")
     return door_table(
         ln.connect("dir", {"root": str(root)}),
-        ControlRoot(control_root=str(root / "control")),
         ["t"],
         database=database,
     )

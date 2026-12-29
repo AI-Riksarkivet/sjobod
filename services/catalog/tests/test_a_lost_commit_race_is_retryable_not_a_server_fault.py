@@ -54,7 +54,6 @@ from lakehouse.arrow_ipc import encode_arrow_stream
 from lakehouse.database import SCHEMA as DATABASE_SCHEMA
 from lakehouse.database import Database
 from lakehouse.records import committed_files as recorded_files
-from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
 from tests.catalog_sessions import until_waiting_on_a_lock
 from tests.database_credentials import IssuedCredential
@@ -95,9 +94,9 @@ def ns(tmp_path: Path, catalog_pool: Database):  # noqa: ANN201 — LanceNamespa
 
 
 @pytest.fixture
-def table(ns, tmp_path: Path, catalog_pool: Database) -> DoorTable:  # noqa: ANN001
+def table(ns, catalog_pool: Database) -> DoorTable:  # noqa: ANN001
     """The table as a door acts on it, resolved on `ns`."""
-    return door_table(ns, ControlRoot(control_root=str(tmp_path / "control")), TABLE_ID, database=catalog_pool)
+    return door_table(ns, TABLE_ID, database=catalog_pool)
 
 
 def test_concurrent_add_columns_each_land_once_and_a_lost_attempt_leaves_nothing(table: DoorTable, tmp_path: Path) -> None:
@@ -161,7 +160,7 @@ def test_an_attempt_refused_its_turns_wait_leaves_nothing_it_wrote(
     """
     application = "sjobod-catalog-turn-seats"
     with opened_pool(postgres, postgres_database, tmp_path / "pool", catalog_credential, role=ROLES.catalog, application_name=application, pool_size=2) as pool:
-        table = door_table(ns, ControlRoot(control_root=str(tmp_path / "control")), TABLE_ID, database=pool.database)
+        table = door_table(ns, TABLE_ID, database=pool.database)
         turns = TableTurns(database=pool.database, table_uuid=table.resolved.require_uuid())
         held = turns.take(None)
         seated: list[threading.Thread] = []
@@ -537,9 +536,9 @@ async def _authors_kept(session: AsyncSession, *, table_uuid: str) -> int:
 APPENDED_TO = ["db", "appended"]
 
 
-def _resolved(ns, tmp_path: Path, database: Database) -> DoorTable:  # noqa: ANN001
+def _resolved(ns, database: Database) -> DoorTable:  # noqa: ANN001
     """`APPENDED_TO` as a door acts on it, resolved now."""
-    return door_table(ns, ControlRoot(control_root=str(tmp_path / "control")), APPENDED_TO, database=database)
+    return door_table(ns, APPENDED_TO, database=database)
 
 
 def _row(row: int, columns: list[str]) -> pa.Table:
@@ -590,7 +589,6 @@ def test_a_commit_lands_while_insert_appends_in_a_tight_loop_and_every_append_la
     them, about 30 s, even while it holds the turn. The namespace a change is planned through must therefore hide them.
     """
     seeded = pa.table({"id": pa.array([0], pa.int64()), "v": pa.array([0], pa.int64()), "w": pa.array([0], pa.int64())})
-    ControlRoot(control_root=str(tmp_path / "control"), storage_options={})
     create_table(
         ns,
         StorageOptions(),
@@ -606,7 +604,7 @@ def test_a_commit_lands_while_insert_appends_in_a_tight_loop_and_every_append_la
     failed: list[BaseException] = []
 
     def append() -> None:
-        writer, row, columns = _resolved(ns, tmp_path, catalog_pool), 1, seeded.column_names
+        writer, row, columns = _resolved(ns, catalog_pool), 1, seeded.column_names
         while not stop.is_set():
             try:
                 insert_into_table(
@@ -639,13 +637,13 @@ def test_a_commit_lands_while_insert_appends_in_a_tight_loop_and_every_append_la
 
     try:
         began = time.monotonic()
-        version = change(_resolved(ns, tmp_path, catalog_pool))
+        version = change(_resolved(ns, catalog_pool))
         took = time.monotonic() - began
     finally:
         stop.set()
         thread.join(timeout=60)
 
-    table = _resolved(ns, tmp_path, catalog_pool)
+    table = _resolved(ns, catalog_pool)
     ids = table.open(StorageOptions()).to_table(columns=["id"]).column("id").to_pylist()
     assert (failed, sorted(ids)) == ([], sorted([0, *appended] if kept_first_row else appended))
     assert version is not None and made(table.open(StorageOptions(), version=version))

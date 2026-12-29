@@ -34,7 +34,6 @@ from catalog.services.tables.creation import create_table
 from catalog.services.tables.writes import read_arrow_body
 from lakehouse.arrow_ipc import encode_arrow_stream
 from lakehouse.database import Database
-from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
 from tests.catalog_settings import catalog_settings
 from tests.door_tables import BODY_LIMIT
@@ -1458,7 +1457,6 @@ def _table(root: Path, first: pa.Table, *more: pa.Table, catalog_pool: Database)
     """The table `subjects`, made through the catalog's create, with one fragment per batch."""
     ns = lance_namespace.connect("dir", {"root": str(root)})
     ns.create_namespace(CreateNamespaceRequest(id=_TABLE_ID[:-1], properties=with_minted_uuid(None)))
-    ControlRoot(control_root=str(_control(root)))
     create_table(
         ns,
         StorageOptions(),

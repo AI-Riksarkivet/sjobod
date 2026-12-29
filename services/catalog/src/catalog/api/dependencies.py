@@ -602,7 +602,6 @@ def _door_table(ns: LanceNamespace, settings: Settings, resolved: ResolvedTable,
     # The header is read off the request so that it does not become a documented parameter of every endpoint.
     return DoorTable(
         ns,
-        table_claims.claims_of(settings, database),
         resolved,
         judge=declared_base_judge(settings, database),
         file_commit=door_commit_filer(settings, database),
