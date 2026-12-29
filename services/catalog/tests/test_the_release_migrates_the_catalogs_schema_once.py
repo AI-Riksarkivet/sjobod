@@ -137,6 +137,20 @@ def test_a_migration_against_a_schema_a_newer_release_migrated_applies_nothing(
     assert ((run.returncode, run.stdout, run.stderr), held) == (answer, [("9999", floor)])
 
 
+@pytest.mark.parametrize("encoding", ["LATIN1", "SQL_ASCII"])
+def test_a_database_that_cannot_hold_every_name_is_not_migrated(postgres: PostgresServer, migrator: IssuedCredential, tmp_path: Path, encoding: str) -> None:
+    """Migrated, it would answer 500 to every request that names somebody or something it cannot hold."""
+    database = postgres.create_empty_database(encoding)
+    try:
+        env = _migrator_env(postgres, database, migrator, tmp_path)
+        run = subprocess.run([sys.executable, "-m", "catalog.schema", "migrate"], env=env, capture_output=True, text=True, timeout=60)
+    finally:
+        postgres.drop_database(database)
+
+    said = f"the catalog's database is in {encoding}, which cannot hold every name: create it again with ENCODING 'UTF8'\n"
+    assert (run.returncode, run.stdout, run.stderr) == (1, "", said)
+
+
 @pytest.mark.parametrize(
     ("command", "staging", "said"),
     [

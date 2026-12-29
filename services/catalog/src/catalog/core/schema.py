@@ -45,6 +45,7 @@ from lakehouse.process.own_threads import ThreadSet
 __all__ = [
     "MIGRATION_ROLES",
     "SERVES_FROM",
+    "DatabaseEncodingError",
     "MigrateSettings",
     "MigrationRoles",
     "SchemaAheadError",
@@ -187,6 +188,10 @@ class SchemaAheadError(SchemaMismatchError):
 
 class SchemaFloorError(SchemaMismatchError):
     """A revision declares a floor that is no revision, lies above itself, or lies below the recorded floor."""
+
+
+class DatabaseEncodingError(SchemaMismatchError):
+    """The catalog's database is not in UTF-8, so it cannot hold every name."""
 
 
 class SchemaState(BaseModel):
@@ -384,9 +389,13 @@ async def _apply(connection: AsyncConnection, roles: MigrationRoles) -> str:
     A newer schema this image can run on is left as it is, which is what a rollback meets.
 
     Raises:
+        DatabaseEncodingError: The database is not in UTF-8. Nothing was applied.
         SchemaAheadError: The schema's floor is above this image. Nothing was applied.
     """
     async with connection.begin():
+        encoding = (await connection.execute(select(func.current_setting("server_encoding")))).scalar_one()
+        if encoding != "UTF8":
+            raise DatabaseEncodingError(f"the catalog's database is in {encoding}, which cannot hold every name: create it again with ENCODING 'UTF8'")
         await connection.execute(select(func.pg_advisory_xact_lock(_MIGRATION_LOCK)))
         # Set after the advisory lock, so that a second migration waits for the first as long as it takes.
         await connection.execute(select(func.set_config("lock_timeout", f"{_LOCK_TIMEOUT_SECONDS}s", true())))
@@ -406,6 +415,7 @@ async def migrate(settings: MigrateSettings) -> str:
     May be run again at any time: it applies nothing when none is pending, and a failed run leaves the schema as it was.
 
     Raises:
+        DatabaseEncodingError: The database is not in UTF-8. Nothing was applied.
         SchemaAheadError: The schema's floor is above this image. Nothing was applied.
         ServiceUnavailableError: The secret store refused the login, or issued no database credential.
     """

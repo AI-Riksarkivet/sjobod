@@ -267,6 +267,10 @@ class PostgresServer:
         """A new database cloned from the template, under a name of its own."""
         return self._create_database(sql.SQL("TEMPLATE {}").format(sql.Identifier(TEMPLATE)))
 
+    def create_empty_database(self, encoding: str) -> PostgresDatabase:
+        """A new database in `encoding`, neither provisioned nor migrated."""
+        return self._create_database(sql.SQL("TEMPLATE template0 ENCODING {} LOCALE_PROVIDER libc LOCALE 'C'").format(encoding))
+
     def create_database_with_other_defaults(self, scratch: pathlib.Path) -> PostgresDatabase:
         """A new database with the locale `C`, whose sessions start with other formats than the server's own defaults.
 

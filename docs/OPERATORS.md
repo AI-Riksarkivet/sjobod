@@ -811,7 +811,7 @@ CREATE ROLE sjobod_issuer      LOGIN NOSUPERUSER NOCREATEDB CREATEROLE NOREPLICA
 GRANT sjobod_migrator, sjobod_catalog, sjobod_maintenance TO sjobod_issuer WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
 CREATE ROLE sjobod_session_ender NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD NULL;
 GRANT pg_signal_backend TO sjobod_session_ender;
-CREATE DATABASE catalog OWNER sjobod_migrator;  -- any collation: every key column of the schema compares by code point (revision 0006, and each key a later revision makes)
+CREATE DATABASE catalog OWNER sjobod_migrator ENCODING 'UTF8' TEMPLATE template0;  -- the migration refuses any other encoding; any collation: every key column of the schema compares by code point (revision 0006, and each key a later revision makes)
 REVOKE ALL ON DATABASE catalog FROM PUBLIC;
 GRANT CONNECT ON DATABASE catalog TO sjobod_catalog, sjobod_maintenance, sjobod_issuer;
 -- for each other database on the server, unless a role of another tenant relies on PUBLIC's CONNECT there:
