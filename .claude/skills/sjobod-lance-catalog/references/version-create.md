@@ -57,7 +57,7 @@ The judge checks:
   from a struct that no file holds packed. Lance cannot read a packed file without the key, so over one the key stays,
   whatever its value: Lance refuses to take it away at 2.1 and later, and `encoding.require_no_new_invalid_encoding` does
   for 2.0 files, which Lance would let through. A commit that also replaces every packed file may take it away at 2.0; at
-  2.1 and later `managed_versions._refuse_an_emptied_column` refuses that too, since a packed file names the struct's own
+  2.1 and later `data_files._refuse_an_emptied_column` refuses that too, since a packed file names the struct's own
   field id and an unpacked one does not. The catalog's own doors judge the same, a plain insert before Lance
   commits it (`tables.writes._append`). A branch create and a hidden branch's restore keep a version as it is and are not judged;
 - feature flags the commit adds;
@@ -68,7 +68,7 @@ The judge checks:
   (`client_fragments`; a struct may be held in part but never packed, and a JSON column is stored as `large_binary`
   marked `lance.json`);
 - each held file as the followed version describes it, a field id at most replaced by `-2`
-  (`managed_versions._refuse_changed_held_files`, never by its footer, which keeps the columns it was written under),
+  (`data_files.refuse_changed_held_files`, never by its footer, which keeps the columns it was written under),
   with its stable row ids and every column its files held;
 - the versions each row says it was created and last updated at (`row_versions`);
 - the id counters, which rise by no more than the commit adds (`managed_versions._refuse_false_counters`);

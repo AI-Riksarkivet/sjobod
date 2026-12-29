@@ -31,7 +31,7 @@ from stock_commits import varint_field as _varint_field
 from stock_commits import with_message_fields as _with_message_fields
 
 from catalog.core import manifest_bytes
-from catalog.services import managed_versions
+from catalog.services.commit_rules import data_files
 from lakehouse.lancekit import manifest_wire
 
 
@@ -227,7 +227,7 @@ def _rename_long_before(stock: lance_namespace.LanceNamespace) -> None:
     """More commits follow the rename than versions are tried for the columns of the writer's files."""
     _rename(stock)
     current = _opened(stock)
-    for number in range(managed_versions._MOST_VERSIONS_LATE + 5):
+    for number in range(data_files._MOST_VERSIONS_LATE + 5):
         current.update_config({"note": str(number)})
 
 
@@ -260,7 +260,7 @@ def _drop_and_add(stock: lance_namespace.LanceNamespace, monkeypatch: pytest.Mon
 
 
 def _rename_past_the_bound(stock: lance_namespace.LanceNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(managed_versions, "_MOST_VERSIONS_SINCE", 1)
+    monkeypatch.setattr(data_files, "_MOST_VERSIONS_SINCE", 1)
     _rename(stock)
     _opened(stock).update_config({"note": "later"})
 
