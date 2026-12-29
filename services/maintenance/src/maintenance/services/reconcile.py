@@ -287,7 +287,7 @@ def _absent_datasets(*, registered: dict[str, tuple[str, str | None]], discovere
 
 def _ungoverned_tables(sources: Sources) -> list[UngovernedTable]:
     """The tables that hold no tuple, those without a uuid among them."""
-    uuids, governed = sources.table_uuids or {}, _by_type(sources, "table")
+    uuids, governed = sources.table_uuids or {}, sources.grants_by_object("table")
     settled, containers = sources.settled_tables or {}, _namespace_objects(sources)
     findings: list[UngovernedTable] = []
     for table, root in sorted(sources.tables or []):
@@ -323,7 +323,7 @@ def _unlinked_objects(sources: Sources, *, warehouses: set[str]) -> list[Unlinke
     One that a request is moving or ending as the rows are read is left out. An object a request was still writing may be
     reported; the catalog judges it again and answers that its link stands.
     """
-    grants = _by_type(sources, "table")
+    grants = sources.grants_by_object("table")
     settled, names = sources.settled_tables or {}, sources.namespaces_after or {}
     standing = {
         f"table:{uuid}": table
@@ -449,6 +449,10 @@ class Sources(BaseModel):
     def named_by(self) -> dict[str, list[str]]:
         """The containers whose `child` tuples name each object; empty as `parents` is."""
         return (self.tuples.named_by if self.tuples else None) or {}
+
+    def grants_by_object(self, object_type: str) -> dict[str, int]:
+        """How many grants each object of a type holds; empty where the census was not read."""
+        return (self.tuples.counts_by_type.get(object_type) if self.tuples else None) or {}
 
     def live_tables(self) -> dict[str, str] | None:
         """Each live table's location by its uuid, or `None` unless every root and every row was read."""
@@ -681,11 +685,6 @@ def _uuids_of(registered: dict[str, tuple[str, str | None]], rows: list[table_ro
     return live
 
 
-def _by_type(sources: Sources, object_type: str) -> dict[str, int]:
-    """How many grants each object of one type holds."""
-    return (sources.tuples.counts_by_type.get(object_type, {}) if sources.tuples else {}) or {}
-
-
 def _first(*reasons: str | None) -> str | None:
     """The first failure among a category's sources, which the report gives as its reason.
 
@@ -733,19 +732,19 @@ def build_report(
         report,
         "ghost_projects",
         inputs=tuples_and_projects,
-        detect=lambda: _ghosts("project", _by_type(sources, "project"), record_ids=project_ids),
+        detect=lambda: _ghosts("project", sources.grants_by_object("project"), record_ids=project_ids),
     )
     report.ghost_warehouses = _run_category(
         report,
         "ghost_warehouses",
         inputs=tuples_and_warehouses,
-        detect=lambda: _ghosts("warehouse", _by_type(sources, "warehouse"), record_ids=warehouse_ids),
+        detect=lambda: _ghosts("warehouse", sources.grants_by_object("warehouse"), record_ids=warehouse_ids),
     )
     report.unreferenced_projects = _run_category(
         report,
         "unreferenced_projects",
         inputs=(*tuples_and_projects, sources.projects_before_error),
-        detect=lambda: _unreferenced_projects(project_ids & (sources.projects_before or set()), _by_type(sources, "project")),
+        detect=lambda: _unreferenced_projects(project_ids & (sources.projects_before or set()), sources.grants_by_object("project")),
     )
     links_unnamed = _LINKS_UNNAMED if sources.tuples is not None and (sources.tuples.parents is None or sources.tuples.named_by is None) else None
     report.untenanted_warehouses = _run_category(
@@ -767,7 +766,7 @@ def build_report(
         "ghost_tables",
         # A table's row is written before its first grant and stands until its trash is purged.
         inputs=(sources.tuples_error, sources.uuids_error),
-        detect=lambda: _ghosts("table", _by_type(sources, "table"), record_ids=sources.row_uuids or set()),
+        detect=lambda: _ghosts("table", sources.grants_by_object("table"), record_ids=sources.row_uuids or set()),
     )
     report.ghost_namespaces = _run_category(
         report,
@@ -775,7 +774,7 @@ def build_report(
         # A namespace's grants are written before its index entry, so one still being created is reported here. The catalog
         # keeps it when it judges the ghosts.
         inputs=(sources.tuples_error, sources.namespace_uuids_error),
-        detect=lambda: _ghosts("namespace", _by_type(sources, "namespace"), record_ids=sources.namespace_uuids or set()),
+        detect=lambda: _ghosts("namespace", sources.grants_by_object("namespace"), record_ids=sources.namespace_uuids or set()),
     )
     report.ungoverned_tables = _run_category(
         report,
