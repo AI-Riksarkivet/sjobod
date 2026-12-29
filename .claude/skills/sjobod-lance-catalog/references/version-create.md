@@ -71,7 +71,7 @@ The judge checks:
   (`data_files.refuse_changed_held_files`, never by its footer, which keeps the columns it was written under),
   with its stable row ids and every column its files held;
 - the versions each row says it was created and last updated at (`row_versions`);
-- the id counters, which rise by no more than the commit adds (`managed_versions._refuse_false_counters`);
+- the id counters, which rise by no more than the commit adds (`rows.refuse_false_counters`);
 - an added file's columns under the names of the version its writer opened, among the 100 up to the one its transaction
   read (`_versions_a_late_writer_opened`). Lance gives a dropped column's field id to the next one added and rebases an
   append over both (pylance 15.0.0), so a file written under older names is refused 409 code 14 where one of its ids was
