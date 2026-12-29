@@ -36,7 +36,7 @@ from tests.postgres_server import PostgresDatabase
 pytestmark = pytest.mark.rustfs_provisioning
 
 CATALOG = "http://catalog.test"
-#: An object on the control root, under no table's location.
+#: An object in the catalog's own bucket, under no table's location.
 _CONTROL_OBJECT = "__manifest/kept.json"
 
 
@@ -159,7 +159,7 @@ def test_the_purge_deletes_a_trashed_tables_bytes_under_its_reclaim_session(
     assert (out.refused, [purged.id for purged in out.purged]) == ([], [reclaim.table]), out
     assert {key for key in reclaim.keys(reclaim.data) if not key.startswith("ns/sibling/")} == set(), "the purge left the table's bytes"
     assert any(key.startswith("ns/sibling/_versions/") for key in reclaim.keys(reclaim.data)), "the purge reached the sibling table"
-    assert reclaim.keys(reclaim.control) == {reclaim.control_object}, "the reclaim reached the control root"
+    assert reclaim.keys(reclaim.control) == {reclaim.control_object}, "the reclaim reached the catalog's own bucket"
 
 
 @pytest.mark.parametrize(

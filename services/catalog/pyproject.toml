@@ -51,7 +51,7 @@ lakehouse = { workspace = true }
 # assembles the doors and the lifespan, beside the schema command (`schema`, the release's migration and a pod's wait), the
 # store's provisioning command (`object_store`, the chart's hook) and the database's revisions (`migrations`), each independent of the others; the doors (`api`: the routes, the authorization, the request's dependencies,
 # the control lane, the governed create's sequence and the boot-time converges) call the services; the services (the
-# table operations, the registries and records under the control root, erasure, maintenance, the reconcilers) read and
+# table operations, the registries and records in its database, erasure, maintenance, the reconcilers) read and
 # answer with the request and response models (`schemas`, with the types a service shares with them); and those stand
 # on `core`, the settings, the identifiers, the backend namespace, the write judge, the vending and base judges, and how
 # Lance's failures read. Each layer imports only those below it, function-local imports included. `exhaustive` makes a

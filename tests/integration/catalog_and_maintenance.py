@@ -1,4 +1,4 @@
-"""The real catalog and maintenance's worker over one control root on moto, for a test whose claim crosses the two."""
+"""The real catalog and maintenance's worker over one bucket on moto, for a test whose claim crosses the two."""
 
 import json
 import uuid

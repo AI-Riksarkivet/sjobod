@@ -448,14 +448,14 @@ def test_an_unreadable_registry_is_reported_not_silently_narrowed() -> None:
     """Only the configured bucket can be read then, and a count of zero would seem to speak for all of them."""
     report = ReconcileReport(checked_at=datetime.now(UTC).isoformat())
     sources = Sources()
-    sources.warehouse_records_error = "control root unreachable"
+    sources.warehouse_records_error = "the database did not answer"
 
     buckets = mod._scannable_buckets(report, _settings_for_scan(), sources)
 
     assert buckets == ["configured-bucket"]
     assert [i.source for i in report.incomplete] == ["registry:warehouses"]
     assert "UNSCANNED" in report.incomplete[0].reason
-    assert "control root unreachable" in report.incomplete[0].reason
+    assert "the database did not answer" in report.incomplete[0].reason
 
 
 def test_a_registry_bucket_that_duplicates_the_configured_one_is_not_scanned_twice() -> None:

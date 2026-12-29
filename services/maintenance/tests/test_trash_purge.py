@@ -749,7 +749,7 @@ def test_a_second_refusal_counts_up_rather_than_looking_like_the_first(
 
 def _a_refusal_the_catalog_cannot_note(estate: _Estate, doors: respx.MockRouter, _monkeypatch: pytest.MonkeyPatch) -> tuple[str, str | None]:
     """A table that is registered again, so its purge is refused, and the catalog fails to note the refusal."""
-    doors.routes["refusals"].mock(return_value=httpx.Response(503, json={"code": 17, "detail": "the control root is unreachable"}))
+    doors.routes["refusals"].mock(return_value=httpx.Response(503, json={"code": 17, "detail": "the catalog's database did not answer"}))
     canonical, location = estate.drop_recoverably("team", "orders", dropped_at=datetime.now(UTC) - timedelta(days=30))
     estate.reregister("team", "orders", location=location)
     return canonical, None
