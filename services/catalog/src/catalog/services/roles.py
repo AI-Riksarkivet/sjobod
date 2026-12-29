@@ -72,7 +72,7 @@ async def claim_role(session: AsyncSession, *, stood: RoleRecord, claim: Claim, 
         NotDeclaredByGitError: The claim does not adopt, and git does not declare the role.
         ConcurrentModificationError: The role ended, or passed between git and its doors, after the caller read it.
     """
-    row = (await session.exec(select(RoleRow).where(col(RoleRow.id) == stood.id).with_for_update())).first()
+    row = (await session.exec(select(RoleRow).where(col(RoleRow.id) == stood.id).with_for_update(key_share=True))).first()
     if row is None or (row.managed_by == GIT) != (stood.managed_by == GIT):
         raise ConcurrentModificationError(f"{role_object(stood.id)} changed while it was claimed; retry")
     judge_claim(row.managed_by, claim, obj=role_object(row.id))
@@ -88,7 +88,7 @@ async def describe_role(session: AsyncSession, *, stood: RoleRecord, description
     Raises:
         ConcurrentModificationError: The role passed between git and its doors after the caller read it.
     """
-    row = (await session.exec(select(RoleRow).where(col(RoleRow.id) == stood.id).with_for_update())).first()
+    row = (await session.exec(select(RoleRow).where(col(RoleRow.id) == stood.id).with_for_update(key_share=True))).first()
     if row is None:
         return None
     before = RoleRecord.model_validate(row.model_dump())
