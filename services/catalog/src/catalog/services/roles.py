@@ -145,6 +145,12 @@ async def read_role(session: AsyncSession, project: str, role_id: uuid.UUID | st
     return None if row is None else RoleRecord.model_validate(row.model_dump())
 
 
+def names_no_role(grantee: str) -> str:
+    """Why a grant to a role that does not exist is refused."""
+    role_id = grantee.partition("#")[0].removeprefix("role:")
+    return f"{grantee!r} names no role: none has the id {role_id!r}"
+
+
 async def end_role(session: AsyncSession, role_id: uuid.UUID) -> bool:
     """Delete the role's row. `False` when there was none."""
     ended = await session.exec(delete(RoleRow).where(col(RoleRow.id) == role_id).returning(col(RoleRow.id)))
