@@ -3,6 +3,9 @@
 The order matters. The tuples that name the role, its owners and its assignees go first, then its row, and its `project` tuple last. A
 failure can therefore leave a grant missing but never one too many. Until the row is gone the `project` tuple still decides
 who may delete the role, so the delete can be repeated. A `project` tuple left after the row grants nothing.
+
+The row is locked from before the tuples are read until it is gone. A grant that names the role holds that row while it writes
+(`row_holds.standing_while_granted`), so it is either among the tuples read or finds no role.
 """
 
 import logging
@@ -12,6 +15,7 @@ from typing import TYPE_CHECKING
 from lance_namespace import ServiceUnavailableError
 
 from catalog.services import project_admins, roles, subject_tuples
+from catalog.services.row_locks import waiting_at_most
 from lakehouse.governed import fga_reads, fga_writes
 
 
@@ -55,7 +59,8 @@ async def end_role(
         The tuples removed, and what `owe` recorded.
 
     Raises:
-        ConcurrentModificationError: A project would be left with nobody to administer it.
+        ConcurrentModificationError: A project would be left with nobody to administer it, or a grant that names the role was
+            being written past the wait. Nothing was revoked.
         ServiceUnavailableError: OpenFGA or the database did not answer. What was revoked stays revoked.
         CommitOutcomeUnknownError: The row may be deleted. Its `project` tuple is kept, since the role may still stand.
     """
@@ -65,16 +70,16 @@ async def end_role(
             owed = await owe(session) if owe is not None else None
         return [], owed
     subject, obj = roles.assignees_of(role.id), roles.role_object(role.id)
-    naming = await subject_tuples.tuples_naming(client, subject)
-    await subject_tuples.refuse_stranding(client, subject, naming, who=f"role {role.name!r}", permit=permit)
-    removed = await subject_tuples.revoke_naming(client, subject, naming, actor=actor, origin="lifecycle_delete", permit=permit)
-    if owners := [t for t in await _on(client, obj) if t.relation == roles.OWNER]:
-        removed.extend(await fga_writes.delete_tuples(client, owners, actor=actor, origin="lifecycle_delete"))  # noqa: TID251
-    # Read once no owner is left, since an owner may have put someone in the role until then.
-    on_it = await _on(client, obj)
-    if assigned := [t for t in on_it if t.relation != "project"]:
-        removed.extend(await project_admins.withdraw(client, assigned, actor=actor, origin="lifecycle_delete", permit=permit))
-    async with database.writing() as session:
+    async with database.writing() as session, waiting_at_most(session, what=f"role {role.name!r}"):
+        await roles.hold_for_its_end(session, role.id)
+        naming = await subject_tuples.tuples_naming(client, subject)
+        await subject_tuples.refuse_stranding(client, subject, naming, who=f"role {role.name!r}", permit=permit)
+        removed = await subject_tuples.revoke_naming(client, subject, naming, actor=actor, origin="lifecycle_delete", permit=permit)
+        on_it = await _on(client, obj)
+        if owners := [t for t in on_it if t.relation == roles.OWNER]:
+            removed.extend(await fga_writes.delete_tuples(client, owners, actor=actor, origin="lifecycle_delete"))  # noqa: TID251
+        if assigned := [t for t in on_it if t.relation not in {roles.OWNER, "project"}]:
+            removed.extend(await project_admins.withdraw(client, assigned, actor=actor, origin="lifecycle_delete", permit=permit))
         await roles.end_role(session, role.id)
         owed = await owe(session) if owe is not None else None
     if edge := [t for t in on_it if t.relation == "project"]:

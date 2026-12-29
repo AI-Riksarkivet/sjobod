@@ -151,6 +151,11 @@ def names_no_role(grantee: str) -> str:
     return f"{grantee!r} names no role: none has the id {role_id!r}"
 
 
+async def hold_for_its_end(session: AsyncSession, role_id: uuid.UUID) -> None:
+    """Wait for every grant that names the role and is still being written, and keep later ones waiting until the transaction ends."""
+    await session.exec(select(RoleRow.id).where(col(RoleRow.id) == role_id).with_for_update())
+
+
 async def end_role(session: AsyncSession, role_id: uuid.UUID) -> bool:
     """Delete the role's row. `False` when there was none."""
     ended = await session.exec(delete(RoleRow).where(col(RoleRow.id) == role_id).returning(col(RoleRow.id)))
