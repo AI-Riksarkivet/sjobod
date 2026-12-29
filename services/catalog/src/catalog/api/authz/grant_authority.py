@@ -2,7 +2,6 @@
 
 import logging
 from collections.abc import Collection
-from functools import lru_cache
 from typing import Final
 
 from fastapi import Request
@@ -51,19 +50,14 @@ DECLARE_GRANTS: Final = "can_declare_grants"
 _RECORDED_CHARS: Final = 200
 
 
-@lru_cache
 def grant_actions(fga_type: str) -> frozenset[str]:
     """Every `can_grant_*` the loaded model defines on `fga_type`.
 
     OpenFGA refuses a check of a relation the model lacks, which a gate would answer as a 503.
     """
-    for td in fga_model.load_model()["type_definitions"]:
-        if td["type"] == fga_type:
-            return frozenset(r for r in (td.get("relations") or {}) if r.startswith("can_grant_"))
-    return frozenset()
+    return frozenset(r for r in fga_model.relations_of(fga_type) if r.startswith("can_grant_"))
 
 
-@lru_cache
 def _holding_relation(fga_type: str, rung: str) -> str:
     """The relation that says whether a subject holds `rung` on an object of `fga_type`.
 
@@ -71,10 +65,7 @@ def _holding_relation(fga_type: str, rung: str) -> str:
     was granted on the object. A rung with no twin is asked under its own name.
     """
     twin = f"{rung}_effective"
-    for td in fga_model.load_model()["type_definitions"]:
-        if td["type"] == fga_type and twin in (td.get("relations") or {}):
-            return twin
-    return rung
+    return twin if fga_model.defines(fga_type, twin) else rung
 
 
 def _is_a_tenants(context: AuthzContext, fga_type: str, segments: list[str]) -> bool:
