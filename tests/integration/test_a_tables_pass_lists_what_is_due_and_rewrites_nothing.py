@@ -91,7 +91,9 @@ def estate(store_url: str, postgres_database: PostgresDatabase) -> Iterator[Stor
     seeding.put_table(postgres_database.url, LOCATION, name=TABLE, location=URI, laid_out=False)
     namespace.register_table(RegisterTableRequest(id=[WAREHOUSE, "db", "b"], location=BRANCHED_UUID))
     seeding.put_table(postgres_database.url, BRANCHED_UUID, name=f"{WAREHOUSE}$db$b", location=BRANCHED, laid_out=False)
-    policy = {"kind": "table", "id": TABLE, "uuid": LOCATION, "compact_enabled": True, "retain_versions": 2, "target_rows_per_fragment": 1000}
+    # A policy keeps the name its table had when it was set.
+    former = f"{WAREHOUSE}$db$former"
+    policy = {"kind": "table", "id": former, "uuid": LOCATION, "compact_enabled": True, "retain_versions": 2, "target_rows_per_fragment": 1000}
     seeding.put_policy(postgres_database.url, policy)
     seeding.put_policy(postgres_database.url, {"kind": "project", "id": "acme", "buckets": [BUCKET], "retain_versions": 1})
     yield options
