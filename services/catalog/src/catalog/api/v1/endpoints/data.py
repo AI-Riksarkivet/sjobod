@@ -49,7 +49,7 @@ from catalog.api.dependencies import (
     SettingsDep,
     StorageOptionsDep,
 )
-from catalog.api.query_bodies import AnalyzeBody, CountBody, ExplainBody, QueryBody, columns_named
+from catalog.api.query_bodies import AnalyzeBody, ExplainBody, QueryBody, columns_named
 from catalog.api.security import Caller, CurrentToken
 from catalog.api.sjobod_params import SjobodDataBase, SjobodExternalBlobBase
 from catalog.core import (
@@ -806,7 +806,7 @@ def count_table_rows(
     id: str,
     table: DoorTableDep,
     so: StorageOptionsDep,
-    body: CountBody = None,
+    body: CountTableRowsRequest | None = None,
     token: CurrentToken = None,
 ) -> int:
     """Count the rows of a table, answered as a bare number.
