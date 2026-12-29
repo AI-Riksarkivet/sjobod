@@ -40,9 +40,10 @@ export const exactly = (vector: Vector): Vector => new Vector(vector.data.map(wh
 export const isNumber = (type: DataType): boolean =>
 	DataType.isInt(type) || DataType.isFloat(type) || DataType.isDecimal(type);
 
-/** The fewest digits that are this number and no other of its width: a 32-bit 0.1 is not 0.10000000149011612. */
+/** The fewest digits that are this number and no other of its width: a 32-bit 0.1 is not 0.10000000149011612. A whole
+ *  number keeps its own, which fewer digits would fill up with zeros. */
 function floatText(value: number, narrow: boolean): string {
-	if (narrow && Number.isFinite(value))
+	if (narrow && Number.isFinite(value) && !Number.isSafeInteger(value))
 		for (let digits = 1; digits <= 9; digits++) {
 			const shorter = Number(value.toPrecision(digits));
 			if (Math.fround(shorter) === value) return String(shorter);
