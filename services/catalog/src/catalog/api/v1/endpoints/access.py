@@ -9,7 +9,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractAsyncContextManager, nullcontext
-from functools import lru_cache, partial
+from functools import partial
 from typing import Annotated, Final, Literal
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -106,27 +106,18 @@ async def _target(resolver: Resolver, fga_type: str, segments: list[str]) -> tup
     return obj, canonical
 
 
-@lru_cache
 def _grantable_relations(fga_type: str) -> tuple[str, ...]:
     """The relations granted here on `fga_type`: those with a `can_grant_<relation>`, without the members endpoints' own."""
-    for td in fga_model.load_model()["type_definitions"]:
-        if td["type"] == fga_type:
-            defined = td.get("relations") or {}
-            gated = {action.removeprefix("can_grant_") for action in grant_authority.grant_actions(fga_type)}
-            return tuple(str(r) for r in defined if r in gated and r not in _MEMBERS_DOOR_RUNGS.get(fga_type, frozenset()))
-    return ()
+    gated = {action.removeprefix("can_grant_") for action in grant_authority.grant_actions(fga_type)} - _MEMBERS_DOOR_RUNGS.get(fga_type, frozenset())
+    return tuple(r for r in fga_model.relations_of(fga_type) if r in gated)
 
 
-@lru_cache
 def _can_relations(fga_type: str) -> tuple[str, ...]:
     """Every `can_*` action the loaded model defines on `fga_type`, sorted.
 
     OpenFGA refuses a relation its model lacks, and callers read that refusal as an outage (503).
     """
-    for td in fga_model.load_model()["type_definitions"]:
-        if td["type"] == fga_type:
-            return tuple(sorted(r for r in (td.get("relations") or {}) if r.startswith("can_")))
-    return ()
+    return tuple(sorted(r for r in fga_model.relations_of(fga_type) if r.startswith("can_")))
 
 
 async def _access_list(context: AuthzContext, *, resolver: Resolver, fga_type: str, id: str) -> AccessListResponse:
