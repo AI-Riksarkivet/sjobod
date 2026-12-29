@@ -58,7 +58,6 @@ class _Reconciler:
         grants: GrantCensusReader | None = None,
         *,
         database: Database,
-        control_root: str | None = None,
         namespace_root: str | None = None,
         platform_buckets: Iterable[str] | None = None,
         bucket_client: object = None,
@@ -67,7 +66,6 @@ class _Reconciler:
             {
                 "walk": walk,
                 "grants": grants,
-                "control_root": control_root,
                 "bucket_client": bucket_client,
             }
         )
@@ -119,7 +117,7 @@ def test_the_audit_hands_the_reconciler_the_catalogs_grant_census(opened_mainten
     assert (out["total"], out["trash_purge"]["enabled"], out["trash_purge"]["ran"]) == (0, False, False)
     call = reconciler.calls[-1]
     assert call["grants"] is not None, "the scan handed the reconciler no grant census"
-    assert (call["bucket_client"], call["control_root"]) == (None, settings.resolved_control_root)
+    assert call["bucket_client"] is None
 
 
 @pytest.mark.parametrize(

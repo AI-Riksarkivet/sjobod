@@ -82,13 +82,11 @@ def settings(moto_url: str) -> MaintenanceSettings:
 
 
 def _report(settings: MaintenanceSettings, tmp_path: Path, maintenance: OpenedPool, buckets: _Buckets, *, walk: bool) -> ReconcileReport:
-    for root in ("control", "data"):
-        (tmp_path / root).mkdir(exist_ok=True)
+    (tmp_path / "data").mkdir(exist_ok=True)
     return maintenance.run(
         mod.reconcile_walking if walk else mod.reconcile,
         settings,
         None,
-        control_root=f"file://{tmp_path / 'control'}",
         namespace_root=f"file://{tmp_path / 'data'}",
         bucket_client=buckets,
     ).report

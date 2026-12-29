@@ -31,13 +31,11 @@ def _run(tmp_path: Path, maintenance: OpenedPool) -> ReconcileReport:
         s3_access_key_id="unit",
         s3_secret_access_key=SecretStr("unit"),
     )
-    (tmp_path / "control").mkdir(parents=True, exist_ok=True)
     (tmp_path / "data").mkdir(parents=True, exist_ok=True)
     return maintenance.run(
         mod.reconcile_walking,
         settings,
         None,
-        control_root=f"file://{tmp_path / 'control'}",
         namespace_root=f"file://{tmp_path / 'data'}",
         bucket_client=_NoBuckets(),
     ).report

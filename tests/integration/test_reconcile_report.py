@@ -139,7 +139,6 @@ class _Estate:
     def __init__(self, tmp_path: Path, stores: _Stores) -> None:
         self.stores = stores
         self.settings = _settings(stores.store_url)
-        self.control_root = f"file://{tmp_path / 'control'}"
         self.namespace_root = f"file://{tmp_path / 'data'}"
         self.data = tmp_path / "data"
         self.data.mkdir(parents=True, exist_ok=True)
@@ -198,7 +197,6 @@ class _Estate:
             mod.reconcile,
             self.settings,
             census,
-            control_root=self.control_root,
             namespace_root=self.namespace_root,
             bucket_client=self.s3,
         ).report
@@ -371,7 +369,6 @@ def test_a_root_with_nothing_on_it_yet_is_not_a_crash(stores: _Stores, tmp_path:
         mod.reconcile,
         _settings(stores.store_url),
         _FakeGrants().census,
-        control_root=f"file://{tmp_path / 'nothing-here'}",
         namespace_root=f"file://{tmp_path / 'nothing-here'}",
         bucket_client=_FakeS3([]),
     ).report

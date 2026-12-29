@@ -33,7 +33,6 @@ async def _reconcile(
     grants: GrantCensusReader | None = None,
     *,
     database: Database,
-    control_root: str | None = None,
     namespace_root: str | None = None,
     platform_buckets: Iterable[str] | None = None,
     bucket_client: object = None,

@@ -294,7 +294,6 @@ async def reconcile(
     grants: GrantCensusReader | None = None,
     *,
     database: Database,
-    control_root: str | None = None,
     namespace_root: str | None = None,
     platform_buckets: Iterable[str] | None = None,
     bucket_client: BucketLister | None = None,
@@ -305,8 +304,7 @@ async def reconcile(
         settings: The service's settings.
         grants: Reads the grant census. Without it every category built on grants is unavailable.
         database: The catalog's database.
-        control_root: Its bucket counts as the platform's. Defaults to `settings.resolved_control_root`.
-        namespace_root: The estate's own root. Defaults to the configured bucket.
+        namespace_root: The estate's own root, whose bucket counts as the platform's. Defaults to the configured bucket.
         platform_buckets: Buckets that need no warehouse to claim them. Defaults to `settings.platform_buckets`.
         bucket_client: Lists the buckets. By default one is made from maintenance's own credentials.
     """
@@ -314,7 +312,6 @@ async def reconcile(
         settings,
         grants,
         database=database,
-        control_root=control_root,
         namespace_root=namespace_root,
         platform_buckets=platform_buckets,
         bucket_client=bucket_client,
@@ -329,7 +326,6 @@ async def reconcile_walking(
     grants: GrantCensusReader | None = None,
     *,
     database: Database,
-    control_root: str | None = None,
     namespace_root: str | None = None,
     platform_buckets: Iterable[str] | None = None,
     bucket_client: BucketLister | None = None,
@@ -339,7 +335,6 @@ async def reconcile_walking(
         settings,
         grants,
         database=database,
-        control_root=control_root,
         namespace_root=namespace_root,
         platform_buckets=platform_buckets,
         bucket_client=bucket_client,
@@ -354,13 +349,11 @@ async def _compare_stores(
     grants: GrantCensusReader | None,
     *,
     database: Database,
-    control_root: str | None,
     namespace_root: str | None,
     platform_buckets: Iterable[str] | None,
     bucket_client: BucketLister | None,
 ) -> Reconciled:
     """Read every source once and build the report, without the walk's categories."""
-    resolved_control_root = control_root or settings.resolved_control_root
     resolved_namespace_root = namespace_root or f"s3://{settings.s3_bucket}"
     storage_options = settings.storage_options()
     own_client: S3Client | None = None
@@ -368,9 +361,8 @@ async def _compare_stores(
         bucket_client = own_client = object_client(storage_options)
 
     platform = {b for b in (platform_buckets if platform_buckets is not None else settings.platform_buckets) if b}
-    for uri in (resolved_control_root, resolved_namespace_root):
-        if (bucket := _bucket_of(uri)) is not None:
-            platform.add(bucket)
+    if (bucket := _bucket_of(resolved_namespace_root)) is not None:
+        platform.add(bucket)
 
     try:
         sources = await load_sources(

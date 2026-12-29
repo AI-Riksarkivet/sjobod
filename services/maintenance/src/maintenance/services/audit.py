@@ -50,9 +50,7 @@ log = logging.getLogger(__name__)
 class Reconciling(Protocol):
     """How a run builds its drift report: `reconcile` for the audit, `reconcile_walking` for the scan."""
 
-    async def __call__(
-        self, settings: MaintenanceSettings, grants: GrantCensusReader | None = None, *, database: Database, control_root: str | None = None
-    ) -> Reconciled: ...
+    async def __call__(self, settings: MaintenanceSettings, grants: GrantCensusReader | None = None, *, database: Database) -> Reconciled: ...
 
 
 async def run_audit(settings: MaintenanceSettings, *, queue: TaskQueue | None, control: ControlEmitter, database: Database) -> dict[str, Any]:
@@ -97,7 +95,7 @@ async def _report_and_repair(
     Returns:
         The payload of every step, and the report with the records it was built from.
     """
-    found = await reconciling(settings, partial(grant_census, settings), database=database, control_root=settings.resolved_control_root)
+    found = await reconciling(settings, partial(grant_census, settings), database=database)
     report = found.report
     payload = report.model_dump(mode="json")
     _log_the_report(report)
