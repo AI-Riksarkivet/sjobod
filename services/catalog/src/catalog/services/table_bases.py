@@ -43,7 +43,6 @@ from lakehouse.problems.ns_errors import TransactionRolledBackError
 from lakehouse.problems.outage import store_refusal
 from lakehouse.process.log_handler import said
 from lakehouse.records import base_registry, clone_sources, table_rows
-from lakehouse.records.control_root import ControlRoot
 from lakehouse.records.history_holds import HistoryFencedError
 from lakehouse.storage.objectfs import same_store_uri
 from lakehouse.storage.options import StorageOptions
@@ -464,7 +463,6 @@ class RegistrationContext(BaseModel):
 
     #: The namespace root the relative location is resolved against.
     root: str
-    control: ControlRoot
     #: The external blob bases approved for the table's warehouse.
     configured: list[str]
     #: The approved data bases, which count only while the table has no record.

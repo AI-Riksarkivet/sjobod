@@ -93,7 +93,6 @@ async def register_table(
     registering.refuse_an_unservable_registration(body)
     registration_context = table_bases.RegistrationContext(
         root=root,
-        control=table_claims.control_root(context.settings),
         configured=context.settings.external_blob_bases_for(parse_identifier(id)[0]),
         data_allowlist=context.settings.multibase_data_base_list,
         governed=governed_storage(context.settings, database),
