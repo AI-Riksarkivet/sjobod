@@ -35,7 +35,7 @@ from lakehouse.storage.objectfs import lance_storage_options
 from lakehouse.storage.options import StorageOptions
 from maintenance.core.config import MaintenanceSettings
 from maintenance.core.lineage_emit import NoopEmitter
-from maintenance.services import orphan_check, orphans
+from maintenance.services import orphans
 from maintenance.services.orphan_check import OrphanCheckIncompleteError
 from maintenance.services.queue import TaskQueue
 from maintenance.services.queue_wire import Task
@@ -370,9 +370,14 @@ def _store_answers(status: int) -> StorageError:
 @pytest.mark.parametrize(
     ("step", "failure"),
     [
-        pytest.param("fs_and_base", _store_answers(503), id="the-store-answers-503-to-the-tables-objects"),
-        pytest.param("fs_and_base", StoreCredentialUnavailableError("the store session has lapsed"), id="the-pods-store-session-has-lapsed"),
-        pytest.param("delete_objects", _store_answers(503), id="the-store-answers-503-to-the-delete-of-a-stranded-file"),
+        pytest.param("maintenance.services.orphan_check.fs_and_base", _store_answers(503), id="the-store-answers-503-to-the-tables-objects"),
+        pytest.param(
+            "maintenance.services.orphan_check.fs_and_base",
+            StoreCredentialUnavailableError("the store session has lapsed"),
+            id="the-pods-store-session-has-lapsed",
+        ),
+        pytest.param("lance.LanceDataset.all_files", OSError("the listing was cut short"), id="the-listing-of-the-tables-files-fails"),
+        pytest.param("maintenance.services.orphan_check.delete_objects", _store_answers(503), id="the-store-answers-503-to-the-delete-of-a-stranded-file"),
     ],
 )
 def test_a_check_the_store_does_not_answer_is_an_incomplete_check(  # noqa: PLR0913 — one case's store and what the check must say
@@ -396,7 +401,7 @@ def test_a_check_the_store_does_not_answer_is_an_incomplete_check(  # noqa: PLR0
     def unanswered(*_args: object, **_kwargs: object) -> None:
         raise failure
 
-    monkeypatch.setattr(orphan_check, step, unanswered)
+    monkeypatch.setattr(step, unanswered)
 
     with caplog.at_level(logging.WARNING, logger="maintenance.services.orphan_check"), pytest.raises(OrphanCheckIncompleteError):
         _check(task, settings(MAINTENANCE_UNREFERENCED_GRACE_SECONDS="0"), database=maintenance_database)
