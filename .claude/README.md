@@ -17,6 +17,7 @@ so they stay in this repo. Each `SKILL.md` holds what every reader needs and a t
 | `sjobod-rustfs` | RustFS as the dev/CI object store: its zero-trust model, S3 behaviour, provisioning, traps |
 | `sjobod-testing` | Sjöbod's pytest wiring, its real-collaborator fixtures, the row rule for adding tests |
 | `sjobod-helm` | The product chart, its release and the development fixtures: upgrade flags, identities and secrets, subcharts, the 1 MiB ceiling |
+| `sjobod-presentations` | Decks and explanatory drawings: one claim and one picture per slide, which form shows which mechanism, the drawing kit, the research behind it |
 | `openfga` | Authorization modelling (forked from OpenFGA's upstream skill v1.2.1: Python SDK only, with Sjöbod's model paths) |
 | `mise` | The tools of `mise.toml`: mise's own skill with its documentation. No file of this repository: `make claude-bootstrap` links the one of the version `bin/mise` runs |
 

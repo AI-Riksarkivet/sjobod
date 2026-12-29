@@ -1,14 +1,24 @@
-"""The drawing kit of the decks: white cards on pale panels, right-angle arrows, labels in pills.
+"""The drawing kit of the decks: things drawn as what they are, in grey, with one thing lit.
 
-A canvas is 1600 wide and is shown at about 0.7 of that, which puts a card's title near 19 px on the slide and the line
-under it near 14 px, the smallest a room can read. A drawing holds its icons and fonts, so it looks the same everywhere.
-Text is measured with Open Sans's own glyph widths, and `Diagram.save` refuses a drawing whose text does not fit.
+A `Scene` is measured in the pixels of the slide, 1160 wide, so a size here is the size a room sees. `Scene.save` writes the drawing
+and puts into `FAULTS` what a room could not read in it: text that is too small, that runs out of its shape or the canvas, that touches
+other text or is crossed by a line, and shapes that half cover each other. `build.py` refuses a deck that has any.
+
+A shape takes a tone:
+
+    plain   what the picture is about
+    faint   context, or what an earlier frame showed
+    lit     where to look: one thing in a picture
+    full    the same, stronger: the thing that acts
+    other   the second of two actors, never decoration
+    dark    a refusal or a failure, which also carries a cross
+    gone    not there: not yet, or no longer
 """
 
 import base64
 import itertools
 import json
-from collections.abc import Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Final, cast
 
@@ -16,21 +26,41 @@ from typing import Final, cast
 HERE: Final = Path(__file__).parent
 FONTS: Final = HERE.parent / "theme" / "fonts"
 WIDTHS: Final[dict[str, dict[str, float]]] = cast("dict[str, dict[str, float]]", json.loads((HERE / "opensans-widths.json").read_text()))
+#: The advance of every character of DejaVu Sans Mono, in ems.
+MONO: Final = 0.602
 
-MAGENTA, INK, MUTED, RED = "#b44b6f", "#1f1a1c", "#6d6265", "#a3243b"
-TINT, NEUTRAL, BAD_TINT = "#f8e9ef", "#f1ecee", "#fbe7eb"
-HAIR, PANEL, LABEL, DOTTED = "#e4d9dd", "#f7f3f4", "#574d50", "#b3a7ab"
+INK, MUTED, FAINT, WHITE = "#1f1a1c", "#6d6265", "#9b8f93", "#ffffff"
+LINE, HAIR, PANEL = "#a3979b", "#ddd3d6", "#f7f3f4"
+MAGENTA, TINT = "#b44b6f", "#f8e9ef"
+BLUE, BLUE_TINT = "#1d6fb8", "#e5eff8"
 
-TITLE, SUB, GROUP, PILL = 27, 20, 21, 18
-CARD_H, TILE, ICON = 96, 60, 36
-#: Air between an arrowhead and its card.
-GAP = 6
+#: Each tone's border, fill, text and quieter text.
+TONES: Final[dict[str, tuple[str, str, str, str]]] = {
+    "plain": (LINE, WHITE, INK, MUTED),
+    "faint": (HAIR, WHITE, FAINT, FAINT),
+    "lit": (MAGENTA, TINT, INK, MUTED),
+    "full": (MAGENTA, MAGENTA, WHITE, WHITE),
+    "other": (BLUE, BLUE_TINT, INK, MUTED),
+    "dark": (INK, INK, WHITE, WHITE),
+    "gone": (LINE, "none", FAINT, FAINT),
+}
+
+NAME, SUB, SMALLEST = 23, 19, 18
+#: A row of files counts one for each, so this is well above the nine or so different things a picture should hold.
+MOST_SHAPES: Final = 20
+MOST_CALLS: Final = 7
+#: Air between an arrowhead and what it points at.
+GAP: Final = 7
+#: What is wrong with the drawings saved so far.
+FAULTS: Final[list[str]] = []
 
 type Point = tuple[float, float]
 
 
-def text_width(text: str, size: float, weight: int = 400) -> float:
+def text_width(text: str, size: float, weight: int = 400, *, mono: bool = False) -> float:
     """The width of `text` in pixels; a character the table lacks counts as a wide one."""
+    if mono:
+        return len(text) * MONO * size
     table = WIDTHS[str(weight)]
     return sum(table.get(char, 0.6) for char in text) * size
 
@@ -41,421 +71,456 @@ def icon(name: str, color: str) -> str:
     return drawn.replace('stroke="currentColor"', f'stroke="{color}"').replace('stroke-width="2"', 'stroke-width="1.6"')
 
 
-def icon_uri(name: str, color: str) -> str:
-    """The same icon as a data URI."""
-    return "data:image/svg+xml;base64," + base64.b64encode(icon(name, color).encode()).decode()
-
-
 def esc(text: str) -> str:
     """`text` as it is written inside an SVG element."""
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def tall_height(sub: str) -> int:
-    """The height of a tall card with `sub`, of none to two lines."""
-    return 146 + 30 * (len(sub.split("\n")) if sub else 0)
+class Spot:
+    """Where a shape lies, and the points an arrow joins it at."""
+
+    def __init__(self, x: float, y: float, w: float, h: float) -> None:
+        self.x, self.y, self.w, self.h = x, y, w, h
+        self.left, self.right = (x, y + h / 2), (x + w, y + h / 2)
+        self.top, self.bottom = (x + w / 2, y), (x + w / 2, y + h)
+        self.centre = (x + w / 2, y + h / 2)
+
+    def holds(self, other: Spot) -> bool:
+        """Whether `other` lies wholly inside this one."""
+        return self.x <= other.x and self.y <= other.y and self.x + self.w >= other.x + other.w and self.y + self.h >= other.y + other.h
+
+    def meets(self, other: Spot, slack: float = 1) -> bool:
+        """Whether the two overlap by more than `slack`."""
+        across = min(self.x + self.w, other.x + other.w) - max(self.x, other.x)
+        down = min(self.y + self.h, other.y + other.h) - max(self.y, other.y)
+        return across > slack and down > slack
+
+    def crossed(self, a: Point, b: Point) -> bool:
+        """Whether the line from `a` to `b` runs through it."""
+        points = [(a[0] + (b[0] - a[0]) * i / 200, a[1] + (b[1] - a[1]) * i / 200) for i in range(201)]
+        return any(self.x + 2 < x < self.x + self.w - 2 and self.y + 3 < y < self.y + self.h - 3 for x, y in points)
 
 
-def look(*, strong: bool, bad: bool, outside: bool) -> tuple[str, str, str]:
-    """A card's border colour, its icon tile's colour and its icon's colour."""
-    if strong:
-        return MAGENTA, MAGENTA, "#ffffff"
-    if bad:
-        return RED, BAD_TINT, RED
-    if outside:
-        return HAIR, NEUTRAL, MUTED
-    return HAIR, TINT, MAGENTA
+class Scene:
+    """One drawing. What is drawn later lies in front, and arrows lie behind everything."""
 
-
-class Diagram:
-    """One drawing. Cards lie in front of panels and arrows."""
-
-    def __init__(self, width: float, height: float) -> None:
+    def __init__(self, height: float = 480, width: float = 1160) -> None:
         self.width, self.height = width, height
         self.back: list[str] = []
+        self.lines: list[str] = []
         self.front: list[str] = []
         self.errors: list[str] = []
+        self.words: list[tuple[Spot, str, bool]] = []
+        self.shapes: list[tuple[Spot, str]] = []
+        self.marks: list[tuple[Spot, str]] = []
+        self.segments: list[tuple[Point, Point]] = []
+        self.mono = False
 
-    def fits(self, text: str, size: float, weight: int, room: float) -> None:
-        """Note an error for `save` when `text` is wider than `room`."""
-        need = text_width(text, size, weight)
-        if need > room:
-            self.errors.append(f"{text!r} needs {need:.0f} px and has {room:.0f}")
+    # ------------------------------------------------------------------ text
 
-    def text(self, x: float, y: float, text: str, size: float, *, weight: int = 400, color: str = INK, middle: bool = False) -> None:
-        """A line of text with its baseline at `y`, starting at `x` or centred on it."""
-        anchor = ' text-anchor="middle"' if middle else ""
-        self.front.append(f'<text x="{x}" y="{y}"{anchor} font-size="{size}" font-weight="{weight}" fill="{color}">{esc(text)}</text>')
-
-    def halo(self, x: float, y: float, text: str, size: float, *, weight: int = 400, color: str = INK, middle: bool = False) -> None:
-        """A line of text as `text` writes it, on a white outline that keeps it readable over a line."""
-        anchor = ' text-anchor="middle"' if middle else ""
-        self.front.append(
-            f'<text x="{x}" y="{y}"{anchor} font-size="{size}" font-weight="{weight}" fill="{color}" '
-            f'stroke="#ffffff" stroke-width="6" stroke-linejoin="round" paint-order="stroke">{esc(text)}</text>'
-        )
-
-    def state(self, x: float, y: float, w: float, name: str, sub: str = "", *, strong: bool = False, bad: bool = False, end: bool = False) -> None:
-        """A state of a row or an object, 74 high: its stored value `name`, and one line on what it means. `end` marks a last one."""
-        color = RED if bad else MAGENTA
-        fill, ink, quiet = (color, "#ffffff", "#ffffff") if strong or bad else ("#ffffff", INK, MUTED)
-        self.front.append(f'<rect x="{x}" y="{y}" width="{w}" height="74" rx="37" fill="{fill}" stroke="{color}" stroke-width="2.5"/>')
-        if end:
-            self.front.append(f'<rect x="{x + 5}" y="{y + 5}" width="{w - 10}" height="64" rx="32" fill="none" stroke="{quiet}" stroke-width="1.5"/>')
-        self.fits(name, 23, 600, w - 40)
-        self.text(x + w / 2, y + (34 if sub else 45), name, 23, weight=600, color=ink, middle=True)
-        if sub:
-            self.fits(sub, 16, 400, w - 40)
-            self.text(x + w / 2, y + 56, sub, 16, color=quiet, middle=True)
-
-    def group(self, x: float, y: float, w: float, h: float, label: str, name: str = "", *, outside: bool = False) -> None:
-        """A pale panel with its label at the top left. `outside` draws a dotted outline, for what is not Sjöbod's."""
-        shape = f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="20" '
-        if outside:
-            self.back.append(f'{shape}fill="none" stroke="{DOTTED}" stroke-width="2" stroke-dasharray="2 8" stroke-linecap="round"/>')
-        else:
-            self.back.append(f'{shape}fill="{PANEL}"/>')
-        left = x + 24
-        if name:
-            self.back.append(f'<image href="{icon_uri(name, MUTED)}" x="{x + 22}" y="{y + 15}" width="26" height="26"/>')
-            left += 36
-        self.fits(label, GROUP, 600, x + w - 16 - left)
-        self.back.append(f'<text x="{left}" y="{y + 36}" font-size="{GROUP}" font-weight="600" fill="{LABEL}">{esc(label)}</text>')
-
-    def _frame(self, x: float, y: float, w: float, h: float, border: str) -> None:
-        width, shadow = (1.5, "shadow") if border == HAIR else (3, "glow" if border == MAGENTA else "shadow")
-        self.front.append(
-            f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="14" fill="#ffffff" stroke="{border}" stroke-width="{width}" filter="url(#{shadow})"/>'
-        )
-
-    def _tile(self, x: float, y: float, name: str, fill: str, color: str) -> None:
-        self.front.append(f'<rect x="{x}" y="{y}" width="{TILE}" height="{TILE}" rx="14" fill="{fill}"/>')
-        inset = (TILE - ICON) / 2
-        self.front.append(f'<image href="{icon_uri(name, color)}" x="{x + inset}" y="{y + inset}" width="{ICON}" height="{ICON}"/>')
-
-    def _badge(self, x: float, y: float, number: int | None) -> None:
-        if number is not None:
-            self.front.append(f'<circle cx="{x + 8}" cy="{y + 8}" r="18" fill="{MAGENTA}"/>')
-            self.text(x + 8, y + 15, str(number), 20, weight=600, color="#ffffff", middle=True)
-
-    def card(
+    def text(
         self,
         x: float,
         y: float,
-        w: float,
-        title: str,
-        sub: str,
-        name: str,
+        text: str,
+        size: float = SUB,
         *,
-        strong: bool = False,
-        bad: bool = False,
-        outside: bool = False,
-        n: int | None = None,
-    ) -> None:
-        """A wide card of height `CARD_H`: the icon `name` at the left, `title` and one short line beside it."""
-        border, fill, color = look(strong=strong, bad=bad, outside=outside)
-        self._frame(x, y, w, CARD_H, border)
-        self._tile(x + 18, y + (CARD_H - TILE) / 2, name, fill, color)
-        left = x + 36 + TILE
-        room = x + w - 14 - left
-        middle = y + CARD_H / 2
-        self.fits(title, TITLE, 600, room)
-        self.text(left, middle - 4 if sub else middle + 10, title, TITLE, weight=600, color=RED if bad else INK)
-        if sub:
-            self.fits(sub, SUB, 400, room)
-            self.text(left, middle + 25, sub, SUB, color=MUTED)
-        self._badge(x, y, n)
+        weight: int = 400,
+        color: str = INK,
+        anchor: str = "start",
+        mono: bool = False,
+        backed: bool = False,
+        room: float | None = None,
+    ) -> Spot:
+        """One or more lines of text, the first with its baseline at `y`. `anchor` is start, middle or end.
 
-    def tall(
-        self,
-        x: float,
-        y: float,
-        w: float,
-        title: str,
-        sub: str,
-        name: str,
-        *,
-        strong: bool = False,
-        bad: bool = False,
-        outside: bool = False,
-        n: int | None = None,
-    ) -> None:
-        """A narrow card: the icon `name` on top, then `title`, then up to two short lines."""
-        border, fill, color = look(strong=strong, bad=bad, outside=outside)
-        self._frame(x, y, w, tall_height(sub), border)
-        centre = x + w / 2
-        self._tile(centre - TILE / 2, y + 22, name, fill, color)
-        self.fits(title, TITLE, 600, w - 28)
-        self.text(centre, y + 122, title, TITLE, weight=600, color=RED if bad else INK, middle=True)
-        for index, line in enumerate(sub.split("\n") if sub else []):
-            self.fits(line, SUB, 400, w - 28)
-            self.text(centre, y + 152 + index * 28, line, SUB, color=MUTED, middle=True)
-        self._badge(x, y, n)
-
-    def arrow(self, points: Sequence[Point], label: str = "", at: Point | None = None, *, dashed: bool = False, head: bool = True) -> None:
-        """A right-angle path through `points` with rounded bends. `label` lies on `at`, or on the longest segment."""
-        for (ax, ay), (bx, by) in itertools.pairwise(points):
-            if ax != bx and ay != by:
-                self.errors.append(f"a diagonal arrow, {(ax, ay)} to {(bx, by)}")
-        radius = 14
-        path = f"M{points[0][0]},{points[0][1]}"
-        for (ax, ay), (bx, by), (cx, cy) in zip(points, points[1:], points[2:], strict=False):
-            ux, uy = (bx > ax) - (bx < ax), (by > ay) - (by < ay)
-            vx, vy = (cx > bx) - (cx < bx), (cy > by) - (cy < by)
-            path += f" L{bx - ux * radius},{by - uy * radius} Q{bx},{by} {bx + vx * radius},{by + vy * radius}"
-        path += f" L{points[-1][0]},{points[-1][1]}"
-        self.back.append(f'<circle cx="{points[0][0]}" cy="{points[0][1]}" r="4.5" fill="{MAGENTA}"/>')
-        dash = ' stroke-dasharray="9 8"' if dashed else ""
-        marker = ' marker-end="url(#head)"' if head else ""
-        self.back.append(f'<path d="{path}" fill="none" stroke="{MAGENTA}" stroke-width="2.75" stroke-linecap="round"{marker}{dash}/>')
-        if label:
-            a, b = max(itertools.pairwise(points), key=lambda s: abs(s[0][0] - s[1][0]) + abs(s[0][1] - s[1][1]))
-            self.pill(at or ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), label)
-
-    def pill(self, centre: Point, label: str) -> None:
-        """A small rounded label around `centre`."""
-        x, y = centre
-        w = text_width(label, PILL, 600) + 26
-        self.front.append(f'<rect x="{x - w / 2}" y="{y - 17}" width="{w}" height="34" rx="17" fill="#ffffff" stroke="{HAIR}" stroke-width="1.5"/>')
-        self.text(x, y + 6, label, PILL, weight=600, color=MUTED, middle=True)
-
-    def row(self, y: float, cards: Sequence[tuple[str, str, str]], *, strong: int | None = None, numbered: bool = False, gap: float = 48) -> list[Point]:
-        """Tall cards across the canvas, joined by arrows. Each is a title, up to two lines and an icon.
-
-        Returns the middle of each card's bottom edge.
+        `backed` says that a filled shape lies behind it, so a line may too. `room` is the width it must fit in.
         """
-        w = (self.width - 48 - gap * (len(cards) - 1)) / len(cards)
-        height = max(tall_height(sub) for _, sub, _ in cards)
-        bottoms: list[Point] = []
-        for index, (title, sub, name) in enumerate(cards):
-            x = 24 + index * (w + gap)
-            self.tall(x, y, w, title, sub, name, strong=index == strong, n=index + 1 if numbered else None)
-            bottoms.append((x + w / 2, y + tall_height(sub)))
-            if index:
-                self.arrow([(x - gap, y + height / 2), (x - GAP, y + height / 2)])
-        return bottoms
+        self.mono = self.mono or mono
+        lines, step = text.split("\n"), size * 1.32
+        wide = max(text_width(line, size, weight, mono=mono) for line in lines)
+        left = x - {"start": 0.0, "middle": wide / 2, "end": wide}[anchor]
+        spot = Spot(left, y - size * 0.78, wide, size * 0.98 + step * (len(lines) - 1))
+        self.words.append((spot, text.replace("\n", " "), backed))
+        if size < SMALLEST:
+            self.errors.append(f"{text!r} is {size} px, and a room reads {SMALLEST}")
+        if room is not None and wide > room:
+            self.errors.append(f"{text!r} needs {wide:.1f} px and has {room:.1f}")
+        look = f'font-size="{size}" font-weight="{weight}" fill="{color}" text-anchor="{anchor}"'
+        look += ' font-family="DejaVu Sans Mono, monospace" xml:space="preserve"' if mono else ""
+        self.front.extend(f'<text x="{x}" y="{y + step * i}" {look}>{esc(line)}</text>' for i, line in enumerate(lines))
+        return spot
+
+    def _inside(self, spot: Spot, name: str, sub: str, tone: str, size: float, *, mono: bool = False) -> None:
+        """`name` over `sub`, both centred in `spot`."""
+        ink, quiet = TONES[tone][2:]
+        rows = [(line, size, 600, ink, mono) for line in name.split("\n") if line] + [(line, SUB, 400, quiet, False) for line in sub.split("\n") if line]
+        tall = sum(row[1] * 1.32 for row in rows)
+        if tall > spot.h:
+            self.errors.append(f"{name!r} needs {tall:.0f} px of height and has {spot.h:.0f}")
+        y = spot.centre[1] - tall / 2
+        for line, height, weight, color, code in rows:
+            self.text(spot.centre[0], y + height * 1.02, line, height, weight=weight, color=color, anchor="middle", mono=code, room=spot.w - 12)
+            y += height * 1.32
+
+    # ---------------------------------------------------------------- shapes
+
+    def _solid(self, spot: Spot, what: str) -> Spot:
+        self.shapes.append((spot, what))
+        return spot
+
+    def _mark(self, x: float, y: float, size: float, what: str) -> Spot:
+        spot = Spot(x - size / 2, y - size / 2, size, size)
+        self.marks.append((spot, what))
+        return spot
+
+    def path(self, d: str, tone: str = "plain", *, fill: str | None = None, width: float = 2, layer: str = "front") -> None:
+        """A shape of the caller's own, `d` as SVG writes a path."""
+        border, inside = TONES[tone][:2]
+        dash = ' stroke-dasharray="7 6"' if tone == "gone" else ""
+        drawn = f'<path d="{d}" fill="{fill or inside}" stroke="{border}" stroke-width="{width}" stroke-linejoin="round" stroke-linecap="round"{dash}/>'
+        (self.back if layer == "back" else self.front).append(drawn)
+
+    def icon(self, x: float, y: float, name: str, size: float = 40, color: str = MUTED) -> Spot:
+        """An icon on its own, centred on the point."""
+        data = base64.b64encode(icon(name, color).encode()).decode()
+        self.front.append(f'<image href="data:image/svg+xml;base64,{data}" x="{x - size / 2}" y="{y - size / 2}" width="{size}" height="{size}"/>')
+        return self._mark(x, y, size, f"the icon {name}")
+
+    def zone(self, x: float, y: float, w: float, h: float, label: str = "", *, tone: str = "") -> Spot:
+        """A pale area behind things that belong together, with its name at the top left. With a tone it has that tone's border."""
+        edge = f' stroke="{TONES[tone][0]}" stroke-width="2"' if tone else ""
+        dash = ' stroke-dasharray="7 6"' if tone == "gone" else ""
+        fill = WHITE if tone == "gone" else PANEL
+        self.back.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="16" fill="{fill}"{edge}{dash}/>')
+        if label:
+            self.text(x + 18, y + 30, label, SUB, weight=600, color=MUTED, room=w - 30)
+        spot = Spot(x, y, w, h)
+        self.marks.append((spot, f"the area {label!r}"))
+        return spot
+
+    def box(self, x: float, y: float, w: float, h: float, name: str, sub: str = "", *, tone: str = "plain", icon: str = "", size: float = NAME) -> Spot:
+        """A part of the system: a service, a program. The icon stands above the name, or left of it in a box less than 120 high."""
+        border, fill = TONES[tone][:2]
+        dash = ' stroke-dasharray="7 6"' if tone == "gone" else ""
+        spot = self._solid(Spot(x, y, w, h), name or icon)
+        self.front.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="12" fill="{fill}" stroke="{border}" stroke-width="2"{dash}/>')
+        color = {"full": WHITE, "dark": WHITE, "lit": MAGENTA, "other": BLUE, "faint": FAINT, "gone": FAINT}.get(tone, MUTED)
+        if not icon:
+            self._inside(spot, name, sub, tone, size)
+        elif h < 120:
+            self.icon(x + 36, y + h / 2, icon, 34, color)
+            self._inside(Spot(x + 56, y, w - 64, h), name, sub, tone, size)
+        else:
+            tall = size * 1.32 * (name.count("\n") + 1) + SUB * 1.32 * (sub.count("\n") + 1 if sub else 0)
+            top = y + (h - 52 - tall) / 2
+            self.icon(x + w / 2, top + 22, icon, 44, color)
+            self._inside(Spot(x, top + 52, w, tall if top > y else 0), name, sub, tone, size)
+        return spot
+
+    def page(
+        self, x: float, y: float, w: float, h: float, name: str = "", sub: str = "", *, tone: str = "plain", size: float = NAME, mono: bool = False
+    ) -> Spot:
+        """A file: a sheet with a folded corner, with its name on it."""
+        fold = min(w * 0.24, h * 0.24, 34)
+        self.path(f"M{x},{y} H{x + w - fold} L{x + w},{y + fold} V{y + h} H{x} Z", tone)
+        self.path(f"M{x + w - fold},{y} V{y + fold} H{x + w}", tone, fill="none")
+        spot = self._solid(Spot(x, y, w, h), name or "a page")
+        if name or sub:
+            self._inside(spot, name, sub, tone, size, mono=mono)
+        return spot
+
+    def disk(self, x: float, y: float, w: float, h: float, name: str = "", sub: str = "", *, tone: str = "plain") -> Spot:
+        """A database."""
+        lid = min(w * 0.14, 22)
+        self.path(f"M{x},{y + lid} V{y + h - lid} A{w / 2},{lid} 0 0 0 {x + w},{y + h - lid} V{y + lid}", tone)
+        self.path(f"M{x},{y + lid} A{w / 2},{lid} 0 0 1 {x + w},{y + lid} A{w / 2},{lid} 0 0 1 {x},{y + lid} Z", tone)
+        self._inside(Spot(x, y + lid, w, h - lid), name, sub, tone, NAME)
+        return self._solid(Spot(x, y, w, h), name)
+
+    def bucket(self, x: float, y: float, w: float, h: float, label: str = "", *, tone: str = "plain") -> Spot:
+        """The object store, open at the top so that files can stand in it. Its name lies along the bottom."""
+        lean = min(w * 0.06, 26)
+        border = TONES[tone][0]
+        self.back.append(
+            f'<path d="M{x},{y} L{x + lean},{y + h - 12} Q{x + lean + 2},{y + h} {x + lean + 16},{y + h} H{x + w - lean - 16} '
+            f'Q{x + w - lean - 2},{y + h} {x + w - lean},{y + h - 12} L{x + w},{y}" fill="{PANEL}" stroke="{border}" stroke-width="3" stroke-linecap="round"/>'
+        )
+        if label:
+            self.text(x + w / 2, y + h - 16, label, SUB, weight=600, color=MUTED, anchor="middle", room=w - 2 * lean)
+        return Spot(x, y, w, h)
+
+    def envelope(self, x: float, y: float, w: float = 74, *, tone: str = "lit") -> Spot:
+        """An event."""
+        h = w * 0.66
+        self.path(f"M{x},{y} H{x + w} V{y + h} H{x} Z", tone)
+        flap = WHITE if tone in {"full", "dark"} else TONES[tone][0]
+        dash = ' stroke-dasharray="7 6"' if tone == "gone" else ""
+        self.front.append(
+            f'<path d="M{x},{y} L{x + w / 2},{y + h * 0.56} L{x + w},{y}" fill="none" stroke="{flap}" stroke-width="2" stroke-linejoin="round"{dash}/>'
+        )
+        return self._solid(Spot(x, y, w, h), "an envelope")
+
+    def person(self, x: float, y: float, name: str, *, tone: str = "plain", icon: str = "user", size: float = 64) -> Spot:
+        """Somebody, or somebody's program: a round portrait centred on the point, the name under it. Its `bottom` lies under the name."""
+        border, fill, ink, _ = TONES[tone]
+        color = WHITE if tone in {"full", "dark"} else {"lit": MAGENTA, "other": BLUE, "faint": FAINT, "gone": FAINT}.get(tone, MUTED)
+        self.front.append(f'<circle cx="{x}" cy="{y}" r="{size / 2}" fill="{fill}" stroke="{border}" stroke-width="2"/>')
+        self.icon(x, y, icon, size * 0.56, color)
+        if name:
+            self.text(x, y + size / 2 + 26, name, 20, weight=600, color=INK if ink == WHITE else ink, anchor="middle")
+        spot = self._solid(Spot(x - size / 2, y - size / 2, size, size), name or icon)
+        if name:
+            spot.bottom = (x, y + size / 2 + 38)
+        return spot
+
+    def pill(self, x: float, y: float, name: str, *, tone: str = "plain", w: float = 0, size: float = 20) -> Spot:
+        """A state, or a short value on its own, centred on the point."""
+        border, fill, ink, _ = TONES[tone]
+        wide, h = max(w, text_width(name, size, 600) + 44), size + 26
+        dash = ' stroke-dasharray="7 6"' if tone == "gone" else ""
+        self.front.append(
+            f'<rect x="{x - wide / 2}" y="{y - h / 2}" width="{wide}" height="{h}" rx="{h / 2}" fill="{fill}" stroke="{border}" stroke-width="2"{dash}/>'
+        )
+        self.text(x, y + size * 0.36, name, size, weight=600, color=ink, anchor="middle")
+        return self._solid(Spot(x - wide / 2, y - h / 2, wide, h), name)
+
+    def table(
+        self,
+        x: float,
+        y: float,
+        widths: Sequence[float],
+        rows: Sequence[Sequence[str]],
+        *,
+        tones: Mapping[int | tuple[int, int], str] | None = None,
+        row_h: float = 42,
+    ) -> Spot:
+        """Rows as they are stored. Row 0 is the head. `tones` gives a row, or one cell as (row, column), a tone; a `gone` one is struck out."""
+        toned = tones or {}
+        for (r, row), (c, w) in itertools.product(enumerate(rows), enumerate(widths)):
+            tone = toned.get((r, c), toned.get(r, "plain"))
+            border, fill, ink, _ = TONES[tone]
+            left, top = x + sum(widths[:c]), y + r * row_h
+            shade, edge = PANEL if r == 0 and tone == "plain" else fill, HAIR if tone in {"plain", "gone"} else border
+            layer = self.back if tone in {"plain", "faint"} else self.front
+            layer.append(f'<rect x="{left}" y="{top}" width="{w}" height="{row_h}" fill="{shade}" stroke="{edge}" stroke-width="1.5"/>')
+            if row[c]:
+                self.text(
+                    left + 12,
+                    top + row_h / 2 + 6.5,
+                    row[c],
+                    SUB,
+                    weight=600 if r == 0 else 400,
+                    color=MUTED if r == 0 and tone == "plain" else ink,
+                    room=w - 16,
+                )
+            if tone == "gone" and row[c]:
+                self.front.append(f'<path d="M{left + 10},{top + row_h / 2} H{left + 14 + text_width(row[c], SUB)}" stroke="{INK}" stroke-width="2"/>')
+        return Spot(x, y, sum(widths), row_h * len(rows))
+
+    def code(self, x: float, y: float, lines: Sequence[str], *, lit: Sequence[int] = (), size: float = SUB) -> Spot:
+        """A few lines of code or output. Those named in `lit` are dark and the rest grey."""
+        for index, line in enumerate(lines):
+            if line:
+                self.text(x, y + size + index * size * 1.55, line, size, mono=True, color=INK if index in lit or not lit else FAINT, weight=400)
+        return Spot(x, y, max(text_width(line, size, mono=True) for line in lines), len(lines) * size * 1.55)
+
+    # ----------------------------------------------------------------- lines
+
+    def arrow(
+        self,
+        points: Sequence[Point],
+        label: str = "",
+        *,
+        tone: str = "plain",
+        at: Point | None = None,
+        dashed: bool = False,
+        head: bool = True,
+        mono: bool = False,
+    ) -> None:
+        """A line through `points`: two may lie anywhere, more bend at right angles.
+
+        `label` stands over the longest stretch when that is level. Else, and with `at`, it stands on the line, which is hidden behind it.
+        """
+        color = {"plain": LINE, "gone": LINE}.get(tone, TONES[tone][0])
+        path = [points[0], *points[1:]]
+        for (ax, ay), (bx, by) in itertools.pairwise(path) if len(path) > 2 else ():
+            if abs(ax - bx) > 0.5 and abs(ay - by) > 0.5:
+                self.errors.append(f"a bent arrow runs diagonally, {(ax, ay)} to {(bx, by)}")
+        for (ax, ay), (bx, by) in itertools.pairwise(path):
+            if 0.5 < abs(ay - by) < 12 < abs(ax - bx) or 0.5 < abs(ax - bx) < 12 < abs(ay - by):
+                off = min(abs(ax - bx), abs(ay - by))
+                self.errors.append(f"an arrow is {off:g} px from level or upright, and should be: {(ax, ay)} to {(bx, by)}")
+        if head:
+            path[-1] = _short_of(path[-2], path[-1])
+        self.segments.extend(itertools.pairwise(path))
+        dash = ' stroke-dasharray="8 7"' if dashed or tone == "gone" else ""
+        marker = f' marker-end="url(#head{color[1:]})"' if head else ""
+        self.lines.append(f'<path d="{_rounded(path)}" fill="none" stroke="{color}" stroke-width="2.75" stroke-linecap="round"{dash}{marker}/>')
+        if label:
+            a, b = max(itertools.pairwise(path), key=lambda s: abs(s[0][0] - s[1][0]) + abs(s[0][1] - s[1][1]))
+            self._label(a, b, label, tone, at, mono=mono)
+
+    def _label(self, a: Point, b: Point, label: str, tone: str, at: Point | None, *, mono: bool) -> None:
+        """What an arrow carries: over a level stretch, else on the line with the line hidden behind it."""
+        x, y = at or ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+        ink = {"lit": MAGENTA, "full": MAGENTA, "other": BLUE, "dark": INK}.get(tone, MUTED)
+        more, step = label.count("\n"), SUB * 1.32
+        if at is None and a[1] == b[1]:
+            self.text(x, y - 13 - step * more, label, SUB, weight=600, color=ink, anchor="middle", mono=mono)
+            return
+        wide = max(text_width(line, SUB, 600, mono=mono) for line in label.split("\n")) + 14
+        tall = step * (more + 1) + 6
+        self.front.append(f'<rect x="{x - wide / 2}" y="{y - tall / 2}" width="{wide}" height="{tall}" fill="{WHITE}"/>')
+        self.text(x, y + 6 - step * more / 2, label, SUB, weight=600, color=ink, anchor="middle", mono=mono, backed=True)
+
+    def line(self, a: Point, b: Point, *, color: str = LINE, width: float = 2, dashed: bool = False) -> None:
+        """A plain line, such as a border or a guide."""
+        self.segments.append((a, b))
+        dash = ' stroke-dasharray="6 6"' if dashed else ""
+        self.lines.append(f'<path d="M{a[0]},{a[1]} L{b[0]},{b[1]}" stroke="{color}" stroke-width="{width}" stroke-linecap="round"{dash}/>')
+
+    def brace(self, x1: float, x2: float, y: float, label: str, *, color: str = MUTED, below: bool = True) -> None:
+        """A bracket along things that share `label`."""
+        turn = 10 if below else -10
+        self.lines.append(f'<path d="M{x1},{y} v{turn} H{x2} v{-turn}" fill="none" stroke="{color}" stroke-width="2"/>')
+        self.text((x1 + x2) / 2, y + (36 if below else -20), label, SUB, weight=600, color=color, anchor="middle")
+
+    def axis(self, y: float, moments: Mapping[int, str], *, lit: int | None = None, start: float = 40, end: float = 1120) -> None:
+        """Time, from left to right, with a dot and a name at each moment's `x`. The one at `lit` is the moment that decides."""
+        self.line((start, y), (end, y), width=3)
+        for x, name in moments.items():
+            self.front.append(f'<circle cx="{x}" cy="{y}" r="{15 if x == lit else 9}" fill="{MAGENTA if x == lit else MUTED}"/>')
+            self.text(x, y + 50, name, NAME, weight=600, color=MAGENTA if x == lit else INK, anchor="middle")
+
+    # ----------------------------------------------------------------- marks
+
+    def cross(self, x: float, y: float, size: float = 30) -> None:
+        """No: refused, lost or broken."""
+        self._mark(x, y, size, "a cross")
+        r = size * 0.2
+        self.front.append(
+            f'<circle cx="{x}" cy="{y}" r="{size / 2}" fill="{INK}" stroke="{WHITE}" stroke-width="2.5"/>'
+            f'<path d="M{x - r},{y - r} L{x + r},{y + r} M{x + r},{y - r} L{x - r},{y + r}" stroke="{WHITE}" stroke-width="3.2" stroke-linecap="round"/>'
+        )
+
+    def check(self, x: float, y: float, size: float = 30, *, color: str = MAGENTA) -> None:
+        """Yes: passed or landed."""
+        self._mark(x, y, size, "a check")
+        r = size / 30
+        self.front.append(
+            f'<circle cx="{x}" cy="{y}" r="{size / 2}" fill="{color}" stroke="{WHITE}" stroke-width="2.5"/>'
+            f'<path d="M{x - 6.5 * r},{y + 0.5 * r} L{x - 1.8 * r},{y + 5.2 * r} L{x + 6.8 * r},{y - 4.8 * r}" fill="none" stroke="{WHITE}" '
+            f'stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>'
+        )
+
+    def number(self, x: float, y: float, n: int, *, color: str = MAGENTA) -> None:
+        """A step's number."""
+        self.front.append(f'<circle cx="{x}" cy="{y}" r="16" fill="{color}" stroke="{WHITE}" stroke-width="2.5"/>')
+        self.text(x, y + 6.5, str(n), SUB, weight=600, color=WHITE, anchor="middle")
+
+    # ------------------------------------------------------------------ file
+
+    def problems(self) -> list[str]:
+        """What a room could not read."""
+        found = list(self.errors)
+        if len(self.shapes) > MOST_SHAPES:
+            found.append(f"{len(self.shapes)} shapes, and {MOST_SHAPES} is the most: split it, or show it in frames")
+        canvas = Spot(0, 0, self.width, self.height)
+        found += [f"{text!r} runs out of the picture" for spot, text, _ in self.words if not canvas.holds(spot)]
+        found += [f"{what} runs out of the picture" for spot, what in [*self.shapes, *self.marks] if not canvas.holds(spot)]
+        for (a, one, _), (b, two, _) in itertools.combinations(self.words, 2):
+            if a.meets(b, 2):
+                found.append(f"{one!r} lies on {two!r}")
+        for (spot, text, backed), (start, end) in itertools.product(self.words, self.segments):
+            if not backed and spot.crossed(start, end):
+                found.append(f"a line runs through {text!r}")
+        for (a, one), (b, two) in itertools.combinations(self.shapes, 2):
+            if a.meets(b, 3) and not a.holds(b) and not b.holds(a):
+                found.append(f"{one!r} half covers {two!r}")
+        return found
 
     def save(self, path: Path) -> None:
-        """Write the drawing.
-
-        Raises:
-            ValueError: A text does not fit its card, or an arrow runs diagonally.
-        """
-        if self.errors:
-            raise ValueError(f"{path.name}: " + "; ".join(self.errors))
-        faces = "".join(
-            f'@font-face{{font-family:"Open Sans";font-weight:{weight};src:url("data:font/woff2;base64,'
-            f'{base64.b64encode((FONTS / f"OpenSans-{face}.woff2").read_bytes()).decode()}") format("woff2");}}'
-            for face, weight in (("Regular", 400), ("SemiBold", 600))
+        """Write the drawing, and add what a room could not read in it to `FAULTS`."""
+        FAULTS.extend(f"{path.name}: {problem}" for problem in self.problems())
+        faces = [("Open Sans", 400, "OpenSans-Regular"), ("Open Sans", 600, "OpenSans-SemiBold")] + [("DejaVu Sans Mono", 400, "DejaVuSansMono")] * self.mono
+        style = "".join(
+            f'@font-face{{font-family:"{family}";font-weight:{weight};src:url("data:font/woff2;base64,'
+            f'{base64.b64encode((FONTS / f"{file}.woff2").read_bytes()).decode()}") format("woff2");}}'
+            for family, weight, file in faces
+        )
+        heads = "".join(
+            f'<marker id="head{color[1:]}" viewBox="0 0 14 14" refX="11" refY="7" markerWidth="15" markerHeight="15" orient="auto" '
+            'markerUnits="userSpaceOnUse">'
+            f'<path d="M3,2 L11,7 L3,12" fill="none" stroke="{color}" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"/></marker>'
+            for color in (LINE, HAIR, MAGENTA, BLUE, INK)
         )
         path.write_text(
             f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {self.width} {self.height}" width="{self.width}" height="{self.height}" '
-            f'font-family="Open Sans, sans-serif"><style>{faces}</style><defs>'
-            '<filter id="shadow" x="-10%" y="-20%" width="120%" height="160%">'
-            '<feDropShadow dx="0" dy="3" stdDeviation="6" flood-color="#3a1f2a" flood-opacity="0.10"/></filter>'
-            '<filter id="glow" x="-20%" y="-40%" width="140%" height="200%">'
-            f'<feDropShadow dx="0" dy="4" stdDeviation="10" flood-color="{MAGENTA}" flood-opacity="0.30"/></filter>'
-            '<marker id="head" viewBox="0 0 14 14" refX="11" refY="7" markerWidth="14" markerHeight="14" markerUnits="userSpaceOnUse" orient="auto">'
-            f'<path d="M3,2 L11,7 L3,12" fill="none" stroke="{MAGENTA}" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"/></marker>'
-            '<marker id="headbad" viewBox="0 0 14 14" refX="11" refY="7" markerWidth="14" markerHeight="14" markerUnits="userSpaceOnUse" orient="auto">'
-            f'<path d="M3,2 L11,7 L3,12" fill="none" stroke="{RED}" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>'
-            f'<rect width="{self.width}" height="{self.height}" fill="#ffffff"/>{"".join(self.back)}{"".join(self.front)}</svg>'
+            f'font-family="Open Sans, sans-serif"><style>{style}</style><defs>{heads}</defs>{"".join([*self.back, *self.lines, *self.front])}</svg>'
         )
 
 
-def wrap(text: str, width: float, size: float) -> list[str]:
-    """`text` broken into lines no wider than `width`."""
-    lines: list[str] = []
-    line = ""
-    for word in text.split():
-        longer = f"{line} {word}".strip()
-        if line and text_width(longer, size) > width:
-            lines.append(line)
-            line = word
-        else:
-            line = longer
-    return [*lines, line] if line else lines
+def _short_of(a: Point, b: Point) -> Point:
+    """`b`, moved `GAP` towards `a`."""
+    length = ((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2) ** 0.5 or 1
+    return b[0] - (b[0] - a[0]) / length * GAP, b[1] - (b[1] - a[1]) / length * GAP
 
 
-def steps(path: Path, actors: dict[str, tuple[str, bool]], rows: Sequence[tuple[str, str, str]], *, width: float = 1280) -> None:
-    """Draw a sequence as numbered rows: who acts, on whom, and what happens.
-
-    Args:
-        path: The SVG to write.
-        actors: Each actor's icon, and whether it is outside Sjöbod.
-        rows: The acting actor, the one acted on (the same name for a step of its own) and the sentence.
-        width: The canvas, which a slide scales to fit; a narrower one gives larger text.
-    """
-    chip, line_height, size = 230, 30, 22
-    left = 48 + 52 + chip + 44 + chip + 28
-    texts = [wrap(text, width - 48 - left, size) for _, _, text in rows]
-    heights = [max(62, len(lines) * line_height + 26) for lines in texts]
-    diagram = Diagram(width, sum(heights) + 40)
-    diagram.back.append(f'<rect x="24" y="4" width="{width - 48}" height="{sum(heights) + 32}" rx="20" fill="{PANEL}"/>')
-
-    def draw_chip(x: float, y: float, actor: str) -> None:
-        name, outside = actors[actor]
-        diagram.front.append(f'<rect x="{x}" y="{y - 22}" width="{chip}" height="44" rx="12" fill="{NEUTRAL if outside else TINT}"/>')
-        diagram.front.append(f'<image href="{icon_uri(name, MUTED if outside else MAGENTA)}" x="{x + 10}" y="{y - 13}" width="26" height="26"/>')
-        diagram.fits(actor, 20, 600, chip - 54)
-        diagram.text(x + 44, y + 7, actor, 20, weight=600)
-
-    y = 20.0
-    for index, ((source, target, _), lines, height) in enumerate(zip(rows, texts, heights, strict=True)):
-        middle = y + height / 2
-        diagram.front.append(f'<circle cx="66" cy="{middle}" r="17" fill="{MAGENTA}"/>')
-        diagram.text(66, middle + 7, str(index + 1), 18, weight=600, color="#ffffff", middle=True)
-        draw_chip(100, middle, source)
-        if target != source:
-            diagram.arrow([(100 + chip + 6, middle), (100 + chip + 44 - GAP, middle)])
-            draw_chip(100 + chip + 44, middle, target)
-        for offset, line in enumerate(lines):
-            diagram.text(left, middle - (len(lines) - 1) * line_height / 2 + 8 + offset * line_height, line, size)
-        y += height
-        if index < len(rows) - 1:
-            diagram.back.append(f'<line x1="48" y1="{y}" x2="{width - 48}" y2="{y}" stroke="{HAIR}" stroke-width="1.5"/>')
-    diagram.save(path)
+def _rounded(points: Sequence[Point], radius: float = 14) -> str:
+    """A path through `points` whose bends are rounded."""
+    path = f"M{points[0][0]},{points[0][1]}"
+    for (ax, ay), (bx, by), (cx, cy) in zip(points, points[1:], points[2:], strict=False):
+        ux, uy = (bx > ax) - (bx < ax), (by > ay) - (by < ay)
+        vx, vy = (cx > bx) - (cx < bx), (cy > by) - (cy < by)
+        path += f" L{bx - ux * radius},{by - uy * radius} Q{bx},{by} {bx + vx * radius},{by + vy * radius}"
+    return path + f" L{points[-1][0]},{points[-1][1]}"
 
 
-class Message:
-    """One row of a `sequence`. The same actor as `source` and `target` is a step of its own."""
-
-    def __init__(self, source: str, target: str, text: str, detail: str = "", *, reply: bool = False, strong: bool = False, bad: bool = False) -> None:
-        """`detail` is a quiet line under the arrow, `reply` draws it dashed, `strong` on a tint, and `bad` red."""
-        self.source, self.target, self.text, self.detail = source, target, text, detail
-        self.reply, self.strong, self.bad = reply, strong, bad
+def film(out: Path, name: str, frames: int, draw: Callable[[int], Scene]) -> None:
+    """The same picture `frames` times, each a step further: `draw(1)` is written as `<name>-1.svg`, and so on."""
+    for step in range(1, frames + 1):
+        draw(step).save(out / f"{name}-{step}.svg")
 
 
-SEQUENCE_TEXT, SEQUENCE_DETAIL = 20, 17
+def bars(rows: Sequence[tuple[str, float, str]], *, lit: Collection[int] = (), name_w: float = 330, row_h: float = 90) -> Scene:
+    """How much of each: a name, a length and the value written at its end. Those in `lit` are where to look."""
+    scene = Scene(row_h * len(rows) + 10)
+    room = scene.width - name_w - 30 - max(text_width(value, NAME, 600) for _, _, value in rows) - 14
+    top = max(amount for _, amount, _ in rows)
+    for index, (name, amount, value) in enumerate(rows):
+        y, long = 8 + index * row_h, max(3, amount / top * room)
+        ink = INK if index in lit or not lit else MUTED
+        scene.text(name_w, y + row_h / 2, name, 21, anchor="end", color=ink, room=name_w)
+        fill = MAGENTA if index in lit else LINE
+        scene.back.append(f'<rect x="{name_w + 22}" y="{y + 10}" width="{long}" height="{row_h - 40}" rx="4" fill="{fill}"/>')
+        scene.text(name_w + 22 + long + 14, y + row_h / 2 + 2, value, NAME, weight=600, color=ink)
+    return scene
 
 
-def _own_step(d: Diagram, row: Message, x: float, y: float, line: float, height: float) -> None:
-    """A step an actor takes by itself: a bar on its lifeline, with the text to the right of it, or to the left at the edge."""
-    color = RED if row.bad else MAGENTA
-    d.front.append(f'<rect x="{x - 7}" y="{y + 10}" width="14" height="{height - 18}" rx="4" fill="{color}"/>')
-    need = max(text_width(row.text, SEQUENCE_TEXT, 600), text_width(row.detail, SEQUENCE_DETAIL)) + 12
-    right = x + 18 + need < d.width - 20
-    if not right and x - 38 < need:
-        d.errors.append(f"{row.text!r} needs {need:.0f} px beside {row.source}")
-    left = x + 18 if right else x - 18 - need
-    d.halo(left, line - 8, row.text, SEQUENCE_TEXT, weight=600, color=color if row.bad else INK)
-    if row.detail:
-        d.halo(left, line + 14, row.detail, SEQUENCE_DETAIL, color=MUTED)
-
-
-def _sent(d: Diagram, row: Message, a: float, b: float, line: float) -> None:
-    """A message from the lifeline at `a` to the one at `b`."""
-    color = RED if row.bad else MAGENTA
-    need, room = max(text_width(row.text, SEQUENCE_TEXT, 600), text_width(row.detail, SEQUENCE_DETAIL)) + 12, abs(a - b)
-    if need > room:
-        d.errors.append(f"{row.text!r} needs {need:.0f} px between {row.source} and {row.target}, which are {room:.0f} apart")
-    dash, marker = ' stroke-dasharray="7 6"' if row.reply else "", "headbad" if row.bad else "head"
-    tip = b - 5 if b > a else b + 5
-    d.front.append(f'<path d="M{a},{line} L{tip},{line}" fill="none" stroke="{color}" stroke-width="2.5"{dash} marker-end="url(#{marker})"/>')
-    d.halo((a + b) / 2, line - 9, row.text, SEQUENCE_TEXT, weight=600, color=color if row.bad else INK, middle=True)
-    if row.detail:
-        d.halo((a + b) / 2, line + 20, row.detail, SEQUENCE_DETAIL, color=MUTED, middle=True)
-
-
-def sequence(path: Path, actors: Sequence[tuple[str, str, bool]], rows: Sequence[Message | str], *, width: float = 1600, row_height: float = 54) -> None:
-    """Draw lifelines with the messages between them, in time order from the top.
+def calls(actors: Sequence[tuple[str, str]], rows: Sequence[tuple[int, int, str, str]], *, row_h: float = 58) -> Scene:
+    """Who asks whom, in order from the top.
 
     Args:
-        path: The SVG to write.
-        actors: Each lifeline's name, icon, and whether it is outside Sjöbod.
-        rows: A message, or a text alone for a band across all lifelines that names the phase below it.
-        width: The canvas, which a slide scales to fit.
-        row_height: The height of a message without a detail.
+        actors: Each one's name and icon, from left to right.
+        rows: The asking actor and the asked one, counted from 0, what is said, and a tone. An actor's step of its own names it twice.
+        row_h: The height of a step.
     """
-    d = Diagram(width, 0)
-    column = (width - 40) / len(actors)
-    centres = {name: 20 + column * (index + 0.5) for index, (name, _, _) in enumerate(actors)}
-    y = 84.0
-    for row in rows:
-        if isinstance(row, str):
-            d.back.append(f'<rect x="20" y="{y}" width="{width - 40}" height="32" rx="8" fill="{TINT}"/>')
-            d.fits(row, 17, 600, width - 80)
-            d.text(38, y + 22, row, 17, weight=600, color=MAGENTA)
-            y += 42
-            continue
-        height, line = row_height + (20 if row.detail else 0), y + row_height - 16
-        if row.strong:
-            d.back.append(f'<rect x="20" y="{y}" width="{width - 40}" height="{height}" rx="8" fill="{NEUTRAL}"/>')
-        if row.source == row.target:
-            _own_step(d, row, centres[row.source], y, line, height)
+    scene = Scene(130 + row_h * len(rows))
+    apart = (scene.width - 220) / (len(actors) - 1)
+    xs = [110 + apart * index for index in range(len(actors))]
+    for x, (name, image) in zip(xs, actors, strict=True):
+        scene.box(x - 105, 6, 210, 66, name, icon=image, size=20)
+        scene.back.append(f'<path d="M{x},72 V{scene.height - 6}" stroke="{HAIR}" stroke-width="2"/>')
+    for index, (source, target, said, tone) in enumerate(rows):
+        y = 122 + index * row_h
+        if source == target:
+            scene.pill(xs[source], y - 8, said, tone=tone, size=18)
         else:
-            _sent(d, row, centres[row.source], centres[row.target], line)
-        y += height
-    d.height = y + 14
-    lines = [f'<line x1="{x}" y1="62" x2="{x}" y2="{d.height - 6}" stroke="{DOTTED}" stroke-width="2" stroke-dasharray="3 6"/>' for x in centres.values()]
-    d.back.extend(lines)
-    for name, icon_name, outside in actors:
-        x, w = centres[name], min(column - 14, text_width(name, 20, 600) + 74)
-        d.fits(name, 20, 600, w - 58)
-        d.front.append(f'<rect x="{x - w / 2}" y="8" width="{w}" height="50" rx="12" fill="{NEUTRAL if outside else TINT}"/>')
-        d.front.append(f'<image href="{icon_uri(icon_name, MUTED if outside else MAGENTA)}" x="{x - w / 2 + 12}" y="19" width="28" height="28"/>')
-        d.text(x - w / 2 + 48, 40, name, 20, weight=600)
-    d.save(path)
-
-
-class Span:
-    """A stretch of time in a lane of a `timeline`, or a moment where `end` is `None`."""
-
-    def __init__(self, start: float, end: float | None, label: str, *, strong: bool = False, bad: bool = False, below: bool = False) -> None:
-        """`below` puts a moment's label under its mark and not over it, where two marks lie close."""
-        self.start, self.end, self.label = start, end, label
-        self.strong, self.bad, self.below = strong, bad, below
-
-
-def timeline(
-    path: Path, lanes: Sequence[tuple[str, Sequence[Span]]], ticks: Sequence[tuple[float, str]], *, width: float = 1600, lane_height: float = 84
-) -> None:
-    """Draw lanes over one time axis, which runs from the first tick to the last."""
-    name_w, top = 250.0, 16.0
-    d = Diagram(width, top + lane_height * len(lanes) + 50)
-    first, last = ticks[0][0], ticks[-1][0]
-
-    def at(moment: float) -> float:
-        return name_w + 20 + (width - name_w - 90) * (moment - first) / (last - first)
-
-    bottom = top + lane_height * len(lanes)
-    for moment, label in ticks:
-        d.back.append(f'<line x1="{at(moment)}" y1="{top}" x2="{at(moment)}" y2="{bottom}" stroke="{HAIR}" stroke-width="1.5"/>')
-        d.text(at(moment), bottom + 28, label, 18, color=MUTED, middle=True)
-    for index, (name, spans) in enumerate(lanes):
-        y = top + index * lane_height
-        d.back.append(f'<line x1="20" y1="{y + lane_height}" x2="{width - 20}" y2="{y + lane_height}" stroke="{HAIR}" stroke-width="1.5"/>')
-        d.fits(name, 20, 600, name_w - 24)
-        d.text(24, y + lane_height / 2 + 7, name, 20, weight=600)
-        for span in spans:
-            color = RED if span.bad else MAGENTA
-            x = at(span.start)
-            if span.end is None:
-                middle = y + (lane_height * 0.36 if span.below else lane_height * 0.68)
-                d.front.append(f'<circle cx="{x}" cy="{middle}" r="8" fill="{color}"/>')
-                half = text_width(span.label, 17, 600) / 2
-                centre = min(max(x, name_w + half), width - 20 - half)
-                d.halo(centre, middle + (30 if span.below else -16), span.label, 17, weight=600, color=color if span.bad else INK, middle=True)
-                continue
-            w = at(span.end) - x
-            fill, ink = (color, "#ffffff") if span.strong or span.bad else (TINT, INK)
-            d.front.append(f'<rect x="{x}" y="{y + 18}" width="{w}" height="{lane_height - 36}" rx="8" fill="{fill}"/>')
-            d.fits(span.label, 17, 600, w - 12)
-            d.text(x + w / 2, y + lane_height / 2 + 6, span.label, 17, weight=600, color=ink, middle=True)
-    d.save(path)
-
-
-def bars(path: Path, rows: Sequence[tuple[str, float, str]], *, width: float = 1280, strong: int | None = None, name_w: float = 400) -> None:
-    """Draw measured numbers as bars from zero, each with its name at the left and its value written at its end."""
-    row_h = 58.0
-    d = Diagram(width, row_h * len(rows) + 16)
-    most = max(value for _, value, _ in rows) or 1
-    room = width - name_w - 60 - max(text_width(label, 21, 600) for _, _, label in rows)
-    for index, (name, value, label) in enumerate(rows):
-        y = 8 + index * row_h
-        d.fits(name, 20, 400, name_w - 30)
-        d.text(24, y + 36, name, 20)
-        w = max(room * value / most, 3)
-        d.front.append(f'<rect x="{name_w}" y="{y + 10}" width="{w}" height="38" rx="4" fill="{MAGENTA if strong in (None, index) else DOTTED}"/>')
-        d.text(name_w + w + 14, y + 36, label, 21, weight=600)
-    d.save(path)
+            scene.arrow([(xs[source], y), (xs[target], y)], tone=tone)
+            middle = xs[source] + (apart if target > source else -apart) / 2
+            ink = {"lit": MAGENTA, "other": BLUE, "faint": FAINT}.get(tone, INK)
+            scene.text(middle, y - 12, said, SUB, weight=600, color=ink, anchor="middle", room=apart - 16)
+    if len(rows) > MOST_CALLS:
+        scene.errors.append(f"{len(rows)} steps, and {MOST_CALLS} is the most: split the sequence")
+    return scene

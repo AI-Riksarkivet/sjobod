@@ -3,7 +3,6 @@ marp: true
 theme: sjobod
 paginate: true
 lang: en
-title: "Erasing a person"
 ---
 
 <!-- _class: lead cover -->
@@ -15,692 +14,506 @@ title: "Erasing a person"
 ## The catalog reads the stored rows itself, and names whatever still holds them
 
 <!--
-BEFORE THIS IS SHOWN: have the legal wording checked. This deck says what the system does. It makes no claim about what any law asks for, and
-does not say that using it is enough. The 30 days are only a setting.
+BEFORE THIS IS SHOWN: have the legal wording checked. This deck says what the system does. It makes no claim about what any law asks for.
 
-The listener knows deck 3 (versions, tags, branches, deletion files), deck 7 (how one table is known to be made from another) and deck 8 (cleanup).
+Assumes deck 3 (versions, tags, branches), deck 7 (how one table is known to be made from another) and deck 8 (cleanup). For data owners and lawyers, say
+"a version is the table as it was after one change" before you start.
 
-Requests, answers, rows and file listings were captured on 2026-12-27 from the catalog and maintenance's own code, with a real Postgres 19 and a
-real OpenFGA. The object store and the bus are the test suite's stand-ins, so milliseconds show order only. Days were passed by moving the
-clock that the timer reads. The person is made up: speaker-4071.
-
-Sources: `docs/adr/0163-an-erasure-is-an-obligation-a-job-fulfils-and-the-catalog-verifies.md`, `docs/adr/0178-an-erasure-is-held-until-every-table-derived-from-it-has-an-obligation.md`
+The numbers and answers were captured on 2026-12-29 from the catalog running on a real Postgres and a real OpenFGA. The object store and the bus were the
+test suite's stand-ins. Days were passed by moving the clock that the timers read. The person is made up.
 -->
 
 ---
 
-# After `DELETE`, the name is still there
+# The person is in the answer, and in a file
 
-<div class="cols wide-left">
-<div>
-
-<p class="filename">research$bronze$recordings after the delete: files whose bytes hold speaker-4071</p>
-
-<pre><code>_deletions/0-3-17345226122130809100.arrow      no<i>1</i>
-_deletions/1-3-6832349677472601611.arrow       no
-data/110000001100000000111000a5b0b04e….lance   YES<i>2</i>
-data/110111101000101100111001764d3f47….lance   YES
-_indices/86db063e-…/page_data.lance            YES<i>3</i>
-_indices/86db063e-…/page_lookup.lance          YES
-_refs/tags/reviewed.json                       no<i>4</i>
-_refs/branches/relabel.json                    no<i>4</i>
-_versions/v1 … v4.manifest                     no<i>5</i></code></pre>
-
-<p class="filename">rows of the person, per version</p>
-
-```text
-version      a query returns   the files still hold
-main@4              0                   2
-main@3              2                   2
-relabel@3           2                   2
-```
-
-</div>
-<div>
-<ol class="marks">
-<li>The delete wrote two small files that say which rows to skip.</li>
-<li>The rows themselves, unchanged. A file in Lance is never edited.</li>
-<li>The index copied the column it indexes.</li>
-<li>A tag and a branch hold no rows, but they keep versions that do.</li>
-<li>Three older versions still answer with the person's rows.</li>
-</ol>
-</div>
-</div>
-
-**4 of 19 files hold the name, exactly as many as before.** Lance never changes a written file. That keeps readers safe while others write, and it keeps a deleted row in its file until the file itself is deleted.
-
-<p class="src">captured: every object under the table's prefix, searched for the name · names shortened, manifests shown by version</p>
+![](assets/09-delete-1.svg)
 
 <!--
-The table has five rows in two fragments, two of them the person's, a BTREE index on the speaker column, a tag "reviewed" on version 2 and a branch "relabel" cut from version 3.
-The other seven files are transactions, the branch's own manifest and transaction, and a marker object. None of them holds the name here.
-They can. When a row is deleted with "speaker = 'speaker-4071'" as the condition, that text is stored in the transaction file and in the manifest. A later slide returns to it.
+A table of recordings. Row 2 is the person's. It lies in one data file, together with rows of other people. The magenta bar is that row, and it
+keeps this colour through the whole deck. On every picture, ask one question: where is it still?
 
-Sources: `lance_docs/lance/format/table/transaction.md`, `services/catalog/src/catalog/services/erasure.py`
--->
-
----
-
-# Nine places to look
-
-![w:1090](assets/09-holders.svg)
-
-**What cannot be read counts as not erased.** Six places are the table's own, and there the catalog reads the bytes and cleans up. In the other three it may not delete anything, so it says that they are there and keeps the case open until somebody has dealt with them.
-
-<p class="src">services/catalog/src/catalog/services/erasure.py · verify, _record_held; erasure_derived.py</p>
-
-<!--
-A clone is a table of its own whose manifest names this table's files. It keeps a tag on the version it reads, and that tag goes only with the clone.
-An external file is a blob column's object outside the table's directory. The catalog lists where they are; only versions that still exist when the check starts are looked at.
-What is outside the catalog altogether, such as a backup, is on the limits slide.
-
-Sources: `services/catalog/src/catalog/services/erasure.py`, `services/catalog/src/catalog/services/erasure_derived.py`, `docs/adr/0198-maintenance-is-driven-by-commits-and-a-clone-keeps-its-source-by-a-tag.md`
--->
-
----
-
-# Three parties
-
-![w:1010](assets/09-flow.svg)
-
-**The one who does the work is not the one who says it is done.** The rewrite is as large as the table, so it runs on your compute, as every heavy job does. The catalog only believes what it reads back from the store.
-
-<p class="src">services/catalog/src/catalog/api/v1/endpoints/erasure.py · ADR 0163</p>
-
-<!--
-Bob asked for an erasure too and got "403 can_drop required on table:research$bronze$recordings". Recording one needs the right to drop the table,
-because at the end it deletes history, tags and what was written on some branches.
-Turned down: letting the catalog rewrite the table. That is table-sized work on the pods that serve every request.
-A verify that finds something is no error. It answers 200 with a report.
-
-Sources: `services/catalog/src/catalog/api/v1/endpoints/erasure.py`, `docs/adr/0163-an-erasure-is-an-obligation-a-job-fulfils-and-the-catalog-verifies.md`
--->
-
----
-
-# The request and what is remembered of it
-
-<div class="cols">
-<div>
-
-```http
-POST /management/v1/table/research$bronze$recordings
-     /erasure
-{"predicate": "speaker = 'speaker-4071'"}
-```
-
-<p class="filename">202, and the row in sjobod.erasure_obligations</p>
-
-<pre><code>id                ffd28dd9-f86e-4785-a8df-…
-table_uuid        0905c2fc-d83b-40af-a3b1-…
-predicate_digest  33f0c13fb29e226657c977fe…<i>1</i>
-refs              {"main": 3, "relabel": 3}<i>2</i>
-requested_by      user:dex~alice
-requested_at      2026-12-27 11:07:56
-deadline          2027-01-26 11:07:56<i>3</i>
-follows           null
-state             open
-open_surfaces     []
-release           null</code></pre>
-
-</div>
-<div>
-<ol class="marks">
-<li>SHA-256 of the text, not the text. The predicate names the person, and the catalog's own records should not.</li>
-<li>The newest version of each branch now. An index committed later is never taken as proof.</li>
-<li>30 days, from a setting. Past it the list says <code>overdue</code>. Nothing else happens.</li>
-</ol>
-
-<p class="filename">verify with another predicate</p>
-
-```text
-400 the predicate is not the one erasure obligation
-ffd28dd9f86e4785a8df38e07c198e09 was recorded with
-```
-
-</div>
-</div>
-
-**The price: the catalog cannot check on its own.** Each verify must bring the predicate, letter for letter. Storing it, so that a timer could verify, was turned down: the name would then sit in a second place.
-
-<p class="src">services/catalog/src/catalog/core/rows.py · ErasureObligationRow; erasure_obligations.py · digest</p>
-
-<!--
-A digest of a guessable text can be guessed: whoever can read the row can try names. That is why it is deleted when the obligation is released.
-The row outlives the table, and nothing deletes it: it is the record that the request was made.
-The list is GET /management/v1/erasures and shows the tables on which you hold can_maintain.
-
-Sources: `services/catalog/src/catalog/core/rows.py`, `services/catalog/src/catalog/services/erasure_obligations.py`, `chart/values.yaml`
--->
-
----
-
-# Asking the files, not the table
-
-<div class="cols">
-<div>
-<p class="filename">what the files hold</p>
-
-<pre><code>def _held(source, predicate):
-    scanner = source.scanner(
-        filter=predicate.sql,
-        include_deleted_rows=True,<i>1</i>
-        with_row_id=True,
-        use_scalar_index=False,<i>2</i>
-        batch_size=…)
-    return scanner.count_rows()</code></pre>
-
-<p class="filename">what a query returns</p>
-
-```python
-def _visible(source, predicate):
-    return source.scanner(
-        filter=predicate.sql,
-        use_scalar_index=False,
-        batch_size=…).count_rows()
-```
-
-</div>
-<div>
-<ol class="marks">
-<li>Lance skips the deletion file and tests every row in the data file.</li>
-<li>An index built after the delete has no key for a hidden row. A scan that used it would find nothing and say so.</li>
-</ol>
-<table class="plain tight">
-<tr><td><strong>held</strong></td><td><strong>visible</strong></td><td><strong>verdict of <code>_probe</code></strong></td></tr>
-<tr><td>yes</td><td>yes</td><td><code>answers</code></td></tr>
-<tr><td>yes</td><td>no</td><td><code>hidden</code></td></tr>
-<tr><td>no</td><td>no</td><td><code>indexed</code>, if an index is not proved free</td></tr>
-<tr><td>no</td><td>no</td><td><code>clean</code></td></tr>
-<tr><td>the files are gone</td><td></td><td><code>dangling</code></td></tr>
-<tr><td>an error</td><td></td><td><code>unreadable</code></td></tr>
-</table>
-</div>
-</div>
-
-**The cost is a full scan of the columns in the predicate, for every version that is left.** It runs in the catalog, in batches sized so that the memory stays bounded.
-
-<p class="src">services/catalog/src/catalog/services/erasure.py · _held, _visible, _probe</p>
-
-<!--
-The excerpt drops the type annotations and writes the constant _USE_SCALAR_INDEX as its value, False.
-clean and dangling are the two verdicts that are not the job's to fix. A version whose files are partly gone is judged fragment by fragment.
-Why not read the index files? That needs a reader for each kind of index, and a type without a documented layout would still need dropping (ADR 0163).
-So an index counts as free only if a commit from before the obligation built it over exactly the fragments it covers now, and their data is clean. Dropping it is simpler.
-
-Sources: `services/catalog/src/catalog/services/erasure.py`, `docs/adr/0163-an-erasure-is-an-obligation-a-job-fulfils-and-the-catalog-verifies.md`
--->
-
----
-
-# Bob's job
-
-<div class="cols wide-left">
-<div>
-
-<pre><code>head = lance.dataset(namespace_client=stock,
-                     table_id=table_id)
-ids = head.to_table(columns=[], filter=PREDICATE,
-        with_row_id=True).column("_rowid").to_pylist()
-head.delete(f"_rowid IN ({', '.join(…)})")<i>1</i>
-
-lance.dataset(…).drop_index("pii_idx")<i>2</i>
-
-head = lance.dataset(…)
-plan = Compaction.plan(head,
-        {"materialize_deletions_threshold": 0.0})<i>3</i>
-Compaction.commit(head,
-        [task.execute(head) for task in plan.tasks])</code></pre>
-
-<p class="filename">another table, where the rows were deleted by name: files holding speaker-4071</p>
-
-```text
-_transactions/1-76fedf15-….txn    201 bytes   YES
-_versions/v2.manifest             680 bytes   YES
-data/001111011011100010001000….lance          YES
-```
-
-</div>
-<div>
-<ol class="marks">
-<li>By row id, never by the predicate. Lance stores a delete's condition in the transaction file and the manifest.</li>
-<li>Every index of the user, not only the one on this column.</li>
-<li>0 means: rewrite a fragment even if one row in it is deleted. Lance's default leaves a fragment with a tenth or less deleted.</li>
-</ol>
-
-The same three steps run on `main` and on every branch. The index is built again afterwards.
-
-</div>
-</div>
-
-**Deleting a person by name writes the name down twice more.** Both files go when that version is cleaned up, so it is not fatal. But it makes one more version that must go.
-
-<p class="src">tests/e2e-py/test_an_erasure_is_rewritten_by_a_bring_your_own_job.py · joined from two places in the test</p>
-
-<!--
-The code is the live test's, shortened. The capture on the next slide ran the same calls in another order: delete, compact, drop the index. Either order works.
-The listing is from a second table of the capture, whose rows had been deleted by speaker name before anybody asked for an erasure.
-Compaction keeps the row ids of the rows that stay, since the tables are created with stable row ids.
-
-Sources: `tests/e2e-py/test_an_erasure_is_rewritten_by_a_bring_your_own_job.py`, `services/catalog/src/catalog/services/erasure.py`
--->
-
----
-
-# Round by round
-
-![w:1090](assets/09-rounds.svg)
-
-**The files that hold the name go last, and all at once.** The count stays at 4 until the last round, because an older version still names them. The verify after the index was dropped deleted `main@1`, `4`, `5` and `6`. It had to leave `main@2`, which the tag holds, and `main@3`, where the branch was cut. The last one deleted the tag and everything else that was old.
-
-<p class="src">captured: each version opened and counted with the calls of _held and _visible; each object searched for the name</p>
-
-<!--
-Row by row this is what the catalog sees. main@4 is the delete: a query finds nothing, the files hold everything. main@5 and 6 are the compaction, main@7 the dropped index.
-The first of the two cleaning verifies removed 4 versions, 8,178 bytes. main@3 had to stay because the branch still used its files.
-The last one deleted the tag, then four versions of the branch (5,712 bytes) and two of main (5,707 bytes).
+The rows are made up, and so is speaker-4071.
 
 Sources: `services/catalog/src/catalog/services/erasure.py`
 -->
 
 ---
 
-# What verify does, in this order
+# The delete empties the answer and leaves the file
 
-<div class="cols wide-left">
-<div>
-
-<pre><code>_plan(dataset, judged)
-…
-_record_held(report, dataset, …)<i>1</i>
-clean, proved = _judge_heads(report, dataset, …,
-                             trusted=trusted)<i>2</i>
-_drop_subject_tags(report, dataset,
-    every_head_clean=… clean == {*branches, None}, …)<i>3</i>
-cutoffs = _reclaim(report, dataset, deepest_first,
-                   clean=clean, history=history, …)<i>4</i>
-cold = reopen()<i>5</i>
-pins_alone = _verify(report, _History(cold, …), …)
-report.surfaces.extend(derived())<i>6</i>
-report.complete = not [… open surfaces]
-report.settled = pins_alone and not [
-    … open surfaces other than "verify"]</code></pre>
-
-</div>
-<div>
-<ol class="marks">
-<li>External files first: old versions may be the last to name them.</li>
-<li>The head of <code>main</code> and of every branch.</li>
-<li>Only when <strong>every</strong> head is clean. Before that, dropping a tag would lose it for nothing.</li>
-<li>Old versions, deepest branch first, under the history hold of deck 8.</li>
-<li>A new Lance session. The old one keeps answering for files that are gone.</li>
-<li>Tables made from this one.</li>
-</ol>
-</div>
-</div>
-
-**Everything after a delete is read again from the store.** If a step fails, its place in the report says so and the other steps still run, so one call shows the whole table.
-
-<p class="src">services/catalog/src/catalog/services/erasure.py · verify · shortened: error handling left out</p>
+![](assets/09-delete-2.svg)
 
 <!--
-Each entry of the report is a "surface": main, compact:main, index:main, branch:relabel, tag:reviewed, history:main, verify, derived:<uuid>.
-Its outcome is clean, reclaimed, untagged, retained, followed or gone, or one of the three that keep the obligation open: failed, skipped, held.
-The old session answering for deleted files was seen on pylance 15.0.0. It would have made an erasure look unfinished, or a check pass from a cache.
-This cleanup does not wait for 20 versions and does not wait for lent credentials to run out: it removed versions that were seconds old.
-A reader that is on one of them gets an error.
+A query no longer returns the row. The file is as it was, byte for byte. The delete only wrote a small second file, a deletion file, that says
+which rows to skip.
 
-Sources: `services/catalog/src/catalog/services/erasure.py`, `packages/lakehouse/src/lakehouse/records/history_holds.py`
+Lance never changes a file once it is written. That is what lets people read while others write. It is also why a deleted row stays.
+
+In our run, 4 of the table's 15 files held the name before the delete. After it, the same 4 did.
+
+Sources: `services/catalog/src/catalog/services/erasure.py`, `lance_docs/lance/format/table/transaction.md`
 -->
 
 ---
 
-# A verify that says no
+# A rewrite makes a clean file beside the old one
 
-<p class="filename">POST …/erasure/ffd28dd9f86e4785a8df38e07c198e09/verify, after the delete and before the compaction: 200, state open</p>
-
-<table class="plain tight">
-<tr><td><strong>surface</strong></td><td><strong>outcome</strong></td><td><strong>detail, in the catalog's words</strong></td></tr>
-<tr><td><code>branch:relabel</code></td><td>failed</td><td>relabel@3 still answers the predicate: the job deletes the subject's rows on this ref, by row id</td></tr>
-<tr><td><code>main</code></td><td>clean</td><td></td></tr>
-<tr><td><code>compact:main</code></td><td>failed</td><td>main@4 holds the subject's rows behind a deletion vector, their bytes still in its data files: the job compacts the fragments …</td></tr>
-<tr><td><code>index:main</code></td><td>skipped</td><td>not judged: an earlier step on this ref is still owed</td></tr>
-<tr><td><code>tag:reviewed</code></td><td>skipped</td><td>kept: not every head is clean, so dropping it could destroy a reproducibility pointer while the subject stays</td></tr>
-<tr><td><code>history:main</code></td><td>skipped</td><td>not reclaimed: this ref's head still holds the subject …</td></tr>
-<tr><td><code>derived:33d5e599-…</code></td><td>failed</td><td>research$silver$segments, derived from this table: no erasure obligation follows this one on it …</td></tr>
-</table>
-
-**The report is the job's list of work.** Each `failed` line says what to do next and where, so a job can be a loop: verify, do what is named, verify again. The open lines are stored in `open_surfaces`, and whoever looks at the list of erasures sees them without the predicate.
-
-<p class="src">captured · services/catalog/src/catalog/services/erasure.py · _OWED, SurfaceResult</p>
+![](assets/09-delete-3.svg)
 
 <!--
-Left out of the slide: compact:relabel, index:relabel, history:relabel, all skipped, and verify, which lists the versions.
-The three lines per branch come in the order of the work: delete, compact, index. A later one is not judged before the earlier is done.
-A person who may not see the derived table gets the line without its name.
+This is a compaction. It copies the rows that stay into a new file. From now on the newest version names only the clean file.
 
-Sources: `services/catalog/src/catalog/services/erasure.py`, `services/catalog/src/catalog/services/erasure_derived.py`
+The old one is still there, since the versions before this one name it.
+
+A job must ask for this rewrite. By default Lance leaves a fragment alone when a tenth of its rows or fewer are deleted, so the job sets that
+threshold to 0.
+
+Sources: `tests/e2e-py/test_an_erasure_is_rewritten_by_a_bring_your_own_job.py`, `services/catalog/src/catalog/services/erasure.py`
 -->
 
 ---
 
-# The states of an obligation
+# The old file goes when no version needs it
 
-![w:1060](assets/09-states.svg)
-
-<div class="cols wide-left">
-<div>
-
-```python
-row = await _locked(session, obligation_id)  # FOR UPDATE
-if row.state == "released":
-    return Settled(…, released_here=False)
-row.verified_at = now
-if report.settled:
-    row.state, row.predicate_digest, row.released_at, \
-        row.open_surfaces = "released", None, now, []
-```
-
-</div>
-<div>
-
-**Released is not the same as gone.** With pins left the answer says `settled: true, complete: false`. The release's row is written in the same transaction, so a pin cannot be forgotten.
-
-</div>
-</div>
-
-<p class="src">services/catalog/src/catalog/services/erasure_obligations.py · settle · the assignment is one line in the code</p>
+![](assets/09-delete-4.svg)
 
 <!--
-Two verifies at once: the row lock lets one release it, and the other finds "released" and changes nothing.
-Nothing takes an obligation back from released to open. If a write that was declared before the release is found after it, its table goes into late_derived and an alert fires.
-Why release at all while a tag still holds the bytes? Because what is left is the catalog's own work, on a timer, and the predicate is no longer needed for it.
+Only a cleanup of old versions deletes the file. So the question of this deck is not whether the row was deleted. It is what still needs the file.
+The next four pictures go through that.
 
-Sources: `services/catalog/src/catalog/services/erasure_obligations.py`, `services/catalog/src/catalog/services/erasure_release.py`
+The bucket may keep copies of deleted files itself, if the platform turned on object versions. Then the bucket's own rule decides when they go.
+
+Sources: `services/catalog/src/catalog/services/erasure.py`
 -->
 
 ---
 
-# A tag or a branch gets seven days
+# Older versions still return the person
 
-<div class="cols">
-<div>
-<p class="filename">verify, on a table whose tag holds hidden rows</p>
-
-```json
-{"settled": true, "complete": false,
- "residual_versions": ["main@3"],
- "pinned_by": [
-   {"ref": "tag:reviewed",   "holds": "main@3"},
-   {"ref": "branch:relabel", "holds": "main@3"}],
- "release": {
-   "due_at": "2027-01-03T11:09:33.313416Z",
-   "refs": ["tag:reviewed", "branch:relabel"],
-   "notified": ["user:dex~alice"], …}}
-```
-
-</div>
-<div>
-<table class="plain tight">
-<tr><td><strong>what keeps the version</strong></td><td><strong>what happens</strong></td></tr>
-<tr><td>a tag, and a query on it returns the person</td><td>deleted by verify, once every head is clean</td></tr>
-<tr><td>a tag, and the rows are only hidden</td><td>deleted after 7 days</td></tr>
-<tr><td>a branch that still uses its files</td><td>after 7 days deleted, and created again from <code>main</code></td></tr>
-<tr><td>a tag of a clone</td><td>stays until the clone ends; the obligation stays open</td></tr>
-</table>
-</div>
-</div>
-
-![w:850](assets/09-grace.svg)
-
-<p class="src">captured · services/catalog/src/catalog/services/erasure.py · _drop_subject_tags, _account</p>
+![](assets/09-holds-1.svg)
 
 <!--
-What the branch loses is real. In the capture relabel had three rows of its own, ids 7, 8 and 9. After the timer it had main's five rows and those three were gone.
-That is why its owners are told: the requester and the table's owners get an event, sjobod.catalog.control.erasure_release_scheduled.v1, with the refs and the date.
-The drawing joins two captures: the timer's step is from the table with the branch, and the run by hand from one with only a tag.
-There is no door that cancels or extends the seven days. Whoever needs the branch's rows copies them.
-Until the branch goes, a query on the version it keeps may still return the person. Slide 15 has what follows from that.
-Why must the branch go, when its own head is clean? It shares a file with main@3, and Lance keeps the version a branch was cut from for as long as the branch uses one of its files.
-ADR 0163 reads as if every tag is dropped at once; the code waits seven days where the rows are only hidden.
+Each sheet is a version of the table that can be opened today. The job has done its work, and version 7 is clean. Versions 1, 2 and 3 are from before the
+delete, and a query of any of them returns the person. Versions 4 to 6 were the steps of the job.
 
-Sources: `services/catalog/src/catalog/services/erasure.py`, `services/catalog/src/catalog/api/v1/endpoints/erasure.py`, `docs/adr/0163-an-erasure-is-an-obligation-a-job-fulfils-and-the-catalog-verifies.md`
+As drawn here, nothing but age keeps these three. A cleanup may take them. Now see what stops it.
+
+The numbers of the versions are from our run. The clone, three pictures on, was not part of it.
+
+Sources: `services/catalog/src/catalog/services/erasure.py`
 -->
 
 ---
 
-# The timer that does it
+# A tag keeps version 2
 
-![w:960](assets/09-tick.svg)
-
-**The plan is written before the first delete.** If the pod dies between deleting the branch and creating it again, the row still has the branch and the version it comes back at. Without it the branch would be gone, and nothing in the store would say that it had existed.
-
-<p class="src">trace of one tick, 202 ms · api/erasure_release.py · _release; services/erasure_release.py · prepare, perform</p>
+![](assets/09-holds-2.svg)
 
 <!--
-The timer runs every 5 minutes and takes up to 100 releases, those tried longest ago first, so one that keeps failing does not hold up the rest.
-Each step can be repeated: a tag or branch already gone is skipped, and so is a branch already back.
-A claim is a lease. A tick whose claim was taken over writes nothing more to the row.
-If maintenance is cleaning the table at that moment, the outcome is "waiting" and the next tick tries again. The metric is catalog.erasure_releases.attempts, by outcome.
+Somebody tagged version 2 to be able to find that exact data again. Cleanup leaves a tagged version alone.
 
-Sources: `services/catalog/src/catalog/api/erasure_release.py`, `services/catalog/src/catalog/services/erasure_release.py`
+The catalog looks at what a query of the tagged version returns. If it returns the person, the check deletes the tag, once the newest version of main and
+of every branch is clean. If the rows are only hidden there, the tag gets seven days. If the version never held the person, the tag stays.
+
+Sources: `services/catalog/src/catalog/services/erasure.py`
 -->
 
 ---
 
-# Tables made from this one
+# A branch keeps the version it was cut from
 
-![w:1060](assets/09-derived.svg)
-
-<div class="cols">
-<div>
-
-```sql
-WITH RECURSIVE following AS (
-  SELECT id, table_uuid
-    FROM sjobod.erasure_obligations
-   WHERE follows = :source
-  UNION
-  SELECT o.id, o.table_uuid
-    FROM sjobod.erasure_obligations o
-    JOIN following f ON o.follows = f.id)
-SELECT DISTINCT table_uuid FROM following
-```
-
-</div>
-<div>
-
-**Every table found must have an obligation that follows this one**, straight or through others. The tables come from the provenance rows of deck 7. `UNION`, not `UNION ALL`, so a circle ends.
-
-Judging `segments` with the source's predicate was turned down: it may keep the person under another column.
-
-</div>
-</div>
-
-<p class="src">services/erasure_obligations.py · followed_tables · the SQL is written out from its SQLAlchemy form</p>
+![](assets/09-holds-3.svg)
 
 <!--
-The upper row is data, the lower row is obligations. The first two are captured; the third shows that the rule goes on.
-Each derived table gets a predicate of its own, from somebody with can_drop on that table. The owner of the source may not even know its name:
-then the report says only that there is one.
-Counting any obligation on the derived table was turned down: one for another person would have released this one.
-A declared input counts even if its commit then failed. One table too many is safe.
+The branch relabel was cut from version 3. As long as a version of the branch uses one of version 3's files, Lance keeps version 3.
 
-Sources: `services/catalog/src/catalog/services/erasure_obligations.py`, `services/catalog/src/catalog/services/provenance.py`, `docs/adr/0178-an-erasure-is-held-until-every-table-derived-from-it-has-an-obligation.md`
+A branch also has the person's rows of its own, so the job works on every branch and not only on main.
+
+A deleted branch that could still be restored would be one more place. Those are deleted for good as soon as the erasure is asked for.
+
+Sources: `services/catalog/src/catalog/services/erasure.py`, `services/catalog/src/catalog/api/v1/endpoints/erasure.py`
 -->
 
 ---
 
-# What counts as settled for a derived table
+# A clone reads version 1 through the same files
 
-<div class="cols wide-right">
-<div>
-<p class="filename">on research$silver$segments</p>
-
-```http
-POST …/research$silver$segments/erasure
-{"predicate": "speaker = 'speaker-4071'",
- "follows": "ffd28dd9f86e4785a8df38e07c…"}
-```
-
-<p class="filename">then verify the source again</p>
-
-```text
-derived:33d5e599-…  followed
-state               released
-```
-
-```text
-files holding the name
-            before   after
-recordings  4 of 15  0 of 8
-segments    1 of 4   0 of 4
-```
-
-</div>
-<div>
-<table class="plain tight">
-<tr><td><strong>the derived table</strong></td><td><strong>outcome</strong></td><td><strong>releases?</strong></td></tr>
-<tr><td>has an obligation that follows</td><td><code>followed</code></td><td>yes</td></tr>
-<tr><td>exists, live or in the trash, without one</td><td><code>failed</code></td><td>no</td></tr>
-<tr><td>dropped for good, its files not yet deleted</td><td><code>held</code></td><td>no</td></tr>
-<tr><td>deregistered, its files left where they were</td><td><code>held</code></td><td>no</td></tr>
-<tr><td>dropped, and its files are gone</td><td><code>gone</code></td><td>yes</td></tr>
-<tr><td>declared before the release, found after it</td><td><code>late_derived</code></td><td>already did: critical alert</td></tr>
-<tr><td>first written after the release</td><td>none</td><td>already did: <strong>no alert</strong></td></tr>
-</table>
-</div>
-</div>
-
-**The source does not wait for `segments` to be clean, only for somebody to have taken it on.** "Is this person gone everywhere?" means reading every obligation that follows.
-
-**The last row is a gap.** While a branch keeps an old version, it can still be read. We copied the person from one into a new table, with its input declared: the catalog listed nothing.
-
-<p class="src">services/catalog/src/catalog/services/erasure_derived.py · _judged, watch_released</p>
+![](assets/09-holds-4.svg)
 
 <!--
-The alert is ErasureDerivedAfterRelease. It covers a write that had been declared but was still open when the verify read the provenance.
-In the capture the source was released while one file of segments still held the name. The second obligation has its own deadline and its own list.
-The last row was tried on 2026-12-27. A branch kept main@2 after the release, and a query on main@2 returned speaker-4071. Alice wrote that row into a new table and
-named main@2 as its input. The lineage door showed the link. The obligation's late_derived stayed empty and the alert's counter stayed at 0, through the commit
-reconciler's tick and its walk, and again after the seven days. The released obligation could not be verified again: 409.
-The reason: _late lists only tables first declared before the release, and takes it that a later one read a clean source.
-main@2 still answered after the timer had made the branch anew. The next slides show how long an old version can stay.
-A tag does not open this gap for an ordinary query: verify deletes a tag whose version still returns the person.
-The after column is the end of the capture, with both tables done: segments took one delete, one compaction and one verify, which removed 3 versions and 4,962 bytes.
+A shallow clone is a table of its own that has no copy of the data. It reads this table's files. When a clone is registered, the catalog puts a tag of its
+own on the version that the clone reads.
 
-Sources: `services/catalog/src/catalog/services/erasure_derived.py`, `deploy/alerting/rules.yml`
+The catalog never deletes that tag for an erasure, as the clone would break. The check answers held, and the erasure stays open until the clone is
+dropped or deregistered.
+
+Sources: `packages/lakehouse/src/lakehouse/records/clone_sources.py`, `services/catalog/src/catalog/services/erasure.py`, `docs/adr/0198-maintenance-is-driven-by-commits-and-a-clone-keeps-its-source-by-a-tag.md`
 -->
 
 ---
 
-# When something goes wrong
+# An index keeps its own copy of the name
 
-<table class="plain tight">
-<tr><td><strong>what happens</strong></td><td><strong>what the system does</strong></td><td><strong>what you see</strong></td></tr>
-<tr><td>the job dies half way</td><td>nothing is lost; the next verify names what is left</td><td><code>open_surfaces</code></td></tr>
-<tr><td>the job says it is done and is not</td><td>the catalog reads the files and does not release</td><td><code>failed</code></td></tr>
-<tr><td>a writer adds the person again before the release</td><td>the head answers again, so it stays open</td><td><code>failed</code></td></tr>
-<tr><td>a writer adds the person again after it</td><td>nothing: the case is closed</td><td><strong>nothing</strong></td></tr>
-<tr><td>a tag is written while versions are deleted</td><td>the tag gets 409 until the hold ends</td><td>code 14</td></tr>
-<tr><td>a file cannot be read</td><td>counts as holding the person</td><td>stays open</td></tr>
-<tr><td>the deadline passes</td><td>nothing is deleted by force</td><td><code>overdue: true</code></td></tr>
-<tr><td>the timer cannot release a tag</td><td>it tries again every 5 minutes</td><td><code>ErasureReleaseFailing</code></td></tr>
-</table>
-
-**Until the release, every doubt keeps the case open.** The opposite mistake, saying that a person is gone while a file still has them, would be found by nobody. This one is found by whoever reads the list.
-
-<p class="src">services/catalog/src/catalog/services/erasure.py; api/erasure_release.py; deploy/alerting/rules.yml</p>
+![](assets/09-index.svg)
 
 <!--
-There is no alert for an overdue obligation. The list has the flag, and somebody has to look.
-The rows here are from the code, except the open surfaces, captured here, and the tag's 409, captured in deck 8 against a maintenance pass.
-If maintenance holds the history when verify wants it, verify deletes nothing, marks each history line failed, and is sent again.
+An index is like the one at the back of a book: a sorted list of the names, with where to find them. A rewrite of the table does not rewrite that list
+for sure. In our run the table was clean after the rewrite and the index file still had the name.
 
-Sources: `services/catalog/src/catalog/services/erasure.py`, `services/catalog/src/catalog/api/erasure_release.py`, `deploy/alerting/rules.yml`
+So the job drops every index that users made, and builds them again after the release. The catalog does not try to read index files. It accepts an index
+only if a commit from before the erasure was asked for built it over the same fragments that it covers now, and their data is clean.
+
+Sources: `services/catalog/src/catalog/services/erasure.py`, `docs/adr/0163-an-erasure-is-an-obligation-a-job-fulfils-and-the-catalog-verifies.md`
 -->
 
 ---
 
-# A gap: the last old version may stay
+# A dropped column stays in its file
 
-![w:1080](assets/09-threshold.svg)
-
-<div class="cols">
-<div>
-
-**After the seven days the tag is gone and the version it kept is not.** The ordinary cleanup takes it, and that one deletes only when 20 versions can go. On a table that is seldom written, the person's rows stay in storage with no end date and **no alert**.
-
-</div>
-<div>
-<p class="filename">what to do today, by somebody with can_drop</p>
-
-```http
-POST /management/v1/table/{id}/maintenance/run
-{"retain_versions": 1}
-```
-
-```json
-{"ok": true, "old_versions_removed": 1,
- "bytes_removed": 2722}
-```
-
-After it: 9 files, and none held the name.
-
-</div>
-</div>
-
-<p class="src">captured on both paths · expiry.py · _versions_due; chart/values.yaml, minVersionsToExpire</p>
+![](assets/09-column.svg)
 
 <!--
-This is a known gap in the system and not a setting to be proud of. Say it plainly.
-It only concerns erasures that were released with pins left. Where verify answered complete: true, it had already deleted the versions itself.
-The answer's "bound" text lists four conditions for the bytes to go, and does not mention this one.
-How it was measured: one commit and one pass at a time, with a policy of retain_versions 1. With 1 to 19 old versions each pass removed none; with 20 it removed all, 43,851 bytes, and no file held the name.
-Until that cleanup, restoring the old version brings the rows back.
-The 20 are counted for main and for each branch by itself. A run by hand cleans one of them too: main, or the one named with ?branch=.
-It needs at least one bound, retention_days or retain_versions, and has no minimum. Three other ways out, from the code: a lower minVersionsToExpire for the whole estate,
-the verify of another erasure on the same table, which has no minimum either, and dropping the table and purging it.
+Somebody drops the column speaker. No query can return it any more, and the values lie in the file as before. The same happens when a column gets another type:
+the new values go to a new file and the old ones stay.
 
-Sources: `services/maintenance/src/maintenance/services/expiry.py`, `services/catalog/src/catalog/services/erasure_release.py`, `chart/values.yaml`
+The catalog looks there too. It goes through the columns that the files have and the newest version does not, and asks the question of those that were, or may
+have been, a column of the request. The verdict is called replaced. The job then updates every row of the fragments that the answer names, which writes them anew,
+and compacts.
+
+There are limits. A column that nothing ties to the request is not searched, and the report names it in unasked_columns. Read that list: it
+does not keep the case open by itself.
+
+Sources: `services/catalog/src/catalog/services/erasure_columns.py`, `services/catalog/src/catalog/services/erasure.py`
 -->
 
 ---
 
-# What it cannot reach
+# Your job erases, and the catalog checks
 
-<div class="cols">
-<div>
-<table class="plain tight">
-<tr><td><strong>outside</strong></td><td><strong>why</strong></td></tr>
-<tr><td>copies somebody exported</td><td>they left through a read, and nothing tracks them</td></tr>
-<tr><td>a table written without naming its inputs</td><td>no provenance row leads to it</td></tr>
-<tr><td>a table deregistered and registered again</td><td>it has a new uuid</td></tr>
-<tr><td>older object versions in the bucket</td><td>if the bucket keeps them, a deleted file is still there until the bucket's own rule ends it</td></tr>
-<tr><td>backups of the bucket</td><td>the platform's</td></tr>
-<tr><td>a file an old version named that is already gone</td><td>no version left points at it</td></tr>
-</table>
-</div>
-<div>
-
-**What `released` says, exactly:** when it was released, no version of this table that the catalog can list held a row that matches this predicate, except the versions in `residual_versions`. Every table known to be made from it had an obligation or was gone.
-
-**What it does not say:** that the predicate was the right one. `speaker = 'speaker-4071'` does not find the same person under another spelling, in a free-text column, or in the sound itself.
-
-</div>
-</div>
-
-A namespace that requires a run (deck 5) closes the second row: there, a write that adds data has to name its inputs. It cannot check that they are true.
-
-<p class="src">services/catalog/src/catalog/services/erasure_derived.py, module docstring; erasure.py, module docstring</p>
+![](assets/09-parties.svg)
 
 <!--
-Bucket versioning is recommended elsewhere, since it is what restores an overwritten file. It works against an erasure, so its expiry rule matters here.
-Some small files may stay unreported for a while: Lance's cleanup leaves transaction and deletion files newer than the oldest version it keeps.
-A transaction file of a delete by name would be such a file. The orphan check of deck 8 deletes them after its own seven days.
-Again: this slide is about what the system does, and not about what any law asks for.
+Alice asks for the erasure. She needs the right to drop the table, can_drop, because in the end history, tags and some work on branches are deleted. Bob may write to the
+table, and got 403 when he asked.
 
-Sources: `services/catalog/src/catalog/services/erasure_derived.py`, `services/catalog/src/catalog/services/erasure.py`, `services/maintenance/src/maintenance/services/orphan_check.py`
+The rewrite is as big as the table, so it runs on your own compute, as all heavy work does. The catalog runs none of it. The job writes the new files itself, and
+each of its commits goes through the catalog, which the picture leaves out.
+
+Then the job asks the catalog to verify, for which it needs can_maintain. The catalog reads the stored files itself, and deletes the old versions that nothing keeps.
+It does not take the job's word for anything.
+
+Sources: `services/catalog/src/catalog/api/v1/endpoints/erasure.py`, `docs/adr/0163-an-erasure-is-an-obligation-a-job-fulfils-and-the-catalog-verifies.md`
+-->
+
+---
+
+# The catalog stores a fingerprint of the request
+
+![](assets/09-digest.svg)
+
+<!--
+What is recorded is called an obligation: something is owed, by a date. The request names the person, so the text itself is not stored. The catalog keeps
+its SHA-256, a fingerprint of the exact text.
+
+Each check must bring the same text, letter for letter, or gets 400. The price is that the catalog cannot check on its own, on a timer.
+
+A fingerprint of a short name can be guessed by trying names. It is therefore deleted when the obligation is released. The row stays, as the record that
+somebody asked and when.
+
+The 30 days are a setting, deadlineDays. When they pass, the list shows the obligation as overdue, and nothing else happens.
+
+Sources: `services/catalog/src/catalog/services/erasure_obligations.py`, `services/catalog/src/catalog/core/rows.py`, `chart/values.yaml`
+-->
+
+---
+
+# Deleting by name writes the name down again
+
+![](assets/09-byname.svg)
+
+<!--
+Lance stores the condition of a delete in the history: once in the transaction file, once in the manifest of the new version. Delete by name, and there are
+two more files with the name in them. In our run they were there.
+
+So the job first looks up the row ids and deletes by those. Row ids count from 0, so the person's row is 1.
+
+It is not fatal, since both files go when that version is cleaned up. But it is one more version that has to go.
+
+Sources: `tests/e2e-py/test_an_erasure_is_rewritten_by_a_bring_your_own_job.py`, `lance_docs/lance/format/table/transaction.md`
+-->
+
+---
+
+# Ask the table, and nobody is there
+
+![](assets/09-asked-1.svg)
+
+<!--
+After the delete the job could say that it is done, and any query would agree: 0 rows. Whoever checks an erasure with a query gets this answer.
+
+Sources: `services/catalog/src/catalog/services/erasure.py`
+-->
+
+---
+
+# Ask the file, and the row is there
+
+![](assets/09-asked-2.svg)
+
+<!--
+The catalog asks the same question with include_deleted_rows. Lance then ignores the deletion file and looks at every row in the data file. The row is found, so the verdict for this
+version is hidden, and the obligation stays open.
+
+It also tells Lance not to use an index. An index built after the delete would find nothing and say so.
+
+This is asked of every version that is left, on main and on every branch. The cost is a full read of the columns in the request, in the catalog.
+
+What cannot be read counts as still holding the person.
+
+Sources: `services/catalog/src/catalog/services/erasure.py`
+-->
+
+---
+
+# The answer names each place that is left
+
+![](assets/09-report.svg)
+
+<!--
+This is a check after the delete and before the rewrite. The status is 200: a check that finds something is no error.
+
+Each line is a surface, a place that can hold the rows. Three outcomes keep the erasure open: failed, skipped and held. So a job can be a loop: verify, do
+what is named, verify again.
+
+The table is shortened. The right column is in our words, the catalog's own are longer. The open lines are also stored with the obligation, so that
+whoever looks at the list of erasures sees them without knowing the request.
+
+Somebody who may not see the derived table is told that there is one, without its name.
+
+Sources: `services/catalog/src/catalog/services/erasure.py`, `services/catalog/src/catalog/api/v1/endpoints/erasure.py`
+-->
+
+---
+
+# Four files hold the name until the last check
+
+![](assets/09-rounds.svg)
+
+<!--
+The whole job, round by round, from one run. Each column is the files that contain the name: two data files and two index files.
+
+Nothing seems to happen for five rounds, because an older version still names those files. The check at the end deletes the tag, then the old versions of the branch
+and of main, and with them all four files.
+
+An earlier check, before the branch was done, had deleted four old versions, but the tag and the branch still kept the files.
+
+Counted on 2026-12-29 by searching every object under the table for the name, on pylance 15.0.0 and the test suite's S3 stand-in.
+
+Sources: `services/catalog/src/catalog/services/erasure.py`
+-->
+
+---
+
+# A table made from this one keeps the case open
+
+![](assets/09-derived-1.svg)
+
+<!--
+A run read recordings and wrote segments, and the person's rows went along. recordings is clean now, and segments is not.
+
+The catalog knows of segments from provenance, deck 7: the write named its input. It follows that chain through any number of tables.
+
+It does not search segments with the same request. That table may keep the person under another column. So somebody who may drop
+segments records an erasure there, with a request that fits it.
+
+A table that was dropped, with files that are not yet deleted, also keeps the case open.
+
+Sources: `services/catalog/src/catalog/services/erasure_derived.py`, `docs/adr/0178-an-erasure-is-held-until-every-table-derived-from-it-has-an-obligation.md`
+-->
+
+---
+
+# It closes when an erasure there follows it
+
+![](assets/09-derived-2.svg)
+
+<!--
+The new obligation names the first one in its field follows. Now the source can be released.
+
+Look at segments: the bar is still there. The source does not wait until segments is clean, only until somebody has taken it on, with a deadline of its own.
+So whether a person is gone everywhere is answered by all the obligations that follow, and not by the first one.
+
+The link is needed because any other erasure on segments could be about somebody else.
+
+Sources: `services/catalog/src/catalog/services/erasure_derived.py`, `services/catalog/src/catalog/services/erasure_obligations.py`, `docs/adr/0178-an-erasure-is-held-until-every-table-derived-from-it-has-an-obligation.md`
+-->
+
+---
+
+# Open: something still holds the rows, or may
+
+![](assets/09-states-1.svg)
+
+<!--
+An obligation has two states, open and released. For each, look at what is true of the files.
+
+Open, here: version 1 returns the person to anybody who asks. Version 3, the newest, has the row deleted, and the dashed bar says that it is
+still in the file. The obligation is also open when a file cannot be read, when a derived
+table has no erasure, or when a clone reads an old version.
+
+If nothing at all is left when the check comes back, the obligation is released with complete: true, and the next two pictures do not apply.
+
+Sources: `services/catalog/src/catalog/services/erasure_obligations.py`, `services/catalog/src/catalog/services/erasure.py`
+-->
+
+---
+
+# Released can mean that a tag still holds them
+
+![](assets/09-states-2.svg)
+
+<!--
+The job has rewritten the table, version 5 is clean, and the only thing in the way is a tag or a branch. Then the obligation is released, and the answer says settled: true,
+complete: false. Those two words matter: complete is the one to read before you tell a person that their data is erased.
+
+Why release at all? What is left is the catalog's own work, on a timer, and it no longer needs the request with the name in it.
+
+The deletion of the tag is written in the same transaction as the release, so it cannot be forgotten. The tagged version has the row hidden:
+a query of it returns nobody. Had it returned the person, the check would have deleted the tag at once. Under a branch, the kept version can still return the person.
+
+Sources: `services/catalog/src/catalog/services/erasure.py`, `services/catalog/src/catalog/services/erasure_obligations.py`, `services/catalog/src/catalog/api/v1/endpoints/erasure.py`
+-->
+
+---
+
+# Seven days later the tag is gone, the file is not
+
+![](assets/09-states-3.svg)
+
+<!--
+The timer deletes the tag. Now nothing keeps version 3 any more. But the timer deletes no versions, so the file is still in the store.
+
+It goes with the ordinary cleanup of deck 8. How long that can take is one of the two gaps at the end of this deck.
+
+A released obligation cannot be checked again: 409. Whoever needs a last answer of complete: true records a new erasure of the same rows and verifies that one, which
+deletes old versions without waiting.
+Tables derived from this one then need one that follows the new one.
+
+Sources: `services/catalog/src/catalog/services/erasure_release.py`, `services/catalog/src/catalog/api/erasure_release.py`, `services/catalog/src/catalog/services/erasure_obligations.py`
+-->
+
+---
+
+# The owners are told, and nobody can stop it
+
+![](assets/09-told.svg)
+
+<!--
+One event goes to each person: the one who asked, and every owner of the table. It names the tags and branches, and the date. The catalog itself sends no mail.
+A notifier that reads the events does that. If the catalog cannot read who the owners are, only the one who asked is told, and the answer says so under notice.
+
+The seven days are a setting, releaseGraceDays. They are there for copying out what is needed. No request cancels them or makes them longer.
+
+When the time is up, a timer that runs every 5 minutes does the work. It writes its plan down before the first delete, so if it dies halfway, the next
+run knows which branch to make again. If it fails for 30 minutes, an alert fires: ErasureReleaseFailing.
+
+Sources: `services/catalog/src/catalog/api/v1/endpoints/erasure.py`, `services/catalog/src/catalog/services/erasure_release.py`, `docs/COMMIT-EVENTS.md`, `deploy/alerting/rules.yml`
+-->
+
+---
+
+# The branch comes back without its own rows
+
+![](assets/09-branch.svg)
+
+<!--
+A branch that keeps an old version cannot stay as it is. It is deleted and made again from the newest version of main, under the same name.
+
+Rows 7, 8 and 9 had been written on the branch only. After the timer they were gone, in our run as in the picture. This is the real cost, and the reason
+for the seven days.
+
+It can be avoided. If the job also rewrites the branch so that its newest version uses none of the old files, the branch does not keep the old
+version, and is left alone.
+
+Sources: `services/catalog/src/catalog/services/erasure_release.py`, `services/catalog/src/catalog/services/erasure.py`
+-->
+
+---
+
+# Named before the release, found after it: an alert
+
+![](assets/09-late-1.svg)
+
+<!--
+A write names its inputs before it commits. If that is still under way when the check reads provenance, the check cannot see it.
+
+So every 10 minutes the catalog looks again at released erasures. A table that was named before the release and turns up after it is listed in late_derived, and a critical alert fires:
+ErasureDerivedAfterRelease. The obligation stays released, and somebody records one on that table.
+
+Sources: `services/catalog/src/catalog/services/erasure_derived.py`, `services/catalog/src/catalog/api/commit_reconcile.py`, `deploy/alerting/rules.yml`
+-->
+
+---
+
+# Copied after the release: nobody is told
+
+![](assets/09-late-2.svg)
+
+<!--
+This is a gap in the system. Say it plainly.
+
+After a release, a branch can still keep an old version that returns the person. We read version 2 then, wrote the row into a new table and named the input
+correctly. Provenance had the link. late_derived stayed empty and the alert's count stayed at 0, also after the seven days.
+
+The reason: the catalog takes it that a table first written after the release has read clean data. With a kept version that is not so.
+
+A tag does not open this gap to a normal query, as the check deletes a tag whose version still returns the person.
+
+Until it is fixed: look at residual_versions in the answer, and keep people from reading those. Tried on 2026-12-29.
+
+Sources: `services/catalog/src/catalog/services/erasure_derived.py`, `services/catalog/src/catalog/services/provenance.py`
+-->
+
+---
+
+# The last old version waits for 19 more
+
+![](assets/09-twenty.svg)
+
+<!--
+The second gap. The dashed bar is the row that no query returns. The tag is gone, and nothing keeps the old version. The ordinary cleanup runs for a table when at least 20 old versions can go, which is the setting
+minVersionsToExpire. On a table that is seldom written, the person's rows stay with no end date, and there is no alert.
+
+Measured on 2026-12-29, one commit and one pass at a time: with 1 to 19 old versions each pass deleted none, with 20 it deleted all, and no file held the name.
+The policy kept one version, and main was counted alone, as each branch is.
+
+What to do today: somebody with can_drop calls POST /management/v1/table/{id}/maintenance/run with retain_versions 1. That has no minimum. In our run it deleted
+the one version, and the name was gone. A branch has to be named with ?branch=.
+
+Sources: `services/maintenance/src/maintenance/services/expiry.py`, `services/maintenance/src/maintenance/core/config.py`, `chart/values.yaml`
+-->
+
+---
+
+# What it does not tell you, and cannot know
+
+![](assets/09-limits.svg)
+
+<!--
+Upper row: the catalog has what it would need to know, and raises no alert. The first two are the gaps from before. For the third, the list of erasures shows
+overdue, and somebody has to look.
+
+Lower row: outside its sight. An exported file or a backup of the bucket. A table written by somebody who did not name the input: a namespace that requires a run,
+deck 5, closes most of that, but cannot check that the names are true. And the request itself: speaker = 'speaker-4071' does not find the
+same person under another spelling, in free text, or in the sound of the recording.
+
+Somebody who writes the person into the table again after the release is not noticed either.
+
+What a complete answer does say: at that moment, no version of this table that the catalog can list held a row that matches the request, in the columns it could ask. Whether that is enough for
+a given law is a question for whoever is responsible for the data, with legal advice.
+
+Sources: `services/catalog/src/catalog/services/erasure_derived.py`, `services/maintenance/src/maintenance/services/expiry.py`, `services/catalog/src/catalog/services/erasure.py`, `services/catalog/src/catalog/services/erasure_obligations.py`
 -->
 
 ---
@@ -709,13 +522,3 @@ Sources: `services/catalog/src/catalog/services/erasure_derived.py`, `services/c
 <!-- _paginate: false -->
 
 # Any questions?
-
-<!--
-Likely ones.
-Can we erase many people at once? One predicate may match many; it is one obligation, with one digest.
-Can the catalog do the whole thing by itself? No. It would need the rewrite in its own pods, and the predicate in its own records.
-Is this enough for a given law? That is for whoever is responsible for the data, with legal advice. The deck does not answer it.
-How do I see what is overdue? GET /management/v1/erasures; the flag is overdue.
-
-Sources: `docs/adr/0163-an-erasure-is-an-obligation-a-job-fulfils-and-the-catalog-verifies.md`
--->

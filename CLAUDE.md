@@ -544,6 +544,7 @@ Single-context: root `CONTEXT.md` plus `docs/adr/`. See `docs/agents/domain.md`.
 | A catalog endpoint, the spec's error codes, the hierarchy guards, trash/protection, maintenance | `sjobod-lance-catalog` |
 | The console: a route, sign-in, data fetching, the CSP, the frontend gates and e2e | `sjobod-frontend` |
 | `@ui-kit/core` in the console, tokens, `class=`, an unstyled page, the appearance | `sjobod-styling` |
+| A deck in `docs/slides/`, a slide, a drawing that explains a mechanism | `sjobod-presentations` |
 | Whether a feature's outcome can reach a PERSON — emitting a run/control event a notifier targets by, someone who should have been told and was not, a new `ControlAction` | `sjobod-notifications` |
 | An authorization model, tuples, `.fga` files | `openfga` |
 | The catalog's database: a table, a migration, an index, a lock, a query, a pool or a credential | `postgres-skills:postgresql-best-practices`, its references read in full, beside `sjobod-lance-catalog` |

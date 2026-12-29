@@ -43,9 +43,10 @@ diagram and its pictures along, in the same commit:
 write it: `uvx --with-requirements .github/docs-requirements.txt zensical serve`.
 
 The [presentations](../presentations.md) are Marp decks, `docs/slides/<nn>-<name>.md`. `make slides` builds them into
-`site/slides/`, and fails when a slide overflows or a deck names a file that is not there. The diagrams of deck `<nn>` are drawn by
+`site/slides/`, and fails when a slide overflows or holds too much, or a deck names a file that is not there. While you work on one,
+`scripts/slides_preview.sh <nn> <directory>` checks and pictures it in a few seconds. The diagrams of deck `<nn>` are drawn by
 `docs/slides/diagrams/deck_<nn>.py` with the kit in `svgkit.py`, and no drawing is committed. `docs/slides/PLAN.md` says what each
-deck covers and the rules of its style.
+deck covers, and `.claude/skills/sjobod-presentations/` how a slide is made.
 
 ## Adding a UI component
 

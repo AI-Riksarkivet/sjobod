@@ -1,8 +1,8 @@
 # The decks on how Sjöbod works
 
 Thirteen decks cover every part of Sjöbod, from what it is to how it is released. They follow the shape of the decks in
-[htrflow-batch](https://github.com/AI-Riksarkivet/htrflow-batch/tree/main/docs/slides): Marp Markdown, one idea per slide,
-drawn diagrams, and the depth in the speaker notes. Deck 1 stands alone; every other deck assumes only deck 1, plus what
+[htrflow-batch](https://github.com/AI-Riksarkivet/htrflow-batch/tree/main/docs/slides): Marp Markdown, one claim and one
+picture per slide, and the depth in the speaker notes. Deck 1 stands alone; every other deck assumes only deck 1, plus what
 its row in the table names.
 
 ## The series
@@ -23,8 +23,8 @@ its row in the table names.
 | 12 | **When things break** | Each dependency can disappear; writes stop or wait, and nothing committed is lost | Platform, on call | 5, 8, 11 |
 | 13 | **The console and the code** | Three planes, one library, one build, and gates that keep them that way | Contributors | 1 |
 
-A deck has 16 to 22 slides and takes 40 to 60 minutes. What a deck covers, slide by slide, is the deck itself; its notes name
-its sources.
+A deck has 18 to 30 slides, each readable in seconds, and takes 30 to 45 minutes. What a deck covers, slide by slide, is the
+deck itself; its notes name its sources.
 
 **Each mechanism is explained once**, in the deck that owns it. Another deck that needs it says so in half a sentence and names
 the deck.
@@ -52,33 +52,32 @@ the deck.
 - **I answer for the data:** 1, 5, 6, 7, 9
 - **I will change the code:** all, in order
 
-## The style, as rules
+## The style
+
+How a slide is made, which picture shows which mechanism, and why: the skill `.claude/skills/sjobod-presentations/`. What
+follows is what holds for this series besides.
 
 | Rule | How |
 | --- | --- |
-| For engineers | The slide shows the mechanism itself: code, SQL, a request and its answer, a manifest, rows, a state machine, a call sequence, a race on a time axis, a measurement. A sentence about a mechanism does not replace it |
-| One idea per slide | A short title, one or two exhibits, a **bold claim** that the exhibit proves, then one to three plain sentences |
-| Names are the real ones | Functions, tables, columns, settings, metrics and alerts by the names they have in the code. A line at the bottom left says where to look |
-| Why, and why not | A choice comes with what it cost, what was measured, and the obvious alternative that was turned down |
-| Failure is part of the mechanism | For each: what happens if the process dies here, if two do it at once, if the other side does not answer |
-| Depth in the notes | Exceptions, limits and what to say aloud go in an HTML comment under the slide. The main point never stands only there |
+| For engineers | The mechanism itself is drawn, and its labels are the names in the code: functions, columns, headers, settings, answers |
+| Failure is part of the mechanism | What happens if the process dies here, if two do it at once, if the other side does not answer. These are the slides worth most |
+| Why, and why not | In the notes: what a choice cost, what was measured, and the obvious alternative that was turned down |
 | A term is explained where it first appears | No glossary slide. Terms and their wording come from `CONTEXT.md` |
-| Ours and theirs look different | One colour marks what Sjöbod is, another what it stands on |
-| Real values | Requests, refusals, rows, traces and logs are captured from a running stack, never invented. Code is the repository's, shortened where … stands |
-| Forms vary | No more than two slides in a row of the same form, and at most a third of a deck is tables |
+| Real values | Answers, rows and numbers are captured from a running stack, never invented. The first note of a deck says when and from what |
 | Say what it does not do | Each deck states its limits on a slide, not only in the notes |
 
-**The skeleton:** a cover with its one claim; the guarantees or questions the deck answers; the mechanism, with its races and
-failures; the limits; questions. Deck 5 is the model for the others.
+**The skeleton:** a cover; the whole in one picture; the mechanism, with its races and failures; the limits; questions. Deck 5 is
+the model for the others.
 
 **One example runs through the series**, so that a listener meets the same table thirteen times: project `research`,
 warehouse `research`, table `research$bronze$recordings`, and `research$silver$segments` derived from it by a job of the
 user's. It is audio on purpose, and one slide in deck 1 swaps it for images to show that nothing else changes.
 
-**Two things differ from htrflow-batch:** the theme is called `sjobod` and carries Sjöbod's own mark
-(`docs/assets/sjobod.svg`), with no crest and no unit in the footer. This repository names no institution, and
-`scripts/the_repository_names_no_institution.py` fails a file that does. Layout, typography, the magenta and the diagram
-style stay the same.
+**The people** are the same too. Alice may. Bob may not, or comes second. Mallory means harm, and Erin is new. Deck 6 has two more,
+Harry who is a second admin and Frank who holds `manage_grants`, and Carol is in the console's pictures.
+
+**The theme** is called `sjobod` and carries Sjöbod's own mark (`docs/assets/sjobod.svg`), with no crest and no unit in the
+footer. This repository names no institution, and `scripts/refused_names.py` fails a file that does.
 
 ## How the decks are built and kept true
 
@@ -89,28 +88,31 @@ docs/slides/
   01-a-governed-lakehouse.md … 13-the-console-and-the-code.md
   theme/             the stylesheet and its fonts
   diagrams/          the drawing kit, its icons, and one Python file per deck
-  build.py           draws, and lays each deck out beside its files
+  build.py           draws, checks what a slide holds, and lays each deck out beside its files
   overflow.js        finds what does not fit a slide
-docs/presentations.md   the index: deck, what it covers, slides, PDF
+docs/presentations.md      the index: deck, what it covers, slides, PDF
+scripts/slides_preview.sh  one deck, checked and pictured in a few seconds
 ```
 
 **Build.** `dagger call slides` renders HTML and PDF, and `dagger call docs` puts them in the site at `site/slides/` in place of
 their sources. A deck that does not build fails the site as a page does.
 
-**Diagrams are code.** A small kit draws cards and arrows, call sequences, states, time axes and bars as SVG, and refuses text that does not fit its
-card. The build draws them, so none is committed and none can be older than its code.
+**Diagrams are code.** The kit, `diagrams/svgkit.py`, draws things as what they are: sheets, buckets, disks, envelopes, people,
+rows. The build draws them, so none is committed and none can be older than its code.
 
 **What the build refuses:**
 
 1. A deck that names a file or a source that does not exist.
-2. A diagram whose text does not fit its card.
-3. A slide whose content does not fit or runs into its source line, measured in the browser.
-4. A picture of the console from anywhere but `docs/assets/console/`, which `make docs-pictures` writes.
+2. A slide with more than 60 words, 14 words in its title, 10 lines of code or 6 table rows, or with no `Sources:` in its notes.
+3. A deck where fewer than four slides in five show a picture.
+4. A drawing with text that is too small, does not fit its shape or touches other text, or with a line through text.
+5. A slide whose content does not fit, measured in the browser.
+6. A picture of the console from anywhere but `docs/assets/console/`, which `make docs-pictures` writes.
 
 Captured answers cannot be checked that way: the first note of a deck says when and from what they were taken.
 
 **Numbers go stale first.** Counts, timings and limits stand in the notes with their source beside them, and on a slide only
-where the number is the point.
+where the number is the claim.
 
 **Decks change with the code.** A change to a part updates its deck in the same commit (`docs/contributions/CONTRIBUTING.md`
 § Documentation). A search for a changed file's name in `docs/slides/` finds the slides about it, since the notes name their

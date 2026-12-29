@@ -1,280 +1,393 @@
-"""The diagrams of deck 3, `03-lance-underneath.md`."""
+"""The drawings of deck 3: Lance, underneath."""
 
+from collections.abc import Collection, Sequence
 from pathlib import Path
 
-from svgkit import GAP, HAIR, INK, LABEL, MAGENTA, MUTED, NEUTRAL, PANEL, RED, TINT, Diagram, Message, bars, sequence
+from svgkit import BLUE, HAIR, INK, MAGENTA, MUTED, WHITE, Scene, Spot, film
 
 
-def _box(d: Diagram, x: float, y: float, w: float, h: float, fill: str, *, stroke: str = "none", rx: float = 8) -> None:
-    d.front.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{rx}" fill="{fill}" stroke="{stroke}" stroke-width="2"/>')
+# ------------------------------------------------------------ the directory of one table, the stage of the deck
+
+#: What each version names: data files, and deletion files after them.
+NAMES = {1: ("a",), 2: ("a", "b"), 3: ("a", "b", "x"), 4: ("a", "b", "c", "y"), 5: ("a", "b", "c", "y"), 6: ("d",)}
+#: Each file's left edge, and the rows it holds or skips.
+FILES = {
+    "a": (120, "r-001\nr-002\nr-003"),
+    "b": (270, "r-004\nr-005"),
+    "c": (420, "r-003"),
+    "d": (570, "r-001\nr-004\nr-005\nr-003"),
+    "x": (880, "skip\nr-002"),
+    "y": (1015, "skip\nr-002\nr-003"),
+}
 
 
-def _files_by_version(path: Path) -> None:
-    """Which files each version's manifest names: a bar from the version that wrote a file to the last that names it."""
-    operations = ["Overwrite", "Append", "Delete", "Merge", "Update", "Reserve", "Rewrite", "CreateIndex", "Project"]
-    rows = [
-        ("data/1110….lance", "rows 1 to 3", 1, 6, "850 B"),
-        ("data/0110….lance", "rows 4 and 5", 2, 6, "850 B"),
-        ("_deletions/0-2-6729….arrow", "skip row 2", 3, 4, "634 B"),
-        ("data/0101….lance", "minutes of 1 to 3", 4, 6, "361 B"),
-        ("data/10111….lance", "minutes of 4 and 5", 4, 6, "351 B"),
-        ("_deletions/0-4-1317….arrow", "skip rows 2 and 3", 5, 6, "634 B"),
-        ("data/10110….lance", "row 3 again", 5, 6, "725 B"),
-        ("data/1010….lance", "all four, in one file", 7, 9, "1 227 B"),
-        ("_indices/913f…/", "index on station", 8, 9, "751 B"),
-    ]
-    left, step, row_h, top = 560.0, 114.0, 44.0, 78.0
-    d = Diagram(1600, top + row_h * len(rows) + 8)
-    for index, operation in enumerate(operations):
-        x = left + index * step
-        d.back.append(f'<rect x="{x + 3}" y="4" width="{step - 6}" height="{top + row_h * len(rows)}" rx="10" fill="{PANEL}"/>')
-        d.text(x + step / 2, 32, f"v{index + 1}", 22, weight=600, middle=True)
-        d.fits(operation, 16, 400, step - 8)
-        d.text(x + step / 2, 58, operation, 16, color=MUTED, middle=True)
-    for index, (name, what, first, last, size) in enumerate(rows):
-        y = top + index * row_h
-        d.fits(name, 19, 600, 300)
-        d.text(24, y + 28, name, 19, weight=600)
-        d.text(336, y + 28, what, 18, color=MUTED)
-        x = left + (first - 1) * step + 10
-        w = (last - first + 1) * step - 20
-        _box(d, x, y + 5, w, row_h - 10, MAGENTA if last == len(operations) else "#d9a5b7")
-        d.text(x + w / 2, y + 28, size, 17, weight=600, color="#ffffff" if last == len(operations) else INK, middle=True)
-    d.save(path)
+def _version(n: int) -> float:
+    return 210 + (n - 1) * 150
 
 
-def _grid(path: Path) -> None:
-    """Version 5 of the small table, cell by cell: which data file holds what, and which rows are masked."""
-    d = Diagram(1600, 540)
-    left, cell, row_h = 400.0, 170.0, 44.0
-    columns = [("id", "field 0"), ("station", "field 1"), ("seconds", "field 2"), ("minutes", "field 3")]
-    xs = [left + index * cell + (44 if index == 3 else 0) for index in range(4)]
-    for x, (name, field) in zip(xs, columns, strict=True):
-        d.text(x + cell / 2, 26, name, 23, weight=600, middle=True)
-        d.text(x + cell / 2, 50, field, 17, color=MUTED, middle=True)
-    fragments = [
-        (
-            "Fragment 0",
-            "_deletions/0-4-1317….arrow = [2, 1]",
-            66.0,
-            [("1", "pier", "1.5", "0.025"), ("2", "pier", "3.0", "0.025"), ("3", "pier", "4.5", "0.075")],
-            (1, 2),
-        ),
-        ("Fragment 1", "nothing deleted", 256.0, [("4", "pier", "6.0", "0.1"), ("5", "pier", "7.5", "0.125")], ()),
-        ("Fragment 2", "written by the update", 402.0, [("3", "quay", "4.5", "0.075")], ()),
-    ]
-    for index, (name, note, y, rows, dead) in enumerate(fragments):
-        height = row_h * len(rows) + 16
-        d.text(24, y + 30, name, 23, weight=600)
-        d.text(24, y + 58, note, 17, color=MUTED)
-        joined = index == len(fragments) - 1
-        width = xs[3] + cell - left + 16 if joined else 3 * cell + 16
-        _box(d, left - 8, y, width, height, "#ffffff", stroke=MAGENTA, rx=12)
-        if not joined:
-            _box(d, xs[3] - 8, y, cell + 16, height, "#ffffff", stroke=MAGENTA, rx=12)
-        for offset, values in enumerate(rows):
-            line = y + 8 + offset * row_h
-            for x, value in zip(xs, values, strict=True):
-                gone = offset in dead
-                d.front.append(f'<rect x="{x + 3}" y="{line + 3}" width="{cell - 6}" height="{row_h - 6}" rx="6" fill="{NEUTRAL if gone else TINT}"/>')
-                d.text(x + cell / 2, line + 29, value, 20, color=MUTED if gone else INK, middle=True)
-            if offset in dead:
-                d.front.append(
-                    f'<line x1="{left + 6}" y1="{line + row_h / 2}" x2="{xs[3] + cell - 6}" y2="{line + row_h / 2}" stroke="{RED}" stroke-width="2.5"/>'
-                )
-        files = [
-            ("1110….lance  +  0101….lance", "files of versions 1 and 4"),
-            ("0110….lance  +  10111….lance", "files of versions 2 and 4"),
-            ("10110….lance", "one file of version 5"),
-        ]
-        d.text(1190, y + 30, files[index][0], 20, weight=600)
-        d.text(1190, y + 58, files[index][1], 17, color=MUTED)
-    d.text(left, 510, "a frame is one data file", 18, weight=600, color=MAGENTA)
-    d.text(xs[3] - 8, 510, "a line is a masked row", 18, weight=600, color=RED)
-    d.save(path)
+def _stage(
+    versions: Collection[int],
+    files: str,
+    *,
+    lit: str = "",
+    reads: Sequence[tuple[int, str]] = (),
+    gone: Collection[int | str] = (),
+    quiet: Collection[int | str] = (),
+    tagged: int = 0,
+) -> Scene:
+    """The table's directory: the sheets in `versions`, the files, those new or in question `lit`, and an arrow for each file a version names."""
+    s = Scene(480)
+    s.zone(10, 0, 1140, 128, "_versions/")
+    s.zone(10, 276, 700, 204, "data/")
+    s.zone(740, 276, 410, 204, "_deletions/")
+
+    def tone(which: int | str, *, on: bool) -> str:
+        return "gone" if which in gone else "lit" if on else "faint" if which in quiet else "plain"
+
+    sheets = {n: s.page(_version(n), 14, 86, 100, str(n), tone=tone(n, on=any(n == m and look == "lit" for m, look in reads)), size=32) for n in versions}
+    stored = {key: s.page(FILES[key][0], 300, 112, 156, FILES[key][1], tone=tone(key, on=key in lit), size=20) for key in files}
+    for n, look in reads:
+        for i, key in enumerate(NAMES[n]):
+            x = sheets[n].x + 86 * (i + 1) / (len(NAMES[n]) + 1)
+            s.arrow([(x, 163 if n == tagged else 114), (stored[key].x + 56, 300)], tone=look)
+    return s
 
 
-def _data_file(path: Path) -> None:
-    """The bytes of one data file from the first to the last, not to scale."""
-    d = Diagram(1600, 330)
-    parts = [
-        ("embedding", "102 400 000 B", "1 page, 1 buffer", "byte 0", 520, MAGENTA),
-        ("id", "422 864 B", "2 buffers", "102 400 000", 180, "#cf87a0"),
-        ("station", "79 240 B", "3 buffers", "102 822 912", 180, "#cf87a0"),
-        ("seconds", "1 584 464 B", "2 buffers", "102 902 208", 180, "#cf87a0"),
-        ("column metadata", "587 B", "positions, encodings", "104 486 720", 250, "#574d50"),
-        ("footer", "220 B", "schema, offsets, LANC", "", 210, "#1f1a1c"),
-    ]
-    x = 24.0
-    for name, size, inside, position, w, color in parts:
-        _box(d, x, 60, w - 6, 130, color, rx=10)
-        d.fits(name, 24, 600, w - 20)
-        d.text(x + (w - 6) / 2, 106, name, 24, weight=600, color="#ffffff", middle=True)
-        d.fits(inside, 18, 400, w - 16)
-        d.text(x + (w - 6) / 2, 138, size, 19, color="#ffffff", middle=True)
-        d.text(x + (w - 6) / 2, 166, inside, 18, color="#ffffff", middle=True)
-        d.text(x + 2, 44, position, 17, color=LABEL)
-        x += w
-    y = 262.0
-    d.arrow([(1440, 190), (1440, y), (1170 + 16, y), (1170 + 16, 190 + GAP)], "1  footer first", at=(1360, y))
-    d.arrow([(1140, 190), (1140, y), (284, y), (284, 190 + GAP)], "2  row 150 000 is at byte 150 000 * 512", at=(712, y))
-    d.save(path)
+def _changes(step: int) -> Scene:
+    if step == 1:
+        s = _stage((1,), "a", lit="a", reads=[(1, "lit")])
+        s.number(120, 456, 1)
+        s.number(_version(1) + 86, 114, 2)
+        return s
+    if step == 2:
+        return _stage((1, 2), "ab", lit="b", reads=[(1, "faint"), (2, "lit")])
+    if step == 3:
+        return _stage((1, 2, 3), "abx", lit="x", reads=[(2, "faint"), (3, "lit")])
+    if step == 4:
+        return _stage((1, 2, 3, 4), "abcxy", lit="cy", reads=[(3, "faint"), (4, "lit")])
+    return _stage(range(1, 7), "abcdxy", lit="d", reads=[(4, "faint"), (6, "lit")], quiet=(5,))
 
 
-def _race(path: Path) -> None:
-    actors = [("Writer A", "workflow", True), ("S3 store", "archive", True), ("Writer B", "workflow", True)]
-    rows = [
-        "Both opened version 1. Each writes its rows and its transaction, under names nobody else has",
-        Message("Writer B", "S3 store", "PUT data/0111….lance, _transactions/1-f144….txn"),
-        Message("Writer A", "S3 store", "PUT data/1010….lance, _transactions/1-1e16….txn"),
-        "Both ask for the same name",
-        Message("Writer A", "S3 store", "PUT _versions/…613.manifest, If-None-Match: *", strong=True),
-        Message("S3 store", "Writer A", "200: version 2", reply=True),
-        Message("Writer B", "S3 store", "PUT _versions/…613.manifest, If-None-Match: *", strong=True),
-        Message("S3 store", "Writer B", "412 Precondition Failed", reply=True, bad=True),
-        "B rebases: its data file stays, and only the manifest is built again",
-        Message("Writer B", "S3 store", "GET _versions/…613.manifest: what did A do?"),
-        Message("Writer B", "S3 store", "PUT _versions/…612.manifest, If-None-Match: *", strong=True),
-        Message("S3 store", "Writer B", "200: version 3", reply=True),
-    ]
-    sequence(path, actors, rows, row_height=46)
+def _old() -> Scene:
+    return _stage(range(1, 7), "abcdxy", lit="a", reads=[(1, "lit")], quiet=(2, 3, 4, 5, 6, "b", "c", "d", "x", "y"))
 
 
-def _states(path: Path) -> None:
-    d = Diagram(1600, 470)
-    d.state(40, 40, 330, "planned", "read_version = n", strong=True)
-    d.state(640, 40, 330, "try n + 1", "put-if-absent")
-    d.state(1230, 40, 330, "committed", "a new version", end=True)
-    d.state(640, 210, 330, "compare", "with each newer transaction")
-    d.state(40, 370, 330, "retryable", "the table is untouched", bad=True)
-    d.state(1230, 370, 330, "incompatible", "the table is untouched", bad=True)
-    d.arrow([(370, 77), (640 - GAP, 77)], "files are written")
-    d.arrow([(970, 77), (1230 - GAP, 77)], "the name was free")
-    d.arrow([(770, 114), (770, 210 - GAP)], "412", at=(730, 162))
-    d.arrow([(870, 210), (870, 114 + GAP)], "rebased, up to 20 times", at=(1010, 162))
-    d.arrow([(640, 247), (205, 247), (205, 370 - GAP)], "it moved the rows I read", at=(400, 247))
-    d.arrow([(970, 247), (1395, 247), (1395, 370 - GAP)], "it replaced the table", at=(1190, 247))
-    d.arrow([(110, 370), (110, 114 + GAP)], "read again, plan again", at=(150, 310))
-    d.save(path)
+def _tag() -> Scene:
+    s = _stage((1, 2, 3, 4, 5, 6), "abcdxy", lit="abcy", reads=[(4, "lit"), (6, "faint")], gone=(1, 2, 3, 5, "x"), tagged=4)
+    s.pill(_version(4) + 43, 140, "vetted", tone="full")
+    return s
 
 
-def _matrix(path: Path) -> None:
-    """What the second writer gets, for each pair of operations, as measured."""
-    names = ["Append", "Delete", "Update", "Merge", "Rewrite", "CreateIndex", "Overwrite"]
-    outcomes = ["LLLRLLX", "LLLRRLX", "LLLRRLX", "RRRRRLX", "LRRRRRX", "LLLLRLX", "LLLLLLR"]
-    d = Diagram(1600, 470)
-    left, top, w, h = 330.0, 74.0, 176.0, 54.0
-    d.text(24, 34, "Row: my commit.", 19, weight=600, color=MAGENTA)
-    d.text(24, 60, "Column: theirs, landed first.", 19, weight=600, color=MAGENTA)
-    for index, name in enumerate(names):
-        d.text(left + index * w + w / 2, 50, name, 20, weight=600, middle=True)
-        d.text(24, top + index * h + 34, name, 20, weight=600)
-    looks = {"L": (TINT, INK, "lands"), "R": ("#cf87a0", "#ffffff", "retryable"), "X": (RED, "#ffffff", "incompatible")}
-    for y, line in enumerate(outcomes):
-        for x, outcome in enumerate(line):
-            fill, ink, label = looks[outcome]
-            _box(d, left + x * w + 3, top + y * h + 3, w - 6, h - 6, fill)
-            d.text(left + x * w + w / 2, top + y * h + 34, label, 18, color=ink, middle=True)
-    d.save(path)
+# ------------------------------------------------------------------------------------------------ one picture each
 
 
-def _addresses(path: Path) -> None:
-    """One recording's id and address in three versions."""
-    d = Diagram(1600, 330)
-    versions = [("v1", "created", 0, 2, "2"), ("v5", "updated: written again", 2, 0, "8 589 934 592"), ("v7", "compacted", 3, 3, "12 884 901 891")]
-    for index, (version, what, fragment, offset, address) in enumerate(versions):
-        x = 24 + index * 530
-        d.group(x, 8, 492, 314, f"{version}, {what}")
-        for label, value, y, strong in (("_rowid", "2", 72, True), ("_rowaddr", address, 156, False)):
-            _box(d, x + 24, y, 444, 64, MAGENTA if strong else "#ffffff", stroke=MAGENTA if strong else HAIR, rx=12)
-            d.text(x + 44, y + 41, label, 21, weight=600, color="#ffffff" if strong else INK)
-            d.text(x + 210, y + 41, value, 23, weight=600, color="#ffffff" if strong else INK)
-        d.text(x + 28, 268, f"= {fragment} << 32 | {offset}", 22, weight=600, color=MUTED)
-        d.text(x + 28, 298, f"fragment {fragment}, position {offset}", 19, color=MUTED)
-        if index:
-            d.arrow([(x - 38, 104), (x + 24 - GAP, 104)])
-    d.save(path)
+def _overview() -> Scene:
+    s = Scene(480)
+    reader = s.person(66, 215, "a reader", size=88)
+    s.zone(190, 0, 960, 480, "recordings.lance/")
+    sheet = s.page(240, 105, 190, 220, "version 4", tone="lit", size=28)
+    s.arrow([reader.right, sheet.left])
+    for i, (rows, skipped) in enumerate((("r-001\nr-002\nr-003", "skip\nr-002\nr-003"), ("r-004\nr-005", ""), ("r-003", ""))):
+        y = 14 + i * 155
+        s.back.append(f'<rect x="590" y="{y}" width="540" height="142" rx="12" fill="{WHITE}" stroke="{HAIR}" stroke-width="2"/>')
+        s.text(1108, y + 78, f"fragment {i}", 21, weight=600, color=MUTED, anchor="end")
+        s.page(612, y + 12, 130, 118, rows, size=20)
+        s.arrow([(430, 170 + i * 45), (590, y + 71)], tone="lit")
+        if skipped:
+            s.page(772, y + 12, 130, 118, skipped, size=20)
+    return s
 
 
-def _version_cost(path: Path) -> None:
-    rows = [
-        ("Overwrite: 200 000 rows", 104.49, "104.5 MB"),
-        ("Append: 2 000 rows", 1.047, "1.05 MB"),
-        ("Delete: 2 020 rows", 0.0078, "8 KB, no data file"),
-        ("Merge: a column of doubles", 1.577, "1.58 MB"),
-        ("Update: 202 rows", 0.120, "120 KB"),
-        ("Rewrite: compaction", 106.10, "106.1 MB"),
-        ("Project: drop the column", 0.028, "28 KB, no data file"),
-    ]
-    bars(path, rows, width=1280, name_w=360)
+def _dead() -> Scene:
+    s = Scene(480)
+    s.zone(10, 0, 760, 128, "_versions/")
+    s.zone(10, 276, 760, 204, "data/")
+    for n in (1, 2, 3):
+        s.page(_version(n), 14, 86, 100, str(n), tone="gone" if n == 3 else "plain", size=32)
+    first, second = (s.page(x, 300, 112, 156, rows, size=20) for x, rows in ((160, "r-001\nr-002\nr-003"), (330, "r-004\nr-005")))
+    left = s.page(560, 300, 112, 156, "r-006", tone="lit", size=20)
+    s.arrow([(388, 114), first.top])
+    s.arrow([(418, 114), second.top])
+    job = s.person(970, 190, "", icon="workflow", tone="dark", size=96)
+    s.arrow([job.bottom, (970, 378), left.right], tone="lit")
+    s.arrow([job.top, (970, 64), (596, 64)], dashed=True, tone="dark", head=False)
+    s.cross(596, 64, 44)
+    s.text(1040, 198, "killed", 24, weight=600)
+    return s
 
 
-def _random_access(path: Path) -> None:
-    rows = [
-        ("Lance, 1 row", 0.017, "17 KB in 8 reads"),
-        ("Lance, 100 rows", 0.999, "1.0 MB in 179 reads"),
-        ("Lance, one column", 1.589, "1.6 MB in 3 reads"),
-        ("Lance, everything", 104.49, "104.5 MB in 14 reads"),
-        ("Parquet by row group, 1 row", 5.90, "5.9 MB"),
-        ("Parquet by row group, 100 rows", 118.07, "118.1 MB"),
-    ]
-    bars(path, rows, width=1280, name_w=370)
-
-
-def _blobs(path: Path) -> None:
-    d = Diagram(1600, 400)
-    d.group(24, 8, 760, 384, "1100….lance, 5 053 B: what a scan reads", "table-2")
-    d.group(816, 8, 760, 384, "1100…/, a directory with the same name", "folder")
-    for x, name in ((56, "id"), (130, "kind"), (330, "position"), (480, "size"), (640, "blob_id")):
-        d.text(x, 82, name, 18, weight=600, color=MUTED)
-    rows = [
-        ("1", "0 inline", "0", "4 000", "0"),
-        ("2", "1 packed", "0", "200 000", "1"),
-        ("3", "1 packed", "200 000", "300 000", "1"),
-        ("4", "2 dedicated", "0", "6 000 000", "2"),
-    ]
-    for index, row in enumerate(rows):
-        y = 98 + index * 70
-        _box(d, 44, y, 720, 58, "#ffffff", stroke=HAIR, rx=10)
-        for x, value in zip((56, 130, 330, 480, 640), row, strict=True):
-            d.text(x, y + 37, value, 21, weight=600 if x == 130 else 400)
-    d.card(870, 178, 672, "1000….blob", "500 000 B, two values one after the other", "boxes")
-    d.card(870, 290, 672, "0100….blob", "6 000 000 B, one value", "file-text")
-    d.card(870, 66, 672, "in the .lance file itself", "4 000 B, outside the column's page", "table-2")
-    d.arrow([(764, 127), (870 - GAP, 127)])
-    d.arrow([(764, 197), (820, 197), (820, 226), (870 - GAP, 226)])
-    d.arrow([(764, 267), (820, 267), (820, 226), (870 - GAP, 226)], head=False)
-    d.arrow([(764, 337), (870 - GAP, 337)])
-    d.save(path)
-
-
-def _index(path: Path) -> None:
-    d = Diagram(1600, 330)
-    d.group(24, 8, 1552, 314, "Three fragments, one index. fragment_bitmap = {0}: it was built on fragment 0")
-    for x, w, title, sub, covered in (
-        (60, 860, "Fragment 0", "200 000 rows", True),
-        (940, 290, "Fragment 1", "20 000 rows", False),
-        (1250, 290, "Fragment 2", "20 000 rows", False),
+def _names() -> Scene:
+    s = Scene(440)
+    up = [1, 10, *range(2, 10)]
+    for y, order, words, name in (
+        (0, up, "named by the number", "10.manifest"),
+        (240, sorted(up, reverse=True), "named by 18446744073709551615 minus the number", "18446744073709551605.manifest"),
     ):
-        d.card(x, 62, w, title, sub, "table-2", outside=not covered)
-    d.card(60, 206, 860, "_indices/7a79…/", "page_lookup.lance 2 KB, page_data.lance 846 KB", "search", strong=True)
-    d.arrow([(490, 206), (490, 158 + GAP)])
-    d.card(940, 206, 600, "read in full", "5.6 MB, for one row", "eye", bad=True)
-    d.arrow([(1085, 206), (1085, 158 + GAP)])
-    d.arrow([(1395, 206), (1395, 158 + GAP)])
-    d.save(path)
+        good = y > 0
+        s.text(20, y + 26, words, 21, weight=600, color=INK if good else MUTED)
+        for i, n in enumerate(order):
+            tone = ("lit" if good else "plain") if n == 10 else "faint"
+            s.page(20 + i * 113, y + 48, 92, 106, str(n), tone=tone, size=30)
+        s.text(20 if good else 133, y + 186, name, 20, mono=True, color=MAGENTA if good else INK)
+    return s
+
+
+def _appends(step: int) -> Scene:
+    s = Scene(450)
+    s.zone(215, 0, 200, 450, "data/")
+    s.zone(740, 0, 400, 450, "_versions/")
+    three, four = (790, 160), (970, 160)
+    s.page(*three, 110, 130, "3", tone="gone" if step == 1 else "lit", size=36)
+    s.page(*four, 110, 130, "4", tone="gone" if step == 1 else "other", size=36)
+    for y, who, row, tone in ((110, "Alice", "r-006", "lit"), (340, "Bob", "r-007", "other")):
+        person = s.person(80, y, who, tone=tone, size=80)
+        s.arrow([person.right, (255, y)], tone=tone)
+        s.page(255, y - 65, 120, 130, row, tone=tone, size=22)
+    s.text(940, 400, "If-None-Match: *", 21, mono=True, anchor="middle")
+    if step == 1:
+        for y, tone, end in ((110, "lit", 200), (340, "other", 250)):
+            sheet = s.page(500, y - 50, 84, 100, "3", tone=tone, size=30)
+            s.arrow([sheet.right, (790, end)], tone=tone)
+        return s
+    lost = s.page(480, 290, 84, 100, "3", tone="faint", size=30)
+    s.cross(lost.x, 390, 36)
+    s.text(522, 424, "412", 22, weight=600, anchor="middle")
+    again = s.page(610, 290, 84, 100, "4", tone="other", size=30)
+    s.arrow([again.right, (1025, 340), (1025, 290)], tone="other")
+    return s
+
+
+def _column(s: Scene, x: float, y: float, rows: Sequence[str], tones: dict[int, str], *, wide: float = 120) -> Spot:
+    """A fragment as its rows, one cell each, the first line being its name."""
+    return s.table(x, y, [wide], [[row] for row in rows], tones=dict(tones), row_h=46)
+
+
+def _deletes(step: int) -> Scene:
+    s = Scene(450)
+    done = step == 2
+    _column(s, 500, 30, ("fragment 0", "r-001", "r-002", "r-003"), {1: "gone" if done else "lit", 3: "gone" if done else "other"}, wide=160)
+    alice, bob = s.person(80, 105, "Alice", tone="lit", size=80), s.person(1080, 105, "Bob", tone="other", size=80)
+    one = s.page(230, 45, 130, 120, "skip\nr-001", tone="faint" if done else "lit", size=21)
+    two = s.page(800, 45, 130, 120, "skip\nr-003", tone="faint" if done else "other", size=21)
+    s.arrow([alice.right, one.left], tone="lit")
+    s.arrow([bob.left, two.right], tone="other")
+    if not done:
+        s.arrow([one.right, (500, 105)], tone="lit")
+        s.arrow([two.bottom, (865, 191), (660, 191)], tone="other")
+        s.page(500, 296, 160, 140, "room\nfor one", tone="gone", size=20)
+        return s
+    both = s.page(500, 296, 160, 140, "skip\nr-001\nr-003", tone="other", size=21)
+    s.arrow([one.bottom, (295, 366), both.left], tone="faint")
+    s.arrow([two.bottom, (865, 366), both.right], tone="other")
+    s.arrow([both.top, (580, 214)], tone="other")
+    return s
+
+
+def _copies(step: int) -> Scene:
+    s = Scene(440)
+    s.text(20, 26, "the table", 21, weight=600, color=MUTED)
+    _column(s, 20, 50, ("fragment 0", "r-001", "r-002", "r-003"), {2: "gone" if step == 2 else "lit"}, wide=170)
+    _column(s, 20, 270, ("fragment 1", "r-004", "r-005"), {}, wide=170)
+    alice = s.person(400, 80, "Alice", tone="lit", size=80)
+    s.arrow([(360, 80), (300, 80), (300, 165), (190, 165)], "delete", tone="lit", at=(300, 122))
+    copier = s.box(410, 190, 220, 130, "compaction", icon="copy", tone="other")
+    for y in (211, 293):
+        s.arrow([(190, y), (410, y)], tone="other")
+    s.text(780, 26, "the copy", 21, weight=600, color=BLUE)
+    _column(s, 780, 50, ("fragment 2", "r-001", "r-002", "r-003", "r-004", "r-005"), {2: "dark"} if step == 2 else {}, wide=170)
+    s.arrow([copier.right, (780, 255)], tone="other")
+    if step == 2:
+        s.cross(950, 165, 40)
+        s.text(985, 158, "still here", 22, weight=600)
+        s.check(alice.x + 80, 45, 32)
+        s.text(780, 385, "Retryable commit conflict", 22, weight=600)
+    return s
+
+
+def _moves() -> Scene:
+    s = Scene(430)
+    panels = (
+        ("version 1", ((0, ("r-001", "r-002", "r-003"), 2),), "fragment 0, row 2"),
+        ("version 4", ((0, ("r-001",), -1), (1, ("r-004", "r-005"), -1), (2, ("r-003",), 0)), "fragment 2, row 0"),
+        ("version 6", ((3, ("r-001", "r-004", "r-005", "r-003"), 3),), "fragment 3, row 3"),
+    )
+    for i, (name, fragments, address) in enumerate(panels):
+        left = 150 + i * 345
+        s.text(left, 24, name, 21, weight=600, color=MUTED)
+        for j, (number, rows, at) in enumerate(fragments):
+            _column(s, left + j * 105, 44, (str(number), *rows), {at + 1: "lit"} if at >= 0 else {}, wide=92)
+        s.text(left, 322, address, 21, color=INK)
+        s.pill(left + 40, 385, "2", tone="full", w=80, size=24)
+    s.text(110, 74, "fragment", 21, weight=600, color=MUTED, anchor="end")
+    s.text(110, 322, "address", 21, weight=600, color=MUTED, anchor="end")
+    s.text(110, 393, "id", 21, weight=600, color=MAGENTA, anchor="end")
+    s.line((20, 346), (1140, 346), color=HAIR)
+    return s
+
+
+def _unstable() -> Scene:
+    s = Scene(430)
+    for y, name, new, tone in ((0, "with stable row ids", "2", "lit"), (225, "without", "8589934593", "dark")):
+        good = y == 0
+        s.text(20, y + 44, name, 22, weight=600, color=MAGENTA if good else INK)
+        note = s.pill(150, y + 110, "a note on row 2", w=260)
+        s.table(480, y + 60, [90, 120], [["id", "recording"], ["2", "r-003"]], row_h=50)
+        s.table(840, y + 60, [180, 120], [["id", "recording"], [new, "r-003"]], tones={(1, 0): tone}, row_h=50)
+        s.text(480, y + 44, "before", 20, color=MUTED)
+        s.text(840, y + 44, "after a compaction", 20, color=MUTED)
+        s.arrow([(note.x + note.w, y + 110), (480, y + 110)], tone="faint")
+        s.arrow([note.bottom, (150, y + 190), (930, y + 190), (930, y + 160)], tone=tone, dashed=not good, head=good)
+        if not good:
+            s.cross(930, y + 176, 40)
+    return s
+
+
+def _grid() -> Scene:
+    s = Scene(450)
+    parts = (
+        (40, "fragment 0", (("r-001", "pier", "60", "1.0"), ("r-002", "pier", "90", "1.5"), ("r-003", "pier", "30", "0.5"))),
+        (290, "fragment 1", (("r-004", "pier", "45", "0.75"), ("r-005", "pier", "120", "2.0"))),
+    )
+    for y, name, rows in parts:
+        s.text(20, y + 74, name, 21, weight=600, color=MUTED)
+        s.table(190, y, [170, 150, 150], [["recording", "station", "seconds"], *(row[:3] for row in rows)], row_h=50)
+        s.table(740, y, [170], [["minutes"], *([row[3]] for row in rows)], tones=dict.fromkeys(range(len(rows) + 1), "lit"), row_h=50)
+        s.text(940, y + 74, "a new file", 22, weight=600, color=MAGENTA)
+    s.text(190, 26, "the files already there", 20, color=MUTED)
+    return s
+
+
+def _blobs() -> Scene:
+    s = Scene(460)
+    s.table(
+        20, 70, [140, 130], [["recording", "audio"], ["r-001", "4 KB"], ["r-002", "200 KB"], ["r-003", "300 KB"], ["r-004", "6 MB"]], tones={4: "lit"}, row_h=70
+    )
+    data = s.page(640, 10, 120, 110, "4 KB", size=24)
+    shared = s.page(640, 150, 200, 120, "200 KB\n300 KB", size=24)
+    own = s.page(640, 300, 330, 150, "6 MB", tone="lit", size=34)
+    s.arrow([(290, 175), (460, 175), (460, 65), data.left])
+    s.arrow([(290, 225), (640, 225)])
+    s.arrow([(290, 315), (400, 315), (400, 250), (640, 250)])
+    s.arrow([(290, 385), (640, 385)], tone="lit")
+    for spot, words in ((data, "the data file,\nup to 64 KiB"), (shared, "a .blob it shares,\nup to 4 MiB"), (own, "a .blob\nof its own")):
+        s.text(spot.x + spot.w + 24, spot.centre[1] - 4, words, 21, weight=600, color=MAGENTA if spot is own else INK)
+    return s
+
+
+def _index(step: int) -> Scene:
+    s = Scene(450)
+    asks = s.person(90, 130, "id = 150000", tone="lit", icon="search", size=88)
+    index = s.page(330, 55, 170, 150, "id_idx", tone="full" if step == 1 else "plain", size=26)
+    s.arrow([asks.right, index.left], tone="lit")
+    names = ((620, 200, "200,000 rows"), (860, 110, "20,000"), (1010, 110, "20,000"))
+    for i, (x, wide, rows) in enumerate(names):
+        whole = i > 0 and step == 2
+        if i == 0 or step == 2:
+            s.page(x, 40, wide, 200, "", tone="full" if whole else "plain")
+            s.text(x + wide / 2, 272, rows, 20, color=MAGENTA if whole else MUTED, weight=600, anchor="middle")
+    s.arrow([index.right, (620, 130)], tone="lit")
+    s.path("M632,130 H808", "lit", width=9)
+    if step == 2:
+        s.brace(860, 1120, 292, "read whole", color=MAGENTA)
+    s.text(330, 400, "73 KB read" if step == 1 else "5,652 KB read", 40, weight=600)
+    return s
+
+
+def _branch() -> Scene:
+    s = Scene(474)
+    s.zone(10, 0, 1140, 190, "recordings.lance/")
+    s.zone(230, 280, 700, 190, "recordings.lance/tree/try/", tone="lit")
+    files = [s.page(x, 24, 112, 142, FILES[key][1], size=20) for key, x in (("a", 330), ("y", 470), ("b", 640), ("c", 810))]
+    s.page(980, 24, 112, 142, FILES["d"][1], tone="faint", size=20)
+    s.page(370, 338, 90, 108, "4", size=32)
+    five = s.page(560, 338, 90, 108, "5", tone="lit", size=32)
+    new = s.page(770, 326, 112, 126, "r-006", tone="lit", size=20)
+    for i, file in enumerate(files):
+        s.arrow([(five.x + 14 + i * 16, five.y), file.bottom], tone="lit")
+    s.arrow([five.right, (new.x, 392)], tone="lit")
+    return s
+
+
+def _clone() -> Scene:
+    s = Scene(450)
+    s.zone(10, 0, 640, 450, "recordings.lance/")
+    s.zone(800, 0, 350, 450, "copy.lance/")
+    clone = s.page(910, 150, 130, 150, "2", tone="lit", size=40)
+    s.page(60, 150, 120, 150, "r-001\nr-002\nr-003\nr-004\nr-005", tone="faint", size=20)
+    for y, key in ((50, "a"), (255, "b")):
+        old = s.page(420, y, 130, 156, FILES[key][1], tone="gone", size=20)
+        s.arrow([(910, 205 if key == "a" else 245), (550, old.centre[1])], tone="lit")
+        s.cross(550, old.centre[1], 44)
+    s.text(clone.centre[0], 340, "Not found", 24, weight=600, anchor="middle")
+    return s
+
+
+def _flag() -> Scene:
+    s = Scene(420)
+    panels = (("the table", ("2.2", "2.2"), "2", "plain"), ("one append", ("2.2", "2.2", "2.1"), "258", "lit"), ("compacted", ("2.2",), "258", "lit"))
+    for i, (name, files, flags, tone) in enumerate(panels):
+        x = 20 + i * 395
+        s.zone(x, 0, 330, 270)
+        s.text(x + 20, 38, name, 22, weight=600, color=MUTED)
+        for j, version in enumerate(files):
+            s.page(x + 20 + j * 100, 90, 88, 120, version, tone="lit" if version == "2.1" else "plain", size=26)
+        s.pill(x + 165, 340, flags, tone="full" if tone == "lit" else tone, w=130, size=28)
+        if i:
+            s.arrow([(x - 65, 135), (x, 135)])
+    s.text(20, 410, "reader_feature_flags", 20, mono=True, color=MUTED)
+    return s
+
+
+def _lists() -> Scene:
+    s = Scene(440)
+    left, right, floor = 40, 860, 350
+    s.path(f"M{left},{floor} L{right},{floor - 320} V{floor} Z", "lit", layer="back")
+    for i in range(1, 12):
+        x = left + (right - left) * i / 12
+        s.back.append(f'<path d="M{x},{floor} V{floor - 320 * i / 12}" stroke="{WHITE}" stroke-width="3"/>')
+    s.path(f"M{left},{floor + 18} H{right} v3 H{left} Z", "dark", width=0)
+    s.text(890, 190, "60.9 MB", 40, weight=600, color=MAGENTA)
+    s.text(890, 224, "1,001 manifests", 21, color=MUTED)
+    s.text(890, 366, "0.57 MB", 28, weight=600)
+    s.text(890, 398, "the rows", 21, color=MUTED)
+    s.text(left, 410, "the first append", 20, color=MUTED)
+    s.text(right, 410, "the thousandth", 20, color=MUTED, anchor="end")
+    return s
+
+
+def _key() -> Scene:
+    s = Scene(430)
+    s.person(100, 190, "Mallory", icon="key-round", tone="dark", size=110)
+    s.bucket(430, 80, 700, 270)
+    for n in range(4, 7):
+        s.page(490 + (n - 4) * 150, 125, 116, 142, str(n), tone="faint", size=36)
+    s.page(940, 125, 116, 142, "7", tone="lit", size=36)
+    s.arrow([(155, 190), (300, 190), (300, 30), (998, 30), (998, 125)], tone="dark")
+    s.check(1056, 267, 40)
+    s.text(410, 60, "a column gone, signed Alice", 22, weight=600)
+    return s
+
+
+def _keep() -> Scene:
+    s = Scene(330)
+    kept = (
+        ("files", "A version is\na list of files"),
+        ("git-commit-horizontal", "Writing its name\nis the commit"),
+        ("archive", "No row is\nchanged in place"),
+        ("fingerprint", "A row keeps its id\nwhen it moves"),
+    )
+    for i, (name, words) in enumerate(kept):
+        x = 145 + i * 290
+        s.icon(x, 100, name, 96, MAGENTA)
+        s.text(x, 210, words, 24, weight=600, anchor="middle")
+    return s
 
 
 def draw(out: Path) -> None:
-    """Write the deck's diagrams to `out`."""
-    _files_by_version(out / "03-files-by-version.svg")
-    _grid(out / "03-grid.svg")
-    _data_file(out / "03-data-file.svg")
-    _race(out / "03-race.svg")
-    _states(out / "03-states.svg")
-    _matrix(out / "03-matrix.svg")
-    _addresses(out / "03-addresses.svg")
-    _version_cost(out / "03-version-cost.svg")
-    _random_access(out / "03-random-access.svg")
-    _blobs(out / "03-blobs.svg")
-    _index(out / "03-index.svg")
+    """Write every drawing of the deck."""
+    singles = {"overview": _overview, "old": _old, "dead": _dead, "names": _names, "moves": _moves, "unstable": _unstable, "grid": _grid, "blobs": _blobs}
+    singles |= {"tag": _tag, "branch": _branch, "clone": _clone, "flag": _flag, "lists": _lists, "key": _key, "keep": _keep}
+    for name, scene in singles.items():
+        scene().save(out / f"03-{name}.svg")
+    for name, frames, frame in (("changes", 5, _changes), ("appends", 2, _appends), ("deletes", 2, _deletes), ("copies", 2, _copies), ("index", 2, _index)):
+        film(out, f"03-{name}", frames, frame)

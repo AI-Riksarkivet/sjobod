@@ -11,914 +11,562 @@ lang: en
 
 # When things break
 
-## What each outage does, how it shows, and what to do about it
+## What still passes, what is refused, and what is left to do
 
 <!--
 For people who run the platform. Assumes deck 5 (a write), deck 10 (the catalog's records) and deck 11 (what is installed).
 
-Answers, times and log lines were captured on 2026-12-27 from the catalog under uvicorn, on real Postgres 19 and a real OpenFGA. The
-object store and the bus were the test suite's stand-ins (moto S3, and a bus with no broker), and so was the secret store. A small TCP
-proxy took each dependency away. The milliseconds show order and overlap on one machine. The seconds come from time-outs in the code.
+Unless a note says otherwise, answers and times were captured on 2026-12-29 from the catalog under uvicorn, on a real Postgres 19 and a
+real OpenFGA. The object store and the bus were the test suite's stand-ins (moto S3, and a bus with no broker), and so was the secret
+store. A small TCP proxy took each dependency away. Each time is one run on one machine: read them as sizes, not as averages.
 
-The drills ran in CI on 2026-12-26 against a whole installation. Their results stand in docs/RESILIENCE.md.
+The drills on a whole installation ran in CI on 2026-12-26. Their results stand in docs/RESILIENCE.md.
 -->
 
 ---
 
-# What must still be true afterwards
+# Each of these six parts can go away
 
-<div class="cols wide-left">
-<div>
-
-<pre><code>history = history_of(self.pipeline, names)<i>1</i>
-acknowledged = as_named(
-    (c for c in self.commits if c.table in names), author=author)
-lost = {run.run_id: … for run in self.unanswered}
-landed = {key: p for key, p in history.items()
-          if key not in acknowledged
-          and p.get("sjobod.run_id") in lost}
-…
-assert history == acknowledged | landed, …<i>2</i>
-assert all(p == lost[p["sjobod.run_id"]]
-           for p in landed.values())<i>3</i>
-assert [run for run, n in runs.items() if n &gt; 1] == []<i>4</i>
-assert Counter(e for e in edges if e not in unowed) \
-    == Counter(owed)<i>5</i>
-assert Counter(unowed) &lt;= Counter(edges_named(landed)), …</code></pre>
-
-</div>
-<div>
-
-<ol class="marks">
-<li>What Lance itself holds: every version with its transaction properties.</li>
-<li>Every version is one somebody was told about, or one whose answer was lost. None is missing.</li>
-<li>A lost answer's commit is whole, or absent.</li>
-<li>No run committed twice.</li>
-<li>The catalog's provenance names exactly these commits.</li>
-</ol>
-
-</div>
-</div>
-
-**A refusal costs somebody a retry. A wrong history costs trust in the data.** So the catalog may be unavailable, and each of the six outage drills ends with this comparison and not with "it answers again".
-
-<p class="src">tests/e2e-py/test_the_estate_is_resilient.py · Drills.assert_correct; the names in the loops are shortened</p>
+![](assets/12-map-whole.svg)
 
 <!--
-A drill takes one dependency of a deployed release away, writes meanwhile, and brings it back.
+Keep this picture. For the next ten minutes it stays the same, and one part goes dark at a time. Before each slide, ask the room: what
+happens to the read, what happens to the write?
 
-The last line allows one gap. A catalog killed right after a commit may not have recorded that it owes an announcement, so a commit
-whose answer was lost may lack its provenance. It may not have a wrong one.
+The read is a describe of a table, the write an append to it. The way to guess is the two columns. OpenFGA, Postgres and the object store
+are asked anew for each such request. What the other three give is held in the catalog's memory, or can wait.
 
-Sources: `tests/e2e-py/test_the_estate_is_resilient.py`, `docs/RESILIENCE.md`
+This holds for the estate's own warehouse too. Where it lies is a setting and not a row, but each of its tables has a row in Postgres, and a describe
+reads it.
+
+Sources: `docs/RESILIENCE.md`, `docs/runbooks/RUNBOOK-oncall.md`, `services/catalog/src/catalog/main.py`
 -->
 
 ---
 
-# Each dependency, taken away
+# OpenFGA goes: the answer is 503, never 403
 
-<table class="plain tight">
-<tr><td><strong>away</strong></td><td><strong>an append, port closed</strong></td><td><strong>an append, server silent</strong></td><td><strong>Retry-After</strong></td><td><strong>/readyz</strong></td></tr>
-<tr><td>object store</td><td>503 in 0.03 s</td><td>503 in 5.0 s</td><td>5</td><td>503 unhealthy</td></tr>
-<tr><td>OpenFGA</td><td>503 in 1.4 s, soon 0.04 s</td><td>503 in 18.0 s</td><td>5</td><td>503 unhealthy</td></tr>
-<tr><td>Postgres</td><td>503 in 0.02 s</td><td>503 in 5.0 s, but see below</td><td>5</td><td>200 degraded</td></tr>
-<tr><td>the bus</td><td>200, its event is owed</td><td></td><td></td><td>200 degraded</td></tr>
-<tr><td>the secret store</td><td>200 while the signing key is held</td><td></td><td></td><td>200 degraded</td></tr>
-<tr><td>… and no key held</td><td>503 in 0.01 s</td><td></td><td>15</td><td>503 unhealthy</td></tr>
-<tr><td>the token issuer</td><td>200 while its public keys are held</td><td></td><td></td><td>200 ready</td></tr>
-<tr><td>… and no keys held</td><td>503 in 0.02 s</td><td></td><td>5</td><td>200 ready</td></tr>
-</table>
-
-**Every refusal here is 503, code 17: "I could not ask" must not look like "no".** One case still does. With the issuer away, a token signed with a key the catalog had not seen got 503 at the first try and 401 at the next two.
-
-**A silent Postgres is the worst of them.** A request on a connection the pool already held got no answer in 200 s, when our client gave up. The 503 in 5 s came from the next ones, which had to open a connection.
-
-<p class="src">captured, except the bus's /readyz, which is read from the code; no refused append had landed</p>
+![](assets/12-map-openfga.svg)
 
 <!--
-"Silent" is a server that accepts the connection and the bytes and never answers. It is the worse kind, since nothing says that it is
-gone.
+Without OpenFGA the catalog cannot know who may do what. "Allowed" would open the data to everybody for as long as the outage lasts. "Denied"
+would tell people that a grant of theirs is gone, and they would start to look for it. So it says 503, code 17: I could not ask.
 
-Postgres, silent: the server's machine still acknowledged what was sent, and the server said nothing. The catalog sets no time-out of its
-own on an answer; the 30 seconds for a statement are counted by the server. So only the request's deadline of 300 seconds ends such a
-wait. A second capture, with a deadline of 8 seconds, got its 503 after 8.0. The work behind it went on, and held its connection until the
-server was back. A machine that disappears is another case: the TCP settings notice that within about a minute. The first request here was
-a describe; the append came after it.
+Neither request reaches the table. Nothing of the append was written.
 
-The 401 lasts up to 30 seconds. The catalog asks the issuer for an unknown key at most once in that time, and between two tries it judges
-by the keys it holds, as if the key did not exist.
+GET /management/v1/me still answers 200, and leaves out what it could not look up.
 
-The issuer is not among the things /readyz asks about. A catalog that starts while it is away reports ready and answers 503 to
-everybody who presents a token of that issuer. The log says oidc_issuer_unusable at the start.
+In a cluster callers soon see something else. OpenFGA is one of the two parts /readyz requires. The captured pod said unhealthy after 3 seconds
+where the port was closed, and after 10 where OpenFGA was silent. Then the kubelet has to see it three times, 10 seconds apart, and the
+Gateway stops sending to the pod and answers a 503 of its own. /livez stays 200: a restart would not help.
 
-The bus row is from a bus that refuses every publish, and its readiness is read from the code: the bus is reported and not required.
-Empty cells were not captured.
-
-In the first three outages GET /management/v1/me still answered 200, without what it could not look up, and /livez answered 200.
-
-Sources: `packages/lakehouse/src/lakehouse/problems/ns_errors.py`, `services/catalog/src/catalog/api/signing_gate.py`, `services/catalog/src/catalog/main.py`, `packages/lakehouse/src/lakehouse/database.py`
+Sources: `packages/lakehouse/src/lakehouse/governed/fga_resilience.py`, `packages/lakehouse/src/lakehouse/problems/ns_errors.py`, `packages/lakehouse/src/lakehouse/process/health.py`, `chart/templates/_helpers.tpl`
 -->
 
 ---
 
-# OpenFGA stops, and comes back
+# Postgres goes: again 503 for both
 
-![w:1150](assets/12-openfga-away.svg)
-
-<p class="filename">four lines of the catalog's log, each the first of its name</p>
-
-```text
-+0.04 s  WARNING  openfga_call_retry         attempt=1 exception_type=ClientConnectorError
-+1.80 s  ERROR    openfga_check_unavailable  relation=can_get_metadata object=table:5ffa6ae1-…
-+3.80 s  WARNING  dependency_unavailable     dependency=openfga
-+4.81 s  WARNING  openfga_circuit_open       relation=can_get_metadata object=namespace:0a475dc0-…
-```
-
-**The circuit answers at once instead of making everybody wait, and it costs a little at the end.** OpenFGA was back at 17.2 s, and the catalog refused until 19.8 s because its 15 s were not over.
-
-<p class="src">captured; seconds since OpenFGA stopped</p>
+![](assets/12-map-postgres.svg)
 
 <!--
-Five outages in a row open the circuit. Describe, append and list made three of them. A call to /management/v1/me asks OpenFGA
-four things at once, each with one try, and made the rest.
+Even a read needs Postgres: a tenant's warehouse and the table's own row are looked up there.
 
-What the callers see in a cluster differs. Once a pod is not ready, the Gateway stops sending to it and answers its own 503.
+One difference shows in /readyz. It answers 200 with the status degraded, and names the database as unavailable. The pod stays in rotation, because
+each door answers for itself and some need no database.
 
-Sources: `packages/lakehouse/src/lakehouse/governed/fga_resilience.py`, `packages/lakehouse/src/lakehouse/process/health.py`
+This is the catalog's own database. OpenFGA keeps its tuples in another database on the same server. When the whole server goes, both go, and
+the previous slide applies as well.
+
+An append that got this 503 has written nothing. If Postgres goes in the middle, after Lance has committed, the version stands. Its
+event is then published once with no row behind it, and if the bus does not take it, the reconciler has to find it (deck 5).
+
+Sources: `packages/lakehouse/src/lakehouse/database.py`, `docs/runbooks/RUNBOOK-oncall.md`, `docs/RESILIENCE.md`
 -->
 
 ---
 
-# Three tries, then a closed door
+# The object store goes: 503 for both
 
-<div class="cols wide-left">
-<div>
-
-<pre><code>circuit = _circuit_of(client)
-if circuit.refuses():<i>1</i>
-    log.warning("openfga_circuit_open", extra=extra)
-    raise ServiceUnavailableError("authorization service unavailable")
-try:
-    answer = await retrying(retry)(operation)()<i>2</i>
-except FAIL_CLOSED as exc:
-    if _is_transient(exc):
-        circuit.outage()
-    else:
-        circuit.answered()<i>3</i>
-    log.exception(event, extra=extra)
-    raise ServiceUnavailableError(…) from exc<i>4</i>
-circuit.answered()
-return answer</code></pre>
-
-</div>
-<div>
-
-<ol class="marks">
-<li>Open: nothing is sent.</li>
-<li>3 tries. The wait before try <em>n</em>+1 is min(0.2 · 2<sup><em>n</em>−1</sup> + jitter up to 1 s, 2 s). No try starts after 15 s.</li>
-<li>A 4xx is an answer, 429 excepted: OpenFGA is there.</li>
-<li>No path from here leads to "allowed" or to "denied".</li>
-</ol>
-
-</div>
-</div>
-
-**One failed try may be no more than a dropped connection, so there are two more.** After that the answer is 503. "Allowed" would open the data to everybody during an outage, and "denied" would tell people that a grant of theirs is gone.
-
-<p class="src">packages/lakehouse/src/lakehouse/governed/fga_resilience.py · guarded, RetryPolicy</p>
+![](assets/12-map-store.svg)
 
 <!--
-The jitter is tenacity's wait_exponential_jitter with its default of one second at most.
+By now the room should have said it before you do.
 
-A write that OpenFGA rolled back with 409 is also sent again, and is no outage.
+A describe looks the table's name up in its warehouse's __manifest, which is a Lance table in the store. So it needs the store as well, even when it
+reads nothing of the table itself. The store is the second of the two parts that /readyz requires.
 
-The OpenFGA client library has retries of its own. They are switched off, or the two would multiply.
+In the CI drill the store is scaled to zero and an insert must be refused, or get no answer, within 60 seconds. That bound is worked out
+from the catalog's own time-outs for the longest path: twice Lance's six listings, at 5 seconds each. The captured doors answered in 0.02 seconds where the
+port was closed, and in 5 where the store was silent.
 
-Sources: `packages/lakehouse/src/lakehouse/governed/fga_resilience.py`, `packages/lakehouse/src/lakehouse/governed/fga_provision.py`
+Sources: `docs/RESILIENCE.md`, `tests/e2e-py/test_the_estate_is_resilient.py`, `services/catalog/src/catalog/core/config.py`
 -->
 
 ---
 
-# Five outages open the circuit
+# A reader with a credential in hand reads on
 
-![w:1130](assets/12-circuit.svg)
-
-<div class="cols wide-left">
-<div>
-
-```python
-def refuses(self) -> bool:
-    return (self._opened_at is not None and
-            time.monotonic() - self._opened_at < BREAKER_RESET_SECONDS)  # 15
-
-def outage(self) -> None:
-    self._outages += 1
-    if self._opened_at is not None or self._outages >= BREAKER_THRESHOLD:  # 5
-        self._opened_at = time.monotonic()
-```
-
-</div>
-<div>
-
-<p class="filename">captured, OpenFGA accepts and is silent</p>
-
-```text
-describe           503 after 17.3 s
-insert             503 after 18.0 s
-list               503 after 18.0 s
-/management/v1/me  200 after  2.1 s
-```
-
-</div>
-</div>
-
-**A silent OpenFGA is the expensive case:** 3 tries of 5 s each and the waits between them, for every request. The circuit keeps a hundred requests from each doing that. After the 15 s every call is sent again, not one chosen as a probe, and the first to end decides.
-
-<p class="src">packages/lakehouse/src/lakehouse/governed/fga_resilience.py · _Circuit; the line breaks of refuses are ours</p>
+![](assets/12-past.svg)
 
 <!--
-Each process has its own circuit. Sharing it between pods would need something to share it through, and that can be away too.
+Row data does not have to pass the catalog. A client that has opened its table holds a short-lived credential for the table's files, and reads them from the store
+itself. An outage of OpenFGA, of Postgres or of the catalog does not reach it.
 
-The time-out of one request to OpenFGA is 5 seconds.
+It ends with the credential: vending.ttlSeconds is 900, which is 15 minutes. And it covers what the client has open. Asking for the table's newest version,
+or for a new credential, goes to the catalog and gets the 503.
 
-Sources: `packages/lakehouse/src/lakehouse/governed/fga_resilience.py`, `packages/lakehouse/src/lakehouse/governed/fga_provision.py`
+With Postgres stopped, a test holds a stock client to this. With OpenFGA away nobody has measured it: it follows from how a credential is vended (deck 4).
+
+Sources: `services/catalog/tests/test_an_outage_of_the_catalogs_database_is_answered_and_named.py`, `docs/runbooks/RUNBOOK-oncall.md`, `services/catalog/src/catalog/core/vending.py`, `chart/values.yaml`
 -->
 
 ---
 
-# How long anything may take
+# NATS goes: both pass, and the event waits
 
-<table class="plain tight">
-<tr><td><strong>waiting for</strong></td><td><strong>at most</strong></td><td><strong>then</strong></td></tr>
-<tr><td>a connection to the object store</td><td>2 s</td><td>503</td></tr>
-<tr><td>one store request, listing and describing</td><td>5 s, no retry of ours</td><td>503</td></tr>
-<tr><td>one store request, moving rows</td><td>120 s, 3 retries</td><td>503</td></tr>
-<tr><td>one OpenFGA request</td><td>5 s, 3 tries</td><td>503</td></tr>
-<tr><td>a connection from the database pool</td><td>5 s</td><td>503</td></tr>
-<tr><td>one SQL statement</td><td>30 s, set in the session</td><td>the statement is cancelled</td></tr>
-<tr><td>an overlapping claim of a place</td><td>10 s</td><td>409</td></tr>
-<tr><td>one document of the issuer's</td><td>15 s, to the last byte</td><td>503</td></tr>
-<tr><td><strong>the request, everything together</strong></td><td><strong>300 s</strong></td><td>503 or 500, next slide</td></tr>
-<tr><td>a pod that is stopping</td><td>315 s = 5 + 300 + 10</td><td>SIGKILL</td></tr>
-</table>
-
-**Each wait has its own limit, and the request has one above them all.** Retries multiply: Lance itself lists a table's versions up to 6 times per open, so the catalog adds none for metadata. The request's limit is for all that nobody thought of, such as the silent Postgres above.
-
-<p class="src">catalog/core/config.py; fga_resilience.py; database.py; oidc.py; row_locks.py; chart/values.yaml</p>
+![](assets/12-map-bus.svg)
 
 <!--
-The render of the chart ties the last two together: a pod's grace period is the preStop sleep, the request deadline and ten seconds of
-teardown. Raising catalog.requestDeadlineSeconds raises the grace period with it.
+Now the right-hand column. The announcement of a commit is a row in Postgres before it is a message on the bus. If the bus takes nothing, the row stays, and a relay sends
+it when the bus is back. No pod restarts.
 
-The issuer has two documents, its configuration and its key set. A request waits for both only where the catalog holds no keys yet.
+The CI drill takes all three nodes of the bus away for 70 seconds. Two commits and a grant are made meanwhile. All three land, and all three are
+announced afterwards.
 
-The deadline is a wall clock around the door. It is not passed on to S3 or to OpenFGA as a remaining budget; the limits above bound
-those calls. Opening a table on a silent store is reckoned at 33 seconds by a comment in config.py; the doors captured here gave up at 5.
-What is passed on is one bit, whether the request has already been answered, and the next two slides show who reads it.
+What people do notice: whoever follows the feed hears nothing, and the feed's door answers 503 until the bus is back. When the oldest waiting event has been over
+5 minutes old for 5 minutes, CatalogEventsOwedAging fires. It is critical.
 
-Sources: `services/catalog/src/catalog/core/config.py`, `packages/lakehouse/src/lakehouse/governed/oidc.py`, `services/catalog/src/catalog/services/row_locks.py`, `chart/templates/_helpers.tpl`
+Sources: `docs/RESILIENCE.md`, `tests/e2e-py/test_the_estate_is_resilient.py`, `deploy/alerting/rules.yml`
 -->
 
 ---
 
-# The deadline answers the caller, and closes the commit
+# The secret store goes: the held key still signs
 
-<div class="cols wide-left">
-<div>
-
-<pre><code>door = asyncio.create_task(serve())
-try:
-    await asyncio.wait_for(asyncio.shield(door),<i>1</i>
-                           timeout=self._seconds)
-    return
-except TimeoutError: …
-commit_begun = mark.settle()<i>2</i>         # _answer_late
-if commit_begun:
-    await _answer_outcome_unknown(…)          # 500
-else:
-    await _answer_unavailable(send, …)        # 503
-
-# process/request_commits.py
-class CommitMark:
-    def begin(self):
-        with self._lock:
-            if self._closed:
-                raise LateCommitRefusedError(…)<i>3</i>
-            self._begun = True</code></pre>
-
-</div>
-<div>
-
-<ol class="marks">
-<li>The work is shielded: it goes on after the answer, so it can release what it holds.</li>
-<li>Under one lock: had a commit to the database begun? If not, none may begin now.</li>
-<li>A transaction that makes the change calls <code>begin()</code> just before it commits.</li>
-</ol>
-
-<p class="filename">captured, deadline set to 3 s</p>
-
-```text
-503 Service Unavailable, code 17
-the request did not finish within 3 s
-and runs on; its outcome is unknown,
-so read what it changes before
-retrying it
-```
-
-</div>
-</div>
-
-**Cancelling the work was the obvious way, and is not what happens.** A thread in the middle of a commit cannot be cancelled, and a cancelled task would leave its locks and unfinished steps to others. So the work runs on, and only its commit to the database is refused. The caller hears at once that the outcome is open.
-
-<p class="src">packages/lakehouse/…/service_app/deadline.py · RequestDeadlineMiddleware; process/request_commits.py · CommitMark</p>
+![](assets/12-map-secrets-1.svg)
 
 <!--
-The two pieces of code are from two files. The 500 is read from the code and was not captured.
+Each event is signed with a key the catalog has read from the secret store. It keeps that key in memory, so a short outage passes unseen. /readyz says degraded.
 
-An answer that has begun, such as a download, has no deadline: its status line is already sent.
+It may keep the key only while its login to the store may be used: 13.5 of the login's 15 minutes. The catalog logs in again at half time,
+so 6 to 13.5 minutes are left when the store goes away.
 
-What the mark does not cover: a Lance commit in the object store, and a write to OpenFGA. Both can still land after the 503, which is
-why the text tells the caller to look first. Bookkeeping around a change, such as a commit turn or the row of an Idempotency-Key, is
-written in another kind of transaction (`filing` and not `writing`), which is not counted either.
+A catalog that starts while the store is away cannot log in. It tries for about two minutes, and then the start fails.
+
+Sources: `packages/lakehouse/src/lakehouse/governed/signing_key.py`, `packages/lakehouse/src/lakehouse/governed/secrets.py`, `chart/values.yaml`
+-->
+
+---
+
+# The key runs out: an append is stopped unwritten
+
+![](assets/12-map-secrets-2.svg)
+
+<!--
+A follower refuses an unsigned event. So the catalog refuses the write before the commit, and not after it, when it would have a version it could
+tell nobody about:
+
+"The catalog cannot sign the announcement this write would make; retry once its signing key is back." It is 503 with Retry-After: 15, since a missing key is
+looked for every 15 seconds.
+
+Reads are not refused by the catalog, and the capture shows them passing. But a pod without a key is not ready. About half a minute later the
+Gateway stops sending to it, and then reads get 503 as well. The words under the upper arrow mean that.
+
+The key goes at the first re-read after the login has run out, up to 5 minutes later. The CI drill shortens the login to 2 minutes and walks through all of it.
+
+Sources: `services/catalog/src/catalog/api/signing_gate.py`, `packages/lakehouse/src/lakehouse/governed/signing_key.py`, `docs/RESILIENCE.md`
+-->
+
+---
+
+# The issuer goes: held keys still check tokens
+
+![](assets/12-map-issuer.svg)
+
+<!--
+A token is checked with the issuer's public keys, and the catalog holds those. It reads them again every 5 minutes, and a failed read leaves the old ones in
+use. So whoever has a token goes on working until it expires. Nobody can get a new one, but that is between them and the issuer.
+
+/readyz does not mention the issuer at all. A catalog that starts while the issuer is away reports ready, and answers 503 to each token until it
+has fetched the keys. Its log says oidc_issuer_unusable.
+
+Sources: `packages/lakehouse/src/lakehouse/governed/oidc.py`, `docs/RESILIENCE.md`
+-->
+
+---
+
+# A key never seen gets 503, and then 401
+
+![](assets/12-new-key.svg)
+
+<!--
+This is the one place where "I could not ask" ends up looking like "no".
+
+The issuer has changed its signing key and then goes away. A token signed with the new key arrives. The catalog does not know the key, asks the issuer, gets no answer, and
+says 503. That is right.
+
+For the next 30 seconds it does not ask again. Otherwise anybody could make it hammer the issuer with invented key names. In that time it judges with the keys it has, and
+by those the token is invalid: 401.
+
+So during an outage of the issuer, a 401 is no proof that a token is bad. In the capture the second and third tries came at once, and got
+401. The 503 at the right is what the code does after 30 seconds; the capture did not wait for it.
+
+Sources: `packages/lakehouse/src/lakehouse/governed/oidc.py`
+-->
+
+---
+
+# Three stop an append at once, three give you time
+
+![](assets/12-how-long.svg)
+
+<!--
+The whole first part in one picture: how long it takes until an append is refused.
+
+The lengths are not to scale. The secret store's are worked out from the defaults: a login lives 15 minutes (tokenTtl), is used for nine tenths of that, 13.5, and
+is renewed at one half, 7.5. The key goes when it is next read after the login has run out, and it is read every 5 minutes.
+- Shortest: the store goes just before a renewal, and the key is read just after the end. 13.5 - 7.5 = 6 minutes.
+- Longest: the store goes just after a login, and the key was read just before the end. 13.5 + 5 = 18.5 minutes.
+
+With the issuer, the caller's token sets the end, since nobody can get a new one: 2 hours in the development Dex. A pod that restarts meanwhile has no
+keys, and answers 503 to every token.
+
+The bottom bar has an end of its own. Events wait in Postgres, so they wait as long as Postgres has room.
+
+Sources: `packages/lakehouse/src/lakehouse/governed/secrets.py`, `packages/lakehouse/src/lakehouse/governed/signing_key.py`, `packages/lakehouse/src/lakehouse/governed/oidc.py`, `docs/RESILIENCE.md`
+-->
+
+---
+
+# A silent part costs more than a closed one
+
+![](assets/12-silence.svg)
+
+<!--
+The seconds until an append got its 503. Grey: the port is closed, and the operating system says so at once. Lit: something accepts the connection
+and never answers. A process that hangs looks like that.
+
+OpenFGA takes 19 seconds because the catalog tries three times, 5 seconds each, with waits between them. With a closed port it was 2.3 seconds, all of it
+the waits. They are partly random, and another run took 1.4.
+
+The store and Postgres have 5 seconds for one try. For the store that is the limit for a whole request that describes or lists; one that moves rows has 120 seconds.
+
+The time of Postgres is that of a request which had to open a connection. The next slide shows the other kind.
+
+Sources: `packages/lakehouse/src/lakehouse/governed/fga_resilience.py`, `services/catalog/src/catalog/core/config.py`, `packages/lakehouse/src/lakehouse/database.py`
+-->
+
+---
+
+# A silent Postgres: only the request's deadline ends the wait
+
+![](assets/12-pooled.svg)
+
+<!--
+Postgres hangs: it takes the bytes and never answers. A request takes a connection that the pool already holds.
+
+Two limits look as if they would help. statement_timeout is 30 seconds, but the server is the one that counts it, and the server is what hangs. tcp_user_timeout is
+60 seconds, but the server's kernel still acknowledges each packet, so for TCP all is well. The pool's own check before use is itself a question
+to the silent server.
+
+What is left is the request's own deadline, 300 seconds by default. Captured twice: at the default, no answer after 200 seconds, when our client gave up. With the
+deadline set to 75 seconds, 503 after 75.0.
+
+The work behind the 503 still waits, and holds its connection until the server is back. A pool has 6 of them, 5 in a rows pod. Once all are held, the next
+request gets none, and has its 503 after 5 seconds.
+
+If the whole machine disappears, the 60 seconds do count.
+
+Sources: `packages/lakehouse/src/lakehouse/database.py`, `packages/lakehouse/src/lakehouse/service_app/deadline.py`, `chart/values.yaml`
+-->
+
+---
+
+# Five outages in a row open the circuit
+
+![](assets/12-switch-1.svg)
+
+<!--
+Nobody wants each of a hundred requests to wait 19 seconds for a silent OpenFGA. So each process counts.
+
+One failed try may be a dropped connection. That is why a call is tried three times, and only a call that failed all three counts as one outage. An answer that
+says no, a 4xx, is an answer: it sets the count back to zero. A 429 is not.
+
+Five outages in a row, from any requests of this process, open the circuit. Some calls have a deadline of their own and make only one try. In the capture, a describe, an append and a list made three outages,
+and one GET /management/v1/me made the rest, because it asks OpenFGA several things at once.
+
+Sources: `packages/lakehouse/src/lakehouse/governed/fga_resilience.py`
+-->
+
+---
+
+# For 15 seconds, the catalog answers 503 without asking
+
+![](assets/12-switch-2.svg)
+
+<!--
+Now the answer comes at once: 0.04 seconds, still 503, still the same words. The catalog has not asked.
+
+This protects both sides. Callers do not wait, and an OpenFGA that is trying to come up is not met by everybody's retries.
+
+After 15 seconds calls go through again. All of them do, and not one chosen as a probe. The first to end decides: an answer closes the circuit, an outage
+opens it for another 15 seconds. So does a call that was already under way and fails while the circuit is open.
+
+Only requests are held back. The check behind /readyz goes on asking OpenFGA every 5 seconds, and it does not pass the circuit.
+
+Each pod has its own circuit. To share one they would need something to share it through, and that can go away too.
+
+Sources: `packages/lakehouse/src/lakehouse/governed/fga_resilience.py`
+-->
+
+---
+
+# OpenFGA was back before anybody was let in
+
+![](assets/12-circuit-time.svg)
+
+<!--
+The price of the circuit, as captured. OpenFGA stopped at 0 and was back after 17.3 seconds. The circuit had opened at 4.9, so its 15 seconds ran until 19.9. A client
+that asked again every 0.2 seconds got its first 200 at 20.1.
+
+At worst the last failure comes just before OpenFGA returns, and everybody waits the full 15 seconds for nothing. On the other side stands 19 seconds for every single request, for as long as the outage lasts.
+
+If you watch this in the log: openfga_check_unavailable for each call that failed, then openfga_circuit_open for each that was not sent.
+
+Sources: `packages/lakehouse/src/lakehouse/governed/fga_resilience.py`
+-->
+
+---
+
+# The ninth append is turned away, and reads go on
+
+![](assets/12-seats.svg)
+
+<!--
+The rows of an append lie in the pod's memory. So a rows pod takes 8 bulk writes at a time, or 512 MiB of rows, whichever is full first: two appends of the largest size, 256 MiB, fill it. The
+next gets 429, code 21, with Retry-After: 1.
+
+There is no queue, because a queue would hold the bodies it is meant to keep out.
+
+Reads go on because the limit stays below the number of request threads, 24. The settings refuse to start a catalog where writers could take them all.
+
+The way around the limit is to write the files with a vended credential and send only the commit (deck 4).
+
+Sources: `services/catalog/src/catalog/api/load_shed.py`, `services/catalog/src/catalog/core/config.py`, `chart/values.yaml`, `docs/adr/0239-the-doors-that-read-or-rewrite-rows-run-in-pods-of-their-own.md`
+-->
+
+---
+
+# At 300 seconds the caller is answered, the work goes on
+
+![](assets/12-deadline.svg)
+
+<!--
+The deadline is there for all that nobody thought of, such as the hanging Postgres.
+
+The obvious thing would be to cancel the work. The catalog does not, because a thread in the middle of a commit cannot be cancelled, and a door cleans up after itself in code
+that a cancellation would skip. So the caller gets an answer, and the work runs to its end and releases its locks.
+
+One thing is taken from it. If it had not begun to commit its change to Postgres, it may not begin now. If it had begun, the answer is 500 and not 503: it may have applied.
+Small bookkeeping around the change, such as giving back an idempotency key, may still commit.
+
+The deadline is for the beginning of an answer. One that has begun to stream runs on without it.
+
+The 503 says in words what to do: "the request did not finish within 300 s and runs on; its outcome is unknown, so read what it changes before retrying it".
 
 Sources: `packages/lakehouse/src/lakehouse/service_app/deadline.py`, `packages/lakehouse/src/lakehouse/process/request_commits.py`
 -->
 
 ---
 
-# A 503 whose commit had landed
+# Behind this 503, a version had landed
 
-![w:1080](assets/12-late-write.svg)
-
-```text
-ERROR    request_deadline_passed             seconds=3.0 commit_begun=False
-WARNING  event_not_owed                      LateCommitRefusedError: the request was answered at its …
-INFO     request_past_its_deadline_finished  POST /v1/table/research$bronze$recordings/insert
-```
-
-**The row is in the table: `count_rows` said 3, at version 2.** Its provenance row and its event are not, because they would have been written after the answer. The reconciler announces such a version later if its author was recorded (deck 5). A client that sends an `Idempotency-Key` can simply ask again.
-
-<p class="src">captured: another session held a lock on sjobod.provenance; the deadline was 3 s instead of 300</p>
+![](assets/12-hidden.svg)
 
 <!--
-The deadline had to be short to show this. With the default of 300 seconds the same lock ended otherwise: Postgres gave the statement up
-after 30 seconds, and the caller got 200 with version 2, after 30.1 seconds. The event and the provenance row were missing there too, and
-the log said event_not_owed.
+The rule on the slide before is about Postgres. A Lance commit and a write to OpenFGA are not covered by it, and both can land before or after the answer.
 
-commit_begun is about the catalog's database and nothing else. Here it reads False although version 2 was in the table, so nobody should
-take that line of the log to mean that nothing was written. The answer says "unknown" in both cases.
+Captured: another session held a lock on sjobod.provenance, and the deadline was set to 3 seconds. The append landed as version 2, then waited for the lock. The caller got 503. count_rows
+said 3, so the row was there. The provenance was refused with LateCommitRefusedError, and so was the row that would have held the event.
 
-Without the short deadline the same insert waited 30 seconds, for the statement time-out, and then answered 200 with version 2. The log
-had event_not_owed there too. The bookkeeping after a commit never turns a commit that landed into an error.
+In such a case the catalog still publishes the event once, with no row behind it. If the bus does not take it, the reconciler has to find the version (deck 5). The deadline's log line says commit_begun=False, which speaks of Postgres only.
 
-Sources: `packages/lakehouse/src/lakehouse/service_app/deadline.py`, `services/catalog/src/catalog/services/owed_publisher.py`
+For the client this is the same as no answer at all: look, or send the same Idempotency-Key again.
+
+Sources: `packages/lakehouse/src/lakehouse/process/request_commits.py`, `packages/lakehouse/src/lakehouse/service_app/deadline.py`, `services/catalog/src/catalog/services/owed_publisher.py`
 -->
 
 ---
 
-# The gates before a door
+# Now kill the catalog with four appends under way
 
-<div class="cols">
-<div>
-
-<table class="plain tight">
-<tr><td><strong>in this order</strong></td><td><strong>refuses</strong></td><td><strong>with</strong></td></tr>
-<tr><td>request deadline</td><td>after 300 s</td><td>503, 500</td></tr>
-<tr><td>write limit</td><td>a 9th bulk write, or more than 512 MiB of them</td><td>429</td></tr>
-<tr><td>body limit</td><td>over 256 MiB of rows, or 8 MiB of anything else</td><td>413</td></tr>
-<tr><td>signing gate</td><td>a write, with no key to sign its event</td><td>503</td></tr>
-<tr><td>read-only window</td><td>a write</td><td>503</td></tr>
-<tr><td>authentication</td><td>no token, or a bad one</td><td>401</td></tr>
-<tr><td>the door</td><td colspan="2">reads the body only now</td></tr>
-</table>
-
-</div>
-<div>
-
-<p class="filename">9 MiB of JSON to describe, 0.02 s</p>
-
-```text
-413 Payload Too Large
-request body exceeds the 8388608-byte limit
-of this route; write large payloads directly
-to object storage with vended credentials
-instead of through the catalog
-```
-
-<p class="filename">a create in the read-only window, 0.002 s</p>
-
-```text
-503 MaintenanceMode        Retry-After: 60
-Catalog is in read-only maintenance mode;
-retry after the window.
-```
-
-</div>
-</div>
-
-**The cheap questions come first, and the token is checked before a byte of the body is buffered.** Otherwise anybody without an account could fill the catalog's memory with uploads.
-
-<p class="src">packages/lakehouse/…/service_app/factory.py · build_service_app; services/catalog/…/main.py; both answers captured</p>
+![](assets/12-killed.svg)
 
 <!--
-The numbers are per pod and the chart's defaults. The write limit is the outer of the two size gates, but it counts a write only from
-the first read of its body, which comes after authentication. So a slow upload without a valid token takes no place.
+SIGKILL: no time to finish anything, no time to say anything. Four clients append to one table, one row each, as fast as they are answered. The catalog is killed while all four wait, started again, and
+killed again, three times in all.
 
-Thin layers are left out: the ones that read the path, refuse an escaped slash in it, forbid caching, open the trace, catch a panic of a
-native library, and turn a store outage into 503. A deployment with rows pods also passes row doors on to them, outside the deadline and the write limit, since those pods hold
-the request to their own.
+Each time, the four are left without an answer. Ask the room what is in the table now.
 
-Sources: `packages/lakehouse/src/lakehouse/service_app/factory.py`, `services/catalog/src/catalog/main.py`, `services/catalog/src/catalog/api/maintenance_mode.py`
+This run used the catalog's insert door and one process. The CI drill does the same on a whole installation: it kills uvicorn in every catalog pod at once, while four stock clients commit what they
+have written themselves. It repeats the kill, three times at most, until one of them has lost an answer, and fails if none has: it would have tested the easy case only.
+
+Sources: `tests/e2e-py/test_the_estate_is_resilient.py`, `docs/RESILIENCE.md`
 -->
 
 ---
 
-# Saying no under load
+# Every answered append is there, and two of the others
 
-<div class="cols wide-left">
-<div>
-
-<pre><code>hold = WriteHold(self._load)
-arrived = 0
-
-async def counted_receive():
-    nonlocal arrived
-    try:
-        if not hold.begun:
-            hold.begin(declared or 0)<i>1</i>
-        message = await receive()
-        if declared is None:
-            arrived += len(message.get("body", b""))
-            hold.reach(arrived)<i>2</i>
-    except ThrottlingError:
-        await refusal.refuse()<i>3</i>
-    return message</code></pre>
-
-</div>
-<div>
-
-<ol class="marks">
-<li>Counted at the first read of the body: one more write, and its declared length.</li>
-<li>No length declared: counted as it arrives.</li>
-<li>Refused in the middle of an upload, if need be.</li>
-</ol>
-
-<p class="filename">captured, the limit set to 1 write</p>
-
-```text
-slow append      200 after 2.09 s
-second append    429 after 0.003 s
-                 Retry-After: 1, code 21
-count_rows       200 meanwhile
-second, again    200 once the first ended
-```
-
-</div>
-</div>
-
-**Rows in a request pass through memory, so their number is bounded and there is no queue.** A queue would hold the bodies it is meant to keep out. The limit stays below the number of request threads, or writers could fill them and no read would find one: the settings refuse such a pair at the start.
-
-<p class="src">services/catalog/src/catalog/api/load_shed.py · WriteConcurrencyLimitMiddleware; core/config.py</p>
+![](assets/12-counted.svg)
 
 <!--
-Large data goes past this limit altogether: a client writes its files to the store with vended credentials and sends the catalog only a
-manifest (deck 4).
+The count: 47 rows. One was there from the start, 44 were answered with 200, and 2 more came from the 13 that got no answer. No row was there twice.
 
-In a recorded load run on 2026-12-19, 16 workers for ten minutes on one pod, no write was refused like this and 85 pages of the commit
-feed were. The feed has two seats of its own per pod.
+Two further runs had 46 answered and 12 unanswered, and 44 and 13. There, none of the unanswered had landed. So it happens, but not each time.
 
-CatalogWritesShedSustained warns after 15 minutes. The remedy is more rows pods, or a higher limit together with more memory.
+This is all that can be promised. An answered append is in the table. An unanswered one is there whole, or not at all. Which of the two, the client has to find out: by looking, or by sending the same Idempotency-Key again
+(deck 5).
 
-Sources: `services/catalog/src/catalog/api/load_shed.py`, `services/catalog/src/catalog/core/config.py`, `docs/load/2026-12-19-mixed.md`
+The CI drill compares more than the rows. Every version must be one that somebody was told about or whose answer was lost, no run may have committed twice, and the provenance must name each answered commit once. One without an answer may lack it. All six drills end
+with that comparison.
+
+Sources: `tests/e2e-py/test_the_estate_is_resilient.py`, `docs/RESILIENCE.md`
 -->
 
 ---
 
-# Two questions the kubelet asks
+# A pod told to stop finishes what it has
 
-<div class="cols">
-<div>
-
-<pre><code>def answering(self, name):
-    answer = self._answers[name]
-    if not answer.answering \
-       or answer.answered_at is None:
-        return False
-    return self._clock() - answer.answered_at \
-        &lt;= 2 * (self._interval + self._budget)<i>1</i>
-…
-down = [d for d in self._dependencies
-        if not self.answering(d.name)]
-if any(d.required for d in down):<i>2</i>
-    return Readiness(
-        status=ReadinessStatus.unhealthy, …) # 503
-return Readiness(status=ReadinessStatus.degraded
-    if down else ReadinessStatus.ready, …)   # 200</code></pre>
-
-</div>
-<div>
-
-```yaml
-readinessProbe:
-  httpGet: { path: /readyz, port: probes }
-  initialDelaySeconds: 5
-  periodSeconds: 10
-livenessProbe:
-  httpGet: { path: /livez, port: probes }
-  initialDelaySeconds: 10
-  periodSeconds: 20
-  timeoutSeconds: 3
-  failureThreshold: 3
-```
-
-<p class="filename">/readyz with OpenFGA stopped: 503</p>
-
-```json
-{"status": "unhealthy", "components": {
-  "store": "healthy", "openfga": "unavailable",
-  "database": "healthy", "bus": "healthy", …}}
-```
-
-</div>
-</div>
-
-<ol class="marks">
-<li>20 s: a blocked event loop reads nothing, and its last good answer must not stand.</li>
-<li>Only the object store and OpenFGA are required. A missing signing key makes a pod unready too.</li>
-</ol>
-
-**`/livez` names no dependency, because a restart brings none of them back.** `/readyz` reads the last result of a background check, so a slow dependency cannot hold up the probe.
-
-<p class="src">packages/lakehouse/…/process/health.py · HealthWatch; chart/templates/_helpers.tpl · lance.appProbes</p>
+![](assets/12-drain.svg)
 
 <!--
-Each dependency is read every 5 seconds, within 5 seconds.
+The gentle end, as at each release. The append was uploading when SIGTERM came. It got its 200 at 4.9 seconds, and the process ended at 5.2.
 
-Postgres is reported and not required: a door that needs it answers for itself, and those that do not go on.
+/readyz turned within 0.05 seconds, because the flag is set in the signal handler itself. uvicorn runs an app's own shutdown code only after the last request, and a flag set there would say ready
+through the whole drain.
 
-The probes have a port and a thread of their own. On the serving port a burst of requests would hold a probe past its time-out, and
-a busy pod would be restarted for being busy.
+In a cluster there is a pause before this. The pod sleeps for 5 seconds first, so that the Gateway has stopped sending before the port closes. Then requests have the 300 seconds of their deadline, and
+10 are kept for tidying up. That makes terminationGracePeriodSeconds 315, and the chart works it out from the deadline.
 
-Sources: `packages/lakehouse/src/lakehouse/process/health.py`, `packages/lakehouse/src/lakehouse/process/probes.py`, `chart/templates/_helpers.tpl`, `docs/adr/0203-a-lakehouse-process-tells-the-truth-about-itself.md`
+Sources: `packages/lakehouse/src/lakehouse/process/draining.py`, `chart/templates/_helpers.tpl`, `chart/values.yaml`
 -->
 
 ---
 
-# How soon a pod knows
+# The alert comes while everything still works
 
-![w:1130](assets/12-noticed.svg)
-
-<p class="filename">the two lines that frame an outage</p>
-
-```text
-WARNING  dependency_unavailable  dependency=store  error=OSError: … Could not connect to server
-INFO     dependency_answering    dependency=store
-```
-
-**Between 4 and 8 seconds, and 2 to 5 to see that it is over.** One line at each change, and not one for every failed read, so the log of a long outage stays readable. The gauge `dependency_answering` holds the same fact for each pod.
-
-<p class="src">captured: from the moment the proxy closed or fell silent to the first /readyz that said so</p>
+![](assets/12-night.svg)
 
 <!--
-The loop reads every 5 seconds with a budget of 5, so about 10 seconds is the longest it should take.
+A worked example from the runbook, and not an incident that happened. The times are the chart's defaults.
 
-The kubelet adds its own time. It asks every 10 seconds, and the chart sets no failure threshold for readiness, so Kubernetes' default
-of three failures applies before the pod stops getting requests. Until then callers get the catalog's own 503.
+The catalog logs in to Postgres with a login that lives for 60 minutes and is replaced every 15. One night the replacement fails: say the secret store's database engine
+issues none, while the store itself answers. Nobody is refused, because the old login is still good.
 
-One run of each case, so these are examples and not averages.
+Had the whole secret store gone, appends would have stopped after 6 to 18.5 minutes, before this alert (slide 12).
 
-Sources: `packages/lakehouse/src/lakehouse/process/health.py`, `chart/templates/_helpers.tpl`
+The rule fires when the login is older than two refreshes, for 5 minutes: 35 minutes. That leaves 25. At 60 minutes Postgres refuses new connections, the doors answer 503, and /readyz says degraded. With the next
+good login they recover without a restart.
+
+A rule that waited for the first 503 would be simpler, and would page someone when it is too late.
+
+The rules are in one file, 73 of them, 17 critical. rules_test.yml feeds them made-up series, and says when each must fire.
+
+Sources: `deploy/alerting/rules.yml`, `deploy/alerting/rules_test.yml`, `docs/runbooks/RUNBOOK-oncall.md`, `chart/values.yaml`
 -->
 
 ---
 
-# SIGTERM with an upload in flight
+# The runbook first asks why the renewal failed
 
-![w:1150](assets/12-drain.svg)
-
-**The request that was there is finished, and a new one is not taken.** The flag for `/readyz` is set in the signal handler itself. uvicorn runs an app's own shutdown code only after the last request is done, and a flag set there would say "ready" through the whole drain.
-
-In a cluster the pod first sleeps for 5 s (`lifecycle.preStopSeconds`), so that the Gateway has stopped sending before the port closes. Then requests have the 300 s of their deadline, and 10 s are kept for teardown: `terminationGracePeriodSeconds: 315`.
-
-<p class="src">captured: uvicorn with the chart's arguments, probes on a port of their own; process/draining.py · arm_drain_on_sigterm</p>
+![](assets/12-chain.svg)
 
 <!--
-The process logged drain_armed_by_sigterm at the signal. The append was 100 rows sent in pieces over 4.8 seconds, and it answered 200
-with version 2.
+From the cause to a person: the External Secrets Operator brings no new login, the old one ages, the rule sees its age, and somebody's phone rings. The alert's text links to its section of the runbook.
 
-The preStop sleep was not part of the capture. Its order matters: a port that closes at once gives connection errors to clients whom
-the Gateway still sends there.
+The first step is this command. It says whether the External Secrets Operator renewed the login, and if not, why: the store unreachable, its role or policy refused, or its database engine not issuing.
 
-Maintenance has another grace period, 120 seconds. A pass that does not end in that time is taken up again by another replica (deck 8).
+Then there are two ways. It did not renew: mend the cause, and do not wait for the timer. Annotate the ExternalSecret with force-sync=$(date +%s). It did renew, and the pod still reports the old login: the kubelet has stopped updating that pod's files, and
+only then does a new pod help.
 
-Sources: `packages/lakehouse/src/lakehouse/process/draining.py`, `chart/templates/services.yaml`, `chart/values.yaml`
+The evaluator here is vmalert, which the development fixture runs. In production it is the platform's own.
+
+Sources: `docs/runbooks/RUNBOOK-oncall.md`, `deploy/alerting/rules.yml`, `deploy/fixtures/observability/chart/values.yaml`
 -->
 
 ---
 
-# A loop that ends takes its process along
+# From one point in time, each row has its file
 
-<div class="cols wide-left">
-<div>
-
-<pre><code>def _ended(self, task):
-    name, kept = self._running.pop(task)
-    if self._winding_down or task.cancelled():<i>1</i>
-        return
-    cause = task.exception()
-    if cause is None and not kept:<i>2</i>
-        return
-    self._end("background_work_ended", loop=name, cause=cause)
-
-def end_process(event, *, code=EX_SOFTWARE, …):
-    log.critical(event, extra=extra, exc_info=cause)
-    flush_telemetry(flush_seconds)<i>3</i>
-    os._exit(code)<i>4</i></code></pre>
-
-</div>
-<div>
-
-<ol class="marks">
-<li>Stopped on purpose.</li>
-<li>A task may finish. A loop may not, not even without an error.</li>
-<li>3 s at most, or the last line would never leave the pod.</li>
-<li>70. <code>sys.exit</code> would wait for every thread, and one that never returns would keep the pod up.</li>
-</ol>
-
-<p class="filename">captured, with a loop written to fail</p>
-
-```text
-CRITICAL background_work_ended
-         loop=catalog-events-relay
-exit code 70
-```
-
-</div>
-</div>
-
-**A pod that answers while half its work has stopped is the kind nobody notices.** Restarting the loop inside the process was the alternative: the same broken state would stay in memory, and an error that comes back each time would show nowhere but in a log. An error inside one request does not do this; it is a 500.
-
-<p class="src">packages/lakehouse/src/lakehouse/process/supervision.py · Supervisor._ended, end_process</p>
+![](assets/12-restore-1.svg)
 
 <!--
-A tick of a timer that raises is not the end of its loop either. It is logged, counted as failed, and tried in the next window (deck 10).
+Both stores are gone, and there are backups. What has to match? A commit is a file in the object store, and who made it is a row in Postgres.
 
-A panic inside a native library is no ordinary exception. In a background loop it ends the process, too.
+A read-only window makes them match. Set readOnlyWindow: true in git. Writes answer 503, and timers and maintenance hold. When the last pod from before the window is gone, wait 900 seconds, until
+the last credential it can have given out has expired. From
+then on nothing changes, and copies made an hour apart are of the same moment.
 
-Sources: `packages/lakehouse/src/lakehouse/process/supervision.py`, `docs/adr/0203-a-lakehouse-process-tells-the-truth-about-itself.md`
+A restore goes in this order, inside a window too: Postgres (OpenFGA's database, then the catalog's), every bucket, compared by key, size and SHA-256, a new login for each consumer, the store's event configuration, and then the window closes.
+
+make backup-restore proves this in CI: it builds an estate, copies it, replaces both stores with empty ones, restores, and compares.
+
+Sources: `docs/runbooks/RUNBOOK-restore.md`
 -->
 
 ---
 
-# The secret store, and a key that is held
+# An older store: rows name files that are gone
 
-![w:1150](assets/12-signing.svg)
-
-<div class="cols">
-<div>
-
-<p class="filename">a create with no signing key</p>
-
-```text
-503 SigningUnavailable     Retry-After: 15
-The catalog cannot sign the announcement this
-write would make; retry once its signing key
-is back.
-```
-
-</div>
-<div>
-
-<p class="filename">/readyz, the same moment; its second half was wrong</p>
-
-```text
-"signing": "the secret store did not answer
-the read of the signing key, and this process
-holds no login it admitted"
-```
-
-</div>
-</div>
-
-**The write is refused before the commit, because its readers would refuse an unsigned event.** Reads went on throughout. A key once read is kept while the login to the secret store may be used, 13.5 of its 15 minutes at the defaults, so a short outage passes unseen.
-
-<p class="src">captured with a stand-in secret store; api/signing_gate.py · unsigned_refusal; lakehouse/governed/signing_key.py</p>
+![](assets/12-restore-2.svg)
 
 <!--
-In the first 1.8 seconds only the two secrets of the signing key failed; the login was admitted, and secret-store stood as healthy in the
-same answer. The sentence about the login is a fixed one: the catalog says it for every unanswered read of a key it does not hold yet. So
-trust the first half, and look at the store's own log for the rest.
+The bucket's copy is from before the database's. Two commits are on record, and their files are nowhere. Provenance names versions that nobody can open, and a table made in between has a row and no data.
 
-The catalog logs in again when half of the lease is used, so when the store goes away between 6 and 13.5 minutes of use are left. The key
-goes at the first re-read after that, which can be 5 minutes later.
+No reconciler can help, because the bytes do not exist. The runbook says to refuse such a pair and to look for a better one.
 
-A catalog that cannot log in at all does
-not start: it tries for about two minutes and exits.
-
-The key is read again every 300 seconds, and every 15 while it is missing.
-
-The drill in CI shortens the login to two minutes, seals the store, sees writes accepted, then refused with this 503, and accepted
-again afterwards.
-
-The issuer works alike. The catalog fetches its public keys every 5 minutes and keeps the last good ones, so tokens go on being
-accepted. A token signed with a key it has not seen gets 503 when the catalog asks the issuer and fails, and 401 for the rest of 30
-seconds, since it asks at most once in that time.
-
-Sources: `services/catalog/src/catalog/api/signing_gate.py`, `packages/lakehouse/src/lakehouse/governed/signing_key.py`, `packages/lakehouse/src/lakehouse/governed/oidc.py`, `packages/lakehouse/src/lakehouse/governed/secrets.py`
+Sources: `docs/runbooks/RUNBOOK-restore.md`
 -->
 
 ---
 
-# The catalog, killed among four writers
+# A newer store: two versions nobody will announce
 
-![w:1100](assets/12-kill.svg)
-
-<table class="plain tight">
-<tr><td><strong>the kill came</strong></td><td><strong>the writer sees</strong></td><td><strong>the table has</strong></td><td><strong>its event</strong></td></tr>
-<tr><td>before the manifest</td><td>no answer</td><td>nothing of it; unused files, removed by maintenance</td><td>none, rightly</td></tr>
-<tr><td>after the manifest</td><td>no answer</td><td>the version, whole</td><td>from the reconciler, if an author was recorded</td></tr>
-<tr><td>after the answer</td><td>"version 7"</td><td>version 7</td><td>a row that the relay sends</td></tr>
-</table>
-
-**A writer without an answer looks before it tries again.** pylance says so itself: "the commit may or may not have been applied". The drill fails when none of its kills cost anybody an answer, because it would then have tested the easy case only.
-
-<p class="src">tests/e2e-py/test_the_estate_is_resilient.py · test_a_catalog_killed_mid_commit_…</p>
+![](assets/12-restore-3.svg)
 
 <!--
-SIGKILL goes to uvicorn in every catalog pod at once, so no other pod can answer meanwhile. The four writers commit through
-version/create with stock pylance.
+The other way around looks harmless. The table opens, and the two newest versions are there.
 
-How to look: the new version's transaction names the run that made it. For the row doors an Idempotency-Key does the looking.
+But the reconciler announces a version only for the author that the catalog has recorded, and these two rows are gone. It counts them as unauthored, which raises
+CatalogCommitsUnauthored, and that is all it can do. Their provenance door answers 404 for good. An erasure does not find what was derived from them, and
+no alarm says so.
 
-The case in the second row with no author: an insert without an Idempotency-Key, cut short right after the commit. The version stands, is
-counted as unauthored, and is not announced. CatalogCommitsUnauthored is critical for that reason.
+It would be easy to take the author from the version itself, where sjobod.author stands. But whoever can write a file can write that (deck 5).
 
-Sources: `tests/e2e-py/test_the_estate_is_resilient.py`, `tests/e2e-py/chaos.py`, `docs/RESILIENCE.md`
+So the order of the two copies does not matter. Their moment does.
+
+Sources: `docs/runbooks/RUNBOOK-restore.md`, `services/catalog/src/catalog/services/commit_rows.py`
 -->
 
 ---
 
-# Six drills, on a whole installation
+# What nobody has tried, or promised
 
-![w:1130](assets/12-drills.svg)
-
-**All six ended with the comparison holding.** The bars are the length of the whole drill, outage included, and not a time to recover: the bus was kept away for 70 s so that a client's reconnecting would run out, and the secret store's drill waits for a login of two minutes to end.
-
-While the bus was away, two commits and a grant were accepted, and all three were announced afterwards. **No drill takes Postgres away.** What this deck says about it comes from the captures and the runbook.
-
-<p class="src">docs/RESILIENCE.md, CI on 2026-12-26; run them with pytest --chaos against a release you may break</p>
+![](assets/12-limits.svg)
 
 <!--
-The store's drill also checks how long a refusal may take: 60 seconds at the defaults, worked out from the time-outs, for the worst path
-through Lance's six listings.
+Four limits, for the people who will run it:
 
-The installation in CI uses development versions of the store, the bus and the rest, with one replica of most.
+1. The six drills take away the store, OpenFGA, the bus, the issuer and the secret store, and kill the catalog. None takes Postgres away. What is said here of Postgres comes from one catalog process on one machine, and from the runbook.
+2. A point-in-time restore of Postgres and a snapshot of the store are written down, and were never drilled. The dumps were.
+3. There is no target for how long a restore takes or how much may be lost. Measure both on your own platform.
+4. Sjöbod ships its alert rules as a file. Evaluating them, and waking somebody, is the platform's part.
 
-Another lane, make e2e-cas, asks whether a store may be trusted with commits at all: eight threads create one object, and exactly one
-may win. Run it against your own store before you use it.
+And one more, from the middle of the deck: a Postgres that hangs can hold a request for the full 300 seconds.
 
-Sources: `docs/RESILIENCE.md`, `tests/e2e-py/test_the_estate_is_resilient.py`, `tests/e2e-py/test_object_store_cas_e2e.py`
--->
-
----
-
-# Four of the 73 alerts
-
-```yaml
-- alert: CatalogEventsOwedAging                                                     # critical, for 5m
-  expr: max(catalog_events_owed_oldest_age_seconds) > 300
-- alert: CatalogDatabasePoolExhausted                                               # critical, for 10m
-  expr: sum(increase(db_client_connection_timeouts_total{service_name=~"catalog|catalog-rows"}[5m])) > 0
-- alert: CatalogCommitsUnauthored                                                   # critical
-  expr: sum(increase(catalog_commit_reconcile_unauthored_total[15m])) > 0
-- alert: LakehouseTimerStopped                                                      # warning, for 2m
-  expr: ((time() - max by (timer) (timer_last_claimed_seconds)) > 3 * max by (timer) (timer_period_seconds))
-        unless on (timer) (sum by (timer) (increase(timer_turns_total{outcome="held"}[30m])) > 0)  or …
-```
-
-<table class="plain tight">
-<tr><td><strong>it means</strong></td><td><strong>look at</strong></td><td><strong>do</strong></td></tr>
-<tr><td>a change nobody has been told of</td><td><code>events_relay_publish_failed</code></td><td>bring the bus back; the relay sends the rest</td></tr>
-<tr><td>requests get no connection in 5 s</td><td><code>pg_stat_activity</code>: who holds them, and since when</td><td>end that session, then consider <code>pool.size</code></td></tr>
-<tr><td>a version no door recorded</td><td><code>commit_unauthored</code>: table and version</td><td>find out which credential wrote it</td></tr>
-<tr><td>a timer runs on no replica</td><td><code>timer_claim_unread</code></td><td>usually the database; held in a read-only window</td></tr>
-</table>
-
-**An alert is about what somebody would miss, and 17 of the 73 are critical.** 46 name their page in the runbook. Sjöbod ships the rules as a file, and the platform's own alerting evaluates them.
-
-<p class="src">deploy/alerting/rules.yml, the remarks are ours; proven with made-up series in rules_test.yml</p>
-
-<!--
-The second arm of LakehouseTimerStopped, after "or", catches a timer that can only ever say "unread". It is left out here.
-
-rules_test.yml feeds each rule a series and says when it must fire: CatalogEventsOwedAging is quiet at 10 minutes and fires at 11 for an
-age that grows by a minute each minute.
-
-Shedding (CatalogWritesShedSustained) and a 5xx ratio over 5 % (HttpServerErrorRatioHigh, critical) are two more to know.
-
-Sources: `deploy/alerting/rules.yml`, `deploy/alerting/rules_test.yml`, `docs/runbooks/RUNBOOK-oncall.md`
--->
-
----
-
-# An alert at night, with 25 minutes to spare
-
-![w:1130](assets/12-credential.svg)
-
-<div class="cols">
-<div>
-
-```bash
-# 1  Which refresh failed, and why?
-kubectl describe externalsecret sjobod-database-catalog
-# 2  Does the login in use still live?
-#    SELECT rolname, rolvaliduntil FROM pg_roles
-# 3  Mend the cause, then do not wait for the timer:
-kubectl annotate externalsecret sjobod-database-catalog \
-  force-sync=$(date +%s) --overwrite
-```
-
-</div>
-<div>
-
-```yaml
-expr: >-
-  (time() - min by (service_name, …)
-     (database_credential_issued_seconds))
-  > 2 * max by (service_name, …)
-     (database_credential_refresh_seconds)
-for: 5m
-```
-
-</div>
-</div>
-
-**The alert is about the renewal, so it comes before anybody is refused.** Restarting the catalog would not help: a new pod reads the same old login. If nobody acts, `/readyz` turns to `degraded` and the doors that need the database answer 503. They recover by themselves with the next login.
-
-<p class="src">docs/runbooks/RUNBOOK-oncall.md · The catalog's database unavailable or its pool exhausted; times at the chart's defaults</p>
-
-<!--
-A worked example from the runbook, not an incident that happened. The usual causes are named there: the secret store unreachable, its
-role or policy refused, or its database engine not issuing.
-
-If ESO did renew the login and a pod still reports the old one, the kubelet has stopped updating that pod's files. Then a new pod does
-help.
-
-Two missed refreshes are 30 minutes, and five more make sure that it is no delay. The login then has 25 left.
-
-The log line to expect once it is too late is dependency_unavailable with dependency=database. Its error says why.
-
-Sources: `docs/runbooks/RUNBOOK-oncall.md`, `deploy/alerting/rules.yml`, `chart/values.yaml`
--->
-
----
-
-# From a backup, and what cannot come back
-
-<div class="cols">
-<div>
-
-<ol class="marks">
-<li><code>readOnlyWindow: true</code> in git. Writes answer 503, timers and maintenance hold. Wait 900 s for the vended credentials.</li>
-<li>Postgres: the roles as the platform provisions them, then OpenFGA's dump, then the catalog's, each in one transaction.</li>
-<li>Every bucket from the same point, then compared by key, size and SHA-256.</li>
-<li>Each database ExternalSecret synced at once: the old logins belong to the old server.</li>
-<li>The store's event configuration, so that maintenance hears of new objects.</li>
-<li><code>readOnlyWindow: false</code>. Every pod starts anew.</li>
-</ol>
-
-</div>
-<div>
-
-<table class="plain tight">
-<tr><td><strong>case</strong></td><td><strong>what is gone</strong></td></tr>
-<tr><td>an unkeyed insert, cut short after its commit</td><td>its event; the version stands and is counted</td></tr>
-<tr><td>a maintenance report, unsigned or unstored</td><td>the report; counted</td></tr>
-<tr><td>a pod killed outright</td><td>telemetry still in its memory</td></tr>
-<tr><td>the bus rebuilt empty</td><td>the log of announcements; events still owed are sent</td></tr>
-<tr><td>the store older than the databases</td><td>rows name files that are gone: refuse it</td></tr>
-<tr><td>the store newer</td><td>who made the newest versions, for good</td></tr>
-</table>
-
-</div>
-</div>
-
-**The reconcilers do not repair a restore.** They finish steps and announce commits whose author a row names. A version without that row stays unauthored. So the order of the two copies matters less than their moment: both from inside one window.
-
-<p class="src">docs/runbooks/RUNBOOK-restore.md · Restore; docs/RESILIENCE.md · Where it can bite</p>
-
-<!--
-The 900 s are vending.ttlSeconds. Where the store's shortest session is longer, wait for that one.
-
-What is proven: make backup-restore builds an estate, dumps it, replaces both stores with empty ones, restores, and compares every
-record, every access answer and every provenance row.
-
-What is not: a point-in-time restore of Postgres and a snapshot of the store are written down and never drilled. No target is stated for
-how long a restore takes or how much may be lost. Measure both on your own platform.
-
-The secret store and telemetry are not in this backup either; the platform keeps them.
-
-Sources: `docs/runbooks/RUNBOOK-restore.md`, `docs/RESILIENCE.md`, `docs/DURABILITY.md`
+Sources: `docs/RESILIENCE.md`, `docs/runbooks/RUNBOOK-restore.md`, `deploy/alerting/rules.yml`, `tests/e2e-py/test_the_estate_is_resilient.py`
 -->
 
 ---

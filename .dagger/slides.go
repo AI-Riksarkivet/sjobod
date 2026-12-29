@@ -28,7 +28,7 @@ cp assets/* /out/assets/
 `
 
 // Slides builds the decks of docs/slides as HTML and PDF. It fails when a deck names a file that is not there, when a
-// diagram's text does not fit, and when a slide overflows.
+// slide or a diagram holds more than a room can take in, and when a slide overflows.
 func (m *Sjobod) Slides(
 	ctx context.Context,
 	// +defaultPath="/"

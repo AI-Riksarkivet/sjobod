@@ -11,939 +11,530 @@ lang: en
 
 # The console and the code
 
-## Three planes, one library, one build, and gates that keep them that way
+## A website that holds no secrets, and a repository with rules that run
 
 <!--
-For somebody about to change something in the repository. It assumes that you have written a web service and used git and CI. OAuth and the
-build tools are explained as they come.
+Two halves. First the console: how somebody signs in, and what the browser does and does not hold. Then the code behind all of it: who may import whom,
+what every service gets, and how a change reaches a pod.
 
-Captured on 2026-12-27. The console was the built one, in a real browser, against the catalog on real Postgres 19 and a real OpenFGA; the
-sign-in service was the mock issuer the console's own browser tests use, and the object store and the bus were the test suite's stand-ins.
-Milliseconds show order and overlap, not speed. Test counts come from pytest --collect-only. The two breakages were made in a copy of the
-repository. Nothing was built with Dagger or deployed for this deck: the release on the last slides is quoted from the git log.
+It assumes deck 1 only, and that you have written a web service and used git.
 
-Code is the repository's, shortened where … stands.
-
-Sources: `docs/contributions/CONTRIBUTING.md`, `README.md`
+The browser's behaviour was captured on 2026-12-27 from the built console in Chromium, with the test issuer the console's own browser tests use. The
+broken imports and the test counts were run again on 2026-12-29.
 -->
 
 ---
 
-# Three planes that share one document
+# The console is one more client of the catalog
 
-![w:1100](assets/13-planes.svg)
-
-**No language imports another.** Python, TypeScript and Go each have a lock file and a toolchain of their own, and what they agree on is a file that one of them writes and the others compile. The price is generated code in git: 38,000 lines that nobody reads.
-
-<p class="src">lines counted with git ls-files | wc -l, without tests and generated files · console: .ts and .svelte in src · 2026-12-27</p>
+![](assets/13-clients.svg)
 
 <!--
-A plane is a part of the repository in one language, with its own package manager: uv, bun, Go modules.
+The console has no private way in. It uses the same doors as a pipeline and as the operator, and each of the three shows a token of its own: Alice's, the job's,
+the pod's.
 
-packages/ holds libraries and no program. services/ holds the programs. A new Python member is found by a glob, packages/* and services/*, and needs a
-pyproject.toml. The console is the only JavaScript member, named in frontend/package.json.
+So whatever the console can do, a script can do too. And whatever Alice may not do, the console cannot do for them.
 
-The 38,000 lines are catalog.ts and doors.gen.go together.
+The operator turns project, warehouse, role and grant resources into calls to the same doors. Deck 11 has it.
 
-Turned down: a package for each concern of the frontend. Each had one consumer, a manifest that drifted, and a build every gate waited for.
-
-Not drawn: the chart, the scripts, and .dagger/, which is a Go module of its own for the build.
-
-Sources: `pyproject.toml`, `frontend/package.json`, `scripts/gen_openapi.py`, `operator/internal/catalog/doors/generate.go`, `docs/adr/0201-the-console-holds-its-api-client-and-graph-views.md`
+Sources: `frontend/console/src/lib/api/client.ts`, `operator/internal/catalog/doors/generate.go`, `docs/architecture/layout.md`
 -->
 
 ---
 
-# Signing in, request by request
+# A page of the console says why Carol may write
 
-![w:1000](assets/13-sign-in.svg)
-
-**The browser proves that the code is its own.** It sends the hash of a secret first and the secret later, so a code read from a log is worth nothing. This is PKCE, in place of a client password, which a browser cannot keep.
-
-<p class="src">captured in Chromium from the built console · frontend/console/src/lib/auth.svelte.ts</p>
+<div class="shot"><img src="assets/access.webp" alt="The access page of a table, with one person's line opened"
+style="zoom: 0.63; width: 1790px; height: 750px; max-width: none; max-height: none; object-fit: none; object-position: -1075px -527px"></div>
 
 <!--
-OpenID Connect is the protocol. The issuer is the sign-in service, Dex in development. code_challenge is the SHA-256 of code_verifier.
+The Access page of a table, the middle of it. Each line is a person or a program, what they can do, and through what. Carol's line is open: Carol is in the role audio-team, the
+role is a writer of the namespace audio, and the namespace holds the table.
 
-The console asks for config.json and the discovery document again after the redirect, because the page really loads twice. About 105 files of the
-app come with each load, from the browser's cache the second time where it kept them.
+The project in the picture is made up. The pictures come from the built console, by make docs-pictures.
 
-The scope asked for was openid profile email offline_access federated:id. The chart adds the audience of the lakehouse, without which every door
-answers 401.
+Every other page works in the same way: it asks the catalog and draws the answer. docs/getting-started/console.md goes through them one by one.
 
-Turned down: a server behind the console that signs people in and keeps a cookie. It is one more thing to run, to scale and to break into, and it
-would hold everybody's tokens.
+Sources: `docs/getting-started/console.md`, `frontend/console/playwright.pictures.config.ts`
+-->
+
+---
+
+# No backend stands between the page and the catalog
+
+![](assets/13-no-server.svg)
+
+<!--
+Many web applications have a server of their own behind the page. It signs people in, keeps their tokens, and calls the API for them. That server is worth attacking,
+since it holds everybody's tokens.
+
+Here it does not exist. serve.ts is a small static server. It sends the built files, /config.json and the security headers, and knows nobody. If a request for /api/*
+reaches it, it answers 404, because the Gateway should have sent that one to the catalog.
+
+config.json names the issuer, the client and the scopes. The chart writes it, so one image runs in every installation. Baking the address in would mean
+one image for each.
+
+The price comes on the next slides: the browser has to do the sign-in itself, and it cannot keep a client password.
+
+Sources: `frontend/console/serve.ts`, `chart/templates/console.yaml`, `docs/adr/0193-the-inbox-is-retired-and-the-console-joins-the-product.md`
+-->
+
+---
+
+# Signing in takes two trips to the issuer
+
+![](assets/13-sign-in.svg)
+
+<!--
+This is OpenID Connect with an authorization code. On the first trip the whole browser goes to the issuer, and Alice signs in there. The issuer sends the browser
+back with a code in the address. On the second trip the page exchanges that code for tokens.
+
+The page really loads twice, so config.json and the issuer's discovery document are read twice as well. They are left out here.
+
+One of the scopes asked for is the lakehouse's audience. Without it the token is not meant for the catalog, and every door answers 401.
+
+The lit line is why this is safe without a password. The next four slides are about it.
 
 Sources: `frontend/console/src/lib/auth.svelte.ts`, `chart/templates/console.yaml`, `frontend/console/e2e/mock-oidc.ts`
 -->
 
 ---
 
-# What the browser holds, and where
+# The browser keeps a secret and sends its hash
 
-<div class="cols">
-<div>
-
-<pre><code>manager = new UserManager({
-  authority,
-  client_id: config.clientId,
-  redirect_uri: `${location.origin}/auth/callback`, …
-  response_type: 'code',
-  scope: config.scopes.join(' '),
-  userStore: new WebStorageStateStore(
-    { store: new InMemoryWebStorage() }),<i>1</i>
-  stateStore: new WebStorageStateStore(
-    { store: window.sessionStorage }),<i>2</i>
-  loadUserInfo: false,
-  automaticSilentRenew: false,<i>3</i>
-  monitorSession: false,
-});</code></pre>
-
-<ol class="marks">
-<li>Both tokens live in a variable. A reload forgets them.</li>
-<li>Only the pending sign-in survives the trip to the issuer.</li>
-<li>The library would renew on a timer. Ours renews when it is needed, and shares one exchange.</li>
-</ol>
-
-</div>
-<div>
-
-<p class="filename">sessionStorage while the browser is at the issuer</p>
-
-```json
-{"id": "7024636d…",
- "data": {"returnTo": "/projects"}, …
- "code_verifier": "4f0c99d6…", …
- "client_id": "sjobod-console", …}
-```
-
-<p class="filename">sessionStorage and localStorage after signing in</p>
-
-```text
-[]   []
-```
-
-**A script that got into the page would find no token in storage.** One that runs can still call the doors as you, which is why the next slide lets no foreign script run.
-
-The cost is a trip to the issuer after every reload. With a session there it takes a blink; without one, you sign in again.
-
-</div>
-</div>
-
-<p class="src">frontend/console/src/lib/auth.svelte.ts · initAuth</p>
+![](assets/13-stolen-1.svg)
 
 <!--
-Turned down: localStorage, where a token outlives the tab and every script of the origin can read it, and a cookie, which needs a server and a defence
-against forged requests.
+Before it leaves for the issuer, the page makes a random secret, the code_verifier. It sends only the SHA-256 of it, the code_challenge. The issuer keeps that beside
+the code it will give out.
 
-Other parts of the console do write to storage later: the bell keeps a log of your own writes in sessionStorage, at most 100 and none older than
-24 hours, and localStorage keeps the workbench's layout, the open side pane and the access page's history. None holds a token.
+The code_verifier waits in sessionStorage while the browser is away, because the page itself is unloaded.
 
-The entry's id is the state of that sign-in. It was captured in another run than the sequence before, so the two differ.
+This is called PKCE. The secret is new for every sign-in, so nothing has to be stored in the image or shared between users.
 
-Sources: `frontend/console/src/lib/auth.svelte.ts`, `frontend/console/src/lib/activity.svelte.ts`
+Sources: `frontend/console/src/lib/auth.svelte.ts`
 -->
 
 ---
 
-# One build for every installation
+# Mallory copies the code on its way back
 
-<div class="cols">
-<div>
-
-<p class="filename">GET /config.json, as the chart renders it</p>
-
-```json
-{"clientId": "sjobod-console",
- "issuer": "https://login.internal",
- "scopes": ["openid", "profile", "email", "groups",
-   "offline_access",
-   "audience:server:client_id:sjobod-lakehouse"]}
-```
-
-<p class="filename">Content-Security-Policy, as served</p>
-
-<pre><code>default-src 'self'; …
-connect-src 'self' https://login.internal;<i>1</i> …
-object-src 'none';
-script-src 'self' 'sha256-2KQgGbs2YANEsi44…';<i>2</i>
-style-src 'self' 'unsafe-inline';<i>3</i>
-base-uri 'self'; form-action 'self';
-frame-ancestors 'none'</code></pre>
-
-</div>
-<div>
-
-<ol class="marks">
-<li>The page may talk to its own origin and to the issuer that <code>config.json</code> names.</li>
-<li>Our files, and one inline script by its hash. No <code>unsafe-eval</code>.</li>
-<li>The weak spot: components set styles inline, so injected CSS gets through.</li>
-</ol>
-
-<p class="filename">what Chromium answered to three attempts</p>
-
-```text
-an inline script put into the page:
-  Executing inline script violates the following
-  Content Security Policy directive 'script-src … The
-  action has been blocked.
-
-fetch('https://example.com/'):
-  TypeError: Failed to fetch
-
-new Function('return 1'), in a timer:
-  EvalError: … 'unsafe-eval' is not an allowed source
-```
-
-</div>
-</div>
-
-**The image knows no address.** The server reads the issuer at start and puts it into the policy, so the same image runs everywhere. Baking it in at build time means one image for each installation, and none could be promoted from test to production.
-
-<p class="src">frontend/console/serve.ts · chart/templates/console.yaml</p>
+![](assets/13-stolen-2.svg)
 
 <!--
-A Content-Security-Policy tells the browser which sources a page may load from and talk to. It is the second wall: Svelte escapes text, and the
-policy holds where that fails.
+The code travels in the address of a page. Addresses end up in places: a proxy's log, the browser's history, a screen that is shared.
 
-The header was captured from serve.ts with the built console and a config.json that names the issuer on the left. Four directives are cut:
-worker-src, font-src, img-src and media-src, which allow blob: or data: beside the page's own files.
+So we assume that somebody gets it.
 
-If you try new Function in the developer tools, it runs: the browser lets its own tools past this rule. In the page's own code it is refused.
-
-SvelteKit writes the policy into a meta tag at build time. serve.ts takes it out and sends it as a header, because a meta tag cannot carry
-frame-ancestors, and a browser that is given both enforces both.
-
-A library that builds code while it runs breaks under this. apache-arrow did, and frontend/patches carries the fix.
-
-Sources: `frontend/console/serve.ts`, `chart/templates/console.yaml`, `frontend/patches/apache-arrow@21.2.0.patch`
+Sources: `frontend/console/src/lib/auth.svelte.ts`
 -->
 
 ---
 
-# A session, and how it ends
+# Without the secret, the stolen code buys nothing
 
-![w:1080](assets/13-session.svg)
-
-<div class="cols">
-<div>
-
-```ts
-doorRefused ||= refused;
-renewing ??= (async () => { … })().then((renewed) => {
-  const useless = doorRefused
-    || (auth.session !== null && expired(auth.session));
-  …
-  else if (auth.session !== null && useless) auth.ended = true;
-```
-
-</div>
-<div>
-
-`??=` starts a renewal only when none is running, so requests that fail together share one exchange. Many issuers accept a refresh token once, so a second exchange beside the first could end the session.
-
-</div>
-</div>
-
-**When a session cannot be renewed, the page stays where it is.** It says that the session ended and offers to sign in again. A redirect would throw away the form somebody was filling in.
-
-<p class="src">frontend/console/src/lib/auth.svelte.ts · renew</p>
+![](assets/13-stolen-3.svg)
 
 <!--
-A failed early renewal ends nothing while the token is still good: "useless" is true only when a door refused the token or it has expired.
+Mallory sends the code to the issuer. The issuer asks for the secret whose hash it kept. Mallory has seen the hash at most, and cannot compute the secret from it. The answer
+is invalid_grant, the name the OAuth standard has for it.
 
-Not drawn: a sign-in that the issuer refuses comes back to the callback page with the reason.
+The client's id is public and does not help either: sjobod-console is a public client, with no password to steal.
 
-Turned down: renewing in a hidden iframe, the usual way without a refresh token. Our own policy forbids to frame the page, and browsers block the
-cookies it needs.
+What this does not cover: a script that runs inside Alice's page. It could use the tokens. A slide further on shows what stands against that.
 
-Sources: `frontend/console/src/lib/auth.svelte.ts`, `docs/adr/0193-the-inbox-is-retired-and-the-console-joins-the-product.md`
+Sources: `frontend/console/e2e/mock-oidc.ts`, `deploy/fixtures/dex/chart/values.yaml`
 -->
 
 ---
 
-# One function sends every request
+# Alice's browser shows the secret and gets the tokens
 
-<div class="cols wide-left">
-<div>
-
-<pre><code>const mayCarry = sameOrigin(input) && …;<i>1</i>
-const bearer = mayCarry
-  ? (sending.bearer ?? currentBearer()) : undefined;
-const answer = await attempt(bearer);
-if (answer.status !== 401 || !bearer) return answer;
-const held = currentBearer();
-if (held && held !== bearer) return attempt(held);<i>2</i>
-if (bearer === refusedAfterRenewal
-    || !(await renewBearer())) return answer;<i>3</i>
-const renewed = currentBearer();
-const again = await attempt(renewed);
-if (again.status === 401) refusedAfterRenewal = renewed;
-return again;</code></pre>
-
-<ol class="marks">
-<li>A token never goes to another origin.</li>
-<li>Another request renewed while this request was out.</li>
-<li>A fresh token that was refused is not worth another renewal: the refusal is then not about its age.</li>
-</ol>
-
-</div>
-<div>
-
-<p class="filename">captured: the token had expired</p>
-
-```text
-ms
-347  GET  /management/v1/me        401
-349  POST /oidc/token              200
-       grant_type=refresh_token
-349  GET  /management/v1/me        200
-442  the page's own 9 requests
-       start, the last at 524
-```
-
-<table class="plain tight">
-<tr><td>a JSON read</td><td>gives up after 8 s</td></tr>
-<tr><td>a JSON write</td><td>is never given up on</td></tr>
-<tr><td>a read whose connection dropped</td><td>asked once more</td></tr>
-<tr><td>a write whose connection dropped</td><td>never sent again: it may have landed</td></tr>
-</table>
-
-</div>
-</div>
-
-**The person sees none of this.** A page asks for data, and an expired token is replaced underneath.
-
-<p class="src">frontend/console/src/lib/api/client.ts · send</p>
+![](assets/13-stolen-4.svg)
 
 <!--
-Every request to /api goes through it. config.json and the calls to the issuer do not.
+The issuer hashes the secret, compares it with what it kept, and gives out an access token, an id token and a refresh token.
 
-The times are when each request started. A write of Arrow rows waits 120 s.
+The secret has now done its work, and the entry in sessionStorage is removed.
 
-The excerpt joins two halves of send. Its first half builds the attempt and is left out, and so are its comments.
-
-Resending after a 401 is safe for a write too: a 401 is decided before the door does anything.
-
-A write with no answer is shown as "not confirmed", which is what is known.
-
-Sources: `frontend/console/src/lib/api/client.ts`
+Sources: `frontend/console/src/lib/auth.svelte.ts`, `frontend/console/e2e/mock-oidc.ts`
 -->
 
 ---
 
-# Reads that are shared, writes that refresh them
+# The tokens live only in the tab's memory
 
-<div class="cols">
-<div>
-
-<pre><code>export const createProject = command(
-  ({ id }) => `Create project ${id}`,<i>1</i>
-  v.object({ id: v.string(), … }),
-  async ({ id }): … => {
-    const result = await catalogJSON(
-      '/management/v1/projects',
-      { method: 'POST', body: JSON.stringify({ id }) });
-    fetchVisibleProjects.refreshIfRead();<i>2</i>
-    return result;
-  });</code></pre>
-
-</div>
-<div>
-
-<pre><code>#start(): Promise&lt;T> {
-  const generation = ++this.#generation;
-  const latest = () =>
-    generation === this.#generation;
-  this.loading = true;
-  const promise = this.#run().then((value) => {
-    if (latest())<i>3</i>
-      this.#settle(!gotNoAnswer(value), value);
-    return value;
-  }, …);</code></pre>
-
-</div>
-</div>
-
-<ol class="marks">
-<li>The sentence the bell shows, with how it went.</li>
-<li>Every holder of this list sees the new one: the same call with the same arguments is the same object.</li>
-<li>An answer that a newer request has overtaken is dropped. Without it a slow network would show the list from before your write.</li>
-</ol>
-
-![w:900](assets/13-late-answer.svg)
-
-<p class="src">frontend/console/src/lib/reads.svelte.ts · Query, command · drawn from the code, not measured</p>
+![](assets/13-memory-1.svg)
 
 <!--
-A read that settled less than a second ago is reused; otherwise a call reads again and shows the old value meanwhile.
+The tokens are held in variables. Storage has none: a script can read all of localStorage at any time, also long after Alice went home.
 
-Once a read has been answered, a later failure does not wipe the page. A line says that what you see may be out of date, and offers to read again.
+sessionStorage holds the bell's log. That is what Alice changed in this tab, 100 entries at most and none older than 24 hours.
+localStorage holds the workbench's layout, whether the side pane is open, and the questions lately asked on the access page.
 
-Turned down: a general query library. We needed these three rules and a log of writes, in under 350 lines that fit Svelte's own reactivity.
+Captured after a sign-in, before anything else was done: both storages were empty.
 
-Sources: `frontend/console/src/lib/reads.svelte.ts`, `frontend/console/src/lib/remote/warehouses.api.ts`
+One exception to be honest about: the Connect page has a button that copies the token, and then it is wherever Alice pastes it.
+
+Sources: `frontend/console/src/lib/auth.svelte.ts`, `frontend/console/src/lib/activity.svelte.ts`, `frontend/console/src/lib/access/history.ts`, `frontend/console/src/lib/dock/store.ts`
 -->
 
 ---
 
-# Rename a field in Python, and TypeScript stops compiling
+# Close the tab, and the tokens are gone
 
-<div class="cols">
-<div>
-
-<p class="filename">1 · the change, in a copy of the repository</p>
-
-```diff
- class ProjectResponse(BaseModel):
--    admins_unanswered: bool = False
-+    admins_unknown: bool = False
-```
-
-<p class="filename">2 · make openapi</p>
-
-```diff
- wrote docs/catalog-openapi.json (190 paths)
-@@ -11667,9 +11667,9 @@
--          "admins_unanswered": {
-+          "admins_unknown": {
-```
-
-```diff
- console/src/lib/api/generated/catalog.ts
-@@ -10097,10 +10097,10 @@
--            admins_unanswered?: boolean;
-+            admins_unknown?: boolean;
-```
-
-</div>
-<div>
-
-<p class="filename">3 · the console's own check of what arrives</p>
-
-```ts
-const ProjectSchema =
-  mirrors<Wire['ProjectResponse']>()(
-    v.object({
-      project: v.string(), …
-      admins_unanswered: v.optional(v.boolean()),
-```
-
-<p class="filename">4 · svelte-check</p>
-
-```text
-…/src/lib/catalog.ts:8:40
-Error: Property 'admins_unanswered' does not
-exist on type '{ admins: string[] | null; …
-…/src/lib/remote/warehouses.api.ts:24:2
-Error: … Property '"admins_unanswered is not a field
-of the model"' is missing in type …
-svelte-check found 2 errors and 0 warnings in 2 files
-```
-
-</div>
-</div>
-
-**The type error is a sentence, because the type is built to say it.** `mirrors` compares our schema with the generated model, and names each difference as a property that is missing.
-
-<p class="src">frontend/console/src/lib/api/mirrors.ts · captured by making this change in a copy</p>
+![](assets/13-memory-2.svg)
 
 <!--
-Two things are checked, at two times. The generated type is compared while compiling. The valibot schema runs in the browser on each answer, and an
-answer of another shape becomes a visible 502 "contract drift" in place of an undefined somewhere in a page.
+A reload does the same to the tokens, but leaves sessionStorage.
 
-If somebody forgets make openapi, the gate `dagger call openapi` generates both files again and fails on the difference.
+After either, the page goes to the issuer again. If the issuer still has a session for Alice, that takes a moment and no password. If not, Alice signs in. That is the cost of this choice,
+and we took it knowingly.
 
-Turned down: a generated client with a method for each door. The console uses a part of them, and its reads carry rules that no generator knows.
+Closing the tab does not end the session at the issuer. Signing out does, where the issuer offers it. Where it does not, the console asks the issuer to make the next person sign in again.
 
-Sources: `scripts/gen_openapi.py`, `frontend/console/src/lib/api/mirrors.ts`, `services/catalog/src/catalog/schemas.py`, `.dagger/openapi.go`
+Sources: `frontend/console/src/lib/auth.svelte.ts`
 -->
 
 ---
 
-# Generated files, and the gate of each
+# One header decides what the page runs and calls
 
-<table class="plain tight">
-<tr><td><strong>written from</strong></td><td><strong>into</strong></td><td><strong>by</strong></td><td><strong>refused when stale by</strong></td></tr>
-<tr><td>the catalog's FastAPI app</td><td><code>docs/catalog-openapi.json</code></td><td><code>gen_openapi.py</code></td><td><code>dagger call openapi</code></td></tr>
-<tr><td>that document</td><td><code>…/generated/catalog.ts</code></td><td>openapi-typescript</td><td><code>dagger call openapi</code></td></tr>
-<tr><td>that document</td><td><code>doors.gen.go</code></td><td>oapi-codegen</td><td><code>make operator-check</code></td></tr>
-<tr><td>the operator's Go types</td><td>its resource definitions and its Role</td><td>controller-gen</td><td><code>make operator-check</code></td></tr>
-<tr><td><code>model.fga</code></td><td><code>model.json</code>, which OpenFGA loads</td><td><code>fga</code></td><td><code>make fga-test</code></td></tr>
-<tr><td>the audit trail's models</td><td><code>docs/audit-records.schema.json</code></td><td><code>gen_audit_schema.py</code></td><td><code>dagger call openapi</code></td></tr>
-<tr><td>OpenLineage's schemas</td><td><code>openlineage_models.py</code></td><td><code>make openlineage-models</code></td><td><code>make openlineage-models-check</code></td></tr>
-<tr><td>comments in <code>values.yaml</code></td><td><code>chart/README.md</code>, <code>values.schema.json</code></td><td><code>chart_docs.sh</code></td><td><code>make chart-docs-check</code></td></tr>
-</table>
-
-```text
-WithExec([]string{"cp", "docs/catalog-openapi.json", "/tmp/catalog.orig.json"}).
-WithExec([]string{"uv", "run", "--no-sync", "scripts/gen_openapi.py"}).
-WithExec([]string{"diff", "-u", "/tmp/catalog.orig.json", "docs/catalog-openapi.json"}).
-```
-
-**Each gate does the same: it makes the file again and compares it with the one in git.** The files are in git so that a review shows what a change does to the contract, and so that a Go or TypeScript build needs no Python.
-
-<p class="src">Makefile · .dagger/openapi.go, Openapi</p>
+![](assets/13-policy.svg)
 
 <!--
-The Go excerpt is three calls of one chain.
+The Content-Security-Policy tells the browser what a page may run and whom it may call. Here: its own files, its own origin and the issuer. serve.ts adds the issuer from config.json when it starts.
 
-The operator lists the operation ids it uses in oapi-codegen.yaml, 35 of the catalog's. A door that is renamed breaks its build in the commit that
-renames it.
+Captured in Chromium: an inline script put into the page was refused, fetch to example.com failed, and new Function was refused as well, since the policy has no unsafe-eval.
 
-Turned down: generating at build time and committing nothing. The contract could then change without anybody seeing it in a diff.
+It is the second wall. Svelte escapes text first, and the policy holds where that fails.
 
-Sources: `Makefile`, `.dagger/openapi.go`, `operator/internal/catalog/doors/oapi-codegen.yaml`, `scripts/chart_docs.sh`
+The weak spot is style-src 'unsafe-inline': components set styles inline, so injected CSS gets through. And the policy governs calls, not links: a click can still leave the site.
+
+A library that builds code while it runs breaks under this. apache-arrow did, and frontend/patches has the fix.
+
+Sources: `frontend/console/serve.ts`, `frontend/console/vite.config.ts`, `frontend/patches/apache-arrow@21.2.0.patch`
 -->
 
 ---
 
-# One factory builds a service
+# When the token expires, one exchange renews it for every request
 
-<div class="cols wide-left">
-<div>
-
-<div class="dense">
-
-<pre><code>app = build_service_app(
-    title="Lance Namespace REST Catalog",
-    lifespan=lifespan, routers=[api_router], …
-    ready_check=signing_ready_check(…), …<i>1</i>
-    max_body_bytes=_settings.json_body_cap,
-    bulk_bodies=BulkBodies(
-        max_bytes=_settings.max_body_bytes,
-        matches=is_bulk_write),<i>2</i>
-    request_deadline_seconds=_settings.request_deadline_seconds,
-    inner_middleware=[
-        Middleware(RefusalGate, refuser=maintenance_refusal),
-        Middleware(RefusalGate, refuser=unsigned_refusal),
-        Middleware(EscapedSlashRefusal)],
-    outer_middleware=[Middleware(
-        WriteConcurrencyLimitMiddleware, …)],<i>3</i>
-    undeadlined_middleware=[Middleware(RowDoors)],
-    entry_middleware=[Middleware(PathReadingMiddleware)],
-)
-judge_before_the_body(app, gate=authenticate, judge=judge)<i>4</i></code></pre>
-
-</div>
-
-</div>
-<div>
-
-<ol class="marks">
-<li>What <code>/readyz</code> says. Not ready takes the pod out of the Service.</li>
-<li>8 MiB for JSON, 256 MiB for a door that takes rows.</li>
-<li>A service names its own layers by the place they need, never by a number.</li>
-<li>FastAPI reads a body before it runs a dependency. This judges the token first.</li>
-</ol>
-
-The factory adds the rest itself: logging, the audit trail, a trace for each request, error bodies, probes, `no-store` on each answer, the deadline and the outage answers.
-
-</div>
-</div>
-
-**What every service must do is in one place.** The body limit and the deadline have no default: a service that leaves one out does not start. The API's own documentation and the audit trail are switches.
-
-<p class="src">services/catalog/src/catalog/main.py · packages/lakehouse/src/lakehouse/service_app/factory.py</p>
+![](assets/13-renew.svg)
 
 <!--
-Maintenance's worker is built with the same factory: its HTTP side is its probes and its lifespan starts the loops.
+A page asks several things at the same time, and when the token has expired each of them is refused with 401. If each went to renew it by itself, the same
+refresh token would be spent several times. Many issuers accept one only once, and may end the whole session when it comes back a second time. Usually it does
+not come to this, because the console renews shortly before the token expires.
 
-Middleware is code around a request. Each layer may answer in place of what is inside it.
+The first one starts the exchange and keeps its promise in a variable. The others find it there and wait for the same answer. One operator does it: renewing ??= …
 
-Turned down: a base image or a template that each service copies. A copied order of layers is right on the day it is copied. We also looked at offering the
-factory to clients, and decided that a client reaches Sjöbod through its doors, never by importing it.
+Then each request is sent once more with the new token. That is safe for a write too, because a 401 is decided before the door does anything. A write that the network dropped is another
+matter. It may have landed, so it is never sent again.
 
-Sources: `services/catalog/src/catalog/main.py`, `packages/lakehouse/src/lakehouse/service_app/factory.py`, `packages/lakehouse/src/lakehouse/governed/admission.py`
+If the renewal fails and the token is useless, the page stays where it is and offers to sign in. Sending Alice away would throw out the form they were filling in.
+
+A fresh token that is refused as well is not renewed again. Otherwise each poll would cost the issuer an exchange.
+
+Sources: `frontend/console/src/lib/auth.svelte.ts`, `frontend/console/src/lib/api/client.ts`
 -->
 
 ---
 
-# The order of the layers decides the answer
+# A guard hides the page from Bob
 
-<table class="plain tight">
-<tr><td><strong>from the outside in</strong></td><td><strong>answers</strong></td><td><strong>why it is there and not deeper</strong></td></tr>
-<tr><td><code>PathReadingMiddleware</code>, the trace</td><td>nothing</td><td>all layers judge the same path, and every refusal has a trace id</td></tr>
-<tr><td><code>PanicCatcherMiddleware</code></td><td>500</td><td>a crash in Lance's native code passes ordinary handlers</td></tr>
-<tr><td><code>StoreOutageMiddleware</code></td><td>503, or 507 when full</td><td>one answer for a store that is away, whichever door met it</td></tr>
-<tr><td><code>RowDoors</code></td><td>what the rows pods answer</td><td>outside the deadline: those pods keep one of their own</td></tr>
-<tr><td><code>RequestDeadlineMiddleware</code></td><td>503, or 500 after a commit</td><td>the door runs on to its end, and still holds its seat below</td></tr>
-<tr><td><code>WriteConcurrencyLimitMiddleware</code></td><td>429</td><td>8 writes of rows at once, and a limit on their bytes together</td></tr>
-<tr><td><code>BodySizeLimitMiddleware</code></td><td>413</td><td>the declared length is enough to refuse</td></tr>
-<tr><td><code>EscapedSlashRefusal</code>, gates</td><td>400, 503</td><td>decided before the body is read</td></tr>
-<tr><td>the token, then the door</td><td>401, 403, …</td><td></td></tr>
-</table>
-
-<div class="dense">
-
-```text
-no token, 300 MB declared   HTTP/1.1 413 Content Too Large
-no token, small body        HTTP/1.1 401 Unauthorized
-/projects/a%2Fb             HTTP/1.1 400 Bad Request
-```
-
-</div>
-
-**The first line is the order at work.** The size is refused before anybody asks who is calling.
-
-<p class="src">the stack read from the running app, two gates and FastAPI's own layers folded · three captured answers</p>
+![](assets/13-guard-1.svg)
 
 <!--
-The limit on writes counts from the first read of a body. Counted on arrival, a slow upload by somebody without a token would keep out people who have one.
+Bob is no estate admin. The console asked the catalog who Bob is, the answer has estate_admin false, and the layout of everything under /admin stops there. /settings has the same guard.
 
-After the deadline has answered 503, a commit that the door would begin on the catalog's database is refused. A Lance commit is not: it may still land, and
-once it has begun the answer is a 500 that says the outcome is not known.
+It is a kindness: Bob gets a sentence in place of a page full of errors. But it is JavaScript in Bob's own browser. Bob can change it.
 
-The gates look at the request's head and at the catalog's state: a read-only window, or no key to sign with. BodySizeLimitMiddleware also answers 400
-to a request that gives its body two lengths.
-
-With rows pods, as the chart installs them, RowDoors passes the doors that move rows on, and the limits beneath are those pods' own. The capture ran
-without them.
-
-The numbers are the chart's: 8 writes, 300 s, 268,435,456 bytes.
-
-Sources: `packages/lakehouse/src/lakehouse/service_app/factory.py`, `packages/lakehouse/src/lakehouse/service_app/deadline.py`, `services/catalog/src/catalog/api/load_shed.py`
+Sources: `frontend/console/src/lib/estate-admin.ts`, `frontend/console/src/routes/admin/+layout.ts`
 -->
 
 ---
 
-# Who may import whom is a test
+# Bob goes around it, and the catalog refuses
 
-<div class="cols">
-<div>
-
-<p class="filename">.importlinter</p>
-
-```ini
-[importlinter:contract:the-library-imports-no-service]
-name = ADR 0224: the lakehouse library imports no service
-type = forbidden
-source_modules =
-    lakehouse
-forbidden_modules =
-    catalog
-    maintenance
-```
-
-<p class="filename">services/catalog, from the top down</p>
-
-```text
-main | schema | migrations
-api
-services
-schemas
-core
-```
-
-An import may go down and never up.
-
-</div>
-<div>
-
-<p class="filename">one import added to lakehouse/naming.py, in a copy</p>
-
-<div class="dense">
-
-```text
-Analyzed 522 files, 5028 dependencies.
-Contracts: 12 kept, 2 broken.
-
-lakehouse is not allowed to import catalog:
--   lakehouse.naming
-      -> catalog.services.warehouses (l.4)
-
-lakehouse.governed is not allowed to import
-lakehouse.storage:
--   lakehouse.governed.door_caller
-      -> lakehouse.naming (l.19)
-    lakehouse.naming
-      -> catalog.services.warehouses (l.4)
-    catalog.services.warehouses
-      -> lakehouse.storage.client (l.46)
-```
-
-</div>
-
-The second one is a chain that no reviewer would see: the code that decides who may do what would have come to depend on the code that talks to the store.
-
-</div>
-</div>
-
-**19 contracts hold the shape: 14 for the library, 4 in the catalog, 1 in maintenance.** One of them says that nothing here imports Ray, lance-ray or lancedb, so no engine can become part of the platform by accident.
-
-<p class="src">.importlinter, services/catalog, services/maintenance · import-linter 2.15 · make lint-imports</p>
+![](assets/13-guard-2.svg)
 
 <!--
-The line breaks in the output are mine. The contract about Ray is one of the 14.
+Bob takes their own token and asks the door directly. The catalog checks every request in OpenFGA, here for can_observe_events on the estate, and does not know or care whether a console was involved.
 
-Exceptions are written down: a contract can name a single import it lets through, and the list is in the file for all to see. The records contract lets through 41.
+So a mistake in the guard shows somebody an empty page, and no data.
 
-The library's own rule is that code which one service alone uses lives in that service.
+Deck 6 has how that check works.
 
-Turned down: a package for each part of the library. Ten manifests would say the same thing that fourteen contracts say, and each move of a file would be a release.
-
-Sources: `.importlinter`, `packages/lakehouse/src/lakehouse/naming.py`, `docs/adr/0224-the-library-holds-what-two-services-share.md`
+Sources: `services/catalog/src/catalog/api/v1/endpoints/events.py`, `frontend/console/src/lib/estate-admin.ts`
 -->
 
 ---
 
-# What is tested, and where
+# Three languages share one document
 
-<div class="cols wide-left">
-<div>
-
-![w:660](assets/13-tests.svg)
-
-A bug begins as a failing test, and each commit states its balance: `tests: +18 -8`.
-
-</div>
-<div>
-
-<table class="plain tight">
-<tr><td><strong>needed for</strong></td><td><strong>stand-in</strong></td></tr>
-<tr><td>Lance, Postgres 19, OpenFGA</td><td>none, the real ones</td></tr>
-<tr><td>S3</td><td>moto, over HTTP</td></tr>
-<tr><td>NATS</td><td>a fake bus</td></tr>
-<tr><td>sign-in</td><td>a mock issuer that signs</td></tr>
-</table>
-
-**It is no pyramid.** The tests we keep start the real app and send it a request. A unit test earns its place only for a function with branches of its own.
-
-</div>
-</div>
-
-**The stand-ins are where this can mislead you.** moto records a session policy and does not enforce it, so what the store refuses is proven in lanes of their own, against a real RustFS.
-
-<p class="src">pytest --collect-only, 2026-12-27: 5,479 in Python · console: test( counted in e2e · Go: func Test counted</p>
+![](assets/13-planes.svg)
 
 <!--
-5,479 is the number collected here; one file of chart tests could not be collected on the capture's machine, because its vendored charts were missing.
-The offline suite is smaller: commit 089581d reports 4,893 passed.
+The second half: the code. Three planes, each in one language with its own package manager and lock file. None imports another.
 
-The catalog's own folder holds tests that go through its doors too, so the bars do not divide unit from integration.
+What they agree on is the catalog's OpenAPI document. FastAPI writes it from the code, and the TypeScript types and the Go client are generated from it. The operator generates only the 35
+operations it uses.
 
-Turned down: a mock of the store in each test. It answers what its author believed, and the author's belief was the bug.
+The document and both clients are in git. So a review shows what a change does to the contract, and a Go build needs no Python.
 
-Sources: `conftest.py`, `tests/integration/conftest.py`, `.claude/skills/sjobod-testing/SKILL.md`
+Turned down: a package for each part of the console. Each had one consumer and a manifest that drifted.
+
+Not drawn: the chart, the scripts and .dagger, which is a Go module of its own for the build.
+
+Sources: `docs/architecture/layout.md`, `scripts/gen_openapi.py`, `operator/internal/catalog/doors/oapi-codegen.yaml`, `docs/adr/0201-the-console-holds-its-api-client-and-graph-views.md`
 -->
 
 ---
 
-# What runs before a change counts
+# The console states which fields it reads
 
-<table class="plain tight">
-<tr><td><strong>where</strong></td><td><strong>what</strong></td><td><strong>catches</strong></td></tr>
-<tr><td><code>make check</code>, local</td><td>format, lint, imports, types, the authorization model, stale generated files</td><td>most mistakes, before a commit</td></tr>
-<tr><td><code>ms-test</code></td><td>the offline suite</td><td>behaviour</td></tr>
-<tr><td><code>ms-gates</code>, 13 jobs</td><td>types, OpenAPI, docs, chart, alerts, installs from empty by Helm and by Argo CD</td><td>a chart that only upgrades</td></tr>
-<tr><td><code>web-gate</code>, <code>web-e2e</code></td><td>the console's checks, and Chromium against the built app</td><td>a page the policy breaks</td></tr>
-<tr><td><code>e2e-stack-sessions</code></td><td>the whole system on a kind cluster, the resilience drills among it</td><td>what a stand-in hid</td></tr>
-<tr><td><code>e2e-lakehouse-lanes</code></td><td>a real RustFS, the operator, an upgrade from the version before</td><td>a schema that breaks old pods</td></tr>
-<tr><td>three <code>supply-chain</code> jobs</td><td>known holes in dependencies, unsafe settings in dockerfiles and chart, secrets in the history</td><td>an advisory of any severity</td></tr>
-</table>
-
-<p class="filename">scripts/lakehouse_names_no_client.py</p>
-
-<div class="dense">
-
-```text
-chart/values.yaml:944: 'services/viewer'
-1 place(s) where a lakehouse file names a client; the lakehouse names no client (CLAUDE.md)
-```
-
-</div>
-
-**A rule that matters is a program.** That one keeps the names of applications out of the platform. Others refuse a comment that tells history, and a reference to a product we compare ourselves with.
-
-<p class="src">.github/workflows/ci.yml · Makefile, check · the script's output was captured in a copy with one comment added</p>
+![](assets/13-rename-1.svg)
 
 <!--
-The gates each run one `dagger call`, and so do the lakehouse lanes, two of them through `make`. The same command runs on your machine. The browser
-suite runs with bun, and the whole system on kind.
+One field, through all the files it lives in. It starts in the catalog's model. make openapi writes the next two.
 
-Not in the table: the comment gate, a check of the authorization model, a restore from backup, and a nightly scan of the built images.
+The last one is by hand: a valibot schema, which checks each answer in the browser. The function mirrors ties it to the generated type, so the compiler compares the two.
 
-An advisory that cannot be fixed yet goes into osv-scanner.toml with a reason.
+admins_unanswered says that the project's admins could not be looked up just now.
 
-The end-to-end lane takes about 10 minutes to bring the cluster up. Development happens on main, without pull requests, so CI judges a commit that is
-already there. The local checks are therefore the ones that protect others.
-
-Sources: `.github/workflows/ci.yml`, `Makefile`, `scripts/lakehouse_names_no_client.py`, `osv-scanner.toml`
+Sources: `services/catalog/src/catalog/schemas.py`, `frontend/console/src/lib/remote/warehouses.api.ts`, `frontend/console/src/lib/api/mirrors.ts`
 -->
 
 ---
 
-# How an image is built
+# Rename it in Python, and the console does not compile
 
-<div class="cols wide-left">
-<div>
-
-<div class="dense">
-
-<pre><code>FROM ghcr.io/astral-sh/uv:python3.15-trixie-slim@sha256:3ee10471…<i>1</i>
-RUN … uv sync --frozen --no-dev --no-install-workspace …<i>2</i>
-COPY packages packages
-COPY services services
-RUN uv sync --locked --no-dev --no-editable --no-cache \
-        --package catalog --package maintenance<i>3</i>
-
-FROM python:3.15-slim-trixie@sha256:63bb298d… AS final
-RUN … useradd -r -u 10001 --no-create-home …
-COPY --from=builder --link /opt/venv /opt/venv …
-RUN --network=none /opt/venv/bin/python /tmp/import-gate.py \
-        catalog maintenance lakehouse \
-        --absent lancedb openlineage …<i>4</i>
-USER 10001
-ENTRYPOINT ["tini", "--"]
-CMD ["uvicorn", "catalog.main:app", …]</code></pre>
-
-</div>
-
-```go
-return src.DockerBuild(dagger.DirectoryDockerBuildOpts{
-    Dockerfile: fmt.Sprintf(".docker/%s.dockerfile", name), …
-```
-
-</div>
-<div>
-
-<ol class="marks">
-<li>Pinned by digest: a tag that moves changes nothing here.</li>
-<li>Dependencies first. A change to our code reuses this layer.</li>
-<li>Without the cache: uv took one tree's package for another's in 2 of 300 pairs of builds run at once.</li>
-<li>Every module is imported once, without a network. One that needs a missing package fails the build and not the pod.</li>
-</ol>
-
-Four images: the lakehouse, the console, the operator, and the development bus's signer.
-
-</div>
-</div>
-
-**One dockerfile, one driver.** Dagger runs the build on a laptop and in CI with the same command, so there is no second recipe. The catalog and maintenance are one image with two commands: they cannot be of different versions.
-
-<p class="src">.docker/rest-catalog.dockerfile, shortened · .dagger/images.go, Image</p>
+![](assets/13-rename-2.svg)
 
 <!--
-The command: scripts/dagger-image.sh --name rest-catalog --push <registry>/lance-rest-catalog:<tag>.
+This was tried in a copy on 2026-12-27. svelte-check found two errors: this one, and one place that used the field.
 
-Dagger is a program that runs build steps in containers, described in Go here. The price is an engine to run and to clean: its cache grew past a
-terabyte on one machine before it was given a limit of 60 GB.
+The message reads like a sentence because the type is built that way. mirrors turns each difference into the name of a property that is missing.
 
-The pool gate between the two last steps is left out: it checks the thread pools of the image's own Lance.
+There is a check at run time as well. An answer of another shape becomes a visible "contract drift", and no undefined somewhere in a page.
 
-Not built for this deck. The number 2 of 300 is from the dockerfile's comment.
+If somebody forgets make openapi, the openapi gate generates the files again, compares, and fails. The operator's client has the same gate.
 
-Sources: `.docker/rest-catalog.dockerfile`, `.docker/import-gate.py`, `.dagger/images.go`, `scripts/dagger-image.sh`, `CLAUDE.md`
+Sources: `frontend/console/src/lib/api/mirrors.ts`, `.dagger/openapi.go`, `Makefile`
 -->
 
 ---
 
-# One change, from a commit to a pod
+# A service imports the library, never the reverse
 
-![w:830](assets/13-journey.svg)
-
-```diff
--    lance-rest-catalog: "f21bfc1c9"
--    web-console: "a1caa59e2"
-+    lance-rest-catalog: "f6d5cc0e7"
-+    web-console: "f6d5cc0e7"
-```
-
-**The tag is the commit it was built from.** From a running pod you find its source with `git show f6d5cc0e7`, and `make k3s-build` can build every pinned image again from git alone.
-
-<p class="src">git log, 26 December 2026 · deploy/values-live-pins.yaml · scripts/k3s-build.sh</p>
+![](assets/13-imports-1.svg)
 
 <!--
-The two times, the pins, the release number and the read-back are from the log. The steps between are what the scripts do, in their order. The change
-itself was written earlier; 14:41:23 is when the commit got this id. The pins were committed 3 minutes and 18 seconds later.
+The library holds what two or more services share. What one service alone uses lives in that service.
 
-The release moved the database to revision 0049 with old and new pods running side by side. The 1,208 reads went through the edge while the pods were switched, and the slowest took 216 ms.
+19 contracts say who may import whom: 14 in .importlinter, 4 in the catalog, 1 in maintenance. import-linter reads the whole import graph, imports inside functions included.
 
-This is the development estate. In production Argo CD reads the chart and a tag or digest from git; release.yml builds, scans and signs the images there. Deck 11
-has that way.
+Another contract keeps engines out: ray, lance_ray and lancedb may not be imported by any chain, and no workflow engine directly.
 
-Turned down: the tag latest. Two pods can then run different code under one name, and going back means finding out what latest was.
+That the two services do not import each other is so today, but no contract says it.
 
-Sources: `deploy/values-live-pins.yaml`, `scripts/k3s-build.sh`, `scripts/k3s-pins.sh`, `Makefile`, `.github/workflows/release.yml`
+Turned down: a package for each part of the library. Every moved file would then be a release.
+
+Sources: `.importlinter`, `services/catalog/pyproject.toml`, `services/maintenance/pyproject.toml`, `docs/adr/0224-the-library-holds-what-two-services-share.md`
 -->
 
 ---
 
-# What can go wrong on the way
+# One import would tie permissions to the store
 
-<table class="plain tight">
-<tr><td><strong>mistake</strong></td><td><strong>what stops it</strong></td><td><strong>what you see</strong></td></tr>
-<tr><td>a pin names a commit nobody pushed</td><td><code>k3s-build.sh</code></td><td><code>!! lance-rest-catalog is pinned at …, which is no commit of this clone</code></td></tr>
-<tr><td>two tags of one image run</td><td><code>k3s-pins.sh --check-only</code>, before the upgrade</td><td><code>make k3s-up</code> stops, since it would revert one of them</td></tr>
-<tr><td>a package is missing in the image</td><td>the import gate</td><td><code>import gate FAILED — … modules could not be IMPORTED</code></td></tr>
-<tr><td>the database is older than the pod</td><td>the catalog, at start</td><td>the pod does not start; the old ones serve on (<code>maxUnavailable: 0</code>)</td></tr>
-<tr><td>the new pod is never ready</td><td><code>helm upgrade --wait</code></td><td>the upgrade fails after 20 min, the old pods still serve</td></tr>
-<tr><td>somebody kills the upgrade</td><td>Helm, at the next one</td><td>release <code>pending-upgrade</code>, until <code>make helm-rollback REV=…</code></td></tr>
-<tr><td>a value was set only on the cluster</td><td><code>--reset-values</code></td><td>it is gone after the next <code>make k3s-up</code>: git wins</td></tr>
-</table>
-
-**The database limits how far back you can go.** An older image works only while the schema still serves it, a promise that each migration has to keep. CI's `schema-compat` lane tries it. Deck 10 has the rule.
-
-<p class="src">scripts/k3s-build.sh · scripts/k3s-pins.sh · Makefile, k3s-up · .docker/import-gate.py</p>
+![](assets/13-imports-2.svg)
 
 <!--
-The messages are in the scripts; none of these failures was provoked for this deck.
+Tried in a copy on 2026-12-29. One line was added to lakehouse/naming.py: from catalog.services import warehouses. It looks harmless.
 
---check-only asks the cluster which tags run. The schema has a floor as well: the oldest image it still serves, and an older pod refuses to start.
+Two contracts broke. The first is the one we just saw. The second is a chain that no reviewer would see:
 
-Sources: `scripts/k3s-build.sh`, `scripts/k3s-pins.sh`, `Makefile`, `services/catalog/src/catalog/schema.py`, `chart/templates/services.yaml`
+governed.door_caller imports naming, naming now imports catalog.services.warehouses, and that imports storage.client. So the code that decides who may do what would depend on the code
+that talks to the store.
+
+The tool prints that chain with its line numbers. "Contracts: 12 kept, 2 broken", out of 14, over 532 files.
+
+Exceptions are possible and written down: a contract names each import it lets through.
+
+Sources: `.importlinter`, `packages/lakehouse/src/lakehouse/naming.py`, `services/catalog/src/catalog/services/warehouses.py`
 -->
 
 ---
 
-# Limits, and your first change
+# One function gives both services the same parts
 
-<div class="cols">
-<div>
-
-**What this does not give you**
-
-* A page reload signs you out of the page, and sends you to the issuer.
-* `style-src 'unsafe-inline'`: injected CSS is not stopped.
-* The console's bell knows only your own writes, in this tab.
-* CI judges a commit that is already on main.
-* A change to a shared component is made in another repository, and arrives by moving a commit in `package.json`.
-* Contracts see imports. They do not see a rule copied into two places.
-
-</div>
-<div>
-
-<p class="filename">a door gains a field</p>
-
-```text
-1  a test in tests/integration that fails
-2  the field, in catalog/schemas.py and the door
-3  make openapi
-4  the console's schema and page
-5  the page under docs/ that describes it
-6  make check
-7  uv run pytest -m "not e2e"
-8  one commit: "tests: +1 -1"
-```
-
-Read the skill for the part you touch first. They are in `.claude/skills/`, written as instructions for an assistant, and are the shortest description of each part for a person too.
-
-</div>
-</div>
-
-**CI refuses a change that forgot step 3. Nothing notices that you forgot step 5.**
-
-<p class="src">docs/contributions/CONTRIBUTING.md · CLAUDE.md</p>
+![](assets/13-factory.svg)
 
 <!--
-There is no compatibility layer to write: the project is before its first production use, so a changed name is changed everywhere in the same commit.
-That ends on the day somebody else's client depends on a door.
+build_service_app is the only way a service is made. The six columns are what each gets from it. The list is longer: logging, metrics of the process, no-store on every answer, the answer when the
+object store is away, a net under crashes in native code, and the end on SIGTERM.
 
-A pin of the component library looks like github:…/ui#1baa2c6…, a full commit id.
+The body limit and the deadline have no default. A service that forgets one does not start. The audit trail is a switch, and has to be set too.
 
-`dagger call openapi` is the gate behind step 3. `make docs` finds a dead link or a missing picture, not a page that no longer tells the truth.
+Maintenance has no doors but its probes, and gets the same parts all the same. Its loops run beside the app.
 
-Sources: `docs/contributions/CONTRIBUTING.md`, `CLAUDE.md`, `frontend/console/package.json`
+Turned down: a template that each service copies. It is right on the day it is copied. Clients do not get the factory either; they use the doors.
+
+Sources: `packages/lakehouse/src/lakehouse/service_app/factory.py`, `services/catalog/src/catalog/main.py`, `services/maintenance/src/maintenance/worker.py`
+-->
+
+---
+
+# The size is judged before anybody asks who is calling
+
+![](assets/13-walls.svg)
+
+<!--
+The factory also fixes the order, and the order decides the answer. A body is held in memory, so a caller without a token must not be able to fill it.
+
+300 MB declared: refused on the header, before a byte is read. The limit is 256 MiB for a door that takes rows and 8 MiB for the others.
+
+A small body without a token: refused from the headers too. FastAPI would read the body first and check the token afterwards, so judge_before_the_body does it the other way round.
+
+The two refusals were captured on 2026-12-27. Where the chart runs separate pods for rows, those pods judge the size of a write of rows with the same layers.
+
+Outside these three lie the trace, the outage answers and the deadline. The docstring of build_service_app lists every layer in order.
+
+Sources: `packages/lakehouse/src/lakehouse/service_app/factory.py`, `packages/lakehouse/src/lakehouse/service_app/body_limit.py`, `packages/lakehouse/src/lakehouse/governed/admission.py`, `chart/values.yaml`
+-->
+
+---
+
+# An integration test drives the real catalog
+
+![](assets/13-tests.svg)
+
+<!--
+Such a test starts the catalog with a real Postgres, a real OpenFGA server and real Lance, and sends it a request as a client would. A bug starts as a test of this kind that fails.
+
+Three things are replaced. moto speaks S3 over HTTP, the bus is a fake that remembers what was published, and the issuer is a small one that signs tokens.
+
+A stand-in can mislead. moto accepts a session policy and does not enforce it. So whatever the store must refuse is tested in lanes of its own, against a real RustFS.
+
+Turned down: a mock of the store in each test. It answers what its author believed, and that belief was often the bug. The exception is a group of tests about routing and errors, which run the app
+on a mocked namespace.
+
+Sources: `conftest.py`, `tests/integration/conftest.py`, `.claude/skills/sjobod-testing/SKILL.md`, `.dagger/storage.go`
+-->
+
+---
+
+# The folder for unit tests is the smallest
+
+![](assets/13-counts.svg)
+
+<!--
+5,669 Python tests, counted with pytest --collect-only on 2026-12-29. One file of chart tests could not be collected on that machine, since it needs the subcharts. 537 of them need a running cluster.
+
+Read it with care: a service's own folder has both kinds, so the bars do not divide unit tests from integration tests.
+
+The rule behind it: a unit test earns its place only for a pure function with branches of its own. If an integration test covers the same thing, the unit test is deleted. Each commit
+states its balance, such as "tests: +9 -0".
+
+The console has unit tests and a browser suite of its own, and the operator has Go tests. They are not in here.
+
+Sources: `pyproject.toml`, `CLAUDE.md`, `.claude/skills/sjobod-testing/SKILL.md`
+-->
+
+---
+
+# One file gives the tools their versions
+
+![](assets/13-tools.svg)
+
+<!--
+14 command-line tools have their version here. mise.lock beside it has the address and the digest of every download, and a tool without a digest is not installed.
+
+make, the scripts, the git hooks, the Dagger lanes and CI all take them from there and never the one your computer has. So a check cannot pass at home and fail in CI because helm differs.
+
+The checks are the same as well. Every dagger call in ci.yml has a make target, and make lint and the lint gate run one script. In that script the house rules are programs too:
+one refuses a client's name in a file of the lakehouse, one refuses names the repository must not hold, and one finds a tool that has two versions.
+
+Not in the file: a tool that a single lane runs, such as a scanner. It is an image pinned by digest in .dagger.
+
+Sources: `mise.toml`, `mise.lock`, `scripts/tools.sh`, `scripts/lint.sh`, `scripts/refused_names.py`, `scripts/one_version_each.sh`, `docs/adr/0242-mise-holds-the-version-of-every-command-line-tool.md`
+-->
+
+---
+
+# A pin in git names the commit to run
+
+![](assets/13-journey-1.svg)
+
+<!--
+Now one real change, all the way. On 2026-12-28 at 18:53 a fix was committed: the catalog refuses filters that Lance would have misread. Its id starts with e6c5532f9.
+
+At 19:02 a second commit put those nine characters into deploy/values-live-pins.yaml. That is the only thing a person decides about a deployment.
+
+This is the development estate. In production the release workflow builds, scans and signs the images and the chart. Git holds the chart's version and
+the values, and Argo CD applies them. Deck 11 has that way.
+
+Sources: `deploy/values-live-pins.yaml`, `scripts/k3s-pins.sh`, `Makefile`
+-->
+
+---
+
+# The image is built from the commit the pin names
+
+![](assets/13-journey-2.svg)
+
+<!--
+make k3s-build reads the pins. For each image the registry lacks, it takes the files of that commit out of git and builds them with Dagger. What lies uncommitted on somebody's disk cannot get in.
+
+If the pin names something that is no commit of the clone, the script stops and says so.
+
+The build has gates of its own. One imports every module without a network, so a missing package fails the build and not the pod.
+
+The catalog and maintenance are one image with two commands. They cannot be of different versions.
+
+Sources: `scripts/k3s-build.sh`, `scripts/dagger-image.sh`, `.docker/rest-catalog.dockerfile`, `.docker/import-gate.py`
+-->
+
+---
+
+# From a running pod you find its source
+
+![](assets/13-journey-3.svg)
+
+<!--
+make k3s-up upgrades the release and then checks that each pod runs what the file pins. The commit from 19:06 records that this was done, as release 11.
+
+An old pod serves until a new one is ready, since maxUnavailable is 0. A reader asked the catalog for 90 seconds around that release: 1,628 of 1,628 questions were answered.
+
+If something is wrong, read the tag on the pod and run git show. With a tag called latest you would have to guess.
+
+A value set by hand on the cluster is gone after the next upgrade: git wins. And going back has a limit, which is the database's schema. Deck 10 has that rule.
+
+Sources: `Makefile`, `scripts/k3s_pods_run_the_pinned_images.py`, `chart/templates/_helpers.tpl`, `deploy/upgrade-from.yaml`
+-->
+
+---
+
+# What this does not give you
+
+![](assets/13-limits.svg)
+
+<!--
+A reload loses the tokens, so the browser goes to the issuer. That is the price of not storing them.
+
+Injected CSS is not stopped, because the components set styles inline.
+
+Work lands on main without a pull request. CI judges a commit that is already there, so the checks on your own machine are the ones that protect the others.
+
+moto accepts what a real store would refuse. The lanes with RustFS are for that.
+
+And one more: nothing notices that a page under docs/, or a slide, no longer tells the truth. The build finds a dead link or a source that is gone, no more.
+
+If you change something: a failing test first, then the fix, make openapi if a door changed, the page that describes it, make check, make test, one commit. Read the skill for
+that part in .claude/skills first. They are the shortest description of each part, for people too.
+
+Sources: `docs/contributions/CONTRIBUTING.md`, `CLAUDE.md`, `frontend/console/vite.config.ts`, `.github/workflows/ci.yml`
 -->
 
 ---

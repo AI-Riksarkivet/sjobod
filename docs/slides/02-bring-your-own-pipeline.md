@@ -14,954 +14,677 @@ lang: en
 ## An ordinary client: read, write, name the run, follow the feed
 
 <!--
-Assumes deck 1: the catalog is the service every table is reached through, and a table's bytes lie in the object store.
+Assumes deck 1: every table is reached through the catalog, and its bytes lie in the object store.
 
-One small pipeline runs through the deck. Its code is split over the slides, and the pieces, put together in order, are the program that
-was run. It turns research$bronze$recordings into research$silver$segments.
+One small pipeline runs through the deck. It reads research$bronze$recordings and writes research$silver$segments: each recording is cut
+into pieces of four seconds. The scheduler, the compute and the model are the client's.
 
-Requests, answers, rows and call traces were captured on 2026-12-27 from the catalog running on real Postgres 19 and a real
-OpenFGA. The object store and the bus were the test suite's stand-ins (moto S3, and a bus with no broker). Times show the order and the
-overlap of calls on one machine. They are not production latencies.
-
-Sjöbod runs no pipeline of its own. The scheduler, the compute and the model are the client's.
+The code in the notes, with the setup and the class on the first code slide run first, is the whole program. It was run on 2026-12-29 with pylance 15.0.0,
+the crash and the lost answer included. The ids on the slides, and what the notes counted, tried or saw, are from runs on 2026-12-27. All ran against the catalog on real Postgres 19 and a real OpenFGA. The object store and the bus were the test suite's stand-ins (moto S3, and a bus with no broker).
 -->
 
 ---
 
-# One pass, on the wire
+# First, the job asks the feed what is new
 
-![w:1160](assets/02-one-pass.svg)
-
-<p class="src">traced: one new recording, one pass, four requests to the catalog</p>
+![](assets/02-loop-1.svg)
 
 <!--
-The program has four steps: find work, read, write, save the place. Only the shaded request changes a table.
+The whole deck is this loop. We go round it once now, and then look at what can go wrong on each side of it.
 
-"Vended key" is a short-lived object store credential that the catalog gives out for one table (deck 4). The pipeline holds no store
-key of its own. In the trace the reads of data/ carry that key, and the catalog's own reads carry the catalog's.
+The job asks, and nothing calls it. It sends the place where it stopped last time, 4, and the feed answers with event 5: recordings has a
+version 2.
 
-Left out of the drawing are the catalog's own steps for each request: resolving the name, asking OpenFGA, and for the write everything in
-deck 5.
+A pipeline that was off for a day asks from where it stopped, and gets the day.
 
-version/describe is pylance's own request: it asks the catalog where the manifest of version 2 lies.
-
-Sources: `services/catalog/src/catalog/api/v1/endpoints/commit_events.py`, `services/catalog/src/catalog/api/v1/endpoints/tables.py`, `services/catalog/src/catalog/api/v1/endpoints/versions.py`
+Sources: `services/catalog/src/catalog/api/v1/endpoints/commit_events.py`, `docs/COMMIT-EVENTS.md`
 -->
 
 ---
 
-# Connect: the token is read again for every request
+# It reads the version that the event names
 
-<div class="cols wide-left">
-<div>
+![](assets/02-loop-2.svg)
 
-<pre><code>import json, math, os, time, uuid
+<!--
+The event carries a version number, not the rows. The job opens that version with pylance. The catalog tells it where the files lie and lends it
+a key for this one table, and then the bytes go straight from the store to the job.
+
+In the trace this was two requests to the catalog, both sent by pylance itself, and five to the store.
+
+Sources: `services/catalog/src/catalog/api/v1/endpoints/tables.py`, `services/catalog/src/catalog/api/v1/endpoints/versions.py`
+-->
+
+---
+
+# It writes the result, and names its run
+
+![](assets/02-loop-3.svg)
+
+<!--
+This is the only one of the four calls that changes a table. The rows go to the catalog in one request, and the catalog makes version 3 of
+segments.
+
+With the rows go the name of the run and the input it read: recordings, version 2.
+
+Sources: `services/catalog/src/catalog/api/v1/endpoints/data.py`, `services/catalog/src/catalog/core/run_context.py`
+-->
+
+---
+
+# Last of all, it saves its place
+
+![](assets/02-loop-4.svg)
+
+<!--
+Now, and not before, 4 becomes 5. Then the loop starts over.
+
+The place is one number in a file of the job's own. The catalog does not keep it for you.
+
+The program, with the functions that come later in the notes:
+
+```python
+def one_pass():
+    cursor = int(CURSOR.read_text()) if CURSOR.exists() else rebuild()
+    after, found = work_after(cursor)
+    for version, event_id in found:
+        try:
+            rows = rows_of(version)
+        except ValueError:  # maintenance has removed that version
+            after = rebuild()
+            break
+        if rows.num_rows:
+            write(event_id, version, cut(rows))
+    save(after)
+
+
+def save(cursor):
+    staged = CURSOR.with_suffix(".new")
+    staged.write_text(str(cursor))
+    staged.replace(CURSOR)  # a rename, so a crash never leaves half a number
+
+
+def cut(rows):  # the pipeline's own work
+    pieces = [
+        {"segment": f"{row['id']}-{n}", "recording": row["id"], "start_s": 4.0 * n}
+        for row in rows.to_pylist()
+        for n in range(max(1, math.ceil(row["seconds"] / 4)))
+    ]
+    return pa.Table.from_pylist(pieces)
+```
+
+Around it: call one_pass every few seconds, and when it raises, keep the place and try the whole pass again.
+
+Sources: `docs/COMMIT-EVENTS.md`, `tests/e2e-py/byo_scenario.py`
+-->
+
+---
+
+# The client is pylance, and it reads its token for every request
+
+<pre><code>class TokenFromFile(DynamicContextProvider):
+    def provide_context(self, info):
+        <b>return {"headers.Authorization": bearer()}</b>
+
+catalog = RestNamespace(uri=URL, context_provider=TokenFromFile())
+</code></pre>
+
+<!--
+There is no Sjöbod library to install. The catalog speaks Lance Namespace, so pylance talks to it as published.
+
+A token is short. The catalog decides how long a Kubernetes one may be: made to last more than an hour, it is refused with 401
+(auth.serviceAccountMaxTokenSeconds, 3600). The kubelet writes a new one into the file while the pod runs, and pylance asks
+this class before each request. A client connected with one fixed token keeps it until it is refused with 401.
+
+One trap: here the key is "headers." with an s. In a request's own context it is "header." without one.
+
+The rest of the setup. Plain HTTP serves the doors that Lance has no method for, the feed among them:
+
+```python
+import json, math, os, time, uuid
 from pathlib import Path
 import httpx, lance, pyarrow as pa
 import lance_namespace as ln
 from lance.namespace import DynamicContextProvider, RestNamespace
 
-def bearer():
-    return "Bearer " + Path(os.environ["SJOBOD_TOKEN_FILE"]).read_text().strip()<i>1</i>
+URL = os.environ["SJOBOD_CATALOG_URL"]
+CURSOR = Path(os.environ["CURSOR_FILE"])
 
-class FreshToken(DynamicContextProvider):
-    def provide_context(self, info):
-        return {"headers.Authorization": bearer()}<i>2</i>
+
+def bearer():
+    return "Bearer " + Path(os.environ["SJOBOD_TOKEN_FILE"]).read_text().strip()
+
 
 def signed_in(request):
     request.headers["Authorization"] = bearer()
     return request
 
-URL = os.environ["SJOBOD_CATALOG_URL"]
-catalog = RestNamespace(uri=URL, context_provider=FreshToken())<i>3</i>
-http = httpx.Client(base_url=URL, auth=signed_in, timeout=60)<i>4</i></code></pre>
 
-</div>
-<div>
-
-<ol class="marks">
-<li>A file, because a pod's token is replaced while the pod runs.</li>
-<li>pylance asks before each request. Here the key is <code>headers.</code> with an s. Spelled <code>header.</code> it is dropped without an error.</li>
-<li>The stock Lance client. Tables are opened and written through it.</li>
-<li>Plain HTTP, for the doors that Lance has no method for: the feed and the lineage.</li>
-</ol>
-
-<p class="filename">captured, with an expired token in the file</p>
-
-```text
-UnauthenticatedError (code 16)
-Invalid or expired token
+http = httpx.Client(base_url=URL, auth=signed_in, timeout=60)
 ```
 
-</div>
-</div>
+In a pod the file is a projected ServiceAccount token, so there is no secret to mount. Its audience must be the catalog's. Decks 6 and 11 have
+the rest.
 
-**There is no Sjöbod library to install.** The catalog speaks the Lance Namespace REST spec, so the client is pylance.
-
-<p class="src">pylance 15.0.0 · lance.namespace.RestNamespace, DynamicContextProvider</p>
-
-<!--
-A namespace connected with one fixed token keeps it. That is fine for a script and wrong for a job: the first commit after the token has
-expired is answered 401, and the files already written are left behind.
-
-Two spellings, both from pylance: a provider's key is "headers.<name>", and a request's own context, which the write uses two slides on, is
-"header.<name>".
-
-lancedb.connect_namespace does not pass a context provider on (lancedb 0.34). LanceNamespaceDBConnection(catalog), around the
-namespace made here, does.
-
-Sources: `docs/getting-started/python.md`, `docs/MAINTENANCE-JOBS.md`, `scripts/maintain_due_tables.py`
+Sources: `docs/getting-started/python.md`, `chart/values.yaml`, `packages/lakehouse/src/lakehouse/governed/machine_identity.py`
 -->
 
 ---
 
-# Find work: ask the feed what was committed
+# The cursor moves past what the job may not see
 
-<div class="cols wide-left">
-<div class="dense">
+![](assets/02-cursor.svg)
 
-<pre><code>RECORDINGS = ["research", "bronze", "recordings"]
+<!--
+An event is served only to somebody who may see every table it names. The others are left out, and only the cursor shows that something was
+there. So always save the cursor, also when the page is empty.
+
+This has a sharp edge. If somebody writes recordings from a table this pipeline may not see, that commit never shows up, and the job never
+handles it. Give the pipeline sight of what its sources are made from.
+
+```python
+RECORDINGS = ["research", "bronze", "recordings"]
 FEED = "/management/v1/commit-events"
+
 
 def work_after(cursor):
     name = "$".join(RECORDINGS)
-    answer = http.get(FEED, params={"since": cursor, "table": name})<i>1</i>
-    page = answer.raise_for_status().json()
+    page = http.get(FEED, params={"since": cursor, "table": name}).raise_for_status().json()
     if page["reset"]:
-        return rebuild(), []<i>2</i>
+        return rebuild(), []
     found = []
     for row in page["events"]:
         data = row["event"]["data"]
-        facets = data.get("run", {}).get("facets", {})
-        commit = facets.get("sjobod_lance", {})
-        written = [output["name"] for output in data.get("outputs", [])]<i>3</i>
-        if name in written and commit.get("version") and "ref" not in commit:<i>4</i>
+        commit = data.get("run", {}).get("facets", {}).get("sjobod_lance", {})
+        written = [output["name"] for output in data.get("outputs", [])]
+        if name in written and commit.get("version") and "ref" not in commit:
             found.append((commit["version"], row["event"]["id"]))
-    return page["cursor"], sorted(found)<i>5</i></code></pre>
-
-</div>
-<div class="dense">
-
-<ol class="marks">
-<li>This table's events, after the cursor.</li>
-<li>Too far behind: see slide 15.</li>
-<li>The filter also gives events that only <em>read</em> the table.</li>
-<li>No version, no commit: a report, such as old versions removed. A <code>ref</code> is a branch, which numbers its versions apart.</li>
-<li>In version order. The feed does not promise it.</li>
-</ol>
-
-<p class="filename">captured, shortened</p>
-
-```json
-{"events": [{"seq": 5, "event": {
-   "id": "81a56baa-b113-86bf-…@COMPLETE",
-   "data": {"outputs": [
-      {"name": "research$bronze$recordings"}],
-     "run": {"facets": {"sjobod_lance":
-      {"operation": "insert",
-       "version": 2}}}}}}],
- "cursor": 5, "reset": false}
+    return page["cursor"], sorted(found)
 ```
 
-</div>
-</div>
+The filter also gives events that only read the table, hence the look at the outputs. A ref means a branch. The feed does not promise the order of
+versions, so they are sorted.
 
-**The cursor moves past events this client may not see.** It is saved even when `events` is empty.
-
-<p class="src">GET /management/v1/commit-events · contract: docs/COMMIT-EVENTS.md</p>
-
-<!--
-The pipeline asks; nothing calls it. A pipeline that was off for a day asks from where it stopped and gets the day.
-
-An event is served only to a caller who may see every table it names. If someone writes recordings from a table this pipeline may not see,
-that commit is left out without a word, and this loop never handles it. Give the pipeline's identity sight of what its sources are made
-from, or compare the table's version with the last one handled.
-
-A poll costs the catalog one read of the stream and up to 50 tables' permission checks. Each replica serves two pages at once
-(catalog.commitFeed.maxConcurrentPages); one more is answered 429 with Retry-After. Every few seconds is often enough.
-
-Events mostly arrive in the order of the versions, but not always: an announcement that was delayed comes after a later one. The sort puts one page
-in order. If the older version arrives in a later page, its rows would replace newer ones. A pipeline whose rows are updated often keeps
-the last version it handled beside the cursor, and rebuilds when a lower one arrives.
-
-The comparison is by name. If recordings is renamed, events published under the old name no longer match. The table's uuid, on each output as
-sjobod_lance.tableUuid, does not change.
-
-What the envelope and the signature hold is deck 7.
-
-Sources: `services/catalog/src/catalog/api/v1/endpoints/commit_events.py`, `docs/COMMIT-EVENTS.md`, `chart/values.yaml`
+Sources: `services/catalog/src/catalog/api/v1/endpoints/commit_events.py`, `docs/COMMIT-EVENTS.md`
 -->
 
 ---
 
-# Read: that version, and only the rows it changed
+# Read the latest, and the named input may be untrue
 
-<div class="cols wide-left">
-<div>
+![](assets/02-latest.svg)
 
-<pre><code>COLUMNS = ["id", "station", "seconds"]
+<!--
+The event said version 2. A moment later somebody commits version 3. A job that opens the table without a number gets version 3, and still writes
+down that it read version 2.
 
+Nothing fails. The catalog checks that the input exists and that the job may read it. It cannot know what was read. A year later somebody
+traces a wrong row to a version that never held it.
+
+So open the version by its number, or name the number of the dataset you opened: dataset.version.
+
+Sources: `services/catalog/src/catalog/core/write_judge.py`, `docs/getting-started/python.md`
+-->
+
+---
+
+# Every row knows which version last changed it
+
+![](assets/02-changed.svg)
+
+<!--
+So the job takes only what is new. Lance keeps this number for each row when the table has stable row ids, and the catalog refuses to create a
+table without them.
+
+```python
 def rows_of(version):
-    table = lance.dataset(namespace_client=catalog,
-        table_id=RECORDINGS, version=version)<i>1</i>
-    return table.to_table(columns=COLUMNS,
-        filter=f"_row_last_updated_at_version = {version}")<i>2</i></code></pre>
+    table = lance.dataset(namespace_client=catalog, table_id=RECORDINGS, version=version)
+    return table.to_table(columns=["id", "seconds"], filter=f"_row_last_updated_at_version = {version}")
+```
 
-<p class="filename">what went over the wire (each line sent by pylance)</p>
+A commit that only compacted files gives no rows, since compaction keeps the number.
 
-<pre><code>POST …/recordings/describe           catalog   200<i>3</i>
-POST …/recordings/version/describe   catalog   200
-HEAD …/_versions/1844…1613.manifest  store     200
-GET  …/_versions/1844…1613.manifest  store     200<i>4</i>
-GET  …/data/1110…5e18.lance          store     200<i>5</i>
-GET  …/data/0011…30c1.lance          store     200
-GET  …/data/0011…30c1.lance          store     200</code></pre>
+It finds inserted and updated rows. It cannot find deleted ones, because they are not there. A restore gives none either: the old rows come back
+with the numbers they had. A pipeline that has to follow those compares ids, or rebuilds.
 
-</div>
-<div>
-
-<ol class="marks">
-<li>Never "latest": version 3 may land between the event and this line, and the inputs named later must be true.</li>
-<li>Lance keeps this number for each row when the table has stable row ids, which <code>enable_stable_row_ids=True</code> asks for at create.</li>
-<li>Answers with the location and a vended read key, good for 15 minutes.</li>
-<li>Version 2: its file name is 2⁶⁴−1−2 (deck 3).</li>
-<li>Bytes go from the store to the job. The catalog carries none of them.</li>
-</ol>
-
-</div>
-</div>
-
-**One recording was new, and one row came back:** `{"id": 3, "station": "pier", "seconds": 1.5}`. A commit that only compacted files gives no rows here, because compaction keeps each row's version.
-
-<p class="src">traced: 2 catalog requests, 5 store requests · lance_docs/lance/format/table/row_id_lineage.md</p>
-
-<!--
-The alternative is to read the whole table each time and let the merge key sort it out. It is simpler, and right for a small table.
-
-This filter finds inserted and updated rows. It cannot find deleted ones: they are not there. A pipeline that must follow deletes compares
-the ids of the two versions, or rebuilds.
-
-If two versions change the same row, each event gives the row as it was at that event's version. Handling versions in order leaves the
-newest last.
-
-A restore gives no rows either: it commits a new version with an old one's rows, and each row keeps the number it had. A source that is restored
-calls for a rebuild. The event says so, with operation restore_table.
-
-The version must still exist. Maintenance removes old versions under the table's retention policy (deck 8), so for a pipeline that lags longer
-than the retention lance.dataset raises ValueError, and the loop on slide 7 rebuilds instead.
-
-Sources: `lance_docs/lance/format/table/row_id_lineage.md`, `chart/values.yaml`, `docs/getting-started/python.md`
+Sources: `lance_docs/lance/format/table/row_id_lineage.md`, `docs/getting-started/python.md`
 -->
 
 ---
 
-# Write: the run travels with the rows
+# The write says which run it is, and what it read
 
-<div class="cols wide-left">
-<div class="dense">
+<pre><code>context={
+    "header.x-sjobod-run-id": run,
+    "header.x-sjobod-job-namespace": "audio-pipeline",
+    "header.x-sjobod-job": "split-recordings",
+    <b>"header.x-sjobod-inputs": json.dumps(</b>
+        <b>[{"table": RECORDINGS, "version": version}]),</b>
+    "header.Idempotency-Key": run,
+}
+</code></pre>
 
-<pre><code>SEGMENTS = ["research", "silver", "segments"]
+<!--
+pylance sends whatever stands in a request's context as HTTP headers. The four x-sjobod headers name the run. The last one makes the request safe to send twice,
+and we come to it.
+
+```python
+SEGMENTS = ["research", "silver", "segments"]
 JOB = uuid.uuid5(uuid.NAMESPACE_URL, "audio-pipeline/split-recordings")
 
+
 def write(event_id, version, segments):
-    run = str(uuid.uuid5(JOB, event_id))<i>1</i>
+    run = str(uuid.uuid5(JOB, event_id))
     request = ln.MergeInsertIntoTableRequest(
-        id=SEGMENTS, on=["segment"],<i>2</i>
-        when_matched_update_all=True, when_not_matched_insert_all=True,
+        id=SEGMENTS,
+        on=["segment"],
+        when_matched_update_all=True,
+        when_not_matched_insert_all=True,
         context={
-            "header.Idempotency-Key": run,<i>3</i>
-            "header.x-sjobod-run-id": run,<i>4</i>
+            "header.x-sjobod-run-id": run,
             "header.x-sjobod-job-namespace": "audio-pipeline",
             "header.x-sjobod-job": "split-recordings",
-            "header.x-sjobod-inputs": json.dumps(
-                [{"table": RECORDINGS, "version": version}]),<i>5</i>
-        })
-    return catalog.merge_insert_into_table(request, arrow(segments))
-
-def arrow(table):
+            "header.x-sjobod-inputs": json.dumps([{"table": RECORDINGS, "version": version}]),
+            "header.Idempotency-Key": run,
+        },
+    )
     sink = pa.BufferOutputStream()
-    with pa.ipc.new_stream(sink, table.schema) as stream:
-        stream.write_table(table)
-    return sink.getvalue().to_pybytes()</code></pre>
-
-</div>
-<div>
-
-<ol class="marks">
-<li>The same event always gives the same id: <code>4c6c333d-…</code> for the event on slide 4.</li>
-<li>The merge key. A segment that exists is replaced, not added.</li>
-<li>The idempotency key: the same request sent again does nothing new.</li>
-<li>Must be a UUID. Id, namespace and job come together or not at all.</li>
-<li>At most 64 inputs, each a table the caller may read.</li>
-</ol>
-
-<p class="filename">captured</p>
-
-```json
-{"num_inserted_rows": 1,
- "num_updated_rows": 0, "version": 3}
+    with pa.ipc.new_stream(sink, segments.schema) as stream:
+        stream.write_table(segments)
+    return catalog.merge_insert_into_table(request, sink.getvalue().to_pybytes())
 ```
 
-</div>
-</div>
+The run id is a UUID, and there may be 64 inputs. The table has to exist: a merge does not make one.
 
-**The catalog stores these names in the commit itself.** Under a namespace that requires a run, the write is refused without them (deck 5).
+pylance's own update, delete, merge_insert and add_columns cannot name a run, so a row change under a run goes through this door.
 
-<p class="src">POST /v1/table/research$silver$segments/merge_insert · 536 bytes in, 77 out</p>
-
-<!--
-The output table must exist: a merge into a table that does not is answered 404. It was made once, with the columns cut() gives (next slide),
-and it names a run because research$silver requires one:
-
-    columns = pa.schema([("segment", pa.string()), ("recording", pa.int64()), ("start_s", pa.float64())])
-    lance.write_dataset(columns.empty_table(), namespace_client=catalog, table_id=SEGMENTS, mode="create",
-        data_storage_version="2.2", enable_stable_row_ids=True,
-        transaction_properties={"sjobod.run_id": str(uuid.uuid4()), "sjobod.job_namespace": "audio-pipeline",
-            "sjobod.job": "make-segments", "sjobod.inputs": json.dumps([{"table": RECORDINGS, "version": 1}])})
-
-The catalog checks that each input exists and that the caller may read it. It does not check that the job really read that version, and
-cannot.
-
-A stock commit names the same run in its transaction properties: sjobod.run_id, sjobod.job_namespace, sjobod.job, sjobod.inputs. pylance takes
-them in write_dataset and in a Transaction. Its update, delete, merge_insert and add_columns have no parameter for them.
-
-Sources: `services/catalog/src/catalog/core/run_context.py`, `services/catalog/src/catalog/api/idempotency.py`, `services/catalog/src/catalog/core/write_judge.py`
+Sources: `services/catalog/src/catalog/core/run_context.py`, `services/catalog/src/catalog/api/v1/endpoints/data.py`, `docs/getting-started/python.md`
 -->
 
 ---
 
-# The loop: save the place last
+# The same event always gives the same run id
 
-<div class="cols">
-<div class="dense">
-
-<pre><code>CURSOR = Path(os.environ["CURSOR_FILE"])
-
-def one_pass():
-    cursor = (int(CURSOR.read_text())
-              if CURSOR.exists() else rebuild())
-    after, found = work_after(cursor)
-    for version, event_id in found:
-        try:
-            rows = rows_of(version)
-        except ValueError:<i>1</i>
-            after = rebuild()
-            break
-        if rows.num_rows:
-            write(event_id, version, cut(rows))
-    save(after)<i>2</i>
-
-def save(cursor):
-    staged = CURSOR.with_suffix(".new")
-    staged.write_text(str(cursor))
-    staged.replace(CURSOR)<i>3</i></code></pre>
-
-</div>
-<div class="dense">
-
-<pre><code>def cut(rows):  # the pipeline's own work: four-second pieces
-    return pa.Table.from_pylist([
-        {"segment": f"{row['id']}-{n}",
-         "recording": row["id"], "start_s": 4.0 * n}
-        for row in rows.to_pylist()
-        for n in range(max(1, math.ceil(row["seconds"] / 4)))])
-
-while True:
-    try:
-        one_pass()
-    except (ln.LanceNamespaceError,
-            httpx.HTTPError, OSError) as error:<i>4</i>
-        print("pass failed, cursor kept:", error)
-    time.sleep(5)</code></pre>
-
-<ol class="marks">
-<li>Maintenance has removed that version.</li>
-<li>Last. Saved first, a crash would lose the work.</li>
-<li>A rename, so a crash never leaves half a number.</li>
-<li>One rule: the whole pass again, from the old cursor.</li>
-</ol>
-
-</div>
-</div>
-
-**Repeating is safe, so the error handling is small.** A refusal that will not go away (400, 403) keeps failing with the cursor standing still. "The cursor has not moved for an hour, and the feed has" is the alert to set.
-
-<p class="src">rebuild() is on slide 15</p>
+![](assets/02-same-id.svg)
 
 <!--
-Saving the place last means work can be done twice. Saving it first means work can be lost. Doing it twice is the one that can be made harmless.
+The id is computed from the event, not drawn at random. If the job dies and starts over, it meets the same event and arrives at the same id. It
+needs no memory for that.
 
-The cursor could live in the output table's own transaction instead: the catalog keeps the inputs of every write, and
-GET …/provenance answers which version of recordings the last write used. The file is simpler, and a cursor is the stream's sequence, not a
-version.
+Both headers get it. The headers are part of what the catalog compares when a request comes again, so a fresh random run id in the second try
+would make it another request, and it would be refused.
 
-If a batch of found events is long, save after each event instead of after the page: save(row["seq"]), in the feed's own order.
-
-Sources: `docs/COMMIT-EVENTS.md`, `services/catalog/src/catalog/api/v1/endpoints/table_lineage.py`
+Sources: `services/catalog/src/catalog/api/idempotency.py`
 -->
 
 ---
 
-# Kill the pipeline anywhere
+# A wrong row leads back to the version it came from
 
-![w:1130](assets/02-crash.svg)
-
-**Two crash points out of four repeat work, and neither shows in the table.** After the crash at C, the next pass got the first answer again, `{"num_inserted_rows": 1, …, "version": 3}`, and the table stayed at version 3 with 6 rows.
-
-A crash **inside** the write, before any answer, looks like C from here. If the first request still runs, the resend is refused `409`, code 14, and the pass after that asks again. If it landed, the resend gets its answer. If it never landed, the resend is the write.
-
-<p class="src">C was run against the catalog; the drawing is not to scale</p>
+![](assets/02-back.svg)
 
 <!--
-A: nothing had happened. B: only reads had happened. Both are plain repeats.
+This is what the headers buy. The row says which version of segments last wrote it. The version holds the run and its inputs, as properties of its
+transaction. The input is one version of recordings.
 
-C is the interesting one: the rows are in, and the pipeline does not know. The same event gives the same key, and the catalog answers what it
-answered the first time.
+The catalog answers it too, at GET /management/v1/table/research$silver$segments/provenance?version=3: author dex~alice, job split-recordings,
+and one input, research$bronze$recordings at version 2.
 
-D: the cursor is saved, and there is nothing left to lose.
+If the job writes the run id into its own log, the same id finds the log.
 
-For the crash inside the write, all three outcomes hang on the same key. If the catalog itself stopped half way, it looks for the key among the
-table's versions before it tries again (deck 5 and deck 10).
+A commit that names no run is recorded with its author and no inputs, and there the trail ends. A namespace can require a run, and deck 5 shows
+that.
 
-Sources: `services/catalog/src/catalog/api/idempotency.py`, `services/catalog/src/catalog/core/write_judge.py`
+Sources: `services/catalog/src/catalog/api/v1/endpoints/table_lineage.py`, `services/catalog/src/catalog/core/run_context.py`
 -->
 
 ---
 
-# Two keys, because each covers what the other cannot
+# The job dies after the write, before it saves its place
 
-<table class="plain">
-<tr><td><strong>the write of event 81a56baa, sent again</strong></td><td><strong>answer</strong></td><td><strong>table after</strong></td></tr>
-<tr><td>The same bytes, within a day</td><td>200, the first answer: version 3, 1 row inserted</td><td>version 3, 6 rows</td></tr>
-<tr><td>The same bytes, after the key's day has passed</td><td>200, a new commit: version 4, 1 row updated</td><td>version 4, 6 rows</td></tr>
-<tr><td>Other rows under the same key</td><td>400 <code>idempotency key 4c6c333d-… was used for a different request</code></td><td>version 3, 6 rows</td></tr>
-<tr><td>A plain append, with no key</td><td>200, a new commit</td><td>one more version, <strong>7 rows: a duplicate</strong></td></tr>
-</table>
-
-**The idempotency key makes the request happen once, for 24 hours. The merge key makes the rows right at any time.** Together with a cursor saved last, the effect is exactly once, though events and requests may repeat.
-
-The third row matters for a model that does not give the same output twice. Such a job either stores its output before it writes, and resends those bytes, or leaves the key out and relies on the merge key alone.
-
-<p class="src">all four captured · api/idempotency.py · LIFETIME, request_digest</p>
+![](assets/02-crash-1.svg)
 
 <!--
-The digest covers the body, the query and the x-sjobod headers. That is why the run id is derived from the event too: a fresh uuid4 in
-the resend would make it another request, and give the 400.
+The worst moment. The rows are in: version 3, six rows. The place still says 4, so nobody has written down that event 5 is done.
 
-The key belongs to the caller. Two pipelines with different identities cannot collide.
+A crash before the write needs no thought. Nothing has happened, and the pass starts over.
 
-For the second row the catalog's record of the key was deleted by hand, to stand in for a day passing. The rows were sent in this order: the same bytes,
-other rows, the same bytes after the key was gone, the plain append, which made version 5.
-
-The merge key replaces rows with the same segment name. If the new output has fewer segments than the old one, the extra old ones stay.
-merge_insert can remove them in the same commit: when_not_matched_by_source_delete with a filter such as "recording = 3".
-
-Sources: `services/catalog/src/catalog/api/idempotency.py`, `services/catalog/src/catalog/api/v1/endpoints/data.py`
+Sources: `docs/COMMIT-EVENTS.md`
 -->
 
 ---
 
-# Which failures to send again
+# The restarted job is given the same event again
 
-<table class="plain tight">
-<tr><td><strong>status</strong></td><td><strong>raised by pylance's client</strong></td><td><strong>what happened</strong></td><td><strong>do</strong></td></tr>
-<tr><td>400</td><td><code>InvalidInputError</code></td><td>no run, a missing column, a used key</td><td>stop, fix the job</td></tr>
-<tr><td>401</td><td><code>UnauthenticatedError</code></td><td>the token expired</td><td>again: the file is read anew</td></tr>
-<tr><td>403, 404</td><td><code>PermissionDeniedError</code>, <code>TableNotFoundError</code></td><td>no right, or no table you may know of</td><td>stop, ask the owner</td></tr>
-<tr><td>409, code 14</td><td><code>ConcurrentModificationError</code></td><td>another writer won, or the first request still runs</td><td>again, same key</td></tr>
-<tr><td>409, code 19</td><td><code>InvalidTableStateError</code></td><td>the table is not in a state to take it</td><td>stop, read the text</td></tr>
-<tr><td>413</td><td><code>InvalidInputError</code></td><td>the body is over 256 MiB</td><td>write the files directly</td></tr>
-<tr><td>429</td><td><code>ThrottlingError</code></td><td>too many at once</td><td>again, after <code>error.retry_after</code></td></tr>
-<tr><td>500, 502, 503, 504</td><td><code>InternalError</code>, or for 503 <code>ServiceUnavailableError</code></td><td>a part is away, or the outcome was not seen</td><td>again, <strong>with the key</strong></td></tr>
-<tr><td>507</td><td><code>ServiceUnavailableError</code></td><td>the bucket is at its quota</td><td>stop, free space</td></tr>
-</table>
-
-**After a 5xx or a broken connection the write may have landed.** A resend with the key, or with a merge key, is safe. For a plain append with neither, read the table first.
-
-<p class="src">packages/lakehouse/src/lakehouse/problems/ns_errors.py · status_for, CommitOutcomeUnknownError</p>
+![](assets/02-crash-2.svg)
 
 <!--
-The error classes are lance_namespace.errors, and `code` is the number the Lance Namespace spec gives them. The class for each status was checked with
-pylance 15.0.0 against a small local server that answered with the catalog's error bodies. pylance sent each request once: it does not retry
-by itself.
+It asks from 4, gets event 5, and reads version 2 once more. It cannot tell that it has been here before, and it does not try to find out.
 
-A class does not always tell one status. 413 has the class of a bad request. 507 has the class of 503, and only its text says "storage quota is
-reached". A 502 or 504 comes from the gateway, not the catalog, and pylance raises InternalError because the body is not the catalog's. No
-connection at all is ServiceUnavailableError; one that breaks before the answer is InternalError.
-
-retry_after is a timedelta. ServiceUnavailableError has none, so wait a few seconds.
-
-A request that runs past catalog.requestDeadlineSeconds (300) is answered 503, "its outcome is unknown", and the write may still finish.
-
-A 4xx releases the idempotency key, so a corrected request may use it. The exception is the 400 about the key itself.
-
-A lost race seldom reaches the client: the catalog plans an append or a merge again on the new version by itself (deck 5).
-
-Sources: `packages/lakehouse/src/lakehouse/problems/ns_errors.py`, `services/catalog/src/catalog/api/idempotency.py`, `packages/lakehouse/src/lakehouse/service_app/body_limit.py`, `packages/lakehouse/src/lakehouse/service_app/deadline.py`
+Sources: `services/catalog/src/catalog/api/v1/endpoints/commit_events.py`
 -->
 
 ---
 
-# The other way to write: files first, then one commit
+# It writes again, and no row doubles
 
-![w:1130](assets/02-ten-million.svg)
-
-![w:1130](assets/02-workers.svg)
-
-<table class="plain tight">
-<tr><td></td><td><strong>through the door</strong></td><td><strong>files first, with stock pylance</strong></td></tr>
-<tr><td>who writes the files</td><td>the catalog</td><td>the client, with a vended key</td></tr>
-<tr><td>largest write</td><td>256 MiB a request</td><td>no limit on size; many workers at once</td></tr>
-<tr><td>the run, and a safe retry</td><td><code>x-sjobod-*</code> headers, <code>Idempotency-Key</code></td><td>transaction properties, the transaction's uuid</td></tr>
-<tr><td>the client needs</td><td>HTTP to the catalog</td><td>HTTP to the catalog and to the store</td></tr>
-</table>
-
-<p class="src">measured: 10,000,000 rows of three numbers · bars: bytes through the catalog · times on one machine</p>
+![](assets/02-crash-3.svg)
 
 <!--
-Both end in the same judgement and the same event. The catalog judges a direct write when the commit arrives, by reading the manifest the client
-staged (deck 5).
+The same event gave the same key. The catalog finds the key with its answer and gives that answer back: one row inserted, version 3. It writes
+nothing. Segments stays at version 3 with six rows. The place becomes 6 and not 5, because the feed
+by now also holds the first run's own write to segments.
 
-Both numbers are bytes through the catalog for the same ten million rows: one insert request of 240,000,480 bytes, against the 11 requests of
-four workers and one committer. On this one machine the door took 10.1 s and the direct way 2.5 s, writing included.
+If the job died inside the write, before any answer, the same resend settles it. If the first request still runs, the answer is 409, code 14, and the next
+pass asks again. If it landed, its answer comes. If it did not, this one is the write.
 
-At 11.2 million such rows the body passes catalog.maxBodyBytes. A body of 270 MB was refused with 413 before a byte of it was read: "write
-large payloads directly to object storage with vended credentials instead of through the catalog".
-
-The pipeline of this deck uses the door, because its batches are small and a key makes the retry simple. The next two slides are the other way.
-
-Sources: `chart/values.yaml`, `services/catalog/src/catalog/api/v1/endpoints/versions.py`, `packages/lakehouse/src/lakehouse/service_app/body_limit.py`
+Sources: `services/catalog/src/catalog/api/idempotency.py`, `services/catalog/src/catalog/services/idempotency_records.py`
 -->
 
 ---
 
-# Ten million rows from four workers, one version
+# Save the place first, and a crash loses the work
 
-<div class="cols">
-<div>
+![](assets/02-first.svg)
 
-<p class="filename">in each worker</p>
+<!--
+Same two steps, same crash, the other way round.
 
-<pre><code>SAMPLES = ["research", "bronze", "samples"]
+Saved last, the crash costs one repeated write, and we have just seen that a repeat does no harm. Saved first, the place says 5, the segment was never
+written, and no error stands anywhere.
 
-def stage(rows):
-    mine = RestNamespace(uri=URL,
-        context_provider=FreshToken())
-    table = lance.dataset(
-        namespace_client=mine, table_id=SAMPLES)<i>1</i>
-    parts = lance.fragment.write_fragments(
-        rows, table, mode="append")<i>2</i>
-    return [json.dumps(p.to_json()) for p in parts]<i>3</i></code></pre>
+So choose "done twice", and make twice harmless. The feed is made for that: the same event may also come twice by itself.
 
-<p class="filename">one of the 12 answers, shortened</p>
+Sources: `docs/COMMIT-EVENTS.md`
+-->
 
-```json
-{"files": [{"path": "110110000001….lance",
-   "file_size_bytes": 18932543}],
- "physical_rows": 1048576}
+---
+
+# The idempotency key lasts a day, the merge key for good
+
+![](assets/02-two-keys.svg)
+
+<!--
+Two keys, because each covers what the other cannot.
+
+The idempotency key makes the request count once, for 24 hours after its answer.
+
+The merge key works on rows. A job that was down over the weekend sends its rows again and gets a new version, but a segment that is there already is
+replaced, not added. Tried on 2026-12-27 with the key's record deleted: version 4, one row updated, still six rows.
+
+A plain append with neither key added a seventh row.
+
+One gap in the merge: if the new output has fewer segments than the old, the extra old ones stay. when_not_matched_by_source_delete_filt with
+"recording = 3" removes them in the same commit.
+
+Sources: `services/catalog/src/catalog/api/idempotency.py`, `services/catalog/src/catalog/services/tables/writes.py`
+-->
+
+---
+
+# Other rows under the same key are refused
+
+![](assets/02-other-rows.svg)
+
+<!--
+This one surprises people who run models. The job is restarted, the model cuts the recording a little differently, and the body is another. The key
+stands for one request, body and x-sjobod headers included, so the answer is 400: "idempotency key 4c6c333d-… was used for a different request".
+
+It would be worse to give back the first answer: the job would believe that the new rows are in.
+
+Two ways out. Store the output before you send it, and send those bytes again. Or leave the idempotency key out and rely on the merge key.
+
+Sources: `services/catalog/src/catalog/api/idempotency.py`
+-->
+
+---
+
+# Four kinds of refusal can pass by themselves
+
+![](assets/02-answers-1.svg)
+
+<!--
+Send the same request again, with the same key.
+
+401: the token had expired, and the file is read anew. A token for another audience gives 401 too, and that one stays.
+409 with code 14: another writer won, or the first request still runs. If the first one's pod died, its hold on the key ends
+after 60 seconds.
+429 and 503 say in Retry-After how long to wait, except the 503 for a request that ran past its 300 seconds. pylance's ThrottlingError carries it as
+retry_after.
+500, 503, and a 502 or 504 from the gateway: the write may have landed. With a key that does not matter. Without one, read the table
+first.
+
+pylance sends each request once and does not retry by itself.
+
+Sources: `packages/lakehouse/src/lakehouse/problems/ns_errors.py`, `services/catalog/src/catalog/api/idempotency.py`
+-->
+
+---
+
+# The others stay until somebody acts
+
+![](assets/02-answers-2.svg)
+
+<!--
+In a loop these keep failing with the place standing still. That is right, because no work is lost. "The place has not moved for an hour, and the feed
+has" is the alert to set.
+
+409 with code 19 belongs here as well: the table is in no state to take the write. So look at the code and not only at the status.
+
+413: the body is over catalog.maxBodyBytes, 256 MiB. The next slides show the way for more.
+
+507 raises the same Python class as 503, ServiceUnavailableError. Only its text says that the storage quota is reached.
+
+Sources: `packages/lakehouse/src/lakehouse/problems/ns_errors.py`, `packages/lakehouse/src/lakehouse/service_app/body_limit.py`, `chart/values.yaml`
+-->
+
+---
+
+# Four workers write files, and no reader sees them
+
+![](assets/02-workers-1.svg)
+
+<!--
+Too much for one request? Then the workers write the files themselves, straight to the store. A file that no version names is in no reader's table.
+
+```python
+SAMPLES = ["research", "bronze", "samples"]
+
+
+def stage(rows):  # in each worker
+    mine = RestNamespace(uri=URL, context_provider=TokenFromFile())
+    table = lance.dataset(namespace_client=mine, table_id=SAMPLES)
+    parts = lance.fragment.write_fragments(rows, table, mode="append")
+    return [json.dumps(part.to_json()) for part in parts]
 ```
 
-</div>
-<div>
+Each worker opens the table through a client of its own, so its key is renewed. It sends back names and sizes, not rows.
 
-<p class="filename">in the one that commits</p>
+A worker that dies costs only its files. Maintenance removes them (deck 8).
 
-<pre><code>def planned(answers, run):
-    table = lance.dataset(
-        namespace_client=catalog, table_id=SAMPLES)
-    files = [lance.FragmentMetadata.from_json(p)
-             for answer in answers for p in answer]
+Sources: `docs/getting-started/python.md`, `lance_docs/lance/guide/distributed_write.md`
+-->
+
+---
+
+# One commit makes twelve files version 2
+
+![](assets/02-workers-2.svg)
+
+<!--
+One process collects the answers and commits. Readers go from version 1 to version 2, and never see half.
+
+```python
+def planned(answers, run):  # in the one that commits
+    table = lance.dataset(namespace_client=catalog, table_id=SAMPLES)
+    files = [lance.FragmentMetadata.from_json(part) for answer in answers for part in answer]
     return lance.Transaction(
         read_version=table.version,
         operation=lance.LanceOperation.Append(files),
-        uuid=run["sjobod.run_id"],<i>4</i>
-        transaction_properties=run)<i>5</i></code></pre>
+        uuid=run["sjobod.run_id"],
+        transaction_properties=run,
+    )
+```
 
-<ol class="marks">
-<li>Every worker gets a key of its own.</li>
-<li>Data files only. No version, so no reader sees them.</li>
-<li>Names and sizes travel to the committer, not rows.</li>
-<li>An id chosen here, to look for afterwards.</li>
-<li>The run: the same four names as properties.</li>
-</ol>
+The run's names travel as transaction properties here: sjobod.run_id, sjobod.job_namespace, sjobod.job and sjobod.inputs. The catalog judges this commit as
+it judges any other.
 
-</div>
-</div>
+Measured in December 2026, on one machine: ten million rows of three numbers sent 240 MB through the catalog as one insert, and 7.5 KB this
+way. Lance puts at most 1,048,576 rows in a file, so 2.5 million a worker make three.
 
-**A worker that dies has cost nothing but its files.** They are in no version, and maintenance removes them (deck 8).
-
-<p class="src">measured with 4 workers × 2,500,000 rows → 12 fragments, version 2 · this exact code run with 3 × 10 rows</p>
-
-<!--
-A fragment is a horizontal slice of a table: one data file, or a few (deck 3). Lance puts at most 1,048,576 rows in one, so 2.5 million rows
-become three.
-
-read_version is the version the work was planned on. If someone else appended in between, Lance moves this append after theirs. If someone
-overwrote the table, the commit is refused with CommitConflictError, because an append planned on the old contents makes no sense any more.
-
-All workers write as the same identity. The commit's author is whoever commits.
-
-Lance's guide calls this distributed write.
-
-Sources: `lance_docs/lance/guide/distributed_write.md`, `docs/getting-started/python.md`
+Sources: `services/catalog/src/catalog/services/managed_versions.py`, `docs/getting-started/python.md`, `lance_docs/lance/guide/distributed_write.md`
 -->
 
 ---
 
-# "The commit may or may not have been applied"
+# A lost answer and a refusal raise the same error
 
-<div class="cols wide-left">
-<div>
+![](assets/02-alike-1.svg)
 
-<pre><code>def commit_once(transaction, table_id):
-    if version := landed(transaction, table_id):<i>1</i>
-        return version
+<!--
+Now pylance commits, and there is no Idempotency-Key. When the commit ends in an error, pylance says OSError, "the commit may or may not have been
+applied". It says so when the network broke after the commit, and it says so when the catalog refused it.
+
+One needs nothing, the other needs a fix. The catalog's reason is only in the warning that Lance logs just before, on stderr. Keep that
+log.
+
+Sources: `docs/getting-started/python.md`, `docs/adr/0157-stock-clients-commit-through-managed-versioning.md`
+-->
+
+---
+
+# The transaction's uuid tells them apart
+
+![](assets/02-alike-2.svg)
+
+<!--
+A version keeps the uuid of the transaction that made it. So the table itself is the record: look through the versions since the one you planned on.
+
+```python
+def commit_once(transaction, table_id):
     table = lance.dataset(namespace_client=catalog, table_id=table_id)
     try:
-        return lance.LanceDataset.commit(table, transaction,
-            namespace_client=catalog, table_id=table_id,
-            namespace_client_managed_versioning=True).version<i>2</i>
+        return lance.LanceDataset.commit(
+            table, transaction, namespace_client=catalog, table_id=table_id, namespace_client_managed_versioning=True
+        ).version
     except OSError:
-        if version := landed(transaction, table_id):<i>3</i>
+        if version := landed(transaction, table_id):
             return version
         raise
+
 
 def landed(transaction, table_id):
     table = lance.dataset(namespace_client=catalog, table_id=table_id)
     for version in range(table.version, transaction.read_version, -1):
         made_by = table.read_transaction(version)
-        if made_by and made_by.uuid == transaction.uuid:<i>4</i>
-            return version</code></pre>
-
-</div>
-<div>
-
-<ol class="marks">
-<li>A committer that was restarted asks before it commits.</li>
-<li>The commit goes to the catalog, which judges it. A vended key cannot make a version in the bucket.</li>
-<li>Lance reports a lost answer and a refusal alike, as <code>OSError</code>.</li>
-<li>The uuid stays in the version as long as the version is kept, so the table itself is the record.</li>
-</ol>
-
-<p class="filename">captured: a commit that was refused, for want of a run</p>
-
-```text
-OSError: Commit result for version 7 is
-unknown: the commit may or may not have
-been applied; check the table state …
+        if made_by and made_by.uuid == transaction.uuid:
+            return version
 ```
 
-</div>
-</div>
+Try again with the same transaction, never by writing the rows again. The catalog refuses an append of files that the table already holds, so the same
+transaction cannot add its rows twice.
 
-**The refusal's own words are in Lance's log on stderr, not in the exception:** `WARN … Namespace error: … commit refused: a write under a namespace that requires a run …`
-
-<p class="src">a stock commit takes no Idempotency-Key; the transaction's uuid does that work</p>
-
-<!--
-The logger is lance_table::io::commit::external_manifest. Keep the job's stderr. Otherwise a missing run and a broken network look the same.
-
-Trying the refused commit once more over the door, with x-sjobod headers, gives the reason as a clean 400.
-
-The code on this slide was run twice: once with the answer thrown away after the commit had landed, where commit_once found the version and returned it, and once
-with a second call for the same transaction, which returned the same version and committed nothing.
-
-The catalog also refuses an append of files that the table already holds, so the same transaction cannot add its rows twice even without this code.
-
-CommitConflictError is an OSError as well.
-
-Sources: `services/catalog/src/catalog/services/managed_versions.py`, `docs/adr/0157-stock-clients-commit-through-managed-versioning.md`, `docs/getting-started/python.md`
+Sources: `docs/getting-started/python.md`, `services/catalog/src/catalog/services/managed_versions.py`
 -->
 
 ---
 
-# A job longer than its credentials
+# A copied key stops in the middle of the job
 
-![w:1130](assets/02-clocks.svg)
-
-**The token says who asks the catalog; the vended key opens one table's objects in the store.** Neither needs more code, if the dataset is opened through the namespace.
-
-<div class="cols">
-<div>
-
-```python
-# renews its key
-lance.dataset(namespace_client=catalog,
-              table_id=SEGMENTS)
-# works for 15 minutes
-lance.dataset(answer.location,
-    storage_options=answer.storage_options)
-```
-
-</div>
-<div>
-
-<p class="filename">captured with keys cut to 65 seconds: one read a second</p>
-
-```text
- 0.0 s  describe   first key
- 5.1 s  describe   60 s left: a new one
-10.2 s  describe   and again
-```
-
-pylance asks again when fewer than 60 seconds are left. None of the 12 reads failed.
-
-</div>
-</div>
-
-<p class="src">vending.ttlSeconds 900 · auth.serviceAccountMaxTokenSeconds 3600 · describe answers expires_at_millis</p>
+![](assets/02-credential-1.svg)
 
 <!--
-What breaks: copying storage_options out of a describe and passing them to lance.dataset or boto3. Nothing renews that copy, and
-the store refuses it after 15 minutes. The same holds for a dataset opened with one fixed token: it cannot fetch a new key once the token has expired.
+The catalog lends a storage key for one table, and by default it lasts 15 minutes (vending.ttlSeconds, 900).
 
-In the capture, keys of 65 seconds were replaced about every five, which is where the 60 seconds comes from.
+Copy the options out of a describe answer and hand them to lance.dataset or to another S3 client, and nothing renews them. It works in every
+test that is shorter than a quarter of an hour.
 
-A commit is sent with the token, so a job that works for three hours and commits once needs a good token at the end, not only at the start.
+A dataset that is sent to a worker by pickle has the same fault: it arrives without its client.
 
-The token's lifetime in the drawing is the longest the catalog takes by default. The kubelet replaces a projected token when 80 percent of its
-life has passed.
-
-Revoking a grant does not take back a key already given. It stops at the next one, within 15 minutes.
-
-Sources: `services/catalog/src/catalog/core/vending.py`, `chart/values.yaml`, `docs/architecture/catalog.md`
+Sources: `chart/values.yaml`, `docs/getting-started/python.md`, `services/catalog/src/catalog/core/vending.py`
 -->
 
 ---
 
-# First start, or too far behind: rebuild
+# Opened through the catalog, the table renews its key
 
-<div class="cols wide-left">
-<div>
-
-<pre><code>def rebuild():
-    newest = http.get(FEED, params={"limit": 1})
-    head = newest.raise_for_status().json()["cursor"]<i>1</i>
-    table = lance.dataset(namespace_client=catalog, table_id=RECORDINGS)
-    batches = table.to_batches(columns=COLUMNS, batch_size=100_000)
-    for number, batch in enumerate(batches):
-        rows = pa.Table.from_batches([batch])
-        write(f"rebuild-{table.version}-{number}",<i>2</i>
-              table.version, cut(rows))
-    return head<i>3</i></code></pre>
-
-<p class="filename">captured: the stream had dropped events 1 to 4</p>
-
-```text
-GET …/commit-events?since=2&limit=2
-{"events": [{"seq": 5, …}, {"seq": 6, …}], "cursor": 6, "reset": true}
-```
-
-</div>
-<div>
-
-<ol class="marks">
-<li>The feed's end, taken <strong>before</strong> the table is read. A commit in between is handled twice, which is harmless. The other order would lose it.</li>
-<li>An id made of the version and the batch, so a rebuild that is killed and started again repeats its own keys.</li>
-<li>From here the feed carries on.</li>
-</ol>
-
-</div>
-</div>
-
-**The feed keeps seven days; the table keeps its rows.** So the first start is a rebuild too: a table can be older than the feed, and `since=0` never says so.
-
-A rebuild adds and replaces rows. Segments of a recording that has since been deleted stay, unless the merge is told to remove them.
-
-<p class="src">nats.streamMaxAgeSeconds 604800 · reset, cursor: docs/COMMIT-EVENTS.md § The cursor rule</p>
+![](assets/02-credential-2.svg)
 
 <!--
-reset is true when what followed the cursor is gone, or when the stream was made again and is shorter than the cursor. Skipping the flag is the
-quiet failure: the page looks like any other, and two events are missing.
+No more code, only another way to open the table. When a key has less than 60 seconds left, pylance asks the catalog for a new one. Seen on 2026-12-27 with keys cut to 65
+seconds and a read every second: a new key about every five seconds, and none of the 12 reads failed.
 
-A cursor of 0 from an empty stream is not a place. This loop then asks since=0, which reads from the oldest message, and that is right here.
+The renewal needs a good token, so this rests on the first code slide. So does the commit at the end of a long job.
 
-The batch size keeps each write far below the door's 256 MiB.
+A right that is taken back does not stop a key already lent. It stops the next one, at most 15 minutes later.
+
+Sources: `docs/architecture/catalog.md`, `docs/getting-started/python.md`, `chart/values.yaml`
+-->
+
+---
+
+# Too far behind, the job goes back to the table
+
+![](assets/02-reset.svg)
+
+<!--
+The feed keeps seven days (nats.streamMaxAgeSeconds). A job that asks from an older place gets reset: true, together with the events that are still
+there. Skip that flag and two commits are missing without a sound, because the page looks like any other.
+
+The table still has all its rows, so the job rebuilds from it. The first start is the same case: a table can be older than the feed, and a start from 0 does
+not say so.
+
+A rebuild adds and replaces. Segments of a recording that has since been deleted stay, unless the merge is told to remove them.
 
 Sources: `docs/COMMIT-EVENTS.md`, `packages/lakehouse/src/lakehouse/events/bus.py`, `chart/values.yaml`
 -->
 
 ---
 
-# Look at what the catalog recorded
+# A rebuild takes its place before it reads
 
-<div class="cols">
-<div>
+![](assets/02-order.svg)
 
-<p class="filename">GET …/table/research$silver$segments/provenance?version=3</p>
+<!--
+A big table takes an hour to read, and somebody commits meanwhile.
 
-```json
-{"table": "research$silver$segments",
- "version": 3,
- "operation": "merge_insert",
- "author": "dex~alice",
- "committed_at": "2026-12-27T11:15:31.778952Z",
- "run_id": "e2f2d40c-f59f-5e52-844e-7ffe090660bd",
- "job_namespace": "audio-pipeline",
- "job": "split-recordings",
- "inputs": [
-   {"name": "research$bronze$recordings",
-    "version": 2, …}],
- "complete": true, …}
-```
-
-</div>
-<div>
-
-A check worth having in the pipeline's own test:
+Place first: the feed gives that commit again afterwards. If the read caught it too, it is done twice, and twice is harmless. Place last: the read had
+opened an older version, and the place is already past the commit. No later pass will find it.
 
 ```python
-def came_from(table_id, version):
-    name = "$".join(table_id)
-    answer = http.get(
-        f"/management/v1/table/{name}/provenance",
-        params={"version": version})
-    run = answer.raise_for_status().json()
-    return {(i["name"], i["version"])
-            for i in run["inputs"]}
-
-assert came_from(SEGMENTS, 3) == {
-    ("research$bronze$recordings", 2)}
+def rebuild():
+    head = http.get(FEED, params={"limit": 1}).raise_for_status().json()["cursor"]
+    table = lance.dataset(namespace_client=catalog, table_id=RECORDINGS)
+    for number, batch in enumerate(table.to_batches(columns=["id", "seconds"], batch_size=100_000)):
+        write(f"rebuild-{table.version}-{number}", table.version, cut(pa.Table.from_batches([batch])))
+    return head
 ```
 
-Without `version`, the door answers for the last commit that changed rows or columns.
+A cursor of 0 from an empty stream means "from the oldest", and that is right here.
 
-</div>
-</div>
-
-**The run id leads back to the event, and the event to the version that was read.** A wrong row in `segments` can be traced to one version of `recordings`, and to one run in the scheduler's own log if the job writes its run id there.
-
-<p class="src">services/catalog/src/catalog/api/v1/endpoints/table_lineage.py · get_version_provenance</p>
-
-<!--
-The answer is from a second run of the same program, so its run id is not the one on slide 6.
-
-Two more doors walk further: /upstream answers everything a table was made from, and /downstream everything made from it (deck 7).
-
-complete is false when an input was left out because the caller may not see it.
-
-A commit without a run is recorded too, with its author and no inputs. The namespace's run rule is what makes a missing run an error.
-
-Sources: `services/catalog/src/catalog/api/v1/endpoints/table_lineage.py`, `services/catalog/src/catalog/services/provenance.py`
+Sources: `docs/COMMIT-EVENTS.md`, `services/catalog/src/catalog/api/v1/endpoints/commit_events.py`
 -->
 
 ---
 
-# In Kubernetes: no secret to mount
+# What Sjöbod does not do for a pipeline
 
-<div class="cols">
-<div class="dense">
-
-<p class="filename">deployment.yaml, shortened</p>
-
-<pre><code>spec:
-  replicas: 1 # one writer of the cursor
-  template:
-    spec:
-      serviceAccountName: audio-pipeline<i>1</i>
-      containers:
-        - name: split-recordings
-          image: registry.example.org/split:1.4.0
-          env: # and CURSOR_FILE: /state/cursor
-            - {name: SJOBOD_CATALOG_URL,
-               value: "https://data.example.org/api/catalog"}
-            - {name: SJOBOD_TOKEN_FILE,
-               value: /var/run/sjobod/token}
-          volumeMounts: […]
-      volumes:
-        - name: token
-          projected:
-            sources:
-              - serviceAccountToken:
-                  audience: sjobod-lakehouse<i>2</i>
-                  expirationSeconds: 3600<i>3</i>
-                  path: token</code></pre>
-
-</div>
-<div class="dense">
-
-<p class="filename">grant.yaml, applied by git; one of two</p>
-
-<pre><code>apiVersion: sjobod.dev/v1alpha1
-kind: LakehouseGrant
-metadata: {name: split-writes-silver}
-spec:
-  relation: writer
-  principal: "kubernetes~system:serviceaccount:\
-    audio:audio-pipeline"<i>4</i>
-  target:
-    namespace:
-      warehouseRef: {name: research}
-      path: [silver]</code></pre>
-
-<ol class="marks">
-<li>The pipeline's identity is its ServiceAccount.</li>
-<li>Must be the catalog's own audience (<code>auth.oidc.audience</code>), or the answer is 401.</li>
-<li>A token minted for longer than an hour is refused.</li>
-<li>The other grant is <code>reader</code> on <code>bronze</code>.</li>
-</ol>
-
-</div>
-</div>
-
-**Nothing here is a password.** The cluster signs the token; the catalog checks it offline (deck 6).
-
-<p class="src">operator/charts/sjobod-operator-crds/templates/sjobod.dev_lakehousegrants.yaml · chart/values.yaml</p>
+![](assets/02-limits.svg)
 
 <!--
-This slide's YAML was checked against the resource definition and not applied to a cluster for this deck.
+It starts no job. A lakehouse that starts jobs has to know what a job is: its image, its engine, its retries. ADR 0154 took that out, and left what a
+pipeline in any language can use.
 
-The Sjöbod operator turns the grant into a tuple in OpenFGA and revokes it when the resource is removed (deck 11). Without the operator, a namespace's
-owner makes the same grant at POST /management/v1/namespace/{id}/access/grant.
+It cannot tell if the run is true. It checks that each input exists and may be read.
 
-Two replicas would do every piece of work twice, to the same effect. One is enough, and strategy type Recreate keeps an upgrade from running two on one volume.
+One commit is one table. A job that writes two gives each its own key and saves its place after both. In between, a reader sees one new and one
+old.
 
-A batch job that runs once an hour is a CronJob with the same volume and one_pass() instead of the loop.
+It never says what it left out of the feed.
 
-The pod talks to the catalog's address and, for direct reads and writes, to the object store. Where the install closes the store with a
-network policy, networkPolicy.objectStoreExtraFrom must admit this pod.
+It does not judge quality either. A pipeline that has checked a version puts a Lance tag on it, and readers open the tag.
 
-Sources: `operator/charts/sjobod-operator-crds/templates/sjobod.dev_lakehousegrants.yaml`, `deploy/tenants/e2e-suites.yaml`, `chart/values.yaml`
--->
-
----
-
-# What the catalog does not do for a pipeline
-
-<div class="cols">
-<div>
-
-- **It does not start anything.** Finding work is a poll. There is no trigger and no callback.
-- **It cannot tell whether the run is true.** It checks that each named input exists and may be read, not that the job read it.
-- **It hides events without saying so.** An event that names one table you may not see is left out.
-- **It commits one table at a time.** A job that writes two tables can leave one done and one not.
-
-</div>
-<div>
-
-- **The feed is seven days long**, and an idempotency key lives for one.
-- **It has no test for quality.** A pipeline that vets its output marks the version with a Lance tag: `stable` → version 3. Readers open the tag. A tag moving is not on the feed.
-- **pylance's own `update`, `delete`, `merge_insert` and `add_columns` cannot name a run.** Under the run rule, merge at the door.
-
-</div>
-</div>
-
-**Why no trigger?** A lakehouse that starts jobs has to know what a job is: its image, its engine, its retries. Sjöbod had that, with a workflow engine inside, and ADR 0154 took it out. What is left is what a pipeline in any language can use: a table, a version number and a list of what changed.
-
-<p class="src">docs/adr/0154-the-lakehouse-runs-no-ingest-and-no-workflow-engine.md</p>
-
-<!--
-For two tables from one job: write them in a fixed order, give each its own key from the same event, and save the cursor after both. A crash between
-them is repaired by the next pass. A reader in between sees one new and one old.
-
-Under the run rule a stock client's delete is allowed, since it adds no data. Values are changed with the door's merge_insert.
-
-The tag is written by the pipeline: catalog.create_table_tag, then update_table_tag for the next version. The version a tag names is kept when old
-versions are removed.
-
-The repository runs a pipeline like this one against a deployed estate as a test: tests/e2e-py/byo_scenario.py.
-
-Sources: `docs/adr/0154-the-lakehouse-runs-no-ingest-and-no-workflow-engine.md`, `tests/e2e-py/byo_scenario.py`, `services/catalog/src/catalog/core/write_judge.py`
+Sources: `docs/adr/0154-the-lakehouse-runs-no-ingest-and-no-workflow-engine.md`, `docs/COMMIT-EVENTS.md`, `docs/WRITE-GOVERNANCE.md`
 -->
 
 ---
