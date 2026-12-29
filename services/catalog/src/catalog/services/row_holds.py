@@ -1,26 +1,27 @@
-"""Holds the row of a project or a warehouse while another store is changed for it.
+"""Holds the row of a project, a warehouse or a role while another store is changed for it.
 
-A grant writes its tuple in OpenFGA, which no transaction of the catalog's database covers. So it keeps the row locked
-`FOR SHARE` until the tuple is written. A delete updates the row first, so it waits for that grant and then revokes its
-tuple, and a grant that finds the row marked is refused. A revoke needs no hold.
+A grant writes its tuple in OpenFGA, which no transaction of the catalog's database covers. So it keeps the rows of what it
+names locked until the tuple is written. A delete updates or locks the row first, so it waits for that grant and then revokes
+its tuple, and a grant that finds the row marked or gone is refused. A revoke needs no hold.
 
 `DeleteRun` is the one attempt that may run an object's delete. It renews its lease before each step that changes another
 store.
 """
 
 import logging
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Final, Literal
 
-from lance_namespace import ConcurrentModificationError
+from lance_namespace import ConcurrentModificationError, InvalidInputError
 from openfga_sdk import OpenFgaClient
 from pydantic import BaseModel, ConfigDict, PrivateAttr, SkipValidation
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from catalog.core.not_found import ProjectNotFoundError, WarehouseNotFoundError
-from catalog.services import projects, warehouses
+from catalog.core.identifiers import is_spelled_as_a_uuid
+from catalog.core.not_found import ProjectNotFoundError, RoleNotFoundError, WarehouseNotFoundError
+from catalog.services import projects, roles, warehouses
 from catalog.services.row_locks import waiting_at_most
 from lakehouse.database import Database
 from lakehouse.governed import fga_reads, fga_writes
@@ -29,7 +30,9 @@ from lakehouse.process.log_handler import said
 
 log = logging.getLogger(__name__)
 
+#: The kinds whose delete runs in attempts, one at a time.
 type HeldKind = Literal["project", "warehouse"]
+type RowKind = HeldKind | Literal["role"]
 
 
 class HeldRow(BaseModel):
@@ -37,7 +40,7 @@ class HeldRow(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    kind: HeldKind
+    kind: RowKind
     id: str
 
 
@@ -93,7 +96,7 @@ class _Rows(BaseModel):
     absent: type[Exception]
 
 
-_ROWS: Final[frozendict[HeldKind, _Rows]] = frozendict(
+_ROWS: Final[frozendict[RowKind, _Rows]] = frozendict(
     {
         "project": _Rows(
             hold_while_granted=projects.hold_while_granted, standing_since=projects.standing_since, stands=projects.stands, absent=ProjectNotFoundError
@@ -104,6 +107,7 @@ _ROWS: Final[frozendict[HeldKind, _Rows]] = frozendict(
             stands=warehouses.stands,
             absent=WarehouseNotFoundError,
         ),
+        "role": _Rows(hold_while_granted=roles.hold_while_granted, standing_since=roles.standing_since, stands=roles.stands, absent=RoleNotFoundError),
     }
 )
 
@@ -137,10 +141,10 @@ class AttemptTakenOverError(ConcurrentModificationError):
 
 @asynccontextmanager
 async def standing_while_granted(database: Database, granted: GrantedTuple, *, on: HeldRow | None = None) -> AsyncGenerator[None]:
-    """Hold the row of the object a grant is on for the block that writes its tuple.
+    """Hold the rows a grant names for the block that writes its tuple: each role's in the tuple, and `on`.
 
-    The lock can be lost with its connection before the tuple is written. The grant is then kept if the same object still
-    exists and is not being deleted. Otherwise it fails and the tuple is deleted again, unless the store already held it
+    The lock can be lost with its connection before the tuple is written. The grant is then kept if the same objects still
+    exist and none is being deleted. Otherwise it fails and the tuple is deleted again, unless the store already held it
     before this grant. Two cases are not repaired: an identical grant made in between is deleted too, and a time-limited
     grant that this one replaced is not restored.
 
@@ -152,24 +156,28 @@ async def standing_while_granted(database: Database, granted: GrantedTuple, *, o
     Raises:
         ProjectNotFoundError: There is no such project. Nothing was granted.
         WarehouseNotFoundError: There is no such warehouse. Nothing was granted.
-        ConcurrentModificationError: The object is being deleted. Nothing was granted.
+        RoleNotFoundError: The grant is on a role that does not exist. Nothing was granted.
+        InvalidInputError: The grant is to a role that does not exist. Nothing was granted.
+        ConcurrentModificationError: The object, or a role the grant names, is being deleted. Nothing was granted.
         ServiceUnavailableError: OpenFGA did not answer. Nothing was granted.
     """
-    if on is None:
+    rows = [*([on] if on is not None else []), *_roles_in(granted.tuple)]
+    if not rows:
         yield
         return
-    since: datetime | None = None
+    since: dict[HeldRow, datetime] = {}
     fresh = block_done = False
     try:
-        async with database.writing() as session, waiting_at_most(session, what=f"{on.kind} {on.id!r}"):
-            since = await _held_since(session, on)
+        async with database.writing() as session, waiting_at_most(session, what=" and ".join(f"{row.kind} {row.id!r}" for row in rows)):
+            for row in rows:
+                since[row] = await _held_since(session, row, granted)
             fresh = not await granted.held()
             yield
             block_done = True
     except BaseException as exc:
         if not block_done:
             raise
-        if await _still_held(database, on, held=since):
+        if await _still_held(database, since):
             if not isinstance(exc, Exception):
                 raise
             log.warning("grant_hold_ended_early", extra={"object": granted.tuple.object, "error": said(exc)})
@@ -179,7 +187,13 @@ async def standing_while_granted(database: Database, granted: GrantedTuple, *, o
         raise
 
 
-async def _held_since(session: AsyncSession, row: HeldRow) -> datetime:
+def _roles_in(tup: fga_writes.ClientTuple) -> list[HeldRow]:
+    """The roles a tuple is on or grants to. One whose id is no uuid belongs to the whole estate and has no row."""
+    named = [name.removeprefix("role:") for name in (tup.object, tup.user.partition("#")[0]) if name.startswith("role:")]
+    return [HeldRow(kind="role", id=role_id) for role_id in named if is_spelled_as_a_uuid(role_id)]
+
+
+async def _held_since(session: AsyncSession, row: HeldRow, granted: GrantedTuple) -> datetime:
     """Lock the row and return when its object was created, which tells it from a later one of the same id."""
     rows = _ROWS[row.kind]
     held = await rows.hold_while_granted(session, row.id)
@@ -187,16 +201,18 @@ async def _held_since(session: AsyncSession, row: HeldRow) -> datetime:
         return held
     if await rows.stands(session, row.id):
         raise ConcurrentModificationError(f"{row.kind} {row.id!r} is being deleted; nothing was granted")
+    if granted.tuple.user == roles.assignees_of(row.id):
+        raise InvalidInputError(roles.names_no_role(granted.tuple.user))
     raise rows.absent(f"{row.kind} not found: {row.id}")
 
 
-async def _still_held(database: Database, row: HeldRow, *, held: datetime | None) -> bool:
-    """Whether the same object still exists and is not being deleted. False where that cannot be read."""
+async def _still_held(database: Database, since: Mapping[HeldRow, datetime]) -> bool:
+    """Whether the same objects still exist and none is being deleted. False where that cannot be read."""
     try:
         async with database.reading() as session:
-            return await _ROWS[row.kind].standing_since(session, row.id) == held
+            return all([await _ROWS[row.kind].standing_since(session, row.id) == held for row, held in since.items()])
     except Exception as exc:  # noqa: BLE001 — a delete may have missed the tuple, so an unread row counts as not held
-        log.warning("grant_hold_unread", extra={"object": f"{row.kind}:{row.id}", "error": said(exc)})
+        log.warning("grant_hold_unread", extra={"objects": [f"{row.kind}:{row.id}" for row in since], "error": said(exc)})
         return False
 
 

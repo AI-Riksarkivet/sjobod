@@ -392,8 +392,8 @@ async def _change_tuple(
 ) -> AccessTuple:
     """Write or delete one tuple and announce it. A tuple that stands as asked, or a delete of none, is audited and not announced.
 
-    `name` is the object's, where it has one beside its id. `held_in` is the database holding the object's row, for a write
-    that a delete of the object must not miss.
+    `name` is the object's, where it has one beside its id. `held_in` is the database holding the rows of what the tuple names,
+    for a write that a delete of one of them must not miss.
     """
     client, tup, actor = granted.client, granted.tuple, granted.actor
     condition = getattr(tup, "condition", None)

@@ -318,7 +318,11 @@ def test_an_unassignment_and_an_admin_revoke_at_once_leave_the_project_administe
     _status(catalog.client.get(members, headers=catalog.bearer(winner)), 200)
 
 
-def test_two_assignments_at_once_never_leave_two_roles_holding_each_other(governed_catalog: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ANN401 — the conftest's GovernedCatalog
+def test_two_assignments_at_once_never_leave_two_roles_holding_each_other(
+    two_connections: PostgresDatabase,
+    governed_catalog: Any,  # noqa: ANN401 — the conftest's GovernedCatalog
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Neither assignment closes a ring by what it read. Both move the revision of the roles' project, so OpenFGA commits one,
     and the other is judged again and refused."""
     catalog = governed_catalog

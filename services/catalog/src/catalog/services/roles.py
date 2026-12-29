@@ -6,6 +6,7 @@ is unique within its project.
 
 import uuid
 from collections.abc import Collection
+from datetime import datetime
 from typing import Final
 
 from lance_namespace import ConcurrentModificationError
@@ -149,6 +150,23 @@ def names_no_role(grantee: str) -> str:
     """Why a grant to a role that does not exist is refused."""
     role_id = grantee.partition("#")[0].removeprefix("role:")
     return f"{grantee!r} names no role: none has the id {role_id!r}"
+
+
+async def hold_while_granted(session: AsyncSession, role_id: str) -> datetime | None:
+    """`standing_since`, holding the row until the transaction ends so that a delete of the role waits."""
+    # `FOR KEY SHARE`: whoever describes the role or marks it as git's need not wait for a grant.
+    held = select(RoleRow.created_at).where(col(RoleRow.id) == uuid.UUID(role_id)).with_for_update(read=True, key_share=True)
+    return (await session.exec(held)).first()
+
+
+async def standing_since(session: AsyncSession, role_id: str) -> datetime | None:
+    """When the role was made, or `None` when it does not exist."""
+    return (await session.exec(select(RoleRow.created_at).where(col(RoleRow.id) == uuid.UUID(role_id)))).first()
+
+
+async def stands(session: AsyncSession, role_id: str) -> bool:
+    """Whether the role exists."""
+    return await standing_since(session, role_id) is not None
 
 
 async def hold_for_its_end(session: AsyncSession, role_id: uuid.UUID) -> None:

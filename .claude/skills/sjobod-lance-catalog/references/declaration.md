@@ -95,10 +95,10 @@ an undeclared role, the `owners` doors (`can_manage_owners`) give and take it, a
 
 ## What the identity's delete and create judge
 
-The mark is judged on the role as read: an assignment is a tuple, written under no row lock. The identity's `DELETE`
-of a marked warehouse takes no `cascade`, `purge_bucket` or `force` (400 code 13), and of a marked project no `force`:
-it ends only what is empty and unprotected, and a marked warehouse whose trash holds a dropped object refuses it 409
-naming them.
+The mark is judged on the role as read: an assignment is a tuple, and the role's row it holds meanwhile keeps the role
+from being deleted, not from being marked. The identity's `DELETE` of a marked warehouse takes no `cascade`,
+`purge_bucket` or `force` (400 code 13), and of a marked project no `force`: it ends only what is empty and unprotected,
+and a marked warehouse whose trash holds a dropped object refuses it 409 naming them.
 
 Every create is judged against the row it locks (`warehouses.converge`), so one that read the warehouse before a mark
 or a release changes nothing; a warehouse deleted with its bytes kept comes back as git's only with `adopt`. A delete

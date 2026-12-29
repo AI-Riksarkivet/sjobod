@@ -57,9 +57,10 @@ stamps (`sjobod.maintenance_due`, `sjobod.cadence_stamps`).
 
 A table's contract and policy and a namespace's policy are keyed by the object's uuid and ended with it (the policy by
 `catalog.services.object_endings`; the contract, the due row and stamps by their foreign key's cascade); a role delete
-revokes its grants before it removes its row, so a failure leaves a grant missing, never one too many. A role names
-its project by a foreign key, and the role and label doors hold the project's row while they write
-(`projects.require_held`), so a project deleted meanwhile answers them 404
+locks its row, revokes its grants and then removes the row, so a failure leaves a grant missing, never one too many, and
+a grant to the role, a member or an owner holds that row while its tuple is written (`row_holds.standing_while_granted`),
+so none outlives the role. A role names its project by a foreign key, and the role and label doors hold the project's row
+while they write (`projects.require_held`), so a project deleted meanwhile answers them 404
 
 ## Provenance
 

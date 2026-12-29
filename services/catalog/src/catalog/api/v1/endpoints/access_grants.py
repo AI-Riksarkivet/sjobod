@@ -99,7 +99,7 @@ class _AccessTarget(BaseModel):
     declaring: bool = False
 
 
-#: The hold on its object's row that a grant writes its tuple inside.
+#: The hold on the rows a grant names, which it writes its tuple inside.
 type _Hold = Callable[[GrantedTuple], AbstractAsyncContextManager[None]]
 
 
@@ -113,7 +113,7 @@ def _held_on(target: _AccessTarget) -> HeldRow | None:
 
 
 async def _grant_access(context: AuthzContext, *, announcer: Announcer, resolver: Resolver, database: Database, target: _AccessTarget) -> AccessGrantResponse:
-    """Grant one relation, holding the row of the project or warehouse it is on until its tuple is written.
+    """Grant one relation, holding the rows of the project, the warehouse and the role it names until its tuple is written.
 
     Raises:
         InvalidInputError: The subject is a principal under an idp id no configured issuer names.

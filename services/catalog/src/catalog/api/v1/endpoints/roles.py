@@ -29,6 +29,7 @@ from catalog.services import project_admins, role_grants, roles, subject_tuples
 from catalog.services import projects as project_registry
 from catalog.services.owed_control import CatalogControl, owe_control
 from catalog.services.registries import GIT, Claim, NotDeclaredByGitError
+from catalog.services.row_holds import GrantedTuple, standing_while_granted
 from lakehouse.governed import fga_ids, fga_reads, fga_writes
 from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
 from lakehouse.governed.door_caller import caller_subject
@@ -444,7 +445,9 @@ async def assign_role(
     told = announcing.grant_announcement(tup, action="grant_added", actor=actor_of(context.token), extra={"project": project_id})
     permit = _admin_grant(context=context, role=role, grantee=user)
     async with announcer.announcing(door="role_assign", target=obj, announcements=[told]) as filing:
-        if await project_admins.confer(wired, tup, actor=actor, origin="grant_api", permit=permit):
+        async with standing_while_granted(database, GrantedTuple(client=wired, tuple=tup, actor=actor)):
+            conferred = await project_admins.confer(wired, tup, actor=actor, origin="grant_api", permit=permit)
+        if conferred:
             audit(AuditAction.ROLE_ASSIGN, AuditOutcome.SUCCESS, subject=actor, resource=obj, project=project_id, grantee=user)
             await filing.send(told)
     return await _answered(wired, role)
@@ -521,7 +524,8 @@ async def add_role_owner(
     told = announcing.grant_announcement(tup, action="grant_added", actor=actor_of(context.token), extra={"project": project_id})
     async with announcer.announcing(door="role_owner_add", target=obj, announcements=[told]) as filing:
         if not await fga_writes.is_stored(wired, tup):
-            await fga_writes.write_tuples(wired, [tup], actor=actor, origin="grant_api")  # noqa: TID251
+            async with standing_while_granted(database, GrantedTuple(client=wired, tuple=tup, actor=actor)):
+                await fga_writes.write_tuples(wired, [tup], actor=actor, origin="grant_api")  # noqa: TID251
             audit(AuditAction.ROLE_OWNER_ADD, AuditOutcome.SUCCESS, subject=actor, resource=obj, project=project_id, grantee=user)
             await filing.send(told)
     return await _answered(wired, role)
