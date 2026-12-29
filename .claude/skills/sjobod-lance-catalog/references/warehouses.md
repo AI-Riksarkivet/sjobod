@@ -144,7 +144,7 @@ go with its own tables (`drift-and-orphans.md` § A table's data directories).
 The one delete left in a request is the warehouse door's `?purge_bucket=true`, which empties the bucket, deletes what
 its tables kept in other buckets and answers `objects_purged` for both; a warehouse delete that keeps its bucket refuses
 409 (`BytesAwaitingPurgeError`, `holds` naming them) while a destroyed table's bytes wait there, since it would end
-their rows and maintenance reads no deleted warehouse's bucket (`warehouses._require_no_bytes_awaiting_the_purge`).
+their rows and maintenance reads no deleted warehouse's bucket (`warehouse_delete._require_no_bytes_awaiting_the_purge`).
 
 ## A table its bucket lost
 

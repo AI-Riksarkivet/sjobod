@@ -17,7 +17,7 @@ Reclamation, scheduling and the GC design live in `services/maintenance` itself 
 and ADR 0198 with its amendments — plus `packages/lakehouse/src/lakehouse/records/clone_sources.py`, the tag a
 registered shallow clone holds on the source version it reads (ADR 0198 §1), which lives in the `lakehouse` library
 beside `base_registry`, whose `forget_base_record` releases that tag wherever a clone's base record is forgotten
-(`trash.end` included), and `base_refs.py`, the one spelling rule every reader comparing two locations asks.
+(`object_endings.end_trashed` included), and `base_refs.py`, the one spelling rule every reader comparing two locations asks.
 
 Read them before changing anything a table's pass, a table's orphan check, the audit, the scan or the reconciler
 touches.

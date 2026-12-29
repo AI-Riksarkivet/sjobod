@@ -143,7 +143,7 @@ recorded with `written` false and left standing (`declared_grants.claimed`: unre
 deleting a grant resource revokes the grant it wrote and no other.
 
 A declaration names no uuid, so its revoke on a namespace reaches the one that stands and every one dropped under the
-name that the ledger records the rung on (`access._declared_on`). `declaration.forget_grants_on` removes the
+name that the ledger records the rung on (`access_grants._declared_on`). `declaration.forget_grants_on` removes the
 identity's rows with a project's or a warehouse's row. Pinned by
 `tests/integration/test_the_catalog_converges_what_git_declares.py` (the ledger rule and the tick) and
 `services/catalog/tests/test_the_operator_declares_tenants_and_reads_no_data.py` (the doors, the refusals on data,
