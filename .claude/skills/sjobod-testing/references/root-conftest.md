@@ -28,7 +28,7 @@ points the `SJOBOD_DATABASE_*` environment a catalog app reads at that database 
 catalog's base role, with a pool of ONE connection and a 2 s acquire timeout, and no relay of events owed on the
 catalog's timer (a test ticks it itself; one of the timer asks for `relay_on_its_timer`): a missing GRANT, or a request
 path that takes a second connection while its transaction holds the first, fails offline; a test that sends two requests
-at once sets `SJOBOD_DATABASE_POOL_SIZE` itself.
+at once takes `two_connections`, before the fixture that starts the catalog.
 
 `maintenance_database` is maintenance's pool on the same database, acting as `sjobod_maintenance` on a credential of its
 own, running on an event loop of its own thread, so a pass the test runs on its thread reads its policy through it as
