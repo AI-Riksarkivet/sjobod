@@ -891,11 +891,10 @@ def test_a_cascade_removes_each_listed_table_under_its_fence_and_none_that_left(
 
 
 @pytest.fixture
-def two_connections(catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch) -> PostgresDatabase:
-    """The catalog's pool at two connections, for a cascade held on the database and a create served beside it."""
-    monkeypatch.setenv("SJOBOD_DATABASE_POOL_SIZE", "2")
+def two_connections(two_connections: PostgresDatabase, monkeypatch: pytest.MonkeyPatch) -> PostgresDatabase:
+    """`two_connections` for a cascade held on two sessions at once, with a dropped table kept for a week."""
     monkeypatch.setenv("LANCE_TRASH_GRACE_DAYS", "7")
-    return catalog_database
+    return two_connections
 
 
 class _UnansweredOnce:

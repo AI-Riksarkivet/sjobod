@@ -54,13 +54,6 @@ ROOT = "root"
 
 
 @pytest.fixture
-def two_connections(catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch) -> PostgresDatabase:
-    """The catalog's pool at two connections, for two requests held at once."""
-    monkeypatch.setenv("SJOBOD_DATABASE_POOL_SIZE", "2")
-    return catalog_database
-
-
-@pytest.fixture
 def estate(two_connections: PostgresDatabase, governed_catalog: GovernedCatalog) -> GovernedCatalog:
     """The catalog with `root` its estate admin, and the projects `acme` and `mallory`."""
     del two_connections
