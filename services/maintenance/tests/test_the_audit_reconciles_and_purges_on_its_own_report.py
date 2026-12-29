@@ -23,10 +23,11 @@ from lakehouse.events.control_emit import ControlEmitter, NoopControlEmitter
 from maintenance.core.config import MaintenanceSettings
 from maintenance.services import audit
 from maintenance.services.drift_report import ReconcileReport
+from maintenance.services.drift_sources import GrantCensusReader, Sources
 from maintenance.services.purge import TrashPurgeReport
 from maintenance.services.queue import QueueUnavailableError, QueueUnreachableError, TaskQueue
 from maintenance.services.queue_wire import Task
-from maintenance.services.reconcile import GrantCensusReader, Reconciled, Sources
+from maintenance.services.reconcile import Reconciled
 from tests import seeding
 
 

@@ -23,7 +23,8 @@ from maintenance.core import metrics
 from maintenance.core.config import MaintenanceSettings
 from maintenance.services import audit, bucket_events
 from maintenance.services.drift_report import ReconcileReport
-from maintenance.services.reconcile import GrantCensusReader, Reconciled, Sources
+from maintenance.services.drift_sources import GrantCensusReader, Sources
+from maintenance.services.reconcile import Reconciled
 from tests import seeding
 
 

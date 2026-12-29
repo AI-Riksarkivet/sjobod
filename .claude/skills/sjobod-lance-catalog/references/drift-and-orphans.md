@@ -43,7 +43,7 @@ estate's nine are the catalog's (`catalog.services.timer_windows`, `catalog.api.
 
 ## A record written during a sweep is never treated as missing
 
-A record written during a sweep is never treated as missing: `reconcile.load_sources` reads in the order the doors
+A record written during a sweep is never treated as missing: `drift_sources.load_sources` reads in the order the doors
 write. The projects and warehouses come first (the warehouses name the roots scanned and judge
 `unreachable_namespaces`), then the manifests, then the grant census and the bucket listing. Then it waits until every
 transaction open on the server when the census was read has ended (`_settled`: its own xid as the horizon, since a
@@ -55,7 +55,7 @@ Past the bound, the row-derived categories are unavailable. `ghost_tables` subtr
 (trashed and mid-create included), as the catalog's revoke judges (`grant_reconcile.row_refusal`); `ghost_namespaces`
 subtracts from every uuid the indexes of the roots read after the census record and from every namespace row that
 keeps its grants (in the trash, or owing a step), the rows read once and then the indexes, a candidate list the
-catalog's door judges again under its claim (`reconcile._read_standing_namespaces`; an unreadable root or a namespace
+catalog's door judges again under its claim (`drift_sources._read_standing_namespaces`; an unreadable root or a namespace
 carrying no uuid makes it unavailable, which does not gate the purge, `purge.UNREAD_BY_THE_PURGE`), and a namespace
 whose create is still being settled is kept by the catalog, which reads its filing; `unreferenced_projects` counts
 only projects standing both before the census and after, and `unlinked_objects` only the tables and namespaces that

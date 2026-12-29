@@ -2,6 +2,7 @@
 
 from lakehouse.maintenance_doors import GrantCensusResponse
 from maintenance.services import reconcile
+from maintenance.services.drift_sources import Sources
 
 
 def test_only_a_table_with_no_tuples_is_reported() -> None:
@@ -10,7 +11,7 @@ def test_only_a_table_with_no_tuples_is_reported() -> None:
     silver = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d"
     names = {"lakehouse$silver$features": bare, "lakehouse$silver$held": held}
     found = reconcile._ungoverned_tables(
-        reconcile.Sources(
+        Sources(
             tables=[(table, "s3://lakehouse-wh") for table in [*names, "lakehouse$silver$rowless"]],
             table_uuids=names,
             settled_tables={uuid: table for table, uuid in names.items()},

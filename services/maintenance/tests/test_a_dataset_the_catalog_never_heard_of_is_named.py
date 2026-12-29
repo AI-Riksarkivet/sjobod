@@ -11,6 +11,7 @@ from maintenance.core.config import MaintenanceSettings
 from maintenance.services import reconcile as mod
 from maintenance.services.discovery import Discovery
 from maintenance.services.drift_report import ReconcileReport
+from maintenance.services.drift_sources import Sources
 from maintenance.services.naming import TableIds
 from maintenance.services.reconcile import _unregistered_datasets
 
@@ -56,7 +57,7 @@ def test_a_dataset_no_manifest_row_names_is_reported_by_its_location(discovered:
     assert [f.location for f in found] == named
 
 
-def _category(monkeypatch: pytest.MonkeyPatch, sources: mod.Sources) -> ReconcileReport:
+def _category(monkeypatch: pytest.MonkeyPatch, sources: Sources) -> ReconcileReport:
     """The report of a walk that finds one dataset in one bucket."""
     monkeypatch.setattr(mod, "fs_and_base", lambda _uri, _opts: (object(), ""))
     monkeypatch.setattr(mod, "_scannable_buckets", lambda _r, _s, _src: ["lance-catalog"])
@@ -75,11 +76,11 @@ def _category(monkeypatch: pytest.MonkeyPatch, sources: mod.Sources) -> Reconcil
 @pytest.mark.parametrize(
     "sources",
     [
-        pytest.param(mod.Sources(tables_error="catalog unreachable: connection refused"), id="table-listing"),
-        pytest.param(mod.Sources(tables=[], trash_error="registry:trash: OSError: unreachable"), id="trash-index"),
+        pytest.param(Sources(tables_error="catalog unreachable: connection refused"), id="table-listing"),
+        pytest.param(Sources(tables=[], trash_error="registry:trash: OSError: unreachable"), id="trash-index"),
     ],
 )
-def test_an_unread_input_reports_unavailable_rather_than_the_whole_estate(monkeypatch: pytest.MonkeyPatch, sources: mod.Sources) -> None:
+def test_an_unread_input_reports_unavailable_rather_than_the_whole_estate(monkeypatch: pytest.MonkeyPatch, sources: Sources) -> None:
     """A dataset counts as unregistered when the table listing and the trash do not name it, so with either unread every
     dataset would. The categories carry no count then, since a 0 would say that the check ran and found none."""
     report = _category(monkeypatch, sources)

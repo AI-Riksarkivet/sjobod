@@ -30,8 +30,8 @@ from lakehouse.naming import UUID_PROPERTY
 from maintenance.core.config import MaintenanceSettings
 from maintenance.services import reconcile as mod
 from maintenance.services.drift_report import CATEGORIES, ReconcileReport
+from maintenance.services.drift_sources import GrantCensusReader, Sources
 from maintenance.services.purge import report_is_clean
-from maintenance.services.reconcile import GrantCensusReader
 from tests import seeding
 from tests.postgres_fixtures import OpenedPool
 from tests.postgres_server import PostgresDatabase
@@ -318,7 +318,7 @@ _TUPLES_AND_PROJECTS = {"ghost_projects", "unreferenced_projects"}
     ],
 )
 def test_categories_over_the_same_two_sources_report_the_same_reason(tuples_error: str | None, reason: str) -> None:
-    sources = mod.Sources()
+    sources = Sources()
     sources.tuples_error = tuples_error
     sources.project_records_error = "registry: PermissionError"
 
@@ -433,7 +433,7 @@ def _settings_for_scan(tmp_path: Path) -> MaintenanceSettings:
 def test_a_registry_only_bucket_is_scanned(tmp_path: Path) -> None:
     """A warehouse made through the catalog is in no configured list of buckets."""
     report = ReconcileReport(checked_at=datetime.now(UTC).isoformat())
-    sources = mod.Sources()
+    sources = Sources()
     sources.warehouse_records = [
         seeding.warehouse({"id": "acme-wh", "bucket": "acme-bucket", "project": "acme"}),
         seeding.warehouse({"id": "beta-wh", "bucket": "beta-bucket", "project": "beta"}),
@@ -451,7 +451,7 @@ def test_a_registry_only_bucket_is_scanned(tmp_path: Path) -> None:
 def test_an_unreadable_registry_is_reported_not_silently_narrowed(tmp_path: Path) -> None:
     """Only the configured bucket can be read then, and a count of zero would seem to speak for all of them."""
     report = ReconcileReport(checked_at=datetime.now(UTC).isoformat())
-    sources = mod.Sources()
+    sources = Sources()
     sources.warehouse_records_error = "control root unreachable"
 
     buckets = mod._scannable_buckets(report, _settings_for_scan(tmp_path), sources)
@@ -465,7 +465,7 @@ def test_an_unreadable_registry_is_reported_not_silently_narrowed(tmp_path: Path
 def test_a_registry_bucket_that_duplicates_the_configured_one_is_not_scanned_twice(tmp_path: Path) -> None:
     """Every finding would be reported twice."""
     report = ReconcileReport(checked_at=datetime.now(UTC).isoformat())
-    sources = mod.Sources()
+    sources = Sources()
     sources.warehouse_records = [seeding.warehouse({"id": "w", "bucket": "configured-bucket", "project": "p"})]
 
     assert mod._scannable_buckets(report, _settings_for_scan(tmp_path), sources) == ["configured-bucket"]

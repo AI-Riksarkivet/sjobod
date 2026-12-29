@@ -7,7 +7,8 @@ registered one.
 import pytest
 
 from maintenance.services.drift_report import ReconcileReport
-from maintenance.services.reconcile import Sources, _absent_datasets, _registration_drift
+from maintenance.services.drift_sources import Sources
+from maintenance.services.reconcile import _absent_datasets, _registration_drift
 
 
 ROOT = "s3://lance-catalog"

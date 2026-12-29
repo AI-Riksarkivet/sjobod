@@ -24,7 +24,7 @@ from maintenance.services.outcomes import Refused
 if TYPE_CHECKING:
     from maintenance.core.config import MaintenanceSettings
     from maintenance.services.drift_report import ReconcileReport
-    from maintenance.services.reconcile import Sources
+    from maintenance.services.drift_sources import Sources
 
 log = logging.getLogger(__name__)
 

@@ -53,9 +53,9 @@ from maintenance.services.credentials import (
     reclaim_options_for,
 )
 from maintenance.services.drift_report import NON_GATING_CATEGORIES, WALK_CATEGORIES, OrphanedTrash, ReconcileReport
+from maintenance.services.drift_sources import MANIFEST_DIR
 from maintenance.services.naming import manifest_uuid
 from maintenance.services.outcomes import Refused
-from maintenance.services.reconcile import MANIFEST_DIR
 
 
 log = logging.getLogger(__name__)
