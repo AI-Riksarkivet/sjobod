@@ -89,6 +89,7 @@ def test_a_dry_run_plans_and_deletes_nothing() -> None:
 
     assert out.dry_run is True
     assert [(s.id, s.location) for s in out.swept] == [("tr-gone", _GONE)], "only the record whose bytes are gone is planned"
+    assert [(r.id, "could not be read" in r.reason) for r in out.refused] == [("tr-alive", False), ("tr-blip", True)]
     assert deleter.seen == [], f"a dry run deleted {deleter.seen}"
 
 
