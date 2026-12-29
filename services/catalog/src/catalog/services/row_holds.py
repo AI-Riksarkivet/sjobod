@@ -70,8 +70,8 @@ class GrantedTuple(BaseModel):
         await fga_writes.delete_tuples(self.client, [self.tuple], actor=self.actor, origin="grant_taken_back")  # noqa: TID251
 
 
-class _Registry(BaseModel):
-    """The row operations of one kind of object."""
+class _Rows(BaseModel):
+    """What a grant asks of the rows of one kind of object."""
 
     model_config = ConfigDict(frozen=True)
 
@@ -81,6 +81,29 @@ class _Registry(BaseModel):
     standing_since: Callable[[AsyncSession, str], Awaitable[datetime | None]]
     #: Whether the row exists, also while the object is being deleted.
     stands: Callable[[AsyncSession, str], Awaitable[bool]]
+    absent: type[Exception]
+
+
+_ROWS: Final[frozendict[HeldKind, _Rows]] = frozendict(
+    {
+        "project": _Rows(
+            hold_while_granted=projects.hold_while_granted, standing_since=projects.standing_since, stands=projects.stands, absent=ProjectNotFoundError
+        ),
+        "warehouse": _Rows(
+            hold_while_granted=warehouses.hold_while_granted,
+            standing_since=warehouses.standing_since,
+            stands=warehouses.stands,
+            absent=WarehouseNotFoundError,
+        ),
+    }
+)
+
+
+class _Registry(BaseModel):
+    """What a delete's attempts ask of the rows of one kind of object."""
+
+    model_config = ConfigDict(frozen=True)
+
     renew_its_delete: Callable[[AsyncSession, str, str], Awaitable[bool]]
     stop_running_its_delete: Callable[[AsyncSession, str, str], Awaitable[None]]
     #: Ends the lease and removes the mark too. `None` where a failed delete always keeps its mark.
@@ -89,17 +112,8 @@ class _Registry(BaseModel):
 
 _REGISTRIES: Final[frozendict[HeldKind, _Registry]] = frozendict(
     {
-        "project": _Registry(
-            hold_while_granted=projects.hold_while_granted,
-            standing_since=projects.standing_since,
-            stands=projects.stands,
-            renew_its_delete=projects.renew_its_delete,
-            stop_running_its_delete=projects.stop_running_its_delete,
-        ),
+        "project": _Registry(renew_its_delete=projects.renew_its_delete, stop_running_its_delete=projects.stop_running_its_delete),
         "warehouse": _Registry(
-            hold_while_granted=warehouses.hold_while_granted,
-            standing_since=warehouses.standing_since,
-            stands=warehouses.stands,
             renew_its_delete=warehouses.renew_its_delete,
             stop_running_its_delete=warehouses.stop_running_its_delete,
             take_back_its_delete=warehouses.take_back_its_delete,
@@ -127,7 +141,7 @@ async def standing_while_granted(database: Database, *, kind: HeldKind, object_i
         ConcurrentModificationError: The object is being deleted. Nothing was granted.
         ServiceUnavailableError: OpenFGA did not answer. Nothing was granted.
     """
-    registry = _REGISTRIES[kind]
+    rows = _ROWS[kind]
     since: datetime | None = None
     fresh = block_done = False
     try:
@@ -139,7 +153,7 @@ async def standing_while_granted(database: Database, *, kind: HeldKind, object_i
     except BaseException as exc:
         if not block_done:
             raise
-        if await _still_held(database, registry, object_id, held=since):
+        if await _still_held(database, rows, object_id, held=since):
             if not isinstance(exc, Exception):
                 raise
             log.warning("grant_hold_ended_early", extra={"kind": kind, "object": object_id, "error": said(exc)})
@@ -151,20 +165,20 @@ async def standing_while_granted(database: Database, *, kind: HeldKind, object_i
 
 async def _held_since(session: AsyncSession, *, kind: HeldKind, object_id: str) -> datetime:
     """Lock the object's row and return when the object was created, which tells it from a later one of the same id."""
-    registry = _REGISTRIES[kind]
-    held = await registry.hold_while_granted(session, object_id)
+    rows = _ROWS[kind]
+    held = await rows.hold_while_granted(session, object_id)
     if held is not None:
         return held
-    if not await registry.stands(session, object_id):
-        raise (ProjectNotFoundError if kind == "project" else WarehouseNotFoundError)(f"{kind} not found: {object_id}")
+    if not await rows.stands(session, object_id):
+        raise rows.absent(f"{kind} not found: {object_id}")
     raise ConcurrentModificationError(f"{kind} {object_id!r} is being deleted; nothing was granted")
 
 
-async def _still_held(database: Database, registry: _Registry, object_id: str, *, held: datetime | None) -> bool:
+async def _still_held(database: Database, rows: _Rows, object_id: str, *, held: datetime | None) -> bool:
     """Whether the same object still exists and is not being deleted. False where that cannot be read."""
     try:
         async with database.reading() as session:
-            return await registry.standing_since(session, object_id) == held
+            return await rows.standing_since(session, object_id) == held
     except Exception as exc:  # noqa: BLE001 — a delete may have missed the tuple, so an unread row counts as not held
         log.warning("grant_hold_unread", extra={"object": object_id, "error": said(exc)})
         return False
