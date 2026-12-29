@@ -400,7 +400,7 @@ def _dependencies(app: FastAPI, settings: Settings, bus: Bus | None, *, secrets:
     An endpoint that needs the database answers its outage itself, and an event waits as a row while the bus is away.
     """
     dependencies = [
-        store_dependency(settings.registry_root, settings.storage_options, required=True, threads=threads),
+        store_dependency(settings.root, settings.storage_options, required=True, threads=threads),
         *openfga_dependency(app, required=True),
         database_dependency(settings, threads=threads, application_name=DATABASE_APPLICATION_NAME),
         *bus_dependency(bus),

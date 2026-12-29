@@ -263,7 +263,7 @@ async def destroy_held[T](held: HeldDrop, *, so: StorageOptions, owe: Callable[[
         dropping.segments,
         location=held.location,
         laid_out=held.table.require_row().catalog_laid_out,
-        estate_roots=(held.settings.registry_root, held.settings.root),
+        estate_root=held.settings.root,
         table_uuid=dropping.table_uuid,
         database=held.database,
         before_removal=before,

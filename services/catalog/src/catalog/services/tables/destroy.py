@@ -4,7 +4,7 @@ A drop is refused while a registered clone reads the table, or when its location
 """
 
 import logging
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable
 from contextlib import suppress
 from typing import Final, cast
 
@@ -64,7 +64,7 @@ def destroy_table(
     *,
     location: str,
     laid_out: bool,
-    estate_roots: Sequence[str],
+    estate_root: str,
     table_uuid: str,
     database: Database,
     before_removal: Callable[[bool], None] | None = None,
@@ -87,7 +87,7 @@ def destroy_table(
         location: The location the name resolved to.
         laid_out: Whether the catalog chose the location. If so, every object there is the table's. If not, the objects
             must include a dataset.
-        estate_roots: Locations of the platform's own. The table's may not be or contain one of them.
+        estate_root: The catalog's own root. The table's location may not be it or contain it.
         table_uuid: The table's uuid.
         database: The catalog's database, which holds the tables' rows.
         before_removal: Called after every check, right before the name is removed, with whether the location holds data.
@@ -103,7 +103,7 @@ def destroy_table(
             to have another location, whose bytes were left alone.
     """
     stored, spelled = _table_paths(location)
-    holds_data = _require_destroyable(location, so, stored, spelled=spelled, laid_out=laid_out, estate_roots=estate_roots)
+    holds_data = _require_destroyable(location, so, stored, spelled=spelled, laid_out=laid_out, estate_root=estate_root)
     table = CATALOG_DELIMITER.join(segments)
     require_no_clone_reading(location, so, table=table)
     if before_removal is not None:
@@ -244,11 +244,11 @@ def require_no_clone_reading(location: str, so: StorageOptions, *, table: str) -
         )
 
 
-def _require_destroyable(location: str, so: StorageOptions, stored: str, *, spelled: str, laid_out: bool, estate_roots: Sequence[str]) -> bool:
+def _require_destroyable(location: str, so: StorageOptions, stored: str, *, spelled: str, laid_out: bool, estate_root: str) -> bool:
     """Refuse a location that is not one table's bytes. Otherwise return whether it holds more than a reservation marker.
 
     Raises:
-        InvalidTableStateError: The location is a store root, is or contains an estate root, crosses a control prefix, or
+        InvalidTableStateError: The location is a store root, is or contains the estate's root, crosses a control prefix, or
             holds objects that are not the table's.
     """
     segments = decoded_segments(location)
@@ -256,8 +256,8 @@ def _require_destroyable(location: str, so: StorageOptions, stored: str, *, spel
         raise InvalidTableStateError(f"the table's location {location!r} names no single place below a store root, so the drop deletes nothing")
     if crossed := sorted(CONTROL_PREFIXES.intersection(segments)):
         raise InvalidTableStateError(f"the table's location {location!r} crosses the control prefix(es) {crossed}, so the drop deletes nothing")
-    if any(root and location_in_store(location, root) for root in estate_roots):
-        raise InvalidTableStateError(f"the table's location {location!r} holds an estate root, so the drop deletes nothing")
+    if estate_root and location_in_store(location, estate_root):
+        raise InvalidTableStateError(f"the table's location {location!r} holds the estate's root, so the drop deletes nothing")
     held = _contents(stored, _objects_under(location, so, stored))
     holds_data = bool(held) and held != [RESERVED_MARKER]
     if holds_data and not are_the_tables_own(held, laid_out=laid_out):
