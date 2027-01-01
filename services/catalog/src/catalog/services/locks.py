@@ -23,7 +23,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.core.not_found import WarehouseNotFoundError
 from catalog.core.rows import HolderRole, LabelDefinitionRow, LockHolderRow, LockPlaceRow, PlaceState
-from catalog.services import principal_profiles, principals, projects, warehouses
+from catalog.services import principal_profiles, principals, projects, source_edges, warehouses
 from catalog.services.registries import GIT
 from catalog.services.row_locks import hold_key
 from lakehouse.governed import fga_ids, fga_writes
@@ -335,7 +335,8 @@ async def place(session: AsyncSession, definition: uuid.UUID, spot: Spot, *, pro
     """Want the lock at `spot`, and answer the row to settle. Call `hold_project` first, which keeps the lock too.
 
     Raises:
-        ConcurrentModificationError: The lock is being lifted from there, or the project has no lock manager.
+        ConcurrentModificationError: The lock is being lifted from there, the project has no lock manager, or a table of the
+            project is in a chain of clones that is too long for a lock to follow.
         WarehouseNotFoundError: The warehouse is gone, or is being deleted.
         TableNotFoundError: The table has ended.
         PermissionDeniedError: Git declares the place, and `asked` is not for git.
@@ -351,6 +352,11 @@ async def place(session: AsyncSession, definition: uuid.UUID, spot: Spot, *, pro
     managers = await holders(session, project)
     if not any(manager.state == "held" for manager in managers):
         raise ConcurrentModificationError(f"project {project!r} has no lock manager, so nobody could lift the lock; the estate's admin appoints one first")
+    if (beyond := await source_edges.table_out_of_reach(session, project)) is not None:
+        raise ConcurrentModificationError(
+            f"table {beyond!r} is in a chain of more than {source_edges.LONGEST_CHAIN} shallow clones, or in one that leads back to itself, "
+            f"so a lock in project {project!r} could miss a clone; end a clone of the chain first"
+        )
     # A delete of the warehouse looks for places once it has marked the row, and waits for this.
     if await warehouses.hold_while_granted(session, spot.warehouse) is None:
         raise WarehouseNotFoundError(f"warehouse not found: {spot.warehouse}")

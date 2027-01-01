@@ -279,7 +279,9 @@ async def place_lock(
     changes nothing.
 
     Refused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)
-    while the lock is being lifted from there, or when the project has no lock manager, who alone could lift it.
+    while the lock is being lifted from there, when the project has no lock manager, who alone could lift it, or when a
+    table of the project is in a chain of more than 8 shallow clones, or in one that leads back to itself, where a lock could
+    miss a clone.
     """
     lock = await _opened(context, database, project=project_id, name=name, verb="can_place")
     settling = settling_of(context, database, control)

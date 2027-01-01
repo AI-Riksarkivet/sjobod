@@ -480,7 +480,7 @@ type table
     define lock: [lock]
     # The table whose files a clone reads. Its locks hold here, later ones included. Where the source's tuples are deleted,
     # those locks end here as well, so its `lock` edges outlive it while a clone stands.
-    # It names the direct source alone. Each link of a chain of clones is a step, and OpenFGA refuses a check of too many.
+    # One that another source leads to is left out. Each link of a chain of clones is a step, and OpenFGA refuses a check of too many.
     define source: [table]
     define blocked: blocked from lock or blocked from parent or blocked from source
     define barred: barred from lock or barred from parent or barred from source

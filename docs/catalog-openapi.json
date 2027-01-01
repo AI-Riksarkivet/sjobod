@@ -24921,7 +24921,7 @@
         ]
       },
       "put": {
-        "description": "Lock a namespace with everything beneath it, or a table, and answer the lock.\n\nRequires `can_place` on the lock. From the answer on, whoever the lock does not let in is refused there, whatever\ngrants they hold. A request that stops before its answer is finished within a minute. Placing a lock where it lies\nchanges nothing.\n\nRefused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)\nwhile the lock is being lifted from there, or when the project has no lock manager, who alone could lift it.",
+        "description": "Lock a namespace with everything beneath it, or a table, and answer the lock.\n\nRequires `can_place` on the lock. From the answer on, whoever the lock does not let in is refused there, whatever\ngrants they hold. A request that stops before its answer is finished within a minute. Placing a lock where it lies\nchanges nothing.\n\nRefused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)\nwhile the lock is being lifted from there, when the project has no lock manager, who alone could lift it, or when a\ntable of the project is in a chain of more than 8 shallow clones, or in one that leads back to itself, where a lock could\nmiss a clone.",
         "operationId": "PlaceLock",
         "parameters": [
           {

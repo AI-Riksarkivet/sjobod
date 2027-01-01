@@ -100,10 +100,16 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
   - A clone follows its source's tuples. The release of a source deletes every tuple on it. So before that, each lock that holds
     on the source is written on the source itself, and its `lock` and its `source` edges stay until the last clone ends. Without
     the `source` edges a lock placed later on the source's own source does not reach the clone.
-  - A clone registered before this release has no `source` edge. A migration writes them from the recorded bases, and no lock
-    can be placed on a store where it has not run.
-- **A clone names its direct source alone, and a chain of clones is at most 8 links long.** The registration of a longer one is
-  refused. OpenFGA answers an error, not a no, for a question of more than 25 steps, and each link, each namespace and the lock
+  - A clone registered before this release has no `source` edge. `catalog.services.source_edges` writes them from the recorded
+    bases, before the catalog serves and again with every repair. It deletes none, since an edge can only refuse.
+  - A base at which no table is has no edge. A lock lies on a table, so none can lie there, and it refuses no lock either.
+- **A clone reaches every table its base record names.** An edge to one of them is left out where another of them leads to it, so
+  a clone of a clone names its direct source alone. The record of a location that was used again also names what the clone
+  before it read, so a clone can have two edges, and a lock can refuse more than it must. A table in the trash, or with an
+  unfinished step, leads to nothing: its end would take the way along.
+- **A chain of clones is at most 8 links long**, and a ring, which takes locations that were used again, has no end. Such a clone
+  gets no edges, and no lock is placed in a project that has a table of the chain (409, code 14). The registration of a longer
+  one is refused. OpenFGA answers an error, not a no, for a question of more than 25 steps, and each link, each namespace and the lock
   take one. That holds with no lock anywhere. Measured on OpenFGA 1.23.1 at its default limits, for all 13 `can_*` of a table
   that follow `source`, with each link under namespaces of its own:
 
