@@ -215,5 +215,7 @@ or more lie beyond: say so with the answer.
   under a run, a request that is safe to send twice, many workers writing one table, `lancedb`.
 - [Write governance](https://github.com/AI-Riksarkivet/sjobod/blob/main/docs/WRITE-GOVERNANCE.md): what a write is refused
   for, and how a pipeline marks a version as vetted.
+- [Erase a person's rows](https://github.com/AI-Riksarkivet/sjobod/blob/main/docs/ERASURE.md): a plain delete leaves them in
+  older versions, and a filter with their name leaves the name.
 - [Lineage](https://github.com/AI-Riksarkivet/sjobod/blob/main/docs/LINEAGE.md), and every door in
   [the catalog's OpenAPI document](https://github.com/AI-Riksarkivet/sjobod/blob/main/docs/catalog-openapi.json).

@@ -19,6 +19,7 @@ nav = [
     { "Write governance" = "WRITE-GOVERNANCE.md" },
     { "Data contract" = "DATA-CONTRACT.md" },
     { "Lineage" = "LINEAGE.md" },
+    { "Erase a person's rows" = "ERASURE.md" },
     { "Who can see and do what" = "AUTHZ.md" },
     { "Commit events" = "COMMIT-EVENTS.md" },
     { "Maintenance jobs" = "MAINTENANCE-JOBS.md" },
