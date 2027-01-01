@@ -491,6 +491,16 @@ def _refuse_a_lock(body: AccessTuple, token: Caller | None) -> None:
         raise PermissionDeniedError(f"{body.relation!r} on {body.object!r} belongs to a lock. {kept}")
 
 
+async def _is_held_as_spelled(client: OpenFgaClient, body: AccessTuple) -> bool:
+    """Whether OpenFGA holds the lock's edge on the very object `body` spells.
+
+    One written past the catalog may lie on an id that is no uuid, or on another spelling of one, which no name leads to.
+    """
+    if body.relation not in _DELETED_WITHOUT_A_RECORD or not fga_ids.is_object_id(body.object):
+        return False
+    return await fga_writes.is_stored(client, _validated_write_tuple(body, evaluated=False))
+
+
 @management_router.post("/tuples")
 async def write_access_tuple(
     *,
@@ -548,13 +558,15 @@ async def delete_access_tuple(
     namespace named does not exist, and 403 for the relations `tuple_migration` and `admin_revision`, which the catalog keeps
     for itself and for whatever a lock is made of, which the project's lock endpoints change. Two of those can be deleted
     here, and doing so raises the alarm for a lock changed by hand: a `lock` relation that no lock of the database accounts
-    for, and a `source` relation between two standing tables where the clone's record does not name the other. The latter is
-    refused with 409 (code 14) while the clone is being registered or has another step to finish.
+    for, and a `source` relation between two standing tables where the clone's record does not name the other, or with an id
+    that no table can have. The former of these is refused with 409 (code 14) while the clone is being registered or has
+    another step to finish.
     """
     _refuse_bookkeeping(body, token)
     if body.relation not in _DELETED_WITHOUT_A_RECORD:
         _refuse_a_lock(body, token)
-    held = AccessTuple(user=body.user, relation=body.relation, object=await _held_object(resolver, body.object), condition=body.condition)
+    obj = body.object if await _is_held_as_spelled(client, body) else await _held_object(resolver, body.object)
+    held = AccessTuple(user=body.user, relation=body.relation, object=obj, condition=body.condition)
     granted = GrantedTuple(client=client, tuple=_validated_write_tuple(held, evaluated=False), actor=caller_subject(token))
     if body.relation == "lock" and await lock_steps.is_placed(database, resolver, lock=body.user, obj=held.object):
         _refuse_a_lock(body, token)

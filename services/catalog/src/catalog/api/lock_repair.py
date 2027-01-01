@@ -36,6 +36,7 @@ from catalog.core.config import Settings
 from catalog.core.not_found import ProjectNotFoundError
 from catalog.core.rows import LabelDefinitionRow, LockHolderRow, LockPlaceRow
 from catalog.services import locks, source_edges, table_rows
+from catalog.services.grant_reconcile import minted_uuid
 from catalog.services.row_locks import waiting_at_most
 from lakehouse.database import Database
 from lakehouse.governed import fga_ids, fga_reads, fga_writes
@@ -241,7 +242,7 @@ class _Repair(BaseModel):
         named = {fga_ids.namespace_object(each) for read in self.warehouses.values() for each in read.namespaces.values()}
         for user, relation, obj in sorted(held - accounted):
             # A namespace whose name was not read may lie at a place: it was made since, or its bucket is away.
-            if not obj.startswith("namespace:") or obj in named:
+            if not obj.startswith("namespace:") or obj in named or minted_uuid(obj) is None:
                 self._alarm("relation_changed", ClientTuple(user=user, relation=relation, object=obj), done="kept")
 
     async def _stands(self, warehouse: str, namespace: str, uuid_read: str) -> bool:

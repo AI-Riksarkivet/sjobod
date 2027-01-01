@@ -135,7 +135,9 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
 - **No other door.** The tuple door refuses the relations `lock`, `lock_manager` and `source` and every `lock:` object, but
   deletes a `lock` edge that no row accounts for, and a `source` edge that no record accounts for
   (`source_edges.delete_unaccounted`). That one holds both tables' rows, reads the records after them, and refuses where either
-  table has ended (403) or the clone owes a step (409), since a registration writes its record under that step.
+  table has ended (403) or the clone owes a step (409), since a registration writes its record under that step. Ids are compared
+  as OpenFGA holds them, as text: an end that `minted_uuid` refuses was never a table of ours, so the repair keeps that edge
+  with an alarm and the door deletes it, on an object spelled as it is stored.
 - **Alarms** (`catalog.api.lock_alarms`, `catalog.locks.alarms`): a relation changed past the doors, and `manager_appointed`, a
   lock manager whom a person appointed at the door. `settle_holder` raises that one once the tuple is written, so the timer does
   too, and a row with `managed_by` git raises none.

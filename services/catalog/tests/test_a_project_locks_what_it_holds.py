@@ -11,6 +11,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import boto3
+import httpx
 import psycopg
 import pytest
 from fastapi.concurrency import run_in_threadpool
@@ -458,6 +459,10 @@ def test_the_repair_mends_each_relation_changed_by_hand_and_keeps_a_lock_it_find
         catalog.store.write(given)
         assert _repair(estate) == {cause: 1}, given
         assert given not in catalog.store.tuples()
+    nowhere = (lock, "lock", "namespace:no-uuid")
+    catalog.store.write(nowhere)
+    assert _repair(estate) == {"relation_changed": 1}, "no namespace can have this id"
+    catalog.store.delete(nowhere)
     found = (lock, "lock", orders)
     catalog.store.write(found)
     assert _repair(estate) == {"relation_changed": 1}
@@ -484,6 +489,18 @@ def test_the_repair_puts_back_an_end_and_locks_a_namespace_made_again(estate: Ad
     catalog.store.write(cleared)
     assert _repair(estate) == {"relation_changed": 1}, "a clearance somebody made endless"
     assert _repair(estate) == {}, "it ends when its row says"
+    user, relation, obj = cleared
+    catalog.store.delete(cleared)
+    # OpenFGA takes an hour of one digit, which Python cannot read, and a condition that lacks a parameter.
+    windows = {user: {"grant_time": "2026-01-01T5:00:00Z", "grant_duration": "87600h"}, catalog.person("owen"): {"grant_time": "2026-01-01T05:00:00Z"}}
+    by_hand = [
+        {"user": holder, "relation": relation, "object": obj, "condition": {"name": "non_expired_grant", "context": window}}
+        for holder, window in windows.items()
+    ]
+    written = httpx.post(f"{catalog.store.url}/stores/{catalog.store.store_id}/write", json={"writes": {"tuple_keys": by_hand}})
+    assert written.status_code == 200, written.text
+    assert _repair(estate) == {"relation_changed": 1, "clearance_without_a_row": 1}, "an end nobody can tell is not the row's"
+    assert [tup for tup in catalog.store.tuples() if tup[1] == "cleared"] == [cleared]
 
     catalog.ok(f"/v1/namespace/{SALES}/drop", "root", json={"behavior": "Cascade"})
     catalog.ok(f"/v1/namespace/{SALES}/create", "root", json={})
@@ -497,16 +514,16 @@ def test_only_a_lock_edge_without_a_row_is_deleted_at_the_tuple_door(estate: Adm
     catalog, _ = estate
     _locked(catalog)
     [placed] = [tup for tup in catalog.store.tuples() if tup[1] == "lock"]
-    found = (placed[0], "lock", f"table:{catalog.uuid('table', ORDERS, 'root')}")
-    catalog.store.write(found)
+    found, nowhere = ((placed[0], "lock", obj) for obj in (f"table:{catalog.uuid('table', ORDERS, 'root')}", "namespace:no-uuid"))
+    catalog.store.write(found, nowhere)
 
     def delete(tup: tuple[str, str, str]) -> int:
         return _send(catalog, "root", "DELETE", "/management/v1/access/tuples", dict(zip(("user", "relation", "object"), tup, strict=True))).status_code
 
     everyone = next(tup for tup in catalog.store.tuples() if tup[1] == "everyone")
-    assert [delete(tup) for tup in (placed, everyone, found)] == [403, 403, 200]
-    assert {placed, everyone, found} & catalog.store.tuples() == {placed, everyone}
-    assert [record.message for record in caplog.records].count("lock_changed_outside_its_doors") == 1
+    assert [delete(tup) for tup in (placed, everyone, found, nowhere)] == [403, 403, 200, 200]
+    assert {placed, everyone, found, nowhere} & catalog.store.tuples() == {placed, everyone}
+    assert [record.message for record in caplog.records].count("lock_changed_outside_its_doors") == 2
 
 
 def test_the_repair_leaves_what_a_step_still_owes_to_that_step(estate: Administered, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -27,7 +27,8 @@ relations are the one place they all share.
    The estate administrator's tuple door refuses `lock`, `lock_manager`, `source` and every relation of a `lock` too: the locks'
    own doors keep a row of each, which a tuple written there would lack. It deletes two of them where no record accounts for one:
    a `lock` edge without a row, and a `source` edge between two standing tables that the clone's record does not name. Where one
-   of the two has ended it refuses, since a clone may still read an ended source's files and no record can say so.
+   of the two has ended it refuses, since a clone may still read an ended source's files and no record can say so. An edge with an
+   id that is no uuid as the catalog spells them is deleted: no table had that id, so no lock depends on it.
 5. **A lock manager sees names.** It sees the project, its warehouses and its namespaces, as a creator does, and of a table the
    name alone (`can_see_name`): not its columns, its path or its history.
 6. **Nobody gets a locked table's files but its upkeep account.** `can_vend_read` and `can_vend_write` are false for everybody

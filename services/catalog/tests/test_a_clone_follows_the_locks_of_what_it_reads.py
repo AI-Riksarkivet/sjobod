@@ -111,11 +111,14 @@ class _Lab:
         return self.catalog.client.portal.call(_asked)
 
     def _named(self, source: str, clone: str) -> tuple[str, str]:
-        return self._names[clone.removeprefix("table:")], self._names[source.removeprefix("table:")]
+        """The clone and what it reads, each by its name, or by its id where no table ever had it."""
+        ids = clone.removeprefix("table:"), source.removeprefix("table:")
+        return self._names.get(ids[0], ids[0]), self._names.get(ids[1], ids[1])
 
     def edge(self, clone: str, source: str) -> tuple[str, str, str]:
+        """The tuple between two tables given by name. What is no table's name is taken for an id."""
         ids = {name: uuid for uuid, name in self._names.items()}
-        return f"table:{ids[source]}", "source", f"table:{ids[clone]}"
+        return f"table:{ids.get(source, source)}", "source", f"table:{ids.get(clone, clone)}"
 
     def edges(self) -> set[tuple[str, str]]:
         """Each stored edge, as the clone and what it reads."""
@@ -184,6 +187,24 @@ def test_a_lock_on_the_original_refuses_the_uncleared_reader_of_a_clone_two_link
     assert lab.mend() == [(("two", "orders"), "written")], "nobody is told of the edge that leads to the ended `one`"
     assert lab.delete_edge("two", "one") == (403, []), "no record can say any more whether `two` reads the files of `one`"
     assert not lab.reads("two")
+
+
+@pytest.mark.parametrize("spelled", [pytest.param(lambda _: "no-uuid", id="no-uuid"), pytest.param(lambda uuid: uuid.replace("-", ""), id="without-hyphens")])
+def test_an_edge_to_an_id_no_table_can_have_hides_no_lost_edge_and_can_be_deleted(lab: _Lab, spelled: Callable[[str], str]) -> None:
+    lab.create("orders")
+    lab.clone("orders", "one")
+    lab.mend()
+    lab.lock("orders")
+    stray = spelled(lab.edge("one", "orders")[0].removeprefix("table:"))
+
+    lab.catalog.store.delete(lab.edge("one", "orders"))
+    lab.catalog.store.write(lab.edge("one", stray), lab.edge(stray, "orders"))
+    assert sorted(lab.mend()) == sorted([(("one", "orders"), "written"), (("one", stray), "kept")])
+    assert not lab.reads("one")
+
+    for clone, source in (("one", stray), (stray, "orders")):
+        assert lab.delete_edge(clone, source) == (200, [((clone, source), "deleted at the tuple door")])
+    assert lab.edges() == {("one", "orders")}
 
 
 def test_a_clone_in_the_place_of_another_keeps_its_original_when_the_one_it_replaced_goes(lab: _Lab) -> None:

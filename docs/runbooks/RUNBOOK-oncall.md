@@ -410,7 +410,7 @@ through the catalog's doors and raises nothing.
 |---|---|
 | `manager_by_hand` | a lock manager the catalog has no record of |
 | `clearance_without_a_row` | somebody let past a lock, a person or an account for upkeep, without a record |
-| `relation_changed` | a relation that was missing or differed, a lock that stands where no record puts it, or a clone's link (`source`) to a table it does not read |
+| `relation_changed` | a relation that was missing or differed, a lock that stands where no record puts it, or a clone's link (`source`) to a table it does not read or to an id no table can have |
 
 A namespace that was dropped and made again under a name where a lock lies also counts as `relation_changed`, since it cannot be
 told from a relation somebody removed.
@@ -426,7 +426,8 @@ relation at `DELETE /management/v1/access/tuples`, which counts once more as `re
 `kept` makes the clone refuse more than it must, and the alert goes on until it is gone. The estate's administrator deletes it
 at the same door, which also counts once more. That door refuses (403) a link that the clone's record accounts for, and one
 where the clone or the other table has ended, since a lock may still need it. While the clone is being registered, or has
-another step to finish, it answers 409: ask again.
+another step to finish, it answers 409: ask again. It deletes a link to or from an id that is no uuid as the catalog spells
+them (lower case, with hyphens), since no table ever had that id: name it exactly as the log line does.
 
 ## A lock manager was appointed by hand
 

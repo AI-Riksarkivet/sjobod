@@ -882,12 +882,14 @@ def end_of(held: ClientTuple) -> datetime | None:
     """When a time-limited grant ends, or `None` for one with no limit.
 
     Ask it of a tuple that is stored or about to be: the tuple a caller names for a delete may hold a time it cannot read.
-    OpenFGA accepts an end outside the years a `datetime` can hold. The nearest instant it can hold is returned then.
+    OpenFGA accepts an end outside the years a `datetime` can hold. The nearest instant it can hold is returned then. The
+    last one is returned too where the end cannot be told, as in a tuple written past the catalog, since it may be that late.
     """
     if held.condition is None:
         return None
-    # Both were checked when the tuple was written: a time `is_readable_time` takes, and a Go duration.
-    window = held.condition.context
+    window = held.condition.context or {}
+    if not is_readable_time(window.get("grant_time")) or "grant_duration" not in window:
+        return _LAST_INSTANT
     granted, spelled = datetime.fromisoformat(window["grant_time"]), window["grant_duration"]
     seconds = sum(float(count) * _SECONDS[unit] for count, unit in _DURATION_PART.findall(spelled))
     lasting = timedelta(seconds=-seconds if spelled.startswith("-") else seconds)
