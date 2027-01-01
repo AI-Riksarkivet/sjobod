@@ -886,11 +886,12 @@ def test_a_refusal_under_a_permit_tells_of_a_lock_that_has_not_cleared_both(
     lock = "lock:0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a10"
     table = f"table:{estate.catalog.uuid('table', ORDERS, 'root')}"
     estate.catalog.store.write(("user:*", "everyone", lock), (estate.reads[cleared][0], "cleared", lock), (lock, "lock", table))
-    permit = estate.permit(UNDECLARED, rung=rung)
-    caplog.clear()
-
-    assert estate.ask(UNDECLARED, f"{_ORDERS_DOOR}/count_rows", permit).status_code == 403
-    assert _trail(caplog, "outcome", "reason", "lock") == [("deny", *said)]
+    app_of(estate.catalog.client).dependency_overrides[get_vendor] = RecordingVendor
+    permit = estate.permit(UNDECLARED, SALES, kind="namespace", rung=rung)
+    for door, body in (("count_rows", {}), ("describe", {"vend_credentials": True})):
+        caplog.clear()
+        assert estate.ask(UNDECLARED, f"{_ORDERS_DOOR}/{door}", permit, **body).status_code == 403
+        assert [told for told in _trail(caplog, "outcome", "reason", "lock") if told[0] == "deny"] == [("deny", *said)], door
 
 
 @pytest.fixture

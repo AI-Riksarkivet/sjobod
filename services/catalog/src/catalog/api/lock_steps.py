@@ -45,8 +45,6 @@ _ORIGIN: Final = "lock"
 #: How long a step belongs to its request. With the timer's period, a stopped one is finished within a minute.
 STOPPED_AFTER: Final = timedelta(seconds=30)
 BATCH_LIMIT: Final = 200
-#: OpenFGA takes at most 100 tuples in one write.
-_ONE_WRITE: Final = 100
 
 
 class Settling(BaseModel):
@@ -135,23 +133,24 @@ async def settle_holder(wiring: Settling, row_id: uuid.UUID) -> HolderState | No
         else:
             await fga_writes.delete_tuples(wiring.client, [tup], actor=by, origin=_ORIGIN)  # noqa: TID251
             await session.delete(row)
+        # Before anything else can fail: the change holds in OpenFGA now. A step that is taken again tells it twice.
+        if added and row.role == "manager" and row.managed_by is None:
+            lock_alarms.manager_appointed(tup, by=by)
+        audit(
+            AuditAction.LOCK_CHANGE,
+            AuditOutcome.SUCCESS,
+            subject=by,
+            resource=tup.object,
+            change="add_holder" if added else "remove_holder",
+            project=row.project,
+            role=row.role,
+            grantee=row.principal,
+            ends_at=ends_at,
+        )
         owed = None
         if await _is_told(session, row):
             owed = await wiring.control.owe(session, _grant_change(row, action="grant_added" if added else "grant_revoked", by=by))
-    if added and row.role == "manager" and row.managed_by is None:
-        lock_alarms.manager_appointed(tup, by=by)
     await wiring.control.send(owed)
-    audit(
-        AuditAction.LOCK_CHANGE,
-        AuditOutcome.SUCCESS,
-        subject=by,
-        resource=tup.object,
-        change="add_holder" if added else "remove_holder",
-        project=row.project,
-        role=row.role,
-        grantee=row.principal,
-        ends_at=ends_at,
-    )
     return "held" if added else None
 
 
@@ -245,12 +244,24 @@ async def settle_place(wiring: Settling, resolver: Resolver, row_id: uuid.UUID) 
         edges = locks.edges(row, namespaces=leads_to)
         if placed:
             # The switch goes with the first edges: an edge to a lock without it refuses nobody.
-            await _write_in_turn(wiring.client, [*locks.switch_tuples(row.project, row.definition), *edges], by=by)
+            tuples = [*locks.switch_tuples(row.project, row.definition), *edges]
+            await fga_writes.write_in_turn(wiring.client, tuples, actor=by, origin=_ORIGIN)  # noqa: TID251
             row.state = "locked"
             session.add(row)
         else:
             await fga_writes.delete_tuples(wiring.client, edges, actor=by, origin=_ORIGIN)  # noqa: TID251
             await session.delete(row)
+        # Here for the reason `settle_holder` gives.
+        audit(
+            AuditAction.LOCK_CHANGE,
+            AuditOutcome.SUCCESS,
+            subject=by,
+            resource=lock,
+            change="place" if placed else "lift",
+            project=row.project,
+            lock=lying.lock,
+            place=lying.place,
+        )
         owed = await owe_control(
             wiring.control,
             session,
@@ -261,22 +272,7 @@ async def settle_place(wiring: Settling, resolver: Resolver, row_id: uuid.UUID) 
             extra={"project": row.project, "name": lying.lock, "kind": lying.kind, "place": lying.place},
         )
     await wiring.control.send(owed)
-    audit(
-        AuditAction.LOCK_CHANGE,
-        AuditOutcome.SUCCESS,
-        subject=by,
-        resource=lock,
-        change="place" if placed else "lift",
-        project=row.project,
-        lock=lying.lock,
-        place=lying.place,
-    )
     return "locked" if placed else None
-
-
-async def _write_in_turn(client: OpenFgaClient, tuples: list[ClientTuple], *, by: str) -> None:
-    for start in range(0, len(tuples), _ONE_WRITE):
-        await fga_writes.write_tuples(client, tuples[start : start + _ONE_WRITE], actor=by, origin=_ORIGIN)  # noqa: TID251
 
 
 class LockStepsTick(BaseModel):

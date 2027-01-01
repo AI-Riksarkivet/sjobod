@@ -7,6 +7,7 @@ under `banned-api` in `pyproject.toml`.
 import logging
 from collections.abc import Awaitable, Callable, Collection, Sequence
 from http import HTTPStatus
+from itertools import batched
 from typing import Any, Final, Literal, Protocol, cast
 
 from lance_namespace import ServiceUnavailableError
@@ -131,6 +132,16 @@ async def write_tuples(
         retry=retry,
     )
     _audit_tuples(AuditAction.ACCESS_TUPLE_WRITE, tuples, actor, origin=origin)
+
+
+async def write_in_turn(client: OpenFgaClient, tuples: Sequence[ClientTuple], *, actor: str, origin: TupleOrigin) -> None:
+    """Write any number of tuples, `TUPLES_PER_WRITE` at a time. One that fails leaves the tuples before it written.
+
+    Raises:
+        ServiceUnavailableError, InvalidInputError: As `write_tuples` does.
+    """
+    for batch in batched(tuples, TUPLES_PER_WRITE, strict=False):
+        await write_tuples(client, list(batch), actor=actor, origin=origin)
 
 
 async def _held_under_another_condition(client: OpenFgaClient, tuples: list[ClientTuple]) -> list[ClientTuple]:
@@ -511,5 +522,6 @@ __all__ = [
     "revoke_object_tuples",
     "revoke_undeclared",
     "unname_child",
+    "write_in_turn",
     "write_tuples",
 ]

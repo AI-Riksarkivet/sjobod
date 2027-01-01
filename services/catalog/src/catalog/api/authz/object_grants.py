@@ -7,7 +7,6 @@ import asyncio
 import logging
 from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Collection, Coroutine, Sequence
 from functools import partial
-from itertools import batched
 from typing import Any, Literal
 
 import anyio.from_thread
@@ -831,9 +830,7 @@ async def write_registry_edges(
     """
     if (client := wired(context.settings, context.client)) is None:
         return
-    actor = caller_subject(context.token)
-    for batch in batched(edges, fga_writes.TUPLES_PER_WRITE, strict=False):
-        await fga_writes.write_tuples(client, list(batch), actor=actor, origin="registry_rebuild")  # noqa: TID251
+    await fga_writes.write_in_turn(client, edges, actor=caller_subject(context.token), origin="registry_rebuild")  # noqa: TID251
 
 
 async def revoke_expired_object(

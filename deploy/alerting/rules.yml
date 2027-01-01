@@ -653,8 +653,9 @@ groups:
           description: >-
             A change of a lock stopped half way and the catalog, which finishes one within a minute, has not for 10: a lock being
             placed may not refuse yet, and a clearance being taken away may still let its holder in. In a read-only window nothing
-            finishes it until the window ends. Otherwise read the catalog's `owed_step_not_settled` logs with `step=lock`. Or a
-            shallow clone in a project with a lock is in a chain too long for a lock to follow, so it may show locked rows: the
+            finishes it until the window ends. Otherwise read the catalog's `lock_step_not_settled` logs, which name the change's
+            `row`, or `owed_step_not_settled` with `step=lock` where no change could be taken at all. Or a shallow clone in a
+            project with a lock is in a chain too long for a lock to follow, so it may show locked rows: the
             `clone_chain_too_long_for_locks` logs name it.
             Runbook: docs/runbooks/RUNBOOK-oncall.md#a-change-of-a-lock-is-not-finished
 

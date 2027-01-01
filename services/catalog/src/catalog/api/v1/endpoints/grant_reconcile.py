@@ -6,6 +6,7 @@ own reads before it writes. The router guard does not cover these paths; this ro
 
 from fastapi import APIRouter, Depends
 
+from catalog.api import lock_repair
 from catalog.api.authz import decisions, door_gates, link_repair, object_grants
 from catalog.api.authz.context import AuthzContextDep
 from catalog.api.dependencies import DatabaseDep, FgaClientDep, ResolverDep, SettingsDep
@@ -32,7 +33,7 @@ management_router = APIRouter(prefix="/management/v1/grants", tags=["grant-recon
 
 
 @management_router.get("/census")
-async def get_grant_census(settings: SettingsDep, client: FgaClientDep) -> GrantCensusResponse:
+async def get_grant_census(settings: SettingsDep, client: FgaClientDep, database: DatabaseDep) -> GrantCensusResponse:
     """How many grants each object holds, by object type, the deployment's own root objects left out.
 
     `parents` and `named_by` are the two halves of the link between each table, namespace or warehouse and its container.
@@ -45,6 +46,8 @@ async def get_grant_census(settings: SettingsDep, client: FgaClientDep) -> Grant
     if (client := decisions.wired(settings, client)) is None:
         return GrantCensusResponse(enabled=False)
     counted = await fga_reads.census(client, deadline_seconds=settings.request_deadline_seconds, exclude=grant_reconcile.platform_objects(settings))
+    # Nothing else reads the whole store at an interval, so what can stand on any table is judged here.
+    await lock_repair.report_sources_by_hand(database, counted.sources)
     return GrantCensusResponse(
         enabled=True,
         counts_by_type=counted.counts_by_type,

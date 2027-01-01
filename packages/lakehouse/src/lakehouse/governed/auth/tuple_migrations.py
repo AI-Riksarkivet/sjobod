@@ -16,7 +16,6 @@ No event is announced for what a migration changes. One that takes a person's ac
 
 import logging
 from collections.abc import Awaitable, Callable, Sequence
-from itertools import batched
 from typing import Final
 
 from openfga_sdk import OpenFgaClient
@@ -107,8 +106,7 @@ async def _projects_name_their_warehouses(client: OpenFgaClient, _inputs: Migrat
         for project in projects
         if project not in counted.named_by.get(warehouse, [])
     ]
-    for batch in batched(missing, fga_writes.TUPLES_PER_WRITE, strict=False):
-        await fga_writes.write_tuples(client, list(batch), actor=ACTOR, origin="tuple_migration")  # noqa: TID251 — the tuple migrations' writing site
+    await fga_writes.write_in_turn(client, missing, actor=ACTOR, origin="tuple_migration")  # noqa: TID251 — the tuple migrations' writing site
     return MigrationOutcome(changed=len(missing))
 
 

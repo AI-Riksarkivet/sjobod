@@ -3,11 +3,12 @@
 `root` administers the estate, `ann` the project, and `maud` manages its locks. `owen` owns the table and `rita` reads it.
 """
 
+import asyncio
 import logging
 import time
 import uuid
 from collections.abc import AsyncGenerator
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import CancelledError, ThreadPoolExecutor
 from contextvars import Context
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -19,7 +20,7 @@ import psycopg
 import pytest
 from fastapi.concurrency import run_in_threadpool
 from fastapi.testclient import TestClient
-from lance_namespace import ServiceUnavailableError
+from lance_namespace import ConcurrentModificationError, ServiceUnavailableError
 from openfga_sdk import OpenFgaClient
 from openfga_sdk.exceptions import ApiException
 from sqlalchemy import text
@@ -102,6 +103,9 @@ def test_the_last_manager_of_a_placed_lock_stays_unless_they_leave_the_estate(
         patched.setattr(lock_steps.fga_writes, "write_tuples", _stops)
         assert _refused(_send(catalog, "root", "PUT", MANAGERS, mina)) == (503, 17)
     assert _refused(_send(catalog, "root", "DELETE", MANAGERS, maud)) == (409, 14), "one OpenFGA does not know of manages nothing yet"
+    with monkeypatch.context() as patched:
+        patched.setattr(lock_steps, "_is_told", _stops)
+        assert _refused(_send(catalog, "root", "PUT", MANAGERS, mina)) == (503, 17)
     assert _managers(_send(catalog, "root", "PUT", MANAGERS, mina)) == ["dex~maud", "dex~mina"]
     assert _managers(_send(catalog, "root", "DELETE", MANAGERS, mina)) == ["dex~maud"]
 
@@ -118,7 +122,9 @@ def test_the_last_manager_of_a_placed_lock_stays_unless_they_leave_the_estate(
     catalog.store.write((catalog.person("gitops"), "operator", "estate:sjobod"))
     assert _managers(_send(catalog, "gitops", "PUT", MANAGERS, mina)) == ["dex~mina"]
     alarms = [(r.__dict__["user"], r.__dict__["by"]) for r in caplog.records if r.message == "lock_manager_appointed_by_hand"]
-    assert alarms == [(f"user:dex~{name}", "dex~root") for name in ("maud", "maud", "mina")], "each of the three appointments by hand, and not git's"
+    assert alarms == [(f"user:dex~{name}", "dex~root") for name in ("maud", "maud", "mina", "mina")], (
+        "each time by hand, the one that stopped too, and not git's"
+    )
 
 
 def _define(catalog: GovernedCatalog, user: str, *, locked: bool = True, **body: Any) -> Any:  # noqa: ANN401 — an httpx Response
@@ -451,8 +457,10 @@ def _repair(estate: Administered) -> dict[str, int]:
     return dict(catalog.client.portal.call(lock_repair.tick, Tick(app_of(catalog.client), get_settings(), control=told)).alarms)
 
 
-def test_the_repair_mends_each_relation_changed_by_hand_and_keeps_a_lock_it_finds(estate: Administered) -> None:
+def test_the_repair_mends_each_relation_changed_by_hand_and_keeps_a_lock_it_finds(estate: Administered, caplog: pytest.LogCaptureFixture) -> None:
     catalog, _ = estate
+    catalog.create_table("root", f"{SALES}$returns")
+    returns = f"table:{catalog.uuid('table', f'{SALES}$returns', 'root')}"
     _locked(catalog)
     [lock] = [f"lock:{one['uuid']}" for one in _send(catalog, "maud", "GET", f"{LOCKS}/labels").json()]
     sales, orders = (f"{kind}:{catalog.uuid(kind, name, 'root')}" for kind, name in (("namespace", SALES), ("table", ORDERS)))
@@ -471,21 +479,35 @@ def test_the_repair_mends_each_relation_changed_by_hand_and_keeps_a_lock_it_find
     catalog.store.write(nowhere)
     assert _repair(estate) == {"relation_changed": 1}, "no namespace can have this id"
     catalog.store.delete(nowhere)
-    found = (lock, "lock", orders)
-    catalog.store.write(found)
-    assert _repair(estate) == {"relation_changed": 1}
-    assert found in catalog.store.tuples()
+    for found in ((lock, "lock", "warehouse:wh-acme"), (lock, "lock", orders)):
+        catalog.store.write(found)
+        assert _repair(estate) == {"relation_changed": 1}, found
+        assert found in catalog.store.tuples()
+        catalog.store.delete(found)
+    wrong, true = (f"namespace:{uuid.uuid4()}", "parent", orders), (sales, "parent", orders)
+    catalog.store.delete(true)
+    catalog.store.write(wrong)
+    assert _repair(estate) == {"relation_changed": 1}, "the lock reaches the table over the true link alone"
     assert not _reads(catalog, "rita")
+    catalog.store.delete(wrong)
 
     lost = f"lock:{uuid.uuid4()}"
     switch, edge, cleared = ("user:*", "everyone", lost), (lost, "lock", orders), (rita, "cleared", lost)
-    catalog.store.delete(found)
     catalog.store.write(switch, edge, cleared)
     assert _repair(estate) == {"clearance_without_a_row": 1, "relation_changed": 1}, "after a restore it may be all that is left of a lock"
     assert {switch, edge, cleared} & catalog.store.tuples() == {switch, edge}
     catalog.store.delete(edge)
     assert _repair(estate) == {}, "a delete that stopped leaves a lock that lies nowhere"
     assert switch not in catalog.store.tuples()
+
+    by_hand, of_an_ended_table = (returns, "source", orders), (f"table:{uuid.uuid4()}", "source", returns)
+    catalog.store.write(by_hand, of_an_ended_table, (catalog.person("mx"), "reconciler", "estate:sjobod"))
+    assert _repair(estate) == {}, "the repair reads the clones alone, and neither is one"
+    caplog.clear()
+    assert _send(catalog, "mx", "GET", "/management/v1/grants/census").status_code == 200
+    found_by_the_census = [r.__dict__ for r in caplog.records if r.message == "lock_changed_outside_its_doors"]
+    assert [(r["user"], r["relation"], r["object"], r["done"]) for r in found_by_the_census] == [(*by_hand, "kept")]
+    assert by_hand in catalog.store.tuples()
 
 
 def test_the_repair_puts_back_an_end_and_locks_a_namespace_made_again(estate: Administered) -> None:
@@ -510,12 +532,16 @@ def test_the_repair_puts_back_an_end_and_locks_a_namespace_made_again(estate: Ad
     assert _repair(estate) == {"relation_changed": 1, "clearance_without_a_row": 1}, "an end nobody can tell is not the row's"
     assert [tup for tup in catalog.store.tuples() if tup[1] == "cleared"] == [cleared]
 
+    in_the_trash = (obj, "lock", f"namespace:{catalog.uuid('namespace', SALES, 'root')}")
     catalog.ok(f"/v1/namespace/{SALES}/drop", "root", json={"behavior": "Cascade"})
     catalog.ok(f"/v1/namespace/{SALES}/create", "root", json={})
-    again = f"namespace:{catalog.uuid('namespace', SALES, 'root')}"
+    again = (obj, "lock", f"namespace:{catalog.uuid('namespace', SALES, 'root')}")
     assert _repair(estate) == {"relation_changed": 1}
-    assert again in {obj for _, relation, obj in catalog.store.tuples() if relation == "lock"}
+    assert again in catalog.store.tuples()
     assert _repair(estate) == {}
+    catalog.store.delete(in_the_trash)
+    assert _repair(estate) == {"relation_changed": 1}, "an undrop brings it back, and the lock must lie on it then"
+    assert in_the_trash in catalog.store.tuples()
 
 
 def test_only_a_lock_edge_without_a_row_is_deleted_at_the_tuple_door(estate: Administered, caplog: pytest.LogCaptureFixture) -> None:
@@ -565,9 +591,12 @@ def test_a_lock_placed_while_its_old_edge_is_deleted_holds_where_its_door_says_s
     assert (*placed, deleted) == answers
 
 
-def test_the_repair_leaves_what_a_step_still_owes_to_that_step(estate: Administered, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_repair_leaves_what_a_door_or_its_step_is_still_at(
+    two_connections: PostgresDatabase, estate: Administered, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     catalog, _ = estate
     door = _locked(catalog)
+    caplog.clear()
     asked = ((f"{door}/places", {"kind": "table", "id": ORDERS}), (f"{door}/holders", {"role": "cleared", "principal": "dex~rita"}))
     before = catalog.store.tuples()
     with monkeypatch.context() as patched:
@@ -577,12 +606,45 @@ def test_the_repair_leaves_what_a_step_still_owes_to_that_step(estate: Administe
             assert _refused(_send(catalog, "maud", "PUT", path, body)) == (503, 17)
     written = catalog.store.tuples() - before
     assert {relation for _, relation, _ in written} == {"lock", "cleared"}
+    changes = [r.__dict__["audit.change"] for r in caplog.records if r.__dict__.get("audit.action") == "lock_change"]
+    assert changes == ["place", "add_holder"], "what OpenFGA was told is in the trail, though the request stopped then"
 
     assert _repair(estate) == {}
     assert written <= catalog.store.tuples()
     catalog.store.delete(*written)
     assert _repair(estate) == {}
     assert catalog.store.tuples() == before
+
+    monkeypatch.setattr(row_locks, "_LOCK_WAIT", text("SET LOCAL lock_timeout = '100ms'"))
+    switch_on, every_tuple = lock_steps.switch_on, lock_repair.fga_reads.every_tuple
+    with monkeypatch.context() as patched:
+
+        async def _repaired_before_its_row(*args: Any, **kwargs: Any) -> None:  # noqa: ANN401 — the real one's arguments
+            await switch_on(*args, **kwargs)
+            with pytest.raises(ConcurrentModificationError):
+                await run_in_threadpool(Context().run, _repair, estate)
+
+        patched.setattr(lock_steps, "switch_on", _repaired_before_its_row)
+        early = f"lock:{_define(catalog, 'maud', name='early').json()['uuid']}"
+    assert ("user:*", "everyone", early) in catalog.store.tuples()
+
+    late: list[str] = []
+    with monkeypatch.context() as patched:
+
+        def _places_another() -> None:
+            late.append(f"lock:{_define(catalog, 'maud', name='late').json()['uuid']}")
+            assert _send(catalog, "maud", "PUT", f"{LOCKS}/locks/late/holders", {"role": "cleared", "principal": "dex~rita"}).status_code == 200
+            assert _send(catalog, "maud", "PUT", f"{LOCKS}/locks/late/places", {"kind": "table", "id": ORDERS}).status_code == 200
+
+        async def _once_the_definitions_are_read(*args: Any, **kwargs: Any) -> AsyncGenerator[Any]:  # noqa: ANN401 — the real one's arguments
+            if kwargs.get("obj") == "lock:" and not late:
+                await run_in_threadpool(Context().run, _places_another)
+            async for tup in every_tuple(*args, **kwargs):
+                yield tup
+
+        patched.setattr(lock_repair.fga_reads, "every_tuple", _once_the_definitions_are_read)
+        assert _repair(estate) == {}
+    assert (catalog.person("rita"), "cleared", late[0]) in catalog.store.tuples()
 
 
 def test_a_lock_is_not_laid_again_on_what_its_release_has_ended(
@@ -720,6 +782,16 @@ def test_a_pod_mends_the_locks_before_it_serves_and_waits_for_one_that_is_at_it(
         waited = beside.submit(ends_once_waited_for)
         with TestClient(app):
             assert (waited.result(timeout=30), edge in catalog.store.tuples()) == (True, True)
+
+    catalog.store.delete(edge)
+    monkeypatch.setattr(lock_repair, "_BUSY_AT_MOST_SECONDS", 0.5)
+    with psycopg.connect(catalog_database.url) as another:
+        # So that a start that waits for the end of it serves too, and is seen to have waited.
+        another.execute("SET idle_in_transaction_session_timeout = '10s'")
+        another.execute("SELECT pg_advisory_xact_lock(hashtextextended('sjobod.locks:acme', 0))")
+        with TestClient(app):
+            left = [record.__dict__["judged"] for record in caplog.records if record.message == "lock_repair_part_failed"]
+            assert (left, edge in catalog.store.tuples()) == ([PROJECT], False), "it serves, and leaves the project to the timer"
 
     with monkeypatch.context() as away:
         # The start reads OpenFGA in other steps too, and only the repair reads it this way.
@@ -888,6 +960,7 @@ def test_a_refusal_alone_asks_about_a_lock_and_stands_where_that_goes_unanswered
     catalog.ok(f"/management/v1/table/{ORDERS}/access/grant", "root", json={"user": "dex~dina", "relation": "describer"})
     asked: list[str] = []
     unanswered: set[str] = set()
+    stopped: list[bool] = []
     check, batch_check = OpenFgaClient.check, OpenFgaClient.batch_check
 
     async def one(client: OpenFgaClient, body: Any, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — the SDK call's own arguments
@@ -897,6 +970,8 @@ def test_a_refusal_alone_asks_about_a_lock_and_stands_where_that_goes_unanswered
     async def several(client: OpenFgaClient, body: Any, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — the SDK call's own arguments
         relations = {question.relation for question in body.checks}
         asked.append("+".join(sorted(relations)))
+        if stopped and "blocked" in relations:
+            raise asyncio.CancelledError
         if relations & unanswered:
             raise ApiException(status=503, reason="Service Unavailable")
         return await batch_check(client, body, *args, **kwargs)
@@ -917,6 +992,10 @@ def test_a_refusal_alone_asks_about_a_lock_and_stands_where_that_goes_unanswered
     assert counts("rita") == (status, detail, questions, [("can_read_data", "table", "refused")])
     unanswered.add("blocked")
     assert counts("rita") == (status, detail, questions, [("can_read_data", "table", "unknown")])
+    stopped.append(True)
+    with pytest.raises(CancelledError):
+        counts("rita")
+    assert _denials(caplog) == [("can_read_data", "table", "unknown")], "a request that is stopped while it asks leaves its record"
 
 
 @pytest.mark.parametrize(

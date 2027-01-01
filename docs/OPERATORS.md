@@ -1278,18 +1278,18 @@ serves and every five minutes, and puts OpenFGA back to the record. The rules ar
 | `LockStepUnsettled` (warning) | A lock being placed may not refuse yet, or a clearance taken away may still hold, or a clone lies in a chain too long for a lock | See to what does not answer, or end the read-only window; end a clone of the chain |
 | `LockWithoutManager` (warning) | A lock lies in a project where nobody can change it | Appoint a lock manager, or declare one in git |
 
-What git declares raises none of them. Each step is in the [runbook](runbooks/RUNBOOK-oncall.md#a-lock-was-changed-past-the-catalog).
+What git declares raises neither of the two critical alerts. The others can speak about it too. Each step is in the [runbook](runbooks/RUNBOOK-oncall.md#a-lock-was-changed-past-the-catalog).
 
 ### Locks after a restore
 
 **After a restore of the catalog's database or of OpenFGA's, restart every pod of the catalog**, the rows pods too. A starting
 pod compares the locks before it serves, and does not serve while OpenFGA or the catalog's database does not answer. It does
-serve without a project that cannot be compared for a reason of its own, and without a bucket that it could not read in a few
-tries. It reads that bucket again every 30 seconds, and until the bucket answers a lock that OpenFGA lost on a namespace there
-lets everybody in who holds a grant. So look that `LockBucketUnread` and `LockRepairFailing` are quiet, and that no starting pod
-logged `lock_repair_bucket_unread` or `lock_repair_part_failed`, before anybody is let in. A pod that ran through the restore goes on
-serving what was restored until the next five-minute run. The [restore procedure](runbooks/RUNBOOK-restore.md) does this by
-closing the window, which rolls every pod. `LockChangedOutsideItsDoors` then fires for each difference between the two.
+serve without a project that cannot be compared for a reason of its own or whose locks another change holds for more than about a
+minute, and without a bucket that it could not read in a few tries. It reads that bucket again every 30 seconds, and until the
+bucket answers a lock that OpenFGA lost on a namespace there lets everybody in who holds a grant. So look that
+`LockBucketUnread` and `LockRepairFailing` are quiet, and that no starting pod logged `lock_repair_bucket_unread` or
+`lock_repair_part_failed`, before anybody is let in. A pod that ran through the restore goes on serving what was restored until
+the next five-minute run. The [restore procedure](runbooks/RUNBOOK-restore.md) does this by closing the window, which rolls every pod. `LockChangedOutsideItsDoors` then fires for each difference between the two.
 
 **An older database brings clearances back.** Its record is taken as true, so a clearance that was removed after the restore point
 lets its holder in again, and a lock manager who was removed manages again. Nothing can tell these from the ones that should

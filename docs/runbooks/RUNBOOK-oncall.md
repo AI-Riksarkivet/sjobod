@@ -52,7 +52,7 @@ user's report.
 | `LockChangedOutsideItsDoors` firing, `lock_changed_outside_its_doors` ERROR logs | [A lock was changed past the catalog](#a-lock-was-changed-past-the-catalog) |
 | `LockManagerAppointedByHand` firing, `lock_manager_appointed_by_hand` ERROR logs | [A lock manager was appointed by hand](#a-lock-manager-was-appointed-by-hand) |
 | `LockRepairFailing` or `LockBucketUnread` firing, or `LakehouseTimerStopped` for `catalog-lock-repair` | [The locks are not checked](#the-locks-are-not-checked) |
-| `LockStepUnsettled` firing, `owed_step_not_settled` ERROR logs with `step=lock` | [A change of a lock is not finished](#a-change-of-a-lock-is-not-finished) |
+| `LockStepUnsettled` firing, `lock_step_not_settled` ERROR logs, or `owed_step_not_settled` ones with `step=lock` | [A change of a lock is not finished](#a-change-of-a-lock-is-not-finished) |
 | `LockWithoutManager` firing | [A lock has no manager](#a-lock-has-no-manager) |
 | `ErasureDerivedAfterRelease` or `ErasureLateDerivedUnwatched` firing | [A table derived from an erased table found after the release](#a-table-derived-from-an-erased-table-found-after-the-release) |
 | `ErasureReleaseFailing` firing, `erasure_release_failed` WARNING logs | [An erasure's pins are not released](#an-erasures-pins-are-not-released) |
@@ -404,13 +404,15 @@ relation.
 Before a pod serves, and every five minutes, the catalog compares the two. A difference means that somebody wrote to OpenFGA
 past the catalog, or that one of the two databases was restored to another time
 ([after a restore](../OPERATORS.md#locks-after-a-restore)). What git declares goes
-through the catalog's doors and raises nothing.
+through the catalog's doors and raises nothing. One relation is found later: a `source` on a table that is no clone, which only
+makes that table refuse more than it must. The catalog looks for it when maintenance's audit has the grants counted, so within
+about an hour, and not while that audit fails.
 
 | Cause | What was found |
 |---|---|
 | `manager_by_hand` | a lock manager the catalog has no record of |
 | `clearance_without_a_row` | somebody let past a lock, a person or an account for upkeep, without a record |
-| `relation_changed` | a relation that was missing or differed, a lock that stands where no record puts it, or a clone's link (`source`) to a table it does not read or to an id no table can have |
+| `relation_changed` | a relation that was missing or differed, a lock that stands where no record puts it, or a table's link (`source`) to one it does not read or to an id no table can have |
 
 A namespace that was dropped and made again under a name where a lock lies also counts as `relation_changed`, since it cannot be
 told from a relation somebody removed.
@@ -424,10 +426,11 @@ lock stood open is at most the time since the repair's run before, or since the 
 that credential. Where a lock was `kept`, its lock manager places it again, or the estate's administrator deletes that one
 relation at `DELETE /management/v1/access/tuples`, which counts once more as `relation_changed`. That door answers 409 while the
 lock is being placed there or another change of the project's locks goes on: read where the lock lies, and ask again. A `source` link that was
-`kept` makes the clone refuse more than it must, and the alert goes on until it is gone. The estate's administrator deletes it
-at the same door, which also counts once more. That door refuses (403) a link that the clone's record accounts for, and one
-where the clone or the other table has ended, since a lock may still need it. While the clone is being registered, or has
-another step to finish, it answers 409: ask again. It deletes a link to or from an id that is no uuid as the catalog spells
+`kept` makes the table refuse more than it must, and the alert goes on until it is gone (on a table that is no clone it can
+pause between two audits). The estate's administrator deletes it at the same door, which also counts once more. That door
+refuses (403) a link that the clone's record accounts for, and one where the clone or the
+other table has ended, since a lock may still need it. While the clone is being registered, or has another step to finish, it
+answers 409: ask again. It deletes a link to or from an id that is no uuid as the catalog spells
 them (lower case, with hyphens), since no table ever had that id: name it exactly as the log line does.
 
 ## A lock manager was appointed by hand
@@ -461,13 +464,14 @@ rest is mended.
 
 **Diagnose.** `timer_work_failed` in the catalog's log has the error: OpenFGA ([OpenFGA down](#openfga-down-503-everywhere)) or
 the catalog's database. `lock_repair_project_busy` names a project whose locks another change held for longer than the
-repair waits. `lock_repair_part_failed` names a project (`judged`) that could not be checked for a reason of its own, with the
-error. For a stopped timer, [A timer has stopped](#a-timer-has-stopped). `lock_repair_bucket_unread` names the
-warehouse and the store's answer: the bucket is gone, or the catalog's access to it is.
+repair waits. `lock_repair_part_failed` names a project (`judged`) that could not be checked for a reason of its own, or that
+was busy for as long as a starting pod waited, with the error. For a stopped timer, [A timer has stopped](#a-timer-has-stopped).
+`lock_repair_bucket_unread` names the warehouse and the store's answer: the bucket is gone, or the catalog's access to it is.
 
 **Act.** Bring back what does not answer, and the next run mends what was changed meanwhile. A pod that starts while OpenFGA
-or the database does not answer does not serve, so do not restart the catalog to clear this. A pod does start past a project that
-cannot be checked and past a bucket that cannot be read, and a lock lost there refuses nobody until it is mended: compare
+or the database does not answer does not serve, so do not restart the catalog to clear this. While another change holds
+a project's locks, a starting pod tries that project again for about a minute. It does start past one that is busy for longer or
+that cannot be checked, and past a bucket that cannot be read, and a lock lost there refuses nobody until it is mended: compare
 `GET /management/v1/projects/{id}/locks/{name}` with who reads there, and take the readers' grants away where that cannot wait.
 
 ## A change of a lock is not finished
@@ -481,8 +485,9 @@ namespace does not answer, or in a read-only window. Until then a lock being pla
 taken away may still let its holder in. A clone in a chain of more than 8 shallow clones, or in a ring, is never finished: no
 lock on a table that it reads is followed to it.
 
-**Diagnose.** `owed_step_not_settled` with `step=lock` in the catalog's log has the error. `clone_chain_too_long_for_locks` names the
-clone, and each of its readers can read the locked rows.
+**Diagnose.** `lock_step_not_settled` in the catalog's log has the error of each change, and as `row` the id of its row in
+`sjobod.lock_places` or `sjobod.lock_holders`. Where the timer could take no change at all, `owed_step_not_settled` with
+`step=lock` has the error instead. `clone_chain_too_long_for_locks` names the clone, and each of its readers can read the locked rows.
 
 **Act.** Bring back what does not answer, or end the window. For a clone, its owner drops one of the chain; until then take the
 readers' grants on it back.

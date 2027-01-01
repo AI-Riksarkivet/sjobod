@@ -12,7 +12,8 @@ import asyncio
 import logging
 import uuid
 from collections import Counter
-from collections.abc import Awaitable, Callable, Collection
+from collections.abc import Awaitable, Callable, Collection, Mapping
+from time import monotonic
 from typing import Final
 
 from fastapi import FastAPI
@@ -45,17 +46,20 @@ from lakehouse.lancekit.lance_session import fresh_session
 from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.process.log_handler import said
 from lakehouse.records import namespace_index, project_records, warehouse_records
+from lakehouse.records.base_registry import BaseEntryRow, BaseRole
 from lakehouse.records.governed_objects import GovernedObjectRow
 
 
 log = logging.getLogger(__name__)
 
-__all__ = ["LockRepairTick", "before_serving", "create_series", "forget_measured", "tick", "until_read"]
+__all__ = ["LockRepairTick", "before_serving", "create_series", "forget_measured", "report_sources_by_hand", "tick", "until_read"]
 
 #: How long a relation changed past the doors may stand.
 PERIOD_SECONDS: Final = 300.0
 #: How long a starting pod waits before it tries a busy project again. Each try waits for the project itself too.
 _BUSY_RETRY_SECONDS: Final = 1.0
+#: How long it tries. One that is busy for longer is left to the timer, or a change that hangs would keep every pod from starting.
+_BUSY_AT_MOST_SECONDS: Final = 60.0
 #: How soon a bucket that a starting pod could not read is read again. Until then a lock lost in it refuses nobody.
 _UNREAD_RETRY_SECONDS: Final = 30.0
 
@@ -161,13 +165,13 @@ class _Repair(BaseModel):
     #: By id, without those whose bucket could not be read.
     warehouses: dict[str, _Warehouse] = Field(default_factory=dict)
     found: LockRepairTick = Field(default_factory=LockRepairTick)
-    #: Why something could not be judged.
-    failed: list[SkipValidation[Exception]] = Field(default_factory=list)
+    #: Why something could not be judged, by its name.
+    failed: dict[str, SkipValidation[Exception]] = Field(default_factory=dict)
 
     @property
-    def busy(self) -> list[Exception]:
-        """The failures that end by themselves, where another change held a project for longer than the wait."""
-        return [failure for failure in self.failed if isinstance(failure, ConcurrentModificationError)]
+    def busy(self) -> dict[str, Exception]:
+        """What another change held for longer than the wait, which as a rule ends by itself."""
+        return {what: failure for what, failure in self.failed.items() if isinstance(failure, ConcurrentModificationError)}
 
     async def apart(self, judged: Awaitable[None], *, what: str) -> None:
         """Await what judges one project or another part of the estate, and keep its failure from the parts after it.
@@ -179,12 +183,12 @@ class _Repair(BaseModel):
             await judged
         except ConcurrentModificationError as exc:
             log.warning("lock_repair_project_busy", extra={"judged": what})
-            self.failed.append(exc)
+            self.failed[what] = exc
         except Exception as exc:
             if isinstance(exc, ServiceUnavailableError) and not fga_resilience.is_refusal(exc):
                 raise
             log.error("lock_repair_part_failed", extra={"judged": what, "error": said(exc)})
-            self.failed.append(exc)
+            self.failed[what] = exc
 
     def _alarm(self, cause: Cause, tup: ClientTuple, *, done: str) -> None:
         # At once, since a later read of the same repair may fail.
@@ -434,7 +438,7 @@ async def tick(ctx: Tick) -> LockRepairTick:
     if (repair := await _judge_every_project(ctx)) is None:
         return LockRepairTick()
     if repair.failed:
-        raise repair.failed[0]
+        raise next(iter(repair.failed.values()))
     return repair.found
 
 
@@ -467,25 +471,52 @@ async def _judge_every_project(ctx: Tick) -> _Repair | None:
     return repair
 
 
-@retry(retry=retry_if_exception_type(ConcurrentModificationError), wait=wait_fixed(_BUSY_RETRY_SECONDS))
 async def before_serving(ctx: Tick) -> set[str]:
-    """Judge every project, however long a busy one takes: pods that start together judge the same ones, one after another.
+    """Judge every project, and again for a while where one is busy: pods that start together judge the same ones.
 
     Answers the warehouses whose bucket did not answer, for `until_read`. The pod serves without them, since a bucket that is
     away for good would otherwise keep every other one from being served.
 
-    What fails for a reason of its own is logged and not waited for: no pod would start until somebody had seen to it, and the
-    timer's repairs go on failing. It counts nothing, since a pod that runs no timer would report the count for as long as it
-    lives.
+    What fails for a reason of its own, or is busy for too long, is logged and not waited for: no pod would start until
+    somebody had seen to it, and the timer's repairs go on failing. It counts nothing, since a pod that runs no timer would
+    report the count for as long as it lives.
 
     Raises:
         ServiceUnavailableError: OpenFGA or the database did not answer, so no lock is known to stand.
     """
-    if (repair := await _judge_every_project(ctx)) is None:
-        return set()
-    if repair.busy:
-        raise repair.busy[0]
-    return repair.found.unread
+    last_try = monotonic() + _BUSY_AT_MOST_SECONDS - _BUSY_RETRY_SECONDS
+    while (repair := await _judge_every_project(ctx)) is not None:
+        if not repair.busy:
+            return repair.found.unread
+        if monotonic() > last_try:
+            for what, failure in repair.busy.items():
+                log.error("lock_repair_part_failed", extra={"judged": what, "error": said(failure)})
+            return repair.found.unread
+        await asyncio.sleep(_BUSY_RETRY_SECONDS)
+    return set()
+
+
+async def report_sources_by_hand(database: Database, sources: Mapping[str, Collection[str]]) -> None:
+    """Raise the alarm for each `source` relation on a table that is no clone, which the repair never reads, and keep it.
+
+    `sources` is what the store holds, by table. Such a relation refuses people and lets nobody in.
+
+    Raises:
+        ServiceUnavailableError: The database did not answer.
+    """
+    async with database.reading() as session:
+        derived = select(BaseEntryRow.location).where(col(BaseEntryRow.role) == BaseRole.DERIVED_FROM)
+        clones = (await session.exec(select(GovernedObjectRow.object_uuid).where(col(GovernedObjectRow.claimed_path).in_(derived)))).all()
+    for table in sources.keys() - {fga_ids.table_object(str(clone)) for clone in clones}:
+        for source in sources[table]:
+            edge = ClientTuple(user=source, relation="source", object=table)
+            try:
+                stays = await source_edges.has_to_stay(database, edge)
+            except ConcurrentModificationError:
+                # One of the two is at a step, such as the clone's registration. The next caller judges it.
+                continue
+            if not stays:
+                lock_alarms.raise_alarm("relation_changed", edge, done="kept")
 
 
 async def until_read(app: FastAPI, settings: Settings, unread: set[str]) -> None:

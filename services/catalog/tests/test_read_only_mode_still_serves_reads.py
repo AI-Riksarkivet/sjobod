@@ -4,6 +4,7 @@ The Lance Namespace serves most reads as POST, so a POST is classified by the ac
 text cannot decide, because its last segment may be a name a caller chose, as in `DELETE /management/v1/projects/list`.
 """
 
+import asyncio
 from collections.abc import Generator, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -102,12 +103,17 @@ TIMER_PERIODS = {
 
 @pytest.mark.usefixtures("relay_on_its_timer")
 def test_every_catalog_timer_but_the_locks_repair_is_held_through_the_window(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    async def _takes_no_turn(_: Timer) -> None:
+        await asyncio.Event().wait()
+
+    # A timer's own first turn would claim the window, and the one below would find it taken.
+    monkeypatch.setattr(Timer, "run", _takes_no_turn)
     with _catalog_in_a_window(monkeypatch, tmp_path, **TIMER_PERIODS) as client:
         timers: dict[str, Timer] = getattr(app_of(client).state, TIMERS_STATE)
         assert client.portal is not None
         turns = {name: client.portal.call(timer.turn).outcome for name, timer in timers.items()}
 
-    assert turns.pop(LOCK_REPAIR_TIMER) is not Outcome.HELD, "reads go on, so the locks must hold"
+    assert turns.pop(LOCK_REPAIR_TIMER) is Outcome.RAN, "reads go on, so the locks must hold"
     assert turns == dict.fromkeys(turns, Outcome.HELD)
     # The permits' timer has a fixed period, and no setting.
     assert len(turns) == len(TIMER_PERIODS) + 1

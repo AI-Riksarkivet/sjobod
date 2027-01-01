@@ -1034,15 +1034,17 @@ class GrantCensus(BaseModel):
     parents: dict[str, list[str]] = Field(default_factory=dict)
     #: The containers whose `child` tuples name each table, namespace and warehouse, by object.
     named_by: dict[str, list[str]] = Field(default_factory=dict)
+    #: The tables that each table names as its `source`.
+    sources: dict[str, list[str]] = Field(default_factory=dict)
 
 
 async def census(client: OpenFgaClient, *, deadline_seconds: float, exclude: Collection[str] = ()) -> GrantCensus:
     """Read the whole store and count each object's tuples, without the objects in `exclude`.
 
     The count is whole or an error, since an object it missed would be taken for one with no grants. It keeps the counts
-    and the links of tables, namespaces and warehouses, those to a container in `exclude` included, and no other tuple. A
-    page of 100 tuples took 5.5 ms (measured), so 300 seconds read about 5 million. A request's own deadline does not
-    stop this read, so it needs `deadline_seconds`.
+    and the links of tables, namespaces and warehouses, those to a container in `exclude` and the `source` ones included, and
+    no other tuple. A page of 100 tuples took 5.5 ms (measured), so 300 seconds read about 5 million. A request's own
+    deadline does not stop this read, so it needs `deadline_seconds`.
 
     Raises:
         ServiceUnavailableError: OpenFGA did not answer a page, repeated a continuation token, or had more pages when
@@ -1101,9 +1103,11 @@ class _CensusRead(BaseModel):
             self.handed.add(token)
 
     def _keep_link(self, item: ClientTuple) -> None:
-        """Keep the tuple when it is half of a link between a table, namespace or warehouse and its container."""
+        """Keep the tuple when it is half of a link between a table, namespace or warehouse and its container, or names a source."""
         if item.relation == "child":
             linked, container, links = str(item.user), str(item.object), self.counted.named_by
+        elif item.relation == "source":
+            linked, container, links = str(item.object), str(item.user), self.counted.sources
         elif item.relation == container_relation(str(item.object)):
             linked, container, links = str(item.object), str(item.user), self.counted.parents
         else:

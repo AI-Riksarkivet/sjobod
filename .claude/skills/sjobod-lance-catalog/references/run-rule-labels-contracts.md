@@ -140,13 +140,14 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
   as OpenFGA holds them, as text: an end that `minted_uuid` refuses was never a table of ours, so the repair keeps that edge
   with an alarm and the door deletes it, on an object spelled as it is stored.
 - **Alarms** (`catalog.api.lock_alarms`, `catalog.locks.alarms`): a relation changed past the doors, and `manager_appointed`, a
-  lock manager whom a person appointed at the door. `settle_holder` raises that one once the tuple is written, so the timer does
-  too, and a row with `managed_by` git raises none.
+  lock manager whom a person appointed at the door. `settle_holder` raises that one, so the timer does
+  too, and a row with `managed_by` git raises none. It and the `lock_change` audit record are made inside the step's transaction,
+  right after the write to OpenFGA: a step that stops then tells twice, and never not at all.
 - **The repair** (`catalog.api.lock_repair`) brings OpenFGA back to the rows, before a pod serves and every 5 minutes, also in
   a read-only window, and counts each difference in `catalog.locks.alarms`. It deletes on OpenFGA and the rows alone, keeps a
   `lock` edge without a row, and leaves a row that owes a step to that step. What it cannot read, it does not mend.
   A project that fails for a reason of its own keeps no other from being judged (`_Repair.apart`): the tick fails at its end, and a
-  pod starts past it. Only OpenFGA or the database not answering stops a repair. A pod also starts past an unread bucket, which
+  pod starts past it. A pod tries a busy project again for about 60 s (`_BUSY_AT_MOST_SECONDS`) and then starts past it too. Only OpenFGA or the database not answering stops a repair. A pod also starts past an unread bucket, which
   `until_read` reads again every 30 s. The repair reads OpenFGA with `fga_reads.every_tuple`, which has no page limit, and what
   lies beneath a place only once the project's locks are free again. It lays no edge on a table that is released or being ended.
   It begins with the clones' edges (`source_edges.mend`). Its timer's tick first counts the steps nobody finished, with the
@@ -154,7 +155,8 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
   nobody manages it (`catalog.locks.unmanaged_projects`). Only the replica that ran the last window reports them.
 - **A clone follows the locks of what it reads** over `source` edges, which `catalog.services.source_edges` derives from the base
   records (`mend`, at two queries and one OpenFGA read a clone). `locks.place` refuses (409, code 14) in a project with a table in
-  a chain of more than 8 clones or in a ring. Pinned by
+  a chain of more than 8 clones or in a ring. `mend` reads the edges of tables with a record alone, so the grant census finds a
+  `source` edge on any other table (`lock_repair.report_sources_by_hand`), within the hour that maintenance's audit asks it. Pinned by
   `services/catalog/tests/test_a_clone_follows_the_locks_of_what_it_reads.py`.
 - **Offboarding is never refused** for a lock: it marks the principal's rows before it revokes, and answers
   `projects_without_lock_manager`, every project of the estate where a lock lies and nobody manages it, on a repeat too.
