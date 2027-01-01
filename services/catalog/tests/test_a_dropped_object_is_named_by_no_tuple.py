@@ -15,6 +15,9 @@ ROOT = "root"
 PROJECT, WAREHOUSE = "acme", "acme-wh"
 OUTER, INNER = f"{WAREHOUSE}$raw", f"{WAREHOUSE}$raw$inner"
 TABLE = f"{INNER}$t"
+#: What `TABLE` is a clone of, in the seeded `source` tuple. It is dropped after its clone: a source's `lock` edges outlive
+#: it while a clone stands.
+SOURCE = f"{INNER}$source"
 #: A namespace in the estate's own warehouse, which no door drops, so only the namespace's own drop can end the `child`
 #: edge naming it. The others' edges are also swept when their parents are dropped.
 LOOSE = "loose"
@@ -26,6 +29,7 @@ NOT_DROPPED: dict[str, str] = {
     "tuple_migration": "a record of a tuple migration the store has run, on the estate root alone; no door makes or drops one",
     "classification": "a label is a name a tuple carries, curated at the estate's tuple door; no door makes or drops one",
     "materialized_view": "the dir backend answers every create 406 Unsupported, so no door makes one",
+    "lock": "no door makes or drops a lock",
 }
 
 
@@ -57,7 +61,8 @@ def _built(catalog: GovernedCatalog) -> dict[str, list[str]]:
     _ok(catalog, "POST", "/management/v1/warehouses", json={"id": WAREHOUSE, "project": PROJECT, "bucket": f"{WAREHOUSE}-bucket"})
     for namespace in (OUTER, INNER):
         _ok(catalog, "POST", f"/v1/namespace/{namespace}/create", json={})
-    catalog.create_table(ROOT, TABLE)
+    for table in (TABLE, SOURCE):
+        catalog.create_table(ROOT, table)
     loose = catalog.create_in_the_estate(ROOT, LOOSE)
     assert loose.status_code == 200, loose.text
     role = _ok(catalog, "POST", f"/management/v1/projects/{PROJECT}/roles", 201, json={"name": "analysts"})
@@ -65,7 +70,7 @@ def _built(catalog: GovernedCatalog) -> dict[str, list[str]]:
         "project": [f"project:{PROJECT}"],
         "warehouse": [f"warehouse:{WAREHOUSE}"],
         "namespace": [f"namespace:{catalog.uuid('namespace', name, ROOT)}" for name in (OUTER, INNER, f"lance_catalog${LOOSE}")],
-        "table": [f"table:{catalog.uuid('table', TABLE, ROOT)}"],
+        "table": [f"table:{catalog.uuid('table', name, ROOT)}" for name in (TABLE, SOURCE)],
         "role": [f"role:{role['id']}"],
     }
 
@@ -92,7 +97,8 @@ def test_no_tuple_names_an_object_once_its_door_dropped_it(governed_catalog: Gov
     dropped = [obj for instances in built.values() for obj in instances]
     assert set(catalog.naming(dropped)) == set(dropped), "an object was named by no tuple, so its drop would pass vacuously"
 
-    _ok(catalog, "POST", f"/v1/table/{TABLE}/drop", json={})
+    for table in (TABLE, SOURCE):
+        _ok(catalog, "POST", f"/v1/table/{table}/drop", json={})
     for namespace in (f"lance_catalog${LOOSE}", INNER, OUTER):
         _ok(catalog, "POST", f"/v1/namespace/{namespace}/drop", json={})
     _ok(catalog, "DELETE", f"/management/v1/warehouses/{WAREHOUSE}", params={"purge_bucket": "true"})

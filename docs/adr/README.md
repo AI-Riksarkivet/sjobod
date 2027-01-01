@@ -250,3 +250,4 @@ history at `64ef118a9`, the last commit that holds every client.
 | [0242](0242-mise-holds-the-version-of-every-command-line-tool.md) | owner | mise holds the version of every command-line tool (2026-12-27) | accepted |
 | [0243](0243-a-body-field-a-door-does-not-define-is-refused.md) | LH-678 | A body field a door does not define is refused (2026-12-29) | accepted |
 | [0244](0244-an-account-can-be-held-to-act-only-under-a-permit.md) | LH-684 | An account can be held to act only under a permit (2027-01-01) | accepted |
+| [0245](0245-a-lock-takes-rows-away-in-the-authorization-model.md) | LH-685 | A lock takes rows away, in the authorization model (2027-01-01) | accepted |

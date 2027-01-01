@@ -24,6 +24,31 @@ To check an estate, read the catalog's log and the root's `tuple_migration` tupl
 - `openfga_tuple_migration_step_skipped`: a migration lacked an input. `waiting` lists the ones held back behind it.
 - `openfga_tuple_migrations_current`: logged at each boot.
 
+## 2027-01-01: a lock takes the rows of what it covers from whoever it has not cleared
+
+```text
+MODIFIES_TUPLES: FALSE
+ADDS_TUPLES:     FALSE
+```
+
+- **Added:** the type `lock`; `lock_manager` on `project`, which neither `admin` nor `security_admin` holds, and on `warehouse`
+  and `namespace`, which take it from above; `lock` on `namespace` and `table`, and `source` on `table`, which a clone's source
+  is named by; `can_appoint_lock_manager` and `can_declare_locks` on `estate`. No grant door hands out any of them.
+- **Added:** `can_overwrite`, `can_request_erasure`, `can_see_name`, `can_move_under_same_locks`, `can_vend_read`,
+  `can_vend_write` and `can_vend_upkeep` on `table`, `can_discard_history` on `table` and `namespace`, and
+  `can_rename_within` on `namespace`. No door asks them yet.
+- **Added:** for the lock manager, `can_define_lock` and `can_register_at_place` on `project`, and `can_release_place` on
+  `project` and `warehouse`. No door asks them yet.
+- **Added:** `lock` and the relations that follow it on `warehouse`, where no door places a lock. Without them ListObjects
+  judges each table by itself.
+- **Changed:** `visible_from_above` on `project`, `warehouse` and `namespace` admits the lock manager, who so passes
+  `can_get_metadata` there.
+- **Changed:** each relation that reads or changes rows, makes a table or takes one from under its lock refuses whoever the
+  locks refuse. ADR 0245 lists them. In a store with no lock, no `source` edge and no lock manager, every relation that stood
+  before answers as it did.
+- **Tuples:** none. No door writes a lock yet.
+- **To do:** write no lock while a pod of the release before runs: it asks its own model, which has none.
+
 ## 2026-12-26: a project is seen by whoever sees something in it
 
 ```text

@@ -2509,3 +2509,456 @@ tests:
       - user: user:whowen
         object: estate:crt
         assertions: { can_adopt_bucket: false }
+
+  # ---- locks -------------------------------------------------------------------------------------------------------------
+  # Project `vault`, for each of the tests below that repeats its tuples. Two locks: `conf` on a namespace, `pers` on a table.
+  # Each rung is held on the warehouse, above every lock, so that only a lock can refuse what it gives.
+  - name: a lock refuses the rows of a table to everybody it has not cleared, whatever they hold, and the files to the cleared too
+    tuples: &vault
+      - { user: project:vault, relation: project, object: warehouse:vault_wh }
+      - { user: warehouse:vault_wh, relation: child, object: project:vault }
+      - { user: warehouse:vault_wh, relation: parent, object: namespace:vault_ns }
+      - { user: namespace:vault_ns, relation: child, object: warehouse:vault_wh }
+      - { user: namespace:vault_ns, relation: parent, object: table:vault_t }
+      - { user: table:vault_t, relation: child, object: namespace:vault_ns }
+      - { user: namespace:vault_ns, relation: parent, object: namespace:vault_mid }
+      - { user: namespace:vault_mid, relation: parent, object: namespace:vault_low }
+      - { user: namespace:vault_low, relation: parent, object: table:vault_deep }
+      - { user: namespace:vault_ns, relation: parent, object: table:vault_two }
+      - { user: namespace:vault_ns, relation: parent, object: materialized_view:vault_mv }
+      - { user: warehouse:vault_wh, relation: parent, object: namespace:vault_open }
+      - { user: namespace:vault_open, relation: child, object: warehouse:vault_wh }
+      - { user: namespace:vault_open, relation: parent, object: table:vault_plain }
+      - { user: namespace:vault_open, relation: parent, object: table:vault_own }
+      - { user: namespace:vault_open, relation: parent, object: table:vault_clone }
+      - { user: namespace:vault_open, relation: parent, object: table:vault_clone_of_clone }
+      - { user: table:vault_two, relation: source, object: table:vault_clone }
+      - { user: table:vault_clone, relation: source, object: table:vault_clone_of_clone }
+      - { user: project:vault, relation: project, object: lock:conf }
+      - { user: project:vault, relation: project, object: lock:pers }
+      - { user: "user:*", relation: everyone, object: lock:conf }
+      - { user: "user:*", relation: everyone, object: lock:pers }
+      - { user: lock:conf, relation: lock, object: namespace:vault_ns }
+      - { user: lock:pers, relation: lock, object: table:vault_two }
+      - { user: lock:pers, relation: lock, object: table:vault_own }
+      - { user: user:v_boss, relation: admin, object: project:vault }
+      - { user: user:v_sec, relation: security_admin, object: project:vault }
+      - { user: user:v_manager, relation: lock_manager, object: project:vault }
+      # v_keeper manages the locks and is an administrator too.
+      - { user: user:v_keeper, relation: lock_manager, object: project:vault }
+      - { user: user:v_keeper, relation: admin, object: project:vault }
+      - { user: user:v_owner, relation: owner, object: warehouse:vault_wh }
+      - { user: user:v_modifier, relation: modifier, object: warehouse:vault_wh }
+      - { user: user:v_writer, relation: writer, object: warehouse:vault_wh }
+      - { user: user:v_reader, relation: reader, object: warehouse:vault_wh }
+      - { user: user:v_creator, relation: creator, object: warehouse:vault_wh }
+      - { user: user:v_maintainer, relation: maintainer, object: warehouse:vault_wh }
+      - { user: user:v_sweep, relation: maintenance, object: warehouse:vault_wh }
+      # Cleared for `conf` alone, and for both.
+      - { user: user:v_one, relation: modifier, object: warehouse:vault_wh }
+      - { user: user:v_one, relation: cleared, object: lock:conf }
+      - { user: user:v_both, relation: modifier, object: warehouse:vault_wh }
+      - { user: user:v_both, relation: cleared, object: lock:conf }
+      - { user: user:v_both, relation: cleared, object: lock:pers }
+      # Cleared, and granted nothing.
+      - { user: user:v_bare, relation: cleared, object: lock:conf }
+      # v_tender tends the files of both locks, v_tender_one those of `conf`. v_tender_bare may maintain nothing.
+      - { user: user:v_tender, relation: maintainer, object: warehouse:vault_wh }
+      - { user: user:v_tender, relation: upkeep, object: lock:conf }
+      - { user: user:v_tender, relation: upkeep, object: lock:pers }
+      - { user: user:v_tender_one, relation: maintainer, object: warehouse:vault_wh }
+      - { user: user:v_tender_one, relation: upkeep, object: lock:conf }
+      - { user: user:v_tender_bare, relation: upkeep, object: lock:conf }
+      # Cleared for one lock and upkeep on the other.
+      - { user: user:v_mixed, relation: maintainer, object: warehouse:vault_wh }
+      - { user: user:v_mixed, relation: cleared, object: lock:conf }
+      - { user: user:v_mixed, relation: upkeep, object: lock:pers }
+      # A role, whose assignee v_hand is not cleared.
+      - { user: "role:v_hands#assignee", relation: reader, object: warehouse:vault_wh }
+      - { user: user:v_hand, relation: assignee, object: role:v_hands }
+      # v_timed is cleared for an hour.
+      - { user: user:v_timed, relation: reader, object: warehouse:vault_wh }
+      - user: user:v_timed
+        relation: cleared
+        object: lock:conf
+        condition:
+          name: non_expired_grant
+          context: { grant_time: "2026-01-01T00:00:00Z", grant_duration: 1h }
+    check:
+      # The uncleared keep what shows, drops, labels and hands on, and lose each way to the rows.
+      - users: [user:v_boss, user:v_owner]
+        object: table:vault_t
+        assertions: &uncleared
+          can_read_data: false
+          can_write_data: false
+          can_create_version: false
+          can_restore: false
+          can_overwrite: false
+          can_discard_history: false
+          can_request_erasure: false
+          can_maintain: false
+          can_vend_read: false
+          can_vend_write: false
+          can_vend_maintain: false
+          can_vend_upkeep: false
+          can_deregister: false
+          can_move: false
+          can_get_metadata: true
+          can_see_name: true
+          can_be_notified: true
+          can_drop: true
+          can_move_under_same_locks: true
+          can_set_protection: true
+          can_label: true
+          can_set_contract: true
+          can_classify: true
+          can_create_branch: true
+          can_create_tag: true
+          can_update_tag: false
+          can_skip_recovery_window: true
+          can_grant_owner: true
+          can_grant_reader: true
+          can_revoke_grant: true
+          can_review_access: true
+      - user: user:v_modifier
+        object: table:vault_t
+        assertions: { can_read_data: false, can_write_data: false, can_create_version: false, can_restore: false, can_overwrite: false, can_discard_history: false, can_request_erasure: false, can_maintain: false, can_update_tag: false, can_deregister: false, can_drop: true, can_move_under_same_locks: false }
+      - user: user:v_writer
+        object: table:vault_t
+        assertions: { can_read_data: false, can_write_data: false, can_create_version: false, can_vend_read: false, can_vend_write: false, can_get_metadata: true }
+      - users: [user:v_reader, user:v_hand]
+        object: table:vault_t
+        assertions: { can_read_data: false, can_vend_read: false, can_get_metadata: true }
+      - user: user:v_maintainer
+        object: table:vault_t
+        assertions: { can_maintain: false, can_create_version: false, can_vend_upkeep: false, maintainer_effective: true }
+      - user: user:v_sec
+        object: table:vault_t
+        assertions: { can_read_data: false, can_get_metadata: false }
+      # Cleared, and the rung decides again. No clearance opens the files, or lets a table leave its lock.
+      - users: [user:v_one, user:v_both]
+        object: table:vault_t
+        assertions:
+          can_read_data: true
+          can_write_data: true
+          can_create_version: true
+          can_restore: true
+          can_overwrite: true
+          can_discard_history: true
+          can_request_erasure: true
+          can_maintain: true
+          can_update_tag: true
+          can_vend_read: false
+          can_vend_write: false
+          can_vend_maintain: false
+          can_vend_upkeep: false
+          can_deregister: false
+          can_move: false
+      - user: user:v_bare
+        object: table:vault_t
+        assertions: { can_read_data: false, can_get_metadata: false }
+
+  - name: the unlocked neighbour of a locked namespace answers as a table does where no lock exists
+    tuples: *vault
+    check:
+      - users: [user:v_boss, user:v_owner]
+        object: table:vault_plain
+        assertions:
+          can_read_data: true
+          can_write_data: true
+          can_create_version: true
+          can_restore: true
+          can_overwrite: true
+          can_discard_history: true
+          can_request_erasure: true
+          can_maintain: true
+          can_vend_read: true
+          can_vend_write: true
+          can_vend_maintain: false
+          can_vend_upkeep: false
+          can_deregister: true
+          can_move: true
+      - user: user:v_reader
+        object: table:vault_plain
+        assertions: { can_read_data: true, can_vend_read: true, can_write_data: false, can_vend_write: false, can_maintain: false, can_overwrite: false, can_discard_history: false, can_request_erasure: false }
+      - user: user:v_writer
+        object: table:vault_plain
+        assertions: { can_write_data: true, can_create_version: true, can_vend_write: true, can_restore: false, can_overwrite: false, can_discard_history: false, can_request_erasure: false, can_maintain: false }
+      # An account for upkeep is a maintainer like any other here.
+      - users: [user:v_maintainer, user:v_tender]
+        object: table:vault_plain
+        assertions: { can_maintain: true, can_create_version: true, can_vend_upkeep: false, can_vend_read: false, can_read_data: false }
+      - user: user:v_creator
+        object: namespace:vault_open
+        assertions: { can_create_table: true, can_create_namespace: true, can_rename_within: true, can_discard_history: false, can_register_table: false, can_create_materialized_view: false }
+      - user: user:v_modifier
+        object: namespace:vault_open
+        assertions: { can_create_table: true, can_register_table: true, can_create_materialized_view: true, can_accept_moved_table: true, can_discard_history: true }
+      - user: user:v_writer
+        object: namespace:vault_open
+        assertions: { can_create_table: true, can_discard_history: false }
+
+  - name: nothing enters a locked namespace without a clearance, and what stands there can still be dropped
+    tuples: *vault
+    check:
+      - users: [user:v_boss, user:v_owner]
+        objects: [namespace:vault_ns, namespace:vault_low]
+        assertions:
+          can_create_table: false
+          can_register_table: false
+          can_create_materialized_view: false
+          can_accept_moved_table: false
+          can_discard_history: false
+          can_rename_within: true
+          can_create_namespace: true
+          can_delete: true
+          can_get_metadata: true
+          can_set_protection: true
+          can_label: true
+          can_classify: true
+          can_set_managed_access: true
+          can_grant_reader: true
+      - user: user:v_creator
+        object: namespace:vault_ns
+        assertions: { can_create_table: false, can_create_namespace: true, can_rename_within: true }
+      # A rename that stays inside asks the creator, who is no reader and no maintainer.
+      - { user: user:v_reader, object: namespace:vault_ns, assertions: { can_rename_within: false, can_get_metadata: true } }
+      - { user: user:v_maintainer, object: namespace:vault_ns, assertions: { can_rename_within: false, maintainer_effective: true } }
+      - user: user:v_one
+        objects: [namespace:vault_ns, namespace:vault_low]
+        assertions: { can_discard_history: true, can_rename_within: true, can_create_table: true, can_register_table: true, can_create_materialized_view: true, can_accept_moved_table: true }
+      - user: user:v_boss
+        object: materialized_view:vault_mv
+        assertions: { can_read: false, can_refresh: false, can_get_metadata: true }
+      - user: user:v_reader
+        object: materialized_view:vault_mv
+        assertions: { can_read: false, can_get_metadata: true }
+      - user: user:v_one
+        object: materialized_view:vault_mv
+        assertions: { can_read: true, can_refresh: true }
+
+  - name: a table under two locks asks a clearance for each, and a lock two namespaces up holds
+    tuples: *vault
+    check:
+      - user: user:v_one
+        object: table:vault_two
+        assertions: { can_read_data: false, can_write_data: false, can_create_version: false, can_restore: false, can_maintain: false, can_drop: true }
+      - user: user:v_both
+        object: table:vault_two
+        assertions: { can_read_data: true, can_write_data: true, can_create_version: true, can_restore: true, can_maintain: true, can_vend_read: false }
+      - users: [user:v_boss, user:v_owner]
+        object: table:vault_deep
+        assertions: *uncleared
+      - user: user:v_one
+        object: table:vault_deep
+        assertions: { can_read_data: true, can_write_data: true, can_vend_write: false }
+      # A lock on the table itself: it travels, so its owner may move the table, and not deregister it.
+      - user: user:v_owner
+        object: table:vault_own
+        assertions: { can_read_data: false, can_write_data: false, can_vend_read: false, can_move: true, can_deregister: false }
+      - user: user:v_one
+        object: table:vault_own
+        assertions: { can_read_data: false }
+      - user: user:v_both
+        object: table:vault_own
+        assertions: { can_read_data: true }
+
+  - name: a clone follows every lock of its source, those on the namespaces above it included
+    tuples: *vault
+    check:
+      - users: [user:v_boss, user:v_owner, user:v_one]
+        objects: [table:vault_clone, table:vault_clone_of_clone]
+        assertions: { can_read_data: false, can_write_data: false, can_maintain: false, can_vend_read: false, can_vend_write: false, can_vend_upkeep: false, can_deregister: false, can_drop: true }
+      - user: user:v_both
+        objects: [table:vault_clone, table:vault_clone_of_clone]
+        assertions: { can_read_data: true, can_write_data: true, can_vend_read: false }
+      - user: user:v_tender
+        object: table:vault_clone
+        assertions: { can_maintain: true, can_vend_upkeep: true }
+      - user: user:v_tender_one
+        object: table:vault_clone
+        assertions: { can_maintain: false, can_vend_upkeep: false }
+
+  - name: a clone keeps the locks of a source that is gone for as long as the source's own `lock` and `source` edges stand, and no longer
+    # What the release of a source must leave behind. `gone_bare` is a source whose every tuple was deleted. `gone_mid` was a
+    # clone itself, and the lock was put on its source after it was gone.
+    tuples:
+      - { user: warehouse:gone_wh, relation: parent, object: namespace:gone_ns }
+      - { user: namespace:gone_ns, relation: parent, object: table:gone_clone }
+      - { user: namespace:gone_ns, relation: parent, object: table:gone_clone_open }
+      - { user: table:gone_source, relation: source, object: table:gone_clone }
+      - { user: table:gone_bare, relation: source, object: table:gone_clone_open }
+      - { user: lock:gone, relation: lock, object: table:gone_source }
+      - { user: namespace:gone_ns, relation: parent, object: table:gone_last }
+      - { user: table:gone_mid, relation: source, object: table:gone_last }
+      - { user: table:gone_first, relation: source, object: table:gone_mid }
+      - { user: lock:gone, relation: lock, object: table:gone_first }
+      - { user: "user:*", relation: everyone, object: lock:gone }
+      - { user: user:g_owner, relation: owner, object: warehouse:gone_wh }
+    check:
+      - { user: user:g_owner, objects: [table:gone_clone, table:gone_last], assertions: { can_read_data: false, can_vend_read: false } }
+      - { user: user:g_owner, object: table:gone_clone_open, assertions: { can_read_data: true, can_vend_read: true } }
+
+  - name: a lock without its switch refuses nobody
+    # The model cannot close this. The switch is written before the first edge, and the catalog's repair writes it again.
+    tuples:
+      - { user: warehouse:off_wh, relation: parent, object: namespace:off_ns }
+      - { user: namespace:off_ns, relation: parent, object: table:off_t }
+      - { user: lock:off, relation: lock, object: table:off_t }
+      - { user: user:o_reader, relation: reader, object: warehouse:off_wh }
+    check:
+      - { user: user:o_reader, object: table:off_t, assertions: { can_read_data: true, can_vend_read: true } }
+
+  - name: a role asked about as a subject is refused nothing by a lock, and its members are
+    # `user:*` matches no userset. So a door that answers about `role:<id>#assignee` must not pass this on.
+    tuples: *vault
+    check:
+      - { user: "role:v_hands#assignee", object: table:vault_t, assertions: { can_read_data: true, can_vend_read: true } }
+      - { user: user:v_hand, object: table:vault_t, assertions: { can_read_data: false, can_vend_read: false } }
+
+  - name: only an account each lock names for upkeep gets a credential for a locked table's files, and platform maintenance goes on
+    tuples: *vault
+    check:
+      - users: [user:v_tender, user:v_tender_one]
+        object: table:vault_t
+        assertions:
+          can_maintain: true
+          can_create_version: true
+          can_vend_upkeep: true
+          can_vend_read: false
+          can_vend_write: false
+          can_vend_maintain: false
+          can_read_data: false
+          can_write_data: false
+          can_restore: false
+          can_overwrite: false
+          can_discard_history: false
+          can_request_erasure: false
+          can_drop: false
+      - user: user:v_tender_bare
+        object: table:vault_t
+        assertions: { can_maintain: false, can_vend_upkeep: false, can_get_metadata: false }
+      - user: user:v_tender
+        object: table:vault_two
+        assertions: { can_maintain: true, can_vend_upkeep: true }
+      - user: user:v_tender_one
+        object: table:vault_two
+        assertions: { can_maintain: false, can_create_version: false, can_vend_upkeep: false }
+      # Each lock admits v_mixed to the upkeep, and only one of them to the files.
+      - user: user:v_mixed
+        object: table:vault_two
+        assertions: { can_maintain: true, can_vend_upkeep: false, can_read_data: false }
+      - user: user:v_sweep
+        objects: [table:vault_t, table:vault_two, table:vault_deep, table:vault_clone]
+        assertions: { can_maintain: true, can_create_version: true, can_vend_maintain: true, can_vend_upkeep: false, can_vend_read: false, can_read_data: false, can_write_data: false }
+
+  - name: a clearance that has an end counts until then
+    tuples: *vault
+    check:
+      - user: user:v_timed
+        object: table:vault_t
+        context: { current_time: "2026-01-01T00:30:00Z" }
+        assertions: { can_read_data: true, can_vend_read: false }
+      - user: user:v_timed
+        object: table:vault_t
+        context: { current_time: "2026-01-01T02:00:00Z" }
+        assertions: { can_read_data: false, can_get_metadata: true }
+
+  - name: a lock manager decides about the locks, sees names and no row, and neither administrator of the project is one
+    tuples: *vault
+    check:
+      - user: user:v_manager
+        objects: [lock:conf, lock:pers]
+        assertions: { can_update: true, can_delete: true, can_place: true, can_lift: true, can_clear: true, can_name_upkeep: true, can_read_clearances: true }
+      - users: [user:v_boss, user:v_sec, user:v_owner, user:v_one, user:v_tender, user:root_admin]
+        object: lock:conf
+        assertions: { can_update: false, can_delete: false, can_place: false, can_lift: false, can_clear: false, can_name_upkeep: false, can_read_clearances: false }
+      - user: user:v_manager
+        object: project:vault
+        assertions: { can_get_metadata: true, can_define_lock: true, can_release_place: true, can_register_at_place: true, can_administer: false, can_revoke_grant: false, can_read_assignments: false, can_create_warehouse: false }
+      - users: [user:v_boss, user:v_sec]
+        object: project:vault
+        assertions: { lock_manager: false, can_define_lock: false, can_release_place: false, can_register_at_place: false, can_revoke_grant: true }
+      - { user: user:v_manager, object: warehouse:vault_wh, assertions: { can_release_place: true } }
+      - { users: [user:v_boss, user:v_sec, user:v_owner], object: warehouse:vault_wh, assertions: { can_release_place: false } }
+      - user: user:v_manager
+        objects: [warehouse:vault_wh, namespace:vault_ns, namespace:vault_low, namespace:vault_open]
+        assertions: { can_get_metadata: true, can_create_namespace: false, can_create_table: false }
+      - user: user:v_manager
+        objects: [table:vault_t, table:vault_deep, table:vault_plain]
+        assertions: { can_see_name: true, can_get_metadata: false, can_read_data: false, can_write_data: false, can_drop: false, can_maintain: false, can_deregister: false, can_move: false, can_grant_reader: false }
+      # Another project's locks and names are not theirs.
+      - { user: user:v_manager, object: table:acme_gold_catalog, assertions: { can_see_name: false } }
+      - { user: user:v_manager, object: namespace:acme_gold, assertions: { can_get_metadata: false } }
+      # Managing a lock clears nobody, and takes a table out only for who may move and deregister it anyway.
+      - user: user:v_keeper
+        objects: [table:vault_t, table:vault_two, table:vault_deep]
+        assertions: { can_deregister: true, can_move: true, can_read_data: false, can_write_data: false, can_maintain: false, can_vend_read: false }
+
+  - name: the estate administrator appoints lock managers, and git's identity declares locks by a verb of their own
+    tuples:
+      - { user: user:l_operator, relation: operator, object: estate:sjobod }
+    check:
+      - user: user:root_admin
+        object: estate:sjobod
+        assertions: { can_appoint_lock_manager: true, can_declare_locks: false }
+      - user: user:l_operator
+        object: estate:sjobod
+        assertions: { can_appoint_lock_manager: false, can_declare_locks: true }
+      - users: [user:alice, user:grace]
+        object: estate:sjobod
+        assertions: { can_appoint_lock_manager: false, can_declare_locks: false }
+
+  - name: what can each subject read, maintain and name under locks? (list_objects)
+    tuples: *vault
+    list_objects:
+      - user: user:v_reader
+        type: table
+        assertions: { can_read_data: [table:vault_plain], can_vend_read: [table:vault_plain] }
+      - user: user:v_both
+        type: table
+        assertions:
+          can_read_data: [table:vault_t, table:vault_deep, table:vault_two, table:vault_plain, table:vault_own, table:vault_clone, table:vault_clone_of_clone]
+      - user: user:v_tender_one
+        type: table
+        assertions: { can_maintain: [table:vault_t, table:vault_deep, table:vault_plain], can_vend_upkeep: [table:vault_t, table:vault_deep] }
+      - user: user:v_manager
+        type: table
+        assertions:
+          can_get_metadata: []
+          can_see_name: [table:vault_t, table:vault_deep, table:vault_two, table:vault_plain, table:vault_own, table:vault_clone, table:vault_clone_of_clone]
+      - user: user:v_manager
+        type: namespace
+        assertions: { can_get_metadata: [namespace:vault_ns, namespace:vault_mid, namespace:vault_low, namespace:vault_open] }
+
+  - name: who reads the unlocked neighbour? (list_users)
+    # `can_read_data` of a locked table is not asserted here: the OpenFGA v1.22.1 that fga v0.9.0 runs these tests on leaves
+    # the cleared out of that list, or puts an uncleared reader in. The v1.23.1 the chart installs answers it rightly.
+    tuples: *vault
+    list_users:
+      - object: table:vault_plain
+        user_filter: [{ type: user }]
+        context: { current_time: "2026-01-01T02:00:00Z" }
+        assertions:
+          can_read_data:
+            users: [user:v_boss, user:v_keeper, user:v_owner, user:v_modifier, user:v_writer, user:v_reader, user:v_one, user:v_both, user:v_hand, user:v_timed]
+      - object: table:vault_t
+        user_filter: [{ type: user }]
+        context: { current_time: "2026-01-01T02:00:00Z" }
+        assertions:
+          reader_effective:
+            users: [user:v_boss, user:v_keeper, user:v_owner, user:v_modifier, user:v_writer, user:v_reader, user:v_one, user:v_both, user:v_hand, user:v_timed]
+
+  - name: at the deepest namespace the catalog creates, a clone of a table as deep is still judged
+    tuples:
+      - { user: "namespace:depth_7", relation: parent, object: "table:depth_source" }
+      - { user: "namespace:depth_7", relation: parent, object: "table:depth_clone" }
+      - { user: "table:depth_source", relation: source, object: "table:depth_clone" }
+      - { user: "lock:depth", relation: lock, object: "namespace:depth_1" }
+      - { user: "user:*", relation: everyone, object: "lock:depth" }
+      - { user: "project:depth_co", relation: project, object: "lock:depth" }
+      - { user: "user:depth_cleared", relation: cleared, object: "lock:depth" }
+      - { user: "user:depth_cleared", relation: owner, object: "warehouse:depth_probe" }
+    check:
+      - { user: "user:deepest", object: "table:depth_clone", assertions: { can_read_data: false, can_get_metadata: true, can_maintain: false, can_deregister: false } }
+      - { user: "user:depth_cleared", object: "table:depth_clone", assertions: { can_read_data: true, can_vend_read: false, can_maintain: true, can_move: false } }

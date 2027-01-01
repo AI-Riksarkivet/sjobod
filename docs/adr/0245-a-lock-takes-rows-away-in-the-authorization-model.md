@@ -1,0 +1,157 @@
+# 0245. A lock takes rows away, in the authorization model (2027-01-01)
+
+**Status:** accepted; the model is built, and no door writes a lock yet. Amends
+[ADR 0211](0211-labels-a-project-defines-replace-tiers-and-the-run-rule-stands-alone.md): an ordinary label still authorizes
+nothing, a locked one does.
+
+## Context
+
+Access is granted per object, and whoever owns a table reads it. Regulated data needs a second condition that the owner cannot
+lift: these rows are confidential, and only the people named for them reach them, wherever they lie in the project.
+
+Every door that gives out or changes rows asks OpenFGA for a relation, and so do the decision door and the credentials. Those
+relations are the one place they all share.
+
+## Decision
+
+1. **A lock is an OpenFGA type, and a table or a namespace points at its locks.** A relation that reaches rows is *the rung, but
+   not blocked*. `blocked` follows the locks on the object, on everything above it and on a clone's source. It is subtracted, so a
+   table without a lock answers as before, and one under two locks asks a clearance for both.
+2. **The lock holds who is let past it**: `cleared` for the rows, with or without an end, and `upkeep` for the files. Both name
+   people and accounts, never a role, since a project's administrator fills roles.
+3. **A project's `lock_manager` decides about its locks.** `admin` and `security_admin` do not reach it. The estate's administrator
+   appoints one (`can_appoint_lock_manager`), or git declares it (`can_declare_locks`, apart from `can_declare_grants`).
+4. **No grant door hands out any of this.** Those doors take only a relation that has a `can_grant_<relation>` on the type, and
+   refuse another with 403 before they admit git's identity. `lock_manager`, `cleared`, `upkeep`, `everyone`, `lock` and `source`
+   have none, and no grant door serves the type `lock`. A `can_grant_` for one of them would open all of those doors.
+   The estate administrator's tuple door still writes any of them.
+5. **A lock manager sees names.** It sees the project, its warehouses and its namespaces, as a creator does, and of a table the
+   name alone (`can_see_name`): not its columns, its path or its history.
+6. **Nobody gets a locked table's files but its upkeep account.** `can_vend_read` and `can_vend_write` are false for everybody
+   under a lock, the cleared included. `can_vend_upkeep` needs the maintainer's rung and a name on every lock of the table, and is
+   false where no lock lies.
+
+### What a lock does to each relation
+
+*Blocked* means refused to whoever some lock has not cleared.
+
+| Relation | Under a lock | Why |
+| --- | --- | --- |
+| **table** `can_read_data`, `can_write_data`, `can_restore` | blocked | They read or change rows |
+| `can_overwrite` (new) | blocked | It replaces the rows of a table that stands |
+| `can_request_erasure` (new) | blocked | Its condition is a question about the rows |
+| `can_discard_history` (new) | blocked | Deleting a version or a branch, and the retention policy, take rows away for good |
+| `can_maintain` | refused unless each lock cleared the caller or named it for upkeep; the platform's maintenance passes | Compaction, and verifying an erasure |
+| `can_create_version` | blocked for a writer; else as `can_maintain` | The staged operation then asks its own relation |
+| `can_vend_read`, `can_vend_write` (new) | refused to all | No direct file access |
+| `can_vend_upkeep` (new) | the upkeep account alone | The one exception |
+| `can_vend_maintain` | open | The platform's maintenance alone holds it, and it goes on |
+| `can_deregister` | refused unless the caller manages each lock | The files could be registered again without the lock |
+| `can_move` | refused unless the caller manages each lock above the table | Those locks stay behind; the table's own travel |
+| `can_move_under_same_locks` (new) | open | For a move that leaves no lock, which only the recorded places can tell |
+| `can_drop`, `can_skip_recovery_window` | open | It shows nothing and can be undone until the trash is emptied |
+| `can_get_metadata`, `can_see_name` (new), `can_be_notified`, `can_decide_access` | open | They tell that the table is there, and no row |
+| `can_classify` | open | It labels a column and reads none. Clearing a class opens no file, since a locked table gives none |
+| `can_update_tag` | blocked | A tag keeps its version. Moved away, it lets the retention policy delete those rows |
+| `can_create_branch`, `can_create_tag` | open | They name versions and let go of none. Writing to a branch is `can_write_data` |
+| `can_set_contract`, `can_set_protection`, `can_label` | open | Settings. The label doors must refuse a label that is a lock |
+| `can_grant_*`, `can_revoke_grant`, `can_read_assignments`, `can_review_access` | open | A grant clears nobody |
+| **namespace** `can_create_table`, `can_register_table`, `can_create_materialized_view`, `can_accept_moved_table` | blocked | Each brings rows into a locked place |
+| `can_discard_history` (new) | blocked | The retention policy of the tables beneath |
+| `can_rename_within` (new) | open | A rename that stays in the namespace brings no row in |
+| `can_create_namespace`, `can_delete`, `can_skip_recovery_window`, `can_override_descendant_protection` | open | No row. The place is kept by its path, so a namespace made again is locked |
+| its other relations, the grant verbs included | open | As on a table |
+| **warehouse**, every `can_*` | unchanged | No door places a lock on a warehouse. It has the `lock` edge and the five relations that follow it for the speed of ListObjects alone |
+| **project** and **warehouse** `can_release_place` (new), **project** `can_register_at_place` (new) | the lock manager's | Deleting what holds a locked place, and registering files where one was. They are apart because the audit record of a check holds the verb and the object, and nothing else that tells one act from the other |
+| **materialized view** `can_read`, `can_refresh` | blocked by the locks above it | It has no lock and no source edge of its own |
+| its other relations | open | As on a table |
+
+### The doors that must ask another relation
+
+Until they do, the second column holds.
+
+| Door | Asks now, and so | Must ask |
+| --- | --- | --- |
+| Create with `mode=Overwrite`, and a staged `Overwrite` | `can_drop`: an uncleared modifier replaces the rows of a table that carries a lock itself, in a namespace without one | `can_overwrite` |
+| `erasure` | `can_drop`: answers a condition on locked rows | `can_request_erasure` |
+| `credentials`, and a describe or declare that gives one | `can_read_data`, `can_write_data`, `can_maintain`: a cleared caller gets the files | `can_vend_read`, `can_vend_write`, `can_vend_upkeep` |
+| Deleting a version or a branch, and a table's retention policy | `can_drop`: an uncleared modifier takes rows away for good | `can_discard_history` |
+| Deleting a tag | `can_drop`: an uncleared modifier frees the version the tag kept, and the retention policy deletes it | `can_discard_history` |
+| `maintenance/run` | `can_drop`: it deletes old versions, which nothing undoes | `can_discard_history`. The platform's own timed pass asks no door and goes on |
+| A namespace's retention policy | `can_delete`: the same, for every table beneath | `can_discard_history` on the namespace |
+| A rename within its namespace | `can_create_table` on the namespace: refused to an uncleared owner, though no row moves | `can_rename_within` |
+| A rename into another namespace | `can_move`: refused also where no lock is left behind | `can_move_under_same_locks` where the places show it |
+| The listings of tables | `can_get_metadata`: a lock manager finds no table in them | `can_see_name` for the names, and `can_get_metadata` for all else |
+| Deleting a warehouse or a project that holds a locked place | nothing about locks | `can_release_place` on it, beside what it asks today |
+| Registering files at a location remembered as locked | nothing about locks | `can_register_at_place` on the project, beside what it asks today |
+
+Drop, undrop, `branches/restore` and `maintenance/preview` keep `can_drop` and stay open. Moving a table into a locked
+namespace asks a clearance there (`can_accept_moved_table`). A door that makes views must carry the locks of every table the
+view reads: a view has no source edge, so a lock on one of those tables does not reach it.
+
+A retention policy set above the lock, on the project or on a namespace over the locked one, also governs the locked tables that
+have none of their own. Its door asks about the object it is set on, so `can_discard_history` does not refuse it.
+
+## Consequences
+
+- **A lock fails open where its tuples are missing**, and the model cannot close that:
+  - Without `lock#everyone@user:*` a lock refuses nobody. It is written before the lock's first edge and deleted after the last.
+  - A clone follows its source's tuples. The release of a source deletes every tuple on it. So before that, each lock that holds
+    on the source is written on the source itself, and its `lock` and its `source` edges stay until the last clone ends. Without
+    the `source` edges a lock placed later on the source's own source does not reach the clone.
+  - A clone registered before this release has no `source` edge. A migration writes them from the recorded bases, and no lock
+    can be placed on a store where it has not run.
+- **A clone names its direct source alone, and a chain of clones is at most 8 links long.** The registration of a longer one is
+  refused. OpenFGA answers an error, not a no, for a question of more than 25 steps, and each link, each namespace and the lock
+  take one. That holds with no lock anywhere. Measured on OpenFGA 1.23.1 at its default limits, for all 13 `can_*` of a table
+  that follow `source`, with each link under namespaces of its own:
+
+  | Longest chain that is answered | No lock | A lock on the first source |
+  | --- | --- | --- |
+  | 7 namespaces, the deepest a name can have | 16 links | 16 links, and 15 for `can_deregister` |
+  | 1 namespace | 22 links | 22 links, and 21 for `can_deregister` |
+
+  A released source whose edges stand still counts as a link. Ten locks in place of one change nothing. ListObjects of
+  `can_read_data` still listed every table of chains of 20 links.
+- **A pod of the release before asks its own model**, in which there are no locks, and gives the rows. So no lock may be written
+  before the last such pod is gone, and going back to that release would open every lock. The migration that makes the table of
+  the recorded places, still to be built, raises the schema's floor, so an older image refuses to start.
+- Asked about `role:<id>#assignee`, OpenFGA matches no `user:*` and says yes. The access doors ask about a member who holds nothing
+  else instead, which answers rightly. A new door that takes a userset must do the same.
+- **A relation followed `from parent` must stand on every type a parent can be.** Where one lacks it, OpenFGA's language
+  package (v0.3.2, `weighted_graph_builder.go:152`) fails to build the weighted graph of the model, and OpenFGA 1.23.1 drops
+  that error (`pkg/typesystem/typesystem.go:276`). The whole model then goes without the graph: the answers stay right, and
+  every path that needs it is off, the fast one of ListObjects among them. It shows in the relations that subtract a lock and
+  not in `can_get_metadata`. With the five relations missing on `warehouse`, `can_read_data` over 2,000 tables took 1,320 ms,
+  and for a caller no lock has cleared the list ran into the 3 s deadline and came back shorter without an error. With them
+  there it takes 8 ms. Leaving out any one of the five keeps it slow.
+- Someone whose clearance has an end does not become the owner of a table they create, as with any right that ends (ADR 0227).
+- A table that no uuid identifies has no object, so the model cannot ask the lock on the namespace above it. The doors that reach
+  such a table, to deregister it for one, must ask the recorded places by its path and refuse where one covers it. That is not
+  built yet.
+
+Measured on OpenFGA 1.23.1 over Postgres, 5,000 tables, against the model before, medians:
+
+| Question | Before | No lock on the table | One lock | Ten locks |
+| --- | --- | --- | --- | --- |
+| one `can_read_data`, allowed | 2.8 ms | 2.9 ms | 2.9 ms | 3.2 ms |
+| 1,000 tables judged in batches of 50 | 660 ms | 851 ms | 904 ms | 1,570 ms |
+
+ListObjects over 4,400 tables, 4,000 of them under one lock where there is a lock, cut at 1,000 answers:
+
+| Question | Before | No lock | One lock, cleared | One lock, not cleared |
+| --- | --- | --- | --- | --- |
+| `can_read_data` | 8 ms | 8 ms | 9 ms | 14 ms |
+| `can_write_data` | 6 ms | 6 ms | 9 ms | 14 ms |
+| `can_maintain` | 7 ms | 7 ms | 7 ms | 14 ms |
+
+A caller who is not cleared gets the 400 tables outside the lock, all of them, and none beneath it. So the two doors that list by
+these relations, `GET /management/v1/maintenance/due` and the names of a table's writers, stay as they are.
+
+## Alternatives considered
+
+- **`cleared from lock` beside the rung.** A clearance for one of several locks would do, and a table without a lock would admit
+  nobody.
+- **The locks as rows, and a second question at each door.** One door that forgets it opens the lock.
+- **The type `classification`.** It is the estate's, a lock is a project's, and a classifier can clear its value.
+- **A lock manager as a `describer`.** That shows the columns, the path and the history of every table.

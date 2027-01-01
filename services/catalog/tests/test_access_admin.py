@@ -529,9 +529,10 @@ def test_expand_returns_the_tree_and_records_the_depth(
 
     assert response.depth == 3
     assert response.tree is not None
-    tree = response.tree.model_dump(exclude_none=True)
-    assert tree["leaf"]["computed"] == f"{TABLE}#reader_effective"
-    reader, *_, from_parent = tree["leaf"]["expanded"][0]["union"]
+    tree = response.tree.model_dump(exclude_none=True)["difference"]
+    assert tree["subtract"]["leaf"]["computed"] == f"{TABLE}#blocked"
+    assert tree["base"]["leaf"]["computed"] == f"{TABLE}#reader_effective"
+    reader, *_, from_parent = tree["base"]["leaf"]["expanded"][0]["union"]
     assert reader["leaf"]["expanded"] == [{"name": f"{TABLE}#reader", "leaf": {"users": ["user:dex~alice"]}}]
     # The third level is where the depth asked ends the walk: what the parent's rung leads to is marked, not followed.
     assert [branch["leaf"]["continues"] for branch in from_parent["leaf"]["expanded"][0]["union"]] == [True] * 5

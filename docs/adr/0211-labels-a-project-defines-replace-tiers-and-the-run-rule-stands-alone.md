@@ -2,7 +2,8 @@
 
 **Status:** accepted, amended by
 [ADR 0227](0227-a-describer-sees-without-reading-and-a-modifier-runs-the-lifecycle-without-granting.md) (a modifier attaches labels as
-an owner does). It takes the tier out of C8 of [ADR 0156](0156-provenance-travels-in-the-specs-context-and-one-judge-decides-every-write.md).
+an owner does) and by [ADR 0245](0245-a-lock-takes-rows-away-in-the-authorization-model.md) (a locked label refuses the rows it covers).
+It takes the tier out of C8 of [ADR 0156](0156-provenance-travels-in-the-specs-context-and-one-judge-decides-every-write.md).
 
 ## Context
 

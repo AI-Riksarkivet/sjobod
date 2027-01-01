@@ -140,7 +140,7 @@ project                      (the tenant: admins, members, roles, label definiti
         └── namespace        (self-nesting: acme$bronze, acme$bronze$domain1, …)
               └── table      (acme$bronze$images; held by its uuid, `table:<uuid>`)
 
-types:   user, role, revision, tuple_migration, estate, project, warehouse, namespace, table, classification, materialized_view
+types:   user, role, revision, tuple_migration, estate, project, warehouse, namespace, table, lock, classification, materialized_view
 subjects: user:<sub>  AND  role:<name>#assignee   (grant a team/role, not just a person)
 rungs:   owner ⊇ modifier ⊇ writer ⊇ reader ⊇ describer   (concentric; cascade DOWN via `parent`)
 actions: can_get_metadata, can_read_data, can_write_data, can_drop, can_deregister,

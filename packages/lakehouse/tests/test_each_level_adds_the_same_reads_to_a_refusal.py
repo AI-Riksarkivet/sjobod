@@ -12,7 +12,9 @@ from lakehouse.governed.asker import Asker
 from lakehouse.governed.fga_ids import user_object
 
 
-_RELATIONS = ("can_get_metadata", "can_read_data", "can_write_data", "can_drop", "can_maintain", "can_create_tag", "can_classify")
+#: A relation that subtracts a lock (`can_read_data`) is asked by its rung. The reads OpenFGA takes to find no lock differ
+#: from one question to the next, so they are left out here.
+_RELATIONS = ("can_get_metadata", "reader_effective", "writer_effective", "can_drop", "maintainer_effective", "can_create_tag", "can_classify")
 _TABLES = ("table:1", "table:2", "table:3")
 
 
@@ -111,3 +113,21 @@ def test_whether_a_container_is_seen_takes_the_same_reads_however_much_it_holds(
         size: {(who, how): reads[user_object(f"dex~{who}-{size}-{how}")] for who in ("reader", "stranger") for how in ("alone", "together")} for size in _SIZES
     }
     assert costs["large"] == costs["small"], "reads to answer about a project, its warehouse and its namespace"
+
+
+def test_listing_the_tables_a_person_reads_takes_fewer_reads_than_there_are_tables(openfga_logging_requests: Any, tmp_path: pathlib.Path) -> None:
+    store = openfga_logging_requests
+    tables = 300
+    store.write(("project:p", "project", "warehouse:w"), ("warehouse:w", "parent", "namespace:n"), (user_object("dex~reader"), "reader", "warehouse:w"))
+    store.write(*[("namespace:n", "parent", f"table:{n}") for n in range(tables)])
+
+    async def ask() -> list[str]:
+        async with fga_provision.make_client(store.url, store.store_id, store.model_id, token_file=None) as client:
+            return (await fga_reads.list_objects(client, user=Asker(subject="dex~reader"), relation="can_read_data", object_type="table")).objects
+
+    listed = asyncio.run(ask())
+    reads = _reads_by_subject(tmp_path, last=user_object("dex~reader"))
+
+    assert len(listed) == tables
+    # OpenFGA judges each table by itself where a relation followed `from parent` is missing on one type a parent can be.
+    assert reads[user_object("dex~reader")] < tables

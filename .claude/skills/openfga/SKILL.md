@@ -133,7 +133,9 @@ as both relations. Below the warehouse a twin reads the bare rungs on its own ob
 reads the bare `owner`: each twin read there asks the parent once more on every level ([[LH-649]]; the header of `model.fga`
 says what that costs). The ladder is owner > modifier > writer > reader > describer (ADR 0227): `describer` is the rung for
 seeing (`can_get_metadata`, listings), `modifier` the rung for the lifecycle, and neither grants; a new `can_*` that
-means "sees" reads `describer_effective` and one that means "lifecycle" reads `modifier_effective`. Beside the ladder,
+means "sees" reads `describer_effective` and one that means "lifecycle" reads `modifier_effective`. One that reaches rows, or
+lets go of a version, subtracts the lock (`but not blocked`, ADR 0245). A relation followed `from parent` stands on every type a
+parent can be, or OpenFGA drops the weighted graph of the whole model and ListObjects judges each object by itself. Beside the ladder,
 `creator` on a warehouse or namespace (held by every writer through `creator_effective`) is what `can_create_table` and
 `can_create_namespace` read, and no data rung reads it; `can_register_table` is the modifier's on a namespace and, on a
 warehouse, the `registrar`'s too, a rung that shows nothing, and a register asks both ([[LH-643]]). A create door writes `owner`

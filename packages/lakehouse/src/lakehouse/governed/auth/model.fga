@@ -29,6 +29,19 @@ model
 #   describer  sees metadata and listings, no row and no credential
 # Beside the ladder: creator, registrar, maintainer, classifier and tagger.
 #
+# A lock takes access away and gives none. It lies on a namespace or a table, by the `lock` edge, and holds for everything
+# beneath and for a table's clones. Five relations follow those edges up, and no door asks them by themselves:
+#   blocked    some lock has not cleared the caller
+#   barred     some lock has neither cleared the caller nor named it for upkeep
+#   untended   some lock does not name the caller for upkeep
+#   unmanaged  the caller is not the lock manager of some lock
+#   locked     there is a lock, whoever asks
+# A `can_*` that reads or changes rows, or opens files, subtracts one of them, so a table without a
+# lock answers as if there were none, and one under two locks asks both. `can_vend_upkeep` also intersects `locked`, since it
+# is for a locked table only.
+# Each holds for a person or an account. Asked about `role#assignee`, OpenFGA matches no `user:*`, so a lock refuses a role
+# nothing: ask about its members.
+#
 # A `can_create_<child>` is asked on the parent, since the child has no object yet. A top-level namespace's parent is a
 # warehouse, so each one is declared on `warehouse` and on `namespace`: a check on a relation the type lacks is an error,
 # and the door answers 503.
@@ -79,6 +92,9 @@ type project
     # whoever fills a role cannot hand out the asking.
     define decider: [user]
     define can_decide_access: decider or security_admin
+    # Decides who is cleared for the project's locks and where they lie. `[user]` alone, and `admin` does not reach it: an
+    # administrator fills the roles, and would clear itself. It has no `can_grant_`, so no grant door hands it out.
+    define lock_manager: [user]
     # The two data rungs a project gives. One grant covers every warehouse of the project, those made later included.
     define modifier: [user, role#assignee, user with non_expired_grant, role#assignee with non_expired_grant]
     define describer: [user, role#assignee, user with non_expired_grant, role#assignee with non_expired_grant]
@@ -86,13 +102,18 @@ type project
     # ---- actions ----
     # Whether the caller may know the project is there. It confers nothing on what the project holds: a grant on one table
     # shows the project, so each warehouse, namespace and table in it is still judged on its own.
-    define visible_from_above: member or role_creator or modifier or describer
+    define visible_from_above: member or role_creator or modifier or describer or lock_manager
     define can_get_metadata: visible_from_above or visible_below from child
     define can_administer: admin
     define can_create_warehouse: admin
     define can_create_role: role_creator
     # Every member, so a grant can name a role.
     define can_list_roles: member or security_admin
+    define can_define_lock: lock_manager
+    # Deleting a project that holds a place. A warehouse has its own, so that the audit record names what was ended.
+    define can_release_place: lock_manager
+    # Registering files at a location remembered as locked.
+    define can_register_at_place: lock_manager
 
     # ---- grant actions ----
     # An admin makes another admin. The revoke door refuses to remove the last one.
@@ -137,6 +158,8 @@ type estate
         define can_declare_warehouses: operator
         define can_declare_roles: operator
         define can_declare_grants: operator
+        # Apart from `can_declare_grants`, which must never make a lock manager or clear anyone.
+        define can_declare_locks: operator
 
         # ---- the estate administrator's verbs ----
         # One per purpose, and a new estate-wide door adds its own. A verb shared by two doors is granted for the weaker
@@ -149,6 +172,8 @@ type estate
         define can_finish_project_delete: owner
         # Every `/management/v1/access/*` route. It reads and writes any tuple of the estate.
         define can_administer_authz: owner
+        # Naming a project's lock managers, and taking one away.
+        define can_appoint_lock_manager: owner
         # `sjobod.requires_run` on a namespace no project owns.
         define can_declare_unowned_run_rule: owner
         # Deregistering a table that has no uuid, and so holds no grant of its own.
@@ -181,6 +206,34 @@ type estate
         # the catalog, which judges each repair again. Held as `reclaimer` is.
         define reconciler: [user]
         define can_reconcile_grants: reconciler
+
+# One lock of a project: a label definition that refuses the rows it covers to whoever it has not cleared.
+type lock
+  relations
+    define project: [project]
+    # A switch, set by the one tuple `user:*`. WITHOUT IT THE LOCK REFUSES NOBODY, so it is written before the first `lock`
+    # edge and deleted after the last.
+    define everyone: [user:*]
+    # People and accounts by name, never a role: a project's administrator fills those.
+    define cleared: [user, user with non_expired_grant]
+    # The machine accounts that tend the files of the lock's tables, and so are given a credential for them.
+    define upkeep: [user]
+    define lock_manager: lock_manager from project
+    define blocked: everyone but not cleared
+    define barred: blocked but not upkeep
+    define untended: everyone but not upkeep
+    define unmanaged: everyone but not lock_manager
+
+    # ---- actions ----
+    # One verb per act, because the audit trail records the relation checked.
+    define can_update: lock_manager
+    define can_delete: lock_manager
+    define can_place: lock_manager
+    define can_lift: lock_manager
+    define can_clear: lock_manager
+    define can_name_upkeep: lock_manager
+    # Who is cleared, who tends the files, and where the lock lies.
+    define can_read_clearances: lock_manager
 
 # One S3 bucket, owned by one project. The rungs and actions explained here have the same meaning on `namespace` and
 # `table`.
@@ -228,6 +281,20 @@ type warehouse
     # A service that asks the decision door about this warehouse's objects alone. See `project#decider`.
     define decider: [user]
     define can_decide_access: decider or can_decide_access from project
+    # Sees the containers, to place a lock on one, and no row.
+    define lock_manager: lock_manager from project
+
+    # ---- locks ----
+    # No door places a lock on a warehouse. These stand here because a namespace's parent may be one: where a relation is
+    # followed `from parent` and one parent type lacks it, OpenFGA drops the weighted graph of the whole model without an
+    # error (v1.23.1, `attachGraphs`), and ListObjects of `can_read_data` over 2,000 tables takes 1.3 s in place of 8 ms. So a
+    # relation followed `from parent` stands on every parent type.
+    define lock: [lock]
+    define blocked: blocked from lock
+    define barred: barred from lock
+    define untended: untended from lock
+    define unmanaged: unmanaged from lock
+    define locked: everyone from lock
 
     # ---- the grant axis ----
     # A switch, set by the one tuple `user:*`. While it is on, owning no longer carries the right to grant, here and
@@ -247,10 +314,12 @@ type warehouse
     # descendants on a local OpenFGA a refusal took 17 ms this way, and 167 ms when each descendant resolved its parents.
     define visible_below: owner or modifier or writer or reader or describer or creator or visible_below from child
     # The sight of this object that no grant beneath it gives.
-    define visible_from_above: describer_effective or creator_effective
+    define visible_from_above: describer_effective or creator_effective or lock_manager
     # Whoever holds a grant beneath sees the containers on the way to it, and no table beside it. To refuse a check of it,
     # OpenFGA reads everything beneath, so `fga_reads` checks `visible_from_above` and then asks what the caller sees.
     define can_get_metadata: visible_from_above or visible_below from child
+    # Deleting a warehouse that holds a place.
+    define can_release_place: lock_manager
     # What a notifier asks before it tells somebody about this object. `can_get_metadata` is too wide for that: it admits
     # anyone with a grant on any table beneath.
     define can_be_notified: reader_effective
@@ -321,6 +390,15 @@ type namespace
     define tagger: [user, role#assignee, user with non_expired_grant, role#assignee with non_expired_grant]
     define tagger_effective: tagger or owner or tagger_effective from parent
 
+    # ---- locks ----
+    define lock: [lock]
+    define blocked: blocked from lock or blocked from parent
+    define barred: barred from lock or barred from parent
+    define untended: untended from lock or untended from parent
+    define unmanaged: unmanaged from lock or unmanaged from parent
+    define locked: everyone from lock or locked from parent
+    define lock_manager: lock_manager from parent
+
     # ---- the grant axis ----
     define managed_access: [user:*, role:*]
     define managed_access_inheritance: managed_access or managed_access_inheritance from parent
@@ -332,23 +410,29 @@ type namespace
 
     # ---- actions ----
     define visible_below: owner or modifier or writer or reader or describer or creator or visible_below from child
-    define visible_from_above: describer_effective or creator_effective
+    define visible_from_above: describer_effective or creator_effective or lock_manager
     define can_get_metadata: visible_from_above or visible_below from child
     define can_be_notified: reader_effective
     define can_decide_access: can_decide_access from parent
     define can_create_namespace: creator_effective
-    define can_create_table: creator_effective
-    define can_register_table: modifier_effective
+    # Whoever makes a table puts rows here, or may later: so each way to bring one in asks the clearance.
+    define can_create_table: creator_effective but not blocked
+    define can_register_table: modifier_effective but not blocked
+    # The destination of a rename that stays in this namespace. It brings no row in, so a lock leaves it open.
+    define can_rename_within: creator_effective
     # The warehouse owner's, not this namespace's: see `warehouse`.
     define can_skip_recovery_window: can_skip_recovery_window from parent
     define can_override_descendant_protection: can_override_descendant_protection from parent
-    define can_create_materialized_view: writer_effective
+    define can_create_materialized_view: writer_effective but not blocked
     # The bare flag and not `from parent`: this namespace's own flag governs the grants on a table inside it.
-    define can_accept_moved_table: (writer_effective but not managed_access_inheritance) or (manage_grants and writer_effective)
+    define can_accept_moved_table: ((writer_effective but not managed_access_inheritance) or (manage_grants and writer_effective)) but not blocked
+    # Open under a lock: the place is kept by its path, and a namespace made there again is locked.
     define can_delete: modifier_effective
+    # The retention policy of the tables beneath. See `table#can_discard_history`.
+    define can_discard_history: modifier_effective but not blocked
     # Each act has a verb of its own at the rung of the delete, because the audit trail records the relation checked.
     define can_set_protection: modifier_effective
-    # Attaching or removing a label the project defines. A label authorizes nothing.
+    # Attaching or removing a label the project defines. Such a label authorizes nothing; a lock asks its own verbs.
     define can_label: modifier_effective
 
     # ---- grant actions ----
@@ -392,6 +476,18 @@ type table
     define tagger: [user, role#assignee, user with non_expired_grant, role#assignee with non_expired_grant]
     define tagger_effective: tagger or owner or tagger_effective from parent
 
+    # ---- locks ----
+    define lock: [lock]
+    # The table whose files a clone reads. Its locks hold here, later ones included. Where the source's tuples are deleted,
+    # those locks end here as well, so its `lock` edges outlive it while a clone stands.
+    # It names the direct source alone. Each link of a chain of clones is a step, and OpenFGA refuses a check of too many.
+    define source: [table]
+    define blocked: blocked from lock or blocked from parent or blocked from source
+    define barred: barred from lock or barred from parent or barred from source
+    define untended: untended from lock or untended from parent or untended from source
+    define unmanaged: unmanaged from lock or unmanaged from parent or unmanaged from source
+    define locked: everyone from lock or locked from parent or locked from source
+
     # ---- the grant axis ----
     # A table has no `managed_access` of its own, or an owner could take their table out of the container's policy.
     define manage_grants: [user, role#assignee] or (owner but not managed_access_inheritance from parent) or manage_grants from parent
@@ -401,37 +497,62 @@ type table
     define visible_below: owner or modifier or writer or reader or describer
     # The name, columns, versions, history and storage path. No row and no credential.
     define can_get_metadata: describer_effective
+    # That the table is there and what it is called, which a lock manager needs to place a lock on it.
+    define can_see_name: describer_effective or lock_manager from parent
     define can_be_notified: reader_effective
     define can_decide_access: can_decide_access from parent
-    define can_read_data: reader_effective
+    define can_read_data: reader_effective but not blocked
     # Every branch of the table, as on main: a branch has no authorization of its own.
-    define can_write_data: writer_effective
-    define can_maintain: maintainer_effective
+    define can_write_data: writer_effective but not blocked
+    # Under locks: whom each of them has cleared or named for upkeep. The platform's own maintenance goes on, and gives no
+    # row to a caller.
+    define can_maintain: (maintainer_effective but not barred) or maintenance
     # `version/create` asks this, and then `can_write_data` or `can_maintain` by the staged operation.
-    define can_create_version: writer_effective or maintainer_effective
+    define can_create_version: (writer_effective but not blocked) or can_maintain
     # The maintain storage tier deletes across the table's prefix, `_versions/` included and `_refs/` excepted, past every
     # check a door makes. So no other rung reaches it, an owner's included.
     define can_vend_maintain: maintenance
+    # A credential for the files of a table no lock covers. Under a lock nobody holds these two, the cleared included, so that
+    # a clearance taken away counts from the next request.
+    define can_vend_read: reader_effective but not locked
+    define can_vend_write: writer_effective but not locked
+    # The one credential for a locked table's files: an account every one of its locks names for upkeep, and that may
+    # maintain the table. Nobody holds it where no lock lies.
+    define can_vend_upkeep: (maintainer_effective and locked) but not untended
     define can_classify: classifier_effective
+    # Open under a lock: a drop shows nothing, and can be undone until the trash is emptied.
     define can_drop: modifier_effective
+    # Deleting a version or a branch, and the retention policy, which deletes versions over time. Each takes rows away for
+    # good, a branch's from its deadline on, and the trash holds none of them.
+    define can_discard_history: modifier_effective but not blocked
+    # Replacing the rows of a table that stands: a create with `mode=Overwrite`, and a staged `Overwrite`.
+    define can_overwrite: modifier_effective but not blocked
+    # It takes a condition on the rows, and answers which versions hold a match.
+    define can_request_erasure: modifier_effective but not blocked
     # The warehouse owner's, not this table's: see `warehouse`.
     define can_skip_recovery_window: can_skip_recovery_window from parent
     # Each act has a verb of its own at the rung of the drop, because the audit trail records the relation checked.
     define can_set_protection: modifier_effective
-    # Attaching or removing a label the project defines. A label authorizes nothing.
+    # Attaching or removing a label the project defines. Such a label authorizes nothing; a lock asks its own verbs.
     define can_label: modifier_effective
     # The data contract, which decides what a commit may do to the schema.
     define can_set_contract: modifier_effective
-    define can_deregister: modifier_effective
+    # Under a lock its manager's: the files could otherwise be registered again as a table without one.
+    define can_deregister: modifier_effective but not unmanaged
     # A rename into another namespace. The table takes its grants along, so this asks grant authority beside the drop's
     # rung: otherwise an owner in a managed scope could move the table to where owning grants again.
-    define can_move: manage_grants and can_drop
+    # A lock on a namespace above stays behind, so leaving it is its manager's. The table's own locks travel with it.
+    define can_move: (manage_grants and can_drop) but not unmanaged from parent
+    # A move after which every lock above the table still covers it. The model cannot compare the two places: ask this only
+    # where the recorded places show it, and `can_move` otherwise.
+    define can_move_under_same_locks: manage_grants and can_drop
     define can_create_branch: modifier_effective
     # Both verbs admit a tagger: a pipeline creates its tag on the first version and moves it after that.
     define can_create_tag: modifier_effective or tagger_effective
-    define can_update_tag: modifier_effective or tagger_effective
+    # Moving one lets go of the version it kept, which the retention policy may then delete.
+    define can_update_tag: (modifier_effective or tagger_effective) but not blocked
     # Rewinds the table's history.
-    define can_restore: modifier_effective
+    define can_restore: modifier_effective but not blocked
 
     # ---- grant actions ----
     define can_grant_owner: manage_grants
@@ -482,13 +603,16 @@ type materialized_view
     define reader: [user, role#assignee, user with non_expired_grant, role#assignee with non_expired_grant]
     define reader_effective: reader or refresher or owner or reader_effective from parent
 
+    # ---- locks ----
+    define blocked: blocked from parent
+
     # ---- actions ----
     define visible_below: owner or refresher or reader
     define can_get_metadata: reader_effective or describer_effective from parent
     define can_be_notified: reader_effective
     define can_decide_access: can_decide_access from parent
-    define can_read: reader_effective
-    define can_refresh: refresher_effective
+    define can_read: reader_effective but not blocked
+    define can_refresh: refresher_effective but not blocked
 
 # A grant that ends by itself. The tuple holds `grant_time` and `grant_duration`, and the caller sends `current_time` with
 # the check. A tuple must never hold `current_time`: the stored value wins, and the grant would not end.
