@@ -62,7 +62,7 @@ def catalog_timers(settings: Settings) -> dict[str, CatalogTimer]:
         # The replica that ran the tick measured the backlog, so the others drop their older reading.
         EVENTS_RELAY_TIMER: CatalogTimer(period=settings.events_relay_period_seconds, tick=events_relay.tick, elsewhere=events_relay.forget_backlog),
         OWED_STEPS_TIMER: CatalogTimer(period=owed_steps.PERIOD_SECONDS, tick=owed_steps.tick),
-        LOCK_REPAIR_TIMER: CatalogTimer(period=lock_repair.PERIOD_SECONDS, tick=lock_repair.tick, runs_read_only=True),
+        LOCK_REPAIR_TIMER: CatalogTimer(period=lock_repair.PERIOD_SECONDS, tick=lock_repair.tick, elsewhere=lock_repair.forget_measured, runs_read_only=True),
         IDEMPOTENCY_EXPIRY_TIMER: CatalogTimer(period=idempotency_expiry.PERIOD_SECONDS, tick=idempotency_expiry.tick),
         PERMIT_EXPIRY_TIMER: CatalogTimer(period=permit_expiry.PERIOD_SECONDS, tick=permit_expiry.tick),
         "catalog-erasure-release": CatalogTimer(period=settings.erasure_release_period_seconds, tick=erasure_release.tick),

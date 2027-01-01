@@ -1260,3 +1260,43 @@ write's caller gets no answer.
 The audit trail (the `lance.audit` scope, [Observability](architecture/deployment.md#observability-observabilityenabled))
 says who asked for which table and what was decided, and each record carries the trace of its request. A runtime monitor says
 which program ran in which pod. Neither replaces the other: keep both, and match them by pod and time.
+
+## 12 · Locks: what the alerts mean, and what a restore brings back
+
+A lock takes rights away from whoever it does not let in. What it refuses is decided in OpenFGA, and the catalog's database
+holds the record of it: where each lock lies, who manages it and whom it lets in. The catalog compares the two before a pod
+serves and every five minutes, and puts OpenFGA back to the record. The rules are in `deploy/alerting/rules.yml`.
+
+### What each lock alert means
+
+| Alert | What it means | What to do |
+|---|---|---|
+| `LockChangedOutsideItsDoors` (critical) | Somebody changed a lock in OpenFGA past the catalog, or a database was restored. The lock may have let somebody in until it was mended | Read the log for who and what, and rotate the credential that can write to OpenFGA |
+| `LockRepairFailing` (warning), and `LakehouseTimerStopped` for `catalog-lock-repair` | The locks refuse, but nobody compares them, so a change past the catalog stays and goes unseen | See to OpenFGA and the catalog's database |
+| `LockBucketUnread` (warning) | The same, for the namespaces locked in one warehouse, whose bucket cannot be read | See to the bucket, or to the catalog's access to it |
+| `LockStepUnsettled` (warning) | A lock being placed may not refuse yet, or a clearance taken away may still hold, or a clone lies in a chain too long for a lock | See to what does not answer, or end the read-only window; end a clone of the chain |
+| `LockWithoutManager` (warning) | A lock lies in a project where nobody can change it | Appoint a lock manager, or declare one in git |
+
+What git declares raises none of them. Each step is in the [runbook](runbooks/RUNBOOK-oncall.md#a-lock-was-changed-past-the-catalog).
+
+### Locks after a restore
+
+**After a restore of the catalog's database or of OpenFGA's, restart every pod of the catalog**, the rows pods too. A starting
+pod compares every lock before it serves, and does not serve while it cannot. A pod that ran through the restore goes on
+serving what was restored until the next five-minute run. The [restore procedure](runbooks/RUNBOOK-restore.md) does this by
+closing the window, which rolls every pod. `LockChangedOutsideItsDoors` then fires for each difference between the two.
+
+**An older database brings clearances back.** Its record is taken as true, so a clearance that was removed after the restore point
+lets its holder in again, and a lock manager who was removed manages again. Nothing can tell these from the ones that should
+stand, and no alert fires for them where OpenFGA is from the same time. Before the window closes, or at once after it:
+
+1. In the audit trail (the `lance.audit` scope), which a restore does not touch, take the `lock_change` records after the restore point
+   whose `change` is `remove_holder`. Each names the `project`, the `role` (`manager`, `cleared` or `upkeep`), the `grantee`
+   and, as its resource, the lock (for a manager, the project).
+2. Compare them with what stands now: `GET /management/v1/projects/{id}/lock-managers` and
+   `GET /management/v1/projects/{id}/locks/{name}`.
+3. Remove each again at the same doors with `DELETE`, or let git's next sync do it where git declared it. This needs the
+   window closed, since a read-only catalog refuses it. Where nobody may be let in for that time, take the reader's grants
+   away first, or keep the Gateway's routes closed.
+4. A lock placed after the restore point is gone from the record. Where OpenFGA is newer, it goes on refusing and is reported as
+   `kept`. Where both are older, it refuses nobody: find the `place` records the same way, and place it again.

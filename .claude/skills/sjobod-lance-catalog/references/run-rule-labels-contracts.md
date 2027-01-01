@@ -137,6 +137,8 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
 - **The repair** (`catalog.api.lock_repair`) brings OpenFGA back to the rows, before a pod serves and every 5 minutes, also in
   a read-only window, and counts each difference in `catalog.locks.alarms`. It deletes on OpenFGA and the rows alone, keeps a
   `lock` edge without a row, and leaves a row that owes a step to that step. What it cannot read, it does not mend.
+  Its timer's tick first counts the steps nobody finished (`catalog.locks.steps_owed`) and the projects where a lock lies and
+  nobody manages it (`catalog.locks.unmanaged_projects`). Only the replica that ran the last window reports them.
 - **Offboarding is never refused** for a lock: it marks the principal's rows before it revokes, and answers
   `projects_without_lock_manager`, every project of the estate where a lock lies and nobody manages it, on a repeat too.
 - **A lock's delete tells its holders**: `lock_steps.tell_that_it_ends` owes a `grant_revoked` for each, before the rows go.

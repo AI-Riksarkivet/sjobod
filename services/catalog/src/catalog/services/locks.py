@@ -37,6 +37,7 @@ __all__ = [
     "Ended",
     "Holding",
     "Lying",
+    "Measured",
     "Spot",
     "Stopped",
     "at_row",
@@ -54,6 +55,7 @@ __all__ = [
     "lift",
     "lock_object",
     "lying_on",
+    "measure",
     "names_in_warehouse",
     "place",
     "places_of",
@@ -459,6 +461,28 @@ async def stopped(session: AsyncSession, *, older_than: timedelta, limit: int) -
         places=list((await session.exec(places.order_by(col(LockPlaceRow.changed_at)).limit(limit))).all()),
         holders=list((await session.exec(left.order_by(col(LockHolderRow.changed_at)).limit(limit))).all()),
     )
+
+
+class Measured(BaseModel):
+    """How much of the estate's locks waits for somebody."""
+
+    model_config = ConfigDict(frozen=True)
+
+    steps_owed: int
+    unmanaged_projects: int
+
+
+async def measure(session: AsyncSession, *, older_than: timedelta) -> Measured:
+    """Count the steps owed for longer than `older_than`, and the projects in which a lock lies and that have no manager.
+
+    How long a step has been owed is not known: `keep_owed` moves `changed_at`.
+    """
+    before = func.clock_timestamp() - older_than
+    settled_place: PlaceState = "locked"
+    places = select(func.count()).where(col(LockPlaceRow.state) != settled_place, col(LockPlaceRow.changed_at) <= before)
+    left = select(func.count()).where(col(LockHolderRow.state) != "held", col(LockHolderRow.changed_at) <= before)
+    steps_owed = (await session.exec(places)).one() + (await session.exec(left)).one()
+    return Measured(steps_owed=steps_owed, unmanaged_projects=len(await _unmanaged(session)))
 
 
 async def keep_owed(session: AsyncSession, of: type[LockPlaceRow | LockHolderRow], row_id: uuid.UUID, *, older_than: timedelta) -> None:

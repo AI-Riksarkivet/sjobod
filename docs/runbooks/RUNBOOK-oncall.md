@@ -49,6 +49,10 @@ user's report.
 | `CatalogNameStepUnsettled` firing, `name_step_not_settled` ERROR logs | [A table's owed name step is not settled](#a-tables-owed-name-step-is-not-settled) |
 | `CatalogDeclarationNotConverging` firing, `declaration_converge_failed` WARN or `declaration_unreadable` ERROR logs | [The estate is not what git declares](#the-estate-is-not-what-git-declares) |
 | `LakehouseTimerStopped` firing, `timer_claim_unread` WARN or `timer_work_failed` ERROR logs | [A timer has stopped](#a-timer-has-stopped) |
+| `LockChangedOutsideItsDoors` firing, `lock_changed_outside_its_doors` ERROR logs | [A lock was changed past the catalog](#a-lock-was-changed-past-the-catalog) |
+| `LockRepairFailing` or `LockBucketUnread` firing, or `LakehouseTimerStopped` for `catalog-lock-repair` | [The locks are not checked](#the-locks-are-not-checked) |
+| `LockStepUnsettled` firing, `owed_step_not_settled` ERROR logs with `step=lock` | [A change of a lock is not finished](#a-change-of-a-lock-is-not-finished) |
+| `LockWithoutManager` firing | [A lock has no manager](#a-lock-has-no-manager) |
 | `ErasureDerivedAfterRelease` or `ErasureLateDerivedUnwatched` firing | [A table derived from an erased table found after the release](#a-table-derived-from-an-erased-table-found-after-the-release) |
 | `ErasureReleaseFailing` firing, `erasure_release_failed` WARNING logs | [An erasure's pins are not released](#an-erasures-pins-are-not-released) |
 | Catalog reads/writes fail, Lance data unreachable | [Object store down](#object-store-down-data-plane) |
@@ -350,7 +354,8 @@ on its own.
 
 **Symptom.** `LakehouseTimerStopped` (warning) names a timer (`catalog-events-relay`, `catalog-owed-steps`,
 `catalog-idempotency-expiry`, `catalog-erasure-release`, `catalog-commit-reconcile`, `catalog-commit-walk`,
-`catalog-branch-trash`, `catalog-permit-expiry`, `catalog-manifest-reclaim`, or `catalog-declaration-converge`): the newest window any replica saw claimed began more than three of the timer's periods ago, or every turn
+`catalog-branch-trash`, `catalog-permit-expiry`, `catalog-manifest-reclaim`, `catalog-declaration-converge`, or
+`catalog-lock-repair`, see [The locks are not checked](#the-locks-are-not-checked)): the newest window any replica saw claimed began more than three of the timer's periods ago, or every turn
 the timer took in fifteen minutes could not read or claim its window.
 
 **Cause.** Each timer is a loop in every replica of its service. Once a window, each replica reads the timer's row of
@@ -358,7 +363,8 @@ the timer took in fifteen minutes could not read or claim its window.
 the window with one conditional upsert of the row; the replica holding the lock whose claim lands runs the tick, and
 holds the lock until it ends (ADR 0230). A timer stops when no replica can read the row, take the lock or write the
 claim, or when one replica's tick hangs: it holds the lock, every other replica's turn finds it held, and the row's
-window stops moving. A read-only window holds every timer on purpose and does not page.
+window stops moving. A read-only window holds every timer but
+`catalog-lock-repair` on purpose and does not page.
 
 **Diagnose.** In the catalog's log (`kubectl logs deploy/sjobod-catalog -c catalog`):
 
@@ -387,6 +393,86 @@ takes is `timer_work_duration_seconds` (a histogram by timer and outcome, record
 level-triggered, so nothing is lost but time. A lock ends with its login, so a replica that died holds nothing once the
 server finds its client gone (about a minute, the login's TCP keepalives); a connection pooler in front of the database must hand the catalog session connections, since a transaction-mode pool
 would drop the lock between statements.
+
+## A lock was changed past the catalog
+
+**Symptom.** `LockChangedOutsideItsDoors` (critical), by cause, and a `lock_changed_outside_its_doors` ERROR line for each
+relation.
+
+**Cause.** What a lock refuses is decided by relations in OpenFGA, and the catalog's own records say which there should be.
+Before a pod serves, and every five minutes, the catalog compares the two. A difference means that somebody wrote to OpenFGA
+past the catalog, or that one of the two databases was restored to another time
+([after a restore](../OPERATORS.md#locks-after-a-restore)). What git declares goes
+through the catalog's doors and raises nothing.
+
+| Cause | What was found |
+|---|---|
+| `manager_by_hand` | a lock manager the catalog has no record of |
+| `clearance_without_a_row` | somebody let past a lock, a person or an account for upkeep, without a record |
+| `relation_changed` | a relation that was missing or differed, or a lock that stands where no record puts it |
+
+A namespace that was dropped and made again under a name where a lock lies also counts as `relation_changed`, since it cannot be
+told from a relation somebody removed.
+
+**Diagnose.** The log line names the `user`, the `relation`, the `object` and what was `done`: `deleted` and `written` mean
+that it is mended, `kept` that a lock without a record still refuses, and the alert goes on until it is gone. The time the
+lock stood open is at most the time since the repair's run before, or since the alert `LockRepairFailing` or
+`LakehouseTimerStopped` began. The audit trail says who read the table meanwhile.
+
+**Act.** Find who can write to OpenFGA: its key or address is in somebody's hands, and mending does not take it back. Rotate
+that credential. Where a lock was `kept`, its lock manager places it again, or the estate's administrator deletes that one relation at
+`DELETE /management/v1/access/tuples`, which counts once more as `relation_changed`.
+
+## The locks are not checked
+
+**Symptom.** `LockRepairFailing`: every run of the timer `catalog-lock-repair` has failed for 15 minutes. Or
+`LakehouseTimerStopped` with that timer: no replica runs it, or a run hangs. Or `LockBucketUnread`: it runs, but cannot read
+the bucket of a warehouse in which a namespace is locked.
+
+**What it means.** The locks go on refusing. But what somebody changes past the catalog stays changed, and the other alerts
+about locks stay quiet, since this timer gives them their numbers. This timer alone runs in a read-only window, so neither alert is
+a matter of the window. While a bucket is unread, only the namespaces locked in that warehouse are left as they are: the
+rest is mended.
+
+**Diagnose.** `timer_work_failed` in the catalog's log has the error: OpenFGA ([OpenFGA down](#openfga-down-503-everywhere)) or
+the catalog's database. `lock_repair_project_busy` names a project whose locks another change held for longer than the
+repair waits. For a stopped timer, [A timer has stopped](#a-timer-has-stopped). `lock_repair_bucket_unread` names the
+warehouse and the store's answer: the bucket is gone, or the catalog's access to it is.
+
+**Act.** Bring back what does not answer, and the next run mends what was changed meanwhile. A pod that starts while OpenFGA
+or the database does not answer does not serve, so do not restart the catalog to clear this.
+
+## A change of a lock is not finished
+
+**Symptom.** `LockStepUnsettled`: for 10 minutes at least one change of a lock has stood unfinished, or a clone has stood
+beside a lock that cannot reach it.
+
+**Cause.** A change is recorded first and then written to OpenFGA. Where the request stopped between the two, the timer
+`catalog-owed-steps` finishes it within a minute. It cannot while OpenFGA, the database or the bucket of the locked
+namespace does not answer, or in a read-only window. Until then a lock being placed may not refuse, and a clearance being
+taken away may still let its holder in. A clone in a chain of more than 8 shallow clones, or in a ring, is never finished: no
+lock on a table that it reads is followed to it.
+
+**Diagnose.** `owed_step_not_settled` with `step=lock` in the catalog's log has the error. `clone_chain_too_long_for_locks` names the
+clone, and each of its readers can read the locked rows.
+
+**Act.** Bring back what does not answer, or end the window. For a clone, its owner drops one of the chain; until then take the
+readers' grants on it back.
+
+## A lock has no manager
+
+**Symptom.** `LockWithoutManager`, for as long as it lasts.
+
+**Cause.** The last lock manager of a project left the estate. Removing the last one at the catalog's door is refused while a lock
+lies there, but an offboarding never is: its answer lists these projects under `projects_without_lock_manager`.
+
+**What it means.** The lock goes on refusing, and nobody can let anybody in, take a clearance back or lift it.
+
+**Diagnose.** The alert names no project. This query on the catalog's database does:
+`SELECT DISTINCT project FROM sjobod.lock_places WHERE project NOT IN (SELECT project FROM sjobod.lock_holders WHERE role =
+'manager' AND state = 'held')`.
+
+**Act.** An administrator of the estate appoints one (`PUT /management/v1/projects/{id}/lock-managers`), or git declares one.
 
 ## A root's namespace index is not reclaimed
 
@@ -732,6 +818,17 @@ is `kubectl logs deploy/sjobod-maintenance-worker -c worker`).
 - `LakehouseTimerStopped` (warning): a timer of the catalog has claimed no window for three of its periods
   and no read-only window holds it, so its tick runs on no replica. First check: the service's `timer_claim_unread` WARN
   lines (the catalog's database, or the service's login at it), then `timer_work_failed` for a tick that raises.
+
+**Locks:**
+
+- `LockChangedOutsideItsDoors` (critical): relations of a lock in OpenFGA are not what the catalog's records say. See
+  [A lock was changed past the catalog](#a-lock-was-changed-past-the-catalog).
+- `LockRepairFailing`, `LockBucketUnread` (warnings): the check of the locks fails, or cannot read a warehouse's bucket. See
+  [The locks are not checked](#the-locks-are-not-checked).
+- `LockStepUnsettled` (warning): a change of a lock has stood unfinished for 10 minutes, or a clone stands beside a lock that
+  cannot reach it. See [A change of a lock is not finished](#a-change-of-a-lock-is-not-finished).
+- `LockWithoutManager` (warning): a lock lies in a project that nobody manages the locks of. See
+  [A lock has no manager](#a-lock-has-no-manager).
 
 **Tenants declared in git:**
 

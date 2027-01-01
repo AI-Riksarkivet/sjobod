@@ -23,6 +23,7 @@ from sqlalchemy import text
 from catalog.api import lock_repair, lock_steps, owed_steps
 from catalog.api.dependencies import Resolver, get_vendor
 from catalog.api.ticks import Tick
+from catalog.api.timers import LOCK_REPAIR_TIMER, catalog_timers
 from catalog.api.v1.endpoints import labels, projects
 from catalog.core.config import get_settings
 from catalog.services import row_locks
@@ -30,6 +31,7 @@ from lakehouse.governed.audit import AUDIT_LOGGER
 from tests import seeding
 from tests.app_state import app_of
 from tests.control_emitter_double import ControlEmitterDouble
+from tests.exported_points import Exported
 from tests.governed_catalog import GovernedCatalog
 from tests.postgres_server import PostgresDatabase
 from tests.vendor_double import RecordingVendor
@@ -275,6 +277,7 @@ def test_git_removes_only_what_it_declares_and_nobody_else_changes_that(estate: 
         assert _send(catalog, "gitops", "PUT", path, body).status_code == 200
     assert _define(catalog, "gitops").status_code == 200
     assert _marks() == ["git"] * 4
+    assert _repair(estate) == {}, "what git declares raises no alarm"
 
     for path, body, hand in kept:
         assert [_refused(_send(catalog, hand, method, path, body)) for method in ("PUT", "DELETE")] == [(403, 15)] * 2, path
@@ -519,11 +522,14 @@ def test_the_repair_leaves_what_a_step_still_owes_to_that_step(estate: Administe
 
 
 @pytest.mark.parametrize(
-    ("of", "read"),
-    [pytest.param(lock_repair.namespace_index, "recorded_namespaces", id="its-index"), pytest.param(Resolver, "namespace_uuid_now", id="after-its-index")],
+    ("of", "read", "failed"),
+    [
+        pytest.param(lock_repair.namespace_index, "recorded_namespaces", 1, id="its-index"),
+        pytest.param(Resolver, "namespace_uuid_now", 2, id="after-its-index"),
+    ],
 )
 def test_the_repair_leaves_a_place_whose_bucket_cannot_be_read_and_mends_the_rest(
-    estate: Administered, monkeypatch: pytest.MonkeyPatch, of: object, read: str
+    estate: Administered, monkeypatch: pytest.MonkeyPatch, of: object, read: str, failed: int
 ) -> None:
     catalog, _ = estate
     _locked(catalog)
@@ -536,9 +542,49 @@ def test_the_repair_leaves_a_place_whose_bucket_cannot_be_read_and_mends_the_res
     def unread(*_: object, **__: object) -> None:
         raise OSError("the bucket does not answer")
 
+    exported = Exported()
+    monkeypatch.setattr(lock_repair, "_buckets_unread", exported.meter.create_counter("catalog.locks.buckets_unread"))
     monkeypatch.setattr(of, read, unread)
     assert _repair(estate) == {"clearance_without_a_row": 1}
     assert not {edge, parent, by_hand} & catalog.store.tuples()
+    assert exported.points("catalog.locks.buckets_unread") == [({}, failed)]
+
+
+def test_the_repairs_timer_counts_the_steps_nobody_finishes_and_the_projects_nobody_manages(
+    estate: Administered, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    catalog, told = estate
+    exported = Exported()
+    lock_repair._create_gauges(exported.meter)
+
+    def counted() -> list[list[tuple[dict[str, object], int | float]]]:
+        return [exported.points(f"catalog.locks.{name}") for name in ("steps_owed", "unmanaged_projects")]
+
+    door = _locked(catalog)
+    lock_repair.forget_measured()
+    assert catalog.client.portal is not None
+    catalog.client.portal.call(lock_repair.before_serving, Tick(app_of(catalog.client), get_settings(), control=told))
+    assert counted() == [[], []], "a pod that runs no timer would report its first count for good"
+    _repair(estate)
+    assert counted() == [[({}, 0)], [({}, 0)]]
+
+    with monkeypatch.context() as patched:
+        patched.setattr(lock_steps.fga_writes, "write_tuples", _stops)
+        for wanted, body in (("holders", {"role": "cleared", "principal": "dex~rita"}), ("places", {"kind": "table", "id": ORDERS})):
+            assert _refused(_send(catalog, "maud", "PUT", f"{door}/{wanted}", body)) == (503, 17)
+        _repair(estate)
+        assert counted()[0] == [({}, 0)], "its request may still be at it"
+        _a_minute_passes(catalog_database)
+        assert _tick(estate).failed == 2
+    assert _send(catalog, "root", "DELETE", "/management/v1/access/principals/dex~maud").status_code == 200
+    with monkeypatch.context() as away:
+        away.setattr(lock_repair.fga_reads, "read_subject_tuples", _stops)
+        with pytest.raises(ServiceUnavailableError):
+            _repair(estate)
+    assert counted() == [[({}, 2)], [({}, 1)]], "counted also while OpenFGA does not answer"
+
+    catalog_timers(get_settings())[LOCK_REPAIR_TIMER].elsewhere()
+    assert counted() == [[], []], "another replica counts now"
 
 
 def test_a_repair_whose_read_of_openfga_ends_short_changes_nothing(estate: Administered, monkeypatch: pytest.MonkeyPatch) -> None:

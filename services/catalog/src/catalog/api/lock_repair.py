@@ -11,6 +11,7 @@ read leaves its own places as they are and the others are mended.
 import logging
 import uuid
 from collections import Counter
+from collections.abc import Callable
 from functools import partial
 from typing import Final, Literal, get_args
 
@@ -25,6 +26,7 @@ from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 from tenacity import retry, retry_if_exception_type, wait_fixed
 
+from catalog.api import lock_steps
 from catalog.api.authz.context import AuthzContext
 from catalog.api.authz.link_repair import rebuild_links
 from catalog.api.dependencies import Resolver, app_wire, get_fga_client
@@ -44,7 +46,7 @@ from lakehouse.records import namespace_index, project_records, warehouse_record
 
 log = logging.getLogger(__name__)
 
-__all__ = ["LockRepairTick", "before_serving", "create_series", "raise_alarm", "tick"]
+__all__ = ["LockRepairTick", "before_serving", "create_series", "forget_measured", "raise_alarm", "tick"]
 
 #: How long a relation changed past the doors may stand.
 PERIOD_SECONDS: Final = 300.0
@@ -56,15 +58,50 @@ _CAUSE_OF: Final[frozendict[str, Cause]] = frozendict(
     {"lock_manager": "manager_by_hand", "cleared": "clearance_without_a_row", "upkeep": "clearance_without_a_row"}
 )
 
-_alarms = metrics.get_meter("lance.catalog").create_counter(
-    "catalog.locks.alarms", unit="{relation}", description="Relations of a lock that were changed anywhere but at the lock doors."
+_meter = metrics.get_meter("lance.catalog")
+_alarms = _meter.create_counter("catalog.locks.alarms", unit="{relation}", description="Relations of a lock that were changed anywhere but at the lock doors.")
+_buckets_unread = _meter.create_counter(
+    "catalog.locks.buckets_unread",
+    unit="{read}",
+    description="Reads of a warehouse's bucket that failed while the lock repair judged the namespaces locked in it, which it then left as they were.",
 )
+
+# What the last tick counted, empty on a replica that did not run the last window, which then reports nothing.
+_measured: list[locks.Measured] = []
+
+
+def _observe(read: Callable[[locks.Measured], int]) -> Callable[[metrics.CallbackOptions], list[metrics.Observation]]:
+    return lambda _options: [metrics.Observation(read(one)) for one in _measured]
+
+
+def _create_gauges(meter: metrics.Meter) -> None:
+    meter.create_observable_gauge(
+        "catalog.locks.steps_owed",
+        callbacks=[_observe(lambda measured: measured.steps_owed)],
+        unit="{step}",
+        description="Changes of a lock that a stopped request left unfinished and that were not finished at once.",
+    )
+    meter.create_observable_gauge(
+        "catalog.locks.unmanaged_projects",
+        callbacks=[_observe(lambda measured: measured.unmanaged_projects)],
+        unit="{project}",
+        description="Projects in which a lock lies and that have no lock manager.",
+    )
+
+
+_create_gauges(_meter)
 
 
 def create_series() -> None:
-    """Export every cause at 0, or an alert on the increase would miss the first one."""
+    """Export every counter at 0, or an alert on the increase would miss the first one."""
     for cause in get_args(Cause.__value__):
         _alarms.add(0, {"lance.catalog.cause": cause})
+    _buckets_unread.add(0)
+
+
+def forget_measured() -> None:
+    """Stop reporting what this replica counted, for when another replica ran the window."""
+    _measured.clear()
 
 
 def raise_alarm(cause: Cause, tup: ClientTuple, *, done: str) -> None:
@@ -111,6 +148,7 @@ class _Repair(BaseModel):
 
     def _unread(self, warehouse: str, exc: Exception) -> None:
         log.error("lock_repair_bucket_unread", extra={"warehouse": warehouse, "error": said(exc)})
+        _buckets_unread.add(1)
         self.found.unread += 1
 
     async def _write(self, tup: ClientTuple) -> None:
@@ -284,6 +322,22 @@ async def _edges_of(client: OpenFgaClient, lock: str) -> list[fga_reads.StoredTu
 
 
 async def tick(ctx: Tick) -> LockRepairTick:
+    """Count what waits for somebody, then judge every project once.
+
+    The count comes first, so that an OpenFGA that does not answer does not hide it. It is this timer's, because no
+    read-only window holds it.
+
+    Raises:
+        ServiceUnavailableError: OpenFGA or the database did not answer. What was mended before that stands.
+        ConcurrentModificationError: A change of some project's locks outlasted the wait. The other projects are judged.
+    """
+    forget_measured()
+    async with app_wire(ctx.request, "database", Database).reading() as session:
+        _measured.append(await locks.measure(session, older_than=lock_steps.STOPPED_AFTER))
+    return await _judge_every_project(ctx)
+
+
+async def _judge_every_project(ctx: Tick) -> LockRepairTick:
     """Judge every project once.
 
     Raises:
@@ -318,7 +372,9 @@ async def tick(ctx: Tick) -> LockRepairTick:
 async def before_serving(ctx: Tick) -> None:
     """Judge every project, however long a busy one takes: pods that start together judge the same ones, one after another.
 
+    It counts nothing, since a pod that runs no timer would report the count for as long as it lives.
+
     Raises:
         ServiceUnavailableError: OpenFGA or the database did not answer, so no lock is known to stand.
     """
-    await tick(ctx)
+    await _judge_every_project(ctx)

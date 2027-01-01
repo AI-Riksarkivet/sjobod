@@ -578,6 +578,97 @@ groups:
             ADR 0217 says to consider a query store again. Nothing is broken. Read the rate of each route and reopen
             that decision. Runbook: docs/runbooks/RUNBOOK-oncall.md
 
+      # A starting pod repairs before it serves, which may be before its first export, so a cause can first appear with a
+      # value: hence the second arm.
+      - alert: LockChangedOutsideItsDoors
+        expr: >-
+          (sum by (lance_catalog_cause) (increase(catalog_locks_alarms_total{service_namespace="sjobod"}[1h])) > 0)
+          or
+          (sum by (lance_catalog_cause) (catalog_locks_alarms_total{service_namespace="sjobod"} unless catalog_locks_alarms_total{service_namespace="sjobod"} offset 1h) > 0)
+        labels:
+          severity: critical
+          service: catalog
+        annotations:
+          summary: "A lock was changed past the catalog ({{ $labels.lance_catalog_cause }})"
+          description: >-
+            In the last hour the catalog found relations of a lock in OpenFGA that its own records do not account for, or
+            found some missing: {{ $labels.lance_catalog_cause }}. Somebody wrote to OpenFGA past the catalog, or OpenFGA or the
+            catalog's database was restored to another time. The catalog put back what its records say, and until then the
+            lock may have let somebody in. Read the catalog's `lock_changed_outside_its_doors` logs for who, on what, and what
+            was done, then find out who can write to OpenFGA.
+            Runbook: docs/runbooks/RUNBOOK-oncall.md#a-lock-was-changed-past-the-catalog
+
+      # LakehouseTimerStopped names this timer when nobody claims its window or its tick hangs. A tick that raises is
+      # LakehouseTimerFailing's only after 50 minutes, which is too long here. The last arm is a `ran` that first appears with
+      # a value, which an increase does not see.
+      - alert: LockRepairFailing
+        expr: >-
+          (sum by (timer) (increase(timer_turns_total{service_namespace="sjobod", timer="catalog-lock-repair", outcome="failed"}[15m])) > 0)
+          unless on (timer) (
+            (sum by (timer) (increase(timer_turns_total{service_namespace="sjobod", timer="catalog-lock-repair", outcome="ran"}[15m])) > 0)
+            or
+            (sum by (timer) (timer_turns_total{service_namespace="sjobod", timer="catalog-lock-repair", outcome="ran"} unless timer_turns_total{service_namespace="sjobod", timer="catalog-lock-repair", outcome="ran"} offset 15m) > 0)
+          )
+        for: 2m
+        labels:
+          severity: warning
+          service: catalog
+        annotations:
+          summary: "The locks have not been checked for 15 minutes"
+          description: >-
+            Every run of the lock repair has failed for 15 minutes. The locks still refuse, but one that somebody changes past
+            the catalog stays changed, and no other alert about locks can be trusted to speak. Read the catalog's
+            `timer_work_failed` log for the error (OpenFGA, or the catalog's database) and `lock_repair_project_busy` for a
+            project whose locks were held by another change the whole time.
+            Runbook: docs/runbooks/RUNBOOK-oncall.md#the-locks-are-not-checked
+
+      # The replica that ran the last window reports the count, and for a few minutes the one before it still seems to. The
+      # lowest of the two is taken, so that a count that has gone down ends this at once.
+      - alert: LockStepUnsettled
+        expr: min(catalog_locks_steps_owed{service_namespace="sjobod"}) > 0
+        for: 10m
+        labels:
+          severity: warning
+          service: catalog
+        annotations:
+          summary: "A change of a lock has stood unfinished for 10 minutes"
+          description: >-
+            Somebody placed or lifted a lock, or let somebody in or took that back, and the request stopped half way. The
+            catalog finishes such a change within a minute and has not for 10. A lock being placed may not refuse yet, and a
+            clearance being taken away may still let its holder in. In a read-only window nothing finishes it until the window
+            ends. Otherwise read the catalog's `owed_step_not_settled` logs with `step=lock` for the error.
+            Runbook: docs/runbooks/RUNBOOK-oncall.md#a-change-of-a-lock-is-not-finished
+
+      # The window holds two counts, so this stands while the timer moves to another replica or a release rolls.
+      - alert: LockWithoutManager
+        expr: max(last_over_time(catalog_locks_unmanaged_projects{service_namespace="sjobod"}[10m])) > 0
+        labels:
+          severity: warning
+          service: catalog
+        annotations:
+          summary: "A lock lies in a project that has no lock manager"
+          description: >-
+            In {{ $value }} project(s) a lock lies and nobody manages it, usually since its last manager left the estate. The
+            lock still refuses, but nobody can let anybody in, take a clearance back or lift it. An administrator of the
+            estate appoints a lock manager, or git declares one.
+            Runbook: docs/runbooks/RUNBOOK-oncall.md#a-lock-has-no-manager
+
+      # The repair runs every five minutes. The 20m `for:` outlasts the 15m window, so one failed read does not page.
+      - alert: LockBucketUnread
+        expr: sum(increase(catalog_locks_buckets_unread_total{service_namespace="sjobod"}[15m])) > 0
+        for: 20m
+        labels:
+          severity: warning
+          service: catalog
+        annotations:
+          summary: "The lock repair cannot read a warehouse's bucket"
+          description: >-
+            For 20 minutes the lock repair has failed to read the bucket of a warehouse in which a namespace is locked, so it
+            cannot tell which namespaces stand there, and does not put back a lock that OpenFGA lost on one of them. Read the
+            catalog's `lock_repair_bucket_unread` logs for the warehouse and the error, then see to the bucket or to the
+            catalog's access to it.
+            Runbook: docs/runbooks/RUNBOOK-oncall.md#the-locks-are-not-checked
+
   - name: lance-audit
     rules:
       # A platform's gateway must count what it admits as `audit.records.admitted`, as the fixture's Collector does. The two

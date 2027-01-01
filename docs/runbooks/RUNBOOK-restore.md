@@ -169,6 +169,8 @@ server; it replaces the server.
 
 ## What a restore leaves
 
+- **Clearances removed after the point are back,** and let their holders past a lock again. Go through them before the
+  window closes: [Locks after a restore](../OPERATORS.md#locks-after-a-restore).
 - **The bus keeps what it announced after the point.** A commit the restore discarded was announced on the commit topic,
   and its version number goes to the next commit to that table and ref after the restore. That commit is announced
   under an id of its own: a commit's run id, and the envelope id it makes, are derived from its transaction's uuid as
