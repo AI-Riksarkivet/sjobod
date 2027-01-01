@@ -3,7 +3,7 @@
 image:
   repository: localhost:5000/lance-operator
   # The build the estate runs, set for each build and committed.
-  tag: c5283b84f
+  tag: a355c44fd
 
 catalog:
   url: http://sjobod-catalog.default.svc:2333
