@@ -428,8 +428,8 @@ class Resolver:
     async def unless_bucket_missing[T](self, segments: list[str], read: Awaitable[T], *, absent: T) -> T:
         """The answer of `read`, a reading of the name `segments`, or `absent` where the name's bucket does not exist.
 
-        Only for settling what a stopped request left: no name in such a bucket leads anywhere, and a reading that failed
-        each time would never be settled. A request is told of the failure instead.
+        Only for settling a step the database owes: no name in such a bucket leads anywhere, and a reading that failed each
+        time would never be settled. Any other request is told of the failure instead.
 
         Raises:
             Exception: What `read` raised, unless the store itself says that the bucket does not exist.

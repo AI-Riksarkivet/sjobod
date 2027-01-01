@@ -8,14 +8,19 @@ import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import boto3
 import psycopg
 import pytest
+from fastapi.concurrency import run_in_threadpool
 from lance_namespace import ServiceUnavailableError
 
 from catalog.api import lock_steps, owed_steps
+from catalog.api.dependencies import Resolver
 from catalog.api.ticks import Tick
+from catalog.api.v1.endpoints import labels, projects
 from catalog.core.config import get_settings
 from lakehouse.governed.audit import AUDIT_LOGGER
+from tests import seeding
 from tests.app_state import app_of
 from tests.control_emitter_double import ControlEmitterDouble
 from tests.governed_catalog import GovernedCatalog
@@ -34,7 +39,7 @@ type Administered = tuple[GovernedCatalog, ControlEmitterDouble]
 def estate(administered: Administered, caplog: pytest.LogCaptureFixture) -> Administered:
     catalog, told = administered
     catalog.ok("/management/v1/projects", "root", json={"id": "acme"})
-    catalog.serve_warehouse({"id": "wh-acme", "project": "acme"})
+    catalog.serve_warehouse({"id": "wh-acme", "project": "acme", "delete_profile": {"mode": "soft", "grace_days": 7}})
     catalog.store.write((PROJECT, "project", "warehouse:wh-acme"), (catalog.person("ann"), "admin", PROJECT))
     catalog.ok(f"/v1/namespace/{SALES}/create", "root", json={})
     catalog.create_table("root", ORDERS)
@@ -49,8 +54,8 @@ def _send(catalog: GovernedCatalog, user: str, method: str, path: str, body: dic
     return catalog.client.request(method, path, json=body, headers=catalog.bearer(user))
 
 
-def _refused(answer: Any) -> tuple[int, int]:  # noqa: ANN401 — an httpx Response
-    return answer.status_code, answer.json()["code"]
+def _refused(answer: Any) -> tuple[int, int | None]:  # noqa: ANN401 — an httpx Response
+    return answer.status_code, answer.json().get("code")
 
 
 def _managers(answer: Any) -> list[str]:  # noqa: ANN401 — an httpx Response
@@ -58,7 +63,9 @@ def _managers(answer: Any) -> list[str]:  # noqa: ANN401 — an httpx Response
     return [manager["principal"] for manager in answer.json()["managers"]]
 
 
-def test_the_last_manager_of_a_placed_lock_stays_unless_they_leave_the_estate(estate: Administered, caplog: pytest.LogCaptureFixture) -> None:
+def test_the_last_manager_of_a_placed_lock_stays_unless_they_leave_the_estate(
+    estate: Administered, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
     catalog, told = estate
     maud, mina = {"principal": "dex~maud"}, {"principal": "dex~mina"}
     manages = (catalog.person("maud"), "lock_manager", PROJECT)
@@ -72,8 +79,12 @@ def test_the_last_manager_of_a_placed_lock_stays_unless_they_leave_the_estate(es
         (action, PROJECT, "lock_manager", "user:dex~maud", "user:dex~root") for action in ("grant_added", "grant_revoked")
     ]
 
-    _locked(catalog)
-    assert _refused(_send(catalog, "root", "DELETE", MANAGERS, maud)) == (409, 14)
+    assert _send(catalog, "maud", "PUT", f"{_locked(catalog)}/holders", mina | {"role": "cleared"}).status_code == 200
+    assert _refused(_send(catalog, "root", "DELETE", MANAGERS, maud)) == (409, 14), "one the lock lets in does not manage it"
+    with monkeypatch.context() as patched:
+        patched.setattr(lock_steps.fga_writes, "write_tuples", _stops)
+        assert _refused(_send(catalog, "root", "PUT", MANAGERS, mina)) == (503, 17)
+    assert _refused(_send(catalog, "root", "DELETE", MANAGERS, maud)) == (409, 14), "one OpenFGA does not know of manages nothing yet"
     assert _managers(_send(catalog, "root", "PUT", MANAGERS, mina)) == ["dex~maud", "dex~mina"]
     assert _managers(_send(catalog, "root", "DELETE", MANAGERS, mina)) == ["dex~maud"]
 
@@ -83,6 +94,8 @@ def test_the_last_manager_of_a_placed_lock_stays_unless_they_leave_the_estate(es
     assert _managers(_send(catalog, "root", "GET", MANAGERS)) == []
     [recorded] = [r.__dict__ for r in caplog.records if r.__dict__.get("audit.action") == "principal_delete"]
     assert recorded["audit.projects_without_lock_manager"] == "acme"
+    again = _send(catalog, "root", "DELETE", "/management/v1/access/principals/dex~maud")
+    assert (again.status_code, again.json()["projects_without_lock_manager"]) == (200, ["acme"]), "a repeat answers what is still to do"
     assert _refused(_send(catalog, "root", "PUT", MANAGERS, maud)) == (409, 14), "one who left is given nothing again"
 
 
@@ -99,7 +112,7 @@ def _locked_by_maud(catalog: GovernedCatalog) -> str:
     return f"lock:{defined.json()['uuid']}"
 
 
-def test_a_tables_owner_cannot_take_a_lock_off(estate: Administered) -> None:
+def test_a_tables_owner_cannot_take_a_lock_off(estate: Administered, monkeypatch: pytest.MonkeyPatch) -> None:
     catalog, told = estate
     lock = _locked_by_maud(catalog)
     switched_on = {(PROJECT, "project", lock), ("user:*", "everyone", lock)}
@@ -119,14 +132,39 @@ def test_a_tables_owner_cannot_take_a_lock_off(estate: Administered) -> None:
     assert _refused(_define(catalog, "maud", name="bare", scope=["table"])) == (400, 13)
     assert _define(catalog, "ann", name="team", locked=False).status_code == 200
     assert _refused(_define(catalog, "maud", name="team")) == (400, 13), "a label never becomes a lock"
-    relation = {"user": catalog.person("owen"), "relation": "cleared", "object": lock}
-    assert _refused(_send(catalog, "root", "POST", "/management/v1/access/tuples", relation)) == (403, 15)
+    for user, relation, obj in (
+        (catalog.person("owen"), "cleared", lock),
+        (catalog.person("owen"), "lock_manager", PROJECT),
+        (lock, "lock", f"table:{catalog.uuid('table', ORDERS, 'root')}"),
+    ):
+        written = _send(catalog, "root", "POST", "/management/v1/access/tuples", {"user": user, "relation": relation, "object": obj})
+        assert _refused(written) == (403, 15), relation
 
     renamed = _define(catalog, "maud", name="personal", renamed_from="pii")
     assert (renamed.status_code, f"lock:{renamed.json()['uuid']}") == (200, lock)
     assert [one["name"] for one in _send(catalog, "maud", "GET", f"{LOCKS}/labels").json()] == ["personal", "team"]
-    assert _send(catalog, "maud", "POST", f"{LOCKS}/labels/personal/delete").status_code == 200
+    assert _send(catalog, "maud", "PUT", f"{LOCKS}/locks/personal/holders", {"role": "cleared", "principal": "dex~rita"}).status_code == 200
+    told.events.clear()
+    admits = labels._definer
+    deleted: list[int] = []
+
+    async def _deleted_once_admitted(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — the real one's arguments
+        admitted = await admits(*args, **kwargs)
+        if not deleted:
+            deleted.append(0)
+            deleted[0] = (await run_in_threadpool(_send, catalog, "maud", "POST", f"{LOCKS}/labels/personal/delete")).status_code
+        return admitted
+
+    with monkeypatch.context() as patched:
+        patched.setattr(labels, "_definer", _deleted_once_admitted)
+        assert _refused(_define(catalog, "maud", name="personal", locked=False)) == (400, 13), "a lock manager makes no label, whatever became of the lock"
+    assert deleted == [200]
+    assert [one["name"] for one in _send(catalog, "ann", "GET", f"{LOCKS}/labels").json()] == ["team"]
     assert not switched_on & catalog.store.tuples()
+    assert [(e.action, e.object_id, e.extra.get("subject")) for e in told.events] == [
+        ("grant_revoked", lock, "user:dex~rita"),
+        ("label_deleted", lock.replace("lock:", "label:"), None),
+    ]
 
 
 def _lies(catalog: GovernedCatalog) -> list[tuple[str, str, str]]:
@@ -150,6 +188,10 @@ def _a_minute_passes(database: PostgresDatabase) -> None:
             connection.execute(f"UPDATE sjobod.{table} SET changed_at = changed_at - interval '1 minute'")
 
 
+async def _stops(*_: object, **__: object) -> None:
+    raise ServiceUnavailableError("the request stopped here")
+
+
 @pytest.mark.parametrize("stopped_at", [pytest.param("write_tuples", id="before-openfga"), pytest.param("owe_control", id="after-openfga")])
 @pytest.mark.parametrize("place", [pytest.param({"kind": "namespace", "id": SALES}, id="namespace"), pytest.param({"kind": "table", "id": ORDERS}, id="table")])
 def test_a_place_or_a_lift_that_stopped_is_finished_within_a_minute(
@@ -163,11 +205,10 @@ def test_a_place_or_a_lift_that_stopped_is_finished_within_a_minute(
     stops = {"write_tuples": (lock_steps.fga_writes, ("write_tuples", "delete_tuples")), "owe_control": (lock_steps, ("owe_control",))}
     module, names = stops[stopped_at]
 
-    async def _stops(*_: object, **__: object) -> None:
-        raise ServiceUnavailableError("the request stopped here")
-
     assert _refused(_send(catalog, "ann", "PUT", places, place)) == (403, 15)
     assert _reads(catalog, "rita")
+    for beneath in ("wh-acme$open", f"{SALES}$eu", f"{SALES}$eu$north"):
+        catalog.ok(f"/v1/namespace/{beneath}/create", "root", json={})
     with monkeypatch.context() as patched:
         for name in names:
             patched.setattr(module, name, _stops)
@@ -178,8 +219,11 @@ def test_a_place_or_a_lift_that_stopped_is_finished_within_a_minute(
     assert edge in catalog.store.tuples()
     assert (_lies(catalog), _reads(catalog, "rita")) == ([("pii", lies, "locked")], False)
     assert _send(catalog, "maud", "PUT", places, place).status_code == 200, "a place that stands is answered again"
-    catalog.ok("/v1/namespace/wh-acme$open/create", "root", json={})
-    assert catalog.ok("/management/v1/namespace/wh-acme$open/labels/describe", "root", json={})["locks"] == []
+    lying = {
+        namespace: [lock["lies"] for lock in catalog.ok(f"/management/v1/namespace/{namespace}/labels/describe", "root", json={})["locks"]]
+        for namespace in ("wh-acme$open", f"{SALES}$eu$north")
+    }
+    assert lying == {"wh-acme$open": [], f"{SALES}$eu$north": ["above"] if place["kind"] == "namespace" else []}
 
     assert _refused(_send(catalog, "maud", "POST", f"{LOCKS}/labels/pii/delete")) == (409, 3)
     held = _send(catalog, "root", "DELETE", "/management/v1/warehouses/wh-acme?cascade=true")
@@ -197,6 +241,165 @@ def test_a_place_or_a_lift_that_stopped_is_finished_within_a_minute(
     assert (_lies(catalog), _reads(catalog, "rita")) == ([], True)
     moved = [(e.action, e.object_id, e.extra["name"], e.extra["place"]) for e in told.events if e.action.startswith("lock_")]
     assert moved == [(action, lock.replace("lock:", "label:"), "pii", place["id"]) for action in ("lock_placed", "lock_lifted")]
+
+
+def test_git_removes_only_what_it_declares_and_nobody_else_changes_that(estate: Administered) -> None:
+    catalog, _ = estate
+    catalog.store.write((catalog.person("gitops"), "operator", "estate:sjobod"))
+    sales, rita, maud = {"kind": "namespace", "id": SALES}, {"role": "cleared", "principal": "dex~rita"}, {"principal": "dex~maud"}
+    assert _define(catalog, "gitops", name="early").status_code == 200
+    assert _refused(_send(catalog, "gitops", "PUT", f"{LOCKS}/locks/early/places", sales)) == (409, 14), "nobody could lift it"
+
+    door = _locked(catalog)
+    assert _send(catalog, "maud", "PUT", f"{door}/holders", rita).status_code == 200
+    kept = [(f"{door}/holders", rita, "maud"), (f"{door}/places", sales, "maud"), (MANAGERS, maud, "root")]
+
+    def _marks() -> list[str | None]:
+        lock = _send(catalog, "maud", "GET", door).json()
+        managers = _send(catalog, "root", "GET", MANAGERS).json()["managers"]
+        defined = [one for one in _send(catalog, "ann", "GET", f"{LOCKS}/labels").json() if one["name"] == "pii"]
+        return [one.get("managed_by") for one in (*lock["cleared"], *lock["places"], *managers, *defined)]
+
+    for path, body, _hand in kept:
+        assert _send(catalog, "gitops", "DELETE", path, body).status_code == 200
+    assert _marks() == [None] * 4, "git leaves what a hand made"
+    for path, body, _hand in kept:
+        assert _send(catalog, "gitops", "PUT", path, body).status_code == 200
+    assert _define(catalog, "gitops").status_code == 200
+    assert _marks() == ["git"] * 4
+
+    for path, body, hand in kept:
+        assert [_refused(_send(catalog, hand, method, path, body)) for method in ("PUT", "DELETE")] == [(403, 15)] * 2, path
+    assert _refused(_define(catalog, "maud", description="mine")) == (403, 15)
+    assert _refused(_send(catalog, "maud", "POST", f"{LOCKS}/labels/pii/delete")) == (403, 15)
+    for path, body, _hand in kept:
+        assert _send(catalog, "gitops", "DELETE", path, body).status_code == 200
+    assert _send(catalog, "gitops", "POST", f"{LOCKS}/labels/pii/delete").status_code == 200
+    assert _managers(_send(catalog, "root", "GET", MANAGERS)) == []
+
+
+def _clear_root(catalog: GovernedCatalog, door: str) -> None:
+    """Let `root` past the lock, who otherwise could neither drop nor restore what it lies on."""
+    assert _send(catalog, "maud", "PUT", f"{door}/holders", {"role": "cleared", "principal": "dex~root"}).status_code == 200
+
+
+@pytest.mark.parametrize(("change", "left"), [pytest.param("PUT", "locked", id="place"), pytest.param("DELETE", None, id="lift")])
+def test_an_undrop_in_the_middle_of_a_step_leaves_the_namespace_as_the_step_says(
+    estate: Administered, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch, change: str, left: str | None
+) -> None:
+    catalog, _ = estate
+    lock = _locked_by_maud(catalog)
+    door, sales = f"{LOCKS}/locks/pii", {"kind": "namespace", "id": SALES}
+    edge = (lock, "lock", f"namespace:{catalog.uuid('namespace', SALES, 'root')}")
+    _clear_root(catalog, door)
+    if change == "DELETE":
+        assert _send(catalog, "maud", "PUT", f"{door}/places", sales).status_code == 200
+    with monkeypatch.context() as patched:
+        for name in ("write_tuples", "delete_tuples"):
+            patched.setattr(lock_steps.fga_writes, name, _stops)
+        assert _refused(_send(catalog, "maud", change, f"{door}/places", sales)) == (503, 17)
+    catalog.ok(f"/v1/namespace/{SALES}/drop", "root", json={"behavior": "Cascade"})
+    _a_minute_passes(catalog_database)
+
+    reads = Resolver.namespace_uuid_now
+    undropped: list[bool] = []
+
+    async def _undropped_once_read(resolver: Resolver, segments: list[str]) -> str | None:
+        answered = await reads(resolver, segments)
+        if not undropped:
+            undropped.append(True)
+            await run_in_threadpool(catalog.ok, f"/management/v1/namespace/{SALES}/undrop", "root")
+        return answered
+
+    monkeypatch.setattr(Resolver, "namespace_uuid_now", _undropped_once_read)
+    assert (_tick(estate).settled, undropped) == (1, [True])
+
+    assert [place["state"] for place in _send(catalog, "maud", "GET", door).json()["places"]] == ([left] if left else [])
+    assert ((edge in catalog.store.tuples()), _reads(catalog, "rita")) == ((True, False) if left else (False, True))
+
+
+def test_a_lock_is_lifted_by_the_name_it_shows_when_the_table_or_the_bucket_is_gone(
+    estate: Administered, catalog_database: PostgresDatabase, moto_url: str
+) -> None:
+    catalog, _ = estate
+    door = _locked(catalog)
+    _clear_root(catalog, door)
+    places, orders, sales = f"{door}/places", {"kind": "table", "id": ORDERS}, {"kind": "namespace", "id": SALES}
+
+    def _shows(answer: Any) -> list[str]:  # noqa: ANN401 — an httpx Response
+        assert answer.status_code == 200, answer.text
+        return [place["id"] for place in answer.json()["places"]]
+
+    def _edge() -> tuple[str, str, str]:
+        [lock] = {obj for _, relation, obj in catalog.store.tuples() if relation == "everyone"}
+        return (lock, "lock", f"table:{catalog.uuid('table', ORDERS, 'root')}")
+
+    dropped = _edge()
+    assert _shows(_send(catalog, "maud", "PUT", places, orders)) == [SALES, ORDERS]
+    catalog.ok(f"/v1/table/{ORDERS}/drop", "root")
+    catalog.create_table("root", ORDERS)
+    standing = _edge()
+    assert _shows(_send(catalog, "maud", "PUT", places, orders)) == [SALES, ORDERS, ORDERS]
+
+    assert _shows(_send(catalog, "maud", "DELETE", places, orders)) == [SALES, ORDERS]
+    assert {dropped, standing} & catalog.store.tuples() == {dropped}, "the table that stands goes before the one in the trash"
+
+    store = boto3.client("s3", endpoint_url=moto_url, region_name="us-east-1", aws_access_key_id="test", aws_secret_access_key="test")
+    warehouse = seeding.read_warehouse(catalog_database.url, "wh-acme")
+    assert warehouse is not None
+    for held in store.list_objects_v2(Bucket=warehouse.bucket).get("Contents", []):
+        store.delete_object(Bucket=warehouse.bucket, Key=held["Key"])
+    store.delete_bucket(Bucket=warehouse.bucket)
+    assert _shows(_send(catalog, "maud", "DELETE", places, orders)) == [SALES]
+    assert dropped not in catalog.store.tuples()
+    assert _shows(_send(catalog, "maud", "DELETE", places, sales)) == []
+    assert _send(catalog, "root", "DELETE", "/management/v1/warehouses/wh-acme?cascade=true").status_code == 200
+
+
+def test_a_step_that_always_fails_keeps_no_other_waiting(estate: Administered, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch) -> None:
+    catalog, _ = estate
+    holders = f"{_locked(catalog)}/holders"
+    writes = lock_steps.fga_writes.write_tuples
+
+    async def _never_mina(client: Any, tuples: list[Any], **kwargs: Any) -> Any:  # noqa: ANN401 — the real one's arguments
+        if any("mina" in tup.user for tup in tuples):
+            raise ServiceUnavailableError("the request stopped here")
+        return await writes(client, tuples, **kwargs)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(lock_steps.fga_writes, "write_tuples", _stops)
+        for person in ("mina", "rita"):
+            assert _refused(_send(catalog, "maud", "PUT", holders, {"role": "cleared", "principal": f"dex~{person}"})) == (503, 17)
+    _a_minute_passes(catalog_database)
+    monkeypatch.setattr(lock_steps, "BATCH_LIMIT", 1)
+    monkeypatch.setattr(lock_steps.fga_writes, "write_tuples", _never_mina)
+
+    assert _tick(estate).settled == 0
+    assert _tick(estate).settled == 1
+    assert _reads(catalog, "rita")
+
+
+def test_a_deleted_project_leaves_nobody_a_hold_on_the_locks_of_the_next_one(
+    estate: Administered, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The timer settles a manager whose request stopped, once the delete has revoked the project's tuples."""
+    catalog, _ = estate
+    lock = _locked_by_maud(catalog)
+    assert _send(catalog, "maud", "PUT", f"{LOCKS}/locks/pii/holders", {"role": "cleared", "principal": "dex~rita"}).status_code == 200
+    with monkeypatch.context() as patched:
+        patched.setattr(lock_steps.fga_writes, "write_tuples", _stops)
+        assert _refused(_send(catalog, "root", "PUT", MANAGERS, {"principal": "dex~mina"})) == (503, 17)
+    assert _send(catalog, "root", "DELETE", "/management/v1/warehouses/wh-acme?cascade=true&purge_bucket=true").status_code == 200
+    ends = projects._end_its_records
+
+    async def _settled_first(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — the real one's arguments
+        _a_minute_passes(catalog_database)
+        await owed_steps.tick(Tick(app_of(catalog.client), get_settings(), control=estate[1]))
+        return await ends(*args, **kwargs)
+
+    monkeypatch.setattr(projects, "_end_its_records", _settled_first)
+    assert _send(catalog, "root", "DELETE", LOCKS).status_code == 200
+    assert [tup for tup in catalog.store.tuples() if tup[2] in (PROJECT, lock)] == []
 
 
 def _locked(catalog: GovernedCatalog) -> str:
@@ -248,6 +451,7 @@ def test_a_clearance_that_was_removed_or_has_ended_refuses_the_next_request(esta
         pytest.param("maud", {"role": "cleared", "principal": "role:acme/readers#assignee"}, (400, 13), id="a-role"),
         pytest.param("maud", {"role": "cleared", "principal": "*"}, (400, 13), id="everybody"),
         pytest.param("maud", {"role": "cleared", "principal": "dex~rita", "ends_at": "2020-01-01T00:00:00Z"}, (400, 13), id="an-end-gone-by"),
+        pytest.param("maud", {"role": "cleared", "principal": "dex~rita", "ends_at": "2999-01-01T00:00:00Z"}, (400, 13), id="an-end-too-far"),
         pytest.param("maud", {"role": "upkeep", "principal": "dex~rita"}, (400, 13), id="a-person-for-upkeep"),
         pytest.param("maud", {"role": "upkeep", "principal": "dex-client~tidy", "ends_at": "2999-01-01T00:00:00Z"}, (400, 13), id="an-end-for-upkeep"),
         pytest.param("ann", {"role": "cleared", "principal": "dex~ann"}, (403, 15), id="the-projects-admin"),
@@ -260,6 +464,8 @@ def test_a_holder_nobody_may_name_is_refused(estate: Administered, user: str, ho
     held = catalog.store.tuples()
     assert _refused(_send(catalog, user, "PUT", f"{door}/holders", holder)) == refused
     assert catalog.store.tuples() == held
+    shown = _send(catalog, "maud", "GET", door).json()
+    assert (shown["cleared"], shown["upkeep"]) == ([], []), "nothing of it is kept"
     allowed = {"role": "upkeep", "principal": "dex-client~tidy"}
     assert [one["principal"] for one in _send(catalog, "maud", "PUT", f"{door}/holders", allowed).json()["upkeep"]] == ["dex-client~tidy"]
 
@@ -277,4 +483,7 @@ def test_a_place_no_lock_of_the_project_may_lie_on_is_refused(estate: Administer
     door = _locked(catalog)
     catalog.ok("/management/v1/projects", "root", json={"id": "other"})
     catalog.serve_warehouse({"id": "wh-other", "project": "other"})
+    catalog.store.write(("project:other", "project", "warehouse:wh-other"))
+    catalog.ok("/v1/namespace/wh-other$sales/create", "root", json={})
+    catalog.create_table("root", "wh-other$sales$orders")
     assert _refused(_send(catalog, "maud", "PUT", f"{door}/places", place)) == refused

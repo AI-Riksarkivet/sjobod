@@ -441,6 +441,8 @@ percent-encoded, which `fga_ids.subject_of` decodes, or a userset):
 `lock_placed` and `lock_lifted` name nobody: `object_id` is the lock, `label:<uuid>`, with its name in `extra.name`, its project in
 `extra.project`, and where it lies in `extra.kind` and `extra.place`. A lock manager, a clearance and an upkeep account are announced
 as `grant_added` and `grant_revoked`, with `ends_at` where a clearance has an end; one whose time runs out is not announced again.
+A lock that is deleted owes a `grant_revoked` for each it names, which the relay sends. `label_defined` and `label_deleted` carry
+`extra.project` and `extra.name`, and `extra.locked`, `true`, where the label is a lock.
 
 An event's `actor` is who made the change, spelled as `extra.subject` is: the OpenFGA user of the caller the catalog
 authenticated, which every grant naming that caller holds, so an actor, a subject and a grant name one person by one

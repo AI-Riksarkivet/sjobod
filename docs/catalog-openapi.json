@@ -11866,6 +11866,7 @@
         "description": "The removed principal, and how many of its grants this request revoked.",
         "properties": {
           "projects_without_lock_manager": {
+            "description": "Every project of the estate in which a lock lies and that has no lock manager, whoever managed it before. Their locks keep refusing, and only the estate's admin can appoint another manager.",
             "items": {
               "type": "string"
             },
@@ -16488,7 +16489,7 @@
     },
     "/management/v1/access/principals/{principal}": {
       "delete": {
-        "description": "Offboard a person or account: revoke every grant to it, on any object, end its permits and record the deletion.\n\nRequires `can_administer_authz` on the estate. `revoked` counts the grants this call removed. Calling it again revokes\nwhat was granted since and keeps the first deletion's record; one that finds nothing to revoke is not announced again.\nEvery permit the principal gave or was given ends, and it can neither give nor be given another.\n\nNo lock holds somebody back who leaves, not even one that git declares or that they were the last to manage. The locks\nkeep refusing, and `projects_without_lock_manager` names the projects in which one lies and nobody manages it now:\nappoint another manager there.\n\nRefused with 400 for a malformed principal, for the caller itself, and for a principal that git or the catalog's settings\ndeclare, which must be removed there first; and with 409 (code 14) when it is the last admin of a project. That is\nchecked before anything is revoked, and again for each grant. A call that fails after that leaves some grants revoked:\ncall it again to finish.",
+        "description": "Offboard a person or account: revoke every grant to it, on any object, end its permits and record the deletion.\n\nRequires `can_administer_authz` on the estate. `revoked` counts the grants this call removed. Calling it again revokes\nwhat was granted since and keeps the first deletion's record; one that finds nothing to revoke is not announced again.\nEvery permit the principal gave or was given ends, and it can neither give nor be given another.\n\nNo lock holds somebody back who leaves, not even one that git declares or that they were the last to manage. The locks\nkeep refusing, and `projects_without_lock_manager` names every project of the estate in which one lies and nobody\nmanages it now, whoever managed it before: appoint another manager there. Calling again answers it anew.\n\nRefused with 400 for a malformed principal, for the caller itself, and for a principal that git or the catalog's settings\ndeclare, which must be removed there first; and with 409 (code 14) when it is the last admin of a project. That is\nchecked before anything is revoked, and again for each grant. A call that fails after that leaves some grants revoked:\ncall it again to finish.",
         "operationId": "DeletePrincipal",
         "parameters": [
           {
@@ -23585,7 +23586,7 @@
     },
     "/management/v1/projects/{id}/labels/{name}/delete": {
       "post": {
-        "description": "Delete a label definition of the project.\n\nRequires `can_administer` on the project. Refused with 409 while a table or namespace of the project carries the\nlabel; the refusal says how many and names up to five. An object in the trash does not count, and has lost the\nlabel if it is restored later.\n\nA lock requires `can_delete` on it instead, and is refused with 409 while it lies anywhere, the trash included. Its\nclearances end with it.",
+        "description": "Delete a label definition of the project.\n\nRequires `can_administer` on the project. Refused with 409 while a table or namespace of the project carries the\nlabel; the refusal says how many and names up to five. An object in the trash does not count, and has lost the\nlabel if it is restored later.\n\nA lock requires `can_delete` on it instead, and is refused with 409 while it lies anywhere, the trash included. Its\nclearances end with it, each announced as `grant_revoked`.",
         "operationId": "DeleteLabelDefinition",
         "parameters": [
           {
@@ -24657,7 +24658,7 @@
         ]
       },
       "put": {
-        "description": "Let a principal past the lock, or name a machine account for the upkeep of the files, and answer the lock.\n\nRequires `can_clear` or `can_name_upkeep` on the lock. A clearance gives no right of its own: whoever holds one still\nneeds a grant. Naming somebody again with another `ends_at` moves the end.\n\nRefused with 400 for a role, for an `ends_at` gone by, and for a person or an `ends_at` under `upkeep`; and with 409\n(code 14) for a principal that was offboarded or is being removed.",
+        "description": "Let a principal past the lock, or name a machine account for the upkeep of the files, and answer the lock.\n\nRequires `can_clear` or `can_name_upkeep` on the lock. A clearance gives no right of its own: whoever holds one still\nneeds a grant. Naming somebody again with another `ends_at` moves the end.\n\nRefused with 400 for a role, for an `ends_at` gone by or more than 270 years off, and for a person or an `ends_at` under\n`upkeep`; and with 409 (code 14) for a principal that was offboarded or is being removed.",
         "operationId": "AddLockHolder",
         "parameters": [
           {
@@ -24775,7 +24776,7 @@
     },
     "/management/v1/projects/{project_id}/locks/{name}/places": {
       "delete": {
-        "description": "Lift the lock from a namespace or a table, and answer the lock.\n\nRequires `can_lift` on the lock. Lifting it from where it does not lie changes nothing. The lock can be lifted from the\nname of a namespace that was dropped. A table in the trash has no name: restore it first.\n\nRefused with 403 for a place that git declares, which its identity alone lifts.",
+        "description": "Lift the lock from a namespace or a table, and answer the lock.\n\nRequires `can_lift` on the lock. Name the place by its `kind` and `id` as `GET` shows them. Whatever it names may be in\nthe trash, or its bucket gone. Of two tables with the name, the one that stands goes before the one in the trash.\nLifting the lock from where it does not lie changes nothing.\n\nRefused with 403 for a place that git declares, which its identity alone lifts.",
         "operationId": "LiftLock",
         "parameters": [
           {

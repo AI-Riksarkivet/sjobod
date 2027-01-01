@@ -85,10 +85,13 @@ data directory it registered is a row of `sjobod.data_directories` (`DataDirecto
 bases it may declare keyed by its location, is `sjobod.base_records` with `sjobod.base_entries`
 (`lakehouse.records.base_registry.BaseRecordRow`, `BaseEntryRow`)
 
-## Hidden branches, clone endings, labels
+## Hidden branches, clone endings, labels, locks
 
 Rows of `sjobod.hidden_branches`, `sjobod.clone_endings`, `sjobod.label_definitions` and `sjobod.labels`
-(`catalog.core.rows.HiddenBranchRow`, `CloneEndingRow`, `LabelDefinitionRow`, `LabelRow`)
+(`catalog.core.rows.HiddenBranchRow`, `CloneEndingRow`, `LabelDefinitionRow`, `LabelRow`). Where a lock lies and whom it lets in are
+rows of `sjobod.lock_places` and `sjobod.lock_holders` (`LockPlaceRow`, `LockHolderRow`, revision 0053, the one seam
+`catalog.services.locks`): a place keeps its warehouse and its definition from being deleted, and a holder goes with its project or
+its definition
 
 ## Erasure
 

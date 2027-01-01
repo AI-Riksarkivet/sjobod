@@ -274,9 +274,10 @@ class PrincipalDeleted(BaseModel):
 
     record: PrincipalRecord
     revoked: int
-    #: The projects in which a lock lies and that have no lock manager any more. Their locks keep refusing, and only the
-    #: estate's admin can appoint another manager.
-    projects_without_lock_manager: list[str]
+    projects_without_lock_manager: list[str] = Field(
+        description="Every project of the estate in which a lock lies and that has no lock manager, whoever managed it before. "
+        "Their locks keep refusing, and only the estate's admin can appoint another manager."
+    )
 
 
 class AccessModelResponse(BaseModel):

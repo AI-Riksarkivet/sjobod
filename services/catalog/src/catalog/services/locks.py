@@ -10,7 +10,7 @@ Every function runs in its caller's transaction.
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime, timedelta
 from typing import Final, Literal
 
@@ -18,10 +18,10 @@ from lance_namespace import ConcurrentModificationError, PermissionDeniedError, 
 from openfga_sdk.client.models import ClientTuple
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import ColumnElement, func
-from sqlmodel import col, or_, select, update
+from sqlmodel import and_, col, or_, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from catalog.core.not_found import LabelNotFoundError, WarehouseNotFoundError
+from catalog.core.not_found import WarehouseNotFoundError
 from catalog.core.rows import HolderRole, LabelDefinitionRow, LockHolderRow, LockPlaceRow, PlaceState
 from catalog.services import principal_profiles, principals, projects, warehouses
 from catalog.services.registries import GIT
@@ -31,21 +31,24 @@ from lakehouse.records.governed_objects import GovernedObjectRow
 
 
 __all__ = [
+    "LONGEST_CLEARANCE",
     "THE_CLOCK",
     "Asked",
     "Ended",
     "Holding",
     "Lying",
     "Spot",
+    "Stopped",
     "at_row",
     "definition_of",
     "edges",
     "end_lapsed",
     "end_those_of",
-    "hold_lock",
     "hold_project",
     "holder_tuple",
     "holders",
+    "is_named",
+    "keep_owed",
     "let_go",
     "let_in",
     "lift",
@@ -57,10 +60,14 @@ __all__ = [
     "refuse_a_hand",
     "stopped",
     "switch_tuples",
+    "trashed_at",
 ]
 
 #: Who ended a clearance whose time was up.
 THE_CLOCK: Final = "system:catalog"
+#: How far off a clearance may end, 270 years. OpenFGA holds the length as 64-bit nanoseconds and refuses more than 292 years
+#: (measured: 9223372036.854775s is taken, .854776s is not). Under 272, its seconds as a float still keep each microsecond.
+LONGEST_CLEARANCE: Final = timedelta(days=270 * 365)
 #: Orders the changes of one project's locks. Judging a last manager needs it: a place and a removal write different rows.
 _PROJECT_KEY: Final = "sjobod.locks:"
 
@@ -113,6 +120,8 @@ class Lying(BaseModel):
     row: LockPlaceRow
     #: The namespace's or the table's name. A table in the trash goes by its last one.
     place: str
+    #: Whether it is a table in the trash.
+    trashed: bool
 
     @property
     def kind(self) -> Literal["namespace", "table"]:
@@ -126,7 +135,7 @@ class Ended(BaseModel):
 
     #: The rows that are to be settled.
     rows: list[uuid.UUID]
-    #: The projects in which a lock lies and that are left with no manager.
+    #: Every project of the estate in which a lock lies and that has no manager, whoever managed it before.
     unmanaged: list[str]
 
 
@@ -145,7 +154,11 @@ def switch_tuples(project: str, definition: uuid.UUID) -> list[ClientTuple]:
 
 
 def holder_tuple(row: LockHolderRow) -> ClientTuple:
-    """The tuple that lets OpenFGA know of the holder."""
+    """The tuple that lets OpenFGA know of the holder.
+
+    Its condition starts at `changed_at`, which moves with every change of the row, and always ends at `ends_at`. So compare a
+    stored tuple with the row by its end (`fga_reads.end_of`), never by its start.
+    """
     obj = fga_ids.project_object(row.project) if row.definition is None else lock_object(row.definition)
     condition = None
     if row.ends_at is not None and row.changed_at is not None:
@@ -184,17 +197,6 @@ async def definition_of(session: AsyncSession, project: str, name: str) -> uuid.
         )
     )
     return found.first()
-
-
-async def hold_lock(session: AsyncSession, definition: uuid.UUID) -> None:
-    """Keep the lock from being deleted until this transaction ends.
-
-    Raises:
-        LabelNotFoundError: It was deleted.
-    """
-    held = await session.exec(select(LabelDefinitionRow.id).where(col(LabelDefinitionRow.id) == definition).with_for_update(read=True, key_share=True))
-    if held.first() is None:
-        raise LabelNotFoundError("the lock was deleted meanwhile")
 
 
 # Holders
@@ -264,25 +266,18 @@ async def let_go(session: AsyncSession, holding: Holding, *, asked: Asked) -> uu
     if row is None or (asked.for_git and row.managed_by != GIT):
         return None
     refuse_a_hand(row.managed_by, asked, what=f"{holding.principal}'s place at the lock")
-    if row.role == "manager" and await _unmanaged(session, [row.project], without=row.principal):
+    await _change_holder(session, row, state="removing", changed_by=asked.by)
+    if holding.role == "manager" and holding.project in await _unmanaged(session):
         raise ConcurrentModificationError(
             f"{holding.principal} is the last lock manager of project {holding.project!r}, in which a lock lies; appoint another first"
         )
-    await _change_holder(session, row, state="removing", changed_by=asked.by)
     return row.id
 
 
-async def _unmanaged(session: AsyncSession, among: Sequence[str], *, without: str) -> list[str]:
-    """The projects in which a lock lies and that have no manager but the principal `without`."""
-    others = select(LockHolderRow.project).where(
-        col(LockHolderRow.role) == "manager", col(LockHolderRow.state) == "held", col(LockHolderRow.principal) != without
-    )
-    found = await session.exec(
-        select(LockPlaceRow.project)
-        .where(col(LockPlaceRow.project).in_(among), col(LockPlaceRow.project).not_in(others))
-        .distinct()
-        .order_by(col(LockPlaceRow.project))
-    )
+async def _unmanaged(session: AsyncSession) -> list[str]:
+    """Every project in which a lock lies and that has no manager OpenFGA knows of."""
+    managed = select(LockHolderRow.project).where(col(LockHolderRow.role) == "manager", col(LockHolderRow.state) == "held")
+    found = await session.exec(select(LockPlaceRow.project).where(col(LockPlaceRow.project).not_in(managed)).distinct().order_by(col(LockPlaceRow.project)))
     return list(found.all())
 
 
@@ -301,14 +296,9 @@ async def end_those_of(session: AsyncSession, principal: str, *, by: str) -> End
         await hold_key(session, f"{_PROJECT_KEY}{project}")
     await principal_profiles.hold_principal(session, principal)
     marked = await session.exec(
-        update(LockHolderRow)
-        .where(of_them)
-        .values(state="removing", changed_by=by, changed_at=func.clock_timestamp())
-        .returning(col(LockHolderRow.id), col(LockHolderRow.role), col(LockHolderRow.project))
+        update(LockHolderRow).where(of_them).values(state="removing", changed_by=by, changed_at=func.clock_timestamp()).returning(col(LockHolderRow.id))
     )
-    rows = marked.all()
-    managed = [project for _, role, project in rows if role == "manager"]
-    return Ended(rows=[row_id for row_id, _, _ in rows], unmanaged=await _unmanaged(session, managed, without=principal) if managed else [])
+    return Ended(rows=list(marked.scalars().all()), unmanaged=await _unmanaged(session))
 
 
 async def end_lapsed(session: AsyncSession, *, limit: int) -> None:
@@ -340,7 +330,7 @@ async def _change_place(session: AsyncSession, row: LockPlaceRow, **values: obje
 
 
 async def place(session: AsyncSession, definition: uuid.UUID, spot: Spot, *, project: str, asked: Asked) -> uuid.UUID:
-    """Want the lock at `spot`, and answer the row to settle. Call `hold_project` and `hold_lock` first.
+    """Want the lock at `spot`, and answer the row to settle. Call `hold_project` first, which keeps the lock too.
 
     Raises:
         ConcurrentModificationError: The lock is being lifted from there, or the project has no lock manager.
@@ -373,15 +363,20 @@ async def place(session: AsyncSession, definition: uuid.UUID, spot: Spot, *, pro
     return wanted.id
 
 
-async def lift(session: AsyncSession, definition: uuid.UUID, spot: Spot, *, asked: Asked) -> uuid.UUID | None:
-    """Want the lock gone from `spot`, and answer the row to settle, or `None` where it does not lie there.
+async def lift(session: AsyncSession, definition: uuid.UUID, *, kind: Literal["namespace", "table"], name: str, asked: Asked) -> uuid.UUID | None:
+    """Want the lock gone from the place `places_of` shows as `kind` and `name`, and answer the row to settle.
 
-    Git lifts only what git placed.
+    `None` where it does not lie there. Of two tables with the name, the one that stands goes before the one in the trash. Git
+    lifts only what git placed. Call `hold_project` first.
 
     Raises:
         PermissionDeniedError: Git declares the place, and `asked` is not for git.
     """
-    row = await _placed(session, definition, spot)
+    there = [one for one in await places_of(session, definition) if (one.kind, one.place) == (kind, name)]
+    if not there:
+        return None
+    first = min(there, key=lambda one: one.trashed)
+    row = (await session.exec(select(LockPlaceRow).where(col(LockPlaceRow.id) == first.row.id).with_for_update())).first()
     if row is None or (asked.for_git and row.managed_by != GIT):
         return None
     refuse_a_hand(row.managed_by, asked, what="this place of the lock")
@@ -389,21 +384,20 @@ async def lift(session: AsyncSession, definition: uuid.UUID, spot: Spot, *, aske
     return row.id
 
 
-async def edges(session: AsyncSession, row: LockPlaceRow, *, standing: str | None) -> list[ClientTuple]:
-    """The tuples that lay the lock on its place. `standing` is the uuid of the namespace that has the name now.
-
-    A namespace in the trash that had the name is locked too, since an undrop brings it back with its uuid.
-    """
-    lock = lock_object(row.definition)
-    if row.table_uuid is not None:
-        return [ClientTuple(user=lock, relation="lock", object=fga_ids.table_object(str(row.table_uuid)))]
-    trashed = await session.exec(
+async def trashed_at(session: AsyncSession, namespace: str) -> list[str]:
+    """The uuids of the namespaces in the trash that had the name. An undrop brings each back with its uuid."""
+    found = await session.exec(
         select(GovernedObjectRow.object_uuid).where(
-            col(GovernedObjectRow.kind) == "namespace", col(GovernedObjectRow.dropped_at).is_not(None), col(GovernedObjectRow.dropped_as) == row.namespace
+            col(GovernedObjectRow.kind) == "namespace", col(GovernedObjectRow.dropped_at).is_not(None), col(GovernedObjectRow.dropped_as) == namespace
         )
     )
-    uuids = dict.fromkeys([*([standing] if standing is not None else []), *map(str, trashed.all())])
-    return [ClientTuple(user=lock, relation="lock", object=fga_ids.namespace_object(one)) for one in uuids]
+    return [str(one) for one in found.all()]
+
+
+def edges(row: LockPlaceRow, *, namespaces: Collection[str]) -> list[ClientTuple]:
+    """The tuples that lay the lock on its place: on its table, or on each of `namespaces`, the uuids its name leads to."""
+    objects = map(fga_ids.namespace_object, dict.fromkeys(namespaces)) if row.table_uuid is None else [fga_ids.table_object(str(row.table_uuid))]
+    return [ClientTuple(user=lock_object(row.definition), relation="lock", object=obj) for obj in objects]
 
 
 async def _lying(session: AsyncSession, *where: ColumnElement[bool]) -> list[Lying]:
@@ -414,7 +408,10 @@ async def _lying(session: AsyncSession, *where: ColumnElement[bool]) -> list[Lyi
         .outerjoin(GovernedObjectRow, col(GovernedObjectRow.object_uuid) == col(LockPlaceRow.table_uuid))
         .where(*where)
     )
-    lying = [Lying(lock=lock, row=row, place=row.namespace or table or dropped_as or str(row.table_uuid)) for row, lock, table, dropped_as in found.all()]
+    lying = [
+        Lying(lock=lock, row=row, place=row.namespace or table or dropped_as or str(row.table_uuid), trashed=dropped_as is not None)
+        for row, lock, table, dropped_as in found.all()
+    ]
     return sorted(lying, key=lambda one: (one.lock, one.place))
 
 
@@ -433,7 +430,8 @@ async def lying_on(session: AsyncSession, segments: Sequence[str], *, table_uuid
     """The locks on an object and on every namespace above it. A namespace is given by `segments`, a table by its uuid too."""
     namespace = segments if table_uuid is None else segments[:-1]
     names = [fga_ids.canonical_object_id(list(namespace[:depth])) for depth in range(2, len(namespace) + 1)]
-    at_or_above = col(LockPlaceRow.namespace).in_(names)
+    # By the warehouse too, which has an index. The name alone has none.
+    at_or_above = and_(col(LockPlaceRow.warehouse) == segments[0], col(LockPlaceRow.namespace).in_(names))
     # Left out for a namespace: compared with no uuid, the column matches every place that is a namespace.
     return await _lying(session, at_or_above if table_uuid is None else or_(at_or_above, col(LockPlaceRow.table_uuid) == table_uuid))
 
@@ -464,3 +462,13 @@ async def stopped(session: AsyncSession, *, older_than: timedelta, limit: int) -
         places=list((await session.exec(places.order_by(col(LockPlaceRow.changed_at)).limit(limit))).all()),
         holders=list((await session.exec(left.order_by(col(LockHolderRow.changed_at)).limit(limit))).all()),
     )
+
+
+async def keep_owed(session: AsyncSession, of: type[LockPlaceRow | LockHolderRow], row_id: uuid.UUID, *, older_than: timedelta) -> None:
+    """Leave the step a row owes for the next tick, behind the others, so that it does not keep them waiting.
+
+    A row that a request changed meanwhile stays as it is.
+    """
+    before = func.clock_timestamp() - older_than
+    still_owed = col(of.state).not_in(("locked", "held"))
+    await session.exec(update(of).where(col(of.id) == row_id, still_owed, col(of.changed_at) <= before).values(changed_at=before))

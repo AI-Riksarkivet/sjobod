@@ -863,8 +863,8 @@ async def delete_principal(
     Every permit the principal gave or was given ends, and it can neither give nor be given another.
 
     No lock holds somebody back who leaves, not even one that git declares or that they were the last to manage. The locks
-    keep refusing, and `projects_without_lock_manager` names the projects in which one lies and nobody manages it now:
-    appoint another manager there.
+    keep refusing, and `projects_without_lock_manager` names every project of the estate in which one lies and nobody
+    manages it now, whoever managed it before: appoint another manager there. Calling again answers it anew.
 
     Refused with 400 for a malformed principal, for the caller itself, and for a principal that git or the catalog's settings
     declare, which must be removed there first; and with 409 (code 14) when it is the last admin of a project. That is

@@ -91,9 +91,9 @@ table into a namespace under the rule from one that is not is refused, and so is
 bytes no run produced through the catalog. `update` and `add_columns` read no run from the Context, so the rule
 refuses them 406. The judge answers allow or refuse. Nothing reads the rule from a name.
 
-## Labels classify and authorize nothing
+## Ordinary labels classify and authorize nothing
 
-Labels classify and authorize nothing (ADR 0211). A project's admin defines its labels
+An ordinary label classifies and authorizes nothing (ADR 0211); one defined as a lock is the next section. A project's admin defines its labels
 (`POST /management/v1/projects/{p}/labels/define`, `GET .../labels`, `POST .../labels/{name}/delete`, 409 code 3 while
 any object carries one): a name, a scope (`namespace`, `table`), a kind (`marker`, `free_text`, `enumerated` with
 `allowed_values`) whose scope and allowed values only grow and whose kind never changes. `define` with `renamed_from`
@@ -109,7 +109,7 @@ the caller may see. Rows (revision 0018): `sjobod.label_definitions`, a child of
 the definition's delete and the project's delete each delete them by cascade.
 
 The listing is a keyset read of the project's own rows (`labels_listing`) through `visible_pages.judged_rows`. No door
-reads a label to decide. Pinned by `tests/integration/test_a_project_defines_labels_its_owners_attach.py`.
+reads an ordinary label to decide. Pinned by `tests/integration/test_a_project_defines_labels_its_owners_attach.py`.
 
 ## A lock is a label that takes rights away
 
@@ -119,14 +119,23 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
 
 - **Two steps.** `catalog.services.locks` writes the row in a state that owes a step (`locking`, `unlocking`, `adding`,
   `removing`), and `catalog.api.lock_steps` writes OpenFGA and settles the row, its event in the same transaction. The door
-  answers after both. `catalog-owed-steps` takes a step older than 30 s and ends each clearance whose time is up.
+  answers after both. `catalog-owed-steps` takes a step older than 30 s and ends each clearance whose time is up; one it cannot
+  settle moves behind the others (`locks.keep_owed`). A holder's step holds the project's row first and drops an `adding` row
+  whose project is being deleted, whose tuple would count for a later project of that id.
+- **A namespace's place is a name, its edge a uuid.** `settle_place` reads the trash, the store, and the trash again inside its
+  transaction, since a drop marks before it detaches and an undrop attaches before it clears the mark. A missing bucket holds
+  no standing namespace.
+- **A lift goes by what `GET` shows** (`locks.lift`), never by the store, so it reaches a table in the trash and a lost bucket; the
+  standing one of two of a name goes first.
+- **An end is at most `LONGEST_CLEARANCE` off**, because OpenFGA refuses a longer duration.
 - **The switch first.** A lock without its `everyone` tuple refuses nobody, so `switch_on` writes it with the definition, and
   each place writes it again with its edges.
 - **Order.** Every change takes the project's advisory lock (`hold_project`), because a place and the removal of the last
   manager write different rows. A place holds the warehouse's row, and a warehouse's delete looks for places once it has marked it.
 - **No other door.** The tuple door refuses the relations `lock`, `lock_manager` and `source` and every `lock:` object.
 - **Offboarding is never refused** for a lock: it marks the principal's rows before it revokes, and answers
-  `projects_without_lock_manager`.
+  `projects_without_lock_manager`, every project of the estate where a lock lies and nobody manages it, on a repeat too.
+- **A lock's delete tells its holders**: `lock_steps.tell_that_it_ends` owes a `grant_revoked` for each, before the rows go.
 
 Pinned by `services/catalog/tests/test_a_project_locks_what_it_holds.py`.
 

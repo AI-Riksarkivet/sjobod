@@ -172,8 +172,10 @@ What a write must fulfil (the run rule, a table's data contract, the reserved ke
 - The run rule and the labels are records in the catalog, never read from a name or a path. A table the catalog makes
   lies at `<warehouse root>/<table uuid>` whatever its namespace declares (ADR 0173 §5).
 - The platform has no layering vocabulary. A project that layers its data bronze → silver → gold defines that as a label,
-  and a label authorizes nothing
-  ([ADR 0211](../adr/0211-labels-a-project-defines-replace-tiers-and-the-run-rule-stands-alone.md)).
+  and an ordinary label authorizes nothing
+  ([ADR 0211](../adr/0211-labels-a-project-defines-replace-tiers-and-the-run-rule-stands-alone.md)). One defined as a lock
+  refuses whoever it does not let in
+  ([ADR 0245](../adr/0245-a-lock-takes-rows-away-in-the-authorization-model.md)).
 
 ## "Commit auth" — what it is and how it's already handled
 

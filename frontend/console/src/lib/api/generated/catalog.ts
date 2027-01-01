@@ -206,8 +206,8 @@ export interface paths {
          *     Every permit the principal gave or was given ends, and it can neither give nor be given another.
          *
          *     No lock holds somebody back who leaves, not even one that git declares or that they were the last to manage. The locks
-         *     keep refusing, and `projects_without_lock_manager` names the projects in which one lies and nobody manages it now:
-         *     appoint another manager there.
+         *     keep refusing, and `projects_without_lock_manager` names every project of the estate in which one lies and nobody
+         *     manages it now, whoever managed it before: appoint another manager there. Calling again answers it anew.
          *
          *     Refused with 400 for a malformed principal, for the caller itself, and for a principal that git or the catalog's settings
          *     declare, which must be removed there first; and with 409 (code 14) when it is the last admin of a project. That is
@@ -1836,7 +1836,7 @@ export interface paths {
          *     label if it is restored later.
          *
          *     A lock requires `can_delete` on it instead, and is refused with 409 while it lies anywhere, the trash included. Its
-         *     clearances end with it.
+         *     clearances end with it, each announced as `grant_revoked`.
          */
         post: operations["DeleteLabelDefinition"];
         delete?: never;
@@ -2022,8 +2022,8 @@ export interface paths {
          *     Requires `can_clear` or `can_name_upkeep` on the lock. A clearance gives no right of its own: whoever holds one still
          *     needs a grant. Naming somebody again with another `ends_at` moves the end.
          *
-         *     Refused with 400 for a role, for an `ends_at` gone by, and for a person or an `ends_at` under `upkeep`; and with 409
-         *     (code 14) for a principal that was offboarded or is being removed.
+         *     Refused with 400 for a role, for an `ends_at` gone by or more than 270 years off, and for a person or an `ends_at` under
+         *     `upkeep`; and with 409 (code 14) for a principal that was offboarded or is being removed.
          */
         put: operations["AddLockHolder"];
         post?: never;
@@ -2066,8 +2066,9 @@ export interface paths {
          * Lift Lock
          * @description Lift the lock from a namespace or a table, and answer the lock.
          *
-         *     Requires `can_lift` on the lock. Lifting it from where it does not lie changes nothing. The lock can be lifted from the
-         *     name of a namespace that was dropped. A table in the trash has no name: restore it first.
+         *     Requires `can_lift` on the lock. Name the place by its `kind` and `id` as `GET` shows them. Whatever it names may be in
+         *     the trash, or its bucket gone. Of two tables with the name, the one that stands goes before the one in the trash.
+         *     Lifting the lock from where it does not lie changes nothing.
          *
          *     Refused with 403 for a place that git declares, which its identity alone lifts.
          */
@@ -10512,7 +10513,10 @@ export interface components {
          * @description The removed principal, and how many of its grants this request revoked.
          */
         PrincipalDeleted: {
-            /** Projects Without Lock Manager */
+            /**
+             * Projects Without Lock Manager
+             * @description Every project of the estate in which a lock lies and that has no lock manager, whoever managed it before. Their locks keep refusing, and only the estate's admin can appoint another manager.
+             */
             projects_without_lock_manager: string[];
             record: components["schemas"]["PrincipalRecord"];
             /** Revoked */

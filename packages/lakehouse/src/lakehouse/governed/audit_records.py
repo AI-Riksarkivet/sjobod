@@ -413,7 +413,10 @@ class PrincipalDelete(AuditRecord):
     revoked: Annotated[int, Field(description="How many grants it held.")]
     projects_without_lock_manager: Annotated[
         str | None,
-        Field(description="The projects in which a lock lies and whose last lock manager it was, separated by commas. The estate's admin appoints another."),
+        Field(
+            description="Every project in which a lock lies and that had no lock manager afterwards, whoever managed it before, separated by commas. "
+            "The estate's admin appoints another."
+        ),
     ] = None
 
 

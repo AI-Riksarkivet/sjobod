@@ -1,6 +1,6 @@
 """The endpoints of the labels a project defines and of their attachment to its tables and namespaces (ADR 0211).
 
-A label authorizes nothing. A lock is defined and deleted here too, and placed at `catalog.api.v1.endpoints.locks`.
+An ordinary label authorizes nothing. A lock is defined and deleted here too, and placed at `catalog.api.v1.endpoints.locks`.
 The router authorizes the table and namespace endpoints but not the project ones, so each project endpoint checks its
 caller itself.
 """
@@ -364,6 +364,10 @@ async def define_label(
     project = _project(id)
     current = object_labels.require_name(body.renamed_from) if body.renamed_from is not None else None
     by = await _definer(context, database, project, name=current or body.name, locked=body.locked, verb="can_update")
+    if by is not None and not body.locked:
+        # Here, and not by the row that stands: once the lock is deleted, the change would make a label, which only the
+        # project's admin may define.
+        raise InvalidInputError(f"{current or body.name!r} is a lock, and a lock never becomes a label; send `locked` as true")
     settling = lock_doors.settling_of(context, database, control) if by is not None else None
     await _registered(database, project)
     asked = object_labels.proposed(
@@ -427,13 +431,15 @@ async def delete_label_definition(*, id: str, name: str, context: AuthzContextDe
     label if it is restored later.
 
     A lock requires `can_delete` on it instead, and is refused with 409 while it lies anywhere, the trash included. Its
-    clearances end with it.
+    clearances end with it, each announced as `grant_revoked`.
     """
     project = _project(id)
     by = await _definer(context, database, project, name=object_labels.require_name(name), locked=False, verb="can_delete")
     settling = lock_doors.settling_of(context, database, control) if by is not None else None
     await _registered(database, project)
     async with lock_doors.changing(context, database, project=project, obj=fga_ids.project_object(project)) as session:
+        if by is not None and (lock := await locks.definition_of(session, project, name)) is not None:
+            await lock_steps.tell_that_it_ends(control, session, lock, project=project, by=by.by)
         deleted = await object_labels.delete_definition(session, project, name=name, by=by)
         owed = await owe_control(
             control,

@@ -51,8 +51,11 @@ takes nothing from; what the lakehouse records of the pipeline's work is the run
   them is refused 409 (code 19), from a stock client and from every catalog door alike. An additive change lands. See
   [`DATA-CONTRACT.md`](DATA-CONTRACT.md) and
   [ADR 0212](adr/0212-publication-goes-and-a-tables-data-contract-is-checked-on-every-commit.md).
-- **Labels classify and decide nothing.** A project's admin defines its labels, an object's owner or a modifier attaches them, and no
+- **Ordinary labels classify and decide nothing.** A project's admin defines its labels, an object's owner or a modifier attaches them, and no
   door reads one to decide whether to answer ([ADR 0211](adr/0211-labels-a-project-defines-replace-tiers-and-the-run-rule-stands-alone.md)).
+  A label defined as a lock is the exception: whoever it does not let in can neither read nor write what it lies on, and only
+  the project's lock managers define and place it
+  ([ADR 0245](adr/0245-a-lock-takes-rows-away-in-the-authorization-model.md)).
 
 ## Marking a version ready
 

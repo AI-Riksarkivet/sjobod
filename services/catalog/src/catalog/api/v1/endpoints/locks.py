@@ -7,7 +7,7 @@ a clearance that was taken away refuses the next request. A lock is defined and 
 import uuid
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Final, Literal
 
 from fastapi import APIRouter, Path
@@ -185,7 +185,6 @@ class _Opened(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     project: str
-    name: str
     definition: uuid.UUID
     asked: locks.Asked
 
@@ -212,7 +211,7 @@ async def _opened(context: AuthzContext, database: Database, *, project: str, na
             raise PermissionDeniedError(f"only a lock manager of project {project!r} may do this to a lock of it") from None
     if definition is None:
         raise LabelNotFoundError(f"lock not found: {name}")
-    return _Opened(project=project, name=name, definition=definition, asked=locks.Asked(by=caller_subject(context.token), for_git=for_git))
+    return _Opened(project=project, definition=definition, asked=locks.Asked(by=caller_subject(context.token), for_git=for_git))
 
 
 async def _shown(database: Database, lock: _Opened) -> Lock:
@@ -238,12 +237,12 @@ async def describe_lock(*, project_id: ProjectId, name: LockName, context: Authz
     return await _shown(database, await _opened(context, database, project=project_id, name=name, verb="can_read_clearances"))
 
 
-async def _spot(resolver: Resolver, project: str, body: LockPlaceRequest, *, must_stand: bool) -> locks.Spot:
-    """The place `body` names in the project.
+async def _spot(resolver: Resolver, project: str, body: LockPlaceRequest) -> locks.Spot:
+    """The place `body` names in the project, where a lock is to lie.
 
     Raises:
         InvalidInputError: It names the root or a whole warehouse, or too few segments for a table.
-        NamespaceNotFoundError: No such namespace in the project, where `must_stand`.
+        NamespaceNotFoundError: No such namespace in the project.
         TableNotFoundError: No such table in the project.
     """
     segments = parse_identifier(body.id)
@@ -256,7 +255,7 @@ async def _spot(resolver: Resolver, project: str, body: LockPlaceRequest, *, mus
         if (table := await resolver.table_uuid(segments)) is None:
             raise absent
         return locks.Spot(warehouse=segments[0], table_uuid=uuid.UUID(table))
-    if must_stand and await resolver.namespace_uuid(segments) is None:
+    if await resolver.namespace_uuid(segments) is None:
         raise absent
     return locks.Spot(warehouse=segments[0], namespace=fga_ids.canonical_object_id(segments))
 
@@ -283,9 +282,9 @@ async def place_lock(
     """
     lock = await _opened(context, database, project=project_id, name=name, verb="can_place")
     settling = settling_of(context, database, control)
-    spot = await _spot(resolver, project_id, body, must_stand=True)
+    spot = await _spot(resolver, project_id, body)
     async with changing(context, database, project=project_id, obj=lock.obj) as session:
-        await locks.hold_lock(session, lock.definition)
+        await object_labels.definition(session, lock.definition)
         row_id = await locks.place(session, lock.definition, spot, project=project_id, asked=lock.asked)
     _require_it_stands(await lock_steps.settle_place(settling, resolver, row_id))
     return await _shown(database, lock)
@@ -304,16 +303,17 @@ async def lift_lock(
 ) -> Lock:
     """Lift the lock from a namespace or a table, and answer the lock.
 
-    Requires `can_lift` on the lock. Lifting it from where it does not lie changes nothing. The lock can be lifted from the
-    name of a namespace that was dropped. A table in the trash has no name: restore it first.
+    Requires `can_lift` on the lock. Name the place by its `kind` and `id` as `GET` shows them. Whatever it names may be in
+    the trash, or its bucket gone. Of two tables with the name, the one that stands goes before the one in the trash.
+    Lifting the lock from where it does not lie changes nothing.
 
     Refused with 403 for a place that git declares, which its identity alone lifts.
     """
     lock = await _opened(context, database, project=project_id, name=name, verb="can_lift")
     settling = settling_of(context, database, control)
-    spot = await _spot(resolver, project_id, body, must_stand=False)
+    name_shown = fga_ids.canonical_object_id(parse_identifier(body.id))
     async with changing(context, database, project=project_id, obj=lock.obj) as session:
-        row_id = await locks.lift(session, lock.definition, spot, asked=lock.asked)
+        row_id = await locks.lift(session, lock.definition, kind=body.kind, name=name_shown, asked=lock.asked)
     if row_id is not None:
         await lock_steps.settle_place(settling, resolver, row_id)
     return await _shown(database, lock)
@@ -331,8 +331,8 @@ async def add_lock_holder(
     Requires `can_clear` or `can_name_upkeep` on the lock. A clearance gives no right of its own: whoever holds one still
     needs a grant. Naming somebody again with another `ends_at` moves the end.
 
-    Refused with 400 for a role, for an `ends_at` gone by, and for a person or an `ends_at` under `upkeep`; and with 409
-    (code 14) for a principal that was offboarded or is being removed.
+    Refused with 400 for a role, for an `ends_at` gone by or more than 270 years off, and for a person or an `ends_at` under
+    `upkeep`; and with 409 (code 14) for a principal that was offboarded or is being removed.
     """
     lock = await _opened(context, database, project=project_id, name=name, verb=_NAMES[body.role])
     settling = settling_of(context, database, control)
@@ -340,7 +340,7 @@ async def add_lock_holder(
     fga_ids.require_a_named_issuer(fga_ids.user_object(body.principal), context.settings.named_idp_ids)
     holding = locks.Holding(project=project_id, role=body.role, principal=body.principal, definition=lock.definition)
     async with changing(context, database, project=project_id, obj=lock.obj) as session:
-        await locks.hold_lock(session, lock.definition)
+        await object_labels.definition(session, lock.definition)
         row_id = await locks.let_in(session, holding, asked=lock.asked, ends_at=body.ends_at)
     _require_it_stands(await lock_steps.settle_holder(settling, row_id))
     return await _shown(database, lock)
@@ -352,8 +352,12 @@ def _require_it_may_hold(body: LockHolderRequest) -> None:
             raise InvalidInputError(f"{body.principal} is a person: only a machine account tends the files. Clear a person instead")
         if body.ends_at is not None:
             raise InvalidInputError("an upkeep account has no end: remove it when its work is over")
-    elif body.ends_at is not None and body.ends_at <= datetime.now(UTC):
-        raise InvalidInputError("'ends_at' has gone by")
+    elif body.ends_at is not None:
+        lasting = body.ends_at - datetime.now(UTC)
+        if lasting <= timedelta(0):
+            raise InvalidInputError("'ends_at' has gone by")
+        if lasting > locks.LONGEST_CLEARANCE:
+            raise InvalidInputError("'ends_at' is more than 270 years off; leave it out for a clearance with no end")
 
 
 @management_router.delete("/{project_id}/locks/{name}/holders", response_model_exclude_none=True)

@@ -187,7 +187,7 @@ def test_a_door_the_pool_gives_no_connection_in_time_answers_unavailable_and_the
     pool_metrics: InMemoryMetricReader, administered: tuple[GovernedCatalog, ControlEmitterDouble], postgres: PostgresServer, catalog_database: PostgresDatabase
 ) -> None:
     # The catalog's pool holds one connection here (`catalog_database`), which an offboarding waiting on the test's lock
-    # keeps. The offboarding takes a connection four times: two reads, its filing and its change.
+    # keeps. The offboarding takes a connection five times: three reads, its filing and its change.
     catalog, _ = administered
     pool = f"{DATABASE_APPLICATION_NAME}@127.0.0.1:{postgres.port}/{catalog_database.name}"
     before = exported_pools(pool_metrics)[pool]
@@ -207,7 +207,7 @@ def test_a_door_the_pool_gives_no_connection_in_time_answers_unavailable_and_the
         (_answer(refused), offboarded.status_code),
         (held.connections, held.limit),
         (waited, after.timeouts - before.timeouts),
-    ) == ((UNAVAILABLE, 200), ({"used": 1, "idle": 0}, 1), ({"": 4, "TimeoutError": 1}, 1))
+    ) == ((UNAVAILABLE, 200), ({"used": 1, "idle": 0}, 1), ({"": 5, "TimeoutError": 1}, 1))
 
 
 def test_a_cancelled_request_gives_its_connection_back_clean(

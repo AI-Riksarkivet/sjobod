@@ -1,6 +1,6 @@
 # 0245. A lock takes rows away, in the authorization model (2027-01-01)
 
-**Status:** accepted; the model is built, and no door writes a lock yet. Amends
+**Status:** accepted; the model and the doors that write a lock are built. Amends
 [ADR 0211](0211-labels-a-project-defines-replace-tiers-and-the-run-rule-stands-alone.md): an ordinary label still authorizes
 nothing, a locked one does.
 
@@ -24,7 +24,8 @@ relations are the one place they all share.
 4. **No grant door hands out any of this.** Those doors take only a relation that has a `can_grant_<relation>` on the type, and
    refuse another with 403 before they admit git's identity. `lock_manager`, `cleared`, `upkeep`, `everyone`, `lock` and `source`
    have none, and no grant door serves the type `lock`. A `can_grant_` for one of them would open all of those doors.
-   The estate administrator's tuple door still writes any of them.
+   The estate administrator's tuple door refuses `lock`, `lock_manager`, `source` and every relation of a `lock` too: the locks'
+   own doors keep a row of each, which a tuple written there would lack.
 5. **A lock manager sees names.** It sees the project, its warehouses and its namespaces, as a creator does, and of a table the
    name alone (`can_see_name`): not its columns, its path or its history.
 6. **Nobody gets a locked table's files but its upkeep account.** `can_vend_read` and `can_vend_write` are false for everybody

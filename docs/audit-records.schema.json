@@ -2747,7 +2747,7 @@
           "type": "integer"
         },
         "audit.projects_without_lock_manager": {
-          "description": "The projects in which a lock lies and whose last lock manager it was, separated by commas. The estate's admin appoints another.",
+          "description": "Every project in which a lock lies and that had no lock manager afterwards, whoever managed it before, separated by commas. The estate's admin appoints another.",
           "type": "string"
         }
       },

@@ -177,8 +177,9 @@ _Avoid_: tier, silver/gold rule
 
 **Label**:
 A classification a project defines (a name, a scope, a kind) and an object's owner or a modifier attaches to a table or namespace.
-How a project layers its data (bronze, silver, gold, or anything else) is a label it defines. A label authorizes
-nothing (ADR 0211).
+How a project layers its data (bronze, silver, gold, or anything else) is a label it defines. An
+ordinary label authorizes nothing (ADR 0211). One defined as a lock refuses whoever it does not let in, and only the project's
+lock managers define and place it (ADR 0245).
 _Avoid_: tier, tag (a Lance tag is a named version)
 
 **Write judge**:
