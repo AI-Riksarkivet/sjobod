@@ -35,6 +35,7 @@ from catalog.schemas import (
     LockHolder,
     LockHolderName,
     LockHolderRequest,
+    LockLiftRequest,
     LockManager,
     LockManagers,
     LockPlace,
@@ -221,7 +222,7 @@ async def _shown(database: Database, lock: _Opened) -> Lock:
         named = await locks.holders(session, lock.project, definition=lock.definition)
     return Lock(
         definition=definition,
-        places=[LockPlace.model_validate(one.row.model_dump(exclude={"id"}) | {"kind": one.kind, "id": one.place}) for one in places],
+        places=[LockPlace.model_validate(one.row.model_dump(exclude={"id"}) | {"kind": one.kind, "id": one.place, "trashed": one.trashed}) for one in places],
         cleared=[ClearedHolder.model_validate(row) for row in named if row.role == "cleared"],
         upkeep=[LockHolder.model_validate(row) for row in named if row.role == "upkeep"],
     )
@@ -295,7 +296,7 @@ async def lift_lock(
     *,
     project_id: ProjectId,
     name: LockName,
-    body: LockPlaceRequest,
+    body: LockLiftRequest,
     context: AuthzContextDep,
     database: DatabaseDep,
     resolver: ResolverDep,
@@ -303,18 +304,21 @@ async def lift_lock(
 ) -> Lock:
     """Lift the lock from a namespace or a table, and answer the lock.
 
-    Requires `can_lift` on the lock. Name the place by its `kind` and `id` as `GET` shows them. Whatever it names may be in
-    the trash, or its bucket gone. Of two tables with the name, the one that stands goes before the one in the trash.
-    Lifting the lock from where it does not lie changes nothing.
+    Requires `can_lift` on the lock. Name the place by its `kind`, `id` and `trashed` as `GET` shows them. Its bucket may be
+    gone. `trashed` lifts the lock from every table of that name in the trash, and without it none of them is reached.
+    Lifting the lock from where it does not lie changes nothing, so a request can be repeated.
 
-    Refused with 403 for a place that git declares, which its identity alone lifts.
+    Refused with 400 for a namespace with `trashed`, and with 403 for a place that git declares, which its identity alone
+    lifts.
     """
     lock = await _opened(context, database, project=project_id, name=name, verb="can_lift")
     settling = settling_of(context, database, control)
+    if body.trashed and body.kind == "namespace":
+        raise InvalidInputError("a lock lies on a namespace by its name, in the trash or not: leave 'trashed' out")
     name_shown = fga_ids.canonical_object_id(parse_identifier(body.id))
     async with changing(context, database, project=project_id, obj=lock.obj) as session:
-        row_id = await locks.lift(session, lock.definition, kind=body.kind, name=name_shown, asked=lock.asked)
-    if row_id is not None:
+        lifted = await locks.lift(session, lock.definition, kind=body.kind, name=name_shown, trashed=body.trashed, asked=lock.asked)
+    for row_id in lifted:
         await lock_steps.settle_place(settling, resolver, row_id)
     return await _shown(database, lock)
 

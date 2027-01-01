@@ -25,7 +25,7 @@
       "additionalProperties": false
     },
     "readOnlyWindow": {
-      "description": "Read-only window: the catalog refuses every write with 503 and Retry-After, vends read credentials only and holds its timers, and maintenance's worker takes no task. A change rolls both services.",
+      "description": "Read-only window: the catalog refuses every write with 503 and Retry-After, vends read credentials only and holds its timers but the repair of locks, and maintenance's worker takes no task. A change rolls both services.",
       "type": "boolean"
     },
     "forwardedAllowIps": {

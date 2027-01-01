@@ -5,6 +5,8 @@
 
 import logging
 import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -12,13 +14,16 @@ import boto3
 import psycopg
 import pytest
 from fastapi.concurrency import run_in_threadpool
+from fastapi.testclient import TestClient
 from lance_namespace import ServiceUnavailableError
+from sqlalchemy import text
 
-from catalog.api import lock_steps, owed_steps
+from catalog.api import lock_repair, lock_steps, owed_steps
 from catalog.api.dependencies import Resolver
 from catalog.api.ticks import Tick
 from catalog.api.v1.endpoints import labels, projects
 from catalog.core.config import get_settings
+from catalog.services import row_locks
 from lakehouse.governed.audit import AUDIT_LOGGER
 from tests import seeding
 from tests.app_state import app_of
@@ -326,23 +331,29 @@ def test_a_lock_is_lifted_by_the_name_it_shows_when_the_table_or_the_bucket_is_g
     _clear_root(catalog, door)
     places, orders, sales = f"{door}/places", {"kind": "table", "id": ORDERS}, {"kind": "namespace", "id": SALES}
 
-    def _shows(answer: Any) -> list[str]:  # noqa: ANN401 — an httpx Response
+    def _shows(answer: Any) -> list[tuple[str, bool]]:  # noqa: ANN401 — an httpx Response
         assert answer.status_code == 200, answer.text
-        return [place["id"] for place in answer.json()["places"]]
+        return [(place["id"], place["trashed"]) for place in answer.json()["places"]]
 
-    def _edge() -> tuple[str, str, str]:
+    def _placed_on_orders() -> tuple[str, str, str]:
+        assert _send(catalog, "maud", "PUT", places, orders).status_code == 200
         [lock] = {obj for _, relation, obj in catalog.store.tuples() if relation == "everyone"}
         return (lock, "lock", f"table:{catalog.uuid('table', ORDERS, 'root')}")
 
-    dropped = _edge()
-    assert _shows(_send(catalog, "maud", "PUT", places, orders)) == [SALES, ORDERS]
-    catalog.ok(f"/v1/table/{ORDERS}/drop", "root")
-    catalog.create_table("root", ORDERS)
-    standing = _edge()
-    assert _shows(_send(catalog, "maud", "PUT", places, orders)) == [SALES, ORDERS, ORDERS]
+    dropped = set()
+    for _ in range(2):
+        dropped.add(_placed_on_orders())
+        catalog.ok(f"/v1/table/{ORDERS}/drop", "root")
+        catalog.create_table("root", ORDERS)
+    standing = _placed_on_orders()
+    in_the_trash = [(ORDERS, True)] * 2
+    assert sorted(_shows(_send(catalog, "maud", "GET", door))) == [(SALES, False), (ORDERS, False), *in_the_trash]
 
-    assert _shows(_send(catalog, "maud", "DELETE", places, orders)) == [SALES, ORDERS]
-    assert {dropped, standing} & catalog.store.tuples() == {dropped}, "the table that stands goes before the one in the trash"
+    for _ in range(2):
+        lifted = _send(catalog, "maud", "DELETE", places, orders)
+        assert sorted(_shows(lifted)) == [(SALES, False), *in_the_trash], "a repeat after a lost answer reaches no other table"
+    assert {*dropped, standing} & catalog.store.tuples() == dropped
+    assert _refused(_send(catalog, "maud", "DELETE", places, sales | {"trashed": True})) == (400, 13)
 
     store = boto3.client("s3", endpoint_url=moto_url, region_name="us-east-1", aws_access_key_id="test", aws_secret_access_key="test")
     warehouse = seeding.read_warehouse(catalog_database.url, "wh-acme")
@@ -350,8 +361,8 @@ def test_a_lock_is_lifted_by_the_name_it_shows_when_the_table_or_the_bucket_is_g
     for held in store.list_objects_v2(Bucket=warehouse.bucket).get("Contents", []):
         store.delete_object(Bucket=warehouse.bucket, Key=held["Key"])
     store.delete_bucket(Bucket=warehouse.bucket)
-    assert _shows(_send(catalog, "maud", "DELETE", places, orders)) == [SALES]
-    assert dropped not in catalog.store.tuples()
+    assert _shows(_send(catalog, "maud", "DELETE", places, orders | {"trashed": True})) == [(SALES, False)]
+    assert not dropped & catalog.store.tuples()
     assert _shows(_send(catalog, "maud", "DELETE", places, sales)) == []
     assert _send(catalog, "root", "DELETE", "/management/v1/warehouses/wh-acme?cascade=true").status_code == 200
 
@@ -409,6 +420,169 @@ def _locked(catalog: GovernedCatalog) -> str:
     placed = _send(catalog, "maud", "PUT", f"{door}/places", {"kind": "namespace", "id": SALES})
     assert [(p["kind"], p["id"], p["state"]) for p in placed.json()["places"]] == [("namespace", SALES, "locked")]
     return door
+
+
+def _repair(estate: Administered) -> dict[str, int]:
+    catalog, told = estate
+    assert catalog.client.portal is not None
+    return dict(catalog.client.portal.call(lock_repair.tick, Tick(app_of(catalog.client), get_settings(), control=told)).alarms)
+
+
+def test_the_repair_mends_each_relation_changed_by_hand_and_keeps_a_lock_it_finds(estate: Administered) -> None:
+    catalog, _ = estate
+    _locked(catalog)
+    [lock] = [f"lock:{one['uuid']}" for one in _send(catalog, "maud", "GET", f"{LOCKS}/labels").json()]
+    sales, orders = (f"{kind}:{catalog.uuid(kind, name, 'root')}" for kind, name in (("namespace", SALES), ("table", ORDERS)))
+    rita, maud = catalog.person("rita"), catalog.person("maud")
+    assert _repair(estate) == {}, "what the doors wrote raises nothing"
+
+    for lost in (("user:*", "everyone", lock), (lock, "lock", sales), (sales, "parent", orders), (maud, "lock_manager", PROJECT)):
+        catalog.store.delete(lost)
+        assert _repair(estate) == {"relation_changed": 1}, lost
+        assert lost in catalog.store.tuples()
+    for given, cause in (((rita, "cleared", lock), "clearance_without_a_row"), ((rita, "lock_manager", PROJECT), "manager_by_hand")):
+        catalog.store.write(given)
+        assert _repair(estate) == {cause: 1}, given
+        assert given not in catalog.store.tuples()
+    found = (lock, "lock", orders)
+    catalog.store.write(found)
+    assert _repair(estate) == {"relation_changed": 1}
+    assert found in catalog.store.tuples()
+    assert not _reads(catalog, "rita")
+
+    lost = f"lock:{uuid.uuid4()}"
+    switch, edge, cleared = ("user:*", "everyone", lost), (lost, "lock", orders), (rita, "cleared", lost)
+    catalog.store.delete(found)
+    catalog.store.write(switch, edge, cleared)
+    assert _repair(estate) == {"clearance_without_a_row": 1, "relation_changed": 1}, "after a restore it may be all that is left of a lock"
+    assert {switch, edge, cleared} & catalog.store.tuples() == {switch, edge}
+    catalog.store.delete(edge)
+    assert _repair(estate) == {}, "a delete that stopped leaves a lock that lies nowhere"
+    assert switch not in catalog.store.tuples()
+
+
+def test_the_repair_puts_back_an_end_and_locks_a_namespace_made_again(estate: Administered) -> None:
+    catalog, _ = estate
+    holders = f"{_locked(catalog)}/holders"
+    assert _send(catalog, "maud", "PUT", holders, {"role": "cleared", "principal": "dex~rita", "ends_at": _until(3600)}).status_code == 200
+    [cleared] = [tup for tup in catalog.store.tuples() if tup[1] == "cleared"]
+    catalog.store.delete(cleared)
+    catalog.store.write(cleared)
+    assert _repair(estate) == {"relation_changed": 1}, "a clearance somebody made endless"
+    assert _repair(estate) == {}, "it ends when its row says"
+
+    catalog.ok(f"/v1/namespace/{SALES}/drop", "root", json={"behavior": "Cascade"})
+    catalog.ok(f"/v1/namespace/{SALES}/create", "root", json={})
+    again = f"namespace:{catalog.uuid('namespace', SALES, 'root')}"
+    assert _repair(estate) == {"relation_changed": 1}
+    assert again in {obj for _, relation, obj in catalog.store.tuples() if relation == "lock"}
+    assert _repair(estate) == {}
+
+
+def test_only_a_lock_edge_without_a_row_is_deleted_at_the_tuple_door(estate: Administered, caplog: pytest.LogCaptureFixture) -> None:
+    catalog, _ = estate
+    _locked(catalog)
+    [placed] = [tup for tup in catalog.store.tuples() if tup[1] == "lock"]
+    found = (placed[0], "lock", f"table:{catalog.uuid('table', ORDERS, 'root')}")
+    catalog.store.write(found)
+
+    def delete(tup: tuple[str, str, str]) -> int:
+        return _send(catalog, "root", "DELETE", "/management/v1/access/tuples", dict(zip(("user", "relation", "object"), tup, strict=True))).status_code
+
+    everyone = next(tup for tup in catalog.store.tuples() if tup[1] == "everyone")
+    assert [delete(tup) for tup in (placed, everyone, found)] == [403, 403, 200]
+    assert {placed, everyone, found} & catalog.store.tuples() == {placed, everyone}
+    assert [record.message for record in caplog.records].count("lock_changed_outside_its_doors") == 1
+
+
+def test_the_repair_leaves_what_a_step_still_owes_to_that_step(estate: Administered, monkeypatch: pytest.MonkeyPatch) -> None:
+    catalog, _ = estate
+    door = _locked(catalog)
+    asked = ((f"{door}/places", {"kind": "table", "id": ORDERS}), (f"{door}/holders", {"role": "cleared", "principal": "dex~rita"}))
+    before = catalog.store.tuples()
+    with monkeypatch.context() as patched:
+        patched.setattr(lock_steps, "owe_control", _stops)
+        patched.setattr(lock_steps, "_is_told", _stops)
+        for path, body in asked:
+            assert _refused(_send(catalog, "maud", "PUT", path, body)) == (503, 17)
+    written = catalog.store.tuples() - before
+    assert {relation for _, relation, _ in written} == {"lock", "cleared"}
+
+    assert _repair(estate) == {}
+    assert written <= catalog.store.tuples()
+    catalog.store.delete(*written)
+    assert _repair(estate) == {}
+    assert catalog.store.tuples() == before
+
+
+@pytest.mark.parametrize(
+    ("of", "read"),
+    [pytest.param(lock_repair.namespace_index, "recorded_namespaces", id="its-index"), pytest.param(Resolver, "namespace_uuid_now", id="after-its-index")],
+)
+def test_the_repair_leaves_a_place_whose_bucket_cannot_be_read_and_mends_the_rest(
+    estate: Administered, monkeypatch: pytest.MonkeyPatch, of: object, read: str
+) -> None:
+    catalog, _ = estate
+    _locked(catalog)
+    edge = next(tup for tup in catalog.store.tuples() if tup[1] == "lock")
+    parent = (edge[2], "parent", f"table:{catalog.uuid('table', ORDERS, 'root')}")
+    by_hand = (catalog.person("rita"), "cleared", edge[0])
+    catalog.store.write(by_hand)
+    catalog.store.delete(edge, parent)
+
+    def unread(*_: object, **__: object) -> None:
+        raise OSError("the bucket does not answer")
+
+    monkeypatch.setattr(of, read, unread)
+    assert _repair(estate) == {"clearance_without_a_row": 1}
+    assert not {edge, parent, by_hand} & catalog.store.tuples()
+
+
+def test_a_repair_whose_read_of_openfga_ends_short_changes_nothing(estate: Administered, monkeypatch: pytest.MonkeyPatch) -> None:
+    catalog, _ = estate
+    _locked(catalog)
+    lock = next(tup for tup in catalog.store.tuples() if tup[1] == "lock")[0]
+    catalog.store.delete(("user:*", "everyone", lock))
+    catalog.store.write((catalog.person("rita"), "cleared", lock), (catalog.person("owen"), "cleared", lock))
+    before = catalog.store.tuples()
+    monkeypatch.setattr(lock_repair.fga_reads, "READ_PAGE_SIZE", 1)
+    monkeypatch.setattr(lock_repair.fga_reads, "READ_MAX_PAGES", 2)
+
+    with pytest.raises(ServiceUnavailableError, match="partial set"):
+        _repair(estate)
+    assert catalog.store.tuples() == before
+
+
+def test_a_pod_mends_the_locks_before_it_serves_and_waits_for_one_that_is_at_it(
+    estate: Administered, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    catalog, _ = estate
+    _locked(catalog)
+    app = app_of(catalog.client)
+    edge = next(tup for tup in catalog.store.tuples() if tup[1] == "lock")
+    catalog.store.delete(edge)
+    assert _reads(catalog, "rita")
+    monkeypatch.setattr(row_locks, "_LOCK_WAIT", text("SET LOCAL lock_timeout = '100ms'"))
+
+    with psycopg.connect(catalog_database.url) as another, ThreadPoolExecutor(max_workers=1) as beside:
+        another.execute("SELECT pg_advisory_xact_lock(hashtextextended('sjobod.locks:acme', 0))")
+
+        def ends_once_waited_for() -> bool:
+            deadline = time.monotonic() + 30
+            while not (waited := any(record.message == "lock_repair_project_busy" for record in caplog.records)) and time.monotonic() < deadline:
+                time.sleep(0.02)
+            another.rollback()
+            return waited
+
+        waited = beside.submit(ends_once_waited_for)
+        with TestClient(app):
+            assert (waited.result(timeout=30), edge in catalog.store.tuples()) == (True, True)
+
+    with monkeypatch.context() as away:
+        # The start reads OpenFGA in other steps too, and only the repair reads what names a lock.
+        away.setattr(lock_repair.fga_reads, "read_subject_tuples", _stops)
+        with pytest.raises(ServiceUnavailableError), TestClient(app):
+            pytest.fail("it served while OpenFGA did not answer")
 
 
 def _until(seconds: float) -> str:

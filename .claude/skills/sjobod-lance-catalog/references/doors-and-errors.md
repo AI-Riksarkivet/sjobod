@@ -238,8 +238,8 @@ only when its route's last literal segment is a listed read action (the vend doo
 matching no route writes.
 
 Through the window the spec vend doors vend at most the read tier (`write_doors.spec_vend_tier`), and every one of the
-catalog's timers is held: it claims nothing and runs nothing, and the first window after the read-only window does the
-work (`catalog.api.timers`, `catalog.services.timer_windows`). The chart's one `readOnlyWindow` renders the flag into
+catalog's timers but the repair of the locks is held: it claims nothing and runs nothing, and the first window after the
+read-only window does the work (`catalog.api.timers`, `catalog.services.timer_windows`). The chart's one `readOnlyWindow` renders the flag into
 the catalog and maintenance's worker alike. The same classification refuses every write the catalog would announce
 while it holds no signing key (`catalog/api/signing_gate.py`): 503 code 17 before the commit, since an announcement
 signed after the commit could not be made.

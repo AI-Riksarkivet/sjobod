@@ -15,7 +15,7 @@ from opentelemetry import metrics
 from starlette.middleware import Middleware
 from tenacity import AsyncRetrying, RetryCallState, retry_if_exception_type, stop_never, wait_exponential
 
-from catalog.api import idempotency
+from catalog.api import idempotency, lock_repair
 from catalog.api.commit_feed_verdicts import Verdicts
 from catalog.api.connection_headers import LostHeaderRefusal
 from catalog.api.control_lane import STREAM as CONTROL_STREAM
@@ -30,6 +30,7 @@ from catalog.api.refusal_gate import RefusalGate
 from catalog.api.row_doors import RowDoors, open_rows, rows_dependency
 from catalog.api.security import authenticate, judge
 from catalog.api.signing_gate import commit_ids_ready_check, unsigned_refusal
+from catalog.api.ticks import Tick
 from catalog.api.timers import start_timers
 from catalog.api.v1.endpoints import commit_events, table_search
 from catalog.api.v1.router import api_router
@@ -256,6 +257,9 @@ async def _build(app: FastAPI, settings: Settings, *, stack: AsyncExitStack, loo
     dependencies = _dependencies(app, settings, bus, secrets=secrets, threads=loops.threads)
     app.state.health = HealthWatch([*dependencies, *rows_dependency(rows)])
     app.state.health.watch(loops)
+    lock_repair.create_series()
+    # Before the pod serves: a restored OpenFGA may lack a lock that the database has.
+    await lock_repair.before_serving(Tick(app, settings))
     if settings.background_work:
         # Last, because a tick uses everything on `app.state`.
         _start_the_background_work(app, settings, bus, loops=loops)

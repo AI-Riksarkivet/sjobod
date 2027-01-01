@@ -10070,6 +10070,30 @@
         "title": "LockHolderRequest",
         "type": "object"
       },
+      "LockLiftRequest": {
+        "additionalProperties": false,
+        "description": "A namespace or table to lift the lock from.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/LabelScope"
+          },
+          "trashed": {
+            "default": false,
+            "title": "Trashed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "LockLiftRequest",
+        "type": "object"
+      },
       "LockManager": {
         "additionalProperties": false,
         "description": "Somebody to appoint as a manager of the project's locks, or to take away.",
@@ -10183,11 +10207,16 @@
             ],
             "title": "State",
             "type": "string"
+          },
+          "trashed": {
+            "title": "Trashed",
+            "type": "boolean"
           }
         },
         "required": [
           "kind",
           "id",
+          "trashed",
           "state",
           "changed_by",
           "changed_at"
@@ -10197,7 +10226,7 @@
       },
       "LockPlaceRequest": {
         "additionalProperties": false,
-        "description": "A namespace or table to lock, or to lift the lock from.",
+        "description": "A namespace or table to lock.",
         "properties": {
           "id": {
             "title": "Id",
@@ -16774,7 +16803,7 @@
     },
     "/management/v1/access/tuples": {
       "delete": {
-        "description": "Delete one authorization tuple, and answer it as removed.\n\nRequires `can_administer_authz` on the estate. A tuple that is not stored is answered the same way. The body may be a\ntuple as the list answered it: its `name` and `since` are not read, and `object` decides what is revoked.\n\nRefused with 400 for a type or relation the model does not define or that no tuple can name, 404 when the table or\nnamespace named does not exist, and 403 for the relations `tuple_migration` and `admin_revision`, which the catalog keeps\nfor itself and for whatever a lock is made of, which the project's lock endpoints change.",
+        "description": "Delete one authorization tuple, and answer it as removed.\n\nRequires `can_administer_authz` on the estate. A tuple that is not stored is answered the same way. The body may be a\ntuple as the list answered it: its `name` and `since` are not read, and `object` decides what is revoked.\n\nRefused with 400 for a type or relation the model does not define or that no tuple can name, 404 when the table or\nnamespace named does not exist, and 403 for the relations `tuple_migration` and `admin_revision`, which the catalog keeps\nfor itself and for whatever a lock is made of, which the project's lock endpoints change. Only a `lock` relation that no\nlock of the database accounts for can be deleted here, and doing so raises the alarm for a lock changed by hand.",
         "operationId": "DeleteAccessTuple",
         "parameters": [
           {
@@ -24776,7 +24805,7 @@
     },
     "/management/v1/projects/{project_id}/locks/{name}/places": {
       "delete": {
-        "description": "Lift the lock from a namespace or a table, and answer the lock.\n\nRequires `can_lift` on the lock. Name the place by its `kind` and `id` as `GET` shows them. Whatever it names may be in\nthe trash, or its bucket gone. Of two tables with the name, the one that stands goes before the one in the trash.\nLifting the lock from where it does not lie changes nothing.\n\nRefused with 403 for a place that git declares, which its identity alone lifts.",
+        "description": "Lift the lock from a namespace or a table, and answer the lock.\n\nRequires `can_lift` on the lock. Name the place by its `kind`, `id` and `trashed` as `GET` shows them. Its bucket may be\ngone. `trashed` lifts the lock from every table of that name in the trash, and without it none of them is reached.\nLifting the lock from where it does not lie changes nothing, so a request can be repeated.\n\nRefused with 400 for a namespace with `trashed`, and with 403 for a place that git declares, which its identity alone\nlifts.",
         "operationId": "LiftLock",
         "parameters": [
           {
@@ -24825,7 +24854,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/LockPlaceRequest"
+                "$ref": "#/components/schemas/LockLiftRequest"
               }
             }
           },

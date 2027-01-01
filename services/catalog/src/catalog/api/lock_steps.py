@@ -15,6 +15,7 @@ from lance_namespace import LanceNamespaceError
 from openfga_sdk import OpenFgaClient
 from openfga_sdk.client.models import ClientTuple
 from pydantic import BaseModel, ConfigDict, SkipValidation
+from sqlalchemy import Text, cast
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -147,6 +148,22 @@ async def settle_holder(wiring: Settling, row_id: uuid.UUID) -> HolderState | No
         ends_at=ends_at,
     )
     return "held" if added else None
+
+
+async def is_placed(database: Database, resolver: Resolver, *, lock: str, obj: str) -> bool:
+    """Whether a row of the lock accounts for its edge to `obj`, in whatever state the row is."""
+    async with database.reading() as session:
+        rows = (await session.exec(select(LockPlaceRow).where(cast(LockPlaceRow.definition, Text) == lock.partition(":")[2]))).all()
+        trashed = {row.namespace: await locks.trashed_at(session, row.namespace) for row in rows if row.namespace is not None}
+    for row in rows:
+        leads_to: list[str] = []
+        if row.namespace is not None:
+            segments = parse_identifier(row.namespace)
+            standing = await resolver.unless_bucket_missing(segments, resolver.namespace_uuid_now(segments), absent=None)
+            leads_to = [*trashed[row.namespace], *([] if standing is None else [standing])]
+        if obj in {edge.object for edge in locks.edges(row, namespaces=leads_to)}:
+            return True
+    return False
 
 
 async def settle_place(wiring: Settling, resolver: Resolver, row_id: uuid.UUID) -> PlaceState | None:

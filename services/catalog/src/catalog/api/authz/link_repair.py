@@ -59,6 +59,8 @@ class _LinkRepair(BaseModel):
     #: The request, which holds the claims on the namespaces it judges.
     by: str = Field(default_factory=lambda: uuids.uuid7().hex)
     answer: LinkRebuildResponse = Field(default_factory=LinkRebuildResponse)
+    #: The root a lock's repair asks for. It reads no other, so that no other bucket stops it.
+    for_a_lock_at: str | None = None
 
     @asynccontextmanager
     async def judging(self, obj: str) -> AsyncGenerator[None]:
@@ -92,7 +94,7 @@ class _LinkRepair(BaseModel):
 
     async def namespaces(self, objects: Sequence[str]) -> None:
         settings = self.context.settings
-        roots = await manifest_reclaim.roots(self.database, settings)
+        roots = [self.for_a_lock_at] if self.for_a_lock_at is not None else await manifest_reclaim.roots(self.database, settings)
         try:
             recorded = await run_in_threadpool(partial(namespace_index.recorded_namespaces, roots, settings.storage_options(), session=fresh_session()))
         except (OSError, ValueError, RuntimeError) as exc:
@@ -143,7 +145,8 @@ class _LinkRepair(BaseModel):
     async def _write_what_is_missing(self, obj: str, *, name: str, container: str) -> None:
         """Write the tuples of the link that OpenFGA lacks. The caller holds the object's row."""
         parents = {held.user for held in await fga_reads.read_object_tuples(self.client, obj) if held.relation == "parent"}
-        if elsewhere := sorted(parents - {container}):
+        # Under a lock the true link is written beside another one, since without it the lock does not reach the object.
+        if self.for_a_lock_at is None and (elsewhere := sorted(parents - {container})):
             raise _RefusedError(f"its `parent` tuple names {', '.join(elsewhere)}, and its name {name!r} says {container}: which is right is a person's to say")
         actor = caller_subject(self.context.token)
         written = await fga_writes.restore_link(self.client, obj=obj, parent=container, actor=actor, origin="link_repair")  # noqa: TID251
@@ -152,7 +155,9 @@ class _LinkRepair(BaseModel):
         self.answer.written[obj] = [f"{edge.user} {edge.relation} {edge.object}" for edge in written]
 
 
-async def rebuild_links(context: AuthzContext, objects: Sequence[str], *, resolver: Resolver, database: Database) -> LinkRebuildResponse:
+async def rebuild_links(
+    context: AuthzContext, objects: Sequence[str], *, resolver: Resolver, database: Database, for_a_lock_at: str | None = None
+) -> LinkRebuildResponse:
     """Write the missing tuples of the link between each of `objects` and its container, and say why the others are left.
 
     Raises:
@@ -161,7 +166,7 @@ async def rebuild_links(context: AuthzContext, objects: Sequence[str], *, resolv
     """
     if (client := wired(context.settings, context.client)) is None:
         return LinkRebuildResponse(refused=dict.fromkeys(objects, "authorization is off in the catalog"))
-    repair = _LinkRepair(client=client, context=context, resolver=resolver, database=database)
+    repair = _LinkRepair(client=client, context=context, resolver=resolver, database=database, for_a_lock_at=for_a_lock_at)
     asked = list(dict.fromkeys(objects))
     minted = [obj for obj in asked if obj.startswith(("table:", "namespace:")) and grant_reconcile.minted_uuid(obj) is not None]
     repair.answer.refused = {obj: "it is not a table or namespace by a uuid as the catalog spells it" for obj in asked if obj not in minted}

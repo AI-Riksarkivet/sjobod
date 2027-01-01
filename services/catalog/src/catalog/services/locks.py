@@ -363,25 +363,22 @@ async def place(session: AsyncSession, definition: uuid.UUID, spot: Spot, *, pro
     return wanted.id
 
 
-async def lift(session: AsyncSession, definition: uuid.UUID, *, kind: Literal["namespace", "table"], name: str, asked: Asked) -> uuid.UUID | None:
-    """Want the lock gone from the place `places_of` shows as `kind` and `name`, and answer the row to settle.
+async def lift(session: AsyncSession, definition: uuid.UUID, *, kind: Literal["namespace", "table"], name: str, trashed: bool, asked: Asked) -> list[uuid.UUID]:
+    """Want the lock gone from what `places_of` shows by this `kind`, `name` and `trashed`, and answer the rows to settle.
 
-    `None` where it does not lie there. Of two tables with the name, the one that stands goes before the one in the trash. Git
-    lifts only what git placed. Call `hold_project` first.
+    That is one place at most, or every table of the name in the trash. Git lifts only what git placed. Call `hold_project`
+    first.
 
     Raises:
-        PermissionDeniedError: Git declares the place, and `asked` is not for git.
+        PermissionDeniedError: Git declares a place, and `asked` is not for git.
     """
-    there = [one for one in await places_of(session, definition) if (one.kind, one.place) == (kind, name)]
-    if not there:
-        return None
-    first = min(there, key=lambda one: one.trashed)
-    row = (await session.exec(select(LockPlaceRow).where(col(LockPlaceRow.id) == first.row.id).with_for_update())).first()
-    if row is None or (asked.for_git and row.managed_by != GIT):
-        return None
-    refuse_a_hand(row.managed_by, asked, what="this place of the lock")
-    await _change_place(session, row, state="unlocking", changed_by=asked.by)
-    return row.id
+    there = [one.row.id for one in await places_of(session, definition) if (one.kind, one.place, one.trashed) == (kind, name, trashed)]
+    rows = (await session.exec(select(LockPlaceRow).where(col(LockPlaceRow.id).in_(there)).order_by(col(LockPlaceRow.id)).with_for_update())).all()
+    lifted = [row for row in rows if not asked.for_git or row.managed_by == GIT]
+    for row in lifted:
+        refuse_a_hand(row.managed_by, asked, what="this place of the lock")
+        await _change_place(session, row, state="unlocking", changed_by=asked.by)
+    return [row.id for row in lifted]
 
 
 async def trashed_at(session: AsyncSession, namespace: str) -> list[str]:

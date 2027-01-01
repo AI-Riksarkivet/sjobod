@@ -119,8 +119,8 @@ def catalog_database(
     path that takes a second one inside a transaction fails too; a test that sends two requests at once takes
     `two_connections`.
 
-    The timers that relay owed events, settle owed steps and expire idempotency keys do not run, because a tick would
-    take the only connection or change rows the test reads. A test ticks them itself, or takes `relay_on_its_timer`.
+    The timers that relay owed events, settle owed steps, repair locks, end permits and expire idempotency keys do not run,
+    because a tick would take the only connection or change rows the test reads. A test ticks them itself, or takes `relay_on_its_timer`.
     """
     _point_a_service_at(postgres, postgres_database, catalog_credential, tmp_path_factory, monkeypatch)
     from catalog.api import timers
@@ -146,9 +146,9 @@ _CATALOG_TIMERS: Final[dict[str, Callable[[Any], dict[str, Any]]]] = {}
 
 
 def _without_the_relay(settings: Any) -> dict[str, Any]:  # noqa: ANN401 — the catalog's Settings and its timers
-    from catalog.api.timers import EVENTS_RELAY_TIMER, IDEMPOTENCY_EXPIRY_TIMER, OWED_STEPS_TIMER, PERMIT_EXPIRY_TIMER
+    from catalog.api.timers import EVENTS_RELAY_TIMER, IDEMPOTENCY_EXPIRY_TIMER, LOCK_REPAIR_TIMER, OWED_STEPS_TIMER, PERMIT_EXPIRY_TIMER
 
-    ticked_by_the_test = {EVENTS_RELAY_TIMER, OWED_STEPS_TIMER, IDEMPOTENCY_EXPIRY_TIMER, PERMIT_EXPIRY_TIMER}
+    ticked_by_the_test = {EVENTS_RELAY_TIMER, OWED_STEPS_TIMER, LOCK_REPAIR_TIMER, IDEMPOTENCY_EXPIRY_TIMER, PERMIT_EXPIRY_TIMER}
     return {name: timer for name, timer in _CATALOG_TIMERS["catalog"](settings).items() if name not in ticked_by_the_test}
 
 

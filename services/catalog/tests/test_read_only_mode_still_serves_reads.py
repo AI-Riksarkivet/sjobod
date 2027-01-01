@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from catalog.api.timers import TIMERS_STATE
+from catalog.api.timers import LOCK_REPAIR_TIMER, TIMERS_STATE
 from catalog.services.timer_windows import Outcome, Timer
 from tests.app_state import app_of
 
@@ -101,12 +101,13 @@ TIMER_PERIODS = {
 
 
 @pytest.mark.usefixtures("relay_on_its_timer")
-def test_every_catalog_timer_is_held_through_the_window(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_every_catalog_timer_but_the_locks_repair_is_held_through_the_window(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     with _catalog_in_a_window(monkeypatch, tmp_path, **TIMER_PERIODS) as client:
         timers: dict[str, Timer] = getattr(app_of(client).state, TIMERS_STATE)
         assert client.portal is not None
         turns = {name: client.portal.call(timer.turn).outcome for name, timer in timers.items()}
 
+    assert turns.pop(LOCK_REPAIR_TIMER) is not Outcome.HELD, "reads go on, so the locks must hold"
     assert turns == dict.fromkeys(turns, Outcome.HELD)
     # The permits' timer has a fixed period, and no setting.
     assert len(turns) == len(TIMER_PERIODS) + 1

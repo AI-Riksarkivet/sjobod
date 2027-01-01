@@ -279,7 +279,7 @@ revision is one Kubernetes Secret capped at 1 MiB. Template rationale is kept ou
 | postgres.user | string | `"lance"` | Role OpenFGA connects as. Its password is the store's `postgres` secret. |
 | postgres.waitImage | string | `"busybox:1.36.1"` | Image whose `nc` OpenFGA's migrate Job waits for the Postgres with: a full reference. |
 | pubsub.topic | string | `"lineage.events.v1"` | Topic the commit announcements and maintenance's run reports are published on (SJOBOD_LINEAGE_TOPIC). |
-| readOnlyWindow | bool | `false` | Read-only window: the catalog refuses every write with 503 and Retry-After, vends read credentials only and holds its timers, and maintenance's worker takes no task. A change rolls both services. |
+| readOnlyWindow | bool | `false` | Read-only window: the catalog refuses every write with 503 and Retry-After, vends read credentials only and holds its timers but the repair of locks, and maintenance's worker takes no task. A change rolls both services. |
 | resources.catalog | object | `{"limits":{"cpu":"1","memory":"640Mi"},"requests":{"cpu":"250m","memory":"384Mi"}}` | CPU/memory of the catalog. |
 | resources.catalogRows | object | `{"limits":{"cpu":"1","memory":"3Gi"},"requests":{"cpu":"250m","memory":"512Mi"}}` | CPU/memory of the rows pods. |
 | resources.maintenanceWorker | object | `{"limits":{"cpu":"1","memory":"512Mi"},"requests":{"cpu":"50m","memory":"256Mi"}}` | CPU/memory of maintenance's worker pods. |

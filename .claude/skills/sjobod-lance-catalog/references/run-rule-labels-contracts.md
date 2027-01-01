@@ -125,14 +125,18 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
 - **A namespace's place is a name, its edge a uuid.** `settle_place` reads the trash, the store, and the trash again inside its
   transaction, since a drop marks before it detaches and an undrop attaches before it clears the mark. A missing bucket holds
   no standing namespace.
-- **A lift goes by what `GET` shows** (`locks.lift`), never by the store, so it reaches a table in the trash and a lost bucket; the
-  standing one of two of a name goes first.
+- **A lift goes by what `GET` shows** (`locks.lift`), never by the store, so it reaches a lost bucket. `trashed`
+  reaches every table of the name in the trash, and without it none, so a repeated request lifts nothing more.
 - **An end is at most `LONGEST_CLEARANCE` off**, because OpenFGA refuses a longer duration.
 - **The switch first.** A lock without its `everyone` tuple refuses nobody, so `switch_on` writes it with the definition, and
   each place writes it again with its edges.
 - **Order.** Every change takes the project's advisory lock (`hold_project`), because a place and the removal of the last
   manager write different rows. A place holds the warehouse's row, and a warehouse's delete looks for places once it has marked it.
-- **No other door.** The tuple door refuses the relations `lock`, `lock_manager` and `source` and every `lock:` object.
+- **No other door.** The tuple door refuses the relations `lock`, `lock_manager` and `source` and every `lock:` object, but
+  deletes a `lock` edge that no row accounts for.
+- **The repair** (`catalog.api.lock_repair`) brings OpenFGA back to the rows, before a pod serves and every 5 minutes, also in
+  a read-only window, and counts each difference in `catalog.locks.alarms`. It deletes on OpenFGA and the rows alone, keeps a
+  `lock` edge without a row, and leaves a row that owes a step to that step. What it cannot read, it does not mend.
 - **Offboarding is never refused** for a lock: it marks the principal's rows before it revokes, and answers
   `projects_without_lock_manager`, every project of the estate where a lock lies and nobody manages it, on a repeat too.
 - **A lock's delete tells its holders**: `lock_steps.tell_that_it_ends` owes a `grant_revoked` for each, before the rows go.

@@ -68,6 +68,8 @@ TupleOrigin = Literal[
     "lifecycle_delete",
     # A lock was defined, placed or lifted, or somebody was let in, named for upkeep or made its manager.
     "lock",
+    # A relation of a lock that was changed past the lock doors, brought back to what the database says.
+    "lock_repair",
 ]
 
 

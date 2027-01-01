@@ -1560,7 +1560,7 @@ keys_shaped() { case "$1" in *,) return 1 ;; *,*) pub_shaped "${1%%,*}" && pub_s
 {{- $pods := (include "lance.replicaBounds" (list $ $component) | fromJson).max | int -}}
 {{- $_ := set $held $component (mul (add $pods (div (add $pods 3) 4)) (add (include "lance.databasePool" (list $ $component) | int) 1)) -}}
 {{- end -}}
-{{- $_ := set $held "catalog" (add $held.catalog 10 1) -}}
+{{- $_ := set $held "catalog" (add $held.catalog 11 1) -}}
 {{- if $v.maintenance.enabled -}}
 {{- $_ := set $held "maintenance" (mul (add ($v.maintenance.worker.replicas | int) 1) (add ($v.postgres.catalog.pool.maintenanceSize | int) 1)) -}}
 {{- end -}}

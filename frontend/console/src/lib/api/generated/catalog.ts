@@ -291,7 +291,8 @@ export interface paths {
          *
          *     Refused with 400 for a type or relation the model does not define or that no tuple can name, 404 when the table or
          *     namespace named does not exist, and 403 for the relations `tuple_migration` and `admin_revision`, which the catalog keeps
-         *     for itself and for whatever a lock is made of, which the project's lock endpoints change.
+         *     for itself and for whatever a lock is made of, which the project's lock endpoints change. Only a `lock` relation that no
+         *     lock of the database accounts for can be deleted here, and doing so raises the alarm for a lock changed by hand.
          */
         delete: operations["DeleteAccessTuple"];
         options?: never;
@@ -2066,11 +2067,12 @@ export interface paths {
          * Lift Lock
          * @description Lift the lock from a namespace or a table, and answer the lock.
          *
-         *     Requires `can_lift` on the lock. Name the place by its `kind` and `id` as `GET` shows them. Whatever it names may be in
-         *     the trash, or its bucket gone. Of two tables with the name, the one that stands goes before the one in the trash.
-         *     Lifting the lock from where it does not lie changes nothing.
+         *     Requires `can_lift` on the lock. Name the place by its `kind`, `id` and `trashed` as `GET` shows them. Its bucket may be
+         *     gone. `trashed` lifts the lock from every table of that name in the trash, and without it none of them is reached.
+         *     Lifting the lock from where it does not lie changes nothing, so a request can be repeated.
          *
-         *     Refused with 403 for a place that git declares, which its identity alone lifts.
+         *     Refused with 400 for a namespace with `trashed`, and with 403 for a place that git declares, which its identity alone
+         *     lifts.
          */
         delete: operations["LiftLock"];
         options?: never;
@@ -9739,6 +9741,20 @@ export interface components {
             role: "cleared" | "upkeep";
         };
         /**
+         * LockLiftRequest
+         * @description A namespace or table to lift the lock from.
+         */
+        LockLiftRequest: {
+            /** Id */
+            id: string;
+            kind: components["schemas"]["LabelScope"];
+            /**
+             * Trashed
+             * @default false
+             */
+            trashed?: boolean;
+        };
+        /**
          * LockManager
          * @description Somebody to appoint as a manager of the project's locks, or to take away.
          */
@@ -9797,10 +9813,12 @@ export interface components {
              * @enum {string}
              */
             state: "locking" | "locked" | "unlocking";
+            /** Trashed */
+            trashed: boolean;
         };
         /**
          * LockPlaceRequest
-         * @description A namespace or table to lock, or to lift the lock from.
+         * @description A namespace or table to lock.
          */
         LockPlaceRequest: {
             /** Id */
@@ -17118,7 +17136,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["LockPlaceRequest"];
+                "application/json": components["schemas"]["LockLiftRequest"];
             };
         };
         responses: {

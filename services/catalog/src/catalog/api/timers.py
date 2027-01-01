@@ -1,6 +1,7 @@
 """The catalog's fixed timers. Every replica runs every loop, and the one that claims a window on the database runs its tick.
 
-A timer with a period of zero is off. In read-only mode no timer claims a window, because every tick writes.
+A timer with a period of zero is off. In read-only mode no timer claims a window, because every tick writes, except the
+repair of the locks: reads go on, and a lock must hold for them.
 """
 
 from collections.abc import Awaitable, Callable
@@ -16,6 +17,7 @@ from catalog.api import (
     erasure_release,
     events_relay,
     idempotency_expiry,
+    lock_repair,
     manifest_reclaim,
     name_steps,
     owed_steps,
@@ -35,6 +37,7 @@ EVENTS_RELAY_TIMER = "catalog-events-relay"
 OWED_STEPS_TIMER = "catalog-owed-steps"
 IDEMPOTENCY_EXPIRY_TIMER = "catalog-idempotency-expiry"
 PERMIT_EXPIRY_TIMER = "catalog-permit-expiry"
+LOCK_REPAIR_TIMER = "catalog-lock-repair"
 
 
 def _nothing() -> None:
@@ -50,6 +53,7 @@ class CatalogTimer(BaseModel):
     tick: TickWork
     #: Called on a replica when another replica ran the window.
     elsewhere: Callable[[], None] = _nothing
+    runs_read_only: bool = False
 
 
 def catalog_timers(settings: Settings) -> dict[str, CatalogTimer]:
@@ -58,6 +62,7 @@ def catalog_timers(settings: Settings) -> dict[str, CatalogTimer]:
         # The replica that ran the tick measured the backlog, so the others drop their older reading.
         EVENTS_RELAY_TIMER: CatalogTimer(period=settings.events_relay_period_seconds, tick=events_relay.tick, elsewhere=events_relay.forget_backlog),
         OWED_STEPS_TIMER: CatalogTimer(period=owed_steps.PERIOD_SECONDS, tick=owed_steps.tick),
+        LOCK_REPAIR_TIMER: CatalogTimer(period=lock_repair.PERIOD_SECONDS, tick=lock_repair.tick, runs_read_only=True),
         IDEMPOTENCY_EXPIRY_TIMER: CatalogTimer(period=idempotency_expiry.PERIOD_SECONDS, tick=idempotency_expiry.tick),
         PERMIT_EXPIRY_TIMER: CatalogTimer(period=permit_expiry.PERIOD_SECONDS, tick=permit_expiry.tick),
         "catalog-erasure-release": CatalogTimer(period=settings.erasure_release_period_seconds, tick=erasure_release.tick),
@@ -89,11 +94,15 @@ def start_timers(app: FastAPI, settings: Settings, loops: Supervisor) -> None:
             period=timer.period,
             work=partial(_run, app, settings, timer.tick),
             database=app.state.database,
-            held=lambda: settings.maintenance_read_only,
+            held=partial(_held, settings, timer),
             elsewhere=timer.elsewhere,
         )
         loops.keep(f"timer-{name}", timers[name].run)
     setattr(app.state, TIMERS_STATE, timers)
+
+
+def _held(settings: Settings, timer: CatalogTimer) -> bool:
+    return settings.maintenance_read_only and not timer.runs_read_only
 
 
 async def _run(app: FastAPI, settings: Settings, tick: TickWork) -> None:

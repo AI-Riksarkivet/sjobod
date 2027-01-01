@@ -24,7 +24,7 @@ from lance_namespace import (
 from openfga_sdk import OpenFgaClient
 from pydantic import BaseModel, ConfigDict
 
-from catalog.api import announcing, lock_steps, permit_endings
+from catalog.api import announcing, lock_repair, lock_steps, permit_endings
 from catalog.api.announcing import Announcer, AnnouncerDep
 from catalog.api.authz import decisions, door_gates, grant_authority, raw_tuples, userset_members
 from catalog.api.authz.context import AuthzContextDep
@@ -541,14 +541,21 @@ async def delete_access_tuple(
 
     Refused with 400 for a type or relation the model does not define or that no tuple can name, 404 when the table or
     namespace named does not exist, and 403 for the relations `tuple_migration` and `admin_revision`, which the catalog keeps
-    for itself and for whatever a lock is made of, which the project's lock endpoints change.
+    for itself and for whatever a lock is made of, which the project's lock endpoints change. Only a `lock` relation that no
+    lock of the database accounts for can be deleted here, and doing so raises the alarm for a lock changed by hand.
     """
     _refuse_bookkeeping(body, token)
-    _refuse_a_lock(body, token)
+    if body.relation != "lock":
+        _refuse_a_lock(body, token)
     held = AccessTuple(user=body.user, relation=body.relation, object=await _held_object(resolver, body.object), condition=body.condition)
+    if body.relation == "lock" and await lock_steps.is_placed(database, resolver, lock=body.user, obj=held.object):
+        _refuse_a_lock(body, token)
     granted = GrantedTuple(client=client, tuple=_validated_write_tuple(held, evaluated=False), actor=caller_subject(token))
     name = await _name_to_announce(settings, body.object, held.object, database=database)
-    return await _change_tuple(granted, announcer, token, change=_DELETE, name=name, store=fga_writes.delete_tuples)  # noqa: TID251
+    deleted = await _change_tuple(granted, announcer, token, change=_DELETE, name=name, store=fga_writes.delete_tuples)  # noqa: TID251
+    if body.relation == "lock":
+        lock_repair.raise_alarm("relation_changed", granted.tuple, done="deleted at the tuple door")
+    return deleted
 
 
 @management_router.get("/model")

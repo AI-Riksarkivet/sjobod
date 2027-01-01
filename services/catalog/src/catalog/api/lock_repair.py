@@ -1,0 +1,324 @@
+"""Bring what OpenFGA holds about locks back to what their rows say, and count each difference as an alarm.
+
+A project is judged in one transaction that holds its row and its locks' rows, and OpenFGA is read inside it, so no door is
+half way through a change of them. A row that owes a step is left to the step. A `lock` edge without a row is kept: after a
+restore of the database it may be the last trace of a lock.
+
+What is deleted follows from the rows and OpenFGA alone. What a bucket answers leads to writes only, so one that cannot be
+read leaves its own places as they are and the others are mended.
+"""
+
+import logging
+import uuid
+from collections import Counter
+from functools import partial
+from typing import Final, Literal, get_args
+
+from fastapi.concurrency import run_in_threadpool
+from lance_namespace import ConcurrentModificationError, LanceNamespaceError, ServiceUnavailableError
+from openfga_sdk import OpenFgaClient
+from openfga_sdk.client.models import ClientTuple
+from opentelemetry import metrics
+from pydantic import BaseModel, ConfigDict, Field, SkipValidation
+from sqlalchemy import Text, cast
+from sqlmodel import col, select
+from sqlmodel.ext.asyncio.session import AsyncSession
+from tenacity import retry, retry_if_exception_type, wait_fixed
+
+from catalog.api.authz.context import AuthzContext
+from catalog.api.authz.link_repair import rebuild_links
+from catalog.api.dependencies import Resolver, app_wire, get_fga_client
+from catalog.api.ticks import Tick
+from catalog.core.config import Settings
+from catalog.core.not_found import ProjectNotFoundError
+from catalog.core.rows import LabelDefinitionRow, LockHolderRow, LockPlaceRow
+from catalog.services import locks, table_rows
+from catalog.services.row_locks import waiting_at_most
+from lakehouse.database import Database
+from lakehouse.governed import fga_ids, fga_reads, fga_writes
+from lakehouse.lancekit.lance_session import fresh_session
+from lakehouse.naming import CATALOG_DELIMITER
+from lakehouse.process.log_handler import said
+from lakehouse.records import namespace_index, project_records, warehouse_records
+
+
+log = logging.getLogger(__name__)
+
+__all__ = ["LockRepairTick", "before_serving", "create_series", "raise_alarm", "tick"]
+
+#: How long a relation changed past the doors may stand.
+PERIOD_SECONDS: Final = 300.0
+#: How long a starting pod waits before it tries a busy project again. Each try waits for the project itself too.
+_BUSY_RETRY_SECONDS: Final = 1.0
+
+type Cause = Literal["manager_by_hand", "clearance_without_a_row", "relation_changed"]
+_CAUSE_OF: Final[frozendict[str, Cause]] = frozendict(
+    {"lock_manager": "manager_by_hand", "cleared": "clearance_without_a_row", "upkeep": "clearance_without_a_row"}
+)
+
+_alarms = metrics.get_meter("lance.catalog").create_counter(
+    "catalog.locks.alarms", unit="{relation}", description="Relations of a lock that were changed anywhere but at the lock doors."
+)
+
+
+def create_series() -> None:
+    """Export every cause at 0, or an alert on the increase would miss the first one."""
+    for cause in get_args(Cause.__value__):
+        _alarms.add(0, {"lance.catalog.cause": cause})
+
+
+def raise_alarm(cause: Cause, tup: ClientTuple, *, done: str) -> None:
+    """Count one relation that somebody changed past the lock doors, and log which."""
+    _alarms.add(1, {"lance.catalog.cause": cause})
+    log.error("lock_changed_outside_its_doors", extra={"cause": cause, "user": tup.user, "relation": tup.relation, "object": tup.object, "done": done})
+
+
+class LockRepairTick(BaseModel):
+    """What one repair found. `unread` counts how often a warehouse's bucket could not be read."""
+
+    alarms: Counter[Cause] = Field(default_factory=Counter)
+    unread: int = 0
+
+
+class _Warehouse(BaseModel):
+    """A warehouse that holds a locked namespace: its root, and the uuid of each namespace its index records, by name."""
+
+    root: str
+    namespaces: dict[str, str]
+
+
+def _key(tup: ClientTuple) -> tuple[str, str, str]:
+    return tup.user, tup.relation, tup.object
+
+
+class _Repair(BaseModel):
+    """One repair, and what it found so far."""
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    client: SkipValidation[OpenFgaClient]
+    database: SkipValidation[Database]
+    resolver: SkipValidation[Resolver]
+    settings: Settings
+    #: By id, without those whose bucket could not be read.
+    warehouses: dict[str, _Warehouse] = Field(default_factory=dict)
+    found: LockRepairTick = Field(default_factory=LockRepairTick)
+
+    def _alarm(self, cause: Cause, tup: ClientTuple, *, done: str) -> None:
+        # At once, since a later read of the same repair may fail.
+        raise_alarm(cause, tup, done=done)
+        self.found.alarms[cause] += 1
+
+    def _unread(self, warehouse: str, exc: Exception) -> None:
+        log.error("lock_repair_bucket_unread", extra={"warehouse": warehouse, "error": said(exc)})
+        self.found.unread += 1
+
+    async def _write(self, tup: ClientTuple) -> None:
+        await fga_writes.write_tuples(self.client, [tup], actor=locks.THE_CLOCK, origin="lock_repair")  # noqa: TID251
+        self._alarm("relation_changed", tup, done="written")
+
+    async def _delete(self, tup: ClientTuple) -> None:
+        await fga_writes.delete_tuples(self.client, [tup], actor=locks.THE_CLOCK, origin="lock_repair")  # noqa: TID251
+        self._alarm(_CAUSE_OF.get(tup.relation, "relation_changed"), tup, done="deleted")
+
+    async def read_warehouses(self) -> None:
+        """Read which namespaces stand in each warehouse that holds a locked one."""
+        async with self.database.reading() as session:
+            holding = set((await session.exec(select(LockPlaceRow.warehouse).where(col(LockPlaceRow.namespace).is_not(None)))).all())
+            roots = {one.id: one.root_uri for one in await warehouse_records.standing_warehouses(session) if one.id in holding}
+        for warehouse, root in roots.items():
+            index = partial(namespace_index.recorded_namespaces, [root], self.settings.storage_options(), session=fresh_session())
+            try:
+                recorded = await run_in_threadpool(index)
+            except (OSError, ValueError, RuntimeError) as exc:
+                self._unread(warehouse, exc)
+                continue
+            self.warehouses[warehouse] = _Warehouse(root=root, namespaces={name: each for each, name in recorded.by_uuid.items()})
+            # Resolved here, so that a lookup under a project's transaction opens no second one.
+            await self.resolver.warehouse_root(warehouse)
+
+    async def project(self, project: str) -> None:
+        """Mend every relation of the project's locks.
+
+        Raises:
+            ServiceUnavailableError: OpenFGA or the database did not answer.
+            ConcurrentModificationError: A change of the project's locks outlasted the wait.
+        """
+        async with self.database.writing() as session, waiting_at_most(session, what=f"the locks of project {project!r}"):
+            if not await _hold(session, project):
+                return
+            unlinked = await self._judge(session, project)
+        for warehouse, objects in unlinked.items():
+            await self._link(warehouse, sorted(objects))
+
+    async def _judge(self, session: AsyncSession, project: str) -> dict[str, set[str]]:
+        """Mend the project's own relations. Answers, by warehouse, what has lost its link to a locked namespace."""
+        defined = select(LabelDefinitionRow.id).where(col(LabelDefinitionRow.project) == project, col(LabelDefinitionRow.locked))
+        definitions = (await session.exec(defined)).all()
+        holders = (await session.exec(select(LockHolderRow).where(col(LockHolderRow.project) == project).with_for_update())).all()
+        places = (await session.exec(select(LockPlaceRow).where(col(LockPlaceRow.project) == project).with_for_update())).all()
+        held = await fga_reads.read_all_tuples(self.client, obj=fga_ids.project_object(project), relation="lock_manager")
+        await self._mend([], [row for row in holders if row.definition is None], held)
+        for definition in definitions:
+            held = await fga_reads.read_object_tuples(self.client, locks.lock_object(definition))
+            await self._mend(locks.switch_tuples(project, definition), [row for row in holders if row.definition == definition], held)
+            await self._mend_edges(session, definition, [row for row in places if row.definition == definition])
+        unlinked: dict[str, set[str]] = {}
+        for warehouse, place in {(row.warehouse, row.namespace) for row in places if row.state == "locked"}:
+            if place is not None and (read := self.warehouses.get(warehouse)) is not None:
+                unlinked.setdefault(warehouse, set()).update(await self._unlinked(session, place, read.namespaces))
+        return unlinked
+
+    async def _mend(self, always: list[ClientTuple], holders: list[LockHolderRow], held: list[fga_reads.StoredTuple]) -> None:
+        """Make the tuples `held` on one object those of its rows."""
+        wanted = {_key(tup): (tup, None) for tup in always}
+        wanted |= {_key(tup := locks.holder_tuple(row)): (tup, row.ends_at) for row in holders if row.state == "held"}
+        owing = {_key(locks.holder_tuple(row)) for row in holders if row.state != "held"}
+        ends = {_key(tup): fga_reads.end_of(tup) for tup in held}
+        for key, (tup, ends_at) in wanted.items():
+            if key not in ends or ends[key] != ends_at:
+                await self._write(tup)
+        for tup in held:
+            if _key(tup) not in wanted and _key(tup) not in owing:
+                await self._delete(tup)
+
+    async def _mend_edges(self, session: AsyncSession, definition: uuid.UUID, places: list[LockPlaceRow]) -> None:
+        """Write the edges the places lack, and keep the ones no place accounts for."""
+        held = {_key(tup) for tup in await _edges_of(self.client, locks.lock_object(definition))}
+        accounted: set[tuple[str, str, str]] = set()
+        for row in places:
+            trashed = [] if row.namespace is None else await locks.trashed_at(session, row.namespace)
+            wanted = locks.edges(row, namespaces=trashed)
+            read = self.warehouses.get(row.warehouse)
+            if row.namespace is not None and read is not None and (standing := read.namespaces.get(row.namespace)) is not None:
+                by_index = locks.edges(row, namespaces=[standing])
+                accounted |= {_key(edge) for edge in by_index}
+                lacking = row.state == "locked" and not held.issuperset(map(_key, by_index))
+                if lacking and await self._stands(row.warehouse, row.namespace, standing):
+                    wanted += by_index
+            accounted |= {_key(edge) for edge in wanted}
+            for edge in wanted:
+                if row.state == "locked" and _key(edge) not in held:
+                    await self._write(edge)
+        named = {fga_ids.namespace_object(each) for read in self.warehouses.values() for each in read.namespaces.values()}
+        for user, relation, obj in sorted(held - accounted):
+            # A namespace whose name was not read may lie at a place: it was made since, or its bucket is away.
+            if not obj.startswith("namespace:") or obj in named:
+                self._alarm("relation_changed", ClientTuple(user=user, relation=relation, object=obj), done="kept")
+
+    async def _stands(self, warehouse: str, namespace: str, uuid_read: str) -> bool:
+        """Whether the namespace of that name is still the one the index had. It was read before the rows were held."""
+        try:
+            return await self.resolver.namespace_uuid_now(namespace.split(CATALOG_DELIMITER)) == uuid_read
+        except (LanceNamespaceError, OSError, ValueError, RuntimeError) as exc:
+            self._unread(warehouse, exc)
+            return False
+
+    async def _unlinked(self, session: AsyncSession, place: str, namespaces: dict[str, str]) -> set[str]:
+        """What lies in a locked namespace without the `parent` edge through which the lock reaches it."""
+        inside: dict[str, set[str]] = {name: set() for name in namespaces if name == place or name.startswith(place + CATALOG_DELIMITER)}
+        for name in inside.keys() - {place}:
+            if (beside := inside.get(name.rpartition(CATALOG_DELIMITER)[0])) is not None:
+                beside.add(fga_ids.namespace_object(namespaces[name]))
+        for table in await table_rows.standing_beneath(session, place):
+            if (beside := inside.get(CATALOG_DELIMITER.join(table.segments[:-1]))) is not None:
+                beside.add(fga_ids.table_object(table.uuid))
+        unlinked: set[str] = set()
+        for name, children in inside.items():
+            parent = fga_ids.namespace_object(namespaces[name])
+            linked = [tup.object for kind in ("table", "namespace") for tup in await fga_reads.read_subject_tuples(self.client, parent, kind)]
+            unlinked |= children.difference(linked)
+        return unlinked
+
+    async def _link(self, warehouse: str, objects: list[str]) -> None:
+        """Write the lost link of each of `objects`, in transactions of their own."""
+        if not objects:
+            return
+        context = AuthzContext(client=self.client, settings=self.settings, token=None)
+        root = self.warehouses[warehouse].root
+        try:
+            answer = await rebuild_links(context, objects, resolver=self.resolver, database=self.database, for_a_lock_at=root)
+        except ServiceUnavailableError, ConcurrentModificationError:
+            raise
+        except (LanceNamespaceError, OSError, ValueError, RuntimeError) as exc:
+            self._unread(warehouse, exc)
+            return
+        for obj, edges in answer.written.items():
+            self._alarm("relation_changed", ClientTuple(user=edges[0].split(" ")[0], relation="parent", object=obj), done="written")
+        for obj, reason in answer.refused.items():
+            log.error("lock_repair_link_not_written", extra={"object": obj, "reason": reason})
+
+    async def undefined(self, lock: str) -> None:
+        """End a lock that has no definition where it lies nowhere. Where it lies somewhere, keep it and take its clearances."""
+        async with self.database.writing() as session, waiting_at_most(session, what="a lock without a definition"):
+            held = await fga_reads.read_object_tuples(self.client, lock)
+            for owner in sorted({tup.user for tup in held if tup.relation == "project"}):
+                # A define writes its tuples before its row, and holds this while it does.
+                await _hold(session, owner.partition(":")[2])
+            # Compared as text, since whoever wrote the lock past the doors may have given it an id that is no uuid.
+            if (await session.exec(select(LabelDefinitionRow.id).where(cast(LabelDefinitionRow.id, Text) == lock.partition(":")[2]))).first() is not None:
+                return
+            edges = await _edges_of(self.client, lock)
+            if not edges:
+                # A delete that stopped before its last step leaves this, so it is no alarm.
+                await fga_writes.delete_tuples(self.client, held, actor=locks.THE_CLOCK, origin="lock_repair")  # noqa: TID251
+                return
+            for tup in held:
+                if tup.relation in _CAUSE_OF:
+                    await self._delete(tup)
+        for edge in edges:
+            self._alarm("relation_changed", edge, done="kept")
+
+
+async def _hold(session: AsyncSession, project: str) -> bool:
+    """Hold the project's locks. False where there is no such project, or it is being deleted."""
+    try:
+        await locks.hold_project(session, project)
+    except ProjectNotFoundError:
+        return False
+    return True
+
+
+async def _edges_of(client: OpenFgaClient, lock: str) -> list[fga_reads.StoredTuple]:
+    return [tup for kind in ("table", "namespace", "warehouse") for tup in await fga_reads.read_subject_tuples(client, lock, kind)]
+
+
+async def tick(ctx: Tick) -> LockRepairTick:
+    """Judge every project once.
+
+    Raises:
+        ServiceUnavailableError: OpenFGA or the database did not answer. What was mended before that stands.
+        ConcurrentModificationError: A change of some project's locks outlasted the wait. The other projects are judged.
+    """
+    if (client := await get_fga_client(ctx.request)) is None:
+        return LockRepairTick()
+    database = app_wire(ctx.request, "database", Database)
+    repair = _Repair(client=client, database=database, resolver=Resolver(ctx.request, ctx.settings), settings=ctx.settings)
+    await repair.read_warehouses()
+    async with database.reading() as session:
+        projects = [one.id for one in await project_records.standing_projects(session)]
+        defined = {locks.lock_object(each) for each in (await session.exec(select(LabelDefinitionRow.id).where(col(LabelDefinitionRow.locked)))).all()}
+    busy: list[ConcurrentModificationError] = []
+    for project in projects:
+        try:
+            await repair.project(project)
+        except ConcurrentModificationError as exc:
+            log.warning("lock_repair_project_busy", extra={"project": project})
+            busy.append(exc)
+    # A lock that refuses and that the database does not know.
+    for tup in await fga_reads.read_subject_tuples(client, fga_ids.USER_WILDCARD, "lock"):
+        if tup.object not in defined:
+            await repair.undefined(tup.object)
+    if busy:
+        raise busy[0]
+    return repair.found
+
+
+@retry(retry=retry_if_exception_type(ConcurrentModificationError), wait=wait_fixed(_BUSY_RETRY_SECONDS))
+async def before_serving(ctx: Tick) -> None:
+    """Judge every project, however long a busy one takes: pods that start together judge the same ones, one after another.
+
+    Raises:
+        ServiceUnavailableError: OpenFGA or the database did not answer, so no lock is known to stand.
+    """
+    await tick(ctx)

@@ -1012,6 +1012,8 @@ class LockPlace(BaseModel):
     kind: LabelScope
     #: The name. A table in the trash goes by its last one.
     id: str
+    #: Whether it is a table in the trash. Another table may have the same name.
+    trashed: bool
     #: `locked` stands. `locking` and `unlocking` are not finished yet; the catalog finishes them within a minute.
     state: Literal["locking", "locked", "unlocking"]
     changed_by: str
@@ -1031,11 +1033,18 @@ class Lock(BaseModel):
 
 
 class LockPlaceRequest(RequestBody):
-    """A namespace or table to lock, or to lift the lock from."""
+    """A namespace or table to lock."""
 
     kind: LabelScope
     #: Its name, the warehouse first. A whole warehouse cannot be locked.
     id: str
+
+
+class LockLiftRequest(LockPlaceRequest):
+    """A namespace or table to lift the lock from."""
+
+    #: Whether to lift it from every table of that name in the trash. Left out, no table in the trash is reached.
+    trashed: bool = False
 
 
 class LockHolderName(RequestBody):
