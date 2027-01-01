@@ -34,7 +34,7 @@ from catalog.api.ticks import Tick
 from catalog.core.config import Settings
 from catalog.core.not_found import ProjectNotFoundError
 from catalog.core.rows import LabelDefinitionRow, LockHolderRow, LockPlaceRow
-from catalog.services import locks, table_rows
+from catalog.services import locks, source_edges, table_rows
 from catalog.services.row_locks import waiting_at_most
 from lakehouse.database import Database
 from lakehouse.governed import fga_ids, fga_reads, fga_writes
@@ -79,7 +79,7 @@ def _create_gauges(meter: metrics.Meter) -> None:
         "catalog.locks.steps_owed",
         callbacks=[_observe(lambda measured: measured.steps_owed)],
         unit="{step}",
-        description="Changes of a lock that a stopped request left unfinished and that were not finished at once.",
+        description="Changes of a lock that a stopped request left unfinished, and projects where a lock could miss a clone in a chain that is too long.",
     )
     meter.create_observable_gauge(
         "catalog.locks.unmanaged_projects",
@@ -158,6 +158,14 @@ class _Repair(BaseModel):
     async def _delete(self, tup: ClientTuple) -> None:
         await fga_writes.delete_tuples(self.client, [tup], actor=locks.THE_CLOCK, origin="lock_repair")  # noqa: TID251
         self._alarm(_CAUSE_OF.get(tup.relation, "relation_changed"), tup, done="deleted")
+
+    async def clones(self) -> None:
+        """Write each lost edge over which a lock on a table holds for its clones.
+
+        Raises:
+            ServiceUnavailableError: OpenFGA or the database did not answer.
+        """
+        await source_edges.mend(self.client, self.database, actor=locks.THE_CLOCK, changed=lambda tup, done: self._alarm("relation_changed", tup, done=done))
 
     async def read_warehouses(self) -> None:
         """Read which namespaces stand in each warehouse that holds a locked one."""
@@ -348,6 +356,7 @@ async def _judge_every_project(ctx: Tick) -> LockRepairTick:
         return LockRepairTick()
     database = app_wire(ctx.request, "database", Database)
     repair = _Repair(client=client, database=database, resolver=Resolver(ctx.request, ctx.settings), settings=ctx.settings)
+    await repair.clones()
     await repair.read_warehouses()
     async with database.reading() as session:
         projects = [one.id for one in await project_records.standing_projects(session)]

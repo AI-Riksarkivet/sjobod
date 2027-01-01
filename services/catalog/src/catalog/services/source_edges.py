@@ -36,7 +36,7 @@ from lakehouse.records.warehouse_records import WarehouseRow
 
 log = logging.getLogger(__name__)
 
-__all__ = ["LONGEST_CHAIN", "mend", "table_out_of_reach"]
+__all__ = ["LONGEST_CHAIN", "mend", "tables_out_of_reach"]
 
 #: The most edges a check may follow one after another. OpenFGA ends a check that takes more than 25 steps with an error,
 #: and each edge takes some of them.
@@ -121,18 +121,22 @@ async def _clones(session: AsyncSession) -> _Clones:
     )
 
 
-async def table_out_of_reach(session: AsyncSession, project: str) -> str | None:
-    """A table of the project in a chain of clones that is too long for a lock to follow, or `None`.
+async def tables_out_of_reach(session: AsyncSession, projects: Collection[str]) -> dict[str, str]:
+    """By project, a table in a chain of clones that is too long for a lock to follow. A project without one is left out.
 
     It is one whose end shortens the chain, where the project has such a one.
     """
     clones = await _clones(session)
     if not clones.too_long:
-        return None
-    of_project = set((await session.exec(select(WarehouseRow.id).where(col(WarehouseRow.project) == project))).all())
+        return {}
+    owned = (await session.exec(select(WarehouseRow).where(col(WarehouseRow.project).in_(projects)))).all()
+    project_of = {warehouse.id: warehouse.project for warehouse in owned}
     chained = clones.too_long | _reached(clones.too_long, clones.recorded)
-    theirs = [(table not in clones.too_long, clones.names[table]) for table in chained if warehouse_of(clones.names[table]) in of_project]
-    return min(theirs)[1] if theirs else None
+    found: dict[str, str] = {}
+    for _, name in sorted((table not in clones.too_long, clones.names[table]) for table in chained):
+        if (project := project_of.get(warehouse_of(name))) is not None:
+            found.setdefault(project, name)
+    return found
 
 
 async def mend(client: OpenFgaClient, database: Database, *, actor: str, changed: Callable[[ClientTuple, Literal["written", "kept"]], None]) -> None:

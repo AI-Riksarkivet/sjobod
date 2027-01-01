@@ -11,7 +11,8 @@ import lance
 import pyarrow as pa
 import pytest
 
-from catalog.api.dependencies import app_wire, get_fga_client
+from catalog.api import lock_repair
+from catalog.api.dependencies import app_wire
 from catalog.api.ticks import Tick
 from catalog.core.config import get_settings
 from catalog.services import source_edges
@@ -19,6 +20,7 @@ from lakehouse.database import Database
 from lakehouse.records.warehouse_records import WarehouseRecord
 from tests.app_state import app_of
 from tests.control_emitter_double import ControlEmitterDouble
+from tests.exported_points import Exported
 from tests.governed_catalog import GovernedCatalog
 
 
@@ -32,8 +34,11 @@ type Changed = list[tuple[tuple[str, str], str]]
 class _Lab:
     """A namespace of one project's warehouse, in which tables are cloned by pylance and registered at the catalog's door."""
 
-    def __init__(self, catalog: GovernedCatalog, told: ControlEmitterDouble, warehouse: WarehouseRecord, moto_url: str) -> None:
-        self.catalog, self._told, self._warehouse, self._moto_url = catalog, told, warehouse, moto_url
+    def __init__(
+        self, administered: tuple[GovernedCatalog, ControlEmitterDouble], warehouse: WarehouseRecord, moto_url: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        self.catalog, self._told = administered
+        self._warehouse, self._moto_url, self._caplog = warehouse, moto_url, caplog
         self._store = {"endpoint": moto_url, "allow_http": "true", "region": "us-east-1", "aws_access_key_id": "test", "aws_secret_access_key": "test"}
         #: Each table's name by its uuid, one that has ended included.
         self._names: dict[str, str] = {}
@@ -76,29 +81,19 @@ class _Lab:
         s3.Bucket(self._warehouse.bucket).objects.filter(Prefix=f"{name}/").delete()
 
     def mend(self) -> Changed:
-        """Bring the edges in line with the records, and answer what was told as changed past the doors."""
-        changed: Changed = []
-
-        async def _mend() -> None:
-            request = Tick(app_of(self.catalog.client), get_settings(), control=self._told).request
-            client = await get_fga_client(request)
-            assert client is not None
-            await source_edges.mend(
-                client,
-                app_wire(request, "database", Database),
-                actor="system:catalog",
-                changed=lambda tup, done: changed.append((self._named(tup.user, tup.object), done)),
-            )
-
+        """Run the repair of the locks, and answer what it told as changed past the doors."""
+        self._caplog.clear()
         assert self.catalog.client.portal is not None
-        self.catalog.client.portal.call(_mend)
-        return changed
+        self.catalog.client.portal.call(lock_repair.tick, Tick(app_of(self.catalog.client), get_settings(), control=self._told))
+        told = [record.__dict__ for record in self._caplog.records if record.message == "lock_changed_outside_its_doors"]
+        assert {one["cause"] for one in told} <= {"relation_changed"}
+        return [(self._named(one["user"], one["object"]), one["done"]) for one in told]
 
     def out_of_reach(self, project: str) -> str | None:
         async def _asked() -> str | None:
             request = Tick(app_of(self.catalog.client), get_settings(), control=self._told).request
             async with app_wire(request, "database", Database).reading() as session:
-                return await source_edges.table_out_of_reach(session, project)
+                return (await source_edges.tables_out_of_reach(session, [project])).get(project)
 
         assert self.catalog.client.portal is not None
         return self.catalog.client.portal.call(_asked)
@@ -128,14 +123,14 @@ class _Lab:
 
 
 @pytest.fixture
-def lab(administered: tuple[GovernedCatalog, ControlEmitterDouble], moto_url: str) -> _Lab:
-    catalog, told = administered
+def lab(administered: tuple[GovernedCatalog, ControlEmitterDouble], moto_url: str, caplog: pytest.LogCaptureFixture) -> _Lab:
+    catalog, _ = administered
     catalog.ok("/management/v1/projects", "root", json={"id": "acme"})
     warehouse = catalog.serve_warehouse({"id": "wh-acme", "project": "acme", "delete_profile": {"mode": "soft", "grace_days": 7}})
     catalog.store.write((PROJECT, "project", "warehouse:wh-acme"))
     catalog.ok(f"/v1/namespace/{LAB}/create", "root", json={})
     catalog.ok(f"/management/v1/namespace/{LAB}/access/grant", "root", json={"user": "dex~rita", "relation": "reader"})
-    lab = _Lab(catalog, told, warehouse, moto_url)
+    lab = _Lab(administered, warehouse, moto_url, caplog)
     assert lab.send("root", "PUT", f"{LOCKS}/lock-managers", {"principal": "dex~maud"}).status_code == 200
     defined = lab.send("maud", "POST", f"{LOCKS}/labels/define", {"name": "pii", "scope": ["table", "namespace"], "kind": "marker", "locked": True})
     assert defined.status_code == 200, defined.text
@@ -205,15 +200,24 @@ def _a_ring(lab: _Lab) -> tuple[str, str]:
 
 @pytest.mark.parametrize("chained", [pytest.param(_nine_links, id="nine-links"), pytest.param(_a_ring, id="a-ring")])
 def test_no_lock_is_placed_in_a_project_whose_chain_of_clones_it_could_not_follow(lab: _Lab, chained: Callable[[_Lab], tuple[str, str]]) -> None:
+    exported = Exported()
+    lock_repair._create_gauges(exported.meter)
     last, far = chained(lab)
     lab.create("other")
     lab.mend()
     assert last not in {clone for clone, _ in lab.edges()}
+    assert exported.points("catalog.locks.steps_owed") == [({}, 0)], "no lock lies there, so nobody passes one"
 
     refused = lab.place("other")
     assert (refused.status_code, refused.json().get("code")) == (409, 14), refused.text
     assert f"{LAB}${last}" in refused.json()["detail"]
     assert lab.out_of_reach("elsewhere") is None
+
+    lab.deregister(last)
+    lab.lock("other")
+    lab.register(last)
+    lab.mend()
+    assert exported.points("catalog.locks.steps_owed") == [({}, 1)], "a clone stands beside a lock that could miss it"
 
     lab.deregister(last)
     lab.lock("t1")

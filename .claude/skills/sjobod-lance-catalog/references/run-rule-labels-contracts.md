@@ -137,9 +137,9 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
 - **The repair** (`catalog.api.lock_repair`) brings OpenFGA back to the rows, before a pod serves and every 5 minutes, also in
   a read-only window, and counts each difference in `catalog.locks.alarms`. It deletes on OpenFGA and the rows alone, keeps a
   `lock` edge without a row, and leaves a row that owes a step to that step. What it cannot read, it does not mend.
-  Its timer's tick first counts the steps nobody finished (`catalog.locks.steps_owed`) and the projects where a lock lies and
+  It begins with the clones' edges (`source_edges.mend`). Its timer's tick first counts the steps nobody finished, with the
+  projects where a lock could miss a clone (`catalog.locks.steps_owed`), and the projects where a lock lies and
   nobody manages it (`catalog.locks.unmanaged_projects`). Only the replica that ran the last window reports them.
-- **No other door.** The tuple door refuses the relations `lock`, `lock_manager` and `source` and every `lock:` object.
 - **A clone follows the locks of what it reads** over `source` edges, which `catalog.services.source_edges` derives from the base
   records (`mend`, at two queries and one OpenFGA read a clone). `locks.place` refuses (409, code 14) in a project with a table in
   a chain of more than 8 clones or in a ring. Pinned by

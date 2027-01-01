@@ -1965,8 +1965,8 @@ tests:
               severity: "warning"
               service: "catalog"
             exp_annotations:
-              summary: "A change of a lock has stood unfinished for 10 minutes"
-              description: "Somebody placed or lifted a lock, or let somebody in or took that back, and the request stopped half way. The catalog finishes such a change within a minute and has not for 10. A lock being placed may not refuse yet, and a clearance being taken away may still let its holder in. In a read-only window nothing finishes it until the window ends. Otherwise read the catalog's `owed_step_not_settled` logs with `step=lock` for the error. Runbook: docs/runbooks/RUNBOOK-oncall.md#a-change-of-a-lock-is-not-finished"
+              summary: "A lock has not reached all it should for 10 minutes"
+              description: "A change of a lock stopped half way and the catalog, which finishes one within a minute, has not for 10: a lock being placed may not refuse yet, and a clearance being taken away may still let its holder in. In a read-only window nothing finishes it until the window ends. Otherwise read the catalog's `owed_step_not_settled` logs with `step=lock`. Or a shallow clone in a project with a lock is in a chain too long for a lock to follow, so it may show locked rows: the `clone_chain_too_long_for_locks` logs name it. Runbook: docs/runbooks/RUNBOOK-oncall.md#a-change-of-a-lock-is-not-finished"
       - eval_time: 16m
         alertname: LockWithoutManager
         exp_alerts:

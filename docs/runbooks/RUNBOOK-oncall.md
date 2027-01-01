@@ -409,7 +409,7 @@ through the catalog's doors and raises nothing.
 |---|---|
 | `manager_by_hand` | a lock manager the catalog has no record of |
 | `clearance_without_a_row` | somebody let past a lock, a person or an account for upkeep, without a record |
-| `relation_changed` | a relation that was missing or differed, or a lock that stands where no record puts it |
+| `relation_changed` | a relation that was missing or differed, a lock that stands where no record puts it, or a clone's link (`source`) to a table it does not read |
 
 A namespace that was dropped and made again under a name where a lock lies also counts as `relation_changed`, since it cannot be
 told from a relation somebody removed.
@@ -420,8 +420,9 @@ lock stood open is at most the time since the repair's run before, or since the 
 `LakehouseTimerStopped` began. The audit trail says who read the table meanwhile.
 
 **Act.** Find who can write to OpenFGA: its key or address is in somebody's hands, and mending does not take it back. Rotate
-that credential. Where a lock was `kept`, its lock manager places it again, or the estate's administrator deletes that one relation at
-`DELETE /management/v1/access/tuples`, which counts once more as `relation_changed`.
+that credential. Where a lock was `kept`, its lock manager places it again, or the estate's administrator deletes that one
+relation at `DELETE /management/v1/access/tuples`, which counts once more as `relation_changed`. A `source` link that was
+`kept` makes the clone refuse more than it must. No door deletes it, so the alert goes on until the clone ends.
 
 ## The locks are not checked
 

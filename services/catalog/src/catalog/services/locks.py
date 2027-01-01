@@ -352,7 +352,7 @@ async def place(session: AsyncSession, definition: uuid.UUID, spot: Spot, *, pro
     managers = await holders(session, project)
     if not any(manager.state == "held" for manager in managers):
         raise ConcurrentModificationError(f"project {project!r} has no lock manager, so nobody could lift the lock; the estate's admin appoints one first")
-    if (beyond := await source_edges.table_out_of_reach(session, project)) is not None:
+    if (beyond := (await source_edges.tables_out_of_reach(session, [project])).get(project)) is not None:
         raise ConcurrentModificationError(
             f"table {beyond!r} is in a chain of more than {source_edges.LONGEST_CHAIN} shallow clones, or in one that leads back to itself, "
             f"so a lock in project {project!r} could miss a clone; end a clone of the chain first"
@@ -474,6 +474,7 @@ class Measured(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
+    #: The projects in which a lock lies that could miss a clone are among them.
     steps_owed: int
     unmanaged_projects: int
 
@@ -481,13 +482,17 @@ class Measured(BaseModel):
 async def measure(session: AsyncSession, *, older_than: timedelta) -> Measured:
     """Count the steps owed for longer than `older_than`, and the projects in which a lock lies and that have no manager.
 
+    A project in which a lock lies beside a chain of clones it cannot follow counts as a step: a clone there stands open.
+
     How long a step has been owed is not known: `keep_owed` moves `changed_at`.
     """
     before = func.clock_timestamp() - older_than
     settled_place: PlaceState = "locked"
     places = select(func.count()).where(col(LockPlaceRow.state) != settled_place, col(LockPlaceRow.changed_at) <= before)
     left = select(func.count()).where(col(LockHolderRow.state) != "held", col(LockHolderRow.changed_at) <= before)
-    steps_owed = (await session.exec(places)).one() + (await session.exec(left)).one()
+    locked = (await session.exec(select(LockPlaceRow.project).distinct())).all()
+    out_of_reach = await source_edges.tables_out_of_reach(session, locked)
+    steps_owed = (await session.exec(places)).one() + (await session.exec(left)).one() + len(out_of_reach)
     return Measured(steps_owed=steps_owed, unmanaged_projects=len(await _unmanaged(session)))
 
 
