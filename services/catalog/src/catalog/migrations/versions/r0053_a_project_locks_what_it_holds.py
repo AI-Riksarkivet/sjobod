@@ -1,0 +1,123 @@
+"""A label may be a lock, and a lock has places, people it lets in, accounts for upkeep and managers.
+
+`locked` is part of the key a label, a place and a holder name their definition by. So no lock is ever attached as a label,
+and nothing is placed or held for a label that is not a lock.
+
+The previous image would attach, rename or delete a lock as it does any label, so it is not served.
+
+Revision ID: 0053
+"""
+
+import sqlalchemy as sa
+from alembic import op
+
+from catalog.core.schema import grant
+from lakehouse.database import SCHEMA
+
+
+revision = "0053"
+down_revision = "0052"
+branch_labels = None
+depends_on = None
+
+serves_from = "0053"
+
+_DEFINITION = ["definition", "project", "locked"]
+_DEFINED_AS = [f"{SCHEMA}.label_definitions.{column}" for column in ("id", "project", "locked")]
+
+
+def upgrade() -> None:
+    op.add_column("label_definitions", sa.Column("locked", sa.Boolean, nullable=False, server_default=sa.false()), schema=SCHEMA)
+    op.add_column("label_definitions", sa.Column("managed_by", sa.Text, nullable=True), schema=SCHEMA)
+    op.create_check_constraint(
+        "label_definitions_lock", "label_definitions", "NOT locked OR (kind = 'marker' AND scope @> ARRAY['namespace', 'table']::text[])", schema=SCHEMA
+    )
+    op.create_check_constraint("label_definitions_managed_by", "label_definitions", "managed_by = 'git'", schema=SCHEMA)
+    op.create_unique_constraint("label_definitions_by_lock", "label_definitions", ["id", "project", "locked"], schema=SCHEMA)
+
+    op.add_column("labels", sa.Column("locked", sa.Boolean, nullable=False, server_default=sa.false()), schema=SCHEMA)
+    op.create_check_constraint("labels_no_lock", "labels", "NOT locked", schema=SCHEMA)
+    op.drop_constraint("labels_definition", "labels", type_="foreignkey", schema=SCHEMA)
+    op.create_foreign_key(
+        "labels_definition",
+        "labels",
+        "label_definitions",
+        _DEFINITION,
+        ["id", "project", "locked"],
+        ondelete="CASCADE",
+        source_schema=SCHEMA,
+        referent_schema=SCHEMA,
+    )
+    op.drop_constraint("label_definitions_of_project", "label_definitions", type_="unique", schema=SCHEMA)
+
+    op.create_unique_constraint("warehouses_of_project", "warehouses", ["id", "project"], schema=SCHEMA)
+    _create_places()
+    _create_holders()
+
+
+def _create_places() -> None:
+    op.create_table(
+        "lock_places",
+        sa.Column("id", sa.Uuid, primary_key=True),
+        sa.Column("definition", sa.Uuid, nullable=False),
+        sa.Column("project", sa.Text(collation="C"), nullable=False),
+        sa.Column("locked", sa.Boolean, nullable=False, server_default=sa.true()),
+        sa.Column("warehouse", sa.Text(collation="C"), nullable=False),
+        sa.Column("namespace", sa.Text(collation="C"), nullable=True),
+        sa.Column("table_uuid", sa.Uuid, nullable=True),
+        sa.Column("state", sa.Text, nullable=False),
+        sa.Column("changed_by", sa.Text, nullable=False),
+        sa.Column("changed_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("clock_timestamp()")),
+        sa.Column("managed_by", sa.Text, nullable=True),
+        sa.CheckConstraint("locked", name="lock_places_locked"),
+        sa.CheckConstraint("state IN ('locking', 'locked', 'unlocking')", name="lock_places_state"),
+        sa.CheckConstraint("managed_by = 'git'", name="lock_places_managed_by"),
+        sa.CheckConstraint("num_nonnulls(namespace, table_uuid) = 1", name="lock_places_one_object"),
+        sa.CheckConstraint("starts_with(namespace, warehouse || '$') AND length(namespace) > length(warehouse) + 1", name="lock_places_in_its_warehouse"),
+        # Neither cascades: a definition, a warehouse and a project stay while a lock lies in them.
+        sa.ForeignKeyConstraint(_DEFINITION, _DEFINED_AS, name="lock_places_definition"),
+        sa.ForeignKeyConstraint(["warehouse", "project"], [f"{SCHEMA}.warehouses.id", f"{SCHEMA}.warehouses.project"], name="lock_places_warehouse"),
+        sa.ForeignKeyConstraint(["table_uuid"], [f"{SCHEMA}.governed_objects.object_uuid"], name="lock_places_table", ondelete="CASCADE"),
+        sa.UniqueConstraint("definition", "namespace", name="lock_places_namespace_once"),
+        sa.UniqueConstraint("definition", "table_uuid", name="lock_places_table_once"),
+        schema=SCHEMA,
+    )
+    op.create_index("lock_places_by_warehouse", "lock_places", ["warehouse"], schema=SCHEMA)
+    op.create_index("lock_places_by_table", "lock_places", ["table_uuid"], schema=SCHEMA, postgresql_where=sa.text("table_uuid IS NOT NULL"))
+    op.create_index("lock_places_unsettled", "lock_places", ["changed_at"], schema=SCHEMA, postgresql_where=sa.text("state <> 'locked'"))
+    grant("SELECT, INSERT, UPDATE, DELETE", "lock_places", to="catalog")
+
+
+def _create_holders() -> None:
+    op.create_table(
+        "lock_holders",
+        sa.Column("id", sa.Uuid, primary_key=True),
+        sa.Column("project", sa.Text(collation="C"), nullable=False),
+        sa.Column("definition", sa.Uuid, nullable=True),
+        sa.Column("locked", sa.Boolean, nullable=False, server_default=sa.true()),
+        sa.Column("role", sa.Text, nullable=False),
+        sa.Column("principal", sa.Text(collation="C"), nullable=False),
+        sa.Column("ends_at", sa.DateTime(timezone=True), nullable=True),
+        sa.Column("state", sa.Text, nullable=False),
+        sa.Column("changed_by", sa.Text, nullable=False),
+        sa.Column("changed_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.text("clock_timestamp()")),
+        sa.Column("managed_by", sa.Text, nullable=True),
+        sa.CheckConstraint("locked", name="lock_holders_locked"),
+        sa.CheckConstraint("role IN ('manager', 'cleared', 'upkeep')", name="lock_holders_role"),
+        sa.CheckConstraint("state IN ('adding', 'held', 'removing')", name="lock_holders_state"),
+        sa.CheckConstraint("managed_by = 'git'", name="lock_holders_managed_by"),
+        sa.CheckConstraint("(role = 'manager') = (definition IS NULL)", name="lock_holders_manager_of_all"),
+        sa.CheckConstraint("ends_at IS NULL OR role = 'cleared'", name="lock_holders_ending"),
+        sa.ForeignKeyConstraint(["project"], [f"{SCHEMA}.projects.id"], name="lock_holders_project", ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(_DEFINITION, _DEFINED_AS, name="lock_holders_definition", ondelete="CASCADE"),
+        sa.UniqueConstraint("project", "definition", "role", "principal", name="lock_holders_once", postgresql_nulls_not_distinct=True),
+        schema=SCHEMA,
+    )
+    op.create_index("lock_holders_by_principal", "lock_holders", ["principal"], schema=SCHEMA)
+    op.create_index("lock_holders_unsettled", "lock_holders", ["changed_at"], schema=SCHEMA, postgresql_where=sa.text("state <> 'held'"))
+    op.create_index("lock_holders_ending", "lock_holders", ["ends_at"], schema=SCHEMA, postgresql_where=sa.text("ends_at IS NOT NULL"))
+    grant("SELECT, INSERT, UPDATE, DELETE", "lock_holders", to="catalog")
+
+
+def downgrade() -> None:
+    raise NotImplementedError("the catalog's database schema has no down migrations: a release moves it forward only")

@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from functools import partial
 from itertools import compress
 from typing import Annotated, Final, Protocol
+from uuid import UUID
 
 from fastapi import APIRouter, Depends
 from lance_namespace import (
@@ -42,7 +43,7 @@ from catalog.schemas import (
     ProtectionResponse,
     SetProtectionRequest,
 )
-from catalog.services import declaration, delete_runs, granted_creates, role_grants, roles, warehouses
+from catalog.services import declaration, delete_runs, granted_creates, locks, object_labels, role_grants, roles, warehouses
 from catalog.services import maintenance_policies as kept_policies
 from catalog.services import projects as project_registry
 from catalog.services.announcement_intents import Announcement, ControlMessage, ProjectGone, ProjectStands
@@ -708,15 +709,22 @@ class _Retiring(BaseModel):
 
 
 async def _revoke_its_tuples(retiring: _Retiring) -> list[fga_writes.ClientTuple]:
-    """Revoke every grant on the project, and answer those revoked.
+    """Revoke every grant on the project and on its locks, and answer those revoked.
 
     Runs before the row is deleted: a grant left behind on a project that is gone could not be reached by any endpoint.
     """
     if retiring.authz is None:
         return []
     await retiring.run.require_running()
-    obj = fga_ids.project_object(retiring.project_id)
-    return await fga_writes.revoke_object_tuples(retiring.authz, obj, actor=retiring.writer, origin="lifecycle_delete")  # noqa: TID251
+    async with retiring.database.reading() as session:
+        defined = await object_labels.definitions(session, retiring.project_id)
+    revoked: list[fga_writes.ClientTuple] = []
+    # No lock of it lies anywhere: a place keeps its warehouse, and a warehouse keeps the project.
+    for obj in [*(locks.lock_object(UUID(one.uuid)) for one in defined if one.locked), fga_ids.project_object(retiring.project_id)]:
+        gone = await fga_writes.revoke_object_tuples(retiring.authz, obj, actor=retiring.writer, origin="lifecycle_delete")  # noqa: TID251
+        # A lock's `everyone` names nobody's grant, so nobody is told that it ended.
+        revoked += [t for t in gone if t.relation != "everyone"]
+    return revoked
 
 
 async def _end_its_roles(retiring: _Retiring, announcer: Announcer) -> None:

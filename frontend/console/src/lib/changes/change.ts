@@ -227,6 +227,8 @@ const WORDINGS = {
 	role_deleted: { ...role('deleted'), ends: true },
 	label_defined: { did: 'defined' },
 	label_deleted: deleted,
+	lock_placed: { did: 'placed' },
+	lock_lifted: { did: 'lifted' },
 } as const satisfies Record<Action, Wording>;
 
 const isKnown = (action: string): action is Action => Object.hasOwn(WORDINGS, action);
@@ -378,6 +380,14 @@ function special(e: ControlEvent, of: Thing): Partial<Change> {
 						of: { ...of, name: from },
 						detail: [` to ${of.name ?? 'a new name'}`],
 					};
+		}
+		case 'lock_placed':
+		case 'lock_lifted': {
+			const place = text(extra['place']);
+			if (place === null) return {};
+			const kind = extra['kind'] === 'table' ? 'table' : 'namespace';
+			const on = thing(kind, `${kind}:${place}`, place, of.project);
+			return { detail: [e.action === 'lock_placed' ? ' on ' : ' from ', on] };
 		}
 		case 'erasure_release_scheduled': {
 			// One release tells each person it concerns, each in an event of its own.

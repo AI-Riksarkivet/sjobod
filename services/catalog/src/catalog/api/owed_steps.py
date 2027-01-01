@@ -8,8 +8,8 @@ request acts on the object. Past `LEASE`, this tick settles it on what the store
   the object in the trash.
 - A release is withdrawn. The grants it revoked stay revoked, and the next release revokes the rest.
 
-The tick also settles owed changes of a table's name (`catalog.api.name_steps`) and withdraws the lapsed claims of
-warehouse creates and of the drift repair.
+The tick also settles owed changes of a table's name (`catalog.api.name_steps`) and of a project's locks
+(`catalog.api.lock_steps`), and withdraws the lapsed claims of warehouse creates and of the drift repair.
 """
 
 import logging
@@ -33,7 +33,7 @@ from lance_namespace import (
 from opentelemetry import metrics
 from pydantic import BaseModel
 
-from catalog.api import name_steps
+from catalog.api import lock_steps, name_steps
 from catalog.api.announcing import get_announcer
 from catalog.api.authz import object_grants, objects
 from catalog.api.dependencies import Resolver, app_wire, get_fga_client, namespace_for_table
@@ -94,6 +94,7 @@ async def tick(ctx: Tick) -> OwedStepsTick:
     # First, because a failing read below ends the tick, and a lapsed claim keeps its project undeletable meanwhile.
     claims = await _withdraw_lapsed_claims(database)
     judgements = await _withdraw_lapsed_judgements(database)
+    at_locks = await _take_the_steps_of_locks(ctx)
     async with database.reading() as session:
         left = await trashing.left_owed(session, older_than=LEASE, limit=BATCH_LIMIT)
     done = OwedStepsTick()
@@ -118,9 +119,20 @@ async def tick(ctx: Tick) -> OwedStepsTick:
             _settled.add(1, step)
             done.settled += 1
     names = await name_steps.tick(ctx, lease=LEASE)
-    return OwedStepsTick(
-        settled=done.settled + names.settled + claims.settled + judgements.settled, failed=done.failed + names.failed + claims.failed + judgements.failed
-    )
+    parts = (done, names, claims, judgements, at_locks)
+    return OwedStepsTick(settled=sum(part.settled for part in parts), failed=sum(part.failed for part in parts))
+
+
+async def _take_the_steps_of_locks(ctx: Tick) -> OwedStepsTick:
+    step = {"lance.catalog.step": "lock"}
+    try:
+        taken = await lock_steps.tick(ctx)
+    except Exception as exc:  # noqa: BLE001 — the tick's other steps run whatever this one meets; the next tick tries it again
+        log.error("owed_step_not_settled", extra={"step": "lock", "error": said(exc)})
+        taken = lock_steps.LockStepsTick(failed=1)
+    _settled.add(taken.settled, step)
+    _failed.add(taken.failed, step)
+    return OwedStepsTick(settled=taken.settled, failed=taken.failed)
 
 
 async def _withdraw_lapsed_claims(database: Database) -> OwedStepsTick:

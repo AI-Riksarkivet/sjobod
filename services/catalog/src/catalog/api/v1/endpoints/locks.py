@@ -1,0 +1,376 @@
+"""The endpoints of a project's locks: who manages them, where each lies and whom it lets in.
+
+The router leaves the project endpoints open, so each checks its caller itself. Each answers once OpenFGA holds the change:
+a clearance that was taken away refuses the next request. A lock is defined and deleted at the label endpoints.
+"""
+
+import uuid
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from typing import Annotated, Final, Literal
+
+from fastapi import APIRouter, Path
+from lance_namespace import (
+    ConcurrentModificationError,
+    InvalidInputError,
+    NamespaceNotFoundError,
+    PermissionDeniedError,
+    ServiceUnavailableError,
+    TableNotFoundError,
+)
+from pydantic import BaseModel, ConfigDict
+from sqlmodel.ext.asyncio.session import AsyncSession
+
+from catalog.api import declared, lock_steps
+from catalog.api.authz import decisions, door_gates
+from catalog.api.authz.context import AuthzContext, AuthzContextDep
+from catalog.api.dependencies import ControlEmitterDep, DatabaseDep, Resolver, ResolverDep
+from catalog.api.v1.endpoints.members import ProjectId
+from catalog.core.identifiers import parse_identifier
+from catalog.core.not_found import LabelNotFoundError
+from catalog.schemas import (
+    ClearedHolder,
+    Lock,
+    LockHolder,
+    LockHolderName,
+    LockHolderRequest,
+    LockManager,
+    LockManagers,
+    LockPlace,
+    LockPlaceRequest,
+)
+from catalog.services import locks, object_labels
+from catalog.services.owed_control import CatalogControl
+from catalog.services.row_locks import waiting_at_most
+from lakehouse.database import Database
+from lakehouse.governed import fga_ids
+from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
+from lakehouse.governed.door_caller import caller_subject
+from lakehouse.governed.principal import Principal
+
+
+management_router = APIRouter(prefix="/management/v1/projects", tags=["locks"])
+
+#: What makes a caller the identity that applies the locks git declares, asked on the estate root.
+DECLARES_LOCKS: Final = "can_declare_locks"
+_APPOINTS: Final = "can_appoint_lock_manager"
+#: A lock lies within a warehouse: a namespace there has two segments or more, a table three.
+_FEWEST_SEGMENTS: Final = frozendict({"namespace": 2, "table": 3})
+
+type LockName = Annotated[str, Path(description="The lock's name.")]
+type LockVerb = Literal["can_read_clearances", "can_place", "can_lift", "can_clear", "can_name_upkeep"]
+
+
+def settling_of(context: AuthzContext, database: Database, control: CatalogControl) -> lock_steps.Settling:
+    """What a change is written to OpenFGA with.
+
+    Raises:
+        ServiceUnavailableError: Authorization is off, so there is nothing a lock could refuse.
+    """
+    if (client := decisions.wired(context.settings, context.client)) is None:
+        raise ServiceUnavailableError("authorization is not configured on this deployment, so it has no locks")
+    return lock_steps.Settling(client=client, database=database, control=control)
+
+
+@asynccontextmanager
+async def changing(context: AuthzContext, database: Database, *, project: str, obj: str) -> AsyncGenerator[AsyncSession]:
+    """The transaction of a change's first step, which waits for the other changes of the project's locks.
+
+    A change of what git declares is refused in it, and audited here as a denial.
+    """
+    try:
+        async with database.writing() as session, waiting_at_most(session, what=f"the locks of project {project!r}"):
+            await locks.hold_project(session, project)
+            yield session
+    except PermissionDeniedError:
+        audit(AuditAction.AUTHZ, AuditOutcome.DENY, subject=caller_subject(context.token), resource=obj, reason="managed_by_git")
+        raise
+
+
+def _require_it_stands(state: str | None) -> None:
+    """Refuse to answer a change that another request took back before it was written."""
+    if state is None:
+        raise ConcurrentModificationError("another request took this back meanwhile; read it again")
+
+
+# The managers of every lock of a project
+
+
+async def _appointed(database: Database, project: str) -> LockManagers:
+    async with database.reading() as session:
+        managers = await locks.holders(session, project)
+    return LockManagers(project=project, managers=[LockHolder.model_validate(row) for row in managers])
+
+
+async def _appointing(context: AuthzContext) -> locks.Asked:
+    """The caller, if it may appoint a project's lock managers.
+
+    Raises:
+        PermissionDeniedError: It may not.
+    """
+    for_git = await declared.declares(context, verb=DECLARES_LOCKS)
+    if not for_git:
+        await door_gates.require_relation(context, relation=_APPOINTS, obj=context.settings.fga_root_object)
+    return locks.Asked(by=caller_subject(context.token), for_git=for_git)
+
+
+@management_router.get("/{project_id}/lock-managers", response_model_exclude_none=True)
+async def list_lock_managers(*, project_id: ProjectId, context: AuthzContextDep, database: DatabaseDep) -> LockManagers:
+    """Who places and lifts the project's locks and decides whom they let in.
+
+    Open to the project's lock managers (`can_define_lock`), to whoever may appoint them (`can_appoint_lock_manager` on the
+    estate) and to the identity that applies git's declaration. An empty list beside a lock that lies somewhere means that
+    nobody can change that lock until the estate's admin appoints a manager.
+    """
+    root, obj = context.settings.fga_root_object, fga_ids.project_object(project_id)
+    doors = [
+        decisions.Right(relation="can_define_lock", obj=obj),
+        decisions.Right(relation=_APPOINTS, obj=root),
+        decisions.Right(relation=DECLARES_LOCKS, obj=root),
+    ]
+    await door_gates.require_any_relation(context, doors=doors, about=obj)
+    return await _appointed(database, project_id)
+
+
+@management_router.put("/{project_id}/lock-managers", response_model_exclude_none=True)
+async def appoint_lock_manager(
+    *, project_id: ProjectId, body: LockManager, context: AuthzContextDep, database: DatabaseDep, control: ControlEmitterDep
+) -> LockManagers:
+    """Appoint a manager of the project's locks, and answer all of them.
+
+    Requires `can_appoint_lock_manager` on the estate, which the estate's admin holds and a project's admin does not. A
+    manager is a person or an account, never a role. Appointing one again changes nothing.
+
+    Refused with 404 when the project does not exist, and with 409 (code 14) for a principal that was offboarded or is being
+    removed.
+    """
+    asked = await _appointing(context)
+    settling = settling_of(context, database, control)
+    fga_ids.require_a_named_issuer(fga_ids.user_object(body.principal), context.settings.named_idp_ids)
+    holding = locks.Holding(project=project_id, role="manager", principal=body.principal)
+    async with changing(context, database, project=project_id, obj=fga_ids.project_object(project_id)) as session:
+        row_id = await locks.let_in(session, holding, asked=asked)
+    _require_it_stands(await lock_steps.settle_holder(settling, row_id))
+    return await _appointed(database, project_id)
+
+
+@management_router.delete("/{project_id}/lock-managers", response_model_exclude_none=True)
+async def remove_lock_manager(
+    *, project_id: ProjectId, body: LockManager, context: AuthzContextDep, database: DatabaseDep, control: ControlEmitterDep
+) -> LockManagers:
+    """Take a manager of the project's locks away, and answer those left.
+
+    Requires `can_appoint_lock_manager` on the estate. Removing one who is not a manager changes nothing.
+
+    Refused with 409 (code 14) for the last manager while a lock lies somewhere in the project: nobody could lift it then.
+    Git's identity is refused the same, and removes only whom git appointed. Offboarding a person is never refused for it.
+    """
+    asked = await _appointing(context)
+    settling = settling_of(context, database, control)
+    holding = locks.Holding(project=project_id, role="manager", principal=body.principal)
+    async with changing(context, database, project=project_id, obj=fga_ids.project_object(project_id)) as session:
+        row_id = await locks.let_go(session, holding, asked=asked)
+    if row_id is not None:
+        await lock_steps.settle_holder(settling, row_id)
+    return await _appointed(database, project_id)
+
+
+# One lock
+
+
+class _Opened(BaseModel):
+    """The lock a request names, and the caller that may do what it asks."""
+
+    model_config = ConfigDict(frozen=True)
+
+    project: str
+    name: str
+    definition: uuid.UUID
+    asked: locks.Asked
+
+    @property
+    def obj(self) -> str:
+        return locks.lock_object(self.definition)
+
+
+async def _opened(context: AuthzContext, database: Database, *, project: str, name: str, verb: LockVerb) -> _Opened:
+    """The lock, for a caller who holds `verb` on it, and for git's identity.
+
+    Raises:
+        PermissionDeniedError: The caller holds no such right. It reads the same when there is no such lock.
+        LabelNotFoundError: The project has no such lock, and the caller manages its locks.
+    """
+    async with database.reading() as session:
+        definition = await locks.definition_of(session, project, name)
+    for_git = await declared.declares(context, verb=DECLARES_LOCKS)
+    if not for_git:
+        relation, obj = ("can_define_lock", fga_ids.project_object(project)) if definition is None else (verb, locks.lock_object(definition))
+        try:
+            await door_gates.require_relation(context, relation=relation, obj=obj)
+        except PermissionDeniedError:
+            raise PermissionDeniedError(f"only a lock manager of project {project!r} may do this to a lock of it") from None
+    if definition is None:
+        raise LabelNotFoundError(f"lock not found: {name}")
+    return _Opened(project=project, name=name, definition=definition, asked=locks.Asked(by=caller_subject(context.token), for_git=for_git))
+
+
+async def _shown(database: Database, lock: _Opened) -> Lock:
+    async with database.reading() as session:
+        definition = await object_labels.definition(session, lock.definition)
+        places = await locks.places_of(session, lock.definition)
+        named = await locks.holders(session, lock.project, definition=lock.definition)
+    return Lock(
+        definition=definition,
+        places=[LockPlace.model_validate(one.row.model_dump(exclude={"id"}) | {"kind": one.kind, "id": one.place}) for one in places],
+        cleared=[ClearedHolder.model_validate(row) for row in named if row.role == "cleared"],
+        upkeep=[LockHolder.model_validate(row) for row in named if row.role == "upkeep"],
+    )
+
+
+@management_router.get("/{project_id}/locks/{name}", response_model_exclude_none=True)
+async def describe_lock(*, project_id: ProjectId, name: LockName, context: AuthzContextDep, database: DatabaseDep) -> Lock:
+    """Where the lock lies, whom it lets in, and the accounts it names for upkeep.
+
+    Requires `can_read_clearances` on the lock, which the project's lock managers hold; open to the identity that applies
+    git's declaration too. A lock manager who finds no such lock is answered 404, and anyone else 403 either way.
+    """
+    return await _shown(database, await _opened(context, database, project=project_id, name=name, verb="can_read_clearances"))
+
+
+async def _spot(resolver: Resolver, project: str, body: LockPlaceRequest, *, must_stand: bool) -> locks.Spot:
+    """The place `body` names in the project.
+
+    Raises:
+        InvalidInputError: It names the root or a whole warehouse, or too few segments for a table.
+        NamespaceNotFoundError: No such namespace in the project, where `must_stand`.
+        TableNotFoundError: No such table in the project.
+    """
+    segments = parse_identifier(body.id)
+    if len(segments) < _FEWEST_SEGMENTS[body.kind]:
+        raise InvalidInputError(f"{body.id!r} names no {body.kind} inside a warehouse: a lock lies on a namespace or a table there, never on a whole warehouse")
+    absent = (TableNotFoundError if body.kind == "table" else NamespaceNotFoundError)(f"{body.kind} not found: {body.id}")
+    if await resolver.project_of(segments[0]) != project:
+        raise absent
+    if body.kind == "table":
+        if (table := await resolver.table_uuid(segments)) is None:
+            raise absent
+        return locks.Spot(warehouse=segments[0], table_uuid=uuid.UUID(table))
+    if must_stand and await resolver.namespace_uuid(segments) is None:
+        raise absent
+    return locks.Spot(warehouse=segments[0], namespace=fga_ids.canonical_object_id(segments))
+
+
+@management_router.put("/{project_id}/locks/{name}/places", response_model_exclude_none=True)
+async def place_lock(
+    *,
+    project_id: ProjectId,
+    name: LockName,
+    body: LockPlaceRequest,
+    context: AuthzContextDep,
+    database: DatabaseDep,
+    resolver: ResolverDep,
+    control: ControlEmitterDep,
+) -> Lock:
+    """Lock a namespace with everything beneath it, or a table, and answer the lock.
+
+    Requires `can_place` on the lock. From the answer on, whoever the lock does not let in is refused there, whatever
+    grants they hold. A request that stops before its answer is finished within a minute. Placing a lock where it lies
+    changes nothing.
+
+    Refused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)
+    while the lock is being lifted from there, or when the project has no lock manager, who alone could lift it.
+    """
+    lock = await _opened(context, database, project=project_id, name=name, verb="can_place")
+    settling = settling_of(context, database, control)
+    spot = await _spot(resolver, project_id, body, must_stand=True)
+    async with changing(context, database, project=project_id, obj=lock.obj) as session:
+        await locks.hold_lock(session, lock.definition)
+        row_id = await locks.place(session, lock.definition, spot, project=project_id, asked=lock.asked)
+    _require_it_stands(await lock_steps.settle_place(settling, resolver, row_id))
+    return await _shown(database, lock)
+
+
+@management_router.delete("/{project_id}/locks/{name}/places", response_model_exclude_none=True)
+async def lift_lock(
+    *,
+    project_id: ProjectId,
+    name: LockName,
+    body: LockPlaceRequest,
+    context: AuthzContextDep,
+    database: DatabaseDep,
+    resolver: ResolverDep,
+    control: ControlEmitterDep,
+) -> Lock:
+    """Lift the lock from a namespace or a table, and answer the lock.
+
+    Requires `can_lift` on the lock. Lifting it from where it does not lie changes nothing. The lock can be lifted from the
+    name of a namespace that was dropped. A table in the trash has no name: restore it first.
+
+    Refused with 403 for a place that git declares, which its identity alone lifts.
+    """
+    lock = await _opened(context, database, project=project_id, name=name, verb="can_lift")
+    settling = settling_of(context, database, control)
+    spot = await _spot(resolver, project_id, body, must_stand=False)
+    async with changing(context, database, project=project_id, obj=lock.obj) as session:
+        row_id = await locks.lift(session, lock.definition, spot, asked=lock.asked)
+    if row_id is not None:
+        await lock_steps.settle_place(settling, resolver, row_id)
+    return await _shown(database, lock)
+
+
+_NAMES: Final[frozendict[Literal["cleared", "upkeep"], LockVerb]] = frozendict({"cleared": "can_clear", "upkeep": "can_name_upkeep"})
+
+
+@management_router.put("/{project_id}/locks/{name}/holders", response_model_exclude_none=True)
+async def add_lock_holder(
+    *, project_id: ProjectId, name: LockName, body: LockHolderRequest, context: AuthzContextDep, database: DatabaseDep, control: ControlEmitterDep
+) -> Lock:
+    """Let a principal past the lock, or name a machine account for the upkeep of the files, and answer the lock.
+
+    Requires `can_clear` or `can_name_upkeep` on the lock. A clearance gives no right of its own: whoever holds one still
+    needs a grant. Naming somebody again with another `ends_at` moves the end.
+
+    Refused with 400 for a role, for an `ends_at` gone by, and for a person or an `ends_at` under `upkeep`; and with 409
+    (code 14) for a principal that was offboarded or is being removed.
+    """
+    lock = await _opened(context, database, project=project_id, name=name, verb=_NAMES[body.role])
+    settling = settling_of(context, database, control)
+    _require_it_may_hold(body)
+    fga_ids.require_a_named_issuer(fga_ids.user_object(body.principal), context.settings.named_idp_ids)
+    holding = locks.Holding(project=project_id, role=body.role, principal=body.principal, definition=lock.definition)
+    async with changing(context, database, project=project_id, obj=lock.obj) as session:
+        await locks.hold_lock(session, lock.definition)
+        row_id = await locks.let_in(session, holding, asked=lock.asked, ends_at=body.ends_at)
+    _require_it_stands(await lock_steps.settle_holder(settling, row_id))
+    return await _shown(database, lock)
+
+
+def _require_it_may_hold(body: LockHolderRequest) -> None:
+    if body.role == "upkeep":
+        if not Principal.parse(body.principal).is_machine:
+            raise InvalidInputError(f"{body.principal} is a person: only a machine account tends the files. Clear a person instead")
+        if body.ends_at is not None:
+            raise InvalidInputError("an upkeep account has no end: remove it when its work is over")
+    elif body.ends_at is not None and body.ends_at <= datetime.now(UTC):
+        raise InvalidInputError("'ends_at' has gone by")
+
+
+@management_router.delete("/{project_id}/locks/{name}/holders", response_model_exclude_none=True)
+async def remove_lock_holder(
+    *, project_id: ProjectId, name: LockName, body: LockHolderName, context: AuthzContextDep, database: DatabaseDep, control: ControlEmitterDep
+) -> Lock:
+    """Take a clearance back, or name an account for upkeep no longer, and answer the lock.
+
+    Requires `can_clear` or `can_name_upkeep` on the lock. The lock refuses the principal's next request. A credential for
+    the files that an upkeep account already holds works until it expires. Removing somebody the lock does not name changes
+    nothing.
+    """
+    lock = await _opened(context, database, project=project_id, name=name, verb=_NAMES[body.role])
+    settling = settling_of(context, database, control)
+    holding = locks.Holding(project=project_id, role=body.role, principal=body.principal, definition=lock.definition)
+    async with changing(context, database, project=project_id, obj=lock.obj) as session:
+        row_id = await locks.let_go(session, holding, asked=lock.asked)
+    if row_id is not None:
+        await lock_steps.settle_holder(settling, row_id)
+    return await _shown(database, lock)

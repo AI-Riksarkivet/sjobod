@@ -80,6 +80,9 @@ type ControlAction = Literal[
     "table_unlabelled",
     "namespace_labelled",
     "namespace_unlabelled",
+    # `object_id` is the lock's definition; `extra` names its `project` and `name`, and the `kind` and `place` it lies on.
+    "lock_placed",
+    "lock_lifted",
     # `extra.version` is the contract's own version.
     "table_contract_set",
     "table_contract_deleted",
@@ -188,6 +191,8 @@ def control_signer_role(action: ControlAction) -> ControlSigner:
             | "table_unlabelled"
             | "namespace_labelled"
             | "namespace_unlabelled"
+            | "lock_placed"
+            | "lock_lifted"
             | "table_contract_set"
             | "table_contract_deleted"
         ):

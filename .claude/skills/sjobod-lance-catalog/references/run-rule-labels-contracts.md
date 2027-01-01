@@ -111,6 +111,25 @@ the definition's delete and the project's delete each delete them by cascade.
 The listing is a keyset read of the project's own rows (`labels_listing`) through `visible_pages.judged_rows`. No door
 reads a label to decide. Pinned by `tests/integration/test_a_project_defines_labels_its_owners_attach.py`.
 
+## A lock is a label that takes rights away
+
+A definition with `locked` is a lock (ADR 0245, revision 0053). `locked` is part of the key that `labels`, `lock_places` and
+`lock_holders` name a definition by, so the database refuses to attach a lock as a label and to place a label that is none.
+OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say what it should hold.
+
+- **Two steps.** `catalog.services.locks` writes the row in a state that owes a step (`locking`, `unlocking`, `adding`,
+  `removing`), and `catalog.api.lock_steps` writes OpenFGA and settles the row, its event in the same transaction. The door
+  answers after both. `catalog-owed-steps` takes a step older than 30 s and ends each clearance whose time is up.
+- **The switch first.** A lock without its `everyone` tuple refuses nobody, so `switch_on` writes it with the definition, and
+  each place writes it again with its edges.
+- **Order.** Every change takes the project's advisory lock (`hold_project`), because a place and the removal of the last
+  manager write different rows. A place holds the warehouse's row, and a warehouse's delete looks for places once it has marked it.
+- **No other door.** The tuple door refuses the relations `lock`, `lock_manager` and `source` and every `lock:` object.
+- **Offboarding is never refused** for a lock: it marks the principal's rows before it revokes, and answers
+  `projects_without_lock_manager`.
+
+Pinned by `services/catalog/tests/test_a_project_locks_what_it_holds.py`.
+
 ## A table's data contract
 
 A table's data contract is checked on every commit, and nowhere else (ADR 0212). A table's modifier sets an ODCS v3

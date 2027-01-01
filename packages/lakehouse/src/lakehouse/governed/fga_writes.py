@@ -66,6 +66,8 @@ TupleOrigin = Literal[
     # A change of the authorization model (`lakehouse.governed.auth.tuple_migrations`).
     "tuple_migration",
     "lifecycle_delete",
+    # A lock was defined, placed or lifted, or somebody was let in, named for upkeep or made its manager.
+    "lock",
 ]
 
 

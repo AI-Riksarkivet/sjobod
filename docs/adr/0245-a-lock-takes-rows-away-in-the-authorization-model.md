@@ -114,8 +114,10 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
   A released source whose edges stand still counts as a link. Ten locks in place of one change nothing. ListObjects of
   `can_read_data` still listed every table of chains of 20 links.
 - **A pod of the release before asks its own model**, in which there are no locks, and gives the rows. So no lock may be written
-  before the last such pod is gone, and going back to that release would open every lock. The migration that makes the table of
-  the recorded places, still to be built, raises the schema's floor, so an older image refuses to start.
+  before the last such pod is gone, and going back to that release would open every lock. Revision 0053, which makes the
+  table of the recorded places, raises the schema's floor, so an older image refuses to start. A pod that runs already is not
+  stopped by it, and no door checks for one: the first lock is placed after the rollout has ended (`docs/OPERATORS.md` §9).
+- **What a door has answered holds.** A request that stops before its answer is finished within a minute.
 - Asked about `role:<id>#assignee`, OpenFGA matches no `user:*` and says yes. The access doors ask about a member who holds nothing
   else instead, which answers rightly. A new door that takes a userset must do the same.
 - **A relation followed `from parent` must stand on every type a parent can be.** Where one lacks it, OpenFGA's language

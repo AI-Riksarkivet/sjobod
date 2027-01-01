@@ -229,6 +229,17 @@ _DOORS: list[_Door] = [
         method="POST", route="/management/v1/projects/{id}/labels/define", params={"id": PROJECT}, body={"name": "pii", "scope": ["table"], "kind": "marker"}
     ),
     _Refusing(method="POST", route="/management/v1/projects/{id}/labels/{name}/delete", params={"id": PROJECT, "name": "pii"}),
+    _Refusing(method="GET", route="/management/v1/projects/{project_id}/lock-managers", params={"project_id": PROJECT}),
+    _Refusing(method="PUT", route="/management/v1/projects/{project_id}/lock-managers", params={"project_id": PROJECT}, body={"principal": "dex~alice"}),
+    _Refusing(method="DELETE", route="/management/v1/projects/{project_id}/lock-managers", params={"project_id": PROJECT}, body={"principal": "dex~alice"}),
+    _Refusing(method="GET", route="/management/v1/projects/{project_id}/locks/{name}", params={"project_id": PROJECT, "name": "pii"}),
+    *(
+        _Refusing(
+            method=method, route=f"/management/v1/projects/{{project_id}}/locks/{{name}}/{door}", params={"project_id": PROJECT, "name": "pii"}, body=body
+        )
+        for method in ("PUT", "DELETE")
+        for door, body in (("places", {"kind": "namespace", "id": f"{WAREHOUSE}$a"}), ("holders", {"role": "cleared", "principal": "dex~alice"}))
+    ),
     # A warehouse's doors.
     _Refusing(method="POST", route="/management/v1/warehouses", body={"id": "wh-rival", "project": PROJECT}),
     _Refusing(method="GET", route="/management/v1/warehouses/{warehouse_id}", params={"warehouse_id": WAREHOUSE}),

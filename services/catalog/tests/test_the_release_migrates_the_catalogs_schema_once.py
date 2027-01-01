@@ -94,22 +94,22 @@ def test_two_migrations_at_once_leave_the_schema_at_head(
     with psycopg.connect(catalog_database.url) as superuser:
         floor = superuser.execute("SELECT serves_from FROM sjobod.schema_floor").fetchall()
     assert ([(run.returncode, out) for run, (out, _) in zip(runs, answers, strict=True)], floor) == (
-        [(0, "the catalog's database schema is at revision 0052\n"), (0, "the catalog's database schema is at revision 0052\n")],
-        [("0032",)],
+        [(0, "the catalog's database schema is at revision 0053\n"), (0, "the catalog's database schema is at revision 0053\n")],
+        [("0053",)],
     ), [err for _, err in answers]
 
 
 @pytest.mark.parametrize(
     ("staging", "floor", "answer"),
     [
-        pytest.param(_NEWER_RELEASE + "'0052'", "0052", (0, "the catalog's database schema is at revision 9999\n", ""), id="its-floor-at-this-images-head"),
+        pytest.param(_NEWER_RELEASE + "'0053'", "0053", (0, "the catalog's database schema is at revision 9999\n", ""), id="its-floor-at-this-images-head"),
         pytest.param(
             _NEWER_RELEASE + "'9998'",
             "9998",
             (
                 1,
                 "",
-                "the catalog's database schema is at revision 9999, which this image does not know (its newest is 0052), and serves "
+                "the catalog's database schema is at revision 9999, which this image does not know (its newest is 0053), and serves "
                 "images from revision 9998 on: a newer release migrated this database past what this image is right for; run a "
                 "release at least as new as that revision\n",
             ),
@@ -248,9 +248,9 @@ def _stop_once_waiting(watcher: psycopg.Connection, migrator: IssuedCredential) 
 @pytest.mark.parametrize(
     ("revision", "declared", "refusal"),
     [
-        pytest.param("0033", 33, "revision 0033 declares serves_from as a int, not a revision id", id="not-a-revision-id"),
-        pytest.param("0032", "0033", "revision 0032 declares serves_from = '0033', which is not a revision at or below it", id="above-its-revision"),
-        pytest.param("0033", "0031", "revision 0033 declares serves_from = '0031', below the floor 0032 the schema records", id="below-the-recorded-floor"),
+        pytest.param("0054", 54, "revision 0054 declares serves_from as a int, not a revision id", id="not-a-revision-id"),
+        pytest.param("0053", "0054", "revision 0053 declares serves_from = '0054', which is not a revision at or below it", id="above-its-revision"),
+        pytest.param("0053", "0052", "revision 0053 declares serves_from = '0052', below the floor 0053 the schema records", id="below-the-recorded-floor"),
     ],
 )
 def test_a_floor_the_schema_cannot_take_refuses_the_migration_and_records_nothing(
@@ -266,4 +266,4 @@ def test_a_floor_the_schema_cannot_take_refuses_the_migration_and_records_nothin
         engine.dispose()
 
     with psycopg.connect(catalog_database.url) as superuser:
-        assert superuser.execute("SELECT serves_from FROM sjobod.schema_floor").fetchall() == [("0032",)]
+        assert superuser.execute("SELECT serves_from FROM sjobod.schema_floor").fetchall() == [("0053",)]

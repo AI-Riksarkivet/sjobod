@@ -1,7 +1,8 @@
 """The endpoints of the labels a project defines and of their attachment to its tables and namespaces (ADR 0211).
 
-A label authorizes nothing. The router authorizes the table and namespace endpoints but not the project ones, so each
-project endpoint checks its caller itself.
+A label authorizes nothing. A lock is defined and deleted here too, and placed at `catalog.api.v1.endpoints.locks`.
+The router authorizes the table and namespace endpoints but not the project ones, so each project endpoint checks its
+caller itself.
 """
 
 import logging
@@ -10,12 +11,14 @@ from typing import Annotated, Final, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query
-from lance_namespace import InvalidInputError, LanceNamespace, PermissionDeniedError
+from lance_namespace import InvalidInputError, LanceNamespace, PermissionDeniedError, ServiceUnavailableError
 
+from catalog.api import declared, lock_steps
 from catalog.api.authz import decisions, door_gates, hierarchy, objects, visible_pages
 from catalog.api.authz.context import AuthzContextDep
 from catalog.api.dependencies import ControlEmitterDep, DatabaseDep, NamespaceDep, ResolvedTableDep, Resolver, ResolverDep
 from catalog.api.security import Caller, CurrentToken, actor_of
+from catalog.api.v1.endpoints import locks as lock_doors
 from catalog.core.identifiers import parse_identifier
 from catalog.core.not_found import ProjectNotFoundError
 from catalog.schemas import (
@@ -23,17 +26,21 @@ from catalog.schemas import (
     LabelDefinitionRequest,
     LabelledObjectsResponse,
     LabelScope,
+    LockOnObject,
     ObjectLabelsResponse,
     RemoveLabelRequest,
     SetLabelRequest,
 )
-from catalog.services import object_labels
+from catalog.services import locks, object_labels
 from catalog.services import projects as project_registry
 from catalog.services.owed_control import CatalogControl, owe_control
 from lakehouse.database import Database
 from lakehouse.events.control_events import CatalogControlEvent, ControlAction
 from lakehouse.governed import fga_ids
+from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
+from lakehouse.governed.door_caller import caller_subject
 from lakehouse.naming import CONTROL_ID_RE
+from lakehouse.process.log_handler import said
 
 
 log = logging.getLogger(__name__)
@@ -70,12 +77,25 @@ async def _project_of(resolver: Resolver, segments: Sequence[str]) -> str:
 
 
 async def _describe(database: Database, resolver: Resolver, *, kind: LabelScope, segments: Sequence[str], uuid: str) -> ObjectLabelsResponse:
-    """The object's labels, and the labels its project defines for its kind."""
+    """The object's labels, the labels its project defines for its kind, and the locks on it and above it."""
     project = await _project_of(resolver, segments)
+    canonical = fga_ids.canonical_object_id(list(segments))
     async with database.reading() as session:
         carried = (await object_labels.labels_of(session, project, [UUID(uuid)])).get(UUID(uuid), object_labels.Carried())
         defined = await object_labels.definitions(session, project)
-    return carried.answer(kind, id=fga_ids.canonical_object_id(list(segments)), uuid=uuid, available=[d for d in defined if kind in d.scope])
+        lying = await locks.lying_on(session, segments, table_uuid=UUID(uuid) if kind == "table" else None)
+    return carried.answer(
+        kind,
+        id=canonical,
+        uuid=uuid,
+        available=[d for d in defined if kind in d.scope and not d.locked],
+        locks=[
+            LockOnObject(
+                name=one.lock, uuid=str(one.row.definition), lies="own" if kind == one.kind and one.place == canonical else "above", state=one.row.state
+            )
+            for one in lying
+        ],
+    )
 
 
 async def _set(
@@ -264,14 +284,19 @@ async def _registered(database: Database, project: str) -> str:
     return project
 
 
-async def _project_opened_by(id: str, context: AuthzContextDep, database: DatabaseDep, *, relation: Literal["member", "can_get_metadata"]) -> str:
-    """The project's id, for whoever holds `relation` on it and for an estate admin.
+async def _project_opened_by(
+    id: str, context: AuthzContextDep, database: DatabaseDep, *relations: Literal["member", "can_get_metadata", "can_define_lock"]
+) -> str:
+    """The project's id, for whoever holds one of `relations` on it and for an estate admin.
 
     Anyone else is answered 404 as for a missing project, so the answer does not say that the project exists.
     """
     project = _project(id)
     obj = fga_ids.project_object(project)
-    doors = [decisions.Right(relation="can_list_all_projects", obj=context.settings.fga_root_object), decisions.Right(relation=relation, obj=obj)]
+    doors = [
+        decisions.Right(relation="can_list_all_projects", obj=context.settings.fga_root_object),
+        *(decisions.Right(relation=relation, obj=obj) for relation in relations),
+    ]
     try:
         await door_gates.require_any_relation(context, doors=doors, about=obj)
     except PermissionDeniedError as exc:
@@ -279,20 +304,42 @@ async def _project_opened_by(id: str, context: AuthzContextDep, database: Databa
     return await _registered(database, project)
 
 
-async def _administered_project(id: str, context: AuthzContextDep, database: DatabaseDep) -> str:
-    """The project's id, for the project's admin."""
-    project = _project(id)
-    await door_gates.require_relation(context, relation="can_administer", obj=fga_ids.project_object(project))
-    return await _registered(database, project)
+async def _definer(
+    context: AuthzContextDep, database: DatabaseDep, project: str, *, name: str, locked: bool, verb: Literal["can_update", "can_delete"]
+) -> locks.Asked | None:
+    """The caller, if it may define, change or delete the lock `name`; `None` for an ordinary label and the project's admin.
+
+    `locked` is whether the caller asks for a lock. One that stands under the name decides too: the project's admin may not
+    change it, and is refused as anybody else.
+
+    Raises:
+        PermissionDeniedError: The caller may not. It reads the same for a lock and a label.
+    """
+    async with database.reading() as session:
+        standing = await locks.definition_of(session, project, name)
+    of_a_lock = locked or standing is not None
+    if of_a_lock and await declared.declares(context, verb=lock_doors.DECLARES_LOCKS):
+        return locks.Asked(by=caller_subject(context.token), for_git=True)
+    relation, obj = "can_define_lock" if of_a_lock else "can_administer", fga_ids.project_object(project)
+    if standing is not None:
+        relation, obj = verb, locks.lock_object(standing)
+    try:
+        await door_gates.require_relation(context, relation=relation, obj=obj)
+    except PermissionDeniedError:
+        raise PermissionDeniedError(
+            f"you may not change {name!r} in project {project!r}: its admin defines and deletes labels, and its lock managers locks"
+        ) from None
+    return locks.Asked(by=caller_subject(context.token), for_git=False) if of_a_lock else None
 
 
 @projects_router.get("/{id}/labels", response_model_exclude_none=True)
 async def list_label_definitions(*, id: str, context: AuthzContextDep, database: DatabaseDep) -> list[LabelDefinition]:
-    """Every label the project defines, in the order of their names.
+    """Every label and lock the project defines, in the order of their names.
 
-    Open to a member of the project and to whoever may list every project; anyone else is answered 404.
+    Open to a member of the project, to its lock managers and to whoever may list every project; anyone else is answered
+    404.
     """
-    project = await _project_opened_by(id, context, database, relation="member")
+    project = await _project_opened_by(id, context, database, "member", "can_define_lock")
     async with database.reading() as session:
         return await object_labels.definitions(session, project)
 
@@ -310,8 +357,15 @@ async def define_label(
     `renamed_from` names the label to rename to `name`, and the rest of the body is its definition from then on, under the
     same rules. The objects that carry the label keep it. Refused with 404 when the project defines no label of that name,
     and with 409 (code 2) when it defines another one named `name`.
+
+    With `locked`, define or change a lock instead, which requires `can_define_lock` on the project, or `can_update` on the
+    lock that stands. The project's admin holds neither. It lies nowhere until it is placed.
     """
-    project = await _administered_project(id, context, database)
+    project = _project(id)
+    current = object_labels.require_name(body.renamed_from) if body.renamed_from is not None else None
+    by = await _definer(context, database, project, name=current or body.name, locked=body.locked, verb="can_update")
+    settling = lock_doors.settling_of(context, database, control) if by is not None else None
+    await _registered(database, project)
     asked = object_labels.proposed(
         project=project,
         name=body.name,
@@ -320,11 +374,14 @@ async def define_label(
         kind=body.kind,
         allowed_values=body.allowed_values,
         actor=actor_of(context.token),
+        locked=body.locked,
+        managed_by=by.managed_by if by is not None else None,
     )
-    current = object_labels.require_name(body.renamed_from) if body.renamed_from is not None else None
-    async with database.writing() as session:
-        await project_registry.require_held(session, project)
+    async with lock_doors.changing(context, database, project=project, obj=fga_ids.project_object(project)) as session:
         defined, changed = await (object_labels.define(session, asked) if current is None else object_labels.rename(session, asked, current=current))
+        if changed and by is not None and settling is not None:
+            # Before the commit, so that no lock has a row and cannot refuse.
+            await lock_steps.switch_on(settling.client, project, UUID(defined.uuid), by=by.by)
         owed = (
             await owe_control(
                 control,
@@ -333,13 +390,32 @@ async def define_label(
                 object_type="label",
                 object_id=object_labels.label_object(defined.uuid),
                 actor=actor_of(context.token),
-                extra={"project": project, "name": defined.name} | ({"renamed_from": current} if current not in (None, defined.name) else {}),
+                extra=_told(defined) | ({"renamed_from": current} if current not in (None, defined.name) else {}),
             )
             if changed
             else None
         )
     await control.send(owed)
+    if changed and by is not None:
+        _audit_lock(defined, by, change="define" if current in (None, defined.name) else "rename")
     return defined
+
+
+def _told(defined: LabelDefinition) -> dict[str, str | bool]:
+    """What an event says of a label, or of a lock."""
+    return {"project": defined.project, "name": defined.name} | ({"locked": True} if defined.locked else {})
+
+
+def _audit_lock(defined: LabelDefinition, by: locks.Asked, *, change: Literal["define", "rename", "delete"]) -> None:
+    audit(
+        AuditAction.LOCK_CHANGE,
+        AuditOutcome.SUCCESS,
+        subject=by.by,
+        resource=locks.lock_object(UUID(defined.uuid)),
+        change=change,
+        project=defined.project,
+        lock=defined.name,
+    )
 
 
 @projects_router.post("/{id}/labels/{name}/delete", response_model_exclude_none=True)
@@ -349,10 +425,16 @@ async def delete_label_definition(*, id: str, name: str, context: AuthzContextDe
     Requires `can_administer` on the project. Refused with 409 while a table or namespace of the project carries the
     label; the refusal says how many and names up to five. An object in the trash does not count, and has lost the
     label if it is restored later.
+
+    A lock requires `can_delete` on it instead, and is refused with 409 while it lies anywhere, the trash included. Its
+    clearances end with it.
     """
-    project = await _administered_project(id, context, database)
-    async with database.writing() as session:
-        deleted = await object_labels.delete_definition(session, project, name=object_labels.require_name(name))
+    project = _project(id)
+    by = await _definer(context, database, project, name=object_labels.require_name(name), locked=False, verb="can_delete")
+    settling = lock_doors.settling_of(context, database, control) if by is not None else None
+    await _registered(database, project)
+    async with lock_doors.changing(context, database, project=project, obj=fga_ids.project_object(project)) as session:
+        deleted = await object_labels.delete_definition(session, project, name=name, by=by)
         owed = await owe_control(
             control,
             session,
@@ -360,9 +442,16 @@ async def delete_label_definition(*, id: str, name: str, context: AuthzContextDe
             object_type="label",
             object_id=object_labels.label_object(deleted.uuid),
             actor=actor_of(context.token),
-            extra={"project": project, "name": deleted.name},
+            extra=_told(deleted),
         )
     await control.send(owed)
+    if by is not None and settling is not None:
+        _audit_lock(deleted, by, change="delete")
+        try:
+            await lock_steps.end_lock(settling.client, UUID(deleted.uuid), by=by.by)
+        except ServiceUnavailableError as exc:
+            # The lock is deleted and lies nowhere, so what is left of it in OpenFGA gives nobody anything.
+            log.error("deleted_lock_keeps_its_tuples", extra={"lock": deleted.uuid, "error": said(exc)})
     return deleted
 
 
@@ -383,7 +472,7 @@ async def list_labelled_objects(
     trash is not listed. A label the project does not define answers an empty list. A page may be short, or empty, while
     more objects follow: read on while the answer has a `page_token`.
     """
-    project = await _project_opened_by(id, context, database, relation="can_get_metadata")
+    project = await _project_opened_by(id, context, database, "can_get_metadata")
 
     async def fetch(after: str | None, size: int) -> list[tuple[str, ObjectLabelsResponse]]:
         async with database.reading() as session:

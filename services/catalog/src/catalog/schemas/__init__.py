@@ -12,6 +12,7 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, PlainSerialize
 
 from lakehouse.events.control_events import CatalogControlEvent
 from lakehouse.events.owed_rows import EventTopic
+from lakehouse.governed.principal import PrincipalKey
 from lakehouse.lancekit.features import TableFileFormat
 from lakehouse.records.maintenance_due import CompactionDue, IndexDue, MaintenanceJob
 from lakehouse.records.maintenance_outcomes import DeclinedBy, FailedStep, PassOutcomeRecord
@@ -273,6 +274,9 @@ class PrincipalDeleted(BaseModel):
 
     record: PrincipalRecord
     revoked: int
+    #: The projects in which a lock lies and that have no lock manager any more. Their locks keep refusing, and only the
+    #: estate's admin can appoint another manager.
+    projects_without_lock_manager: list[str]
 
 
 class AccessModelResponse(BaseModel):
@@ -908,13 +912,17 @@ class LabelDefinition(BaseModel):
     allowed_values: list[str] | None = None
     defined_by: str | None = None
     defined_at: StoredInstant
+    #: A lock refuses whoever it does not let in, wherever it lies. Nobody attaches it as a label.
+    locked: bool
+    #: `git` where git declares the lock.
+    managed_by: Literal["git"] | None = None
 
 
 class LabelDefinitionRequest(RequestBody):
     """A label to define, or a change to one that is defined.
 
     A label's scope and allowed values can only grow and its kind cannot change, so every label already attached stays
-    valid.
+    valid. A label never becomes a lock, nor a lock a label.
     """
 
     name: str
@@ -927,6 +935,8 @@ class LabelDefinitionRequest(RequestBody):
     kind: LabelKind
     # Bounded because a description of an object's labels carries its project's definitions whole.
     allowed_values: list[str] | None = Field(default=None, max_length=1000)
+    #: Define a lock: a `marker` that applies to tables and namespaces.
+    locked: bool = False
 
 
 class SetLabelRequest(RequestBody):
@@ -950,6 +960,15 @@ class LabelAttachment(BaseModel):
     set_at: AwareDatetime
 
 
+class LockOnObject(BaseModel):
+    """A lock that lies on an object, or on a namespace above it."""
+
+    name: str
+    uuid: str
+    lies: Literal["own", "above"]
+    state: Literal["locking", "locked", "unlocking"]
+
+
 class ObjectLabelsResponse(BaseModel):
     """The labels a table or namespace carries, each with its value (null for a marker)."""
 
@@ -961,6 +980,90 @@ class ObjectLabelsResponse(BaseModel):
     attachments: dict[str, LabelAttachment]
     #: The labels that may be attached to this kind of object, answered when one object is described.
     available: list[LabelDefinition] | None = None
+    #: The locks on the object and above it, answered when one object is described.
+    locks: list[LockOnObject] | None = None
+
+
+class LockHolder(BaseModel):
+    """A principal that manages a project's locks, that one lock lets in, or that it names for upkeep."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    principal: str
+    #: `held` stands. `adding` and `removing` are not finished yet; the catalog finishes them within a minute.
+    state: Literal["adding", "held", "removing"]
+    changed_by: str
+    changed_at: StoredInstant
+    #: `git` where git declares it.
+    managed_by: Literal["git"] | None = None
+
+
+class ClearedHolder(LockHolder):
+    """A principal that a lock lets in."""
+
+    #: When the lock stops letting them in. Absent for a clearance with no end.
+    ends_at: StoredInstant | None = None
+
+
+class LockPlace(BaseModel):
+    """A namespace or table a lock lies on. On a namespace it covers everything beneath."""
+
+    kind: LabelScope
+    #: The name. A table in the trash goes by its last one.
+    id: str
+    #: `locked` stands. `locking` and `unlocking` are not finished yet; the catalog finishes them within a minute.
+    state: Literal["locking", "locked", "unlocking"]
+    changed_by: str
+    changed_at: StoredInstant
+    #: `git` where git declares it.
+    managed_by: Literal["git"] | None = None
+
+
+class Lock(BaseModel):
+    """One lock of a project: where it lies, and whom it lets in."""
+
+    definition: LabelDefinition
+    places: list[LockPlace]
+    cleared: list[ClearedHolder]
+    #: The machine accounts that tend the files of the locked tables.
+    upkeep: list[LockHolder]
+
+
+class LockPlaceRequest(RequestBody):
+    """A namespace or table to lock, or to lift the lock from."""
+
+    kind: LabelScope
+    #: Its name, the warehouse first. A whole warehouse cannot be locked.
+    id: str
+
+
+class LockHolderName(RequestBody):
+    """Somebody one lock names."""
+
+    #: `cleared` is let in. `upkeep` is a machine account that tends the files, and reads no rows through the catalog by it.
+    role: Literal["cleared", "upkeep"]
+    #: A person or an account, never a role.
+    principal: PrincipalKey
+
+
+class LockHolderRequest(LockHolderName):
+    """Somebody a lock is to let in, or to name for upkeep."""
+
+    #: When the lock stops letting them in. Only a clearance can end.
+    ends_at: AwareDatetime | None = None
+
+
+class LockManager(RequestBody):
+    """Somebody to appoint as a manager of the project's locks, or to take away."""
+
+    principal: PrincipalKey
+
+
+class LockManagers(BaseModel):
+    """Who places and lifts a project's locks and decides whom they let in."""
+
+    project: str
+    managers: list[LockHolder]
 
 
 class ContractResponse(BaseModel):

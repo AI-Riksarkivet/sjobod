@@ -20,8 +20,10 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     Uuid,
+    false,
     func,
     text,
+    true,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlmodel import Field, SQLModel
@@ -39,14 +41,19 @@ __all__ = [
     "ErasureReleaseRow",
     "HiddenBranchRow",
     "HiddenStep",
+    "HolderRole",
+    "HolderState",
     "IdempotencyKeyRow",
     "IdempotencyState",
     "LabelDefinitionRow",
     "LabelRow",
+    "LockHolderRow",
+    "LockPlaceRow",
     "PermitEnding",
     "PermitKind",
     "PermitObjectRow",
     "PermitRow",
+    "PlaceState",
     "PrincipalProfileRow",
     "PrincipalRow",
     "ProvenanceRow",
@@ -58,6 +65,12 @@ __all__ = [
 ROLE_NAME_IN_PROJECT: Final = "roles_project_name"
 
 _GOVERNED_OBJECT: Final = f"{SCHEMA}.governed_objects.object_uuid"
+
+
+def _of_a_definition(name: str, *, ondelete: str | None = None) -> ForeignKeyConstraint:
+    """The key from a row to its label or lock. `locked` is part of it, so the row cannot name one of the other sort."""
+    defined = [f"{SCHEMA}.label_definitions.{column}" for column in ("id", "project", "locked")]
+    return ForeignKeyConstraint(["definition", "project", "locked"], defined, name=name, ondelete=ondelete)
 
 
 class PrincipalRow(SQLModel, table=True):
@@ -313,7 +326,8 @@ class LabelDefinitionRow(SQLModel, table=True):
     __tablename__ = "label_definitions"
     __table_args__ = (
         UniqueConstraint("project", "name", name="label_definitions_name"),
-        UniqueConstraint("id", "project", name="label_definitions_of_project"),
+        # What a label, a lock's place and its holder name their definition by, so none names one of the other sort.
+        UniqueConstraint("id", "project", "locked", name="label_definitions_by_lock"),
         {"schema": SCHEMA},
     )
 
@@ -324,8 +338,82 @@ class LabelDefinitionRow(SQLModel, table=True):
     scope: list[str] = Field(sa_column=Column(ARRAY(Text(collation="C")), nullable=False))
     kind: str = Field(sa_column=Column(Text, nullable=False))
     allowed_values: list[str] | None = Field(default=None, sa_column=Column(ARRAY(Text), nullable=True))
+    #: Whether it is a lock. Set at the definition and never changed.
+    locked: bool = Field(default=False, sa_column=Column(Boolean, nullable=False, server_default=false()))
+    #: `git` where git declares the lock. Always `None` for a label.
+    managed_by: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
     defined_by: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
     defined_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=False, server_default=text("clock_timestamp()")))
+
+
+#: The step of a change of a lock: `locking` and `unlocking` are owed to OpenFGA, and `locked` stands there.
+type PlaceState = Literal["locking", "locked", "unlocking"]
+
+type HolderRole = Literal["manager", "cleared", "upkeep"]
+type HolderState = Literal["adding", "held", "removing"]
+
+
+class LockPlaceRow(SQLModel, table=True):
+    """One namespace or table a lock lies on. A namespace is kept by its name, a table by its uuid."""
+
+    __tablename__ = "lock_places"
+    __table_args__ = (
+        _of_a_definition("lock_places_definition"),
+        ForeignKeyConstraint(["warehouse", "project"], [f"{SCHEMA}.warehouses.id", f"{SCHEMA}.warehouses.project"], name="lock_places_warehouse"),
+        UniqueConstraint("definition", "namespace", name="lock_places_namespace_once"),
+        UniqueConstraint("definition", "table_uuid", name="lock_places_table_once"),
+        Index("lock_places_by_warehouse", "warehouse"),
+        Index("lock_places_by_table", "table_uuid", postgresql_where=text("table_uuid IS NOT NULL")),
+        Index("lock_places_unsettled", "changed_at", postgresql_where=text("state <> 'locked'")),
+        {"schema": SCHEMA},
+    )
+
+    id: uuid.UUID = Field(sa_column=Column(Uuid, primary_key=True))
+    definition: uuid.UUID = Field(sa_column=Column(Uuid, nullable=False))
+    project: str = Field(sa_column=Column(Text(collation="C"), nullable=False))
+    locked: bool = Field(default=True, sa_column=Column(Boolean, nullable=False, server_default=true()))
+    warehouse: str = Field(sa_column=Column(Text(collation="C"), nullable=False))
+    #: The canonical name, its warehouse first.
+    namespace: str | None = Field(default=None, sa_column=Column(Text(collation="C"), nullable=True))
+    table_uuid: uuid.UUID | None = Field(
+        default=None, sa_column=Column(Uuid, ForeignKey(_GOVERNED_OBJECT, name="lock_places_table", ondelete="CASCADE"), nullable=True)
+    )
+    state: PlaceState = Field(sa_column=Column(Text, nullable=False))
+    #: The principal who asked for the change last.
+    changed_by: str = Field(sa_column=Column(Text, nullable=False))
+    changed_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=False, server_default=text("clock_timestamp()")))
+    managed_by: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+
+
+class LockHolderRow(SQLModel, table=True):
+    """One principal a lock lets in, one account it names for upkeep, or one manager of every lock of a project."""
+
+    __tablename__ = "lock_holders"
+    __table_args__ = (
+        _of_a_definition("lock_holders_definition", ondelete="CASCADE"),
+        UniqueConstraint("project", "definition", "role", "principal", name="lock_holders_once", postgresql_nulls_not_distinct=True),
+        Index("lock_holders_by_principal", "principal"),
+        Index("lock_holders_unsettled", "changed_at", postgresql_where=text("state <> 'held'")),
+        Index("lock_holders_ending", "ends_at", postgresql_where=text("ends_at IS NOT NULL")),
+        {"schema": SCHEMA},
+    )
+
+    id: uuid.UUID = Field(sa_column=Column(Uuid, primary_key=True))
+    project: str = Field(
+        sa_column=Column(Text(collation="C"), ForeignKey(f"{SCHEMA}.projects.id", name="lock_holders_project", ondelete="CASCADE"), nullable=False)
+    )
+    #: `None` for a manager, who manages every lock of the project.
+    definition: uuid.UUID | None = Field(default=None, sa_column=Column(Uuid, nullable=True))
+    locked: bool = Field(default=True, sa_column=Column(Boolean, nullable=False, server_default=true()))
+    role: HolderRole = Field(sa_column=Column(Text, nullable=False))
+    #: The principal's key, as `lakehouse.governed.principal` spells it.
+    principal: str = Field(sa_column=Column(Text(collation="C"), nullable=False))
+    ends_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
+    state: HolderState = Field(sa_column=Column(Text, nullable=False))
+    #: The principal who asked for the change last.
+    changed_by: str = Field(sa_column=Column(Text, nullable=False))
+    changed_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=False, server_default=text("clock_timestamp()")))
+    managed_by: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
 
 
 class LabelRow(SQLModel, table=True):
@@ -333,12 +421,7 @@ class LabelRow(SQLModel, table=True):
 
     __tablename__ = "labels"
     __table_args__ = (
-        ForeignKeyConstraint(
-            ["definition", "project"],
-            [f"{SCHEMA}.label_definitions.id", f"{SCHEMA}.label_definitions.project"],
-            name="labels_definition",
-            ondelete="CASCADE",
-        ),
+        _of_a_definition("labels_definition", ondelete="CASCADE"),
         Index("labels_by_definition", "definition"),
         Index("labels_listing", "project", "kind", "object_uuid"),
         {"schema": SCHEMA},
@@ -348,6 +431,8 @@ class LabelRow(SQLModel, table=True):
     definition: uuid.UUID = Field(sa_column=Column(Uuid, primary_key=True))
     #: The project of the definition.
     project: str = Field(sa_column=Column(Text(collation="C"), nullable=False))
+    #: Always false: the table's CHECK keeps a lock from being attached as a label.
+    locked: bool = Field(default=False, sa_column=Column(Boolean, nullable=False, server_default=false()))
     kind: str = Field(sa_column=Column(Text, nullable=False))
     #: `None` for a marker label.
     value: str | None = Field(default=None, sa_column=Column(Text, nullable=True))

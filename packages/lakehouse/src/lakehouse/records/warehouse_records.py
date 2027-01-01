@@ -67,6 +67,8 @@ class WarehouseRow(SQLModel, table=True):
     __tablename__ = "warehouses"
     __table_args__ = (
         UniqueConstraint("bucket", name=WAREHOUSE_BUCKET),
+        # What the place of a project's lock names its warehouse by.
+        UniqueConstraint("id", "project", name="warehouses_of_project"),
         Index("warehouses_by_project", "project"),
         Index("warehouses_listing", "created_at", "id"),
         {"schema": SCHEMA},

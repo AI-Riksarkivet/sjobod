@@ -1029,6 +1029,9 @@ applied together, a new pod waits in its init step for the schema, and the repli
 - A revision two images cannot share says so in its docstring and is deployed inside a read-only window
   (`readOnlyWindow: true`). Revisions `0039` and `0040` are the two, and every published release that has a schema is at
   `0040` or later.
+- Revision `0053` brings locks and raises the floor to itself, so no older image starts on it. A pod of the older release
+  that runs already knows no lock and gives the rows beneath one, and nothing stops it: **place the first lock after the
+  rollout has ended** (`kubectl rollout status` on both of the catalog's Deployments).
 - The upgrade that first brings the rows pods is the exception: until one of them is Ready, the row doors answer 503
   with `Retry-After: 5`, and on a cluster that cannot place them they stay so (`CatalogRowsPodsNotAnswering`).
 - A previous-release pod that restarts during the roll starts when its image carries revision `0033` or later and the

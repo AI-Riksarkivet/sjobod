@@ -70,6 +70,7 @@ class AuditAction(StrEnum):
     ROLE_CREATE = "role_create"
     ROLE_UPDATE = "role_update"
     ROLE_DELETE = "role_delete"
+    LOCK_CHANGE = "lock_change"
     ROLE_ASSIGN = "role_assign"
     ROLE_UNASSIGN = "role_unassign"
     ROLE_OWNER_ADD = "role_owner_add"
@@ -410,6 +411,26 @@ class PrincipalDelete(AuditRecord):
 
     action: Literal[AuditAction.PRINCIPAL_DELETE]
     revoked: Annotated[int, Field(description="How many grants it held.")]
+    projects_without_lock_manager: Annotated[
+        str | None,
+        Field(description="The projects in which a lock lies and whose last lock manager it was, separated by commas. The estate's admin appoints another."),
+    ] = None
+
+
+class LockChange(AuditRecord):
+    """A project's lock was defined, placed or lifted, or somebody was let past it, named for its upkeep or made its manager."""
+
+    action: Literal[AuditAction.LOCK_CHANGE]
+    change: Annotated[
+        Literal["define", "rename", "delete", "place", "lift", "add_holder", "remove_holder"],
+        Field(description="What was done. A holder is a manager, somebody the lock lets in, or an account named for upkeep."),
+    ]
+    project: Annotated[str, Field(description="The project the lock belongs to.")]
+    lock: Annotated[str | None, Field(description="The lock's name. Absent for a manager, who manages every lock of the project.")] = None
+    place: Annotated[str | None, Field(description="The namespace or table the lock was placed on or lifted from.")] = None
+    role: Annotated[Literal["manager", "cleared", "upkeep"] | None, Field(description="What the holder is.")] = None
+    grantee: Grantee | None = None
+    ends_at: Annotated[str | None, Field(description="When the lock stops letting them in, as ISO 8601. Absent where that has no end.")] = None
 
 
 class PrincipalSearch(AuditRecord):

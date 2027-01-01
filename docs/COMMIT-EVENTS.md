@@ -438,6 +438,10 @@ percent-encoded, which `fga_ids.subject_of` decodes, or a userset):
 | `principal_deleted` | the principal the estate admin offboarded: nobody is left to tell, so a notifier erases what it keeps for them. The relay sends it, some 5 to 15 seconds after the offboarding, and after every `permit_ended` owed before it, this offboarding's and earlier ones |
 | `permit_made`, `permit_ended` | the person who gave the permit; `object_id` is `permit:<uuid>` and `extra.account` the machine account it is for. A made one has `extra.ends_at`, an ended one `extra.how` (`person`, `administrator` or `offboarding`). Neither names what the permit covers, and one that runs out is not announced |
 
+`lock_placed` and `lock_lifted` name nobody: `object_id` is the lock, `label:<uuid>`, with its name in `extra.name`, its project in
+`extra.project`, and where it lies in `extra.kind` and `extra.place`. A lock manager, a clearance and an upkeep account are announced
+as `grant_added` and `grant_revoked`, with `ends_at` where a clearance has an end; one whose time runs out is not announced again.
+
 An event's `actor` is who made the change, spelled as `extra.subject` is: the OpenFGA user of the caller the catalog
 authenticated, which every grant naming that caller holds, so an actor, a subject and a grant name one person by one
 string. The doors answer who acted on a record the same way: a trash entry's `dropped_by`, a protection's

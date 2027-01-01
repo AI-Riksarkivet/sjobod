@@ -3,6 +3,9 @@
 A label classifies an object for people, such as `pii` or `domain=finance`. It grants nothing and refuses no write
 (ADR 0211). An object keeps its labels through a rename and in the trash, and they end with its row.
 
+A definition that is `locked` is a lock. It is defined and deleted here, and lies on objects by `catalog.services.locks`,
+never as a label they carry.
+
 A label is attached only while the object has a row. A namespace may have none, so give it one first
 (`catalog.api.authz.hierarchy.hold_a_namespace_row`).
 
@@ -16,7 +19,14 @@ from collections.abc import Collection, Sequence
 from typing import Final
 
 import psycopg
-from lance_namespace import ConcurrentModificationError, InvalidInputError, NamespaceAlreadyExistsError, NamespaceNotEmptyError, TableNotFoundError
+from lance_namespace import (
+    ConcurrentModificationError,
+    InvalidInputError,
+    NamespaceAlreadyExistsError,
+    NamespaceNotEmptyError,
+    PermissionDeniedError,
+    TableNotFoundError,
+)
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import ColumnElement, and_, func, tuple_
 from sqlalchemy import exc as sa_exc
@@ -27,8 +37,9 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from catalog.core.display_text import why_not_displayable
 from catalog.core.not_found import LabelNotFoundError
 from catalog.core.rows import LabelDefinitionRow, LabelRow
-from catalog.schemas import LabelAttachment, LabelDefinition, LabelKind, LabelScope, ObjectLabelsResponse
+from catalog.schemas import LabelAttachment, LabelDefinition, LabelKind, LabelScope, LockOnObject, ObjectLabelsResponse
 from catalog.services import namespace_judgements
+from catalog.services.locks import Asked, places_of, refuse_a_hand
 from lakehouse.naming import PLATFORM_PREFIX
 from lakehouse.records.governed_objects import GovernedObjectRow
 
@@ -40,6 +51,7 @@ __all__ = [
     "Carried",
     "LabelledObject",
     "define",
+    "definition",
     "definitions",
     "delete_definition",
     "detach",
@@ -122,18 +134,22 @@ def proposed(
     kind: LabelKind,
     allowed_values: list[str] | None,
     actor: str | None,
+    locked: bool = False,
+    managed_by: str | None = None,
 ) -> LabelDefinitionRow:
     """Check the definition a caller asks for, without reading the one that stands. Pass the result to `define`.
 
     Raises:
         InvalidInputError: The name, scope, description or allowed values are not valid. Only an `enumerated` label has
-            allowed values, and it needs at least one.
+            allowed values, and it needs at least one. A lock is a `marker` and applies to tables and namespaces.
     """
     require_name(name)
     if description is not None:
         require_displayable(description, what="a label's description")
     if not scope or len(set(scope)) != len(scope):
         raise InvalidInputError("a label's scope names each object kind it applies to once, and at least one")
+    if locked and (kind != "marker" or set(scope) != {"namespace", "table"}):
+        raise InvalidInputError("a lock is a marker and applies to tables and namespaces")
     if kind == "enumerated":
         if not allowed_values or len(set(allowed_values)) != len(allowed_values):
             raise InvalidInputError("an enumerated label names each of its allowed values once, and at least one")
@@ -152,6 +168,8 @@ def proposed(
         kind=kind,
         allowed_values=allowed_values,
         defined_by=actor,
+        locked=locked,
+        managed_by=managed_by,
     )
 
 
@@ -167,19 +185,35 @@ def _shown(row: LabelDefinitionRow) -> LabelDefinition:
             "allowed_values": row.allowed_values,
             "defined_by": row.defined_by,
             "defined_at": row.defined_at,
+            "locked": row.locked,
+            "managed_by": row.managed_by,
         }
     )
 
 
 def _evolution(stored: LabelDefinitionRow, asked: LabelDefinitionRow) -> dict[str, object]:
-    """The columns that `asked` changes; refuses a change that could make a label already attached invalid."""
+    """The columns that `asked` changes; refuses a change that could make a label already attached invalid.
+
+    Raises:
+        InvalidInputError: It is such a change, or it would make a label a lock or a lock a label.
+        PermissionDeniedError: Git declares the lock, and `asked` is not git's.
+    """
+    if asked.locked != stored.locked:
+        raise InvalidInputError(f"{stored.name!r} is {'a lock' if stored.locked else 'a label'} and stays one; define another name")
+    if stored.managed_by is not None and asked.managed_by is None:
+        raise PermissionDeniedError(f"lock {stored.name!r} is declared in git. Change its declaration in git.")
     if asked.kind != stored.kind:
         raise InvalidInputError(f"label {stored.name!r} is {stored.kind}: a label's kind never changes; define another name")
     if dropped := sorted(set(stored.scope) - set(asked.scope)):
         raise InvalidInputError(f"label {stored.name!r} applies to {', '.join(dropped)}: a label's scope only grows")
     if dropped_values := sorted(set(stored.allowed_values or []) - set(asked.allowed_values or [])):
         raise InvalidInputError(f"label {stored.name!r} allows {', '.join(dropped_values)}: a label's allowed values only grow")
-    asked_columns = {"description": asked.description, "scope": asked.scope, "allowed_values": asked.allowed_values}
+    asked_columns = {
+        "description": asked.description,
+        "scope": asked.scope,
+        "allowed_values": asked.allowed_values,
+        "managed_by": asked.managed_by,
+    }
     return {name: value for name, value in asked_columns.items() if getattr(stored, name) != value}
 
 
@@ -243,6 +277,17 @@ async def _definition_row(session: AsyncSession, project: str, name: str, *, for
     return found.first()
 
 
+async def definition(session: AsyncSession, definition_id: uuid.UUID) -> LabelDefinition:
+    """The label or lock of that id.
+
+    Raises:
+        LabelNotFoundError: It was deleted.
+    """
+    if (row := await session.get(LabelDefinitionRow, definition_id)) is None:
+        raise LabelNotFoundError("the label was deleted meanwhile")
+    return _shown(row)
+
+
 async def definitions(session: AsyncSession, project: str) -> list[LabelDefinition]:
     """Every label that `project` defines, ordered by name."""
     found = await session.exec(select(LabelDefinitionRow).where(col(LabelDefinitionRow.project) == project).order_by(col(LabelDefinitionRow.name)))
@@ -297,6 +342,7 @@ async def set_label(
     )
     if (defined_row := held.first()) is None:
         raise InvalidInputError(f"project {project!r} defines no label {name!r}; its admin defines it first")
+    _refuse_a_lock(defined_row)
     defined = _shown(defined_row)
     judged = judged_value(defined, kind=kind, value=value)
     key = uuid.UUID(object_uuid)
@@ -327,6 +373,13 @@ async def set_label(
     return Attached(defined=defined, value=judged, changed=changed.first() is not None)
 
 
+def _refuse_a_lock(defined: LabelDefinitionRow) -> None:
+    if defined.locked:
+        raise InvalidInputError(
+            f"{defined.name!r} is a lock, which only a lock manager places and lifts, at /management/v1/projects/{defined.project}/locks/{defined.name}/places"
+        )
+
+
 def _require_unjudged(kind: LabelScope, owed: str | None, *, object_name: str) -> None:
     """Refuse to write a label while a grant repair has claimed the namespace's row, since it may delete that row."""
     if kind == "namespace" and owed == namespace_judgements.STEP:
@@ -337,13 +390,16 @@ async def detach(session: AsyncSession, *, project: str, kind: LabelScope, objec
     """Remove a label from an object, and answer whether the object carried it.
 
     Raises:
+        InvalidInputError: It is a lock.
         ConcurrentModificationError: A grant repair has claimed the namespace. Retry shortly.
     """
+    if (defined := await _definition_row(session, project, name)) is None:
+        return False
+    _refuse_a_lock(defined)
     held = select(GovernedObjectRow.owed_step).where(col(GovernedObjectRow.object_uuid) == uuid.UUID(object_uuid)).with_for_update(key_share=True)
     _require_unjudged(kind, (await session.exec(held)).first(), object_name=object_name)
-    defined = select(LabelDefinitionRow.id).where(col(LabelDefinitionRow.project) == project, col(LabelDefinitionRow.name) == name).scalar_subquery()
     removed = await session.exec(
-        delete(LabelRow).where(col(LabelRow.object_uuid) == uuid.UUID(object_uuid), col(LabelRow.definition) == defined).returning(col(LabelRow.definition))
+        delete(LabelRow).where(col(LabelRow.object_uuid) == uuid.UUID(object_uuid), col(LabelRow.definition) == defined.id).returning(col(LabelRow.definition))
     )
     return removed.first() is not None
 
@@ -357,9 +413,11 @@ class Carried(BaseModel):
     values: dict[str, str | None] = Field(default_factory=dict)
     attachments: dict[str, LabelAttachment] = Field(default_factory=dict)
 
-    def answer(self, kind: LabelScope, *, id: str, uuid: str, available: list[LabelDefinition] | None = None) -> ObjectLabelsResponse:
+    def answer(
+        self, kind: LabelScope, *, id: str, uuid: str, available: list[LabelDefinition] | None = None, locks: list[LockOnObject] | None = None
+    ) -> ObjectLabelsResponse:
         """The answer that names the object `id`."""
-        return ObjectLabelsResponse(kind=kind, id=id, uuid=uuid, labels=self.values, attachments=self.attachments, available=available)
+        return ObjectLabelsResponse(kind=kind, id=id, uuid=uuid, labels=self.values, attachments=self.attachments, available=available, locks=locks)
 
 
 async def labels_of(session: AsyncSession, project: str, object_uuids: Collection[uuid.UUID]) -> dict[uuid.UUID, Carried]:
@@ -404,17 +462,23 @@ async def _carriers(session: AsyncSession, defined: LabelDefinition) -> list[str
     return [str(name) for name in found.all()]
 
 
-async def delete_definition(session: AsyncSession, project: str, *, name: str) -> LabelDefinition:
-    """Delete a label's definition, and answer it. Objects in the trash lose the label.
+async def delete_definition(session: AsyncSession, project: str, *, name: str, by: Asked | None = None) -> LabelDefinition:
+    """Delete the definition of a label, or with `by` of a lock, and answer it. Objects in the trash lose the label.
 
     Raises:
-        LabelNotFoundError: The project defines no such label.
-        NamespaceNotEmptyError: An object outside the trash carries the label.
+        LabelNotFoundError: The project defines no such label, or no such lock.
+        NamespaceNotEmptyError: An object outside the trash carries the label, or the lock lies somewhere, the trash included.
+        PermissionDeniedError: Git declares the lock, and `by` is not git.
     """
     row = await _definition_row(session, project, name, for_update=True)
-    if row is None:
+    if row is None or row.locked != (by is not None):
         raise LabelNotFoundError(f"label not found: {name}")
     deleted = _shown(row)
+    if by is not None:
+        refuse_a_hand(row.managed_by, by, what=f"lock {name!r}")
+        if places := await places_of(session, row.id):
+            named = ", ".join(one.place for one in places[:_CARRIERS_NAMED])
+            raise NamespaceNotEmptyError(f"lock {name!r} lies in {len(places)} place(s) ({named}); lift it from each first")
     if carried := await _carriers(session, deleted):
         named = ", ".join(carried[:_CARRIERS_NAMED])
         raise NamespaceNotEmptyError(f"label {name!r} is attached to {len(carried)} object(s) ({named}); remove it from each first")

@@ -35,6 +35,7 @@ from catalog.services import (
     declaration,
     delete_runs,
     kept_directories,
+    locks,
     namespace_subtrees,
     protections,
     request_lease,
@@ -258,6 +259,7 @@ async def _start_delete(database: Database, record: WarehouseRecord, *, by: str,
     Raises:
         ConcurrentModificationError: The warehouse changed since it was read, another request is creating or deleting it, or a
             table in it is being renamed.
+        ContainerHoldsError: A lock lies in the warehouse, the trash included.
     """
     attempt = delete_runs.new_attempt()
     async with database.writing() as session, waiting_at_most(session, what=f"warehouse {record.id!r}"):
@@ -270,6 +272,11 @@ async def _start_delete(database: Database, record: WarehouseRecord, *, by: str,
             raise ConcurrentModificationError(
                 f"cannot delete warehouse {record.id!r}: the rename of table {renaming} is unfinished; retry, and if its request stopped, the delete "
                 "goes through after about 15 minutes"
+            )
+        # The locks are named and not their places, whose names a lock may hide from the caller.
+        if lying := await locks.names_in_warehouse(session, record.id):
+            raise hierarchy.ContainerHoldsError(
+                f"cannot delete warehouse {record.id!r}: locks lie in it ({', '.join(lying)}); a lock manager of the project lifts them first", holds=lying
             )
     return DeleteRun(kind="warehouse", object_id=record.id, attempt=attempt, database=database, set_the_mark=record.deleting_by is None)
 

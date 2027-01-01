@@ -88,6 +88,9 @@
       "$ref": "#/$defs/PrincipalDelete"
     },
     {
+      "$ref": "#/$defs/LockChange"
+    },
+    {
       "$ref": "#/$defs/PrincipalSearch"
     },
     {
@@ -2375,6 +2378,108 @@
       "title": "ListProjects",
       "type": "object"
     },
+    "LockChange": {
+      "additionalProperties": false,
+      "description": "A project's lock was defined, placed or lifted, or somebody was let past it, named for its upkeep or made its manager.",
+      "properties": {
+        "audit.format": {
+          "$ref": "#/$defs/AuditFormat",
+          "description": "The version of this format."
+        },
+        "audit.id": {
+          "description": "This record's own id, a UUIDv7: a record delivered twice has it twice.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "audit.outcome": {
+          "$ref": "#/$defs/AuditOutcome",
+          "description": "The verdict, or how the action ended."
+        },
+        "audit.trace_id": {
+          "description": "The W3C trace id of the request, or `-` outside one.",
+          "type": "string"
+        },
+        "audit.route": {
+          "description": "The endpoint's method and path template, or `-` before the request was routed and outside one.",
+          "type": "string"
+        },
+        "audit.subject": {
+          "description": "The principal that acted, empty when nobody was authenticated.",
+          "type": "string"
+        },
+        "audit.resource": {
+          "description": "The object acted on, as its grants name it, empty when the action has none.",
+          "type": "string"
+        },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
+          "type": "string"
+        },
+        "audit.action": {
+          "const": "lock_change",
+          "type": "string"
+        },
+        "audit.change": {
+          "description": "What was done. A holder is a manager, somebody the lock lets in, or an account named for upkeep.",
+          "enum": [
+            "define",
+            "rename",
+            "delete",
+            "place",
+            "lift",
+            "add_holder",
+            "remove_holder"
+          ],
+          "type": "string"
+        },
+        "audit.project": {
+          "description": "The project the lock belongs to.",
+          "type": "string"
+        },
+        "audit.lock": {
+          "description": "The lock's name. Absent for a manager, who manages every lock of the project.",
+          "type": "string"
+        },
+        "audit.place": {
+          "description": "The namespace or table the lock was placed on or lifted from.",
+          "type": "string"
+        },
+        "audit.role": {
+          "description": "What the holder is.",
+          "enum": [
+            "manager",
+            "cleared",
+            "upkeep"
+          ],
+          "type": "string"
+        },
+        "audit.grantee": {
+          "$ref": "#/$defs/Grantee"
+        },
+        "audit.ends_at": {
+          "description": "When the lock stops letting them in, as ISO 8601. Absent where that has no end.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "audit.format",
+        "audit.id",
+        "audit.outcome",
+        "audit.trace_id",
+        "audit.route",
+        "audit.subject",
+        "audit.resource",
+        "audit.action",
+        "audit.change",
+        "audit.project"
+      ],
+      "title": "LockChange",
+      "type": "object"
+    },
     "ManagedAccessSet": {
       "additionalProperties": false,
       "description": "Managed access was switched on a warehouse or a namespace.",
@@ -2640,6 +2745,10 @@
         "audit.revoked": {
           "description": "How many grants it held.",
           "type": "integer"
+        },
+        "audit.projects_without_lock_manager": {
+          "description": "The projects in which a lock lies and whose last lock manager it was, separated by commas. The estate's admin appoints another.",
+          "type": "string"
         }
       },
       "required": [

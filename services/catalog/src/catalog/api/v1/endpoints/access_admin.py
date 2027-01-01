@@ -24,7 +24,7 @@ from lance_namespace import (
 from openfga_sdk import OpenFgaClient
 from pydantic import BaseModel, ConfigDict
 
-from catalog.api import announcing, permit_endings
+from catalog.api import announcing, lock_steps, permit_endings
 from catalog.api.announcing import Announcer, AnnouncerDep
 from catalog.api.authz import decisions, door_gates, grant_authority, raw_tuples, userset_members
 from catalog.api.authz.context import AuthzContextDep
@@ -53,7 +53,7 @@ from catalog.schemas import (
     PrincipalRecord,
     TupleCondition,
 )
-from catalog.services import declaration, object_names, permits, principals, roles, subject_tuples
+from catalog.services import declaration, locks, object_names, permits, principals, roles, row_locks, subject_tuples
 from catalog.services.announcement_intents import Announcement, ControlMessage, PrincipalRecorded
 from catalog.services.row_holds import GrantedTuple, HeldRow, standing_while_granted
 from lakehouse.database import Database
@@ -469,6 +469,23 @@ def _refuse_bookkeeping(body: AccessTuple, token: Caller | None) -> None:
         raise PermissionDeniedError(f"{body.relation!r} is the catalog's bookkeeping, not written or deleted at a door")
 
 
+#: The relations that hold a project's locks, beside every one on a lock itself.
+_OF_LOCKS: Final = frozenset({"lock", "lock_manager", "source"})
+
+
+def _refuse_a_lock(body: AccessTuple, token: Caller | None) -> None:
+    """Refuse a change of a lock, audited as a denial: its doors keep a row of each, which a tuple written here would lack.
+
+    Raises:
+        PermissionDeniedError: The tuple is one a lock is made of.
+    """
+    if body.relation in _OF_LOCKS or body.object.startswith("lock:"):
+        _audit_refusal(body, token, reason="held_by_a_lock")
+        raise PermissionDeniedError(
+            f"{body.relation!r} on {body.object!r} belongs to a lock. Change it at /management/v1/projects/<project>/locks/<name> or /lock-managers"
+        )
+
+
 @management_router.post("/tuples")
 async def write_access_tuple(
     *,
@@ -492,10 +509,12 @@ async def write_access_tuple(
     a warehouse to a project it is not in, and for a role nested in itself or in a chain of more than 10 roles. Refused with 404 when
     the `object` does not exist, and with 400 when the `user` is a role that does not exist; with 409 when the project or
     warehouse is being deleted; and with 403 for the relations `tuple_migration` and `admin_revision`, which the catalog keeps
-    for itself, and for the estate role `operator`, which only git may name.
+    for itself, for the estate role `operator`, which only git may name, and for whatever a lock is made of, which the
+    project's lock endpoints change.
     """
     _refuse_the_role_git_names(body, settings, token)
     _refuse_bookkeeping(body, token)
+    _refuse_a_lock(body, token)
     fga_ids.require_a_named_issuer(_qualified_subject(body.user), settings.named_idp_ids)
     tup = _validated_write_tuple(body.model_copy(update={"object": await _held_object(resolver, body.object)}), evaluated=True)
     await raw_tuples.refuse_a_write(client, resolver, tup, named=_name_segments(body.object))
@@ -522,9 +541,10 @@ async def delete_access_tuple(
 
     Refused with 400 for a type or relation the model does not define or that no tuple can name, 404 when the table or
     namespace named does not exist, and 403 for the relations `tuple_migration` and `admin_revision`, which the catalog keeps
-    for itself.
+    for itself and for whatever a lock is made of, which the project's lock endpoints change.
     """
     _refuse_bookkeeping(body, token)
+    _refuse_a_lock(body, token)
     held = AccessTuple(user=body.user, relation=body.relation, object=await _held_object(resolver, body.object), condition=body.condition)
     granted = GrantedTuple(client=client, tuple=_validated_write_tuple(held, evaluated=False), actor=caller_subject(token))
     name = await _name_to_announce(settings, body.object, held.object, database=database)
@@ -842,6 +862,10 @@ async def delete_principal(
     what was granted since and keeps the first deletion's record; one that finds nothing to revoke is not announced again.
     Every permit the principal gave or was given ends, and it can neither give nor be given another.
 
+    No lock holds somebody back who leaves, not even one that git declares or that they were the last to manage. The locks
+    keep refusing, and `projects_without_lock_manager` names the projects in which one lies and nobody manages it now:
+    appoint another manager there.
+
     Refused with 400 for a malformed principal, for the caller itself, and for a principal that git or the catalog's settings
     declare, which must be removed there first; and with 409 (code 14) when it is the last admin of a project. That is
     checked before anything is revoked, and again for each grant. A call that fails after that leaves some grants revoked:
@@ -865,8 +889,17 @@ async def delete_principal(
     )
     told = Announcement(evidence=PrincipalRecorded(principal=key), message=ControlMessage(event=deleted))
     async with announcer.announcing(door="delete_principal", target=user, announcements=[told]) as filing:
+        async with database.reading() as session:
+            at_a_lock = await locks.is_named(session, key)
+        if at_a_lock:
+            # Before the tuples go, so that what a stopped request leaves at the locks is taken away by the catalog's timer.
+            # Only for somebody a lock names: after a commit, a request past its deadline is no longer safe to retry.
+            async with database.writing() as session, row_locks.waiting_at_most(session, what=f"the locks that name {key}"):
+                await locks.end_those_of(session, key, by=actor)
         revoked = len(await subject_tuples.revoke_naming(client, user, naming, actor=actor, origin="principal_delete"))
-        async with database.writing() as session:
+        async with database.writing() as session, row_locks.waiting_at_most(session, what=f"the locks that name {key}"):
+            # Once more, for a request that let them in meanwhile. From here on the record refuses the next one.
+            at_locks = await locks.end_those_of(session, key, by=actor)
             record, recorded = await principals.record_deletion(session, key, deleted_by=actor)
             ended = await permits.end_those_of(session, key, by=actor)
             await control.leave_to_the_relay(session, (permit_endings.event_of(permit, actor=actor_of(token)) for permit in ended))
@@ -874,10 +907,20 @@ async def delete_principal(
                 # Left to the relay, which sends events in the order they were owed. A notifier erases the person when it is
                 # told of the deletion, so every ending that names them goes out before it, an earlier call's too.
                 await filing.owe(session, told)
-        audit(AuditAction.PRINCIPAL_DELETE, AuditOutcome.SUCCESS, subject=actor, resource=user, revoked=revoked)
+        audit(
+            AuditAction.PRINCIPAL_DELETE,
+            AuditOutcome.SUCCESS,
+            subject=actor,
+            resource=user,
+            revoked=revoked,
+            projects_without_lock_manager=",".join(at_locks.unmanaged) or None,
+        )
         # Tens of thousands of records take seconds to write.
         await run_in_threadpool(permit_endings.audit_ended, ended, subject=actor)
-    return PrincipalDeleted(record=record, revoked=revoked)
+        settling = lock_steps.Settling(client=client, database=database, control=control)
+        for row_id in at_locks.rows:
+            await lock_steps.settle_holder(settling, row_id)
+    return PrincipalDeleted(record=record, revoked=revoked, projects_without_lock_manager=at_locks.unmanaged)
 
 
 @management_router.get("/principals/{principal:path}")

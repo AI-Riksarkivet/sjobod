@@ -262,6 +262,12 @@ test.each<[action: string, object: string, rest: Partial<ControlEvent>, words: s
 		{ extra: { project: 'p', name: 'secrecy', renamed_from: 'level' } },
 		'renamed the label level in the project p to secrecy',
 	],
+	[
+		'lock_placed',
+		'label:l',
+		{ extra: { project: 'p', name: 'pii', kind: 'namespace', place: 'wh$raw' } },
+		'placed the label pii in the project p on wh › raw',
+	],
 ])('%s on %s with %j reads as a sentence', (action, object, rest, words) => {
 	expect(said([event(action, object, rest)])).toEqual([`ada ${words}`]);
 });

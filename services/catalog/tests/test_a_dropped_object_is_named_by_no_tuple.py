@@ -29,7 +29,7 @@ NOT_DROPPED: dict[str, str] = {
     "tuple_migration": "a record of a tuple migration the store has run, on the estate root alone; no door makes or drops one",
     "classification": "a label is a name a tuple carries, curated at the estate's tuple door; no door makes or drops one",
     "materialized_view": "the dir backend answers every create 406 Unsupported, so no door makes one",
-    "lock": "no door makes or drops a lock",
+    "lock": "a lock that lies somewhere is refused its delete, so no object's tuple names one that is gone",
 }
 
 

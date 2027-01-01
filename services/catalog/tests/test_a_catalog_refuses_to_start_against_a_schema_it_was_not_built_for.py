@@ -20,9 +20,9 @@ from tests.postgres_server import PostgresDatabase
 
 #: Makes the schema a newer release's, at a revision this image does not know. Each case adds the floor.
 _NEWER_RELEASE: Final = "UPDATE sjobod.alembic_version SET version_num = '9999'; UPDATE sjobod.schema_floor SET serves_from = "
-_BEHIND: Final = "the catalog's database schema is at revision none and this image needs 0052: the migration Job has not applied it"
+_BEHIND: Final = "the catalog's database schema is at revision none and this image needs 0053: the migration Job has not applied it"
 _PAST_THE_FLOOR: Final = (
-    "the catalog's database schema is at revision 9999, which this image does not know (its newest is 0052), and serves "
+    "the catalog's database schema is at revision 9999, which this image does not know (its newest is 0053), and serves "
     "images from revision 9998 on: a newer release migrated this database past what this image is right for; run a "
     "release at least as new as that revision"
 )
@@ -51,10 +51,10 @@ def catalog_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Non
     ("entry", "staging", "outcome"),
     [
         pytest.param("catalog", "DROP SCHEMA sjobod CASCADE", _BEHIND, id="catalog-behind"),
-        pytest.param("catalog", _NEWER_RELEASE + "'0052'", "started", id="catalog-ahead-with-the-floor-at-its-head"),
+        pytest.param("catalog", _NEWER_RELEASE + "'0053'", "started", id="catalog-ahead-with-the-floor-at-its-head"),
         pytest.param("catalog", _NEWER_RELEASE + "'9998'", _PAST_THE_FLOOR, id="catalog-ahead-with-the-floor-above-its-head"),
         pytest.param("maintenance-init", "DROP SCHEMA sjobod CASCADE", _BEHIND, id="maintenance-init-behind"),
-        pytest.param("maintenance-init", _NEWER_RELEASE + "'0052'", "started at 9999", id="maintenance-init-ahead-with-the-floor-at-its-head"),
+        pytest.param("maintenance-init", _NEWER_RELEASE + "'0053'", "started at 9999", id="maintenance-init-ahead-with-the-floor-at-its-head"),
         pytest.param("maintenance-init", _NEWER_RELEASE + "'9998'", _PAST_THE_FLOOR, id="maintenance-init-ahead-with-the-floor-above-its-head"),
     ],
 )

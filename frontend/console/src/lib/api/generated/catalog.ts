@@ -205,6 +205,10 @@ export interface paths {
          *     what was granted since and keeps the first deletion's record; one that finds nothing to revoke is not announced again.
          *     Every permit the principal gave or was given ends, and it can neither give nor be given another.
          *
+         *     No lock holds somebody back who leaves, not even one that git declares or that they were the last to manage. The locks
+         *     keep refusing, and `projects_without_lock_manager` names the projects in which one lies and nobody manages it now:
+         *     appoint another manager there.
+         *
          *     Refused with 400 for a malformed principal, for the caller itself, and for a principal that git or the catalog's settings
          *     declare, which must be removed there first; and with 409 (code 14) when it is the last admin of a project. That is
          *     checked before anything is revoked, and again for each grant. A call that fails after that leaves some grants revoked:
@@ -274,7 +278,8 @@ export interface paths {
          *     a warehouse to a project it is not in, and for a role nested in itself or in a chain of more than 10 roles. Refused with 404 when
          *     the `object` does not exist, and with 400 when the `user` is a role that does not exist; with 409 when the project or
          *     warehouse is being deleted; and with 403 for the relations `tuple_migration` and `admin_revision`, which the catalog keeps
-         *     for itself, and for the estate role `operator`, which only git may name.
+         *     for itself, for the estate role `operator`, which only git may name, and for whatever a lock is made of, which the
+         *     project's lock endpoints change.
          */
         post: operations["WriteAccessTuple"];
         /**
@@ -286,7 +291,7 @@ export interface paths {
          *
          *     Refused with 400 for a type or relation the model does not define or that no tuple can name, 404 when the table or
          *     namespace named does not exist, and 403 for the relations `tuple_migration` and `admin_revision`, which the catalog keeps
-         *     for itself.
+         *     for itself and for whatever a lock is made of, which the project's lock endpoints change.
          */
         delete: operations["DeleteAccessTuple"];
         options?: never;
@@ -1743,9 +1748,10 @@ export interface paths {
         };
         /**
          * List Label Definitions
-         * @description Every label the project defines, in the order of their names.
+         * @description Every label and lock the project defines, in the order of their names.
          *
-         *     Open to a member of the project and to whoever may list every project; anyone else is answered 404.
+         *     Open to a member of the project, to its lock managers and to whoever may list every project; anyone else is answered
+         *     404.
          */
         get: operations["ListLabelDefinitions"];
         put?: never;
@@ -1776,6 +1782,9 @@ export interface paths {
          *     `renamed_from` names the label to rename to `name`, and the rest of the body is its definition from then on, under the
          *     same rules. The objects that carry the label keep it. Refused with 404 when the project defines no label of that name,
          *     and with 409 (code 2) when it defines another one named `name`.
+         *
+         *     With `locked`, define or change a lock instead, which requires `can_define_lock` on the project, or `can_update` on the
+         *     lock that stands. The project's admin holds neither. It lies nowhere until it is placed.
          */
         post: operations["DefineLabel"];
         delete?: never;
@@ -1825,6 +1834,9 @@ export interface paths {
          *     Requires `can_administer` on the project. Refused with 409 while a table or namespace of the project carries the
          *     label; the refusal says how many and names up to five. An object in the trash does not count, and has lost the
          *     label if it is restored later.
+         *
+         *     A lock requires `can_delete` on it instead, and is refused with 409 while it lies anywhere, the trash included. Its
+         *     clearances end with it.
          */
         post: operations["DeleteLabelDefinition"];
         delete?: never;
@@ -1924,6 +1936,142 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/management/v1/projects/{project_id}/lock-managers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Lock Managers
+         * @description Who places and lifts the project's locks and decides whom they let in.
+         *
+         *     Open to the project's lock managers (`can_define_lock`), to whoever may appoint them (`can_appoint_lock_manager` on the
+         *     estate) and to the identity that applies git's declaration. An empty list beside a lock that lies somewhere means that
+         *     nobody can change that lock until the estate's admin appoints a manager.
+         */
+        get: operations["ListLockManagers"];
+        /**
+         * Appoint Lock Manager
+         * @description Appoint a manager of the project's locks, and answer all of them.
+         *
+         *     Requires `can_appoint_lock_manager` on the estate, which the estate's admin holds and a project's admin does not. A
+         *     manager is a person or an account, never a role. Appointing one again changes nothing.
+         *
+         *     Refused with 404 when the project does not exist, and with 409 (code 14) for a principal that was offboarded or is being
+         *     removed.
+         */
+        put: operations["AppointLockManager"];
+        post?: never;
+        /**
+         * Remove Lock Manager
+         * @description Take a manager of the project's locks away, and answer those left.
+         *
+         *     Requires `can_appoint_lock_manager` on the estate. Removing one who is not a manager changes nothing.
+         *
+         *     Refused with 409 (code 14) for the last manager while a lock lies somewhere in the project: nobody could lift it then.
+         *     Git's identity is refused the same, and removes only whom git appointed. Offboarding a person is never refused for it.
+         */
+        delete: operations["RemoveLockManager"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/management/v1/projects/{project_id}/locks/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Describe Lock
+         * @description Where the lock lies, whom it lets in, and the accounts it names for upkeep.
+         *
+         *     Requires `can_read_clearances` on the lock, which the project's lock managers hold; open to the identity that applies
+         *     git's declaration too. A lock manager who finds no such lock is answered 404, and anyone else 403 either way.
+         */
+        get: operations["DescribeLock"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/management/v1/projects/{project_id}/locks/{name}/holders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Add Lock Holder
+         * @description Let a principal past the lock, or name a machine account for the upkeep of the files, and answer the lock.
+         *
+         *     Requires `can_clear` or `can_name_upkeep` on the lock. A clearance gives no right of its own: whoever holds one still
+         *     needs a grant. Naming somebody again with another `ends_at` moves the end.
+         *
+         *     Refused with 400 for a role, for an `ends_at` gone by, and for a person or an `ends_at` under `upkeep`; and with 409
+         *     (code 14) for a principal that was offboarded or is being removed.
+         */
+        put: operations["AddLockHolder"];
+        post?: never;
+        /**
+         * Remove Lock Holder
+         * @description Take a clearance back, or name an account for upkeep no longer, and answer the lock.
+         *
+         *     Requires `can_clear` or `can_name_upkeep` on the lock. The lock refuses the principal's next request. A credential for
+         *     the files that an upkeep account already holds works until it expires. Removing somebody the lock does not name changes
+         *     nothing.
+         */
+        delete: operations["RemoveLockHolder"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/management/v1/projects/{project_id}/locks/{name}/places": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Place Lock
+         * @description Lock a namespace with everything beneath it, or a table, and answer the lock.
+         *
+         *     Requires `can_place` on the lock. From the answer on, whoever the lock does not let in is refused there, whatever
+         *     grants they hold. A request that stops before its answer is finished within a minute. Placing a lock where it lies
+         *     changes nothing.
+         *
+         *     Refused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)
+         *     while the lock is being lifted from there, or when the project has no lock manager, who alone could lift it.
+         */
+        put: operations["PlaceLock"];
+        post?: never;
+        /**
+         * Lift Lock
+         * @description Lift the lock from a namespace or a table, and answer the lock.
+         *
+         *     Requires `can_lift` on the lock. Lifting it from where it does not lie changes nothing. The lock can be lifted from the
+         *     name of a namespace that was dropped. A table in the trash has no name: restore it first.
+         *
+         *     Refused with 403 for a place that git declares, which its identity alone lifts.
+         */
+        delete: operations["LiftLock"];
         options?: never;
         head?: never;
         patch?: never;
@@ -6573,6 +6721,30 @@ export interface components {
             version: number;
         };
         /**
+         * ClearedHolder
+         * @description A principal that a lock lets in.
+         */
+        ClearedHolder: {
+            /**
+             * Changed At
+             * Format: date-time
+             */
+            changed_at: string;
+            /** Changed By */
+            changed_by: string;
+            /** Ends At */
+            ends_at?: string | null;
+            /** Managed By */
+            managed_by?: "git" | null;
+            /** Principal */
+            principal: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "adding" | "held" | "removing";
+        };
+        /**
          * CloneEndingEntry
          * @description One ended clone whose tags on its source tables are not yet all released.
          */
@@ -6760,7 +6932,7 @@ export interface components {
             uuid: string;
         };
         /** @enum {string} */
-        ControlAction: "grant_added" | "grant_revoked" | "project_created" | "project_deleted" | "project_protected" | "project_unprotected" | "warehouse_created" | "warehouse_updated" | "warehouse_activated" | "warehouse_deactivated" | "warehouse_deleted" | "warehouse_protected" | "warehouse_unprotected" | "policy_set" | "policy_deleted" | "namespace_created" | "namespace_dropped" | "table_created" | "table_dropped" | "table_renamed" | "table_registered" | "table_deregistered" | "table_declared" | "table_protected" | "table_unprotected" | "namespace_protected" | "namespace_unprotected" | "table_undropped" | "namespace_undropped" | "table_purged" | "namespace_purged" | "table_branch_created" | "table_branch_deleted" | "table_tag_created" | "table_tag_updated" | "table_tag_deleted" | "erasure_release_scheduled" | "principal_deleted" | "permit_made" | "permit_ended" | "role_created" | "role_updated" | "role_deleted" | "label_defined" | "label_deleted" | "table_labelled" | "table_unlabelled" | "namespace_labelled" | "namespace_unlabelled" | "table_contract_set" | "table_contract_deleted";
+        ControlAction: "grant_added" | "grant_revoked" | "project_created" | "project_deleted" | "project_protected" | "project_unprotected" | "warehouse_created" | "warehouse_updated" | "warehouse_activated" | "warehouse_deactivated" | "warehouse_deleted" | "warehouse_protected" | "warehouse_unprotected" | "policy_set" | "policy_deleted" | "namespace_created" | "namespace_dropped" | "table_created" | "table_dropped" | "table_renamed" | "table_registered" | "table_deregistered" | "table_declared" | "table_protected" | "table_unprotected" | "namespace_protected" | "namespace_unprotected" | "table_undropped" | "namespace_undropped" | "table_purged" | "namespace_purged" | "table_branch_created" | "table_branch_deleted" | "table_tag_created" | "table_tag_updated" | "table_tag_deleted" | "erasure_release_scheduled" | "principal_deleted" | "permit_made" | "permit_ended" | "role_created" | "role_updated" | "role_deleted" | "label_defined" | "label_deleted" | "table_labelled" | "table_unlabelled" | "namespace_labelled" | "namespace_unlabelled" | "lock_placed" | "lock_lifted" | "table_contract_set" | "table_contract_deleted";
         /** @enum {string} */
         ControlObjectType: "project" | "grant" | "warehouse" | "policy" | "namespace" | "table" | "principal" | "permit" | "role" | "label";
         /**
@@ -9119,6 +9291,10 @@ export interface components {
             /** Description */
             description?: string | null;
             kind: components["schemas"]["LabelKind"];
+            /** Locked */
+            locked: boolean;
+            /** Managed By */
+            managed_by?: "git" | null;
             /** Name */
             name: string;
             /** Project */
@@ -9133,7 +9309,7 @@ export interface components {
          * @description A label to define, or a change to one that is defined.
          *
          *     A label's scope and allowed values can only grow and its kind cannot change, so every label already attached stays
-         *     valid.
+         *     valid. A label never becomes a lock, nor a lock a label.
          */
         LabelDefinitionRequest: {
             /** Allowed Values */
@@ -9141,6 +9317,11 @@ export interface components {
             /** Description */
             description?: string | null;
             kind: components["schemas"]["LabelKind"];
+            /**
+             * Locked
+             * @default false
+             */
+            locked?: boolean;
             /** Name */
             name: string;
             /** Renamed From */
@@ -9495,6 +9676,136 @@ export interface components {
          * @enum {string}
          */
         LivenessStatus: "ok" | "stalled";
+        /**
+         * Lock
+         * @description One lock of a project: where it lies, and whom it lets in.
+         */
+        Lock: {
+            /** Cleared */
+            cleared: components["schemas"]["ClearedHolder"][];
+            definition: components["schemas"]["LabelDefinition"];
+            /** Places */
+            places: components["schemas"]["LockPlace"][];
+            /** Upkeep */
+            upkeep: components["schemas"]["LockHolder"][];
+        };
+        /**
+         * LockHolder
+         * @description A principal that manages a project's locks, that one lock lets in, or that it names for upkeep.
+         */
+        LockHolder: {
+            /**
+             * Changed At
+             * Format: date-time
+             */
+            changed_at: string;
+            /** Changed By */
+            changed_by: string;
+            /** Managed By */
+            managed_by?: "git" | null;
+            /** Principal */
+            principal: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "adding" | "held" | "removing";
+        };
+        /**
+         * LockHolderName
+         * @description Somebody one lock names.
+         */
+        LockHolderName: {
+            principal: components["schemas"]["PrincipalKey"];
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "cleared" | "upkeep";
+        };
+        /**
+         * LockHolderRequest
+         * @description Somebody a lock is to let in, or to name for upkeep.
+         */
+        LockHolderRequest: {
+            /** Ends At */
+            ends_at?: string | null;
+            principal: components["schemas"]["PrincipalKey"];
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "cleared" | "upkeep";
+        };
+        /**
+         * LockManager
+         * @description Somebody to appoint as a manager of the project's locks, or to take away.
+         */
+        LockManager: {
+            principal: components["schemas"]["PrincipalKey"];
+        };
+        /**
+         * LockManagers
+         * @description Who places and lifts a project's locks and decides whom they let in.
+         */
+        LockManagers: {
+            /** Managers */
+            managers: components["schemas"]["LockHolder"][];
+            /** Project */
+            project: string;
+        };
+        /**
+         * LockOnObject
+         * @description A lock that lies on an object, or on a namespace above it.
+         */
+        LockOnObject: {
+            /**
+             * Lies
+             * @enum {string}
+             */
+            lies: "own" | "above";
+            /** Name */
+            name: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "locking" | "locked" | "unlocking";
+            /** Uuid */
+            uuid: string;
+        };
+        /**
+         * LockPlace
+         * @description A namespace or table a lock lies on. On a namespace it covers everything beneath.
+         */
+        LockPlace: {
+            /**
+             * Changed At
+             * Format: date-time
+             */
+            changed_at: string;
+            /** Changed By */
+            changed_by: string;
+            /** Id */
+            id: string;
+            kind: components["schemas"]["LabelScope"];
+            /** Managed By */
+            managed_by?: "git" | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "locking" | "locked" | "unlocking";
+        };
+        /**
+         * LockPlaceRequest
+         * @description A namespace or table to lock, or to lift the lock from.
+         */
+        LockPlaceRequest: {
+            /** Id */
+            id: string;
+            kind: components["schemas"]["LabelScope"];
+        };
         /**
          * MaintenanceDueResponse
          * @description A page of tables with maintenance due, in table order. `page_token` continues the listing.
@@ -9858,6 +10169,8 @@ export interface components {
             labels: {
                 [key: string]: string | null;
             };
+            /** Locks */
+            locks?: components["schemas"]["LockOnObject"][] | null;
             /** Uuid */
             uuid: string;
         };
@@ -10199,10 +10512,13 @@ export interface components {
          * @description The removed principal, and how many of its grants this request revoked.
          */
         PrincipalDeleted: {
+            /** Projects Without Lock Manager */
+            projects_without_lock_manager: string[];
             record: components["schemas"]["PrincipalRecord"];
             /** Revoked */
             revoked: number;
         };
+        PrincipalKey: string;
         /**
          * PrincipalName
          * @description One key's name and email, both null when there is none or the caller may not see it.
@@ -16343,6 +16659,472 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectCommits"];
+                };
+            };
+            /** @description Validation Error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    /** @description How many seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ListLockManagers: {
+        parameters: {
+            query?: {
+                /** @description The separator used in the identifier. Must be `$`, the default; any other is refused with 400. */
+                delimiter?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LockManagers"];
+                };
+            };
+            /** @description Validation Error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    /** @description How many seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AppointLockManager: {
+        parameters: {
+            query?: {
+                /** @description The separator used in the identifier. Must be `$`, the default; any other is refused with 400. */
+                delimiter?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LockManager"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LockManagers"];
+                };
+            };
+            /** @description Validation Error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    /** @description How many seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    RemoveLockManager: {
+        parameters: {
+            query?: {
+                /** @description The separator used in the identifier. Must be `$`, the default; any other is refused with 400. */
+                delimiter?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LockManager"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LockManagers"];
+                };
+            };
+            /** @description Validation Error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    /** @description How many seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    DescribeLock: {
+        parameters: {
+            query?: {
+                /** @description The separator used in the identifier. Must be `$`, the default; any other is refused with 400. */
+                delimiter?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+                /** @description The lock's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lock"];
+                };
+            };
+            /** @description Validation Error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    /** @description How many seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AddLockHolder: {
+        parameters: {
+            query?: {
+                /** @description The separator used in the identifier. Must be `$`, the default; any other is refused with 400. */
+                delimiter?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+                /** @description The lock's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LockHolderRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lock"];
+                };
+            };
+            /** @description Validation Error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    /** @description How many seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    RemoveLockHolder: {
+        parameters: {
+            query?: {
+                /** @description The separator used in the identifier. Must be `$`, the default; any other is refused with 400. */
+                delimiter?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+                /** @description The lock's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LockHolderName"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lock"];
+                };
+            };
+            /** @description Validation Error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    /** @description How many seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    PlaceLock: {
+        parameters: {
+            query?: {
+                /** @description The separator used in the identifier. Must be `$`, the default; any other is refused with 400. */
+                delimiter?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+                /** @description The lock's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LockPlaceRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lock"];
+                };
+            };
+            /** @description Validation Error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    /** @description How many seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    LiftLock: {
+        parameters: {
+            query?: {
+                /** @description The separator used in the identifier. Must be `$`, the default; any other is refused with 400. */
+                delimiter?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+                /** @description The lock's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LockPlaceRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lock"];
                 };
             };
             /** @description Validation Error */

@@ -105,5 +105,6 @@ never by its name; only a base record is keyed by the table's location.
 | maintenance's due list, cadence stamps, last outcomes, drift counts | `maintenance_due`, `cadence_stamps`, `maintenance_outcomes`, `drift_counts` | `maintenance.md`, `drift-and-orphans.md` |
 | offboarded principals, their profiles | `principals`, `principal_profiles` | `grants-and-projects.md`, `database.md` |
 | the permits people give machine accounts | `permits`, `permit_objects` | `grants-and-projects.md`, `database.md` |
+| where a lock lies, whom it lets in, who manages it | `lock_places`, `lock_holders` | `run-rule-labels-contracts.md` |
 | timer windows, idempotency keys | `timer_windows`, `idempotency_keys` | `database.md`, `doors-and-errors.md` |
 | who may do what | OpenFGA, on the platform's Postgres | `grants-and-projects.md` |
