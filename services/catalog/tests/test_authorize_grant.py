@@ -14,6 +14,7 @@ from starlette.types import Message
 
 from catalog.api.authz import grant_authority
 from catalog.api.authz.context import AuthzContext
+from lakehouse.governed.asker import Asker
 from lakehouse.naming import UUID_PROPERTY
 from tests.callers import person
 from tests.catalog_settings import governed_settings
@@ -29,7 +30,7 @@ def _run(body: Any) -> None:
             cast(Any, object()),
             NamedResolver(),
             context=_context(),
-            user="dex~alice",
+            user=Asker(subject="dex~alice"),
             fga_type="namespace",
             segments=["gold"],
         )
@@ -171,4 +172,6 @@ def test_a_phantom_rung_is_refused_before_reaching_openfga(gate: Any) -> None:
     request = _request({"user": "dex~bob", "relation": "parent"})
 
     with pytest.raises(PermissionDeniedError, match=r"^'parent' is not a grantable rung on namespace$"):
-        asyncio.run(gate(request, cast(Any, object()), NamedResolver(), context=_context(), user="dex~alice", fga_type="namespace", segments=["gold"]))
+        asyncio.run(
+            gate(request, cast(Any, object()), NamedResolver(), context=_context(), user=Asker(subject="dex~alice"), fga_type="namespace", segments=["gold"])
+        )

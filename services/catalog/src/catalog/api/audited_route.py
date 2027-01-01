@@ -10,7 +10,13 @@ from fastapi.routing import APIRoute
 from lakehouse.governed.audit import serving_route
 
 
-__all__ = ["name_the_door"]
+__all__ = ["door_of", "name_the_door"]
+
+
+def door_of(request: Request) -> str | None:
+    """The request's method and its route's path template, or `None` before it is routed."""
+    route = request.scope.get("route")
+    return f"{request.method} {route.path_format}" if isinstance(route, APIRoute) else None
 
 
 async def name_the_door(request: Request) -> None:
@@ -20,6 +26,5 @@ async def name_the_door(request: Request) -> None:
     name is a context variable, and only the request's own task passes its context on to the handler. Authentication
     runs before routing, so its record names none.
     """
-    route = request.scope.get("route")
-    if isinstance(route, APIRoute):
-        serving_route(f"{request.method} {route.path_format}")
+    if (door := door_of(request)) is not None:
+        serving_route(door)

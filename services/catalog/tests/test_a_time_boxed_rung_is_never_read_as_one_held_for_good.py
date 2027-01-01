@@ -5,6 +5,7 @@ rung for an hour could otherwise grant it to themselves for good.
 """
 
 import asyncio
+import logging
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -15,6 +16,7 @@ import pytest
 
 from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE
 from lakehouse.governed import fga_provision, fga_reads
+from lakehouse.governed.audit import AUDIT_LOGGER
 from tests.governed_catalog import ROWS
 
 
@@ -41,6 +43,11 @@ def _boxed(estate: Any, grantee: str, relation: str, obj: str, *, granted: timed
     user = grantee if "#" in grantee else f"dex~{grantee}"
     body = {"user": user, "relation": relation, "object": obj, "condition": {"name": "non_expired_grant", "context": window}}
     return estate.ok("/management/v1/access/tuples", "root", json=body)
+
+
+def _end(boxed: dict[str, Any]) -> str:
+    """When the hour `_boxed` gave is over."""
+    return (datetime.fromisoformat(boxed["condition"]["context"]["grant_time"]) + timedelta(hours=1)).isoformat()
 
 
 def _conditions(estate: Any, person: str, relation: str, obj: str) -> list[dict[str, Any] | None]:  # noqa: ANN401 — the GovernedCatalog
@@ -158,11 +165,12 @@ def test_a_box_that_cannot_be_read_is_the_callers_mistake(estate: Any, door: str
 
 
 @pytest.mark.parametrize("granted", [pytest.param(LIVE, id="a-live-box"), pytest.param(EXPIRED, id="an-expired-box")])
-def test_a_grant_replaces_the_box_its_grantee_holds_the_rung_in(estate: Any, granted: timedelta) -> None:  # noqa: ANN401
+def test_a_grant_replaces_the_box_its_grantee_holds_the_rung_in(estate: Any, caplog: pytest.LogCaptureFixture, granted: timedelta) -> None:  # noqa: ANN401
     """alice grants dave the reader rung he holds for an hour, and he holds it for good. The administrator then boxes it again,
-    which replaces that, and alice's revoke takes the boxed one away."""
+    which replaces that, and alice's revoke takes the boxed one away. The audit trail says when each box given or replaced ends."""
     namespace, door = f"namespace:{estate.uuid('namespace', NAMESPACE, 'alice')}", f"/management/v1/namespace/{NAMESPACE}/access"
-    _boxed(estate, "dave", "reader", namespace, granted=granted)
+    caplog.set_level(logging.INFO, logger=AUDIT_LOGGER)
+    first = _boxed(estate, "dave", "reader", namespace, granted=granted)
     dave = {"user": "dex~dave", "relation": "reader"}
 
     answer = estate.client.post(f"{door}/grant", json=dave, headers=estate.bearer("alice"))
@@ -171,6 +179,16 @@ def test_a_grant_replaces_the_box_its_grantee_holds_the_rung_in(estate: Any, gra
     assert _conditions(estate, "dave", "reader", namespace) == [None]
     boxed = _boxed(estate, "dave", "reader", namespace, granted=granted)
     assert _conditions(estate, "dave", "reader", namespace) == [boxed["condition"]]
+    estate.ok("/management/v1/access/tuples", "root", json=boxed)
+    changes = [r.__dict__ for r in caplog.records if r.__dict__.get("audit.action") in {"access_tuple_write", "access_tuple_delete"}]
+    assert [(r["audit.action"], r.get("audit.ends_at", "absent")) for r in changes if r["audit.grantee"] == estate.person("dave")] == [
+        ("access_tuple_write", _end(first)),
+        ("access_tuple_delete", _end(first)),
+        ("access_tuple_write", "absent"),
+        ("access_tuple_delete", "absent"),
+        ("access_tuple_write", _end(boxed)),
+        ("access_tuple_write", _end(boxed)),
+    ]
     assert estate.ok(f"{door}/revoke", "alice", json=dave)["changed"] is True
     assert _conditions(estate, "dave", "reader", namespace) == []
 

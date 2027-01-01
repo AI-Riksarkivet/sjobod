@@ -2200,6 +2200,14 @@ def _stock_append_naming_another_author(served: Served) -> tuple[int, int, str]:
     return _answer_to_the_staged_commit(served, "lance_catalog$lab$t", 2)
 
 
+def _stock_append_naming_a_permit(served: Served) -> tuple[int, int, str]:
+    """Only the catalog says for whom and under which permit a commit was made."""
+    forged = {**_PROVENANCE, "sjobod.permit": "0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a08", "sjobod.person": "dex~carol"}
+    with pytest.raises(OSError):
+        lance.write_dataset(_keyed([2], ["b"]), namespace_client=served.stock(), table_id=_SILVER, mode="append", transaction_properties=forged)
+    return _answer_to_the_staged_commit(served, "lance_catalog$lab$t", 2)
+
+
 def _insert_door_naming_no_run(served: Served) -> tuple[int, int, str]:
     answer = httpx.post(
         f"{served.url}/v1/table/lance_catalog$lab$t/insert",
@@ -2239,6 +2247,7 @@ def _rename_under_the_run_rule(served: Served) -> tuple[int, int, str]:
     [
         pytest.param(_stock_append_naming_no_run, (400, 13), "sjobod.run_id", id="a-stock-commit-naming-no-run"),
         pytest.param(_stock_append_naming_another_author, (400, 13), "sjobod.author", id="a-stock-commit-naming-another-author"),
+        pytest.param(_stock_append_naming_a_permit, (400, 13), "sjobod.permit", id="a-stock-commit-naming-a-permit"),
         pytest.param(_insert_door_naming_no_run, (400, 13), "sjobod.run_id", id="the-insert-door-naming-no-run"),
         pytest.param(_update_door, (406, 0), "merge_insert", id="the-update-door"),
         pytest.param(_rename_under_the_run_rule, (400, 13), "from one that does not", id="a-rename-under-the-run-rule"),
@@ -2273,10 +2282,10 @@ def test_a_commit_under_the_run_rule_lands_only_when_it_names_its_run_and_inputs
     status, code, detail = write(served)
 
     assert ((status, code), names in detail) == (answer, True), detail
-    # The refusal is audited as the run rule's decision, except for a commit naming another author, which is refused before
-    # the rule is read.
+    # The refusal is audited as the run rule's decision, except for a commit naming another author or a permit, which is
+    # refused before the rule is read.
     judged = {(r.__dict__["audit.outcome"], r.__dict__["audit.requires_run"]) for r in caplog.records if r.__dict__.get("audit.action") == "write_judge"}
-    assert (("deny", "true") in judged) == (names != "sjobod.author"), judged
+    assert (("deny", "true") in judged) == (names not in {"sjobod.author", "sjobod.permit"}), judged
     assert lance.dataset(namespace_client=stock, table_id=_SILVER).version == 1
     recorder = LineageEmitterDouble()
     monkeypatch.setattr(app.state, "lineage_emitter", recorder, raising=False)

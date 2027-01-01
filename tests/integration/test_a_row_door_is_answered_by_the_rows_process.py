@@ -32,6 +32,9 @@ from tests.live_server import serve
 _TABLE = "lance_catalog$db$t"
 _ARROW = {"Content-Type": ARROW_STREAM_MEDIA_TYPE}
 _ROWS = encode_arrow_stream(pa.table({"id": pa.array([1, 2], pa.int64())}))
+_PERMIT = {"x-lance-permit": "00000000-0000-4000-8000-000000000009"}
+
+type _Headers = dict[str, str] | list[tuple[str, str]]
 
 
 #: The launcher and settings the chart starts a service with (`lance.otelEnv`), but every signal written to the process's
@@ -76,7 +79,7 @@ def test_a_request_passed_on_is_answered_and_audited_as_by_the_rows_process(  # 
         get_settings.cache_clear()
         with serve(app) as url, caplog.at_level(logging.INFO, logger="lance.audit"), httpx.Client(timeout=60) as client:
 
-            def ask(at: str, door: str, headers: dict[str, str], **sent: Any) -> httpx.Response:
+            def ask(at: str, door: str, headers: _Headers, **sent: Any) -> httpx.Response:
                 return client.post(f"{at}/v1/table/{_TABLE}/{door}", headers=headers, **sent)
 
             made = client.post(f"{url}/v1/namespace/lance_catalog$db/create", json={}, headers=alice)
@@ -85,7 +88,7 @@ def test_a_request_passed_on_is_answered_and_audited_as_by_the_rows_process(  # 
             assert created.status_code == 200, created.text
             caplog.clear()
             # The insert is resent under its key, so that the rows process answers what it answered the first time.
-            asked: list[tuple[str, dict[str, str], dict[str, Any]]] = [
+            asked: list[tuple[str, _Headers, dict[str, Any]]] = [
                 ("insert", keyed, {"content": _ROWS}),
                 ("query", alice, {"json": {"k": 10, "vector": {}}}),
                 ("query", stranger, {"json": {"k": 10, "vector": {}}}),
@@ -93,6 +96,11 @@ def test_a_request_passed_on_is_answered_and_audited_as_by_the_rows_process(  # 
                 # httpx ends a URL at a `#`, so each request line is given as it is to be sent.
                 ("index/i/stats", alice, {"json": {}, "extensions": {"target": f"/v1/table/{_TABLE}/index/i#/stats".encode()}}),
                 ("count_rows", alice, {"json": {}, "extensions": {"target": f"/v1/table/{_TABLE}/count_rows?delimiter=$#.".encode()}}),
+                # A header its `Connection` names would be lost on the way, and a permit with it.
+                ("count_rows", {**alice, **_PERMIT, "Connection": "X-Lance-Permit"}, {"json": {}}),
+                ("count_rows", {**alice, "Connection": "close, authorization"}, {"json": {}}),
+                ("count_rows", [*alice.items(), *_PERMIT.items(), *_PERMIT.items()], {"json": {}}),
+                ("count_rows", {**alice, "Connection": "Upgrade, HTTP2-Settings", "Upgrade": "h2c", "HTTP2-Settings": "AAMAAABk"}, {"json": {}}),
             ]
             passed_on = [_read_by_a_client(ask(url, door, headers, **sent)) for door, headers, sent in asked]
             before = log.read_text()
@@ -102,7 +110,7 @@ def test_a_request_passed_on_is_answered_and_audited_as_by_the_rows_process(  # 
             unsendable = client.post(f"{url}/v1/table/{_TABLE}/count_rows", headers=[(b"x-note", b"\xff")], json={})
 
     assert (unsendable.status_code, unsendable.json()["code"], "x-note" in unsendable.json()["detail"]) == (400, 13, True)
-    assert [status for status, _, _ in passed_on] == [200, 200, 403, 401, 404, 400]
+    assert [status for status, _, _ in passed_on] == [200, 200, 403, 401, 404, 400, 400, 400, 400, 200]
     assert passed_on == direct
     assert counted == "4"
     audited = [line for line in before.splitlines() if "lance.audit" in line and "'insert'" in line]

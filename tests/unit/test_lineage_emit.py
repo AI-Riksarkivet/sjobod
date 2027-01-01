@@ -19,7 +19,7 @@ from catalog.core.lineage_emit import (
     emit_write_event,
 )
 from catalog.core.provenance_commits import Commit
-from catalog.core.run_context import RunContext
+from catalog.core.run_context import Originator, RunContext
 from lakehouse.events.lineage_events import LANCE_FACET, DatasetUuids
 from lakehouse.events.openlineage import DEFAULT_DATASET_NAMESPACE
 from tests.catalog_settings import DATABASE
@@ -201,7 +201,11 @@ async def test_a_service_run_can_name_the_person_it_runs_for() -> None:
     emitter = _Recording()
 
     await emitter.emit_create(
-        table_id="acme-cleaned$annotations", namespace="acme-cleaned", author="service-publisher", version=1, fields=EmitFields(originator="dex~08a8684b-db88")
+        table_id="acme-cleaned$annotations",
+        namespace="acme-cleaned",
+        author="service-publisher",
+        version=1,
+        fields=EmitFields(originator=Originator(person="dex~08a8684b-db88")),
     )
 
     [event] = emitter.events
@@ -215,7 +219,7 @@ async def test_a_non_personal_originator_is_dropped() -> None:
     """An originator is somebody to tell, so it must be one person."""
     emitter = _Recording()
 
-    await emitter.emit_create(table_id="db$t", namespace="db", author="svc", version=1, fields=EmitFields(originator="system"))
+    await emitter.emit_create(table_id="db$t", namespace="db", author="svc", version=1, fields=EmitFields(originator=Originator(person="system")))
 
     [event] = emitter.events
     assert "originator" not in _facets(event)["sjobod_lance"]

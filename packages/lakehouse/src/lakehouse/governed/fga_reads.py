@@ -12,10 +12,12 @@ reads what the subject holds (`_sight_from_beneath`); a list names who holds `vi
 
 import asyncio
 import logging
+import re
 import time
 from collections.abc import Callable, Collection, Generator, Iterable, Mapping
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from enum import StrEnum
 from http import HTTPStatus
 from typing import Any, Final, NoReturn, override
 
@@ -42,6 +44,7 @@ from openfga_sdk.models.user import User
 from openfga_sdk.models.user_type_filter import UserTypeFilter
 from pydantic import BaseModel, ConfigDict, Field
 
+from lakehouse.governed.asker import Asker, PresentedPermit
 from lakehouse.governed.fga_ids import is_object_id, subject_of, user_object
 from lakehouse.governed.fga_model import CHILD_EDGE_PARENT_TYPES, container_relation
 from lakehouse.governed.fga_resilience import DEFAULT_RETRY, ONE_ATTEMPT, RetryPolicy, UnansweredBatchItemsError, guarded, list_deadline_of
@@ -149,23 +152,56 @@ def condition_context(context: Mapping[str, Any] | None = None) -> dict[str, Any
     return {CLOCK_PARAMETER: datetime.now(UTC).isoformat(), **(context or {})}
 
 
+class Lack(StrEnum):
+    """Which of the three a request under a permit needs is missing. It is for the audit record: the caller is told none."""
+
+    OUTSIDE_THE_PERMIT = "outside_the_permit"
+    ACCOUNT_LACKS_IT = "account_lacks_it"
+    PERSON_LACKS_IT = "person_lacks_it"
+
+
 async def check(
     client: OpenFgaClient,
     *,
-    user: str,
+    user: Asker,
     relation: str,
     obj: str,
-    contextual_tuples: list[ClientTuple] | None = None,
     context: Mapping[str, Any] | None = None,
     retry: RetryPolicy = DEFAULT_RETRY,
 ) -> bool:
-    """Whether the person or service `user`, a token's subject, has `relation` on `obj` (`table:<uuid>`).
+    """Whether the person or service `user` has `relation` on `obj` (`table:<uuid>`), held to the permit it acts under.
 
     The other arguments are `check_fga_user`'s, which takes a role or any other subject of the store.
     """
-    return await check_fga_user(
-        client, fga_user=user_object(user), relation=relation, obj=obj, contextual_tuples=contextual_tuples, context=context, retry=retry
-    )
+    if user.permit is not None:
+        return (await lacking(client, user=user, permit=user.permit, relation=relation, objects=[obj], context=context, retry=retry))[obj] is None
+    return await check_fga_user(client, fga_user=user_object(user.alone), relation=relation, obj=obj, context=context, retry=retry)
+
+
+async def lacking(
+    client: OpenFgaClient,
+    *,
+    user: Asker,
+    permit: PresentedPermit,
+    relation: str,
+    objects: Iterable[str],
+    contextual_tuples: tuple[ClientTuple, ...] = (),
+    context: Mapping[str, Any] | None = None,
+    retry: RetryPolicy = DEFAULT_RETRY,
+    lists: SightLists | None = None,
+) -> dict[str, Lack | None]:
+    """For each of `objects`, what `user` lacks for `relation` under `permit`, or `None` where the answer is yes.
+
+    An object the permit does not cover is asked of nobody. For the others the account and the person who gave the permit are
+    asked in one call, which fails whole as `check_each` does. `contextual_tuples` are `check_fga_user`'s, for every object.
+    """
+    lacks: dict[str, Lack | None] = {obj: None if permit.covers(relation, obj) else Lack.OUTSIDE_THE_PERMIT for obj in objects}
+    holders = {Lack.ACCOUNT_LACKS_IT: user_object(user.subject), Lack.PERSON_LACKS_IT: user_object(permit.person)}
+    asked = [(obj, lack) for obj, outside in lacks.items() if outside is None for lack in holders]
+    questions = {f"{lack} {obj}": CheckQuestion(fga_user=holders[lack], relation=relation, obj=obj, contextual_tuples=contextual_tuples) for obj, lack in asked}
+    held = await check_each(client, questions, context=context, retry=retry, lists=lists) if questions else {}
+    # Reversed, so that where both lack it the account's own lack is the one told.
+    return lacks | {obj: lack for obj, lack in reversed(asked) if not held[f"{lack} {obj}"]}
 
 
 async def check_fga_user(
@@ -225,20 +261,23 @@ async def check_fga_user(
 async def batch_check(
     client: OpenFgaClient,
     *,
-    user: str,
+    user: Asker,
     relation: str,
     objects: list[str],
     context: dict[str, Any] | None = None,
     retry: RetryPolicy = DEFAULT_RETRY,
     lists: SightLists | None = None,
 ) -> dict[str, bool]:
-    """For each of `objects`, whether the token subject `user` has `relation` on it; fails whole as `check_each` does.
+    """For each of `objects`, whether `user` has `relation` on it as `check` answers it; fails whole as `check_each` does.
 
     A string that is no object id is answered `False` without being asked: no tuple can name it, and OpenFGA could refuse
     the whole request for it. `lists` is `check_each`'s.
     """
+    if user.permit is not None:
+        lacks = await lacking(client, user=user, permit=user.permit, relation=relation, objects=objects, context=context, retry=retry, lists=lists)
+        return {obj: lack is None for obj, lack in lacks.items()}
     unaskable = {o: False for o in objects if not is_object_id(o)}
-    asked = {o: CheckQuestion(fga_user=user_object(user), relation=relation, obj=o) for o in objects if o not in unaskable}
+    asked = {o: CheckQuestion(fga_user=user_object(user.alone), relation=relation, obj=o) for o in objects if o not in unaskable}
     if not asked:
         return unaskable
     return unaskable | await check_each(client, asked, context=context, retry=retry, lists=lists)
@@ -444,17 +483,20 @@ class UserListing(_Cut):
 async def list_objects(
     client: OpenFgaClient,
     *,
-    user: str,
+    user: Asker,
     relation: str,
     object_type: str,
     context: Mapping[str, Any] | None = None,
     retry: RetryPolicy = DEFAULT_RETRY,
 ) -> ObjectListing:
-    """The objects of `object_type` the person or service `user`, a token's subject, has `relation` on.
+    """The objects of `object_type` the person or service `user` has `relation` on.
 
     `list_fga_user_objects` takes a role or any other subject of the store.
+
+    Raises:
+        PermissionDeniedError: `user` acts under a permit, which no list is held to.
     """
-    return await list_fga_user_objects(client, fga_user=user_object(user), relation=relation, object_type=object_type, context=context, retry=retry)
+    return await list_fga_user_objects(client, fga_user=user_object(user.alone), relation=relation, object_type=object_type, context=context, retry=retry)
 
 
 async def list_fga_user_objects(
@@ -499,8 +541,8 @@ async def list_fga_user_objects(
     )
 
 
-async def whole_object_list(client: OpenFgaClient, *, user: str, relation: str, object_type: str) -> list[str] | None:
-    """The objects of `object_type` the token subject `user` has `relation` on; `None` when the list may be incomplete.
+async def whole_object_list(client: OpenFgaClient, *, user: Asker, relation: str, object_type: str) -> list[str] | None:
+    """`list_objects`' objects, or `None` when the list may be incomplete.
 
     An outage is `None` too and is not retried, so the caller must then check each candidate by itself.
     """
@@ -814,6 +856,47 @@ class StoredTuple(ClientTuple):
         self.since = since
 
 
+_FIRST_INSTANT: Final = datetime(1, 1, 1, tzinfo=UTC)
+_LAST_INSTANT: Final = datetime(9999, 12, 31, 23, 59, 59, 999_999, tzinfo=UTC)
+
+#: The units of a Go duration such as `1h30m`, in seconds. Go accepts a `u` and either Unicode mu for microseconds.
+_SECONDS: Final = frozendict({"ns": 1e-9, "us": 1e-6, "\u00b5s": 1e-6, "\u03bcs": 1e-6, "ms": 1e-3, "s": 1, "m": 60, "h": 3600})
+_DURATION_PART: Final = re.compile(rf"([\d.]+)({'|'.join(sorted(_SECONDS, key=len, reverse=True))})")
+
+
+def is_readable_time(value: object) -> bool:
+    """Whether `end_of` can read the time a grant starts at.
+
+    OpenFGA 1.18 also takes an hour of one digit, an offset of 24 hours and the year 0, which a `datetime` cannot hold or parse.
+    """
+    if not isinstance(value, str):
+        return False
+    try:
+        datetime.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
+def end_of(held: ClientTuple) -> datetime | None:
+    """When a time-limited grant ends, or `None` for one with no limit.
+
+    Ask it of a tuple that is stored or about to be: the tuple a caller names for a delete may hold a time it cannot read.
+    OpenFGA accepts an end outside the years a `datetime` can hold. The nearest instant it can hold is returned then.
+    """
+    if held.condition is None:
+        return None
+    # Both were checked when the tuple was written: a time `is_readable_time` takes, and a Go duration.
+    window = held.condition.context
+    granted, spelled = datetime.fromisoformat(window["grant_time"]), window["grant_duration"]
+    seconds = sum(float(count) * _SECONDS[unit] for count, unit in _DURATION_PART.findall(spelled))
+    lasting = timedelta(seconds=-seconds if spelled.startswith("-") else seconds)
+    try:
+        return granted.astimezone(UTC) + lasting
+    except OverflowError:
+        return _FIRST_INSTANT if granted.year < _LAST_INSTANT.year // 2 else _LAST_INSTANT
+
+
 async def read_object_tuples(client: OpenFgaClient, obj: str, *, retry: RetryPolicy = DEFAULT_RETRY) -> list[StoredTuple]:
     """Every direct tuple on `obj`, or an error as `read_all_tuples` raises it."""
     return await read_all_tuples(client, obj=obj, retry=retry)
@@ -1016,6 +1099,7 @@ __all__ = [
     "TUPLE_MIGRATION",
     "CheckQuestion",
     "GrantCensus",
+    "Lack",
     "ObjectListing",
     "SightLists",
     "StoredTuple",
@@ -1028,6 +1112,7 @@ __all__ = [
     "condition_context",
     "expand",
     "expand_tree",
+    "lacking",
     "list_fga_user_objects",
     "list_fga_users",
     "list_objects",

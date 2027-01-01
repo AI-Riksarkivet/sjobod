@@ -13,7 +13,11 @@ are `deploy/tenants/*.yaml` (`make k3s-tenants`).
 The estate declaration (its administrators and its services' roles on the root) is the chart's ConfigMap
 `<release>-catalog-declaration`, mounted as a volume at `LANCE_DECLARATION_FILE` so a change reaches the pod with no
 roll, and converged by the catalog itself, since no other identity may grant the estate's first administrator or the
-operator its role. The model is `catalog.services.declaration.Declaration` (`admins`, `roles`, `extra="forbid"`).
+operator its role. The model is `catalog.services.declaration.Declaration` (`admins`, `roles`,
+`permit_only`, `extra="forbid"`). `permit_only` (`auth.permitOnly`) is no grant and no tick converges it:
+`catalog.api.permit_gate` reads it at each request of a machine account, refuses an account it names with 403 (audited
+`permit_required`), and answers every machine account 503 while the file is unreadable (ADR 0244). What a request under a
+permit is asked and answered is in `doors-and-errors.md` § A request under a permit.
 People's other grants, namespaces and tables are never declared.
 
 ## The tick

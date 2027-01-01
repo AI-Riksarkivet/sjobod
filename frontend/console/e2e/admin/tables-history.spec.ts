@@ -15,6 +15,7 @@ const PROVENANCE_DOOR = `GET /management/v1/table/${TABLE}/provenance`;
 const TIP_DOOR = `${HISTORY_DOOR}?limit=1`;
 
 const ALICE = 'dex~alice';
+const REPORTER = 'kubernetes~system:serviceaccount:agents:reporter';
 const MAINTENANCE = 'kubernetes~system:serviceaccount:sjobod:sjobod-maintenance';
 
 const at = (minute: number): string => `2023-11-14T22:${String(minute).padStart(2, '0')}:00+00:00`;
@@ -87,7 +88,9 @@ const VERSIONS: (Body & { version: number })[] = [
 		schema_set: true,
 		rows: 1240,
 		rows_changed: 0,
-		author: ALICE,
+		author: REPORTER,
+		person: ALICE,
+		permit: '0198c3a1-0000-4000-8000-00000000000a',
 	},
 	{ version: 2, operation: 'Append', rows: 1240, rows_changed: 1240 },
 	{ version: 1, operation: 'Overwrite', schema_set: true, rows: 0 },
@@ -185,7 +188,7 @@ const row = (page: Page, version: number): Locator =>
 	rows(page).filter({ has: page.getByText(`v${version}`, { exact: true }) });
 const panelOf = (page: Page): Locator => page.getByTestId('version-panel');
 
-test('versions are listed newest first, each by what it did, who or which job wrote it, and the rows it added or removed', async ({
+test('versions are listed newest first, each by what it did, who or which job wrote it, for whom under a permit, and the rows it added or removed', async ({
 	page,
 }) => {
 	await openVersions(page);
@@ -197,7 +200,7 @@ test('versions are listed newest first, each by what it did, who or which job wr
 		'v6 Properties changed Alice Ek 14 Nov 2023, 22:06',
 		'v5 Rows added or changed clean-orders +118 +118 rows 14 Nov 2023, 22:05',
 		'v4 Rows deleted Alice Ek −120 −120 rows 14 Nov 2023, 22:04',
-		'v3 Columns added Alice Ek blessed 14 Nov 2023, 22:03',
+		'v3 Columns added reporter for Alice Ek, under a permit blessed 14 Nov 2023, 22:03',
 		'v2 Rows added Nobody named +1,240 +1,240 rows 14 Nov 2023, 22:02',
 		'v1 Table created Nobody named 14 Nov 2023, 22:01',
 	]);
@@ -224,6 +227,7 @@ test('the chosen version stands beside the list, chosen by a click, by the keybo
 	await page.keyboard.press('Enter');
 	await expect(heading).toHaveText('v3 Columns added blessed');
 	await expect(panel).toContainText('It holds 1,240 rows, as many as v2.');
+	await expect(panel).toContainText('by reporter for Alice Ek under a permit');
 
 	await page.reload();
 	await expect(page.getByRole('tab', { name: 'versions' })).toHaveAttribute(

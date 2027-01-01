@@ -18,6 +18,8 @@ const ProjectCommitSchema = mirrors<Wire['CommitOfProject']>()(
 		branch: v.optional(v.nullable(v.string())),
 		operation: v.string(),
 		author: v.optional(v.nullable(v.string())),
+		/** Who gave the permit that the author wrote under. */
+		person: v.optional(v.nullable(v.string())),
 		committed_at: v.string(),
 	}),
 );

@@ -15,7 +15,9 @@
 		label,
 		shown,
 		people = false,
+		inWarehouse = false,
 		id,
+		...control
 	}: {
 		/** `<type>:<name>`, such as `table:acme$bronze$pages`, or an object as the store names it. */
 		value?: string;
@@ -24,8 +26,12 @@
 		shown: string;
 		/** Offers people and accounts from the directory. */
 		people?: boolean;
+		/** Offers only tables and namespaces. */
+		inWarehouse?: boolean;
 		/** The field's id, by which a visible label names it. */
 		id?: string;
+		'aria-describedby'?: string | undefined;
+		'aria-invalid'?: true | undefined;
 	} = $props();
 
 	/** How many tables one read answers. */
@@ -39,8 +45,10 @@
 	);
 	const tables = $derived(tablesRead.current);
 	const names = $derived(tables?.ok ? tables.data.tables.map((t) => t.name) : []);
-	const warehousesRead = fetchWarehouses();
-	const projectsRead = fetchVisibleProjects();
+	const warehousesRead = $derived(inWarehouse ? null : fetchWarehouses());
+	const projectsRead = $derived(inWarehouse ? null : fetchVisibleProjects());
+	const warehouses = $derived(warehousesRead?.current);
+	const projects = $derived(projectsRead?.current);
 	const directoryRead = $derived(people && wanted.length >= 2 ? searchPrincipals(wanted) : null);
 	const directory = $derived(directoryRead?.current);
 
@@ -76,33 +84,32 @@
 		{ heading: 'Namespaces', rows: found(namespaces.map((name) => row('namespace', name))) },
 		{
 			heading: 'Warehouses',
-			rows: found(
-				(warehousesRead.current?.ok ? warehousesRead.current.data : []).map((w) =>
-					row('warehouse', w.id),
-				),
-			),
+			rows: found((warehouses?.ok ? warehouses.data : []).map((w) => row('warehouse', w.id))),
 		},
 		{
 			heading: 'Projects',
-			rows: found(
-				(projectsRead.current?.ok ? projectsRead.current.data : []).map((p) =>
-					row('project', p.project),
-				),
-			),
+			rows: found((projects?.ok ? projects.data : []).map((p) => row('project', p.project))),
 		},
 	]);
 </script>
 
 <PickField
 	{id}
+	{...control}
 	bind:value
 	bind:typed={() => text.typed, (next) => (next === '' ? text.clear() : text.type(next))}
 	{label}
 	{shown}
 	{groups}
 	noun={{ one: 'object', other: 'objects' }}
-	placeholder={people ? 'Pick a person or an object' : 'Pick an object'}
+	placeholder={people
+		? 'Pick a person or an object'
+		: inWarehouse
+			? 'Pick a table or namespace'
+			: 'Pick an object'}
 	searchPlaceholder={people ? 'a name, an email, or part of a path' : 'part of a name or a path'}
-	empty="Type a part of its name."
+	empty={inWarehouse && tables?.ok
+		? 'Type a part of its name, or paste it.'
+		: 'Type a part of its name.'}
 	loading={!text.current || tables === undefined}
 />

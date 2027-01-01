@@ -33,8 +33,8 @@ def counted(monkeypatch: pytest.MonkeyPatch) -> Callable[[], list[tuple[dict[str
 
 #: Every field a compliance query may name. A field renamed, retyped or dropped here needs a new major `audit.format`, and
 #: a field added to every record a new minor one.
-_GOLDEN_2_2 = {
-    "audit.format": "2.2",
+_GOLDEN_2_3 = {
+    "audit.format": "2.3",
     "audit.action": "authz",
     "audit.outcome": "allow",
     "audit.trace_id": "4bf92f3577b34da6a3ce929d0e0e4736",
@@ -69,8 +69,8 @@ def test_audit_emits_the_golden_record_of_its_format(
 
     captured = [{k: v for k, v in r.__dict__.items() if k.startswith("audit.")} for r in caplog.records if r.name == AUDIT_LOGGER]
     assert len({UUID(record.pop("audit.id")) for record in captured}) == 3
-    outside_a_request = {**_GOLDEN_2_2, "audit.trace_id": "-", "audit.route": "-"}
-    assert captured == [_GOLDEN_2_2, outside_a_request, {**outside_a_request, "audit.colour": "blue"}]
+    outside_a_request = {**_GOLDEN_2_3, "audit.trace_id": "-", "audit.route": "-"}
+    assert captured == [_GOLDEN_2_3, outside_a_request, {**outside_a_request, "audit.colour": "blue"}]
     assert counted() == [({"action": "authz", "outcome": "allow"}, 3)]
     assert off_schema_audit_records == ["authz: audit.colour: Extra inputs are not permitted"]
     off_schema_audit_records.clear()

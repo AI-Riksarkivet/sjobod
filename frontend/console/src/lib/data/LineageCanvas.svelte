@@ -30,7 +30,7 @@
 	import { catalogPath } from '#lib/catalog-trail.ts';
 	import { arrange, GraphCanvas, sized, type Sized } from '#lib/flow/index.ts';
 	import { shortMoment } from '#lib/moment.ts';
-	import { principalLabel } from '#lib/remote/principal-names.svelte.ts';
+	import { writerLabel } from '#lib/remote/principal-names.svelte.ts';
 	import { scopeOf, type tableHref } from '#lib/scope.ts';
 	import type { LineageArrow, LineageDrawing, LineageJob, LineageTable } from './lineage.ts';
 	import { versionName, versionSearch } from './provenance.ts';
@@ -144,8 +144,8 @@
 		return Math.round(Math.min(HIGHEST_BOX, Math.max(LOWEST_BOX, wanted)));
 	});
 
-	const jobData = ({ job, namespace, author }: LineageJob): LineageNodeType['data'] => {
-		const who = author === null ? null : principalLabel(author);
+	const jobData = ({ job, namespace, ...writer }: LineageJob): LineageNodeType['data'] => {
+		const who = writerLabel(writer);
 		return {
 			kind: 'job',
 			name: job ?? (who ? `By ${who.text}` : 'By nobody recorded'),
@@ -197,7 +197,8 @@
 		if (arrow.says === null || typeof arrow.says === 'string')
 			return { ...drawnAt, title: null, opens: null, href: null };
 		const { commit, table } = arrow.says;
-		const who = commit.author ? ` by ${principalLabel(commit.author).text}` : '';
+		const writer = writerLabel(commit);
+		const who = writer === null ? '' : ` by ${writer.text}`;
 		return {
 			...drawnAt,
 			title: `Written ${shortMoment(commit.committed_at)}${who}`,

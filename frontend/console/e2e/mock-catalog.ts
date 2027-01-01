@@ -194,6 +194,9 @@ Bun.serve({
 		if (!isSeeded && url.pathname === '/management/v1/commit-events' && req.method === 'GET') {
 			return json({ events: [], cursor: 0, reset: false });
 		}
+		if (!isSeeded && url.pathname === '/management/v1/permits' && req.method === 'GET') {
+			return json({ permits: [], page_token: null });
+		}
 		if (!isSeeded && url.pathname.startsWith('/management/v1/access/')) {
 			const state = accessStateOf(bearer);
 			if (url.pathname === SELF_VIEW_PATH && req.method === 'POST') {

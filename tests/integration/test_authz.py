@@ -27,6 +27,7 @@ from catalog.services import object_uuids, table_claims
 from catalog.services.table_claims import ResolvedTable
 from lakehouse.database import Database
 from lakehouse.governed import fga_ids, fga_reads
+from lakehouse.governed.asker import Asker
 from lakehouse.naming import UUID_PROPERTY
 from tests.app_state import app_of
 from tests.callers import person
@@ -94,8 +95,8 @@ def _wire(client: TestClient) -> MagicMock:
 
 
 def _fake_check(captured: list[dict], *, allow: bool):
-    async def fake_check(_client: object, *, user: str, relation: str, obj: str, **_kw: object) -> bool:
-        captured.append({"user": user, "relation": relation, "obj": obj})
+    async def fake_check(_client: object, *, user: Asker, relation: str, obj: str, **_kw: object) -> bool:
+        captured.append({"user": user.subject, "relation": relation, "obj": obj})
         return allow
 
     return fake_check

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Sjöbod audit record, format 2.2",
+  "title": "Sjöbod audit record, format 2.3",
   "description": "One record of the `lance.audit` log scope, by its `audit.*` attributes. `audit.action` says which definition it follows.",
   "oneOf": [
     {
@@ -94,6 +94,12 @@
       "$ref": "#/$defs/PrincipalNames"
     },
     {
+      "$ref": "#/$defs/PermitMake"
+    },
+    {
+      "$ref": "#/$defs/PermitEnd"
+    },
+    {
       "$ref": "#/$defs/RoleCreate"
     },
     {
@@ -185,6 +191,14 @@
           "description": "The object acted on, as its grants name it, empty when the action has none.",
           "type": "string"
         },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
+          "type": "string"
+        },
         "audit.action": {
           "const": "access_expand",
           "type": "string"
@@ -244,6 +258,14 @@
         },
         "audit.resource": {
           "description": "The object acted on, as its grants name it, empty when the action has none.",
+          "type": "string"
+        },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
           "type": "string"
         },
         "audit.action": {
@@ -311,6 +333,14 @@
           "description": "The object acted on, as its grants name it, empty when the action has none.",
           "type": "string"
         },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
+          "type": "string"
+        },
         "audit.action": {
           "const": "access_graph",
           "type": "string"
@@ -363,6 +393,14 @@
         },
         "audit.resource": {
           "description": "The object acted on, as its grants name it, empty when the action has none.",
+          "type": "string"
+        },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
           "type": "string"
         },
         "audit.action": {
@@ -431,6 +469,14 @@
           "description": "The object acted on, as its grants name it, empty when the action has none.",
           "type": "string"
         },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
+          "type": "string"
+        },
         "audit.action": {
           "const": "access_list_users",
           "type": "string"
@@ -491,6 +537,14 @@
           "description": "The object acted on, as its grants name it, empty when the action has none.",
           "type": "string"
         },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
+          "type": "string"
+        },
         "audit.action": {
           "const": "access_review",
           "type": "string"
@@ -549,6 +603,14 @@
         },
         "audit.resource": {
           "description": "The object acted on, as its grants name it, empty when the action has none.",
+          "type": "string"
+        },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
           "type": "string"
         },
         "audit.action": {
@@ -620,6 +682,14 @@
           "description": "The object acted on, as its grants name it, empty when the action has none.",
           "type": "string"
         },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
+          "type": "string"
+        },
         "audit.action": {
           "const": "access_simulate",
           "type": "string"
@@ -684,6 +754,14 @@
         },
         "audit.resource": {
           "description": "The object acted on, as its grants name it, empty when the action has none.",
+          "type": "string"
+        },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
           "type": "string"
         },
         "audit.action": {
@@ -756,6 +834,14 @@
           "description": "The object acted on, as its grants name it, empty when the action has none.",
           "type": "string"
         },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
+          "type": "string"
+        },
         "audit.action": {
           "const": "access_tuple_delete",
           "type": "string"
@@ -768,6 +854,10 @@
         },
         "audit.origin": {
           "description": "What deleted it.",
+          "type": "string"
+        },
+        "audit.ends_at": {
+          "description": "When the deleted grant was to end, as ISO 8601; absent for one with no time limit, and for a revoke, which deletes without reading it.",
           "type": "string"
         },
         "audit.reason": {
@@ -825,6 +915,14 @@
           "description": "The object acted on, as its grants name it, empty when the action has none.",
           "type": "string"
         },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
+          "type": "string"
+        },
         "audit.action": {
           "const": "access_tuple_write",
           "type": "string"
@@ -837,6 +935,10 @@
         },
         "audit.origin": {
           "description": "What wrote it.",
+          "type": "string"
+        },
+        "audit.ends_at": {
+          "description": "When the grant ends, as ISO 8601; absent for one with no time limit.",
           "type": "string"
         },
         "audit.changed": {
@@ -891,6 +993,14 @@
           "description": "The object acted on, as its grants name it, empty when the action has none.",
           "type": "string"
         },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
+          "type": "string"
+        },
         "audit.action": {
           "const": "access_tuples_read",
           "type": "string"
@@ -920,7 +1030,7 @@
       "type": "string"
     },
     "AuditFormat": {
-      "const": "2.2",
+      "const": "2.3",
       "type": "string"
     },
     "AuditOutcome": {
@@ -965,6 +1075,14 @@
         },
         "audit.resource": {
           "description": "The object acted on, as its grants name it, empty when the action has none.",
+          "type": "string"
+        },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
           "type": "string"
         },
         "audit.action": {
@@ -1019,6 +1137,14 @@
         },
         "audit.resource": {
           "description": "The object acted on, as its grants name it, empty when the action has none.",
+          "type": "string"
+        },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
           "type": "string"
         },
         "audit.action": {
@@ -1104,6 +1230,14 @@
         },
         "audit.resource": {
           "description": "The object acted on, as its grants name it, empty when the action has none.",
+          "type": "string"
+        },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
           "type": "string"
         },
         "audit.action": {
@@ -1193,6 +1327,14 @@
           "description": "The object acted on, as its grants name it, empty when the action has none.",
           "type": "string"
         },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
+          "type": "string"
+        },
         "audit.action": {
           "const": "authz_listing",
           "type": "string"
@@ -1268,6 +1410,14 @@
           "description": "The object acted on, as its grants name it, empty when the action has none.",
           "type": "string"
         },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
+          "type": "string"
+        },
         "audit.action": {
           "const": "clone_ending_finish",
           "type": "string"
@@ -1337,6 +1487,14 @@
           "description": "The object acted on, as its grants name it, empty when the action has none.",
           "type": "string"
         },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
+          "type": "string"
+        },
         "audit.action": {
           "const": "commit_version",
           "type": "string"
@@ -1403,6 +1561,14 @@
         },
         "audit.resource": {
           "description": "The object acted on, as its grants name it, empty when the action has none.",
+          "type": "string"
+        },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
           "type": "string"
         },
         "audit.action": {
@@ -1477,6 +1643,14 @@
           "description": "The object acted on, as its grants name it, empty when the action has none.",
           "type": "string"
         },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
+          "type": "string"
+        },
         "audit.action": {
           "const": "deregister_hidden_branch_purged",
           "type": "string"
@@ -1532,6 +1706,14 @@
           "description": "The object acted on, as its grants name it, empty when the action has none.",
           "type": "string"
         },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
+          "type": "string"
+        },
         "audit.action": {
           "const": "erasure_hidden_branch_purged",
           "type": "string"
@@ -1585,6 +1767,14 @@
         },
         "audit.resource": {
           "description": "The object acted on, as its grants name it, empty when the action has none.",
+          "type": "string"
+        },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
           "type": "string"
         },
         "audit.action": {
@@ -1646,6 +1836,14 @@
         },
         "audit.resource": {
           "description": "The object acted on, as its grants name it, empty when the action has none.",
+          "type": "string"
+        },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
           "type": "string"
         },
         "audit.action": {
@@ -1713,6 +1911,14 @@
           "description": "The object acted on, as its grants name it, empty when the action has none.",
           "type": "string"
         },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
+          "type": "string"
+        },
         "audit.action": {
           "const": "erasure_ref_obliged",
           "type": "string"
@@ -1776,6 +1982,14 @@
         },
         "audit.resource": {
           "description": "The object acted on, as its grants name it, empty when the action has none.",
+          "type": "string"
+        },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
           "type": "string"
         },
         "audit.action": {
@@ -1842,6 +2056,14 @@
           "description": "The object acted on, as its grants name it, empty when the action has none.",
           "type": "string"
         },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
+          "type": "string"
+        },
         "audit.action": {
           "const": "events_owed_end",
           "type": "string"
@@ -1898,6 +2120,14 @@
           "description": "The object acted on, as its grants name it, empty when the action has none.",
           "type": "string"
         },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
+          "type": "string"
+        },
         "audit.action": {
           "const": "events_owed_retry",
           "type": "string"
@@ -1952,6 +2182,14 @@
         },
         "audit.resource": {
           "description": "The object acted on, as its grants name it, empty when the action has none.",
+          "type": "string"
+        },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
           "type": "string"
         },
         "audit.action": {
@@ -2042,6 +2280,14 @@
           "description": "The object acted on, as its grants name it, empty when the action has none.",
           "type": "string"
         },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
+          "type": "string"
+        },
         "audit.action": {
           "const": "idempotent_replay",
           "type": "string"
@@ -2099,6 +2345,14 @@
           "description": "The object acted on, as its grants name it, empty when the action has none.",
           "type": "string"
         },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
+          "type": "string"
+        },
         "audit.action": {
           "const": "list_projects",
           "type": "string"
@@ -2154,6 +2408,14 @@
           "description": "The object acted on, as its grants name it, empty when the action has none.",
           "type": "string"
         },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
+          "type": "string"
+        },
         "audit.action": {
           "const": "managed_access_set",
           "type": "string"
@@ -2184,6 +2446,151 @@
     "Obligation": {
       "description": "The id of the erasure obligation.",
       "type": "string"
+    },
+    "PermitAccount": {
+      "description": "The machine account the permit is for, as the request named it.",
+      "type": "string"
+    },
+    "PermitEnd": {
+      "additionalProperties": false,
+      "description": "A permit was ended before its time.",
+      "properties": {
+        "audit.format": {
+          "$ref": "#/$defs/AuditFormat",
+          "description": "The version of this format."
+        },
+        "audit.id": {
+          "description": "This record's own id, a UUIDv7: a record delivered twice has it twice.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "audit.outcome": {
+          "$ref": "#/$defs/AuditOutcome",
+          "description": "The verdict, or how the action ended."
+        },
+        "audit.trace_id": {
+          "description": "The W3C trace id of the request, or `-` outside one.",
+          "type": "string"
+        },
+        "audit.route": {
+          "description": "The endpoint's method and path template, or `-` before the request was routed and outside one.",
+          "type": "string"
+        },
+        "audit.subject": {
+          "description": "The principal that acted, empty when nobody was authenticated.",
+          "type": "string"
+        },
+        "audit.resource": {
+          "description": "The object acted on, as its grants name it, empty when the action has none.",
+          "type": "string"
+        },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
+          "type": "string"
+        },
+        "audit.action": {
+          "const": "permit_end",
+          "type": "string"
+        },
+        "audit.account": {
+          "$ref": "#/$defs/PermitAccount"
+        },
+        "audit.reason": {
+          "$ref": "#/$defs/Reason"
+        }
+      },
+      "required": [
+        "audit.format",
+        "audit.id",
+        "audit.outcome",
+        "audit.trace_id",
+        "audit.route",
+        "audit.subject",
+        "audit.resource",
+        "audit.action",
+        "audit.account",
+        "audit.reason"
+      ],
+      "title": "PermitEnd",
+      "type": "object"
+    },
+    "PermitMake": {
+      "additionalProperties": false,
+      "description": "A person gave a machine account a permit, or was refused it.",
+      "properties": {
+        "audit.format": {
+          "$ref": "#/$defs/AuditFormat",
+          "description": "The version of this format."
+        },
+        "audit.id": {
+          "description": "This record's own id, a UUIDv7: a record delivered twice has it twice.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "audit.outcome": {
+          "$ref": "#/$defs/AuditOutcome",
+          "description": "The verdict, or how the action ended."
+        },
+        "audit.trace_id": {
+          "description": "The W3C trace id of the request, or `-` outside one.",
+          "type": "string"
+        },
+        "audit.route": {
+          "description": "The endpoint's method and path template, or `-` before the request was routed and outside one.",
+          "type": "string"
+        },
+        "audit.subject": {
+          "description": "The principal that acted, empty when nobody was authenticated.",
+          "type": "string"
+        },
+        "audit.resource": {
+          "description": "The object acted on, as its grants name it, empty when the action has none.",
+          "type": "string"
+        },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
+          "type": "string"
+        },
+        "audit.action": {
+          "const": "permit_make",
+          "type": "string"
+        },
+        "audit.account": {
+          "$ref": "#/$defs/PermitAccount"
+        },
+        "audit.reason": {
+          "$ref": "#/$defs/Reason"
+        },
+        "audit.ends_at": {
+          "description": "When the permit ends, as ISO 8601. Absent from a refusal.",
+          "type": "string"
+        },
+        "audit.objects": {
+          "description": "What the permit covers: each as `<rung>@<object>`, separated by commas. Absent from a refusal.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "audit.format",
+        "audit.id",
+        "audit.outcome",
+        "audit.trace_id",
+        "audit.route",
+        "audit.subject",
+        "audit.resource",
+        "audit.action",
+        "audit.account"
+      ],
+      "title": "PermitMake",
+      "type": "object"
     },
     "PrincipalDelete": {
       "additionalProperties": false,
@@ -2216,6 +2623,14 @@
         },
         "audit.resource": {
           "description": "The object acted on, as its grants name it, empty when the action has none.",
+          "type": "string"
+        },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
           "type": "string"
         },
         "audit.action": {
@@ -2272,6 +2687,14 @@
         },
         "audit.resource": {
           "description": "The object acted on, as its grants name it, empty when the action has none.",
+          "type": "string"
+        },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
           "type": "string"
         },
         "audit.action": {
@@ -2335,6 +2758,14 @@
           "description": "The object acted on, as its grants name it, empty when the action has none.",
           "type": "string"
         },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
+          "type": "string"
+        },
         "audit.action": {
           "const": "principal_search",
           "type": "string"
@@ -2396,6 +2827,14 @@
           "description": "The object acted on, as its grants name it, empty when the action has none.",
           "type": "string"
         },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
+          "type": "string"
+        },
         "audit.action": {
           "const": "project_create",
           "type": "string"
@@ -2453,6 +2892,14 @@
         },
         "audit.resource": {
           "description": "The object acted on, as its grants name it, empty when the action has none.",
+          "type": "string"
+        },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
           "type": "string"
         },
         "audit.action": {
@@ -2514,6 +2961,14 @@
           "description": "The object acted on, as its grants name it, empty when the action has none.",
           "type": "string"
         },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
+          "type": "string"
+        },
         "audit.action": {
           "const": "project_member_revoke",
           "type": "string"
@@ -2571,6 +3026,14 @@
         },
         "audit.resource": {
           "description": "The object acted on, as its grants name it, empty when the action has none.",
+          "type": "string"
+        },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
           "type": "string"
         },
         "audit.action": {
@@ -2661,6 +3124,14 @@
           "description": "The object acted on, as its grants name it, empty when the action has none.",
           "type": "string"
         },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
+          "type": "string"
+        },
         "audit.action": {
           "const": "role_assign",
           "type": "string"
@@ -2718,6 +3189,14 @@
         },
         "audit.resource": {
           "description": "The object acted on, as its grants name it, empty when the action has none.",
+          "type": "string"
+        },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
           "type": "string"
         },
         "audit.action": {
@@ -2780,6 +3259,14 @@
           "description": "The object acted on, as its grants name it, empty when the action has none.",
           "type": "string"
         },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
+          "type": "string"
+        },
         "audit.action": {
           "const": "role_delete",
           "type": "string"
@@ -2838,6 +3325,14 @@
         },
         "audit.resource": {
           "description": "The object acted on, as its grants name it, empty when the action has none.",
+          "type": "string"
+        },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
           "type": "string"
         },
         "audit.action": {
@@ -2899,6 +3394,14 @@
           "description": "The object acted on, as its grants name it, empty when the action has none.",
           "type": "string"
         },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
+          "type": "string"
+        },
         "audit.action": {
           "const": "role_owner_remove",
           "type": "string"
@@ -2958,6 +3461,14 @@
           "description": "The object acted on, as its grants name it, empty when the action has none.",
           "type": "string"
         },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
+          "type": "string"
+        },
         "audit.action": {
           "const": "role_unassign",
           "type": "string"
@@ -3015,6 +3526,14 @@
         },
         "audit.resource": {
           "description": "The object acted on, as its grants name it, empty when the action has none.",
+          "type": "string"
+        },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
           "type": "string"
         },
         "audit.action": {
@@ -3081,6 +3600,14 @@
           "description": "The object acted on, as its grants name it, empty when the action has none.",
           "type": "string"
         },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
+          "type": "string"
+        },
         "audit.action": {
           "const": "trash_end",
           "type": "string"
@@ -3137,6 +3664,14 @@
         },
         "audit.resource": {
           "description": "The object acted on, as its grants name it, empty when the action has none.",
+          "type": "string"
+        },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
           "type": "string"
         },
         "audit.action": {
@@ -3205,6 +3740,14 @@
           "description": "The object acted on, as its grants name it, empty when the action has none.",
           "type": "string"
         },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
+          "type": "string"
+        },
         "audit.action": {
           "const": "vend_credentials",
           "type": "string"
@@ -3270,6 +3813,14 @@
         },
         "audit.resource": {
           "description": "The object acted on, as its grants name it, empty when the action has none.",
+          "type": "string"
+        },
+        "audit.permit": {
+          "description": "The id of the permit the request presents; absent when it presents none.",
+          "type": "string"
+        },
+        "audit.person": {
+          "description": "The person who gave the permit; absent where no permit has the id presented.",
           "type": "string"
         },
         "audit.action": {

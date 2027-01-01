@@ -42,7 +42,15 @@ The spec doors vend the highest tier FGA grants the caller (ADR 0156 C3, `write_
 `DescribeTable` and `DeclareTable` vend unless the request sets `vend_credentials` false (unset, the spec lets the
 server decide), write on `can_write_data` (judged by the write judge) or on `can_read_data` with `can_maintain` (a
 compaction job's rungs, whose commits `version/create` admits for a compaction alone, ADR 0162, and whose puts can
-overwrite a committed data file as a writer's can), read on `can_read_data`, otherwise none.
+overwrite a committed data file as a writer's can), read on `can_read_data`, otherwise none. Under a permit read is the
+highest tier and 900 seconds the lifetime, and none is vended that would outlive the permit (ADR 0244).
+
+No client is vended a credential for a table that reads another table's files, as a clone reads its source's
+(`VendableBases.reads_another_table`): whoever may read the clone may not therefore read the source, and the store would
+open all of it. The spec doors answer without a key, also when one is asked for, and the management door answers
+`mode: server_mediated`. Pinned by `test_no_credential_for_a_clone_opens_the_table_it_reads_through`. The settings refuse a
+data base that holds the estate's root. One in a warehouse's bucket is logged at start (`data_base_in_a_warehouse`), since
+tables may have files there already.
 
 Every mint, at all three doors, writes the `vend_credentials` audit record with its `tier` and `door`. A stock client
 opening through the namespace therefore signs with the vended credential, not its own
@@ -60,7 +68,7 @@ Under `web_identity` both spec doors name the store in an answer that holds no k
 0204: maintenance's commits are the catalog's, at its maintainer doors), with an explicit Deny of delete on
 `<prefix>/_refs/*` (`lakehouse.lancekit.table_layout.REFS_GLOB`), plus get/delete on
 the table's own data directories, those of its declared bases its base record holds as `data` entries
-(`vending.VendableBases`); every other base is read-only at every tier.
+(`vending.VendableBases`); a base of another table is in the policy of no tier.
 
 The warehouse scope probe signs with `probe` (`vending.SessionTier`): get, put and delete in its probe prefix, which
 no door vends, since a door's `tier` query takes only `vending.Tier`. The management vend door checks the one rung its

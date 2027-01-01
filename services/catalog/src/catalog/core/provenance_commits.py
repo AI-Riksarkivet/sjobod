@@ -41,6 +41,9 @@ class Commit(BaseModel):
     version: int = Field(ge=0)
     operation: str
     author: str | None = None
+    #: The person who gave the permit the author acted under, and the permit: both or neither.
+    person: str | None = None
+    permit: UUID | None = None
     run_id: UUID | None = None
     job_namespace: str | None = None
     job: str | None = None

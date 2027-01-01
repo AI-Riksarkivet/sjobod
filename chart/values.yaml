@@ -197,6 +197,8 @@ auth:
   fgaStoreId: ""
   # -- The estate's administrator, as a person's principal (`<idp-id>~<user id>`, e.g. `dex~<userID>`): the catalog grants them `owner` on the estate's own warehouse and `admin` on `estate:sjobod`, moves both when this changes and revokes them when it is emptied. Anything but a person's principal fails the render, and a real deployment refuses it empty.
   bootstrapAdmin: ""
+  # -- Machine accounts that act only under a permit, as principals (`kubernetes~system:serviceaccount:<namespace>:<name>`, `<idp-id>-client~<client id>`): the catalog refuses each request of such an account that presents no permit, whatever it was granted. An account that also works on its own needs a second account. Anything but a machine's principal fails the render. Clients of an issuer whose tokens carry neither `sub` equal to `client_id` nor the claim `auth.oidc.clientMarker` names are read as people, whom this list does not hold: set `clientMarker` for that issuer.
+  permitOnly: [] # @schema item: string
 
 # === Credential vending ============================================================================
 vending:
@@ -265,7 +267,7 @@ catalog:
   multibase:
     # The store must grant the catalog's and maintenance's identities on these buckets as on the estate's own: Lance opens
     # every base under the dataset's own options.
-    # -- Bucket URIs a table's fragments may be spread across (`?data_base=` on create). A platform store's operator creates them. None may lie inside another. Empty: one location per table.
+    # -- Bucket URIs a table's fragments may be spread across (`?data_base=` on create). A platform store's operator creates them. None may lie inside another, hold the estate's root (the catalog then does not start) or be in a warehouse's bucket (the catalog logs an error). Empty: one location per table.
     dataBases: []
   # -- Publish the catalog's control events on `catalog.control.v1`, which the console's live refresh reads, and declare their stream. Off, changes are still audited.
   controlEmit: true

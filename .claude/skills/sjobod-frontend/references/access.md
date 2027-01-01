@@ -39,5 +39,6 @@ its key with no lookup (`kubernetes~system:serviceaccount:<ns>:<name>` is `<name
 `<client>`; `#lib/access/principal-names.ts`); a person's is what the catalog's `POST /management/v1/principals/names`
 answers the reader, every key a page renders batched into calls of at most 100, each key asked once and held for the
 page's life (`#lib/remote/principal-names.svelte.ts`); a person without a display name is shown by their email, and one with
-neither, a failed call and anything that is no key by the key. A name authorizes nothing. A list that scans by row (the events feed) passes `truncate`, one line cut with an
+neither, a failed call and anything that is no key by the key. A name authorizes nothing. Who made a commit is
+`writerLabel(commit)` in the same module, which for a write under a permit says "<account> for <person>, under a permit". A list that scans by row (the events feed) passes `truncate`, one line cut with an
 ellipsis, the whole key in its title.

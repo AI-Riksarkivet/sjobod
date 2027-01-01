@@ -29,6 +29,10 @@ needed** — the audit row carries all four coordinates of the grant, and a revi
 | `audit.relation` | which rung (`owner` / `writer` / `reader` / …) |
 | `audit.resource` | the object as OpenFGA holds it (`table:<uuid>`: the uuid `db1$users` resolves to, its `sjobod.uuid` in DescribeTable — ADR 0173 §8) |
 
+Each tuple written also leaves an `access_tuple_write` record, whose `audit.ends_at` says when a time-limited grant ends; it
+is absent from a lasting one. Only the raw tuple door gives a grant a limit, and it writes no `access_grant` record. An
+`access_tuple_delete` names the end only where the catalog had read the tuple first, never for a revoke.
+
 So the review query is a direct filter, not a correlation:
 
 ```sql

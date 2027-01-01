@@ -4,6 +4,7 @@ Every `database_url` is the superuser's. A write replaces the whole row with no 
 an earlier request left, never for a request.
 """
 
+import uuid
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final, Literal
@@ -569,13 +570,16 @@ def put_commit_author(database_url: str, table_uuid: str, *, transaction_uuid: s
         )
 
 
-def put_provenance(database_url: str, table_uuid: str, *, author: str, version: int = 1, branch: str = "") -> None:
-    """Record a commit by `author`, as the catalog does with the event it announces the commit by."""
+def put_provenance(  # noqa: PLR0913 — one commit's row
+    database_url: str, table_uuid: str, *, author: str, version: int = 1, branch: str = "", person: str | None = None
+) -> None:
+    """Record a commit by `author`, under a permit `person` gave where one is named, as the catalog does with the commit's event."""
+    permit = None if person is None else uuid.uuid4()
     with psycopg.connect(database_url, autocommit=True) as connection:
         connection.execute(
-            f"INSERT INTO {SCHEMA}.provenance (table_uuid, ref, incarnation, version, operation, author, committed_at, inputs)"  # noqa: S608 — the schema is a constant
-            " VALUES (%s, %s, %s, %s, 'insert_into_table', %s, now(), '[]')",
-            (table_uuid, branch, branch, version, author),
+            f"INSERT INTO {SCHEMA}.provenance (table_uuid, ref, incarnation, version, operation, author, person, permit, committed_at, inputs)"  # noqa: S608 — the schema is a constant
+            " VALUES (%s, %s, %s, %s, 'insert_into_table', %s, %s, %s, now(), '[]')",
+            (table_uuid, branch, branch, version, author, person, permit),
         )
         connection.execute(
             f"INSERT INTO {SCHEMA}.provenance_tables (table_uuid, name)"  # noqa: S608 — the schema is a constant

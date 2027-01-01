@@ -24,6 +24,7 @@ from starlette.routing import Match
 from starlette.types import ASGIApp, Receive, Scope, Send
 from yarl import URL
 
+from catalog.api.connection_headers import CONNECTION_HEADERS, RawHeaders, named_by_connection, refuse_a_lost_header
 from catalog.api.v1.endpoints import columns, data, erasure, indices
 from catalog.api.v1.router import api_router
 from catalog.core.config import Settings
@@ -37,8 +38,6 @@ __all__ = ["RowDoors", "RowsUnavailableError", "open_rows", "rows_dependency"]
 
 
 log = logging.getLogger(__name__)
-
-type _RawHeaders = list[tuple[bytes, bytes]]
 
 
 class _Kind(StrEnum):
@@ -95,8 +94,6 @@ _CONNECT_SECONDS: Final = 2.0
 _PAST_THE_DEADLINE_SECONDS: Final = 5.0
 
 _LENGTHS: Final = frozenset({b"content-length", b"transfer-encoding"})
-#: Headers of one connection alone (RFC 9110 § 7.6.1).
-_HOP_BY_HOP: Final = frozenset({b"connection", b"keep-alive", b"proxy-connection", b"te", b"trailer", b"transfer-encoding", b"upgrade"})
 #: uvicorn writes both on every answer, so the rows pods' would be second copies.
 _THE_SERVERS_OWN: Final = frozenset({b"date", b"server"})
 #: Characters aiohttp (3.14.5) refuses in a header value, with an error that would read as a fault of the catalog.
@@ -229,7 +226,6 @@ class _Passage:
         except InvalidInputError as exc:
             await self._refuse(exc)
             return
-        # The connection may have named the key as its own, and the rows pods then never see it.
         self._sends_a_key = "Idempotency-Key" in headers
         # So that the rows pod's records join this request's trace. The aiohttp instrumentation (0.67b2) writes the header
         # too, but only in a process that `opentelemetry-instrument` launched.
@@ -305,19 +301,20 @@ class _Passage:
         await answer(self._scope, self._receive, self._send)
 
 
-def _end_to_end(headers: _RawHeaders, *, but: frozenset[bytes] = frozenset()) -> _RawHeaders:
+def _end_to_end(headers: RawHeaders, *, but: frozenset[bytes] = frozenset()) -> RawHeaders:
     """`headers` without those of one connection, the ones its `Connection` names among them, and without `but`."""
-    named = {option.strip().lower() for name, value in headers if name.lower() == b"connection" for option in value.split(b",")}
-    return [(name, value) for name, value in headers if name.lower() not in _HOP_BY_HOP | named | but]
+    dropped = CONNECTION_HEADERS | named_by_connection(headers) | but
+    return [(name, value) for name, value in headers if name.lower() not in dropped]
 
 
-def _sendable(headers: _RawHeaders) -> CIMultiDict[str]:
-    """The request's headers as aiohttp sends them.
+def _sendable(headers: RawHeaders) -> CIMultiDict[str]:
+    """The request's headers as aiohttp sends them, one sent twice still twice.
 
     Raises:
         InvalidInputError: A value is not UTF-8, which aiohttp (3.14.5) would send as an empty one, or holds a control
-            character.
+            character. Or `Connection` names a header that the rows pods would then not see.
     """
+    refuse_a_lost_header(headers)
     sent: CIMultiDict[str] = CIMultiDict()
     for name, value in _end_to_end(headers):
         text = None

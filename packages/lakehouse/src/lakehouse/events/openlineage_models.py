@@ -172,9 +172,13 @@ class SjobodLanceFacet(BaseFacet):
     originator: Annotated[
         str | None,
         Field(
-            description="The person a service-authored run was done for, as a principal key.",
+            description="The person a service-authored run was done for, as a principal key. With a permit beside it, the person who gave that permit; without one, what the author's request claimed.",
             min_length=1,
         ),
+    ] = None
+    permit: Annotated[
+        str | None,
+        Field(description="The id of the permit the author acted under, which the catalog held the write to."),
     ] = None
 
 

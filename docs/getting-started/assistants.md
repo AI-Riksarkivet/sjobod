@@ -38,10 +38,24 @@ export SJOBOD_CATALOG_URL=https://<host>/api/catalog SJOBOD_TOKEN_FILE=~/.sjobod
 
 The assistant then acts as you: it can do what you can, and the history names you. That ends when the token expires.
 
+An assistant somebody else runs must not have your token. Give its own account a [permit](agents.md) instead.
+
 **For an assistant that runs on its own**, use an identity of its own: a Kubernetes ServiceAccount, whose projected token is
 the file. Give it `reader` on what it may read and `writer` only on the namespace it writes in
 ([what each grant allows](../architecture/catalog.md#the-authorization-model-openfga)). The history then names the assistant,
 and you take its access back without touching anybody else's.
+
+## Under a permit
+
+An assistant with an account of its own can work for you under a [permit](agents.md). Put the permit's id beside the account's
+token:
+
+```bash
+export SJOBOD_PERMIT=<the permit's id>
+```
+
+The guide then sends it with every request. It tells the assistant to ask what the permit covers before it starts, to stop when
+the permit has ended, and never to ask for your own token.
 
 ## Run agents on a platform
 
@@ -56,7 +70,8 @@ none, and none has been tried against it yet. What matters is which identity rea
   catalog takes the agent for a person.
 
 An agent acts with its account's rights, whoever asked it to work. The header `x-lance-originator` can name that person in
-the history. It is a hint that nobody checks, and it gives no rights.
+the history. It is a hint that nobody checks, and it gives no rights. An agent that presents a
+[permit](agents.md) acts for the person who gave it, whom the history then names.
 
 ## Ask it something
 

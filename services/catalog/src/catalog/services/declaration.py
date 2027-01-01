@@ -6,6 +6,7 @@ and the declaring identity, and each keeps to the rows of its own source.
 """
 
 import logging
+import re
 from pathlib import Path
 from typing import Final, Literal, Self
 
@@ -17,7 +18,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.core.rows import DeclaredGrantRow
 from lakehouse.governed import fga_ids, fga_model, fga_writes
-from lakehouse.governed.principal import PrincipalKey
+from lakehouse.governed.principal import Principal, PrincipalKey
 from lakehouse.governed.subjects import is_person_subject
 
 
@@ -30,6 +31,12 @@ IDENTITY: Final = "identity"
 
 #: The role the declaring identity holds on the estate root. Only the mounted declaration may grant it (ADR 0235).
 DECLARING_ROLE: Final = "operator"
+
+#: The subject of a service account's token, by Kubernetes' rules for its namespace (a DNS label) and its name (a DNS
+#: subdomain). Another subject matches no caller, and the account that was meant would keep its rights.
+_SERVICE_ACCOUNT: Final = re.compile(
+    r"system:serviceaccount:(?=[^:]{1,63}:)[a-z0-9]([a-z0-9-]*[a-z0-9])?:(?=.{1,253}\Z)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*"
+)
 
 
 class _Declared(BaseModel):
@@ -67,15 +74,30 @@ class DeclaredEstateRole(_Declared):
 
 
 class Declaration(_Declared):
-    """The people who administer the estate and the roles services hold on its root. A service cannot be an administrator."""
+    """The people who administer the estate, the roles services hold on its root, and the accounts that act only under a permit.
+
+    A service cannot be an administrator, and a person is never held to a permit.
+    """
 
     admins: list[PrincipalKey] = Field(default_factory=list)
     roles: list[DeclaredEstateRole] = Field(default_factory=list)
+    permit_only: list[PrincipalKey] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _people_administer(self) -> Self:
         if machines := sorted(admin for admin in self.admins if not is_person_subject(admin)):
             raise ValueError(f"{', '.join(machines)} administer nothing: the estate's administrator is a person, and a service holds a role")
+        return self
+
+    @model_validator(mode="after")
+    def _machines_act_under_a_permit(self) -> Self:
+        if people := sorted(account for account in self.permit_only if is_person_subject(account)):
+            raise ValueError(f"{', '.join(people)} cannot be held to a permit: a permit is a person's leave to a machine account")
+        named = [Principal.parse(account) for account in self.permit_only]
+        if unknown := sorted(account.key for account in named if account.is_service and not _SERVICE_ACCOUNT.fullmatch(account.subject)):
+            raise ValueError(f"{', '.join(unknown)} is no service account: one is kubernetes~system:serviceaccount:<namespace>:<name>")
+        if spaced := sorted(repr(account.key) for account in named if account.subject != account.subject.strip()):
+            raise ValueError(f"{', '.join(spaced)} has white space at an end of its client id, and would match no caller")
         return self
 
     @property
@@ -112,7 +134,7 @@ def load(path: str) -> Declaration:
     """
     try:
         return Declaration.model_validate_json(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValidationError) as exc:
+    except (OSError, UnicodeDecodeError, ValidationError) as exc:
         raise DeclarationUnreadableError(f"the declaration at {path!r} cannot be read as one: {exc}") from exc
 
 

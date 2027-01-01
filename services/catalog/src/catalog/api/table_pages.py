@@ -8,7 +8,7 @@ from uuid import UUID
 from lance_namespace import InternalError, UnsupportedOperationError
 
 from catalog.api import listings
-from catalog.api.authz import decisions, objects, visible_pages
+from catalog.api.authz import decisions, objects, permitted, visible_pages
 from catalog.api.authz.context import AuthzContext
 from catalog.api.dependencies import Resolver
 from catalog.core.identifiers import parse_identifier
@@ -55,7 +55,17 @@ async def visible_tables(
         written_in: The options the tables' storage is read with, to leave out those that hold no committed version.
     """
     authz = decisions.authorization(context)
-    among = await _seen_by(authz)
+    permit = None if authz is None else authz.asker.permit
+    covering = [] if permit is None else await permitted.namespaces_now(resolver, permit)
+    if permit is None:
+        among = await _seen_by(authz)
+    else:
+        among = Among(uuids=permitted.tables_named(permit), beneath=frozenset(fga_ids.canonical_object_id(one.segments) for one in covering))
+
+    def above(table: FoundTable) -> list[str]:
+        segments = parse_identifier(table.name)
+        containing = [one for one in covering if segments[: len(one.segments)] == one.segments]
+        return [one.fga_object() for one in sorted(containing, key=lambda one: len(one.segments))]
 
     async def fetch(cursor: SearchKey | None, size: int) -> list[tuple[SearchKey, FoundTable]]:
         async with database.reading() as session:
@@ -71,7 +81,14 @@ async def visible_tables(
         return written_in is None or await _told(table, listings.holds_a_version(resolver, written_in, segments))
 
     return await visible_pages.judged_rows(
-        authz, relation=visible_pages.LISTING_RELATION, fetch=fetch, objects_of=judged_on, kept=kept, after=after, limit=limit
+        authz,
+        relation=visible_pages.LISTING_RELATION,
+        fetch=fetch,
+        objects_of=judged_on,
+        above=above if covering else None,
+        kept=kept,
+        after=after,
+        limit=limit,
     )
 
 

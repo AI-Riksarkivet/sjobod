@@ -577,6 +577,7 @@ def _append(
     Raises:
         TableChangedError: A column that the rows have was changed or dropped while they were written. Nothing was
             committed, and Lance's cleanup removes the files after 7 days.
+        PermissionDeniedError: The permit the caller acts under no longer stands. The files are left as above.
     """
     # Lance commits this insert itself, so nothing judges it later. An append changes no field, so `dataset` is both versions.
     encoding.require_no_new_invalid_encoding(dataset, dataset)
@@ -592,6 +593,7 @@ def _append(
             latest = disarm_commit_path_cleanup(table.open(so, branch=branch), table.segments)
             if not field_shapes(dataset).items() <= field_shapes(latest).items():
                 raise table_claims.TableChangedError("a column of the table changed while the rows were written; nothing was committed, send the write again")
+            table.require_still_permitted()
             # Given `latest`, Lance would open the version the rows were planned on, which may be gone (pylance 15.0.0).
             dataset = lance.LanceDataset.commit(dataset, planned)
     except OSError as exc:

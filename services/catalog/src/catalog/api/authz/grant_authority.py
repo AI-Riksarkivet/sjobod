@@ -18,6 +18,7 @@ from catalog.core.identifiers import is_spelled_as_a_uuid
 from catalog.core.not_found import RoleNotFoundError
 from catalog.services import roles
 from lakehouse.governed import fga_ids, fga_model, fga_reads
+from lakehouse.governed.asker import Asker
 from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
 from lakehouse.governed.door_caller import caller_subject
 
@@ -94,7 +95,7 @@ async def declares_grants(context: AuthzContext, fga_type: str, segments: list[s
     """
     if not _is_a_tenants(context, fga_type, segments) or (authz := authorization(context)) is None:
         return False
-    return await check_recording_outage(authz.client, user=authz.subject, relation=DECLARE_GRANTS, obj=context.settings.fga_root_object)
+    return await check_recording_outage(authz.client, user=authz.asker, relation=DECLARE_GRANTS, obj=context.settings.fga_root_object)
 
 
 #: Where a request keeps whether its gate admitted the caller as the declaring identity.
@@ -138,7 +139,7 @@ async def authorize_grant(
     resolver: Resolver,
     *,
     context: AuthzContext,
-    user: str,
+    user: Asker,
     fga_type: str,
     segments: list[str],
 ) -> None:
@@ -156,7 +157,7 @@ async def authorize_grant(
     rung = rung_on(f"can_grant_{relation}", fga_type, segments)
     if await admit_the_declaring_identity(request, context, fga_type=fga_type, segments=segments):
         # The endpoint answers a name that holds no object.
-        if (obj := await resolve_rung(resolver, rung)) is None:
+        if (obj := await resolve_rung(resolver, rung, user=user)) is None:
             return
     else:
         obj = await require_rung(client, resolver, user=user, rung=rung, context=fga_reads.PAST_EVERY_BOX, grantee=recorded_grantee(grantee))
@@ -171,7 +172,7 @@ async def authorize_revoke(
     resolver: Resolver,
     *,
     context: AuthzContext,
-    user: str,
+    user: Asker,
     fga_type: str,
     segments: list[str],
 ) -> None:
@@ -250,7 +251,7 @@ async def require_grant_authority(
     """
     if (authz := authorization(context)) is None:
         return
-    await authorize_grant(request, authz.client, resolver, context=context, user=authz.subject, fga_type=fga_type, segments=segments)
+    await authorize_grant(request, authz.client, resolver, context=context, user=authz.asker, fga_type=fga_type, segments=segments)
 
 
 async def require_revoke_authority(
@@ -264,10 +265,10 @@ async def require_revoke_authority(
     """Ask `authorize_revoke` as `require_grant_authority` asks `authorize_grant`, with the same refusals."""
     if (authz := authorization(context)) is None:
         return
-    await authorize_revoke(request, authz.client, resolver, context=context, user=authz.subject, fga_type=fga_type, segments=segments)
+    await authorize_revoke(request, authz.client, resolver, context=context, user=authz.asker, fga_type=fga_type, segments=segments)
 
 
-async def refuse_self_elevation(client: OpenFgaClient, *, user: str, grantee: object, relation: str, obj: str) -> None:
+async def refuse_self_elevation(client: OpenFgaClient, *, user: Asker, grantee: object, relation: str, obj: str) -> None:
     """Refuse a grant that would give the caller a rung it does not hold for good, by name or through a role it is in.
 
     Whoever administers grants could otherwise give itself the data. OpenFGA cannot express "the grantee is not the
@@ -275,12 +276,13 @@ async def refuse_self_elevation(client: OpenFgaClient, *, user: str, grantee: ob
     the tuple resolves it (`fga_ids.grantee_object`), or this would judge another grant than the one made.
 
     Raises:
-        PermissionDeniedError: The caller is the grantee and does not hold the rung for good.
+        PermissionDeniedError: The caller is the grantee and does not hold the rung for good, or acts under a permit.
         ServiceUnavailableError: OpenFGA did not answer.
     """
     if not isinstance(grantee, str) or not grantee:
         return  # The endpoint's own validation refuses it.
-    subject = fga_ids.user_object(user)
+    caller = user.alone
+    subject = fga_ids.user_object(caller)
     resolved = fga_ids.grantee_object(grantee)
     if resolved != subject:
         if "#" not in resolved:
@@ -289,7 +291,7 @@ async def refuse_self_elevation(client: OpenFgaClient, *, user: str, grantee: ob
         try:
             inside = await fga_reads.check_fga_user(client, fga_user=subject, relation=userset_relation, obj=userset_object)
         except ServiceUnavailableError:
-            audit(AuditAction.AUTHZ, AuditOutcome.FAILURE, relation="can_grant_self", subject=user, resource=obj, reason="authz_unavailable")
+            audit(AuditAction.AUTHZ, AuditOutcome.FAILURE, relation="can_grant_self", subject=caller, resource=obj, reason="authz_unavailable")
             raise
         if not inside:
             return
@@ -298,11 +300,11 @@ async def refuse_self_elevation(client: OpenFgaClient, *, user: str, grantee: ob
     try:
         already = await fga_reads.check_fga_user(client, fga_user=subject, relation=holding, obj=obj, context=fga_reads.PAST_EVERY_BOX)
     except ServiceUnavailableError:
-        audit(AuditAction.AUTHZ, AuditOutcome.FAILURE, relation="can_grant_self", subject=user, resource=obj, reason="authz_unavailable")
+        audit(AuditAction.AUTHZ, AuditOutcome.FAILURE, relation="can_grant_self", subject=caller, resource=obj, reason="authz_unavailable")
         raise
     if already:
         return
-    audit(AuditAction.AUTHZ, AuditOutcome.DENY, relation="can_grant_self", subject=user, resource=obj, grantee=resolved, granted_relation=relation)
+    audit(AuditAction.AUTHZ, AuditOutcome.DENY, relation="can_grant_self", subject=caller, resource=obj, grantee=resolved, granted_relation=relation)
     log.info("self_elevation_refused", extra={"relation": relation, "object": obj})
     raise PermissionDeniedError(f"a grant may not raise your own access: you do not hold {relation} on {obj} for good")
 

@@ -330,6 +330,44 @@ _PROBLEM_SCHEMA: Final = frozendict(
                         ),
                     }
                 ),
+                "permit_state": frozendict(
+                    {
+                        "type": "string",
+                        "enum": ["ended", "expired"],
+                        "description": "How the caller's own permit stopped standing: somebody ended it, or it ran out",
+                    }
+                ),
+                "permit_refusal": frozendict(
+                    {
+                        "type": "string",
+                        "enum": [
+                            "not_held",
+                            "not_a_machine_account",
+                            "not_a_name",
+                            "outside_a_namespace",
+                            "named_twice",
+                            "warehouse_deactivated",
+                            "ends_in_the_past",
+                            "ends_too_late",
+                            "account_offboarded",
+                            "account_at_limit",
+                            "person_offboarded",
+                            "person_at_limit",
+                        ],
+                        "description": "Why a permit was not made. `not_held` is said alike of an object that does not exist, "
+                        "one the caller may not see and one where the caller lacks the rung",
+                    }
+                ),
+                "permit_field": frozendict(
+                    {
+                        "type": "string",
+                        "enum": ["account", "objects", "ends_at"],
+                        "description": "The field of the request that a permit was not made for; absent where it is none of them",
+                    }
+                ),
+                "permit_object": frozendict(
+                    {"type": "integer", "minimum": 0, "description": "With `permit_field` `objects`, the place of the object in the list, from 0"}
+                ),
             }
         ),
     }

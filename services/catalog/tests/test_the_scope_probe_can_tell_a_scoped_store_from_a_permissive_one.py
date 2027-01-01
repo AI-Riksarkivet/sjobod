@@ -52,6 +52,7 @@ class _Vendor:
         bases: Sequence[str] = (),
         data_directories: Sequence[str] = (),
         branch: str = "",
+        seconds: int | None = None,
     ) -> VendedSession | None:
         self.asked.append((table_location, tier))
         if self._error is not None:

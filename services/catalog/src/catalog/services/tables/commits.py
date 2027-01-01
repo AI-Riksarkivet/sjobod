@@ -445,10 +445,12 @@ def _prepare_the_finalize(commit: _StampedCommit, attempt: _Attempt, planted: _P
     Raises:
         TurnWaitRefusedError: Too many threads are already waiting.
         TableChangedError: The table's branches cannot be listed any more.
+        PermissionDeniedError: The permit the caller acts under no longer stands.
         ServiceUnavailableError: The catalog's database or the object store did not answer.
     """
     commit.table.wait_for_turn(commit.ref, mine=attempt.turn)
     identifier = identifier_to_commit_to(commit.table.location, commit.so, commit.table.segments, branch=commit.ref)
+    commit.table.require_still_permitted()
     if commit.author is not None:
         ref_key = commit_rows.ref_key(commit.ref, identifier)
         commit.table.record_author(attempt.stamped.uuid, version=attempt.version, ref=ref_key, author=commit.author, manifest=planted.judged)

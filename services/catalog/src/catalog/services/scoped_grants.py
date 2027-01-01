@@ -8,9 +8,7 @@ A read that fails always raises: a listing that is silently short would say that
 """
 
 import asyncio
-import re
 from collections.abc import Awaitable, Callable, Collection, Iterable, Sequence
-from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import Final
 from uuid import UUID
@@ -26,7 +24,7 @@ from catalog.core.identifiers import is_spelled_as_a_uuid
 from catalog.schemas import GrantKind, ScopedGrant, TrashedObject
 from catalog.services import roles, warehouses
 from lakehouse.database import Database
-from lakehouse.governed import fga_ids, fga_model, fga_reads, fga_writes
+from lakehouse.governed import fga_ids, fga_model, fga_reads
 from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.records import namespace_index, table_rows, trash
 from lakehouse.records.governed_objects import GovernedObjectRow
@@ -63,13 +61,6 @@ _STRUCTURAL: Final = frozenset({"parent", "child", "project", *HELD_BY_NOBODY})
 
 #: How many objects' tuples one page reads at once.
 _READ_TOGETHER: Final = 20
-
-_FIRST_INSTANT: Final = datetime(1, 1, 1, tzinfo=UTC)
-_LAST_INSTANT: Final = datetime(9999, 12, 31, 23, 59, 59, 999_999, tzinfo=UTC)
-
-#: The units of a Go duration such as `1h30m`, in seconds. Go accepts a `u` and either Unicode mu for microseconds.
-_SECONDS: Final = frozendict({"ns": 1e-9, "us": 1e-6, "\u00b5s": 1e-6, "\u03bcs": 1e-6, "ms": 1e-3, "s": 1, "m": 60, "h": 3600})
-_DURATION_PART: Final = re.compile(rf"([\d.]+)({'|'.join(sorted(_SECONDS, key=len, reverse=True))})")
 
 
 class Scope(BaseModel):
@@ -212,45 +203,13 @@ def grants(tuples: Iterable[fga_reads.StoredTuple], names: dict[str, Named]) -> 
                 user=t.user,
                 relation=t.relation,
                 since=t.since,
-                expires_at=end_of(t),
+                expires_at=fga_reads.end_of(t),
             )
             for t in tuples
             if t.relation not in _STRUCTURAL and t.user and t.object in names and (kind := _kind_of(t.object)) is not None
         ),
         key=lambda grant: (grant.object, grant.relation, grant.user),
     )
-
-
-def is_readable_time(value: object) -> bool:
-    """Whether `end_of` can read the time a grant starts at.
-
-    OpenFGA 1.18 also takes an hour of one digit, an offset of 24 hours and the year 0, which a `datetime` cannot hold or parse.
-    """
-    if not isinstance(value, str):
-        return False
-    try:
-        datetime.fromisoformat(value)
-    except ValueError:
-        return False
-    return True
-
-
-def end_of(held: fga_writes.ClientTuple) -> datetime | None:
-    """When a time-limited grant ends, or `None` for one with no limit.
-
-    OpenFGA accepts an end outside the years a `datetime` can hold. The nearest instant it can hold is returned then.
-    """
-    if held.condition is None:
-        return None
-    # Both were checked when the tuple was written: a time `is_readable_time` takes, and a Go duration.
-    window = held.condition.context
-    granted, spelled = datetime.fromisoformat(window["grant_time"]), window["grant_duration"]
-    seconds = sum(float(count) * _SECONDS[unit] for count, unit in _DURATION_PART.findall(spelled))
-    lasting = timedelta(seconds=-seconds if spelled.startswith("-") else seconds)
-    try:
-        return granted.astimezone(UTC) + lasting
-    except OverflowError:
-        return _FIRST_INSTANT if granted.year < _LAST_INSTANT.year // 2 else _LAST_INSTANT
 
 
 async def objects_in(reading: Reading, scope: Scope, *, kind: GrantKind | None) -> dict[str, Named]:

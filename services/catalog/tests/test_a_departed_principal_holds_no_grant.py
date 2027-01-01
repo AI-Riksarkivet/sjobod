@@ -18,7 +18,7 @@ from typing import Any, LiteralString
 import httpx
 import psycopg
 import pytest
-from announcement_filings import filed_doors
+from announcement_filings import filed_doors, left_to_the_relay
 from lance_namespace import ServiceUnavailableError
 from psycopg import sql
 
@@ -64,7 +64,7 @@ def test_the_door_revokes_every_grant_naming_the_principal_and_records_it_delete
     estate: tuple[Any, ControlEmitterDouble], catalog_database: PostgresDatabase
 ) -> None:
     """Her profile keeps its key and kind and loses her name and email, which no later sign-in writes back."""
-    catalog, recorder = estate
+    catalog, _ = estate
     assert catalog.client.get("/management/v1/me", headers=catalog.bearer("alice", name="Alice Andersson")).status_code == 200
     before = catalog.store.tuples()
     assert _naming(catalog, ALICE) == {
@@ -81,9 +81,10 @@ def test_the_door_revokes_every_grant_naming_the_principal_and_records_it_delete
     record = _ok(catalog.client.get(f"{PRINCIPALS}/{ALICE}", headers=catalog.bearer("root"))).json()
     assert (record["principal"], record["kind"], record["deleted_by"], record["deleted_at"] is not None) == (ALICE, "person", "dex~root", True)
     assert deleted["revoked"] == 4
-    assert [(e.action, e.object_type, e.object_id, e.extra["subject"]) for e in recorder.events if e.action == "principal_deleted"] == [
-        ("principal_deleted", "principal", fga_ids.user_object(ALICE), fga_ids.user_object(ALICE))
-    ]
+    # Sent again, it finds nothing to revoke and announces nothing.
+    assert _ok(catalog.client.delete(f"{PRINCIPALS}/{ALICE}", headers=catalog.bearer("root"))).json()["revoked"] == 0
+    told = left_to_the_relay(catalog_database.url, "principal_deleted")
+    assert [(e["object_type"], e["object_id"], e["extra"]["subject"]) for e in told] == [("principal", fga_ids.user_object(ALICE), fga_ids.user_object(ALICE))]
     with psycopg.connect(catalog_database.url) as connection:
         profile = connection.execute("SELECT display_name, email, kind FROM sjobod.principal_profiles WHERE principal = %s", (ALICE,)).fetchone()
     assert profile == (None, None, "person")
@@ -125,7 +126,7 @@ def test_a_deletion_that_would_strand_an_administration_or_undo_git_is_refused_w
     arrange: str,
     answer: tuple[int, int],
 ) -> None:
-    catalog, recorder = estate
+    catalog, _ = estate
     if arrange == "sole-admin-of-beta":
         # alice's admin on acme is revocable (bob is acme's other admin); on beta it is the only one.
         beta = "/management/v1/projects/beta/members"
@@ -174,7 +175,7 @@ def test_a_deletion_that_would_strand_an_administration_or_undo_git_is_refused_w
     assert catalog.store.tuples() == before
     unrecorded = catalog.client.get(f"{PRINCIPALS}/{principal}", headers=catalog.bearer("root"))
     assert (unrecorded.status_code, unrecorded.json()["code"], unrecorded.json()["title"]) == (404, 1, "PrincipalRecordNotFoundError")
-    assert [e.action for e in recorder.events if e.action == "principal_deleted"] == []
+    assert left_to_the_relay(catalog_database.url, "principal_deleted") == []
 
 
 def test_two_offboardings_at_once_record_one_deletion(two_connections: PostgresDatabase, estate: tuple[Any, ControlEmitterDouble]) -> None:

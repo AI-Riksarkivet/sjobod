@@ -98,6 +98,8 @@
 	const runId = $derived(row?.run_id ?? run?.run_id ?? null);
 	const at = $derived(row?.timestamp ?? run?.committed_at ?? null);
 	const author = $derived(row?.author ?? run?.author ?? null);
+	const person = $derived(row?.person ?? run?.person ?? null);
+	const permit = $derived(row?.permit ?? run?.permit ?? null);
 	const predicate = $derived(row?.predicate ?? null);
 
 	let tagOpen = $state(false);
@@ -171,6 +173,16 @@
 					{#if author}
 						<span>by</span>
 						<Subject value={author} class="text-foreground" />
+						{#if person}
+							<span>for</span>
+							<Subject value={person} class="text-foreground" />
+							<span class="inline-flex items-center gap-0.5"
+								>under a permit{#if permit}<CopyButton
+										value={permit}
+										label="permit id"
+									/>{/if}</span
+							>
+						{/if}
 						{#if madeOfNothing && job}
 							<span>with the job <span class="text-foreground">{job}</span></span>
 						{/if}

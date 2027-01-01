@@ -43,8 +43,11 @@ TRACEPARENT_PROPERTY: Final = "sjobod.traceparent"
 #: Which attempt of a create made the table's first version. The table's uuid does not tell: another request may have
 #: written the same declared table.
 CREATE_ATTEMPT_PROPERTY: Final = "sjobod.create_attempt"
+#: The permit the author acted under, and the person who gave it. A commit has both or neither.
+PERMIT_PROPERTY: Final = "sjobod.permit"
+PERSON_PROPERTY: Final = "sjobod.person"
 #: What a catalog door stamps beside the run's own properties, for a reader of the run to set aside.
-DOOR_PROPERTIES: Final = frozenset({OPERATION_PROPERTY, TRACEPARENT_PROPERTY, CREATE_ATTEMPT_PROPERTY})
+DOOR_PROPERTIES: Final = frozenset({OPERATION_PROPERTY, TRACEPARENT_PROPERTY, CREATE_ATTEMPT_PROPERTY, PERMIT_PROPERTY, PERSON_PROPERTY})
 
 #: Every `sjobod.*` transaction property a client's commit may carry.
 PROPERTIES: Final = frozenset({RUN_ID_PROPERTY, JOB_NAMESPACE_PROPERTY, JOB_PROPERTY, INPUTS_PROPERTY, AUTHOR_PROPERTY})
@@ -53,6 +56,24 @@ PROPERTIES: Final = frozenset({RUN_ID_PROPERTY, JOB_NAMESPACE_PROPERTY, JOB_PROP
 MAX_INPUTS: Final = 64
 
 type _Name = Annotated[str, StringConstraints(min_length=1, max_length=256, pattern=r"^[^\x00-\x1f\x7f]+$")]
+
+
+class Originator(BaseModel):
+    """The person a commit was made for, when its author is a machine account."""
+
+    model_config = ConfigDict(frozen=True)
+
+    #: A principal key. Without a `permit` it is what the request claimed, and proves nothing.
+    person: str
+    #: The permit the person gave the author, which the catalog held the request to.
+    permit: UUID | None = None
+
+
+def proven_by_a_permit(originator: Originator | None) -> tuple[str, UUID] | tuple[None, None]:
+    """The person a commit was made for and the permit that proves it; neither for a claim or for no originator."""
+    if originator is None or originator.permit is None:
+        return None, None
+    return originator.person, originator.permit
 
 
 class RunInput(BaseModel):
@@ -136,12 +157,16 @@ def from_properties(properties: Mapping[str, str] | None) -> RunContext | None:
     )
 
 
-def commit_properties(run: RunContext | None, *, author: str | None, operation: str) -> dict[str, str]:
+def commit_properties(run: RunContext | None, *, author: str | None, operation: str, originator: Originator | None = None) -> dict[str, str]:
     """The transaction properties a catalog door stamps on its commit, with the current request's trace.
 
-    `author` is `None` only where the catalog authenticates nobody.
+    `author` is `None` only where the catalog authenticates nobody. An `originator` is stamped only with the permit that
+    proves it.
     """
     stamped = run.properties(author=author) if run is not None else ({AUTHOR_PROPERTY: author} if author is not None else {})
+    person, permit = proven_by_a_permit(originator)
+    if person is not None:
+        stamped |= {PERSON_PROPERTY: person, PERMIT_PROPERTY: str(permit)}
     traceparent = current_traceparent()
     return {**stamped, OPERATION_PROPERTY: operation, **({TRACEPARENT_PROPERTY: traceparent} if traceparent is not None else {})}
 

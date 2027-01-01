@@ -25,6 +25,7 @@ from catalog.core.vending import ModeBVendor
 from catalog.services import warehouses
 from lakehouse.database import Database
 from lakehouse.governed import fga_ids, fga_provision, fga_reads
+from lakehouse.governed.asker import Asker
 from lakehouse.storage import stored_objects
 from lakehouse.storage.errors import StoreRefusedError
 from lakehouse.storage.options import StorageOptions
@@ -177,7 +178,7 @@ def test_a_purge_deletes_every_object_and_then_the_bucket_and_counts_the_objects
 def test_gate_fails_closed_on_outage(monkeypatch: pytest.MonkeyPatch) -> None:
     """When OpenFGA is away nobody has decided, so the answer is 503 and neither admits nor denies."""
 
-    async def outage(_c: object, *, user: str, relation: str, obj: str, **_kw: object) -> bool:
+    async def outage(_c: object, *, user: Asker, relation: str, obj: str, **_kw: object) -> bool:
         raise ServiceUnavailableError("openfga down")
 
     monkeypatch.setattr(fga_reads, "check", outage)

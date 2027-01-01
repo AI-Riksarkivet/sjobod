@@ -4,6 +4,7 @@
 	import { page } from '$app/state';
 	import PageHead from '#lib/PageHead.svelte';
 	import ObjectAccess from '#lib/access/ObjectAccess.svelte';
+	import ProjectPermits from '#lib/permits/ProjectPermits.svelte';
 	import { PROJECT_PAGE_NAMES } from '#lib/catalog-trail.ts';
 
 	const project = $derived(page.params.project ?? '');
@@ -18,5 +19,6 @@
 	</PageHead>
 	{#key project}
 		<ObjectAccess kind="project" id={project} />
+		<ProjectPermits {project} />
 	{/key}
 </div>

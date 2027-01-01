@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import anyio
 import lance
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Depends, Response
 from fastapi.concurrency import run_in_threadpool
 from lance_namespace import (
     DeregisterTableRequest,
@@ -51,6 +51,7 @@ from catalog.api.dependencies import (
     VendorDep,
 )
 from catalog.api.pagination import ListingTokensDep, ListLimit
+from catalog.api.permit_gate import document_the_header
 from catalog.api.security import Caller, CurrentToken, actor_of, record_actor_of
 from catalog.api.sjobod_params import SjobodFlag
 from catalog.api.table_announcements import table_event, table_marker
@@ -100,7 +101,7 @@ management_router = APIRouter(prefix="/management/v1/table", tags=["table-manage
 _LISTING: Final = "tables"
 
 
-@spec_router.get("", response_model_exclude_none=True)
+@spec_router.get("", response_model_exclude_none=True, dependencies=[Depends(document_the_header)])
 async def list_all_tables(
     *,
     context: AuthzContextDep,
@@ -118,7 +119,7 @@ async def list_all_tables(
     `include_declared=false` leaves out the tables that were declared and never written to; one whose bucket is gone or
     refuses the catalog stays in. A page may be short, or empty, while more tables follow: read on while the answer has a
     `page_token`. The tables of a deactivated warehouse are listed too, though every operation on them except revoking
-    access is refused.
+    access is refused. Under a permit, only the tables it covers are answered.
 
     Refused with 503 when a warehouse's storage has to be read and does not answer.
     """
@@ -140,7 +141,7 @@ def _refuse_a_branch_describe_cannot_honour(branch: str | None, *, named_by: str
     reads.refuse_a_branch_this_door_cannot_honour(branch, door="describe", remedy=f"{named_by}. {remedy}" if named_by else remedy)
 
 
-@spec_router.post("/{id}/describe", response_model_exclude_none=True)
+@spec_router.post("/{id}/describe", response_model_exclude_none=True, dependencies=[Depends(document_the_header)])
 async def describe_table(
     *,
     id: str,
@@ -164,8 +165,11 @@ async def describe_table(
     Temporary storage credentials are answered too, unless `vend_credentials` is false: the strongest the caller's
     permissions allow. When `vend_credentials` is true a caller who may not read the data is refused with 403, and
     credentials that cannot be issued fail the request; when it is not set the answer then has none. A table with a
-    classified column is always answered without credentials. Where the catalog gives out credentials, `storage_options`
-    name the store in every answer and hold a key only when one is vended.
+    classified column, and one that reads another table's files, as a clone does, are always answered without credentials,
+    also when `vend_credentials` is true. A request under a permit is given read credentials at most,
+    which end no later than the permit does; with less than 15 minutes left it is given none, and refused with 403 when
+    `vend_credentials` is true. Where the catalog gives out credentials, `storage_options` name the store in every
+    answer and hold a key only when one is vended.
 
     Refused with 400 when both `version` and `tag` are sent, 404 when the table, version or tag does not exist, and 406 for
     a branch other than main, or a tag on one.
@@ -307,7 +311,7 @@ def _load_detailed_metadata(response: DescribeTableResponse, dataset: lance.Lanc
 
 
 # The specification promises an empty body, and without `response_class` FastAPI sends `null`.
-@spec_router.post("/{id}/exists", status_code=200, response_class=Response)
+@spec_router.post("/{id}/exists", status_code=200, response_class=Response, dependencies=[Depends(document_the_header)])
 def table_exists(*, id: str, table: DoorTableDep, so: StorageOptionsDep, body: TableExistsRequest | None = None) -> Response:
     """Check that a table, or one version of it, exists.
 
@@ -566,7 +570,7 @@ async def _last_maintenance_pass(context: AuthzContext, resolver: Resolver, data
     if live is None:
         return None
     if await resolver.trashed("table", segments) and (authz := decisions.authorization(context)) is not None:
-        allowed = await decisions.check_recording_outage(authz.client, user=authz.subject, relation="can_get_metadata", obj=live)
+        allowed = await decisions.check_recording_outage(authz.client, user=authz.asker, relation="can_get_metadata", obj=live)
         if not allowed:
             # The request is answered without the pass and not refused, so no denial is audited.
             return None

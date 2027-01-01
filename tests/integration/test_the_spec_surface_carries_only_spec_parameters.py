@@ -19,7 +19,7 @@ _METHODS = frozenset({"get", "put", "post", "delete", "patch"})
 #: The headers that name the run a write belongs to.
 _RUN_HEADERS = frozenset({("header", name) for name in ("x-sjobod-run-id", "x-sjobod-job-namespace", "x-sjobod-job", "x-sjobod-inputs")})
 #: Headers of the catalog's own that the document does list (ADR 0067).
-_KEPT_HEADERS = frozenset({("header", "x-lance-originator"), ("header", "Idempotency-Key")}) | _RUN_HEADERS
+_KEPT_HEADERS = frozenset({("header", name) for name in ("x-lance-originator", "x-lance-permit", "Idempotency-Key")}) | _RUN_HEADERS
 
 
 def _parameters(document: dict[str, Any]) -> dict[tuple[str, str], frozenset[tuple[str, str]]]:

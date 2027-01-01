@@ -18,6 +18,7 @@ const commit = (
 	version: null,
 	branch: null,
 	author: null,
+	person: null,
 	renamedFrom,
 });
 

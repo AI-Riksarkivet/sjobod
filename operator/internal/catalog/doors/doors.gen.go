@@ -153,6 +153,93 @@ func (e PolicyUnsetSet) Valid() bool {
 	}
 }
 
+// Defines values for ProblemDetailsPermitField.
+const (
+	Account ProblemDetailsPermitField = "account"
+	EndsAt  ProblemDetailsPermitField = "ends_at"
+	Objects ProblemDetailsPermitField = "objects"
+)
+
+// Valid indicates whether the value is a known member of the ProblemDetailsPermitField enum.
+func (e ProblemDetailsPermitField) Valid() bool {
+	switch e {
+	case Account:
+		return true
+	case EndsAt:
+		return true
+	case Objects:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProblemDetailsPermitRefusal.
+const (
+	AccountAtLimit       ProblemDetailsPermitRefusal = "account_at_limit"
+	AccountOffboarded    ProblemDetailsPermitRefusal = "account_offboarded"
+	EndsInThePast        ProblemDetailsPermitRefusal = "ends_in_the_past"
+	EndsTooLate          ProblemDetailsPermitRefusal = "ends_too_late"
+	NamedTwice           ProblemDetailsPermitRefusal = "named_twice"
+	NotAMachineAccount   ProblemDetailsPermitRefusal = "not_a_machine_account"
+	NotAName             ProblemDetailsPermitRefusal = "not_a_name"
+	NotHeld              ProblemDetailsPermitRefusal = "not_held"
+	OutsideANamespace    ProblemDetailsPermitRefusal = "outside_a_namespace"
+	PersonAtLimit        ProblemDetailsPermitRefusal = "person_at_limit"
+	PersonOffboarded     ProblemDetailsPermitRefusal = "person_offboarded"
+	WarehouseDeactivated ProblemDetailsPermitRefusal = "warehouse_deactivated"
+)
+
+// Valid indicates whether the value is a known member of the ProblemDetailsPermitRefusal enum.
+func (e ProblemDetailsPermitRefusal) Valid() bool {
+	switch e {
+	case AccountAtLimit:
+		return true
+	case AccountOffboarded:
+		return true
+	case EndsInThePast:
+		return true
+	case EndsTooLate:
+		return true
+	case NamedTwice:
+		return true
+	case NotAMachineAccount:
+		return true
+	case NotAName:
+		return true
+	case NotHeld:
+		return true
+	case OutsideANamespace:
+		return true
+	case PersonAtLimit:
+		return true
+	case PersonOffboarded:
+		return true
+	case WarehouseDeactivated:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProblemDetailsPermitState.
+const (
+	Ended   ProblemDetailsPermitState = "ended"
+	Expired ProblemDetailsPermitState = "expired"
+)
+
+// Valid indicates whether the value is a known member of the ProblemDetailsPermitState enum.
+func (e ProblemDetailsPermitState) Valid() bool {
+	switch e {
+	case Ended:
+		return true
+	case Expired:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProjectResponseManagedBy.
 const (
 	ProjectResponseManagedByGit  ProjectResponseManagedBy = "git"
@@ -654,10 +741,31 @@ type ProblemDetails struct {
 
 	// Instance The W3C trace id of the request, which finds the error's log line
 	Instance *string `json:"instance,omitempty"`
-	Status   int     `json:"status"`
-	Title    string  `json:"title"`
-	Type     string  `json:"type"`
+
+	// PermitField The field of the request that a permit was not made for; absent where it is none of them
+	PermitField *ProblemDetailsPermitField `json:"permit_field,omitempty"`
+
+	// PermitObject With `permit_field` `objects`, the place of the object in the list, from 0
+	PermitObject *int `json:"permit_object,omitempty"`
+
+	// PermitRefusal Why a permit was not made. `not_held` is said alike of an object that does not exist, one the caller may not see and one where the caller lacks the rung
+	PermitRefusal *ProblemDetailsPermitRefusal `json:"permit_refusal,omitempty"`
+
+	// PermitState How the caller's own permit stopped standing: somebody ended it, or it ran out
+	PermitState *ProblemDetailsPermitState `json:"permit_state,omitempty"`
+	Status      int                        `json:"status"`
+	Title       string                     `json:"title"`
+	Type        string                     `json:"type"`
 }
+
+// ProblemDetailsPermitField The field of the request that a permit was not made for; absent where it is none of them
+type ProblemDetailsPermitField string
+
+// ProblemDetailsPermitRefusal Why a permit was not made. `not_held` is said alike of an object that does not exist, one the caller may not see and one where the caller lacks the rung
+type ProblemDetailsPermitRefusal string
+
+// ProblemDetailsPermitState How the caller's own permit stopped standing: somebody ended it, or it ran out
+type ProblemDetailsPermitState string
 
 // ProjectResponse A project, and its warehouses and admins as far as the caller may see them.
 type ProjectResponse struct {
@@ -861,7 +969,7 @@ type DeleteProjectParams struct {
 	// Delimiter The separator used in the identifier. Must be `$`, the default; any other is refused with 400.
 	Delimiter *string `form:"delimiter,omitempty" json:"delimiter,omitempty"`
 
-	// IdempotencyKey Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) while the catalog has yet to complete or undo what the first request left unfinished, which takes it about 15 minutes: send it again under the same key. It is refused 409 (code 14) too where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between.
+	// IdempotencyKey Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). A key used under one permit is another key under any other, and under none. If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) while the catalog has yet to complete or undo what the first request left unfinished, which takes it about 15 minutes: send it again under the same key. It is refused 409 (code 14) too where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete, a permit's make), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between.
 	IdempotencyKey *string `json:"Idempotency-Key,omitempty"`
 }
 
@@ -982,7 +1090,7 @@ type DeleteWarehouseParams struct {
 	// Delimiter The separator used in the identifier. Must be `$`, the default; any other is refused with 400.
 	Delimiter *string `form:"delimiter,omitempty" json:"delimiter,omitempty"`
 
-	// IdempotencyKey Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) while the catalog has yet to complete or undo what the first request left unfinished, which takes it about 15 minutes: send it again under the same key. It is refused 409 (code 14) too where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between.
+	// IdempotencyKey Optional; a UUID. The same request resent under the key within a day of the first is answered with the first request's response and applies nothing. The same request means the same body bytes, query parameters and x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different request, or for another operation or object, is refused 400 (code 13); one sent while the first request still runs is refused 409 (code 14). A key used under one permit is another key under any other, and under none. If the first request ended without an answer, the resend is answered with the first request's response where the catalog can prove that its change was made: a table's create, declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an insert, merge_insert, update or delete. It is refused 409 (code 14) while the catalog has yet to complete or undo what the first request left unfinished, which takes it about 15 minutes: send it again under the same key. It is refused 409 (code 14) too where the outcome cannot be known and running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's drop, a project's or a warehouse's delete, a permit's make), or where the name now names another object: read the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused because the first request's change stands, or apply again if another request undid it in between.
 	IdempotencyKey *string `json:"Idempotency-Key,omitempty"`
 }
 

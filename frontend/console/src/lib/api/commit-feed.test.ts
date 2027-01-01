@@ -116,6 +116,7 @@ describe('a commit read off the feed', () => {
 			version: 7,
 			branch: null,
 			author: 'dex~alice',
+			person: null,
 			renamedFrom: null,
 		});
 	});
@@ -132,6 +133,7 @@ describe('a commit read off the feed', () => {
 			version: null,
 			branch: null,
 			author: 'dex~alice',
+			person: null,
 			renamedFrom: 'acme$silver$orders',
 		});
 	});
@@ -148,6 +150,7 @@ describe('a commit read off the feed', () => {
 			version: null,
 			branch: null,
 			author: null,
+			person: null,
 			renamedFrom: null,
 		});
 	});

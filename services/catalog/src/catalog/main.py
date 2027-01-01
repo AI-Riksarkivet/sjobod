@@ -17,6 +17,7 @@ from tenacity import AsyncRetrying, RetryCallState, retry_if_exception_type, sto
 
 from catalog.api import idempotency
 from catalog.api.commit_feed_verdicts import Verdicts
+from catalog.api.connection_headers import LostHeaderRefusal
 from catalog.api.control_lane import STREAM as CONTROL_STREAM
 from catalog.api.control_lane import TOPIC as CONTROL_TOPIC
 from catalog.api.control_lane import ControlLane, create_signature_refused_series
@@ -280,8 +281,22 @@ async def _open_the_database(app: FastAPI, settings: Settings, *, stack: AsyncEx
     database = open_database(settings, application_name=DATABASE_APPLICATION_NAME)
     stack.push_async_callback(database.dispose)
     await require_schema(database)
+    await _tell_of_data_bases_in_warehouses(database, settings)
     app.state.database = database
     setattr(app.state, table_search.TURNS_STATE, figures_turns())
+
+
+async def _tell_of_data_bases_in_warehouses(database: Database, settings: Settings) -> None:
+    """Log an error where a data base is in a warehouse's bucket, where one project's files then lie in another's.
+
+    The start goes on: tables may have files in that data base already, and no credential opens another table through it.
+    """
+    if not settings.data_base_buckets:
+        return
+    async with database.reading() as session:
+        held = await warehouses.ids_on(session, settings.data_base_buckets)
+    if held:
+        log.error("data_base_in_a_warehouse", extra={"data_bases": settings.multibase_data_base_list, "warehouses": held})
 
 
 async def _open_the_store(app: FastAPI, settings: Settings, *, stack: AsyncExitStack, loops: Supervisor) -> tuple[SecretStore | None, LanceNamespace]:
@@ -441,6 +456,7 @@ app = build_service_app(
         Middleware(RefusalGate, refuser=maintenance_refusal),
         Middleware(RefusalGate, refuser=unsigned_refusal),
         Middleware(EscapedSlashRefusal),
+        Middleware(LostHeaderRefusal),
     ],
     outer_middleware=[
         Middleware(

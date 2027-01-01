@@ -19,6 +19,7 @@ from catalog.api import (
     manifest_reclaim,
     name_steps,
     owed_steps,
+    permit_expiry,
 )
 from catalog.api.ticks import Tick
 from catalog.core.config import Settings
@@ -33,6 +34,7 @@ TIMERS_STATE = "timers"
 EVENTS_RELAY_TIMER = "catalog-events-relay"
 OWED_STEPS_TIMER = "catalog-owed-steps"
 IDEMPOTENCY_EXPIRY_TIMER = "catalog-idempotency-expiry"
+PERMIT_EXPIRY_TIMER = "catalog-permit-expiry"
 
 
 def _nothing() -> None:
@@ -57,6 +59,7 @@ def catalog_timers(settings: Settings) -> dict[str, CatalogTimer]:
         EVENTS_RELAY_TIMER: CatalogTimer(period=settings.events_relay_period_seconds, tick=events_relay.tick, elsewhere=events_relay.forget_backlog),
         OWED_STEPS_TIMER: CatalogTimer(period=owed_steps.PERIOD_SECONDS, tick=owed_steps.tick),
         IDEMPOTENCY_EXPIRY_TIMER: CatalogTimer(period=idempotency_expiry.PERIOD_SECONDS, tick=idempotency_expiry.tick),
+        PERMIT_EXPIRY_TIMER: CatalogTimer(period=permit_expiry.PERIOD_SECONDS, tick=permit_expiry.tick),
         "catalog-erasure-release": CatalogTimer(period=settings.erasure_release_period_seconds, tick=erasure_release.tick),
         "catalog-commit-reconcile": CatalogTimer(period=settings.commit_reconcile_period_seconds, tick=commit_reconcile.tick),
         "catalog-commit-walk": CatalogTimer(period=settings.commit_walk_period_seconds, tick=commit_reconcile.walk),

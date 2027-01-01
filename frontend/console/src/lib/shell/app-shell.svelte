@@ -11,7 +11,7 @@
 	import { IsMobile, SHELL_COLLAPSE_BREAKPOINT } from '@ui-kit/core/sidebar';
 	import * as Breadcrumb from '@ui-kit/core/breadcrumb';
 	import { enter } from '@ui-kit/core/motion';
-	import type { NavUser, PageNav, PagePane } from './nav-config.ts';
+	import type { NavUser, PageNav, PageNavLeaf, PagePane } from './nav-config.ts';
 	import { pathCrumbs, type ShellCrumb } from './breadcrumb.ts';
 
 	// The content fades in when a document loads. `keepVisible` fades the opacity only; with `visibility: hidden` screen
@@ -24,6 +24,7 @@
 		routeId = null,
 		user = null,
 		authEnabled = false,
+		own = [],
 		pageNav = null,
 		pane = null,
 		pages = null,
@@ -40,6 +41,8 @@
 		/** `null` when signed out, or when sign-in is off. */
 		user?: NavUser | null;
 		authEnabled?: boolean;
+		/** The pages about the signed-in person, for the account menu. */
+		own?: readonly PageNavLeaf[];
 		onsignout?: (() => void) | undefined;
 		pageNav?: PageNav | null;
 		/** Not drawn where the sidebar is a sheet. */
@@ -173,7 +176,7 @@
 			</Breadcrumb.Root>
 			<div class="ml-auto flex shrink-0 items-center">
 				{@render headerActions?.()}
-				<NavbarUser {user} {authEnabled} {pathname} {onsignout} />
+				<NavbarUser {user} {authEnabled} {pathname} {own} {onsignout} />
 			</div>
 		</header>
 		<div class="flex min-h-0 min-w-0 flex-1" bind:clientWidth={room}>

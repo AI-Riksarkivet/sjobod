@@ -12,6 +12,7 @@ nav = [
     { "Quick start" = "getting-started/index.md" },
     { "The console" = "getting-started/console.md" },
     { "Use Sjöbod from Python" = "getting-started/python.md" },
+    { "Give an agent access" = "getting-started/agents.md" },
     { "Use Sjöbod with an AI assistant" = "getting-started/assistants.md" },
   ]},
   { "Use it" = [

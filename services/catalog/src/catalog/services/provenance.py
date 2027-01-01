@@ -44,7 +44,6 @@ __all__ = [
     "SeenTable",
     "Walk",
     "WalkedTable",
-    "authors_among",
     "commit_at",
     "commits_among",
     "declare",
@@ -58,8 +57,9 @@ __all__ = [
     "record",
     "recorded_since",
     "seen",
-    "tables_by_author",
+    "tables_by_writer",
     "walk",
+    "writers_among",
 ]
 
 #: The most tables one walk answers. A walk that reaches more sets `Walk.beyond`.
@@ -178,6 +178,8 @@ async def record(session: AsyncSession, commit: Commit) -> None:
             version=commit.version,
             operation=commit.operation,
             author=commit.author,
+            person=commit.person,
+            permit=commit.permit,
             run_id=commit.run_id,
             job_namespace=commit.job_namespace,
             job=commit.job,
@@ -367,6 +369,8 @@ class FoundLink(BaseModel):
     committed_at: datetime | None = None
     operation: str | None = None
     author: str | None = None
+    person: str | None = None
+    permit: UUID | None = None
     run_id: UUID | None = None
     job_namespace: str | None = None
     job: str | None = None
@@ -376,7 +380,7 @@ class FoundLink(BaseModel):
 
 _LINKS_AMONG: Final = text(
     "SELECT l.out_table, l.in_table, l.first_declared_at, l.last_ref, l.last_version, l.last_committed_at, "
-    "p.operation, p.author, p.run_id, p.job_namespace, p.job, p.inputs "
+    "p.operation, p.author, p.person, p.permit, p.run_id, p.job_namespace, p.job, p.inputs "
     "FROM sjobod.provenance_links l LEFT JOIN sjobod.provenance p ON p.table_uuid = l.out_table AND p.ref = l.last_ref "
     "AND p.incarnation = l.last_incarnation AND p.version = l.last_version "
     "WHERE l.out_table = ANY(CAST(:tables AS uuid[])) AND l.in_table = ANY(CAST(:tables AS uuid[])) ORDER BY l.out_table, l.in_table"
@@ -404,10 +408,7 @@ async def links_among(session: AsyncSession, tables: Sequence[UUID]) -> list[Fou
                 version=row.last_version,
                 committed_at=row.last_committed_at,
                 operation=row.operation,
-                author=row.author,
-                run_id=row.run_id,
-                job_namespace=row.job_namespace,
-                job=row.job,
+                **_who(row),
                 input_version=named.get("version"),
                 input_branch=named.get("branch"),
             )
@@ -490,11 +491,14 @@ _RECORDED_AMONG: Final = text(
 
 
 class CommitWho(BaseModel):
-    """The author of a recorded commit and the run that made it, where they were recorded."""
+    """Who made a recorded commit, for whom, and in which run, where they were recorded."""
 
     model_config = ConfigDict(frozen=True)
 
     author: str | None = None
+    #: The person whose permit the author acted under, and the permit: both or neither.
+    person: str | None = None
+    permit: UUID | None = None
     run_id: UUID | None = None
     job_namespace: str | None = None
     job: str | None = None
@@ -508,10 +512,10 @@ class RecordedCommit(CommitWho):
 
 #: The lateral `LIMIT` is there for the reason given at `_RECORDED_AMONG`.
 _COMMITS_AMONG: Final = text(
-    "SELECT asked.version, hit.operation, hit.author, hit.run_id, hit.job_namespace, hit.job"
+    "SELECT asked.version, hit.operation, hit.author, hit.person, hit.permit, hit.run_id, hit.job_namespace, hit.job"
     " FROM unnest(CAST(:versions AS bigint[])) AS asked(version)"
-    " CROSS JOIN LATERAL (SELECT p.operation, p.author, p.run_id, p.job_namespace, p.job FROM sjobod.provenance AS p WHERE p.table_uuid = :table"
-    " AND p.ref = :ref AND p.incarnation = :incarnation AND p.version = asked.version LIMIT 1) AS hit"
+    " CROSS JOIN LATERAL (SELECT p.operation, p.author, p.person, p.permit, p.run_id, p.job_namespace, p.job FROM sjobod.provenance AS p"
+    " WHERE p.table_uuid = :table AND p.ref = :ref AND p.incarnation = :incarnation AND p.version = asked.version LIMIT 1) AS hit"
 )
 
 
@@ -520,10 +524,12 @@ async def commits_among(session: AsyncSession, table: UUID, *, versions: Sequenc
     if not versions:
         return {}
     rows = await _execute(session, _COMMITS_AMONG, {"table": table, "ref": "", "incarnation": "", "versions": list(versions)})
-    return {
-        int(row.version): RecordedCommit(recorded_operation=row.operation, author=row.author, run_id=row.run_id, job_namespace=row.job_namespace, job=row.job)
-        for row in rows
-    }
+    return {int(row.version): RecordedCommit(recorded_operation=row.operation, **_who(row)) for row in rows}
+
+
+def _who(row: Any) -> dict[str, Any]:  # noqa: ANN401 — a row of a textual statement
+    """The fields of a `CommitWho` in a row that holds them under their own names."""
+    return {name: getattr(row, name) for name in CommitWho.model_fields}
 
 
 class CommitKey(BaseModel):
@@ -582,7 +588,7 @@ def _commits_of_a_project(after_a_key: str) -> str:
         f" WHERE p.table_uuid = t.table_uuid{after_a_key} ORDER BY p.recorded_at DESC LIMIT 1) h"
         " ORDER BY h.recorded_at DESC, t.table_uuid DESC LIMIT :limit)"
         " SELECT t.name, t.location, p.* FROM newest t CROSS JOIN LATERAL (SELECT p.recorded_at, p.table_uuid, p.ref, p.incarnation, p.version,"
-        " p.operation, p.author, p.run_id, p.job_namespace, p.job, p.committed_at FROM sjobod.provenance p"
+        " p.operation, p.author, p.person, p.permit, p.run_id, p.job_namespace, p.job, p.committed_at FROM sjobod.provenance p"
         f" WHERE p.table_uuid = t.table_uuid{after_a_key} ORDER BY {_NEWEST_FIRST} LIMIT :limit) p"
         f" ORDER BY {_NEWEST_FIRST} LIMIT :limit"
     )
@@ -625,7 +631,7 @@ async def project_commits(
             table=SeenTable(uuid=row.table_uuid, name=row.name, location=row.location),
             operation=row.operation,
             committed_at=row.committed_at,
-            who=CommitWho(author=row.author, run_id=row.run_id, job_namespace=row.job_namespace, job=row.job),
+            who=CommitWho(**_who(row)),
         )
         for row in rows
     ]
@@ -650,29 +656,37 @@ async def recorded_among(session: AsyncSession, table: UUID, *, branch: str | No
     return frozenset(int(row.version) for row in rows)
 
 
-_AUTHORS_AMONG: Final = text(
-    "SELECT asked.author FROM unnest(CAST(:authors AS text[])) AS asked(author)"
-    " WHERE EXISTS (SELECT 1 FROM sjobod.provenance p WHERE p.author = asked.author AND p.table_uuid = ANY(CAST(:tables AS uuid[])))"
+_WRITERS_AMONG: Final = text(
+    "SELECT asked.writer FROM unnest(CAST(:writers AS text[])) AS asked(writer)"
+    " WHERE EXISTS (SELECT 1 FROM sjobod.provenance p WHERE p.author = asked.writer AND p.table_uuid = ANY(CAST(:tables AS uuid[])))"
+    " OR EXISTS (SELECT 1 FROM sjobod.provenance p WHERE p.person = asked.writer AND p.table_uuid = ANY(CAST(:tables AS uuid[])))"
 )
 
-_TABLES_BY_AUTHOR: Final = text(
-    "SELECT asked.author, hit.table_uuid FROM unnest(CAST(:authors AS text[])) AS asked(author) CROSS JOIN LATERAL"
-    " (SELECT DISTINCT p.table_uuid FROM sjobod.provenance p WHERE p.author = asked.author"
-    " AND EXISTS (SELECT 1 FROM sjobod.governed_objects o WHERE o.object_uuid = p.table_uuid) ORDER BY p.table_uuid LIMIT :most) AS hit"
+#: Each half reads its own index, in the index's order, and stops at `:most`.
+_TABLES_BY_WRITER: Final = text(
+    "SELECT asked.writer, hit.table_uuid FROM unnest(CAST(:writers AS text[])) AS asked(writer) CROSS JOIN LATERAL"
+    " ((SELECT DISTINCT p.table_uuid FROM sjobod.provenance p WHERE p.author = asked.writer"
+    " AND EXISTS (SELECT 1 FROM sjobod.governed_objects o WHERE o.object_uuid = p.table_uuid) ORDER BY p.table_uuid LIMIT :most)"
+    " UNION (SELECT DISTINCT p.table_uuid FROM sjobod.provenance p WHERE p.person = asked.writer"
+    " AND EXISTS (SELECT 1 FROM sjobod.governed_objects o WHERE o.object_uuid = p.table_uuid) ORDER BY p.table_uuid LIMIT :most)"
+    " ORDER BY table_uuid LIMIT :most) AS hit"
 )
 
 
-async def authors_among(session: AsyncSession, authors: Collection[str], *, tables: Collection[UUID]) -> frozenset[str]:
-    """Those of `authors` who made a recorded commit to one of `tables`, on any branch."""
-    if not authors or not tables:
+async def writers_among(session: AsyncSession, writers: Collection[str], *, tables: Collection[UUID]) -> frozenset[str]:
+    """Those of `writers` who made a recorded commit to one of `tables`, on any branch, or whose permit one was made under."""
+    if not writers or not tables:
         return frozenset()
-    rows = await _execute(session, _AUTHORS_AMONG, {"authors": sorted(authors), "tables": sorted(tables)})
-    return frozenset(row.author for row in rows)
+    rows = await _execute(session, _WRITERS_AMONG, {"writers": sorted(writers), "tables": sorted(tables)})
+    return frozenset(row.writer for row in rows)
 
 
-async def tables_by_author(session: AsyncSession, authors: Collection[str], *, most: int) -> dict[str, list[UUID]]:
-    """Up to `most` of the tables each of `authors` committed to, trashed ones among them. An author of none is left out."""
+async def tables_by_writer(session: AsyncSession, writers: Collection[str], *, most: int) -> dict[str, list[UUID]]:
+    """Up to `most` of the tables each of `writers` committed to, or had committed to under a permit, trashed ones among them.
+
+    A writer of none is left out.
+    """
     written: dict[str, list[UUID]] = {}
-    for row in await _execute(session, _TABLES_BY_AUTHOR, {"authors": sorted(authors), "most": most}):
-        written.setdefault(row.author, []).append(row.table_uuid)
+    for row in await _execute(session, _TABLES_BY_WRITER, {"writers": sorted(writers), "most": most}):
+        written.setdefault(row.writer, []).append(row.table_uuid)
     return written

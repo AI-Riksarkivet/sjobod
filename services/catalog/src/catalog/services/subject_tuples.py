@@ -87,7 +87,7 @@ async def revoke_naming(
     change of a project's administrators, and which calls `permit`.
     """
     arbitrated = [fga_writes.ClientTuple(user=user, relation=t.relation, object=t.object) for t in naming if _decides_who_administers(t)]
-    rest = [fga_writes.ClientTuple(user=t.user, relation=t.relation, object=t.object) for t in naming if not _decides_who_administers(t)]
+    rest = [t for t in naming if not _decides_who_administers(t)]
     removed = await project_admins.withdraw(client, arbitrated, actor=actor, origin=origin, permit=permit)
     if rest:
         removed.extend(await fga_writes.delete_tuples(client, rest, actor=actor, origin=origin))  # noqa: TID251

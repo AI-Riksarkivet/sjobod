@@ -144,7 +144,9 @@ a namespace is not seeing its children, since the model grants `can_get_metadata
 A caller who sees the object keeps the 403 naming the relation. A rung asked on an OpenFGA id (a clone's source, the
 estate verb) and the batch doors keep their 403. It converts for a caller holding `can_get_metadata` on ANY ancestor
 namespace that stands, a hidden one between them never ending the walk, or on an object a recoverable drop trashed at
-the name or an ancestor's, whatever stands there now (a cascade leaves children whose parent went too).
+the name or an ancestor's, whatever stands there now (a cascade leaves children whose parent went too). An outage of OpenFGA
+meanwhile is a 503, for a hidden and an absent name alike. Without a permit a hidden name still costs one check more than an
+absent one; under a permit both are asked the same.
 
 The warehouse, a name's first segment, is one of the ancestors asked (`Resolver.object` answers a one-segment name as
 `warehouse:<id>`), so a name directly in a warehouse is answered 404 to a reader of the warehouse; a caller holding
@@ -229,7 +231,8 @@ The listings whose candidates may mostly be hidden (the root, a container's name
 `auth.fgaListDeadline`, which the chart holds equal to OpenFGA's own and the catalog's OpenFGA client carries, and
 under the 1,000 cap). A listing of projects, warehouses or namespaces is decided by that list (`among=`); one of
 tables is only narrowed to it and still checks each table it serves (ADR 0237). A list that stopped at its deadline is
-a 503 wherever it would decide.
+a 503 wherever it would decide. Under a permit no list is asked for: the candidates are what the permit names and what
+lies beneath or above it (`catalog.api.authz.permitted`).
 
 ## The one page of the table listings
 
@@ -293,8 +296,8 @@ as an absent one is (`tests/integration/test_a_check_only_service_decides_throug
 An object that records no uuid holds no grant, and only the estate admin's deregister and a cascade of its namespace
 or warehouse reach it. A table whose location no row holds raises `object_uuids.UnidentifiedTableError` (the spec's
 `InvalidTableState`, 409 code 19) at every door that resolves it, and a namespace with no `sjobod.uuid`
-`UnidentifiedNamespaceError` (`Internal`, 500 code 18: no door leaves one); both are `UnidentifiedObjectError`. A
-listing leaves it out and logs `listing_left_out_unidentified_object` at ERROR with its name and location, so it never
+`UnidentifiedNamespaceError` (`Internal`, 500 code 18: no door leaves one); both are `UnidentifiedObjectError`. Under a
+permit neither is told: the name is answered as an absent one. A listing leaves it out and logs `listing_left_out_unidentified_object` at ERROR with its name and location, so it never
 fails the listing for every caller.
 
 `POST /v1/table/{id}/deregister` on such a table asks `can_deregister_unidentified_table` on the estate root in place

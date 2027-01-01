@@ -7,7 +7,7 @@ Each answers the spec's `NamespaceNotFound` (code 1) and names its kind through 
 from lance_namespace import NamespaceNotFoundError
 
 
-__all__ = ["LabelNotFoundError", "PrincipalRecordNotFoundError", "ProjectNotFoundError", "RoleNotFoundError", "WarehouseNotFoundError"]
+__all__ = ["LabelNotFoundError", "PermitNotFoundError", "PrincipalRecordNotFoundError", "ProjectNotFoundError", "RoleNotFoundError", "WarehouseNotFoundError"]
 
 
 class ProjectNotFoundError(NamespaceNotFoundError):
@@ -24,6 +24,10 @@ class RoleNotFoundError(NamespaceNotFoundError):
 
 class LabelNotFoundError(NamespaceNotFoundError):
     """A label its project does not define."""
+
+
+class PermitNotFoundError(NamespaceNotFoundError):
+    """A permit that does not exist, or that its caller may not see."""
 
 
 class PrincipalRecordNotFoundError(NamespaceNotFoundError):

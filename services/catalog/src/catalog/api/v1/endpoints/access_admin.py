@@ -24,11 +24,11 @@ from lance_namespace import (
 from openfga_sdk import OpenFgaClient
 from pydantic import BaseModel, ConfigDict
 
-from catalog.api import announcing
+from catalog.api import announcing, permit_endings
 from catalog.api.announcing import Announcer, AnnouncerDep
 from catalog.api.authz import decisions, door_gates, grant_authority, raw_tuples, userset_members
 from catalog.api.authz.context import AuthzContextDep
-from catalog.api.dependencies import EVENT_LOOKUP_TIMEOUT_SECONDS, DatabaseDep, FgaClientDep, Resolver, ResolverDep, SettingsDep
+from catalog.api.dependencies import EVENT_LOOKUP_TIMEOUT_SECONDS, ControlEmitterDep, DatabaseDep, FgaClientDep, Resolver, ResolverDep, SettingsDep
 from catalog.api.security import Caller, CurrentToken, actor_of
 from catalog.core.config import CatalogStore, Settings
 from catalog.core.identifiers import is_spelled_as_a_uuid, parse_identifier
@@ -53,7 +53,7 @@ from catalog.schemas import (
     PrincipalRecord,
     TupleCondition,
 )
-from catalog.services import declaration, object_names, principals, roles, scoped_grants, subject_tuples
+from catalog.services import declaration, object_names, permits, principals, roles, subject_tuples
 from catalog.services.announcement_intents import Announcement, ControlMessage, PrincipalRecorded
 from catalog.services.row_holds import GrantedTuple, HeldRow, standing_while_granted
 from lakehouse.database import Database
@@ -325,7 +325,7 @@ def _refuse_an_unreadable_time(condition: fga_writes.RelationshipCondition | Non
     if condition is None:
         return
     times = {name for name, kind in _model_conditions().get(condition.name, {}).items() if kind == "timestamp"}
-    if unread := sorted(name for name in times & set(condition.context) if not scoped_grants.is_readable_time(condition.context[name])):
+    if unread := sorted(name for name in times & set(condition.context) if not fga_reads.is_readable_time(condition.context[name])):
         raise InvalidInputError(f"condition {condition.name!r} needs a time such as 2026-01-01T00:00:00Z: the catalog cannot read {', '.join(unread)}")
 
 
@@ -397,6 +397,8 @@ async def _change_tuple(
     """
     client, tup, actor = granted.client, granted.tuple, granted.actor
     condition = getattr(tup, "condition", None)
+    # The limit a delete names is its caller's word: nobody checked that it can be read, or that the store holds it.
+    ends_at = fga_writes.audited_end(tup) if change is _WRITE else None
     told = announcing.grant_announcement(
         tup,
         action=change.action,
@@ -407,13 +409,22 @@ async def _change_tuple(
     async with announcer.announcing(door=change.door, target=tup.object, announcements=[told]) as filing:
         try:
             if change is _WRITE and await fga_writes.is_stored(client, tup):
-                audit(change.event, AuditOutcome.SUCCESS, subject=actor, resource=tup.object, grantee=tup.user, relation=tup.relation, changed="nothing")
+                audit(
+                    change.event,
+                    AuditOutcome.SUCCESS,
+                    subject=actor,
+                    resource=tup.object,
+                    grantee=tup.user,
+                    relation=tup.relation,
+                    ends_at=ends_at,
+                    changed="nothing",
+                )
                 return _as_access_tuple(tup)
             async with nullcontext() if held_in is None else standing_while_granted(held_in, granted, on=_held_on(tup.object)):
                 stored = await store(client, [tup], actor=actor, origin="admin_api")
         except ServiceUnavailableError:
             # `store` audits its own success, but not its failure.
-            audit(change.event, AuditOutcome.FAILURE, subject=actor, resource=tup.object, grantee=tup.user, relation=tup.relation)
+            audit(change.event, AuditOutcome.FAILURE, subject=actor, resource=tup.object, grantee=tup.user, relation=tup.relation, ends_at=ends_at)
             raise
         # A delete answers the tuples it removed.
         if change is _WRITE or stored:
@@ -816,12 +827,20 @@ def _refuse_a_principal_git_declares(key: str, naming: Sequence[fga_writes.Clien
 
 @management_router.delete("/principals/{principal:path}")
 async def delete_principal(
-    *, principal: PrincipalPath, client: EstateFgaClient, announcer: AnnouncerDep, database: DatabaseDep, settings: SettingsDep, token: CurrentToken
+    *,
+    principal: PrincipalPath,
+    client: EstateFgaClient,
+    announcer: AnnouncerDep,
+    control: ControlEmitterDep,
+    database: DatabaseDep,
+    settings: SettingsDep,
+    token: CurrentToken,
 ) -> PrincipalDeleted:
-    """Offboard a person or account: revoke every grant to it, on any object, and record the deletion.
+    """Offboard a person or account: revoke every grant to it, on any object, end its permits and record the deletion.
 
     Requires `can_administer_authz` on the estate. `revoked` counts the grants this call removed. Calling it again revokes
     what was granted since and keeps the first deletion's record; one that finds nothing to revoke is not announced again.
+    Every permit the principal gave or was given ends, and it can neither give nor be given another.
 
     Refused with 400 for a malformed principal, for the caller itself, and for a principal that git or the catalog's settings
     declare, which must be removed there first; and with 409 (code 14) when it is the last admin of a project. That is
@@ -849,9 +868,15 @@ async def delete_principal(
         revoked = len(await subject_tuples.revoke_naming(client, user, naming, actor=actor, origin="principal_delete"))
         async with database.writing() as session:
             record, recorded = await principals.record_deletion(session, key, deleted_by=actor)
-            owed = await filing.owe(session, told) if recorded or revoked else None
+            ended = await permits.end_those_of(session, key, by=actor)
+            await control.leave_to_the_relay(session, (permit_endings.event_of(permit, actor=actor_of(token)) for permit in ended))
+            if recorded or revoked:
+                # Left to the relay, which sends events in the order they were owed. A notifier erases the person when it is
+                # told of the deletion, so every ending that names them goes out before it, an earlier call's too.
+                await filing.owe(session, told)
         audit(AuditAction.PRINCIPAL_DELETE, AuditOutcome.SUCCESS, subject=actor, resource=user, revoked=revoked)
-        await filing.sent(owed)
+        # Tens of thousands of records take seconds to write.
+        await run_in_threadpool(permit_endings.audit_ended, ended, subject=actor)
     return PrincipalDeleted(record=record, revoked=revoked)
 
 

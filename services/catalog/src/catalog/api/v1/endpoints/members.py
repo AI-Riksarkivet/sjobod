@@ -144,8 +144,8 @@ async def grant_member(
     user = fga_ids.require_a_named_issuer(_user_string(payload.user), context.settings.named_idp_ids)
     grant_authority.refuse_a_subject_the_model_does_not_name(user, fga_type="project", relation=payload.relation)
     actor = caller_subject(context.token)
-    if declaring:
-        await grant_authority.refuse_self_elevation(wired, user=actor, grantee=user, relation=payload.relation, obj=obj)
+    if declaring and context.token is not None:
+        await grant_authority.refuse_self_elevation(wired, user=context.token.asker, grantee=user, relation=payload.relation, obj=obj)
     await grant_authority.refuse_a_cross_tenant_role_grant(wired, user, fga_type="project", segments=[project_id], resolver=resolver)
 
     existing = await fga_reads.read_object_tuples(wired, obj)

@@ -55,8 +55,10 @@ def _log_boot_retry(retry_state: RetryCallState) -> None:
     log.warning("store_session_boot_retry", extra={"attempt": retry_state.attempt_number, "error": f"{type(failed).__name__}: {failed}"})
 
 
+#: The shortest session a store gives.
+SHORTEST_SESSION_SECONDS: Final = 900
 #: How long a session lasts, within what RustFS 1.0.7 accepts.
-type SessionSeconds = Annotated[int, Field(ge=900, le=43200)]
+type SessionSeconds = Annotated[int, Field(ge=SHORTEST_SESSION_SECONDS, le=43200)]
 
 
 class WebIdentity(BaseModel):

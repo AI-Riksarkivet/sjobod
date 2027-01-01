@@ -52,15 +52,16 @@ IdempotencyKeyHeader = Annotated[
             "request's response and applies nothing. The same request means the same body bytes, query parameters and "
             "x-sjobod-* headers: the same JSON with other spacing is a different one. The key sent with a different "
             "request, or for another operation or object, is refused 400 (code 13); one sent while the first request "
-            "still runs is refused 409 (code 14). If the first request ended without an answer, the resend is answered "
+            "still runs is refused 409 (code 14). A key used under one permit is another key under any other, and under "
+            "none. If the first request ended without an answer, the resend is answered "
             "with the first request's response where the catalog can prove that its change was made: a table's create, "
             "declare, register, rename, deregister, undrop or recoverable drop, a namespace's create or undrop, and an "
             "insert, merge_insert, update or delete. It is refused 409 (code 14) while the catalog has yet to complete or "
             "undo what the first request left unfinished, which takes it about 15 minutes: send it again under the same "
             "key. It is refused 409 (code 14) too where the outcome cannot be known and "
             "running again could apply the change twice (a restore, a table's create with mode=Overwrite, a namespace's "
-            "drop, a project's or a warehouse's delete), or where the name now names another object: read the object, "
-            "then send a new key. In every other case the resend runs again on what it finds, so it may be refused "
+            "drop, a project's or a warehouse's delete, a permit's make), or where the name now names another object: read "
+            "the object, then send a new key. In every other case the resend runs again on what it finds, so it may be refused "
             "because the first request's change stands, or apply again if another request undid it in between."
         ),
         pattern=_KEY_PATTERN,
@@ -100,12 +101,18 @@ def request_digest(body: bytes, *, query: Iterable[tuple[str, str]], headers: Ma
 
 
 def _scope(token: Caller | None) -> str:
-    return _ANONYMOUS_SCOPE if token is None else scope_of(token.subject)
+    if token is None:
+        return _ANONYMOUS_SCOPE
+    permit = token.asker.permit
+    return scope_of(token.subject, permit=permit.id if permit is not None else None)
 
 
-def scope_of(subject: str) -> str:
-    """The scope a caller's keys live under: a short hash, since an identity provider's subject has no bounded length."""
-    return hashlib.blake2s(subject.encode("utf-8"), digest_size=8).hexdigest()
+def scope_of(subject: str, *, permit: uuid.UUID | None = None) -> str:
+    """The scope a caller's keys live under: a short hash, since an identity provider's subject has no bounded length.
+
+    Each permit has a scope of its own, so an answer given under one is never given under another or under none.
+    """
+    return hashlib.blake2s(subject.encode("utf-8"), digest_size=8, key=permit.bytes if permit is not None else b"").hexdigest()
 
 
 def door_endpoint(request: Request) -> str | None:

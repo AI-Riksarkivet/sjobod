@@ -327,6 +327,13 @@ Refuses what the service would refuse at boot, so that a bad entry stops the rel
 
 The first administrator must be a person, `<idp-id>~<subject>`. A bare name could never be proved by a token.
 
+## `{{- define "lance.permitOnly" -}}`
+
+Refuses here a person and a name no machine account can have, so that a wrong entry stops the release (ADR 0244). The
+catalog would refuse the whole declaration for some, and with it every machine account; others, such as a client id with a
+space after it, would match no caller and leave the account that was meant all its rights. 507 is the 512 bytes an OpenFGA
+user may have, less `user:`, for the principal percent-encoded.
+
 ## `{{- define "lance.fgaWriters" -}}`
 
 OpenFGA does not check who writes which tuple, so an account that may write one may write any. Only the catalog does, and
@@ -443,7 +450,7 @@ together can use up the server, and then every door answers 503.
 Each holder is counted at the most pods a rollout runs at once:
 
 - the catalog: its most replicas plus a quarter, each with its pool and one login for readiness; one login for each of its
-  nine timers; and one for the migration Job;
+  ten timers; and one for the migration Job;
 - the rows pods: their most replicas plus a quarter, each with its pool and one login for readiness;
 - the maintenance worker: its replicas plus one, each with its pool and one login for readiness;
 - the chart's own OpenFGA: its replicas plus a quarter, each with `openfga.datastore.maxOpenConns`, and one for its migrate

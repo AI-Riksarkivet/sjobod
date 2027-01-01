@@ -18,6 +18,7 @@ from openfga_sdk.models.fga_object import FgaObject
 from openfga_sdk.models.user_type_filter import UserTypeFilter
 
 from lakehouse.governed import fga_provision
+from lakehouse.governed.asker import Asker
 from lakehouse.governed.fga_ids import user_object
 from lakehouse.governed.fga_reads import batch_check, check, condition_context
 from lakehouse.governed.fga_resilience import FAIL_CLOSED, ONE_ATTEMPT
@@ -71,7 +72,7 @@ def test_the_charts_openfga_answers_every_check_of_a_non_admins_root_listing(
 
     async def _listing() -> dict[str, bool]:
         async with fga_provision.make_client(store.url, store.store_id, store.model_id, token_file=None) as client:
-            return await batch_check(client, user="corp~nobody", relation="can_get_metadata", objects=warehouses, retry=ONE_ATTEMPT)
+            return await batch_check(client, user=Asker(subject="corp~nobody"), relation="can_get_metadata", objects=warehouses, retry=ONE_ATTEMPT)
 
     assert asyncio.run(_listing()) == dict.fromkeys(warehouses, False)
 
@@ -96,6 +97,6 @@ def test_one_question_that_takes_every_connection_leaves_the_next_persons_check_
                         context=condition_context(),
                     )
                 )
-            return await check(client, user="corp~reader", relation="can_read_data", obj="table:elsewhere", retry=ONE_ATTEMPT)
+            return await check(client, user=Asker(subject="corp~reader"), relation="can_read_data", obj="table:elsewhere", retry=ONE_ATTEMPT)
 
     assert asyncio.run(_checked_after_the_question()) is True

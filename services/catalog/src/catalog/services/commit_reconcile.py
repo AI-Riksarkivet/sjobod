@@ -53,8 +53,8 @@ class Commit(BaseModel):
     operation: str
     #: The author the catalog recorded, or `None` when it recorded none.
     author: str | None = None
-    #: The person the author's request named as the one it acted for.
-    originator: str | None = None
+    #: The person the author acted for, as the catalog recorded it with the author.
+    originator: run_context.Originator | None = None
     run: run_context.RunContext | None
     #: The trace of the request that made the commit; `None` when the commit names none.
     traceparent: str | None = None

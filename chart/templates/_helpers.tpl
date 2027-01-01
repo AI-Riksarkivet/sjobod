@@ -1127,7 +1127,22 @@ securityContext:
 {{- range $principal, $relations := (include "lance.fgaEstateRoles" . | fromJson) -}}
 {{- range $relations -}}{{- $roles = append $roles (dict "relation" . "principal" $principal) -}}{{- end -}}
 {{- end -}}
-{{- dict "admins" (ternary (list $admin) list (ne $admin "")) "roles" $roles | toJson -}}
+{{- $declaration := dict "admins" (ternary (list $admin) list (ne $admin "")) "roles" $roles -}}
+{{- with include "lance.permitOnly" . | fromJsonArray -}}{{- $_ := set $declaration "permit_only" . -}}{{- end -}}
+{{- $declaration | toJson -}}
+{{- end -}}
+
+{{- define "lance.permitOnly" -}}
+{{- $accounts := .Values.auth.permitOnly | default list -}}
+{{- $serviceAccount := "^kubernetes~system:serviceaccount:[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?:[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$" -}}
+{{- $client := "^[a-z0-9-]+-client~[^\\s\\p{Z}\\p{Cc}]([^\\p{Cc}]*[^\\s\\p{Z}\\p{Cc}])?$" -}}
+{{- range $accounts -}}
+{{- $named := and (kindIs "string" .) (or (and (regexMatch $serviceAccount .) (le (len (splitList ":" . | last)) 253)) (regexMatch $client .)) -}}
+{{- if not (and $named (le (len (urlquery . | replace "+" "%20")) 507)) -}}
+{{- fail (printf "auth.permitOnly names %v, which is no machine account's principal: name a service account kubernetes~system:serviceaccount:<namespace>:<name>, or a client <idp-id>-client~<client id>. A person is never held to a permit" .) -}}
+{{- end -}}
+{{- end -}}
+{{- $accounts | uniq | toJson -}}
 {{- end -}}
 
 {{- define "lance.oidcAudience" -}}
@@ -1545,7 +1560,7 @@ keys_shaped() { case "$1" in *,) return 1 ;; *,*) pub_shaped "${1%%,*}" && pub_s
 {{- $pods := (include "lance.replicaBounds" (list $ $component) | fromJson).max | int -}}
 {{- $_ := set $held $component (mul (add $pods (div (add $pods 3) 4)) (add (include "lance.databasePool" (list $ $component) | int) 1)) -}}
 {{- end -}}
-{{- $_ := set $held "catalog" (add $held.catalog 9 1) -}}
+{{- $_ := set $held "catalog" (add $held.catalog 10 1) -}}
 {{- if $v.maintenance.enabled -}}
 {{- $_ := set $held "maintenance" (mul (add ($v.maintenance.worker.replicas | int) 1) (add ($v.postgres.catalog.pool.maintenanceSize | int) 1)) -}}
 {{- end -}}

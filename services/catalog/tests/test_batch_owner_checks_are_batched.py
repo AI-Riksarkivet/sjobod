@@ -14,6 +14,7 @@ from openfga_sdk.client import OpenFgaClient
 from catalog.api.authz import route_guard, rungs
 from catalog.api.dependencies import Resolver
 from lakehouse.governed import fga_reads
+from lakehouse.governed.asker import Asker
 
 
 _CLIENT = cast("OpenFgaClient", object())
@@ -52,14 +53,14 @@ def _drive(body: dict[str, Any]) -> list[tuple[str, int]]:
     """
     batches: list[tuple[str, int]] = []
 
-    async def rec_batch(_client: object, *, user: str, relation: str, objects: list[str]) -> dict[str, bool]:
+    async def rec_batch(_client: object, *, user: Asker, relation: str, objects: list[str]) -> dict[str, bool]:
         batches.append((relation, len(objects)))
         return dict.fromkeys(objects, True)
 
     monkey = pytest.MonkeyPatch()
     try:
         monkey.setattr(fga_reads, "batch_check", rec_batch)
-        asyncio.run(route_guard.authorize_batch(cast("Request", _FakeRequest(body)), _CLIENT, _EveryTableHolds(), user="dex~alice"))
+        asyncio.run(route_guard.authorize_batch(cast("Request", _FakeRequest(body)), _CLIENT, _EveryTableHolds(), user=Asker(subject="dex~alice")))
     finally:
         monkey.undo()
     return batches
@@ -82,7 +83,7 @@ def test_a_denied_owner_object_is_still_refused_by_name(openfga_store: Any, owne
 
     async def _authorized() -> None:
         async with fga_provision.make_client(openfga_store.url, openfga_store.store_id, openfga_store.model_id, token_file=None) as client:
-            await route_guard.authorize_batch(cast("Request", _FakeRequest(_owner_body(2))), client, _EveryTableHolds(), user="dex~alice")
+            await route_guard.authorize_batch(cast("Request", _FakeRequest(_owner_body(2))), client, _EveryTableHolds(), user=Asker(subject="dex~alice"))
 
     refused = {f"db1${name}" for name in ("t0", "t1") if name not in owned}
     if not refused:

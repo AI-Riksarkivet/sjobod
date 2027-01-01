@@ -57,11 +57,18 @@ class TableSearch(BaseModel):
 
 
 class Among(BaseModel):
-    """What a search is narrowed to before each table is judged; `None` does not narrow."""
+    """What a search is narrowed to before each table is judged; `None` does not narrow.
+
+    Attributes:
+        uuids: The tables found.
+        beneath: The names whose tables are found beside those of `uuids`.
+        warehouses: The warehouses whose tables are found.
+    """
 
     model_config = ConfigDict(frozen=True)
 
     uuids: frozenset[UUID] | None = None
+    beneath: frozenset[str] = frozenset()
     warehouses: frozenset[str] | None = None
 
 
@@ -142,7 +149,8 @@ def _narrowed(among: Among) -> list[ColumnElement[bool]]:
     """The conditions a row meets to lie in `among`. Each list is one array, which binds one parameter whatever its length."""
     conditions: list[ColumnElement[bool]] = []
     if among.uuids is not None:
-        conditions.append(col(GovernedObjectRow.object_uuid) == any_(literal(sorted(among.uuids), ARRAY(Uuid))))
+        found = col(GovernedObjectRow.object_uuid) == any_(literal(sorted(among.uuids), ARRAY(Uuid)))
+        conditions.append(or_(found, *(_beneath(name) for name in sorted(among.beneath))))
     if among.warehouses is not None:
         conditions.append(func.split_part(col(GovernedObjectRow.name), CATALOG_DELIMITER, 1) == any_(literal(sorted(among.warehouses), ARRAY(Text))))
     return conditions

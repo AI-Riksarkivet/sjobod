@@ -2,6 +2,7 @@
 with `app.dependency_overrides[get_vendor]`."""
 
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Any, Final
 
 from pydantic import SecretStr
@@ -24,10 +25,11 @@ VENDED: Final = VendedSession(
 
 
 class RecordingVendor:
-    """Keeps every ask's arguments in `calls`, in order, and answers `VENDED`."""
+    """Keeps every ask's arguments in `calls`, in order, and answers `VENDED`, which ends at `expires_at` where that is set."""
 
     def __init__(self) -> None:
         self.calls: list[dict[str, Any]] = []
+        self.expires_at: datetime | None = None
 
     def vend(
         self,
@@ -38,6 +40,7 @@ class RecordingVendor:
         bases: Sequence[str] = (),
         data_directories: Sequence[str] = (),
         branch: str = "",
+        seconds: int | None = None,
     ) -> VendedSession | None:
         """Keep an ask for a table's session."""
         self.calls.append(
@@ -48,9 +51,10 @@ class RecordingVendor:
                 "bases": bases,
                 "data_directories": data_directories,
                 "branch": branch,
+                "seconds": seconds,
             }
         )
-        return VENDED
+        return VENDED if self.expires_at is None else VENDED.model_copy(update={"expires_at_millis": int(self.expires_at.timestamp() * 1000)})
 
     def vend_reclaim(self, scope: ReclaimScope, *, session_name: str) -> VendedSession | None:
         """Keep an ask for a reclaim session."""

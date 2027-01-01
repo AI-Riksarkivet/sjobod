@@ -124,6 +124,46 @@ and every response header returns as `header.<name>` (`spec.yaml:2482-2489`; `ns
 Context Header Mapping). Identity given both in the body and in a header is taken from the header
 (`catalog/rest/index.md:64`).
 
+## A request under a permit
+
+`x-lance-permit` holds the id of one permit (ADR 0244). `catalog.api.permit_gate.judge_the_account` judges it from the
+headers, before the body, and puts the permit on the caller (`ServicePrincipal.permit`). A door is closed to permits until
+`OPEN_DOORS` lists its method and route template, and it then declares `Depends(document_the_header)`. List a door only
+once everything it answers is asked under the permit.
+
+Every question about a caller takes an `Asker` (`lakehouse.governed.asker`), got from `caller.asker`, never a principal's key:
+under a permit `fga_reads.check` and `batch_check` ask that the permit covers the object, and the account and the person in
+one batch. `objects.within` adds what the permit covers through a namespace above the object; a call that forgets it
+refuses more, never less. `Asker.alone` is for a question no permit narrows, and raises 403 under one. A project, a
+warehouse and the root are never covered. `vend_on_spec_door` gives a credential of the read tier alone
+under a permit, for `vending.SHORTEST_SESSION_SECONDS`, and none that would outlive it (`table_credentials._mint_within`).
+
+A list under a permit starts from what the permit names (`catalog.api.authz.permitted`), never from ListObjects, and the
+guard admits it through the same module. `ListingTokens` seals the permit's id into a page token. A door that answers
+something no rung covers, as `GET /management/v1/tables` does, stays closed.
+
+`permit_gate.name_the_permit` runs before the caller is authenticated, so the `authn` record names the permit too. A name that
+holds nothing is asked about as a hidden object would be (`decisions._ask_as_of_a_hidden_one`), and an object no uuid
+identifies counts as absent (`objects.object_told_to`), so neither time nor an outage tells them apart. The scope of an
+`Idempotency-Key` holds the permit (`idempotency.scope_of`).
+
+The router's guard (`route_guard`) reads the permit again once the body is in, for every door that declares one
+(`permit_gate.require_still_standing`); `vend_on_spec_door` reads it right before it asks the store for a credential, and a
+write before each attempt to commit (`DoorTable.require_still_permitted`). A door that commits another way calls that too.
+
+Insert and merge-insert are open at the rung `writer`. Whom a request acts for is a `run_context.Originator`, got from
+`dependencies.request_originator`: under a permit its person and id, otherwise the person `x-lance-originator` claims. Before
+another writing door is listed, follow it into every record of the write, the ones made later from a row included; a lineage
+marker keeps the person alone.
+
+A request whose `Connection` names a header it carries, other than the connection's own, is refused 400 in every pod, before it
+is passed on to the rows pods and before it is judged (`catalog.api.connection_headers`): the header would be lost on the way.
+
+`PermitEndedError` (403, code 15) carries `permit_state`, for the account the permit names alone. Pinned by
+`services/catalog/tests/test_a_request_presents_a_permit.py`. `PermitNotMadeError`, with the code of whatever refused the make,
+carries `permit_refusal`, `permit_field` and `permit_object`, which the console places its words by
+(`console/src/lib/permits/words.ts`): a new reason joins the list in `lakehouse.problems.ns_errors`.
+
 ## Requests refused for their size
 
 A query refused for its size is `TooManyRowsError` (code 13), whose member `rows_that_fit` is the largest `k` that
@@ -209,7 +249,7 @@ signed after the commit could not be made.
 An `Idempotency-Key` converges a resent write; it is optional on every keyed door, and which doors are keyed is one
 rule (the module docstring of `catalog.api.idempotency`): every door whose write a blind retry would apply AGAIN. That
 is a table's create, declare, drop, undrop, rename, deregister, register and restore, the four row writes (insert,
-merge_insert, update, delete), a namespace's create, drop and undrop, and a project's and a warehouse's delete.
+merge_insert, update, delete), a namespace's create, drop and undrop, a project's and a warehouse's delete, and a permit's make.
 
 No other door takes one: its blind retry is refused (a column's add, alter or drop, a tag's or a branch's create or
 delete, `version/create`) or sets the same state again (a metadata update, a project's or a warehouse's create). A key
@@ -256,7 +296,7 @@ release refuses while a filing on the object stands, so no purge ends a row befo
 (not Overwrite), declare, register, undrop, rename and deregister and a namespace's create and undrop are judged too,
 a create on the uuid it minted before it wrote and passes to `creation.create_table`, landed once the name resolves,
 written, to it) or `"unknown"` (refused 409 code 14, the claim kept: restore, a create with mode=Overwrite, a
-namespace's drop, a project's and a warehouse's delete). Where the lost attempt's row still owes its create, register,
+namespace's drop, a project's and a warehouse's delete, a permit's make). Where the lost attempt's row still owes its create, register,
 rename or undrop, which the catalog may yet take back, the judge raises `DropAtWorkError`: the resend is refused 409 code
 14 with the claim kept and is told to send the same key again, and once the step is settled the key answers or runs.
 

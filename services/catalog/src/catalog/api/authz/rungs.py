@@ -25,6 +25,7 @@ __all__ = [
     "GRANT_SUFFIXES",
     "JUDGED_RESOURCES",
     "LISTING_BATCH",
+    "LISTING_SUFFIXES",
     "MOST_TABLES_IN_A_BATCH",
     "OVERRIDE_DESCENDANT_PROTECTION_RELATION",
     "OWNER_SUFFIX_RELATION",
@@ -250,9 +251,12 @@ def resource_for(path: str) -> str | None:
     return None
 
 
-#: The only actions allowed on the root namespace, which no OpenFGA object stands for. `list` and `table/list` check each
-#: item they return; `describe` and `exists` reveal nothing a grant guards.
-ROOT_READ_SUFFIXES: Final = frozenset({"list", "table/list", "describe", "exists"})
+#: The listings of what lies directly in a namespace, which check each item they return.
+LISTING_SUFFIXES: Final = frozenset({"list", "table/list"})
+
+#: The only actions allowed on the root namespace, which no OpenFGA object stands for. `describe` and `exists` reveal
+#: nothing a grant guards.
+ROOT_READ_SUFFIXES: Final = LISTING_SUFFIXES | {"describe", "exists"}
 
 
 def route_suffix(path: str, resource: str, object_id: str) -> str:

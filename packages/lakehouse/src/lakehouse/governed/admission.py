@@ -16,6 +16,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, SkipValidation
 from starlette.types import Receive, Scope, Send
 
+from lakehouse.governed.asker import PresentedPermit
 from lakehouse.governed.door_caller import caller_of
 from lakehouse.governed.idp_identity import PersonPrincipal
 from lakehouse.governed.machine_identity import ServicePrincipal
@@ -69,20 +70,27 @@ def door_gate(settings: Callable[[], OidcSettings | Awaitable[OidcSettings]]) ->
     return DoorGate(authenticate=authenticate, judge=caller_judge(gate=authenticate, settings=settings))
 
 
+async def settings_of[S](request: Request, settings: Callable[[], S | Awaitable[S]]) -> S:
+    """What the settings dependency `settings` answers, for code that runs outside FastAPI's dependency resolution.
+
+    The app's `dependency_overrides` apply. The dependency and its override may be sync or async.
+    """
+    dependency: Callable[[], S | Awaitable[S]] = request.app.dependency_overrides.get(settings, settings)
+    provided = dependency()
+    return cast("S", await provided) if isinstance(provided, Awaitable) else provided
+
+
 def caller_judge(*, gate: Callable[..., object], settings: Callable[[], OidcSettings | Awaitable[OidcSettings]]) -> Judge:
     """The judge for a service whose doors depend on `gate`: it verifies the bearer and keeps the caller for the gate.
 
-    It runs outside FastAPI's dependency resolution, so it applies the app's `dependency_overrides` itself: an override of
-    `settings` is used, and with an override of `gate` it leaves the judging to that gate. `settings` is the dependency
-    the gate declares, and it or its override may be sync or async.
+    It runs outside FastAPI's dependency resolution, and with an override of `gate` it leaves the judging to that gate.
+    `settings` is the dependency the gate declares, read as `settings_of` does.
     """
 
     async def judge(request: Request) -> None:
-        overrides = request.app.dependency_overrides
-        if gate in overrides:
+        if gate in request.app.dependency_overrides:
             return
-        provided = overrides.get(settings, settings)()
-        resolved = await provided if isinstance(provided, Awaitable) else provided
+        resolved = await settings_of(request, settings)
         if not resolved.oidc_enabled:
             return
         bearer = _bearer_of(await _BEARER(request))
@@ -95,6 +103,11 @@ def admitted_caller(request: Request) -> tuple[bool, Caller | None]:
     """Whether a judge admitted the request's caller before its body was read, and the caller it kept."""
     caller = cast("Caller | None", getattr(request.state, _ADMITTED, None))  # Starlette types no state attribute
     return hasattr(request.state, _ADMITTED), caller
+
+
+def admit_under(request: Request, caller: ServicePrincipal, permit: PresentedPermit) -> None:
+    """Keep `caller` as the request's caller, acting under `permit`, so that everything the request asks is held to it."""
+    setattr(request.state, _ADMITTED, caller.model_copy(update={"permit": permit}))
 
 
 def judge_before_the_body(app: FastAPI, *, gate: Callable[..., object], judge: Judge) -> int:
@@ -141,4 +154,4 @@ class _JudgedHandle:
         await self._handle(scope, receive, send)
 
 
-__all__ = ["Caller", "DoorGate", "Judge", "admitted_caller", "caller_judge", "door_gate", "judge_before_the_body"]
+__all__ = ["Caller", "DoorGate", "Judge", "admit_under", "admitted_caller", "caller_judge", "door_gate", "judge_before_the_body", "settings_of"]

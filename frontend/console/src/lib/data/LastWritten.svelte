@@ -3,7 +3,7 @@
 	import { page } from '$app/state';
 	import { capitalised } from '#lib/capitalised.ts';
 	import { catalogPath, shortNames } from '#lib/catalog-trail.ts';
-	import { principalLabel } from '#lib/remote/principal-names.svelte.ts';
+	import { writerLabel } from '#lib/remote/principal-names.svelte.ts';
 	import { scopeOf, tableHref } from '#lib/scope.ts';
 	import { listed, type Piece } from '#lib/sentence.ts';
 	import Sentence from '#lib/Sentence.svelte';
@@ -26,7 +26,7 @@
 		const versionHref = (name: string, version: number, branch?: string | null): string =>
 			tableHref(scope, name, versionSearch(version, branch));
 		const own = versionHref(run.table, run.version, run.branch);
-		const who = run.author ? principalLabel(run.author) : null;
+		const who = writerLabel(run);
 
 		const names = shortNames([run.table, ...run.inputs.map(({ name }) => name)]);
 		const rest = run.inputs.length - MOST_NAMED;

@@ -27,6 +27,7 @@ from catalog.api.security import authenticate
 from catalog.core import write_judge
 from catalog.services.table_claims import ResolvedTable
 from lakehouse.governed import fga_reads
+from lakehouse.governed.asker import Asker
 from lakehouse.governed.audit import AUDIT_LOGGER, AuditOutcome
 from lakehouse.problems.ns_errors import install_problem_handlers
 from lakehouse.records.trash import TrashRecord
@@ -65,7 +66,7 @@ def asked(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
     """Every `(relation, object)` the guard asks an OpenFGA that allows everything."""
     recorded: list[tuple[str, str]] = []
 
-    async def check(_client: object, *, user: str, relation: str, obj: str, **_: Any) -> bool:
+    async def check(_client: object, *, user: Asker, relation: str, obj: str, **_: Any) -> bool:
         del user
         recorded.append((relation, obj))
         return True

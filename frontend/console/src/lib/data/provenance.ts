@@ -22,6 +22,9 @@ export const VersionProvenanceSchema = mirrors<components['schemas']['VersionPro
 		branch: v.optional(v.nullable(v.string())),
 		operation: v.string(),
 		author: v.optional(v.nullable(v.string())),
+		/** Who gave the permit that the author wrote under. */
+		person: v.optional(v.nullable(v.string())),
+		permit: v.optional(v.nullable(v.string())),
 		job: v.optional(v.nullable(v.string())),
 		job_namespace: v.optional(v.nullable(v.string())),
 		run_id: v.optional(v.nullable(v.string())),

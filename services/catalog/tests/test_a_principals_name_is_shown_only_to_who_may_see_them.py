@@ -135,7 +135,7 @@ def test_whoever_committed_to_a_table_is_named_to_those_who_may_read_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """alice is in no project. They read a table bob wrote on a branch and a trashed one carol wrote, and only describe the
-    table rolf wrote. olle wrote eleven that stand, of which alice reads the last."""
+    table rolf wrote. A machine wrote eleven that stand under permits olle gave, of which alice reads the last."""
     catalog, _ = administered
     for user, name in SIGNING_IN.items():
         assert catalog.client.get("/management/v1/me", headers=catalog.bearer(user, name=name)).status_code == 200
@@ -149,7 +149,7 @@ def test_whoever_committed_to_a_table_is_named_to_those_who_may_read_it(
     put_provenance(catalog_database.url, of_rolf, author="dex~rolf")
     # The first table of olle's is destroyed, so it has no row and is never judged.
     for table in (str(uuid.UUID(int=0)), *of_olle):
-        put_provenance(catalog_database.url, table, author="dex~olle")
+        put_provenance(catalog_database.url, table, author=MACHINE, person="dex~olle")
     readable = [(catalog.person("alice"), "reader", f"table:{table}") for table in (of_bob, of_carol, of_olle[-1])]
     catalog.store.write((catalog.person("alice"), "describer", f"table:{of_rolf}"), *readable)
 

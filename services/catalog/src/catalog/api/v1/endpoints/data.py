@@ -7,7 +7,7 @@ from collections.abc import Callable
 from typing import Annotated, Final, Literal
 
 import lance
-from fastapi import APIRouter, Body, Header, Query
+from fastapi import APIRouter, Body, Depends, Header, Query
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import Response, StreamingResponse
 from lance_namespace import (
@@ -49,6 +49,7 @@ from catalog.api.dependencies import (
     SettingsDep,
     StorageOptionsDep,
 )
+from catalog.api.permit_gate import document_the_header
 from catalog.api.query_bodies import AnalyzeBody, ExplainBody, QueryBody, columns_named
 from catalog.api.security import Caller, CurrentToken
 from catalog.api.sjobod_params import SjobodDataBase, SjobodExternalBlobBase
@@ -206,7 +207,7 @@ async def create_table(
     return response
 
 
-@spec_router.post("/{id}/insert", response_model_exclude_none=True)
+@spec_router.post("/{id}/insert", response_model_exclude_none=True, dependencies=[Depends(document_the_header)])
 async def insert_into_table(
     *,
     id: str,
@@ -230,7 +231,8 @@ async def insert_into_table(
     branch first and keeps the table's schema. A protected table can be overwritten, since protection only stops a drop.
     Columns are matched by name and cast to the table's types.
 
-    The commit records the caller and the run named by the `x-sjobod-*` headers.
+    The commit records the caller, the permit it acts under with the person who gave it, and the run named by the
+    `x-sjobod-*` headers.
 
     Send an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with
     the first response and writes nothing. The key is refused with 400 for any other request.
@@ -333,7 +335,7 @@ MergeKeyQuery = Annotated[
 ]
 
 
-@spec_router.post("/{id}/merge_insert", response_model_exclude_none=True)
+@spec_router.post("/{id}/merge_insert", response_model_exclude_none=True, dependencies=[Depends(document_the_header)])
 async def merge_insert_into_table(
     *,
     id: str,
@@ -364,7 +366,8 @@ async def merge_insert_into_table(
     request has and rows only the table has; each `_filt` is a SQL condition that narrows the one before it. No index is
     built.
 
-    The commit records the caller and the run named by the `x-sjobod-*` headers.
+    The commit records the caller, the permit it acts under with the person who gave it, and the run named by the
+    `x-sjobod-*` headers.
 
     Send an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with
     the first response and writes nothing. The key is refused with 400 for any other request.
@@ -738,6 +741,7 @@ def _reader(token: Caller | None) -> str:
     "/{id}/query",
     responses=_serves(ARROW_FILE),
     response_class=ArrowFileResponse,
+    dependencies=[Depends(document_the_header)],
 )
 def query_table(
     *,
@@ -806,7 +810,7 @@ def read_table_changes(*, id: str, body: TableChangesRequest, table: DoorTableDe
     return StreamingResponse(data, media_type=ARROW_FILE)
 
 
-@spec_router.post("/{id}/count_rows")
+@spec_router.post("/{id}/count_rows", dependencies=[Depends(document_the_header)])
 def count_table_rows(
     *,
     id: str,
@@ -829,7 +833,7 @@ def count_table_rows(
     return counted.count
 
 
-@spec_router.post("/{id}/explain_plan")
+@spec_router.post("/{id}/explain_plan", dependencies=[Depends(document_the_header)])
 def explain_table_query_plan(*, id: str, body: ExplainBody, table: DoorTableDep, so: StorageOptionsDep, token: CurrentToken = None) -> str:
     """Return the plan of a query without running it, as a JSON string.
 
@@ -862,7 +866,7 @@ def explain_table_query_plan(*, id: str, body: ExplainBody, table: DoorTableDep,
     return plan
 
 
-@spec_router.post("/{id}/analyze_plan")
+@spec_router.post("/{id}/analyze_plan", dependencies=[Depends(document_the_header)])
 def analyze_table_query_plan(
     *,
     id: str,

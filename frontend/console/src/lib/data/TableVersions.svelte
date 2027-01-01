@@ -176,7 +176,7 @@
 			`v${row.version}`,
 			didWords(row),
 			row.job,
-			row.author ? principalWords(row.author) : '',
+			...[row.author, row.person].map((key) => (key ? principalWords(key) : '')),
 			row.predicate,
 			...tagsOf(row.version),
 		]

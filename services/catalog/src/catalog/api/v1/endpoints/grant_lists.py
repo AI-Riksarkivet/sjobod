@@ -134,7 +134,7 @@ def _shown_to(context: AuthzContext, client: OpenFgaClient, judged_by: frozendic
     """A function that keeps the objects the caller holds `judged_by`'s relation on, or `None` where nothing is judged."""
     if judged_by is None or context.token is None:
         return None
-    caller, rungs = fga_ids.user_object(context.token.subject), judged_by
+    caller, rungs = fga_ids.user_object(context.token.asker.alone), judged_by
 
     async def shown(objects: Sequence[str]) -> set[str]:
         asked = {obj: fga_reads.CheckQuestion(fga_user=caller, relation=rungs[kind], obj=obj) for obj in objects if (kind := obj.partition(":")[0]) in rungs}
@@ -180,7 +180,7 @@ async def list_project_grants(
     decisions.require_fga(context.settings, context.client, feature="grant listing")
     if context.token is None:
         raise UnauthenticatedError("the grant listing needs an authenticated caller")
-    caller = fga_ids.user_object(context.token.subject)
+    caller = fga_ids.user_object(context.token.asker.alone)
     subject = caller if user is None else fga_ids.grantee_object(user)
     judged_by = _SEEN_BY if subject == caller else _ASSIGNMENTS_READ_BY
     await door_gates.require_relation(context, relation=judged_by["project"], obj=fga_ids.project_object(id))

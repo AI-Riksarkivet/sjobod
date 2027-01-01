@@ -81,11 +81,19 @@ const kindAndName = (it: Thing, names: Names): Piece[] =>
 		? [named(it, names)]
 		: [`the ${it.kind} `, named(it, names)];
 
-function byWhom(actor: Actor, names: Names): Piece {
+function doer(actor: Actor, names: Names): Piece {
 	if (actor === 'catalog') return 'The catalog';
 	if (actor === 'unknown') return 'Someone';
 	const { text, title } = names.person(actor.key);
 	return { words: text, title: title ?? actor.key };
+}
+
+/** Who did it, and for whom where they acted under a permit. */
+function byWhom({ actor, person }: Change, names: Names): Piece[] {
+	const who = doer(actor, names);
+	if (person === null) return [who];
+	const { text, title } = names.person(person);
+	return [who, ' for ', { words: text, title: title ?? person }, ', under a permit,'];
 }
 
 const distinct = (things: readonly Thing[]): Thing[] => [
@@ -127,8 +135,8 @@ const detailPiece = (d: Change['detail'][number], names: Names): Piece =>
 export function sentenceOf(changes: readonly Change[], names: Names): Piece[] {
 	const [c] = changes;
 	if (c === undefined) return [];
-	const who = byWhom(c.actor, names);
-	if (c.relation !== null) return [who, ...grantSentence(c, changes, names), c.tail];
+	const who = byWhom(c, names);
+	if (c.relation !== null) return [...who, ...grantSentence(c, changes, names), c.tail];
 	const did = c.did.startsWith(':') ? c.did : ` ${c.did}`;
 	const things = distinct(changes.map((x) => x.of));
 	const [only] = things;
@@ -136,7 +144,7 @@ export function sentenceOf(changes: readonly Change[], names: Names): Piece[] {
 		c.within === null ? [] : [` ${c.join ?? 'in'} `, ...kindOrPath(c, c.within, names)];
 	if (things.length > 1 || only === undefined)
 		return [
-			who,
+			...who,
 			`${did} ${counted(things)}`,
 			...holder,
 			c.tail,
@@ -144,7 +152,7 @@ export function sentenceOf(changes: readonly Change[], names: Names): Piece[] {
 		];
 	const renamed = c.detail.some((d) => typeof d !== 'string' && 'ref' in d && d.ref === only.ref);
 	return [
-		who,
+		...who,
 		c.the ? `${did} the ${only.kind} ` : `${did} `,
 		named(renamed ? { ...only, page: null } : only, names),
 		...(c.join === null ? [] : holder),
@@ -187,5 +195,5 @@ export const textOf = (pieces: readonly Piece[]): string =>
 export function searchable(c: Change, names: Names): string {
 	const ids = [c.of, c.within].map((it) => it?.name ?? '');
 	const key = typeof c.actor === 'string' ? '' : c.actor.key;
-	return [textOf(sentenceOf([c], names)), key, ...ids].join('\n').toLowerCase();
+	return [textOf(sentenceOf([c], names)), key, c.person ?? '', ...ids].join('\n').toLowerCase();
 }

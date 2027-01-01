@@ -19,7 +19,7 @@ from lakehouse.events.openlineage import DEFAULT_DATASET_NAMESPACE, require_data
 from lakehouse.events.signature_settings import SignatureDoorSettings
 from lakehouse.governed.principal import PrincipalKey
 from lakehouse.governed.settings import GovernedAuthSettings
-from lakehouse.lancekit.base_refs import decoded_path
+from lakehouse.lancekit.base_refs import decoded_path, location_in_store
 from lakehouse.storage.credential import S3KeyPair
 from lakehouse.storage.objectfs import SSE_KMS_ALGORITHMS, StoreTimeouts, lance_storage_options
 from lakehouse.storage.options import StorageOptions, on_s3
@@ -377,6 +377,18 @@ class Settings(
                 raise ValueError(f"LANCE_MULTIBASE_DATA_BASES: no data base may lie inside another, and {places[inner]!r} lies inside {places[outer]!r}")
         return self
 
+    @model_validator(mode="after")
+    def _no_data_base_holds_the_root(self) -> Self:
+        """Refuse a data base that is or holds the root: a storage policy may name whatever lies in a data base."""
+        if over := [base for base in self.multibase_data_base_list if location_in_store(base, self.root)]:
+            raise ValueError(f"LANCE_MULTIBASE_DATA_BASES: no data base may hold the estate's root {self.root!r}, and {over} do")
+        return self
+
+    @property
+    def data_base_buckets(self) -> frozenset[str]:
+        """The buckets the data bases are in."""
+        return frozenset(split_s3_uri(base)[0] for base in self.multibase_data_base_list if on_s3(base)) - {""}
+
     #: Days a dropped table can be restored, a fraction allowed. At 0 a drop deletes the files at once. The deadline is
     #: written at the drop, so a change here does not affect tables already dropped.
     trash_grace_days: float = Field(default=0, ge=0, le=365, alias="LANCE_TRASH_GRACE_DAYS")
@@ -390,10 +402,9 @@ class Settings(
         Security: a warehouse on one of them would give its project control over every other project's data there.
         """
         named = {b.strip() for b in self.reserved_buckets.split(",") if b.strip()}
-        for uri in (self.root, *self.multibase_data_base_list):
-            if on_s3(uri) and (bucket := split_s3_uri(uri)[0]):
-                named.add(bucket)
-        return frozenset(named)
+        if on_s3(self.root) and (bucket := split_s3_uri(self.root)[0]):
+            named.add(bucket)
+        return self.data_base_buckets | named
 
     #: Whether sign-ins, allowed and denied requests and vended credentials are written to the audit log.
     audit_enabled: bool = Field(default=True, alias="SJOBOD_AUDIT_ENABLED")

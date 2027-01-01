@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from lakehouse.governed.asker import Asker
 from lakehouse.governed.audit import AUDIT_LOGGER
 from lakehouse.governed.auth import tuple_migrations
 from lakehouse.naming import UUID_PROPERTY
@@ -95,7 +96,7 @@ def test_a_check_openfga_does_not_answer_is_recorded_and_refuses_the_request(
 
     from lakehouse.governed import fga_reads
 
-    async def unanswered(_client: Any, *, user: str, relation: str, obj: str, context: Any) -> bool:  # noqa: ANN401, ARG001 — the SDK's client
+    async def unanswered(_client: Any, *, user: Asker, relation: str, obj: str, context: Any) -> bool:  # noqa: ANN401, ARG001 — the SDK's client
         raise ServiceUnavailableError("authorization service unavailable")
 
     monkeypatch.setattr(fga_reads, "check", unanswered)

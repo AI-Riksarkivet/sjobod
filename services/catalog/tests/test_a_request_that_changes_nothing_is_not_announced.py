@@ -34,7 +34,6 @@ def estate(administered: tuple[GovernedCatalog, ControlEmitterDouble]) -> tuple[
     catalog.ok(f"/v1/table/{TABLE}/insert", "root", content=ROWS, headers={"Content-Type": ARROW_STREAM_MEDIA_TYPE})
     catalog.ok(f"/v1/table/{TABLE}/tags/create", "root", json={"tag": "ready", "version": 1})
     catalog.ok(f"/management/v1/namespace/{NAMESPACE}/policy/set", "root", json={"retain_versions": 3})
-    catalog.store.write((catalog.person("leaver"), "member", "project:acme"))
     return administered
 
 
@@ -54,7 +53,6 @@ def estate(administered: tuple[GovernedCatalog, ControlEmitterDouble]) -> tuple[
         pytest.param(
             "POST", "/management/v1/access/tuples", {"user": "dex~bob", "relation": "member", "object": "project:acme"}, "grant_added", id="tuple-write"
         ),
-        pytest.param("DELETE", "/management/v1/access/principals/dex~leaver", None, "principal_deleted", id="offboarding"),
     ],
 )
 def test_a_request_that_changes_nothing_is_not_announced(

@@ -16,6 +16,7 @@ from catalog.api.pagination import MAX_LIST_LIMIT, ListingTokens
 from catalog.api.v1.endpoints import projects as ep
 from catalog.core.config import Settings
 from lakehouse.governed import fga_provision
+from lakehouse.governed.asker import Asker
 from tests import seeding
 from tests.callers import person
 from tests.catalog_database_lifespan import opened_catalog_database
@@ -106,8 +107,8 @@ def test_get_project_returns_list_shape() -> None:
 def _an_estate_observer(monkeypatch: pytest.MonkeyPatch) -> None:
     """Answer checks as if bob held `can_list_all_projects` on the estate and nothing else."""
 
-    async def _observes(_client: OpenFgaClient, *, user: str, relation: str, obj: str, **_kw: Any) -> bool:
-        return (user, relation, obj) == ("dex~bob", "can_list_all_projects", "estate:sjobod")
+    async def _observes(_client: OpenFgaClient, *, user: Asker, relation: str, obj: str, **_kw: Any) -> bool:
+        return (user.subject, relation, obj) == ("dex~bob", "can_list_all_projects", "estate:sjobod")
 
     monkeypatch.setattr(ep.fga_reads, "check", _observes)
 

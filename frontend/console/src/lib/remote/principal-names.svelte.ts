@@ -68,6 +68,20 @@ export function principalLabel(key: string): PrincipalLabel {
 	return name?.email ? { text: name.email, title: key } : { text: key, title: null };
 }
 
+type Writer = { author?: string | null | undefined; person?: string | null | undefined };
+
+/** Who made a commit: its author, and the person whose permit the author wrote under. `null` where none is recorded. */
+export function writerLabel({ author, person }: Writer): PrincipalLabel | null {
+	if (!author) return null;
+	const account = principalLabel(author);
+	if (!person) return account;
+	const { text, title } = principalLabel(person);
+	return {
+		text: `${account.text} for ${text}, under a permit`,
+		title: [account.title ?? author, title ?? person].join(' · '),
+	};
+}
+
 /** As `principalLabel`'s text, from what is already known. It asks for nothing. */
 export function principalWords(key: string): string {
 	const machine = machineOf(key);

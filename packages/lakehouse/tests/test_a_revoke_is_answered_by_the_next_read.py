@@ -7,6 +7,7 @@ import asyncio
 from typing import Any
 
 from lakehouse.governed import fga_ids, fga_provision, fga_reads, fga_writes
+from lakehouse.governed.asker import Asker
 
 
 def test_a_revoked_role_grant_is_denied_and_unlisted_by_the_next_reads(openfga_store: Any) -> None:
@@ -15,8 +16,8 @@ def test_a_revoked_role_grant_is_denied_and_unlisted_by_the_next_reads(openfga_s
     openfga_store.write((bob, "assignee", "role:analyst"), (grant.user, grant.relation, grant.object))
 
     async def reads(client: Any) -> tuple[bool, list[str]]:
-        allowed = await fga_reads.check(client, user="dex~bob", relation="reader", obj=table)
-        listed = await fga_reads.list_objects(client, user="dex~bob", relation="reader", object_type="table")
+        allowed = await fga_reads.check(client, user=Asker(subject="dex~bob"), relation="reader", obj=table)
+        listed = await fga_reads.list_objects(client, user=Asker(subject="dex~bob"), relation="reader", object_type="table")
         return allowed, listed.objects
 
     async def revoke_between_reads() -> tuple[tuple[bool, list[str]], tuple[bool, list[str]]]:

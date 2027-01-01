@@ -24,17 +24,19 @@ from openfga_sdk import OpenFgaClient
 from pydantic import BaseModel, ConfigDict
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from catalog.api.permit_standing import require_standing
 from catalog.core import run_context
 from catalog.core.base_judge import BaseJudge, GovernedStorage
 from catalog.core.config import Settings, StorePlane, get_settings
 from catalog.core.identifiers import is_spelled_as_a_uuid, parse_identifier, transaction_table
 from catalog.core.lineage_emit import LineageEmitter, OriginatorBoundEmitter, WarehouseOwner, is_person_subject
 from catalog.core.namespace import NO_WAREHOUSE, NamespaceConnections
-from catalog.core.run_context import RunContext
+from catalog.core.run_context import Originator, RunContext
 from catalog.core.store_endpoint import names_the_estate_store
 from catalog.core.vending import CredentialVendor
 from catalog.services import object_uuids, roles, table_claims, table_search, warehouses
 from catalog.services.events_owed import OwedEvent
+from catalog.services.governed_object import GovernedObject
 from catalog.services.owed_control import CatalogControl
 from catalog.services.table_claims import DoorTable, ResolvedTable
 from catalog.services.tables import versions
@@ -42,12 +44,13 @@ from lakehouse.database import Database
 from lakehouse.events.control_events import CatalogControlEvent, ControlUuids
 from lakehouse.events.lineage_events import DatasetUuids
 from lakehouse.governed import fga_ids
+from lakehouse.governed.admission import Caller, admitted_caller
 from lakehouse.governed.settings import FgaSettings
 from lakehouse.lancekit.base_refs import key_uri, store_of
 from lakehouse.naming import CONTROL_ID_RE, uuid_of
 from lakehouse.process.log_handler import said
 from lakehouse.process.supervision import is_fault
-from lakehouse.records import trash, warehouse_records
+from lakehouse.records import table_rows, trash, warehouse_records
 from lakehouse.records.table_rows import TableRow
 from lakehouse.records.trash import TrashKind, TrashRecord
 from lakehouse.storage.options import StorageOptions
@@ -319,6 +322,8 @@ class Resolver:
         self._admitted: dict[tuple[str, tuple[str, ...]], list[TrashRecord]] = {}
         self._answers: dict[tuple[str, str], bool] = {}
         self._create_rights: list[bool] = []
+        #: What the request's permit covers and shows, once it was asked (`catalog.api.authz.permitted`).
+        self.permitted: list[GovernedObject] | None = None
 
     @property
     def request(self) -> Request:
@@ -364,7 +369,14 @@ class Resolver:
             return ResolvedTable(segments=[])
         if key not in self._tables:
             connection = ns if ns is not None else await self._connection(segments)
-            self._tables[key] = await run_in_threadpool(table_claims.resolve, connection, await get_database(self._request), list(segments))
+            resolved = await run_in_threadpool(table_claims.resolve, connection, await get_database(self._request), list(segments))
+            _, caller = admitted_caller(self._request)
+            if resolved.location is None and caller is not None and caller.asker.permit is not None:
+                # Security: without this read, a request under a permit costs the database less for an absent table than for a
+                # hidden one, which its caller may not tell apart.
+                async with (await get_database(self._request)).reading() as session:
+                    await table_rows.at_path(session, fga_ids.canonical_object_id(segments))
+            self._tables[key] = resolved
         return self._tables[key]
 
     async def read_settled_tables(self, named: Iterable[Sequence[str]]) -> set[str]:
@@ -614,15 +626,23 @@ async def door_table_named(resolver: Resolver, segments: list[str]) -> DoorTable
 
 
 def _door_table(ns: LanceNamespace, settings: Settings, resolved: ResolvedTable, *, database: Database, request: Request) -> DoorTable:
-    # The header is read off the request so that it does not become a documented parameter of every endpoint.
     return DoorTable(
         ns,
         resolved,
         judge=declared_base_judge(settings, database),
         file_commit=door_commit_filer(settings, database),
         database=database,
-        originator=originator_hint(request.headers.get("x-lance-originator")),
+        originator=request_originator(request),
+        standing=_permit_standing(request, database),
     )
+
+
+def _permit_standing(request: Request, database: Database) -> Callable[[], None] | None:
+    """What raises once the permit the request acts under no longer stands, or `None` under none. It blocks."""
+    _, caller = admitted_caller(request)
+    if caller is None or caller.asker.permit is None:
+        return None
+    return partial(require_standing, database, caller.asker.permit.id, account=caller.subject)
 
 
 def door_commit_filer(settings: Settings, database: Database) -> table_claims.CommitFiler | None:
@@ -701,13 +721,31 @@ def originator_hint(raw: str | None) -> str | None:
     return value if is_person_subject(value) else None
 
 
+def permit_originator(caller: Caller | None) -> Originator | None:
+    """The person whose permit `caller` acts under, with that permit; `None` under none."""
+    permit = caller.asker.permit if caller is not None else None
+    return Originator(person=permit.person, permit=permit.id) if permit is not None else None
+
+
+def request_originator(request: Request) -> Originator | None:
+    """The person the request is made for: the one whose permit it was held to, and the `x-lance-originator` claim only without a permit."""
+    _, caller = admitted_caller(request)
+    if (proven := permit_originator(caller)) is not None:
+        return proven
+    # The header is read off the request so that it does not become a documented parameter of every endpoint.
+    claimed = originator_hint(request.headers.get("x-lance-originator"))
+    return Originator(person=claimed) if claimed is not None else None
+
+
 async def get_lineage_emitter(
     request: Request,
-    x_lance_originator: Annotated[str | None, Header()] = None,
+    x_lance_originator: Annotated[  # noqa: ARG001 — declared for the published document; `request_originator` reads it
+        str | None, Header(description="The person a service writes for, as a principal key. Ignored in a request under a permit, whose person is known.")
+    ] = None,
 ) -> LineageEmitter:
     """The request's lineage emitter: the app's, adding the person a service writes for and the owner of a warehouse the request read."""
     return OriginatorBoundEmitter(
-        inner=app_wire(request, "lineage_emitter", LineageEmitter), originator=originator_hint(x_lance_originator), owner_read=partial(_owner_read, request)
+        inner=app_wire(request, "lineage_emitter", LineageEmitter), originator=request_originator(request), owner_read=partial(_owner_read, request)
     )
 
 
@@ -864,6 +902,9 @@ class UuidNamingControlEmitter:
 
     async def owe(self, session: AsyncSession, event: CatalogControlEvent) -> OwedEvent | None:
         return await self._inner.owe(session, _with_own_uuid(event))
+
+    async def leave_to_the_relay(self, session: AsyncSession, events: Iterable[CatalogControlEvent]) -> None:
+        await self._inner.leave_to_the_relay(session, map(_with_own_uuid, events))
 
     async def send(self, *owed: OwedEvent | None) -> None:
         await self._inner.send(*owed)

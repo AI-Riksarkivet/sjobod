@@ -14,14 +14,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from catalog.core.schema import SchemaMismatchError, SchemaSettings, wait
+from tests import seeding
 from tests.postgres_server import PostgresDatabase
 
 
 #: Makes the schema a newer release's, at a revision this image does not know. Each case adds the floor.
 _NEWER_RELEASE: Final = "UPDATE sjobod.alembic_version SET version_num = '9999'; UPDATE sjobod.schema_floor SET serves_from = "
-_BEHIND: Final = "the catalog's database schema is at revision none and this image needs 0050: the migration Job has not applied it"
+_BEHIND: Final = "the catalog's database schema is at revision none and this image needs 0052: the migration Job has not applied it"
 _PAST_THE_FLOOR: Final = (
-    "the catalog's database schema is at revision 9999, which this image does not know (its newest is 0050), and serves "
+    "the catalog's database schema is at revision 9999, which this image does not know (its newest is 0052), and serves "
     "images from revision 9998 on: a newer release migrated this database past what this image is right for; run a "
     "release at least as new as that revision"
 )
@@ -50,10 +51,10 @@ def catalog_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Non
     ("entry", "staging", "outcome"),
     [
         pytest.param("catalog", "DROP SCHEMA sjobod CASCADE", _BEHIND, id="catalog-behind"),
-        pytest.param("catalog", _NEWER_RELEASE + "'0050'", "started", id="catalog-ahead-with-the-floor-at-its-head"),
+        pytest.param("catalog", _NEWER_RELEASE + "'0052'", "started", id="catalog-ahead-with-the-floor-at-its-head"),
         pytest.param("catalog", _NEWER_RELEASE + "'9998'", _PAST_THE_FLOOR, id="catalog-ahead-with-the-floor-above-its-head"),
         pytest.param("maintenance-init", "DROP SCHEMA sjobod CASCADE", _BEHIND, id="maintenance-init-behind"),
-        pytest.param("maintenance-init", _NEWER_RELEASE + "'0050'", "started at 9999", id="maintenance-init-ahead-with-the-floor-at-its-head"),
+        pytest.param("maintenance-init", _NEWER_RELEASE + "'0052'", "started at 9999", id="maintenance-init-ahead-with-the-floor-at-its-head"),
         pytest.param("maintenance-init", _NEWER_RELEASE + "'9998'", _PAST_THE_FLOOR, id="maintenance-init-ahead-with-the-floor-above-its-head"),
     ],
 )
@@ -74,6 +75,20 @@ def test_a_catalog_starts_only_against_a_schema_it_is_right_for(
         monkeypatch.setenv("SJOBOD_DATABASE_SCHEMA_WAIT_SECONDS", "0.1")
 
     assert (_start_the_catalog() if entry == "catalog" else _wait_for_the_schema()) == outcome
+
+
+def test_a_start_tells_the_operator_of_a_data_base_in_a_warehouses_bucket(
+    catalog_database: PostgresDatabase, catalog_env: None, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The catalog comes up all the same: tables may have files in that data base already."""
+    for warehouse in ("acme", "other"):
+        seeding.put_warehouse(catalog_database.url, {"id": warehouse, "project": "acme", "bucket": f"{warehouse}-data"})
+    monkeypatch.setenv("LANCE_MULTIBASE_DATA_BASES", "s3://shared/a,s3://acme-data/b")
+
+    assert _start_the_catalog() == "started"
+
+    told = [vars(record) for record in caplog.records if record.getMessage() == "data_base_in_a_warehouse"]
+    assert [(record["levelname"], record["warehouses"]) for record in told] == [("ERROR", ["acme"])]
 
 
 def _start_the_catalog() -> str:

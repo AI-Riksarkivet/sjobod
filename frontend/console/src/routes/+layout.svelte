@@ -13,7 +13,7 @@
 	import type { Snippet } from 'svelte';
 	import { auth, expired, login, logout, renew } from '#lib/auth.svelte.ts';
 	import { activity, bellEntry } from '#lib/activity.svelte.ts';
-	import { areaOf, consoleSidebar, GROUP_NAMES, PAGE_NAMES } from '#lib/nav.ts';
+	import { areaOf, consoleSidebar, GROUP_NAMES, OWN, PAGE_NAMES } from '#lib/nav.ts';
 	import { catalogTrail, inCatalog, PROJECT_PAGE_NAMES } from '#lib/catalog-trail.ts';
 	import { ancestorReads } from '#lib/pages/ancestors.ts';
 	import { missingObject } from '#lib/pages/missing-object.svelte.ts';
@@ -191,6 +191,7 @@
 		routeId={page.route.id}
 		user={data.user}
 		authEnabled={data.authEnabled}
+		own={OWN}
 		{pageNav}
 		{pane}
 		pages={PAGE_NAMES}

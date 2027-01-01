@@ -16,6 +16,7 @@ from openfga_sdk.client.models import ClientTuple, ClientWriteRequest, ClientWri
 from openfga_sdk.models import CheckResponse, ListObjectsResponse, ListUsersResponse, ReadRequestTupleKey, ReadResponse
 
 from lakehouse.governed import fga_ids, fga_provision, fga_reads, fga_resilience, fga_writes
+from lakehouse.governed.asker import Asker
 from tests.fga_answers import answer
 
 
@@ -43,7 +44,10 @@ def test_a_check_the_network_dropped_is_asked_again_and_a_defect_is_not(fault: E
     retry = fga_resilience.RetryPolicy(attempts=2, backoff_seconds=0.0, max_backoff_seconds=0.0)
 
     with contextlib.suppress(ValueError):
-        assert asyncio.run(fga_reads.check(cast(OpenFgaClient, client), user="dex~alice", relation="can_read_data", obj="table:t", retry=retry)) is True
+        assert (
+            asyncio.run(fga_reads.check(cast(OpenFgaClient, client), user=Asker(subject="dex~alice"), relation="can_read_data", obj="table:t", retry=retry))
+            is True
+        )
 
     assert client.calls == asked
 
@@ -210,7 +214,7 @@ def test_a_client_whose_token_cannot_be_read_fails_closed_and_names_no_file(tmp_
     async def ask() -> None:
         async with fga_provision.make_client("http://127.0.0.1:1", "01HZX0000000000000000000ST", "01HZX0000000000000000000MD", token_file=str(token)) as client:
             token.unlink()
-            await fga_reads.check(client, user="dex~alice", relation="can_read_data", obj="table:t", retry=fga_resilience.ONE_ATTEMPT)
+            await fga_reads.check(client, user=Asker(subject="dex~alice"), relation="can_read_data", obj="table:t", retry=fga_resilience.ONE_ATTEMPT)
 
     with pytest.raises(ServiceUnavailableError) as refused:
         asyncio.run(ask())

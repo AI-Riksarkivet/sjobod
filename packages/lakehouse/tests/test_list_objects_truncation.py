@@ -17,6 +17,7 @@ from openfga_sdk.exceptions import ApiException
 from openfga_sdk.models import CheckResponse
 
 from lakehouse.governed import fga_reads
+from lakehouse.governed.asker import Asker
 from lakehouse.governed.fga_resilience import RetryPolicy, expect_list_deadline
 
 
@@ -87,7 +88,7 @@ async def test_a_listing_openfga_may_have_cut_is_marked_truncated_and_logged(
 ) -> None:
     with caplog.at_level(logging.WARNING):
         listing = await fga_reads.list_objects(
-            _run_under_the_deadline(client), user="dex~gina", relation="can_get_metadata", object_type="table", retry=RetryPolicy(attempts=2)
+            _run_under_the_deadline(client), user=Asker(subject="dex~gina"), relation="can_get_metadata", object_type="table", retry=RetryPolicy(attempts=2)
         )
 
     assert (listing.truncated, listing.timed_out) == (truncated, timed_out)
@@ -98,7 +99,7 @@ async def test_a_listing_openfga_may_have_cut_is_marked_truncated_and_logged(
 async def test_a_container_a_list_at_the_cap_leaves_out_is_checked_by_itself() -> None:
     client = _run_under_the_deadline(_Client(_AT_THE_CAP))
 
-    assert await fga_reads.check(client, user="dex~gina", relation="can_get_metadata", obj="warehouse:left-out") is True
+    assert await fga_reads.check(client, user=Asker(subject="dex~gina"), relation="can_get_metadata", obj="warehouse:left-out") is True
 
 
 @pytest.mark.asyncio
@@ -106,4 +107,4 @@ async def test_a_container_a_late_list_leaves_out_is_unanswered_and_not_refused(
     client = _run_under_the_deadline(_Client(["warehouse:found"], slow=True))
 
     with pytest.raises(ServiceUnavailableError, match="deadline"):
-        await fga_reads.check(client, user="dex~gina", relation="can_get_metadata", obj="warehouse:left-out")
+        await fga_reads.check(client, user=Asker(subject="dex~gina"), relation="can_get_metadata", obj="warehouse:left-out")

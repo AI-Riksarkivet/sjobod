@@ -237,6 +237,8 @@ const SHOWN = new Set([
 	'version',
 	'timestamp',
 	'author',
+	'person',
+	'permit',
 	'job',
 	'job_namespace',
 	'run_id',

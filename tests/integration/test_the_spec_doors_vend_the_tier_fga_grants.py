@@ -138,8 +138,6 @@ def asked_of_tables(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
 _SEES, _WRITES, _READS, _MAINTAINS = "can_get_metadata", "can_write_data", "can_read_data", "can_maintain"
 #: What a describe that offers a credential asks: first both of these, and then, for a caller who may not write, both of those.
 _ONCE, _TWICE = [[_SEES, _WRITES]], [[_SEES, _WRITES], [_READS, _MAINTAINS]]
-#: A refused caller is asked once more whether it sees the table, which chooses between a 403 and a 404.
-_REFUSED = [[_SEES, _WRITES], [_SEES]]
 _ASK, _DECLINE = {"vend_credentials": True}, {"vend_credentials": False}
 
 
@@ -159,10 +157,10 @@ _ASK, _DECLINE = {"vend_credentials": True}, {"vend_credentials": False}
             [_SEES, _READS, _MAINTAINS],
             id="a-reader-who-maintains-gets-the-write-tier",
         ),
-        pytest.param("describe", ("maintainer",), {}, None, _SEES, False, _REFUSED, [], id="a-maintainer-who-may-not-read-is-refused"),
+        pytest.param("describe", ("maintainer",), {}, None, _SEES, False, _ONCE, [], id="a-maintainer-who-may-not-read-is-refused"),
         pytest.param("describe", ("writer",), _ASK, "write", None, False, _ONCE, [_SEES, _WRITES], id="an-explicit-ask-gets-the-same-tier"),
         pytest.param("describe", ("writer",), _DECLINE, None, None, False, [[_SEES]], [_SEES], id="asking-for-none-gets-none"),
-        pytest.param("describe", (), _ASK, None, _SEES, False, _REFUSED, [], id="no-rung-that-asks-is-refused"),
+        pytest.param("describe", (), _ASK, None, _SEES, False, _ONCE, [], id="no-rung-that-asks-is-refused"),
         pytest.param("describe", ("describer",), _ASK, None, _READS, False, _TWICE, [_SEES], id="one-who-may-not-read-is-refused-its-ask"),
         pytest.param("describe", ("describer",), {}, None, None, False, _TWICE, [_SEES], id="one-who-sees-and-asks-for-none-is-refused-nothing"),
         pytest.param("declare", ("writer",), {}, "write", None, False, [[_WRITES]], ["can_create_table", _WRITES], id="a-declarer-gets-the-write-tier"),

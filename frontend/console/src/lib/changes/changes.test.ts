@@ -241,6 +241,8 @@ test.each<[action: string, object: string, rest: Partial<ControlEvent>, words: s
 		'set a date to delete the tags and branches that still hold erased rows of the table wh › raw › t, for 2099-01-02T10:00:00Z',
 	],
 	['principal_deleted', 'user:bo', {}, 'took bo off the estate'],
+	['permit_made', 'permit:m', { extra: { account: 'bot' } }, 'gave a permit to bot'],
+	['permit_ended', 'permit:m', { extra: { account: 'bot' } }, 'ended a permit of bot'],
 	['role_created', 'role:r', { extra: IN_P }, 'created the role keepers in the project p'],
 	[
 		'role_updated',
@@ -288,6 +290,7 @@ test.each<[Partial<Commit>, words: string]>([
 		version: null,
 		branch: null,
 		author: 'ada',
+		person: null,
 		renamedFrom: null,
 		...commit,
 	});

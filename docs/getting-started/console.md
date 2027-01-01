@@ -19,7 +19,7 @@ that will soon be gone for good, an event the bus refused. The page also lists t
 projects.
 
 From any page, ++ctrl+k++ finds a table by a part of its name. The bell lists what you changed in this browser tab, and
-whether the catalog confirmed it.
+whether the catalog confirmed it. The menu behind your initials opens [My permits](#my-permits).
 
 ## A project
 
@@ -35,7 +35,7 @@ too, and sees that table and the way to it.
 | **Warehouses** | The tables. A warehouse is one bucket, a namespace is a folder in it, and tables lie in namespaces |
 | **Members** | Who belongs to the project, and who administers it |
 | **Roles** | Groups of people and programs that get access together |
-| **Access** | Who holds which right on the project |
+| **Access** | Who holds which right on the project, and, for its administrators, the permits that reach into it |
 | **Activity** | What was written and changed, and by whom |
 
 ## A table
@@ -66,7 +66,8 @@ link shows a colleague the same rows, if they may read the table.
 ![A table's versions, with one of them open](../assets/console/versions.webp)
 
 Every write makes a version. The list says who made it, with which job and how many rows changed, and an open version says
-which tables it was made from. Whoever may read the table sees these people's names, where the catalog knows them. You
+which tables it was made from. Whoever may read the table sees these people's names, where the catalog knows them. A version
+that an account wrote under somebody's permit names both. You
 can go back to an older version, give one a name (a tag), or start a branch, where writes leave the table itself alone.
 
 ### Lineage
@@ -95,6 +96,14 @@ line in its list. A warehouse and a namespace name those people under **Access t
 
 The code that opens this table with the normal Lance libraries, and a button that copies your token. The token carries all
 your rights until it expires, so treat it as a password. For a job, read [Use Sjöbod from Python](python.md).
+
+## My permits
+
+![The permits you gave: which account may do what, and until when](../assets/console/permits.webp)
+
+Lets an agent's machine account work for you, on the tables and namespaces you name and for at most a day. The page lists the
+permits you gave, the active ones first, and ends one. After you give one it shows the line the agent sends.
+[Give an agent access](agents.md) explains it from the start.
 
 ## The workbench
 

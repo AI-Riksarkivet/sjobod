@@ -8,6 +8,7 @@ from collections.abc import Callable
 from typing import Any
 
 from lakehouse.governed import fga_provision, fga_reads
+from lakehouse.governed.asker import Asker
 from lakehouse.governed.fga_ids import user_object
 
 
@@ -50,7 +51,9 @@ def test_each_level_a_table_lies_deeper_adds_the_same_reads_to_a_refusal(openfga
 
     async def ask() -> list[bool]:
         async with fga_provision.make_client(store.url, store.store_id, store.model_id, token_file=None) as client:
-            return [await fga_reads.check(client, user="dex~stranger", relation=relation, obj=table) for relation in _RELATIONS for table in _TABLES]
+            return [
+                await fga_reads.check(client, user=Asker(subject="dex~stranger"), relation=relation, obj=table) for relation in _RELATIONS for table in _TABLES
+            ]
 
     # An allowed check stops at the first grant it finds; a refused one looks everywhere, so its count is the same each time.
     assert not any(asyncio.run(ask()))
@@ -94,9 +97,10 @@ def test_whether_a_container_is_seen_takes_the_same_reads_however_much_it_holds(
                 containers = [f"{kind}:{size}" for kind in ("project", "warehouse", "namespace")]
                 for who in ("reader", "stranger"):
                     alone, together = f"dex~{who}-{size}-alone", f"dex~{who}-{size}-together"
-                    answers[alone] = [await fga_reads.check(client, user=alone, relation="can_get_metadata", obj=obj) for obj in containers]
-                    answers[together] = list((await fga_reads.batch_check(client, user=together, relation="can_get_metadata", objects=containers)).values())
-            await fga_reads.check(client, user="dex~last", relation="can_read_data", obj="table:small0")
+                    answers[alone] = [await fga_reads.check(client, user=Asker(subject=alone), relation="can_get_metadata", obj=obj) for obj in containers]
+                    batch = await fga_reads.batch_check(client, user=Asker(subject=together), relation="can_get_metadata", objects=containers)
+                    answers[together] = list(batch.values())
+            await fga_reads.check(client, user=Asker(subject="dex~last"), relation="can_read_data", obj="table:small0")
         return answers
 
     answers = asyncio.run(ask())

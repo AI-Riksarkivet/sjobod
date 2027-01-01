@@ -11,7 +11,7 @@ from typing import Final
 from uuid import uuid7
 
 from opentelemetry import metrics
-from pydantic import ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from lakehouse.governed import fga_ids
 from lakehouse.governed.audit_records import AUDIT_FORMAT, RECORDS, AuditAction, AuditOutcome
@@ -43,6 +43,26 @@ def serving_route(route: str) -> None:
     (`POST /v1/table/{id}/drop`), never the path sent, which carries the caller's names.
     """
     _route.set(route)
+
+
+class ActingUnder(BaseModel):
+    """The permit a request presents, and the person who gave it; `None` while nobody knows whose it is."""
+
+    model_config = ConfigDict(frozen=True)
+
+    permit: str
+    person: str | None
+
+
+_acting: ContextVar[ActingUnder | None] = ContextVar("audit_acting_under", default=None)
+
+
+def acting_under(presented: ActingUnder | None) -> None:
+    """Name the permit, and its person, on every record the rest of this request makes; `None` names neither.
+
+    Call it for every request, from the request's own task, before the first record it makes.
+    """
+    _acting.set(presented)
 
 
 def configure_audit(*, enabled: bool) -> None:
@@ -117,8 +137,11 @@ def audit(
     if not _log.isEnabledFor(logging.INFO):
         return
     _records.add(1, {"action": action.value, "outcome": outcome.value})
+    acting = _acting.get()
+    under = {} if acting is None else {f"audit.{key}": value for key, value in acting.model_dump(exclude_none=True).items()}
     record: dict[str, object] = {
         **{f"audit.{key}": value for key, value in fields.items() if value is not None},
+        **under,
         "audit.format": AUDIT_FORMAT,
         "audit.id": str(uuid7()),
         "audit.action": action.value,
@@ -146,9 +169,11 @@ __all__ = [
     "AUDIT_FORMAT",
     "AUDIT_LOGGER",
     "NO_ROUTE",
+    "ActingUnder",
     "AuditAction",
     "AuditOutcome",
     "about_table",
+    "acting_under",
     "audit",
     "audit_read",
     "configure_audit",

@@ -4,6 +4,7 @@ It keeps the events and neither signs, stores nor publishes them. Set it with
 `app.dependency_overrides[get_control_emitter]`.
 """
 
+from collections.abc import Iterable
 from typing import Any
 
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -38,6 +39,11 @@ class ControlEmitterDouble:
         del session
         self._owed[event.event_id] = event
         return OwedEvent(event_id=event.event_id, topic="control", body=event.model_dump_json())
+
+    async def leave_to_the_relay(self, session: AsyncSession, events: Iterable[CatalogControlEvent]) -> None:
+        """Lists the events at once, as no door sends them."""
+        del session
+        self.events.extend(events)
 
     def seal(self, event: CatalogControlEvent) -> OwedEvent | None:
         """Holds the event until it is sent. Its body is the bare event, without the envelope the real one has."""

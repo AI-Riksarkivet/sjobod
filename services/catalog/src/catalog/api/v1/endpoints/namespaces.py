@@ -5,7 +5,7 @@ from functools import partial
 from typing import cast
 from uuid import uuid4
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Depends, Response
 from fastapi.concurrency import run_in_threadpool
 from lance_namespace import (
     CreateNamespaceRequest,
@@ -26,10 +26,11 @@ from pydantic import BaseModel, ConfigDict, SkipValidation
 from catalog.api import idempotency as idem
 from catalog.api import listings
 from catalog.api.announcing import Announcer, AnnouncerDep, Filing
-from catalog.api.authz import decisions, door_gates, hierarchy, object_grants, objects, visible_pages
+from catalog.api.authz import decisions, door_gates, hierarchy, object_grants, objects, permitted, visible_pages
 from catalog.api.authz.context import AuthzContext, AuthzContextDep
 from catalog.api.dependencies import ControlEmitterDep, DatabaseDep, NamespaceDep, NamespaceRootDep, Resolver, ResolverDep, StorageOptionsDep, TrashedUuidQuery
 from catalog.api.pagination import ListingTokensDep, ListLimit
+from catalog.api.permit_gate import document_the_header
 from catalog.api.security import CurrentToken, actor_of, record_actor_of
 from catalog.api.v1.endpoints.namespace_drop import lower_the_fence, require_nothing_restorable
 from catalog.core import native, write_judge
@@ -338,7 +339,7 @@ async def _drop_the_empty(create: _NamespaceCreate, replaced: objects.GovernedOb
         await filing.send(gone)
 
 
-@spec_router.get("/{id}/list", response_model_exclude_none=True)
+@spec_router.get("/{id}/list", response_model_exclude_none=True, dependencies=[Depends(document_the_header)])
 async def list_namespaces(
     *,
     id: str,
@@ -355,11 +356,16 @@ async def list_namespaces(
 
     Requires `can_get_metadata` on the namespace. Only the namespaces the caller holds `can_get_metadata` on are answered,
     in name order. A page may be short, or empty, while more namespaces follow: read on while the answer has a `page_token`.
+
+    Under a permit, only what it covers is answered, and the names that lead to it.
     """
     segments = parse_identifier(id)
     listing = f"namespaces of {id}"
     begin = tokens.read(listing, page_token, str)
-    authz = decisions.authorization(context)
+    authz, above = await permitted.beneath(decisions.authorization(context), resolver, segments)
+    if (shown := await permitted.shown_in(authz, resolver, segments, kind="namespace", above=above)) is not None:
+        namespaces, last = await permitted.page_of(authz, segments, shown, after=begin, limit=limit)
+        return ListNamespacesResponse(namespaces=namespaces, page_token=tokens.seal(listing, last))
     if not segments:
         estate = context.settings.estate_warehouse
         seen = await visible_pages.seen_by(authz, "warehouse")
@@ -378,7 +384,8 @@ async def list_namespaces(
     uuids: dict[str, str] = {}
     held: frozenset[str] | None = None
     if authz is not None and names:
-        held = await visible_pages.seen_by(authz, "namespace")
+        # A list of what the caller sees in the whole estate is not asked for a permit, whose objects are judged one by one.
+        held = None if above else await visible_pages.seen_by(authz, "namespace")
         # Read after the names, so that a name given to another namespace meanwhile is judged on the one it holds.
         uuids = await run_in_threadpool(namespace_subtrees.recorded_uuids, root, context.settings.storage_options())
     response.namespaces, last = await visible_pages.authorized_names(
@@ -386,6 +393,7 @@ async def list_namespaces(
         fetch=visible_pages.in_hand([(name, [*segments, name]) for name in names]),
         objects_of=partial(objects.listed_namespaces, resolver, uuids),
         among=held,
+        above=above,
         after=begin,
         limit=limit,
     )
@@ -405,7 +413,7 @@ async def _standing_properties(ns: LanceNamespace, resolver: Resolver, segments:
     return cast("DescribeNamespaceResponse", answered).properties or {}  # typed by the method's name
 
 
-@spec_router.post("/{id}/describe", response_model_exclude_none=True)
+@spec_router.post("/{id}/describe", response_model_exclude_none=True, dependencies=[Depends(document_the_header)])
 async def describe_namespace(*, id: str, ns: NamespaceDep, resolver: ResolverDep, body: DescribeNamespaceRequest | None = None) -> DescribeNamespaceResponse:
     """Return a namespace's properties.
 
@@ -485,7 +493,7 @@ async def set_namespace_protection(
 
 
 # The specification promises an empty body, and without `response_class` FastAPI sends `null`.
-@spec_router.post("/{id}/exists", status_code=200, response_class=Response)
+@spec_router.post("/{id}/exists", status_code=200, response_class=Response, dependencies=[Depends(document_the_header)])
 async def namespace_exists(*, id: str, ns: NamespaceDep, resolver: ResolverDep, body: NamespaceExistsRequest | None = None) -> Response:
     """Answer 200 with an empty body when a namespace exists, and 404 when it does not.
 
@@ -496,7 +504,7 @@ async def namespace_exists(*, id: str, ns: NamespaceDep, resolver: ResolverDep, 
     return Response(status_code=200)
 
 
-@spec_router.get("/{id}/table/list", response_model_exclude_none=True)
+@spec_router.get("/{id}/table/list", response_model_exclude_none=True, dependencies=[Depends(document_the_header)])
 async def list_tables(
     *,
     id: str,
@@ -514,21 +522,29 @@ async def list_tables(
     Requires `can_get_metadata` on the namespace. Only the tables the caller holds `can_get_metadata` on are answered, in
     name order. `include_declared=false` leaves out the tables that were declared and never written to. A page may be
     short, or empty, while more tables follow: read on while the answer has a `page_token`.
+
+    Under a permit, only the tables it covers are answered.
     """
     # A reader of one table holds `can_get_metadata` on the namespaces above it, so each table is checked by itself. Lance
     # is asked for every name, since a page cut before that check could skip tables the caller may see.
     segments = parse_identifier(id)
     listing = f"tables of {id}"
     after = tokens.read(listing, page_token, str)
+    kept = None if include_declared else partial(listings.holds_a_version, resolver, so)
+    authz, above = await permitted.beneath(decisions.authorization(context), resolver, segments)
+    if (shown := await permitted.shown_in(authz, resolver, segments, kind="table", above=above)) is not None:
+        tables, last = await permitted.page_of(authz, segments, shown, after=after, limit=limit, kept=kept)
+        return ListTablesResponse(tables=tables, page_token=tokens.seal(listing, last))
     response, names = await namespace_subtrees.drain_tables(ns, segments)
     candidates = [(name, [*segments, name]) for name in names]
     response.tables, last = await visible_pages.authorized_names(
-        decisions.authorization(context),
+        authz,
         fetch=visible_pages.in_hand(candidates),
         objects_of=partial(objects.listed_tables, resolver),
+        above=above,
         after=after,
         limit=limit,
-        kept=None if include_declared else partial(listings.holds_a_version, resolver, so),
+        kept=kept,
     )
     response.page_token = tokens.seal(listing, last)
     return response

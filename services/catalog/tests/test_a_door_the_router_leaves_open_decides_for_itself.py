@@ -122,6 +122,15 @@ _DOORS: list[_Door] = [
     _Refusing(method="GET", route="/management/v1/access/principals/{principal:path}", params={"principal": "dex~alice"}),
     _Refusing(method="POST", route="/management/v1/principals/search", body={"search": "alice"}),
     _Refusing(method="DELETE", route="/management/v1/access/principals/{principal:path}", params={"principal": "dex~alice"}),
+    # A person's permits: each is made on what its person holds, and seen by its person and who administers what it covers.
+    _Refusing(
+        method="POST",
+        route="/management/v1/permits",
+        body={"account": "dex-client~agent", "objects": [{"kind": "table", "id": TABLE, "rung": "reader"}], "ends_at": "2100-01-01T00:00:00Z"},
+    ),
+    _Listing(method="GET", route="/management/v1/permits", shown={"permits": [], "page_token": None}),
+    _Refusing(method="GET", route="/management/v1/permits/{permit_id}", params={"permit_id": ROLE}, refused=_NOT_FOUND),
+    _Refusing(method="POST", route="/management/v1/permits/{permit_id}/end", params={"permit_id": ROLE}, refused=_NOT_FOUND),
     # The decision door, each route but `check` behind the role of the service that asks it.
     _Refusing(method="POST", route="/management/v1/decisions/list-users", body={"relation": "member", "object": f"project:{PROJECT}"}),
     # The estate admin's feed and tenant registry.

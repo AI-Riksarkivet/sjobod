@@ -137,6 +137,9 @@ const HistoryRowSchema = v.looseObject({
 	replacements: v.optional(v.nullable(v.number())),
 	data_change: v.optional(v.nullable(v.boolean())),
 	author: v.optional(v.nullable(v.string())),
+	// Who gave the permit that the author wrote under, and that permit.
+	person: v.optional(v.nullable(v.string())),
+	permit: v.optional(v.nullable(v.string())),
 	job: v.optional(v.nullable(v.string())),
 	job_namespace: v.optional(v.nullable(v.string())),
 	run_id: v.optional(v.nullable(v.string())),

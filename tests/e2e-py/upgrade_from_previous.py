@@ -12,7 +12,6 @@ import ast
 import sys
 import time
 from collections.abc import Callable, Sequence
-from functools import partial
 from pathlib import Path
 from typing import Any, Final
 from urllib.parse import quote
@@ -85,6 +84,8 @@ SETTLE_SECONDS: Final = 120.0
 #: missing its provenance, after `LANCE_COMMIT_RECONCILE_GRACE_SECONDS` (600 s by default). A wait that long would hide
 #: that the committing pod did not record its own.
 RUN_READ_SECONDS: Final = 20.0
+#: Stands for a member an answer does not have, which is not the same as one it answers as null.
+NOT_ANSWERED = sentinel("NOT_ANSWERED")
 
 
 class DoorError(RuntimeError):
@@ -331,8 +332,9 @@ def differences(expected: Estate, read: Estate, where: str) -> list[str]:
     for field, value in wanted.items():
         if isinstance(value, dict):
             for key in sorted(set(value) | set(got[field]), key=str):
-                if value.get(key) != got[field].get(key):
-                    found.append(f"{where}: {field}[{key}]: expected {value.get(key)!r}, read {got[field].get(key)!r}")
+                was, now = value.get(key, NOT_ANSWERED), got[field].get(key, NOT_ANSWERED)
+                if was != now:
+                    found.append(f"{where}: {field}[{key}]: expected {was!r}, read {now!r}")
         elif value != got[field]:
             found.append(f"{where}: {field}: expected {value!r}, read {got[field]!r}")
     return found
@@ -350,6 +352,27 @@ def shared_actions(estate: Estate, *, previous: Estate) -> Estate:
         if key in previous.grants and fga_model.defines(kind, action):
             kept[key] = users
     return estate.model_copy(update={"grants": kept})
+
+
+def without_new_nulls(read: Any, previous: Any) -> Any:
+    """`read` without the members that are null in it and that `previous`, the same answer by the previous release, does not have."""
+    match read, previous:
+        case dict(), dict():
+            return {key: without_new_nulls(value, previous.get(key)) for key, value in read.items() if key in previous or value is not None}
+        case list(), list() if len(read) == len(previous):
+            return [without_new_nulls(one, other) for one, other in zip(read, previous, strict=True)]
+        case _:
+            return read
+
+
+def shared_answers(new: Estate, *, previous: Estate) -> Estate:
+    """`new`, a reading by the new release, as far as `previous`, a reading by the previous one, can be compared with it.
+
+    Its grants are those of `shared_actions`, and a member that only the new release answers is left out while it is null.
+    The labels and the contract are what a user wrote, so a null added to either still counts as a difference.
+    """
+    answers = {field: without_new_nulls(getattr(new, field), getattr(previous, field)) for field in ("provenance", "upstream", "trash")}
+    return shared_actions(new, previous=previous).model_copy(update=answers)
 
 
 def unshared_actions(previous: Estate, new: Estate) -> list[str]:
@@ -675,20 +698,20 @@ def both(dex: str, *, old: str, new: str, record: Seeded) -> Written:
     """Write through a pod of each release while both serve the new schema, and read each write through the other.
 
     Only the new pod undrops and drops a table. At the end both must answer alike about everything, except who may take an
-    action that only one release defines.
+    action that only one release defines and the null members that only the new release answers (`shared_answers`).
     """
     bearers = signed_in(dex)
     pods = {"old": Pod(old, bearers), "new": Pod(new, bearers)}
     people = record.people
     events_uuid = record.estate.tables[EVENTS].uuid
-    shared = partial(shared_actions, previous=record.estate)
-    seeded = {"old": record.estate, "new": shared(record.estate)}
+    seeded = {"old": record.estate, "new": shared_actions(record.estate, previous=record.estate)}
 
     def answers() -> dict[str, Estate]:
         return {label: read_estate(pod, people=people, role=record.role) for label, pod in pods.items()}
 
     first = answers()
-    require([*differences(seeded["old"], first["old"], "old pod"), *differences(seeded["new"], shared(first["new"]), "new pod")])
+    new_first = shared_answers(first["new"], previous=record.estate)
+    require([*differences(seeded["old"], first["old"], "old pod"), *differences(seeded["new"], new_first, "new pod")])
 
     by_old = write_through(pods["old"], label="old", first=100, people=people, granted=DAILY)
     require(read_the_write(pods["new"], by_old, label="new", people=people))
@@ -705,8 +728,9 @@ def both(dex: str, *, old: str, new: str, record: Seeded) -> Written:
 
     last = answers()
     written = Written(old=by_old, new=by_new, old_run=old_run, new_run=new_run, estate=last["new"])
-    found = differences(shared(last["old"]), shared(last["new"]), "the new pod against the old pod, after both wrote")
-    for label, estate in {"old": last["old"], "new": shared(last["new"])}.items():
+    new_last = shared_answers(last["new"], previous=last["old"])
+    found = differences(shared_actions(last["old"], previous=record.estate), new_last, "the new pod against the old pod, after both wrote")
+    for label, estate in {"old": last["old"], "new": new_last}.items():
         found += differences(after_writes(record, written, estate), estate, f"{label} pod, after both wrote")
         found += added_grants(seeded[label], estate, written=(by_old, by_new), people=people, where=f"{label} pod")
         found += [line for run in (old_run, new_run) for line in read_the_provenance(pods[label], run, label=label, events_uuid=events_uuid)]

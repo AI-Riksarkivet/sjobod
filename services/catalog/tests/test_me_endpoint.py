@@ -19,6 +19,7 @@ from catalog.api.v1.endpoints import me as ep
 from catalog.core.config import Settings
 from lakehouse.database import Database
 from lakehouse.governed import fga_resilience
+from lakehouse.governed.asker import Asker
 from lakehouse.governed.idp_identity import PersonPrincipal
 from lakehouse.governed.oidc import IDToken
 from lakehouse.governed.principal import Principal
@@ -84,13 +85,13 @@ def _wire(
     """Fake the two OpenFGA calls. A value of `estate` or `lists` that is an exception is raised."""
     lists = lists or {}
 
-    async def _fake_check(_client: Any, *, user: str, relation: str, obj: str, **kw: Any) -> bool:
+    async def _fake_check(_client: Any, *, user: Asker, relation: str, obj: str, **kw: Any) -> bool:
         assert kw == {"retry": fga_resilience.ONE_ATTEMPT}  # a retry would spend the lookup's budget
         if isinstance(estate, Exception):
             raise estate
         return bool(estate)
 
-    async def _fake_list(_client: Any, *, user: str, relation: str, object_type: str, **kw: Any) -> Any:
+    async def _fake_list(_client: Any, *, user: Asker, relation: str, object_type: str, **kw: Any) -> Any:
         del object_type
         assert kw == {"retry": fga_resilience.ONE_ATTEMPT}
         outcome = lists.get(relation, [])

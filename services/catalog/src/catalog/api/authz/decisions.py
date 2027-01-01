@@ -4,9 +4,10 @@ An unwired client and an OpenFGA outage both raise 503, so neither is ever read 
 """
 
 import logging
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from functools import partial
-from typing import Any
+from typing import Any, Final
+from uuid import uuid4
 
 from lance_namespace import (
     NamespaceNotFoundError,
@@ -17,16 +18,18 @@ from lance_namespace import (
     UnsupportedOperationError,
 )
 from openfga_sdk import OpenFgaClient
+from openfga_sdk.client.models import ClientTuple
 from pydantic import BaseModel, ConfigDict, SkipValidation
 
 from catalog.api import idempotency
 from catalog.api.authz.context import AuthzContext
-from catalog.api.authz.objects import resolve_rung, rung_label, standing_ancestors, trashed_at_or_above
+from catalog.api.authz.objects import object_told_to, resolve_rung, rung_label, standing_ancestors, trashed_at_or_above, within
 from catalog.api.authz.rungs import UUID_KEYED
 from catalog.api.dependencies import Resolver
 from catalog.core import write_judge
 from catalog.services import object_uuids
 from lakehouse.governed import fga_ids, fga_reads
+from lakehouse.governed.asker import Asker, PresentedPermit
 from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
 from lakehouse.governed.settings import FgaSettings
 from lakehouse.records.trash import TrashRecord
@@ -41,6 +44,7 @@ __all__ = [
     "check_both_recording_outage",
     "check_recording_outage",
     "holds_any",
+    "lack_recording_outage",
     "record_undeclared",
     "refusal_of_absent",
     "refusal_of_any",
@@ -56,24 +60,37 @@ __all__ = [
 
 log = logging.getLogger(__name__)
 
+#: The relation that shows an object.
+_SIGHT: Final = "can_get_metadata"
 
-def record_undeclared(path: str, fga_type: str, suffix: str, *, user: str, obj: str) -> None:
+
+def record_undeclared(path: str, fga_type: str, suffix: str, *, user: Asker, obj: str) -> None:
     """Log and audit the refusal of a route no rung is declared for.
 
     The caller's 500 is redacted, so the ERROR line is where an operator finds which route it was.
     """
     log.error("undeclared_door", extra={"path": path, "fga_type": fga_type, "suffix": suffix})
-    audit(AuditAction.AUTHZ, AuditOutcome.FAILURE, subject=user, resource=obj, reason="undeclared_door", suffix=suffix)
+    audit(AuditAction.AUTHZ, AuditOutcome.FAILURE, subject=user.subject, resource=obj, reason="undeclared_door", suffix=suffix)
+
+
+async def _recording_outage[T](answer: Awaitable[T], *, user: Asker, relation: str, obj: str, **recorded: str) -> T:
+    """`answer`, an OpenFGA outage audited as a failure of `relation` on `obj`."""
+    try:
+        return await answer
+    except ServiceUnavailableError:
+        fields = {"resource": obj, **recorded, "reason": "authz_unavailable"}
+        audit(AuditAction.AUTHZ, AuditOutcome.FAILURE, relation=relation, subject=user.subject, **fields)
+        raise
 
 
 async def check_recording_outage(
-    client: OpenFgaClient, *, user: str, relation: str, obj: str, context: Mapping[str, Any] | None = None, **recorded: str
+    client: OpenFgaClient, *, user: Asker, relation: str, obj: str, context: Mapping[str, Any] | None = None, **recorded: str
 ) -> bool:
     """Whether `user` holds `relation` on `obj`. An outage is audited as a failure; the verdict is the caller's to audit.
 
     Args:
         client: The OpenFGA client.
-        user: The caller's subject.
+        user: The caller.
         relation: The relation asked.
         obj: The OpenFGA object.
         context: What a condition is evaluated against in place of now (`fga_reads.condition_context`).
@@ -82,11 +99,22 @@ async def check_recording_outage(
     Raises:
         ServiceUnavailableError: OpenFGA did not answer.
     """
-    try:
-        return await fga_reads.check(client, user=user, relation=relation, obj=obj, context=context)
-    except ServiceUnavailableError:
-        audit(AuditAction.AUTHZ, AuditOutcome.FAILURE, relation=relation, subject=user, **{"resource": obj, **recorded, "reason": "authz_unavailable"})
-        raise
+    answer = fga_reads.check(client, user=user, relation=relation, obj=obj, context=context)
+    return await _recording_outage(answer, user=user, relation=relation, obj=obj, **recorded)
+
+
+async def lack_recording_outage(
+    client: OpenFgaClient, *, user: Asker, permit: PresentedPermit, relation: str, obj: str, context: Mapping[str, Any] | None = None, **recorded: str
+) -> fga_reads.Lack | None:
+    """Which of the three `user` needs under `permit` is missing for `relation` on `obj`, or `None` where all three hold it.
+
+    An outage is audited as a failure; the verdict is the caller's to audit.
+
+    Raises:
+        ServiceUnavailableError: OpenFGA did not answer.
+    """
+    answer = fga_reads.lacking(client, user=user, permit=permit, relation=relation, objects=[obj], context=context)
+    return (await _recording_outage(answer, user=user, relation=relation, obj=obj, **recorded))[obj]
 
 
 class Beside(BaseModel):
@@ -100,7 +128,7 @@ class Beside(BaseModel):
 
 
 async def check_both_recording_outage(
-    client: OpenFgaClient, *, user: str, relation: str, beside: Beside, obj: str, context: Mapping[str, Any] | None = None, **recorded: str
+    client: OpenFgaClient, *, user: Asker, relation: str, beside: Beside, obj: str, context: Mapping[str, Any] | None = None, **recorded: str
 ) -> tuple[bool, bool]:
     """Whether `user` holds `relation` on `obj`, and the answer to `beside`, asked in one call.
 
@@ -108,17 +136,15 @@ async def check_both_recording_outage(
 
     Raises:
         ServiceUnavailableError: OpenFGA did not answer both.
+        PermissionDeniedError: `user` acts under a permit, which this does not hold it to.
     """
-    subject = fga_ids.user_object(user)
+    subject = fga_ids.user_object(user.alone)
     questions = {
         "asked": fga_reads.CheckQuestion(fga_user=subject, relation=relation, obj=obj),
         "beside": fga_reads.CheckQuestion(fga_user=subject, relation=beside.relation, obj=obj, context=beside.context),
     }
-    try:
-        held = await fga_reads.check_each(client, questions, context=None if context is None else dict(context))
-    except ServiceUnavailableError:
-        audit(AuditAction.AUTHZ, AuditOutcome.FAILURE, relation=relation, subject=user, **{"resource": obj, **recorded, "reason": "authz_unavailable"})
-        raise
+    answer = fga_reads.check_each(client, questions, context=None if context is None else dict(context))
+    held = await _recording_outage(answer, user=user, relation=relation, obj=obj, **recorded)
     return held["asked"], held["beside"]
 
 
@@ -131,7 +157,7 @@ def _named(obj: str, label: str | None) -> dict[str, str]:
 async def require_audited(
     client: OpenFgaClient,
     *,
-    user: str,
+    user: Asker,
     relation: str,
     obj: str,
     label: str | None = None,
@@ -141,15 +167,19 @@ async def require_audited(
 ) -> bool | None:
     """Refuse unless `user` holds `relation` on `obj`, the decision audited.
 
+    Under a permit the audit record of a refusal says which of the three was missing (`fga_reads.Lack`), and the caller is
+    told nothing of it.
+
     Args:
         client: The OpenFGA client.
-        user: The caller's subject.
+        user: The caller.
         relation: The relation asked.
         obj: The OpenFGA object.
         label: What the refusal names: a table's or namespace's name, so that it reads the same whether the name holds an
             object or not. The audit record then carries the name too.
         context: As in `check_recording_outage`.
         beside: A second question to ask about `obj` in the same call. It decides nothing here, so it is not audited.
+            Not asked under a permit.
         **recorded: More fields of the audit record.
 
     Returns:
@@ -161,21 +191,25 @@ async def require_audited(
     """
     fields = {**_named(obj, label), **recorded}
     held_beside: bool | None = None
-    if beside is None:
+    if user.permit is not None:
+        lack = await lack_recording_outage(client, user=user, permit=user.permit, relation=relation, obj=obj, context=context, **fields)
+        allowed = lack is None
+        fields |= {} if lack is None else {"reason": lack.value}
+    elif beside is None:
         allowed = await check_recording_outage(client, user=user, relation=relation, obj=obj, context=context, **fields)
     else:
         allowed, held_beside = await check_both_recording_outage(client, user=user, relation=relation, beside=beside, obj=obj, context=context, **fields)
-    audit(AuditAction.AUTHZ, AuditOutcome.ALLOW if allowed else AuditOutcome.DENY, relation=relation, subject=user, resource=obj, **fields)
+    audit(AuditAction.AUTHZ, AuditOutcome.ALLOW if allowed else AuditOutcome.DENY, relation=relation, subject=user.subject, resource=obj, **fields)
     if not allowed:
         log.info("access_denied", extra={"relation": relation, "object": obj})
         raise PermissionDeniedError(f"{relation} required on {label or obj}")
     return held_beside
 
 
-def refusal_of_absent(*, user: str, relation: str, label: str, **recorded: str) -> PermissionDeniedError:
+def refusal_of_absent(*, user: Asker, relation: str, label: str, **recorded: str) -> PermissionDeniedError:
     """The refusal of `relation` on a name that holds no object, audited under the name with the fields `recorded`."""
     fields = {**_named(label, label), **recorded}
-    audit(AuditAction.AUTHZ, AuditOutcome.DENY, relation=relation, subject=user, resource=label, reason="no_such_object", **fields)
+    audit(AuditAction.AUTHZ, AuditOutcome.DENY, relation=relation, subject=user.subject, resource=label, reason="no_such_object", **fields)
     log.info("access_denied", extra={"relation": relation, "object": label})
     return PermissionDeniedError(f"{relation} required on {label}")
 
@@ -184,7 +218,7 @@ async def require_rung(
     client: OpenFgaClient,
     resolver: Resolver,
     *,
-    user: str,
+    user: Asker,
     rung: write_judge.Rung,
     context: Mapping[str, Any] | None = None,
     absent_succeeds: bool = False,
@@ -199,12 +233,12 @@ async def require_rung(
     A repeat of a request under the same `Idempotency-Key` may come after its first attempt dropped, deregistered or
     renamed the object. It is asked the rung on the object the first attempt acted on, so a caller whose grants were
     revoked since is refused. An object that holds no tuple any more, as after a deregister, can be asked nothing, and the
-    repeat is given the first attempt's answer.
+    repeat is given the first attempt's answer. Neither holds under a permit: a name that holds no object is absent then.
 
     Args:
         client: The OpenFGA client.
         resolver: The request's name resolver.
-        user: The caller's subject.
+        user: The caller.
         rung: The relation, and the object or the name it is asked on. For one that makes an owner, whether `user` holds it
             without a time limit is asked in the same call and left on `resolver` (`Resolver.may_create_for_good`).
         context: As in `check_recording_outage`. Not used for a name in the trash.
@@ -230,21 +264,16 @@ async def require_rung(
         if trashed:
             return await require_trashed(client, resolver, user=user, relation=rung.relation, named=rung.on, label=label, trashed=trashed, **recorded)
         resolver.admit_trashed(rung.on.kind, segments, [])
-    obj = await resolve_rung(resolver, rung)
-    if obj is None and not isinstance(rung.on, str):
-        segments = list(rung.on.segments)
-        claim = await idempotency.captured_object(resolver.request, subject=user, name=fga_ids.canonical_object_id(segments))
-        obj = None if claim is None else claim.object
-        if obj is not None and obj == fga_ids.addressed_object(rung.on.kind, segments):
-            # The first attempt acted on a table no uuid identifies, so the key holds its name.
-            raise object_uuids.UnidentifiedTableError(segments)
-        if claim is not None and claim.answer is not None and not (await fga_reads.read_tuples(client, obj=claim.object, page_size=1))[0]:
-            named = _named(claim.object, label)
-            audit(AuditAction.AUTHZ, AuditOutcome.ALLOW, relation=rung.relation, subject=user, resource=claim.object, reason="answered_under_key", **named)
-            audit(AuditAction.IDEMPOTENT_REPLAY, AuditOutcome.SUCCESS, subject=user, resource=claim.object, **named)
-            raise idempotency.AnsweredUnderTheKeyError(claim.answer)
+    obj = await resolve_rung(resolver, rung, user=user)
+    if not isinstance(rung.on, str):
+        user = await within(resolver, user, list(rung.on.segments), obj=obj)
+        if obj is None:
+            if user.permit is None:
+                obj = await _object_of_the_first_attempt(client, resolver, subject=user.subject, relation=rung.relation, named=rung.on, label=label)
+            else:
+                await _ask_as_of_a_hidden_one(client, resolver, user=user, permit=user.permit, relation=rung.relation, named=rung.on, label=label)
         if obj is None and absent_succeeds:
-            await refuse_as_absent(client, resolver, user=user, named=rung.on, asked=[])
+            await refuse_as_absent(client, resolver, user=user, named=rung.on, relation=rung.relation, asked=[])
             raise refusal_of_absent(user=user, relation=rung.relation, label=label, **recorded)
     try:
         if obj is None:
@@ -258,7 +287,7 @@ async def require_rung(
         )
     except PermissionDeniedError:
         if not isinstance(rung.on, str):
-            await refuse_as_absent(client, resolver, user=user, named=rung.on, asked=[] if obj is None else [obj])
+            await refuse_as_absent(client, resolver, user=user, named=rung.on, relation=rung.relation, asked=[] if obj is None else [obj])
         raise
     return obj
 
@@ -272,11 +301,63 @@ async def _ask_and_keep(ask: Callable[..., Awaitable[bool | None]], resolver: Re
         resolver.keep_answer(beside, obj, await ask(beside=None if beside is None else Beside(relation=beside)))
 
 
+async def _ask_as_of_a_hidden_one(
+    client: OpenFgaClient, resolver: Resolver, *, user: Asker, permit: PresentedPermit, relation: str, named: write_judge.Named, label: str
+) -> None:
+    """Ask, for a name that holds no object, what an object hidden from `user` under `permit` would be asked, and drop the answer.
+
+    Without it an absent name would be refused sooner than a hidden one, and would be answered while OpenFGA is down. Each part
+    of the name that holds nothing is asked about as an object with no grant of its own beneath the part above it, since what the
+    permit's person sees from above decides how many questions there are.
+
+    Raises:
+        ServiceUnavailableError: OpenFGA did not answer.
+    """
+    segments = list(named.segments)
+    edges: list[ClientTuple] = []
+    chain: list[str] = []
+    for depth in range(1, len(segments) + 1):
+        kind = named.kind if depth == len(segments) else "namespace"
+        standing = await object_told_to(user, resolver, kind, segments=segments[:depth])
+        obj = standing or fga_ids.object_of(kind, str(uuid4()))
+        if standing is None and chain:
+            edges.append(ClientTuple(user=chain[-1], relation="parent", object=obj))
+        chain.append(obj)
+    for asked in dict.fromkeys((relation, _SIGHT)):
+        answer = fga_reads.lacking(client, user=user, permit=permit.reaching(chain), relation=asked, objects=chain[-1:], contextual_tuples=tuple(edges))
+        await _recording_outage(answer, user=user, relation=relation, obj=label, **_named(label, label))
+
+
+async def _object_of_the_first_attempt(
+    client: OpenFgaClient, resolver: Resolver, *, subject: str, relation: str, named: write_judge.Named, label: str
+) -> str | None:
+    """The object the first attempt under the request's `Idempotency-Key` acted on, for a name that holds none now.
+
+    Raises:
+        UnidentifiedTableError: As in `require_rung`.
+        AnsweredUnderTheKeyError: As in `require_rung`.
+        ServiceUnavailableError: OpenFGA did not answer.
+    """
+    segments = list(named.segments)
+    claim = await idempotency.captured_object(resolver.request, subject=subject, name=fga_ids.canonical_object_id(segments))
+    if claim is None:
+        return None
+    if claim.object == fga_ids.addressed_object(named.kind, segments):
+        # The first attempt acted on a table no uuid identifies, so the key holds its name.
+        raise object_uuids.UnidentifiedTableError(segments)
+    if claim.answer is not None and not (await fga_reads.read_tuples(client, obj=claim.object, page_size=1))[0]:
+        fields = _named(claim.object, label)
+        audit(AuditAction.AUTHZ, AuditOutcome.ALLOW, relation=relation, subject=subject, resource=claim.object, reason="answered_under_key", **fields)
+        audit(AuditAction.IDEMPOTENT_REPLAY, AuditOutcome.SUCCESS, subject=subject, resource=claim.object, **fields)
+        raise idempotency.AnsweredUnderTheKeyError(claim.answer)
+    return claim.object
+
+
 async def require_trashed(
     client: OpenFgaClient,
     resolver: Resolver,
     *,
-    user: str,
+    user: Asker,
     relation: str,
     named: write_judge.Named,
     label: str,
@@ -300,13 +381,13 @@ async def require_trashed(
     fields = {named.kind: fga_ids.canonical_object_id(list(named.segments)), **recorded}
     admitted = {obj: record for obj, record in objects.items() if allowed.get(obj, False)}
     for obj in sorted(admitted):
-        audit(AuditAction.AUTHZ, AuditOutcome.ALLOW, relation=relation, subject=user, resource=obj, **fields)
+        audit(AuditAction.AUTHZ, AuditOutcome.ALLOW, relation=relation, subject=user.subject, resource=obj, **fields)
     resolver.admit_trashed(named.kind, list(named.segments), list(admitted.values()))
     if not admitted:
         about = fga_ids.addressed_object(named.kind, list(named.segments))
         audit_refusal_of_any(user=user, doors=[Right(relation=relation, obj=obj) for obj in sorted(objects)], about=about, **fields)
         log.info("access_denied", extra={"relation": relation, "object": label})
-        await refuse_as_absent(client, resolver, user=user, named=named, asked=sorted(objects))
+        await refuse_as_absent(client, resolver, user=user, named=named, relation=relation, asked=sorted(objects))
         raise PermissionDeniedError(f"{relation} required on {label}")
     return next(iter(admitted))
 
@@ -320,7 +401,7 @@ class Right(BaseModel):
     obj: str
 
 
-async def holds_any(client: OpenFgaClient, *, user: str, doors: Sequence[Right]) -> bool:
+async def holds_any(client: OpenFgaClient, *, user: Asker, doors: Sequence[Right]) -> bool:
     """Whether the caller holds one of `doors`. The first one held is audited.
 
     A "no" is not audited: the caller of this function may still admit the request, and calls `refusal_of_any` if not.
@@ -330,7 +411,7 @@ async def holds_any(client: OpenFgaClient, *, user: str, doors: Sequence[Right])
     """
     for door in doors:
         if await check_recording_outage(client, user=user, relation=door.relation, obj=door.obj):
-            audit(AuditAction.AUTHZ, AuditOutcome.ALLOW, relation=door.relation, subject=user, resource=door.obj)
+            audit(AuditAction.AUTHZ, AuditOutcome.ALLOW, relation=door.relation, subject=user.subject, resource=door.obj)
             return True
     return False
 
@@ -358,19 +439,19 @@ def _refusal(doors: Sequence[Right], *, about: str) -> _Refusal:
     )
 
 
-def audit_refusal_of_any(*, user: str, doors: Sequence[Right], about: str, **recorded: str) -> None:
+def audit_refusal_of_any(*, user: Asker, doors: Sequence[Right], about: str, **recorded: str) -> None:
     """Audit one denial of a request that any of `doors` would have admitted.
 
     Args:
-        user: The caller's subject.
+        user: The caller.
         doors: The rights asked.
         about: What the request is about, recorded as the resource where there are several doors.
         **recorded: More fields of the audit record.
     """
-    audit(AuditAction.AUTHZ, AuditOutcome.DENY, subject=user, **_refusal(doors, about=about).audited, **recorded)
+    audit(AuditAction.AUTHZ, AuditOutcome.DENY, subject=user.subject, **_refusal(doors, about=about).audited, **recorded)
 
 
-def refusal_of_any(*, user: str, doors: Sequence[Right], about: str) -> PermissionDeniedError:
+def refusal_of_any(*, user: Asker, doors: Sequence[Right], about: str) -> PermissionDeniedError:
     """The refusal of a caller who holds none of `doors`, audited as `audit_refusal_of_any` audits it."""
     audit_refusal_of_any(user=user, doors=doors, about=about)
     refusal = _refusal(doors, about=about)
@@ -410,24 +491,35 @@ def require_fga(settings: FgaSettings, client: OpenFgaClient | None, *, feature:
 
 
 class Authorization(BaseModel):
-    """The wired client and the subject a request is decided for."""
+    """The wired client and the caller a request is decided for."""
 
     model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
 
     client: SkipValidation[OpenFgaClient]
-    subject: str
+    asker: Asker
+
+    @property
+    def subject(self) -> str:
+        """The caller's principal key, to record or compare. A question to OpenFGA takes `asker`."""
+        return self.asker.subject
+
+    def reaching(self, *chains: Iterable[str]) -> Authorization:
+        """The same, its permit covering what is beneath an object it covers (`PresentedPermit.reaching`)."""
+        if self.asker.permit is None:
+            return self
+        return Authorization(client=self.client, asker=self.asker.model_copy(update={"permit": self.asker.permit.reaching(*chains)}))
 
     async def require(self, relation: str, obj: str, *, label: str | None = None, **recorded: str) -> None:
-        """Refuse as `require_audited` does unless the subject holds `relation` on `obj`."""
-        await require_audited(self.client, user=self.subject, relation=relation, obj=obj, label=label, context=None, beside=None, **recorded)
+        """Refuse as `require_audited` does unless the caller holds `relation` on `obj`."""
+        await require_audited(self.client, user=self.asker, relation=relation, obj=obj, label=label, context=None, beside=None, **recorded)
 
     async def batch_check(self, relation: str, objects: Sequence[str], *, lists: fga_reads.SightLists | None = None) -> dict[str, bool]:
-        """Whether the subject holds `relation` on each of `objects`; `lists` is `fga_reads.check_each`'s."""
-        return await fga_reads.batch_check(self.client, user=self.subject, relation=relation, objects=list(objects), lists=lists)
+        """Whether the caller holds `relation` on each of `objects`; `lists` is `fga_reads.check_each`'s."""
+        return await fga_reads.batch_check(self.client, user=self.asker, relation=relation, objects=list(objects), lists=lists)
 
 
 def authorization(context: AuthzContext) -> Authorization | None:
-    """The client and the subject a decision is asked with, `None` only with FGA off, when every decision allows.
+    """The client and the caller a decision is asked with, `None` only with FGA off, when every decision allows.
 
     Raises:
         ServiceUnavailableError: FGA is on and unwired.
@@ -438,10 +530,10 @@ def authorization(context: AuthzContext) -> Authorization | None:
     wired = require_wired(context.client)
     if context.token is None:
         raise UnauthenticatedError("authentication required")
-    return Authorization(client=wired, subject=context.token.subject)
+    return Authorization(client=wired, asker=context.token.asker)
 
 
-async def refuse_as_absent(client: OpenFgaClient, resolver: Resolver, *, user: str, named: write_judge.Named, asked: Sequence[str]) -> None:
+async def refuse_as_absent(client: OpenFgaClient, resolver: Resolver, *, user: Asker, named: write_judge.Named, relation: str, asked: Sequence[str]) -> None:
     """Refuse as not found, to a caller who can see something above the name; otherwise return.
 
     The caller of this function raises its 403 when this returns. The 404 is the same for a name that holds nothing and for
@@ -451,22 +543,28 @@ async def refuse_as_absent(client: OpenFgaClient, resolver: Resolver, *, user: s
     Args:
         client: The OpenFGA client.
         resolver: The request's name resolver.
-        user: The caller's subject.
+        user: The caller.
         named: The table or namespace the request names.
-        asked: The OpenFGA objects the refused permission was asked on; empty for a name that holds none.
+        relation: The refused permission.
+        asked: The OpenFGA objects it was asked on; empty for a name that holds none.
 
     Raises:
         TableNotFoundError: The request named a table.
         NamespaceNotFoundError: The request named a namespace.
+        ServiceUnavailableError: OpenFGA or the catalog's database did not answer. A 403 in its place would tell an absent name
+            from a hidden one, whose first question an outage answers 503.
     """
     segments = list(named.segments)
-    if not await _hidden_beneath_what_is_seen(client, resolver, user=user, named=named, asked=asked):
+    refused = frozenset(asked) if relation == _SIGHT else frozenset()
+    if not await _hidden_beneath_what_is_seen(client, resolver, user=user, named=named, asked=asked, refused=refused):
         return
     absent = TableNotFoundError if named.kind == "table" else NamespaceNotFoundError
     raise absent(f"{named.kind} {fga_ids.canonical_object_id(segments)!r} not found")
 
 
-async def _hidden_beneath_what_is_seen(client: OpenFgaClient, resolver: Resolver, *, user: str, named: write_judge.Named, asked: Sequence[str]) -> bool:
+async def _hidden_beneath_what_is_seen(
+    client: OpenFgaClient, resolver: Resolver, *, user: Asker, named: write_judge.Named, asked: Sequence[str], refused: frozenset[str]
+) -> bool:
     """Whether a refused caller may be answered that the name holds nothing, which is said alike of an object hidden from it.
 
     True only where both of these hold:
@@ -474,29 +572,28 @@ async def _hidden_beneath_what_is_seen(client: OpenFgaClient, resolver: Resolver
     - The caller holds `can_get_metadata` on a namespace or warehouse above the name, at any depth, or on an object
       dropped into the trash at the name or above it. Every standing ancestor is asked: stopping at a hidden one would
       answer names beneath it differently from names beneath an absent one.
-    - The caller sees neither what the name holds now nor any of `asked`, which a dropped object may be.
+    - The caller sees neither what the name holds now nor any of `asked`, which a dropped object may be. It was told already
+      that it does not see those in `refused`, so they are not asked again.
 
-    False when OpenFGA or the trash does not answer.
+    False when the trash cannot be read.
     """
     segments = list(named.segments)
     try:
-        live = await resolver.object(named.kind, segments)
-        if await _reads_any(client, user=user, objects=sorted({*asked, *([] if live is None else [live])})):
+        live = await object_told_to(user, resolver, named.kind, segments=segments)
+        if await _reads_any(client, user=user, objects=sorted({*asked, *([] if live is None else [live])} - refused)):
             return False
         # The trash is asked last: it is a read of every record.
-        return await _reads_any(client, user=user, objects=await standing_ancestors(resolver, segments)) or await _reads_any(
+        return await _reads_any(client, user=user, objects=await standing_ancestors(resolver, segments, user=user)) or await _reads_any(
             client, user=user, objects=await trashed_at_or_above(resolver, named.kind, segments)
         )
-    except ServiceUnavailableError:
-        return False
     except OSError, ValueError:
         log.warning("refused_read_trash_unreadable", extra={"object": fga_ids.canonical_object_id(segments)}, exc_info=True)
         return False
 
 
-async def _reads_any(client: OpenFgaClient, *, user: str, objects: list[str]) -> bool:
+async def _reads_any(client: OpenFgaClient, *, user: Asker, objects: list[str]) -> bool:
     """Whether `user` holds `can_get_metadata` on any of `objects`."""
     if not objects:
         return False
-    allowed = await fga_reads.batch_check(client, user=user, relation="can_get_metadata", objects=objects)
+    allowed = await fga_reads.batch_check(client, user=user, relation=_SIGHT, objects=objects)
     return any(allowed.get(obj, False) for obj in objects)

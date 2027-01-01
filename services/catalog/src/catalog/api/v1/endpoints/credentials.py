@@ -86,9 +86,9 @@ async def vend_credentials(
 
     Requires the permission of the tier asked for. With `mode` `direct`, the answer holds storage options limited to
     the table's files, the table's `location`, and the version a writer's commit follows. With `mode` `server_mediated`
-    it holds no credential: read and write the table through its data endpoints. That is the answer for a table with a
-    classified column, except in the `maintain` tier, for one that keeps files where no credential can be given, and in
-    an estate that vends none.
+    it holds no credential: read and write the table through its data endpoints. That is the answer in an estate that
+    vends none, and in the `read` and `write` tiers for a table with a classified column, for one that reads another
+    table's files, as a clone does, and for one that keeps files where no credential can be given.
 
     Refused with 404 when the branch does not exist, and when the table does not or the caller cannot see it (403 where
     the caller sees nothing above it); with 409 when the table was replaced while the call ran, when it refers
@@ -110,12 +110,15 @@ async def vend_credentials(
         raise
     await run_in_threadpool(table.require_held)
     # The maintenance identity already reads every byte of the estate, and could reclaim nothing without a credential, so
-    # neither server-mediated answer below applies to it.
+    # no server-mediated answer below applies to it.
     to_a_client = tier != "maintain"
     # A credential covers whole files, and Lance may write a classified column into the same file as others, so no policy can
     # leave the column out. The data endpoints do not mask it either; they only keep the files from leaving.
     if to_a_client and facts.classified:
         log.info("vend_server_mediated_classified_columns", extra={"location": location, "columns": list(facts.classified)})
+        return CredentialResponse(mode="server_mediated", file_format=facts.file_format)
+    if to_a_client and bases.reads_another_table:
+        log.info("vend_server_mediated_reads_another_table", extra={"location": location})
         return CredentialResponse(mode="server_mediated", file_format=facts.file_format)
     # Every base here is approved, but the credential can cover only those under the table or on the operator's list.
     if to_a_client and (missed := unsanctioned_bases(location, bases.bases, settings.multibase_data_base_list)):

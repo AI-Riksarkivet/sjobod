@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, InstanceOf, SkipValidation, Validati
 from catalog.core.commit_ids import CommitIds, UnkeyedCommitIds, commit_run_id, lifecycle_run_id
 from catalog.core.identifiers import warehouse_of
 from catalog.core.provenance_commits import Commit, CommitInput
-from catalog.core.run_context import RunContext, RunInput
+from catalog.core.run_context import Originator, RunContext, RunInput, proven_by_a_permit
 from catalog.core.schema_facet import SchemaFields
 from lakehouse.events.cloud_events import CloudEvent
 from lakehouse.events.lineage_events import AUTHOR_FACET, LANCE_FACET, DatasetUuids
@@ -202,7 +202,7 @@ class EmitFields(BaseModel):
     #: The run the writer named.
     run: InstanceOf[RunContext] | None = None
     #: The person a service made this write for, when `author` is the service.
-    originator: str | None = None
+    originator: InstanceOf[Originator] | None = None
     #: The branch written; `None` for main, never `"main"`.
     branch: str | None = None
     #: Tells the branch from an earlier one of the same name, whose version numbers it repeats.
@@ -302,9 +302,10 @@ def _run_lance_of(write: _Write, *, uuids: DatasetUuids | None = None) -> Sjobod
     """The `sjobod_lance` facet of the write.
 
     `uuids` is given when the facet goes on a dataset. The project is what a notifier finds a project's watchers by. The
-    originator is the person a service wrote for, and grants nothing.
+    originator is the person a service wrote for, and grants nothing. The permit beside it says that the catalog verified it.
     """
-    branch, branch_identifier, project, originator = write.fields.branch, write.fields.branch_identifier, write.project, write.fields.originator
+    branch, branch_identifier, project = write.fields.branch, write.fields.branch_identifier, write.project
+    originator = write.fields.originator if write.fields.originator is not None and is_person_subject(write.fields.originator.person) else None
     # A main write names no ref, so a consumer tells a branch write by the ref being there. A project that is not
     # path-safe is left out: a corrected one could name another tenant, whose watchers would then be told.
     return lance_facet(
@@ -314,7 +315,8 @@ def _run_lance_of(write: _Write, *, uuids: DatasetUuids | None = None) -> Sjobod
         ref=branch or None,
         branch_identifier=(branch_identifier or None) if branch else None,
         project=project if project and is_safe_project(project) else None,
-        originator=originator if is_person_subject(originator) else None,
+        originator=originator.person if originator is not None else None,
+        permit=str(originator.permit) if originator is not None and originator.permit is not None else None,
         uuids=uuids,
     )
 
@@ -366,6 +368,7 @@ def provenance_commit(*, table_id: str, author: str | None, version: int | None,
     if version is None or not table_uuid or not fields.committed:
         return None
     run = fields.run
+    person, permit = proven_by_a_permit(fields.originator)
     inputs = [
         CommitInput(uuid=uuid.UUID(ref.uuids.table_uuid), name=ref.name, version=ref.version, branch=ref.branch)
         for ref in fields.inputs or []
@@ -380,6 +383,8 @@ def provenance_commit(*, table_id: str, author: str | None, version: int | None,
         version=version,
         operation=operation,
         author=author,
+        person=person,
+        permit=permit,
         run_id=run.run_id if run is not None else None,
         job_namespace=run.job_namespace if run is not None else None,
         job=run.job if run is not None else None,
@@ -454,7 +459,7 @@ class OriginatorBoundEmitter(BaseModel):
     model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
 
     inner: SkipValidation[LineageEmitter]
-    originator: str | None
+    originator: Originator | None
     #: The owner of a warehouse the request has read, or `None` for one it has not.
     owner_read: Callable[[str], WarehouseOwner | None] | None = None
 
@@ -757,6 +762,8 @@ class WrittenCommit(BaseModel):
     commits_rows: bool = False
     event_time: str | None = None
     transaction_uuid: str | None = None
+    #: For a commit announced outside the request that made it. A request's own emitter adds its originator.
+    originator: InstanceOf[Originator] | None = None
 
 
 class _WriteCall(BaseModel):
@@ -786,6 +793,7 @@ async def _write_call(written: WrittenCommit, *, uuids: UuidReader) -> _WriteCal
             uuids=table_uuids,
             event_time=written.event_time,
             transaction_uuid=written.transaction_uuid,
+            originator=written.originator,
         ),
     )
 

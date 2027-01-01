@@ -32,6 +32,7 @@ from catalog.services import announcement_intents, role_grants, warehouses
 from catalog.services.owed_control import OwedControlEmitter
 from catalog.services.tables import refs
 from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE
+from lakehouse.events.bus import BusUnavailableError
 from lakehouse.events.control_events import CONTROL_TOPIC
 from lakehouse.governed import fga_ids, fga_writes
 from lakehouse.naming import UUID_PROPERTY
@@ -116,15 +117,11 @@ class _Estate:
     def age(self) -> None:
         age_filings(self.database.url)
 
-    def stopped(self, method: str, path: str, body: dict[str, Any], *, at: str = "send") -> int:
-        """Call the door, stop it at its first announcement, age what it filed past the lease, and return its status.
-
-        `at` is the step it stops at: `send` marks an event owed after its change, `sent` publishes one that the change's
-        transaction owed.
-        """
+    def stopped(self, method: str, path: str, body: dict[str, Any]) -> int:
+        """Call the door, stop it at its first announcement, age what it filed past the lease, and return its status."""
         catalog = self.catalog
         with self._monkeypatch.context() as during:
-            during.setattr(Filing, at, _ended)
+            during.setattr(Filing, "send", _ended)
             status = catalog.client.request(method, path, json=body, headers=catalog.bearer(ADMIN)).status_code
         self.age()
         return status
@@ -376,12 +373,8 @@ def test_a_door_whose_mark_failed_answers_and_the_relay_tells_its_change(estate:
     assert [(action, event_id) for action, event_id, _ in estate.told()] == [("grant_revoked", event_id) for event_id in standing]
 
 
-@pytest.mark.parametrize(
-    ("refused", "sent", "judged"), [pytest.param(False, 1, 0, id="stopped-after-its-record"), pytest.param(True, 0, 1, id="its-record-refused")]
-)
-def test_an_offboarding_whose_door_failed_is_announced_by_the_relay_only_once_its_record_committed(
-    estate: _Estate, refused: bool, sent: int, judged: int
-) -> None:
+@pytest.mark.parametrize(("refused", "sent", "judged"), [pytest.param(False, 1, 0, id="recorded"), pytest.param(True, 0, 1, id="its-record-refused")])
+def test_an_offboarding_is_announced_by_the_relay_only_once_its_record_committed(estate: _Estate, refused: bool, sent: int, judged: int) -> None:
     """An offboarding's event is owed in the transaction that records it, so one whose record the database refused tells
     nobody."""
     if refused:
@@ -391,7 +384,8 @@ def test_an_offboarding_whose_door_failed_is_announced_by_the_relay_only_once_it
         before = {event_id for (event_id,) in superuser.execute("SELECT event_id FROM sjobod.events_owed").fetchall()}
 
     with contextlib.suppress(sa_exc.IntegrityError):  # the test client raises what the door raised
-        estate.stopped("DELETE", f"/management/v1/access/principals/dex~{MEMBER}", {}, at="sent")
+        estate.catalog.client.delete(f"/management/v1/access/principals/dex~{MEMBER}", headers=estate.catalog.bearer(ADMIN))
+    estate.age()
     with psycopg.connect(estate.database.url, autocommit=True) as superuser:
         (filed_id,) = {event_id for (event_id,) in superuser.execute("SELECT event_id FROM sjobod.events_owed").fetchall()} - before
 
@@ -400,6 +394,56 @@ def test_an_offboarding_whose_door_failed_is_announced_by_the_relay_only_once_it
     assert (report.sent, report.judged, report.unlanded) == (sent, judged, judged)
     assert [(action, event_id) for action, event_id, _ in estate.told()] == ([] if refused else [("principal_deleted", filed_id)])
     assert estate.relay().sent == 0
+
+
+def _ended_by_its_person(estate: _Estate) -> None:
+    """The member ends each of their permits while the bus is away, so the events stay owed."""
+    with psycopg.connect(estate.database.url, autocommit=True) as superuser:
+        standing = superuser.execute("SELECT id FROM sjobod.permits").fetchall()
+    estate.bus.failing = BusUnavailableError("the bus is away")
+    for (permit,) in standing:
+        ended = estate.catalog.client.post(f"/management/v1/permits/{permit}/end", headers=estate.catalog.bearer(MEMBER))
+        assert ended.status_code == 200, ended.text
+    estate.bus.failing = None
+
+
+@pytest.mark.parametrize(
+    ("standing", "ended_before"),
+    [
+        pytest.param(2, False, id="two"),
+        pytest.param(65_536, False, id="more-than-a-statement-takes-parameters"),
+        pytest.param(2, True, id="ended-before-and-still-owed"),
+    ],
+)
+def test_an_offboarding_ends_every_permit_and_the_deletion_is_told_after_the_endings(estate: _Estate, standing: int, ended_before: bool) -> None:
+    """The events of the endings name the person, whom a notifier erases when it is told of the deletion."""
+    with psycopg.connect(estate.database.url, autocommit=True) as superuser:
+        superuser.execute(
+            "INSERT INTO sjobod.permits (id, person, account, made_at, ends_at) "
+            "SELECT gen_random_uuid(), %s, 'dex-client~agent', now(), now() + interval '1 hour' FROM generate_series(1, %s)",
+            (f"dex~{MEMBER}", standing),
+        )
+        superuser.execute(
+            "INSERT INTO sjobod.permit_objects (permit, object_uuid, position, kind, rung, name) "
+            "SELECT id, gen_random_uuid(), 1, 'table', 'reader', 'lance_catalog$db$t' FROM sjobod.permits"
+        )
+    if ended_before:
+        _ended_by_its_person(estate)
+    estate.bus.sent.clear()
+
+    gone = estate.catalog.client.delete(f"/management/v1/access/principals/dex~{MEMBER}", headers=estate.catalog.bearer(ADMIN))
+
+    assert gone.status_code == 200, gone.text
+    assert "principal_deleted" not in [action for action, _, _ in estate.told()]
+    estate.bus.sent.clear()
+    with psycopg.connect(estate.database.url, autocommit=True) as superuser:
+        how = "person" if ended_before else "offboarding"
+        assert superuser.execute("SELECT count(*) FROM sjobod.permits WHERE ended_how = %s", (how,)).fetchone() == (standing,)
+        owed = superuser.execute("SELECT body::json #>> '{data,action}' FROM sjobod.events_owed WHERE state = 'owed' ORDER BY seq").fetchall()
+    announced = ["permit_ended"] * standing + ["principal_deleted"]
+    assert [action for (action,) in owed] == announced
+    estate.relay()
+    assert [action for action, _, _ in estate.told()] == announced[: events_relay.BATCH_LIMIT]
 
 
 def _nothing(catalog: GovernedCatalog) -> None:

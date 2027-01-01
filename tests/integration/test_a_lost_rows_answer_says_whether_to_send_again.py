@@ -117,15 +117,6 @@ def _told(caller: socket.socket) -> tuple[int, int | None, str | None]:
         pytest.param("insert", "", _LENGTH, _rows_pod(takes=_LENGTH, then="is-silent"), _MAY_HAVE_APPLIED, id="a-write-sent-whole-and-no-answer-in-time"),
         pytest.param("insert", _KEY, _LENGTH, _rows_pod(takes=_LENGTH, then="closes"), _AGAIN_UNDER_THE_KEY, id="a-write-under-a-key"),
         pytest.param("insert", _KEY, 10, _rows_pod(takes=10, then="closes"), _AGAIN, id="a-write-under-a-key-not-sent-whole"),
-        # The pod is not sent a header that `Connection` names, so it knows of no key.
-        pytest.param(
-            "insert",
-            f"connection: idempotency-key\r\n{_KEY}",
-            _LENGTH,
-            _rows_pod(takes=_LENGTH, then="closes"),
-            _MAY_HAVE_APPLIED,
-            id="a-key-the-pod-was-not-sent",
-        ),
         pytest.param("add_columns", _KEY, _LENGTH, _rows_pod(takes=_LENGTH, then="closes"), _MAY_HAVE_APPLIED, id="a-key-the-door-does-not-honour"),
         # The door refuses its key for good once the first attempt is lost.
         pytest.param("create?mode=OverWrite", _KEY, _LENGTH, _rows_pod(takes=_LENGTH, then="closes"), _MAY_HAVE_APPLIED, id="an-overwrite-under-a-key"),

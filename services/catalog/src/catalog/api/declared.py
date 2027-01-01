@@ -55,7 +55,7 @@ async def declares(context: AuthzContext, *, verb: str) -> bool:
     if (authz := decisions.authorization(context)) is None:
         return False
     root = context.settings.fga_root_object
-    allowed = await decisions.check_recording_outage(authz.client, user=authz.subject, relation=verb, obj=root)
+    allowed = await decisions.check_recording_outage(authz.client, user=authz.asker, relation=verb, obj=root)
     if allowed:
         audit(AuditAction.AUTHZ, AuditOutcome.ALLOW, relation=verb, subject=authz.subject, resource=root)
     return allowed
@@ -90,12 +90,12 @@ async def admit_read(
         ServiceUnavailableError: OpenFGA has no client here, or could not decide, or the record could not be read.
         UnauthenticatedError: Authorization is on and nobody is signed in.
     """
-    if (authz := decisions.authorization(context)) is None or await decisions.holds_any(authz.client, user=authz.subject, doors=doors):
+    if (authz := decisions.authorization(context)) is None or await decisions.holds_any(authz.client, user=authz.asker, doors=doors):
         return
     record = await standing()
     if record is not None and record.managed_by == GIT and await declares(context, verb=verb):
         return
-    raise decisions.refusal_of_any(user=authz.subject, doors=doors, about=obj)
+    raise decisions.refusal_of_any(user=authz.asker, doors=doors, about=obj)
 
 
 async def admit_change(context: AuthzContext, *, manager: str | None, obj: str, verb: str, at_its_door: Callable[[], Awaitable[None]]) -> None:

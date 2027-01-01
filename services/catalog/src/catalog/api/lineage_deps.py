@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from uuid import UUID
 
 from catalog.api.authz import write_doors
-from catalog.api.dependencies import Resolver
+from catalog.api.dependencies import Resolver, permit_originator
 from catalog.api.security import Caller
 from catalog.core import run_context, version_retention
 from catalog.core.lineage_emit import LineageEmitter, UuidReader, emit_write_event, run_inputs
@@ -17,8 +17,8 @@ from lakehouse.governed import fga_ids
 
 
 def door_stamp(token: Caller | None, operation: str, run: RunContext | None = None) -> dict[str, str]:
-    """The transaction properties to put on a commit: the caller, the operation it is announced as, and the run if any."""
-    return run_context.commit_properties(run, author=token.subject if token is not None else None, operation=operation)
+    """The transaction properties to put on a commit: the caller and its permit, the operation it is announced as, and the run if any."""
+    return run_context.commit_properties(run, author=token.subject if token is not None else None, operation=operation, originator=permit_originator(token))
 
 
 async def seen_inputs(resolver: Resolver, declared: Mapping[str, RunInput]) -> list[provenance.SeenTable]:

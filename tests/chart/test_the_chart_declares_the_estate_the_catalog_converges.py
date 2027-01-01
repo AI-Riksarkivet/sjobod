@@ -3,10 +3,14 @@
 One it refused would converge nothing on a deployed estate, and only the catalog's log would say so.
 """
 
+import json
+import subprocess
 from typing import Any
 
+import pytest
+
 from catalog.services.declaration import Declaration, DeclaredEstateRole
-from tests.chart.chart_render import DEFAULT_ARGS, render
+from tests.chart.chart_render import DEFAULT_ARGS, render, render_text
 
 
 def _declaration(*extra: str) -> Declaration:
@@ -40,6 +44,47 @@ def test_a_fresh_install_declares_the_bootstrap_admin_and_its_services_over_the_
             )
         ],
     )
+
+
+def test_the_accounts_that_act_only_under_a_permit_are_declared_beside_the_roles() -> None:
+    """Both kinds of machine account reach the catalog as it spells them."""
+    accounts = [
+        "corp-client~agents",
+        f"corp-client~{'é+ ' * 41}e",
+        "kubernetes~system:serviceaccount:agents:runner",
+        "kubernetes~system:serviceaccount:a-1:run.ner-2",
+    ]
+
+    assert _declaration("--set-json", f"auth.permitOnly={json.dumps(accounts)}").permit_only == accounts
+
+
+@pytest.mark.parametrize(
+    "named",
+    [
+        pytest.param("corp~alice", id="a-person"),
+        pytest.param("agents", id="no-principal"),
+        pytest.param("corp-client~", id="nobody"),
+        pytest.param("-client~agents", id="a-client-of-no-issuer"),
+        pytest.param("corp-client~agents ", id="a-space-at-the-end"),
+        pytest.param("corp-client~\u00a0agents", id="a-no-break-space-at-the-start"),
+        pytest.param("corp-client~age\u0085nts", id="a-control-character"),
+        pytest.param(f"corp-client~{'a' * 496}", id="a-client-id-too-long"),
+        pytest.param(f"corp-client~{'é' * 83}", id="a-client-id-too-long-once-encoded"),
+        pytest.param("kubernetes~jobs:reporter", id="a-service-account-by-namespace-and-name"),
+        pytest.param("kubernetes~system:serviceaccount:jobs", id="a-service-account-without-its-namespace"),
+        pytest.param("kubernetes~system:serviceaccount:jobs:reporter ", id="a-service-account-and-a-space"),
+        pytest.param("kubernetes~system:serviceaccount:Jobs:reporter", id="no-namespace-name"),
+        pytest.param("kubernetes~system:serviceaccount:jobs:-reporter", id="no-service-account-name"),
+        pytest.param(f"kubernetes~system:serviceaccount:{'j' * 64}:reporter", id="a-namespace-too-long"),
+        pytest.param(f"kubernetes~system:serviceaccount:jobs:{'r' * 254}", id="a-service-account-name-too-long"),
+    ],
+)
+def test_a_permit_only_account_that_no_machine_signs_in_as_fails_the_render(named: str) -> None:
+    """The catalog would refuse the whole declaration, or hold an account nobody uses and leave the meant one its rights."""
+    with pytest.raises(subprocess.CalledProcessError) as refused:
+        render_text(*DEFAULT_ARGS, "--set-json", f"auth.permitOnly={json.dumps([named])}")
+
+    assert f"auth.permitOnly names {named}, which is no machine account's principal" in refused.value.stderr
 
 
 def test_the_operators_account_holds_the_estate_role_only_where_the_release_declares_it() -> None:

@@ -66,8 +66,8 @@ export type Line = { newest: Change; changes: Change[] };
 /** The longest pause between two changes of one line. */
 const PAUSE_MS = 10 * 60_000;
 
-const actorKey = ({ actor }: Change): string =>
-	typeof actor === 'string' ? actor : `key ${actor.key}`;
+const actorKey = ({ actor, person }: Change): string =>
+	typeof actor === 'string' ? actor : `key ${actor.key} for ${person}`;
 
 export const dayOf = (at: number): number => new Date(at).setHours(0, 0, 0, 0);
 

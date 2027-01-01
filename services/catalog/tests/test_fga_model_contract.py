@@ -22,6 +22,7 @@ from catalog.api.dependencies import Resolver
 from catalog.core import write_judge
 from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE, encode_arrow_stream
 from lakehouse.governed import fga_model, fga_reads
+from lakehouse.governed.asker import Asker
 from tests.callers import person
 from tests.catalog_settings import governed_settings
 from tests.unit.named_resolver import NamedResolver
@@ -100,11 +101,11 @@ def _catalog_pairs(monkeypatch: pytest.MonkeyPatch) -> set[tuple[str, str]]:
     # 3. Transactions, asked on the table their id names, and the batch routes.
     checked: list[tuple[str, str]] = []
 
-    async def rec_check(_client: object, *, user: str, relation: str, obj: str, context: object = None) -> bool:
+    async def rec_check(_client: object, *, user: Asker, relation: str, obj: str, context: object = None) -> bool:
         checked.append((_obj_type(obj), relation))
         return True
 
-    async def rec_batch(_client: object, *, user: str, relation: str, objects: list[str]) -> dict[str, bool]:
+    async def rec_batch(_client: object, *, user: Asker, relation: str, objects: list[str]) -> dict[str, bool]:
         checked.extend((_obj_type(o), relation) for o in objects)
         return dict.fromkeys(objects, True)
 
@@ -123,7 +124,7 @@ def _catalog_pairs(monkeypatch: pytest.MonkeyPatch) -> set[tuple[str, str]]:
             {"commit_table": {"id": ["acme-wh", "db1", "b"]}},  # generic writer tier
         ],
     }
-    asyncio.run(route_guard.authorize_batch(cast("Request", _FakeRequest(body)), _CLIENT, NamedResolver(), user="dex~alice"))
+    asyncio.run(route_guard.authorize_batch(cast("Request", _FakeRequest(body)), _CLIENT, NamedResolver(), user=Asker(subject="dex~alice")))
 
     # 4. A rename asks one rung on its source and one where the table lands, in the same namespace or in another.
     for destination in (["acme-wh", "db1", "renamed"], ["acme-wh", "db2", "child"]):
@@ -251,7 +252,7 @@ def test_grant_routes_are_intercepted_before_the_resolver(monkeypatch: pytest.Mo
     assert revoked == served, f"each grant door needs its revoke door: grant serves {sorted(served)}, revoke {sorted(revoked)}"
     checked: set[tuple[str, str]] = set()
 
-    async def rec_check(_client: object, *, user: str, relation: str, obj: str, context: object = None) -> bool:
+    async def rec_check(_client: object, *, user: Asker, relation: str, obj: str, context: object = None) -> bool:
         checked.add((_obj_type(obj), relation))
         # alice is not the declaring identity, whom the gate admits before it asks the object's own rung.
         return relation != grant_authority.DECLARE_GRANTS
@@ -262,7 +263,9 @@ def test_grant_routes_are_intercepted_before_the_resolver(monkeypatch: pytest.Mo
         for rung in _grantable_relations(fga_type):
             request = cast("Request", _FakeRequest({"user": "dex~bob", "relation": rung}))
             asyncio.run(
-                grant_authority.authorize_revoke(request, _CLIENT, NamedResolver(), context=context, user="dex~alice", fga_type=fga_type, segments=["x"])
+                grant_authority.authorize_revoke(
+                    request, _CLIENT, NamedResolver(), context=context, user=Asker(subject="dex~alice"), fga_type=fga_type, segments=["x"]
+                )
             )
     model = _model_relations()
     undefined = sorted(f"{t}#{r}" for t, r in checked if r not in model[t])

@@ -27,6 +27,8 @@ const FacetsSchema = v.looseObject({
 			operation: v.optional(v.string()),
 			version: v.optional(v.number()),
 			ref: v.optional(v.string()),
+			originator: v.optional(v.string()),
+			permit: v.optional(v.string()),
 			tableUuid: v.optional(v.string()),
 		}),
 	),
@@ -80,6 +82,8 @@ export interface Commit {
 	branch: string | null;
 	/** The verified author. */
 	author: string | null;
+	/** Who gave the permit that the author wrote under. */
+	person: string | null;
 	/** A renamed table's old name. */
 	renamedFrom: string | null;
 }
@@ -100,6 +104,7 @@ export function readCommit(entry: CommitEntry): Commit {
 			version: null,
 			branch: null,
 			author: null,
+			person: null,
 			renamedFrom: null,
 		};
 	}
@@ -117,6 +122,8 @@ export function readCommit(entry: CommitEntry): Commit {
 		version: facets?.sjobod_lance?.version ?? null,
 		branch: facets?.sjobod_lance?.ref ?? null,
 		author: facets?.sjobod_author?.sub ?? null,
+		// Without a permit the originator is only what the account claimed.
+		person: facets?.sjobod_lance?.permit ? (facets.sjobod_lance.originator ?? null) : null,
 		renamedFrom:
 			facets?.lifecycleStateChange?.lifecycleStateChange === 'RENAME'
 				? (facets.lifecycleStateChange.previousIdentifier?.name ?? null)

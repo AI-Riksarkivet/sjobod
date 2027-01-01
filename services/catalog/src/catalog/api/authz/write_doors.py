@@ -17,8 +17,15 @@ from lance_namespace import (
 from openfga_sdk import OpenFgaClient
 
 from catalog.api.authz.context import AuthzContext
-from catalog.api.authz.decisions import Beside, authorization, check_both_recording_outage, check_recording_outage, require_rung
-from catalog.api.authz.objects import rung_label, rung_on
+from catalog.api.authz.decisions import (
+    Beside,
+    authorization,
+    check_both_recording_outage,
+    check_recording_outage,
+    lack_recording_outage,
+    require_rung,
+)
+from catalog.api.authz.objects import rung_label, rung_on, standing_ancestors
 from catalog.api.authz.request_reads import json_body_or_none, rename_landing
 from catalog.api.authz.rungs import (
     CLASSIFY_RELATION,
@@ -45,8 +52,10 @@ from catalog.core import run_context, vending, write_judge
 from catalog.core.identifiers import parse_identifier
 from catalog.services import object_uuids
 from lakehouse.governed import fga_ids
+from lakehouse.governed.asker import Asker, PresentedPermit
 from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
 from lakehouse.governed.door_caller import caller_subject
+from lakehouse.governed.fga_reads import Lack
 from lakehouse.naming import PLATFORM_PREFIX
 
 
@@ -199,17 +208,17 @@ def _rung_check(context: AuthzContext, *, resolver: Resolver) -> write_judge.Run
 
     async def check(rung: write_judge.Rung) -> None:
         try:
-            await require_rung(authz.client, resolver, user=authz.subject, rung=rung)
+            await require_rung(authz.client, resolver, user=authz.asker, rung=rung)
         except object_uuids.UnidentifiedObjectError:
             # Only a deregister may act on a table no uuid identifies.
             if rung.relation != UNIDENTIFIED_TABLE_RUNG:
                 raise
-            await _require_estate_admin_for_unidentified(authz.client, user=authz.subject, root=context.settings.fga_root_object, rung=rung)
+            await _require_estate_admin_for_unidentified(authz.client, user=authz.asker, root=context.settings.fga_root_object, rung=rung)
 
     return check
 
 
-async def _require_estate_admin_for_unidentified(client: OpenFgaClient, *, user: str, root: str, rung: write_judge.Rung) -> None:
+async def _require_estate_admin_for_unidentified(client: OpenFgaClient, *, user: Asker, root: str, rung: write_judge.Rung) -> None:
     """Refuse anybody but the estate admin the deregister of a table no uuid identifies.
 
     Grants are held by uuid, so such a table holds none. The refusal names the permission every other table's deregister
@@ -225,7 +234,7 @@ async def _require_estate_admin_for_unidentified(client: OpenFgaClient, *, user:
         AuditAction.AUTHZ,
         AuditOutcome.ALLOW if allowed else AuditOutcome.DENY,
         relation=UNIDENTIFIED_TABLE_ESTATE_VERB,
-        subject=user,
+        subject=user.subject,
         resource=label,
         decided_on=root,
         reason="unidentified_table",
@@ -295,19 +304,23 @@ async def judge_staged_run(
     return declared
 
 
-async def _granted_vend_tier(client: OpenFgaClient, resolver: Resolver, *, subject: str, obj: str) -> Literal["read", "write"] | None:
-    """The credential tier `subject`'s rungs on `obj` open, each rung that decided it audited.
+async def _granted_vend_tier(client: OpenFgaClient, resolver: Resolver, *, user: Asker, obj: str) -> Literal["read", "write"] | None:
+    """The credential tier `user`'s rungs on `obj` open, each rung that decided it audited.
 
     The router asks a describe's right to write beside its own question; a declare's table is new, so it is asked here.
+
+    Raises:
+        PermissionDeniedError: `user` acts under a permit, which no credential is held to.
     """
+    subject = user.alone
     writing = VEND_TIER_RUNGS["write"]
     writes = resolver.answered(writing, obj)
     if writes is None:
-        writes = await check_recording_outage(client, user=subject, relation=writing, obj=obj)
+        writes = await check_recording_outage(client, user=user, relation=writing, obj=obj)
     if writes:
         audit(AuditAction.AUTHZ, AuditOutcome.ALLOW, relation=writing, subject=subject, resource=obj)
         return "write"
-    reads, maintains = await check_both_recording_outage(client, user=subject, relation="can_read_data", beside=Beside(relation="can_maintain"), obj=obj)
+    reads, maintains = await check_both_recording_outage(client, user=user, relation="can_read_data", beside=Beside(relation="can_maintain"), obj=obj)
     if not reads:
         return None
     audit(AuditAction.AUTHZ, AuditOutcome.ALLOW, relation="can_read_data", subject=subject, resource=obj)
@@ -317,18 +330,33 @@ async def _granted_vend_tier(client: OpenFgaClient, resolver: Resolver, *, subje
     return "write"
 
 
+async def _vend_tier_under_a_permit(
+    client: OpenFgaClient, resolver: Resolver, *, user: Asker, permit: PresentedPermit, segments: Sequence[str], obj: str
+) -> Literal["read"] | Lack:
+    """The read tier, where the permit, the account and the person all reach the table's rows, or which of them does not.
+
+    No permit opens the write tier.
+    """
+    reaching = permit.reaching([*await standing_ancestors(resolver, list(segments), user=user), obj])
+    lack = await lack_recording_outage(client, user=user, permit=reaching, relation="can_read_data", obj=obj)
+    if lack is not None:
+        return lack
+    audit(AuditAction.AUTHZ, AuditOutcome.ALLOW, relation="can_read_data", subject=user.subject, resource=obj)
+    return "read"
+
+
 async def spec_vend_tier(
     context: AuthzContext, *, resolver: Resolver, ns: LanceNamespace, segments: Sequence[str], table_uuid: str, door: str
-) -> Literal["read", "write"] | None:
-    """The highest credential tier `describe` and `declare` give the caller on a table, or `None` for no credential.
+) -> Literal["read", "write"] | Lack | None:
+    """The highest credential tier `describe` and `declare` give the caller on a table, or `None` or a `Lack` for no credential.
 
     `can_write_data` opens the write tier. So does `can_read_data` with `can_maintain`, since a compaction job writes the
     files it then commits; such a credential can overwrite a committed data file, as a writer's can. `can_read_data` alone
-    opens the read tier. While the catalog is read-only, the read tier is the highest, because a write credential would
-    write to storage past the catalog. With FGA off the caller gets the write tier.
+    opens the read tier. Under a permit that tier is the highest, whatever the permit covers. So it is while the catalog is
+    read-only, because a write credential would write to storage past the catalog. With FGA off the caller gets the write tier.
 
-    A relation the caller lacks is not audited here: it only lowers the tier. Where `None` refuses the request, the caller of
-    this function audits the denial. An OpenFGA outage is recorded.
+    A relation the caller lacks is not audited here: it only lowers the tier. Where the answer refuses the request, the caller of
+    this function audits the denial, under a permit with the `Lack` it is given. An OpenFGA outage is recorded.
 
     Args:
         context: The request's authorization context.
@@ -345,7 +373,9 @@ async def spec_vend_tier(
     """
     obj = fga_ids.table_object(table_uuid)
     if (authorized := authorization(context)) is not None:
-        granted = await _granted_vend_tier(authorized.client, resolver, subject=authorized.subject, obj=obj)
+        if (permit := authorized.asker.permit) is not None:
+            return await _vend_tier_under_a_permit(authorized.client, resolver, user=authorized.asker, permit=permit, segments=segments, obj=obj)
+        granted = await _granted_vend_tier(authorized.client, resolver, user=authorized.asker, obj=obj)
         if granted != "write":
             return granted
     if context.settings.maintenance_read_only:

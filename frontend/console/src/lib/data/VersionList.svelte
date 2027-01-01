@@ -3,7 +3,7 @@
 	import { Badge } from '@ui-kit/core/badge';
 	import { ListRow } from '@ui-kit/core/list-row';
 	import Moment from '#lib/Moment.svelte';
-	import { principalLabel } from '#lib/remote/principal-names.svelte.ts';
+	import { writerLabel } from '#lib/remote/principal-names.svelte.ts';
 	import type { HistoryRow } from './catalog.ts';
 	import { didWords, rowsChanged } from './commit-words.ts';
 
@@ -72,7 +72,7 @@
 				<span class="text-muted-foreground min-w-6 text-sm tabular-nums">v{row.version}</span>
 			{/snippet}
 			{#snippet description()}
-				<span>{row.job ?? (row.author ? principalLabel(row.author).text : 'Nobody named')}</span>
+				<span>{row.job ?? writerLabel(row)?.text ?? 'Nobody named'}</span>
 				{#if tags.length > 0}
 					<span class="pt-1">
 						{#each tags as tag (tag)}<Badge variant="secondary" class="mr-1">{tag}</Badge>{/each}

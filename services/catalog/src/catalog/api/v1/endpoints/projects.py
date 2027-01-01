@@ -318,7 +318,7 @@ async def _sees_every_project(context: AuthzContext) -> bool:
         return True
     root = context.settings.fga_root_object
     try:
-        observer = await fga_reads.check(authz.client, user=authz.subject, relation="can_list_all_projects", obj=root)
+        observer = await fga_reads.check(authz.client, user=authz.asker, relation="can_list_all_projects", obj=root)
     except ServiceUnavailableError:
         audit(AuditAction.LIST_PROJECTS, AuditOutcome.FAILURE, subject=authz.subject, resource=root, reason="authz_unavailable")
         raise
@@ -380,12 +380,12 @@ async def readable_project(project_id: str, context: AuthzContextDep, database: 
     to_all_of_it = [decisions.Right(relation="can_list_all_projects", obj=context.settings.fga_root_object), decisions.Right(relation="member", obj=obj)]
     to_part_of_it = decisions.Right(relation=visible_pages.LISTING_RELATION, obj=obj)
     authz = decisions.authorization(context)
-    whole = authz is None or await decisions.holds_any(authz.client, user=authz.subject, doors=to_all_of_it)
+    whole = authz is None or await decisions.holds_any(authz.client, user=authz.asker, doors=to_all_of_it)
     record = await hierarchy.standing_project(database, project_id)
     if authz is not None and not whole:
         whole = record is not None and record.managed_by == GIT and await declares(context, verb=DECLARES_PROJECTS)
-        if not whole and not await decisions.holds_any(authz.client, user=authz.subject, doors=[to_part_of_it]):
-            refusal = decisions.refusal_of_any(user=authz.subject, doors=[*to_all_of_it, to_part_of_it], about=obj)
+        if not whole and not await decisions.holds_any(authz.client, user=authz.asker, doors=[to_part_of_it]):
+            refusal = decisions.refusal_of_any(user=authz.asker, doors=[*to_all_of_it, to_part_of_it], about=obj)
             raise ProjectNotFoundError(f"project not found: {project_id}") from refusal
     if record is None:
         raise ProjectNotFoundError(f"project not found: {project_id}")

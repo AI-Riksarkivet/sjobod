@@ -75,6 +75,64 @@ The console is a single-page app with no backend of its own:
 | `/projects/{project}/…` | Sent to sign in.       | The project's warehouses, namespaces, tables, members, roles and access. Every read and write is FGA-checked per object by the catalog. `/estate/…` shows the same pages for the warehouse no project owns. | Same; FGA still decides per object. |
 | `/admin/…`, `/settings/…` | Sent to sign in.     | **403 page from the route guard.** The nav entries are disabled; every estate-admin call is refused by the catalog. | Full access.                     |
 
+## Permits
+
+A person lets a machine account act for them, on objects they name and for at most a day.
+[Give an agent access](getting-started/agents.md) says what a permit is, how to give, send and end one, and what each rung
+allows; [API.md](API.md#catalog-service) lists the doors that take one and every answer. These are the rules underneath
+([ADR 0244](adr/0244-an-account-can-be-held-to-act-only-under-a-permit.md)).
+
+**Who can give one.** Only a person, who must hold each rung they give; if one is refused, no permit is made. A machine
+account can make none, so it cannot pass its permit on. A person may have at most 1,000 permits standing at one time, and one
+account at most 10,000, from everybody together; past that none is made until one ends or runs out. Where an issuer's client
+tokens carry neither `sub` equal to `client_id` nor the claim `auth.oidc.clientMarker` names, its clients are read as people,
+who escape `auth.permitOnly` and can make permits, so set `clientMarker` for such an issuer.
+
+**What a request under one may do.** The permit, the account's own grants and the person's are all judged at each request. An
+account that is not in `auth.permitOnly` and presents one is held to it for that request.
+
+- **Lists show what the permit covers**, where the account and the person may see it too. The warehouse and the namespaces
+  above it are listed as well, as they are to anybody who may see only that object. An answer does not say that anything was
+  left out. A page token works only under the permit it was made under.
+- **Ask what the permit allows** at `POST /management/v1/table/{id}/access/my-permissions`, or the same for a namespace. An
+  action is true only where the permit, the account and the person all allow it.
+- **A storage credential only reads**, also where the permit says `writer`, and lasts at most 15 minutes. With less than that
+  left of the permit, the account is given none. Ending a permit does not take back a credential already given. A
+  clone's rows are read through the catalog, as without a permit: a credential for it would open its source as well, so nobody
+  is given one.
+- **A query that is running when the permit ends runs on.** The permit is judged once, before the rows are read. The answer
+  begins within five minutes, unless the installation sets another limit, and may then take as long as it takes to send.
+- **A request is judged when its body has arrived**, by the permit and by what the person and the account may do then. Where
+  the permit ends while the body arrives, nothing is read or written. A write may then wait for other writes to the table, and
+  one whose permit ends meanwhile writes nothing either. Access that the person or the account loses while it waits no longer
+  stops it.
+- **A table the write says it read** (`x-sjobod-inputs`) must be one that the permit, the account and the person may all read.
+- **What the request claims in `x-lance-originator` is ignored**: the history names the person who gave the permit.
+
+**What a refusal tells.** If the permit does not cover the object, or the account or the person may not see it, the account is
+answered as for an object that does not exist. It is not told which of the three it was; the audit trail says so. For an
+object the permit does not itself name, OpenFGA is asked the same questions too, so the time taken and an outage tell no more.
+For one it names they can tell whether the object still exists: the account was given that object by name. A permit that no
+longer stands is a 403 whose `permit_state` says `ended` or `expired`. Another account's permit is a 403 in the same words as
+an id that no permit has.
+
+**Who ends one.** The person; whoever administers the project of an object in it, which ends the whole permit; the estate
+admin; and the offboarding of the person or the account, which ends at once every permit the one gave or the other was given.
+Ending it again changes nothing. An ended permit never works again, also when somebody is granted access anew.
+
+**What stays after an offboarding.** The person's key stays in the provenance of each write made by them or under a permit of
+theirs (`author`, and `person` beside the account), in the versions themselves and in the audit trail, because the history
+says who answered for the data. Their name and email are removed from the directory, so the key is shown without them.
+
+**Who sees one.** A person sees their own. Whoever administers a project sees the permits that cover an object in it
+(`GET /management/v1/permits?project=<id>`): who gave it, to which account and until when, but of the objects only those in
+projects they administer, and how many more there are. The estate admin sees all (`?everyone=true`). Anybody else is told
+there is no such permit, and a machine account sees none, not even its own.
+
+**When an object changes.** A permit covers the object, not its name. After a rename or a move it covers the same table, and a
+new table under the old name is not covered. The list goes on showing the name from when the permit was made, also after the
+object is dropped. A permit is listed for at least 90 days after its end; who made and ended it stays in the audit trail.
+
 ## Known and deliberate
 
 - **Who creates something for good owns it; who may create for a time does not.** A person becomes the owner of a table or

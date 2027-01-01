@@ -19,6 +19,7 @@ from catalog.services import object_uuids, table_claims, table_rows
 from catalog.services.governed_object import Descendants, GovernedObject, UnidentifiedTable
 from lakehouse.database import Database
 from lakehouse.governed import fga_ids
+from lakehouse.governed.asker import Asker
 from lakehouse.governed.settings import FgaSettings
 from lakehouse.records import trash
 from lakehouse.records.trash import TrashKind
@@ -33,6 +34,7 @@ __all__ = [
     "listed_tables",
     "named_object",
     "namespace_parent",
+    "object_told_to",
     "owned_object",
     "parent_now",
     "parent_object_of",
@@ -44,6 +46,7 @@ __all__ = [
     "staying_among",
     "trashed_among",
     "trashed_at_or_above",
+    "within",
 ]
 
 
@@ -78,14 +81,31 @@ def rung_label(rung: write_judge.Rung) -> str:
     return fga_ids.addressed_object(rung.on.kind, list(rung.on.segments))
 
 
-async def resolve_rung(resolver: Resolver, rung: write_judge.Rung) -> str | None:
-    """The OpenFGA object `rung` asks about, or `None` when nothing has its name.
+async def object_told_to(user: Asker, resolver: Resolver, kind: str, *, segments: list[str]) -> str | None:
+    """The OpenFGA object of a table or namespace, or `None` when nothing has the name.
+
+    Under a permit it is `None` for an object that no uuid identifies too. No permit covers one, and its own refusal would
+    tell the caller that it exists.
+
+    Raises:
+        UnidentifiedObjectError: The object has no uuid, and `user` acts under no permit.
+    """
+    try:
+        return await resolver.object(kind, segments)
+    except object_uuids.UnidentifiedObjectError:
+        if user.permit is None:
+            raise
+        return None
+
+
+async def resolve_rung(resolver: Resolver, rung: write_judge.Rung, *, user: Asker) -> str | None:
+    """The OpenFGA object `rung` asks about, or `None` when nothing has its name, as `object_told_to` tells `user`.
 
     On a trash route, a name with no live object resolves to the trashed one, and to `None` when the trash holds several.
     """
     if isinstance(rung.on, str):
         return rung.on
-    obj = await resolver.object(rung.on.kind, list(rung.on.segments))
+    obj = await object_told_to(user, resolver, rung.on.kind, segments=list(rung.on.segments))
     if obj is None and rung.on.in_trash:
         trashed = await resolver.trashed(rung.on.kind, list(rung.on.segments))
         if len(trashed) == 1:
@@ -93,9 +113,21 @@ async def resolve_rung(resolver: Resolver, rung: write_judge.Rung) -> str | None
     return obj
 
 
-async def standing_ancestors(resolver: Resolver, segments: list[str]) -> list[str]:
-    """The OpenFGA object of every ancestor namespace of `segments` that exists."""
-    return [ancestor for depth in range(1, len(segments)) if (ancestor := await resolver.object("namespace", segments[:depth])) is not None]
+async def standing_ancestors(resolver: Resolver, segments: list[str], *, user: Asker) -> list[str]:
+    """The OpenFGA object of every ancestor namespace of `segments` that exists, as `object_told_to` tells `user`."""
+    above = [await object_told_to(user, resolver, "namespace", segments=segments[:depth]) for depth in range(1, len(segments))]
+    return [ancestor for ancestor in above if ancestor is not None]
+
+
+async def within(resolver: Resolver, user: Asker, segments: list[str], *, obj: str | None) -> Asker:
+    """`user`, its permit also covering `obj`, what `segments` names, where it covers a namespace above it.
+
+    Skipping this only narrows the permit: what is beneath a permitted namespace is then not covered.
+    """
+    if user.permit is None:
+        return user
+    chain = [*await standing_ancestors(resolver, segments, user=user), *([] if obj is None else [obj])]
+    return user.model_copy(update={"permit": user.permit.reaching(chain)})
 
 
 async def trashed_at_or_above(resolver: Resolver, fga_type: str, segments: list[str]) -> list[str]:

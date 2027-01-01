@@ -22,11 +22,12 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.api.authz import decisions, object_grants, objects
-from catalog.api.dependencies import ControlEmitterDep, DatabaseDep, FgaClientDep, Resolver, ResolverDep, SettingsDep, app_wire, originator_hint
+from catalog.api.dependencies import ControlEmitterDep, DatabaseDep, FgaClientDep, Resolver, ResolverDep, SettingsDep, app_wire, request_originator
 from catalog.core import table_objects
 from catalog.core.absence import reads_as_absent
 from catalog.core.config import Settings, shared_lance_session
 from catalog.core.lineage_emit import EmitFields, LineageEmitter, UnsignedMarkerError
+from catalog.core.run_context import Originator
 from catalog.core.version_retention import recorded_branch
 from catalog.schemas import RoleRecord
 from catalog.services import announcement_intents, events_owed, principals, projects, request_lease, roles, subject_tuples, warehouses
@@ -187,7 +188,7 @@ class Announcer:
         resolver: Resolver,
         control: CatalogControl,
         lineage: LineageEmitter,
-        originator: str | None,
+        originator: Originator | None,
         publisher: OwedPublisher | None = None,
     ) -> None:
         self._settings = settings
@@ -205,8 +206,8 @@ class Announcer:
         return self._database
 
     @property
-    def originator(self) -> str | None:
-        """The person this request says it acts for. A claim, never proof of anything."""
+    def originator(self) -> Originator | None:
+        """The person this request is made for. It authorizes nothing."""
         return self._originator
 
     def marker(
@@ -227,7 +228,8 @@ class Announcer:
             uuids=uuids,
             source_uri=source_uri,
             renamed_from=renamed_from,
-            originator=self._originator,
+            # No door that files a marker is open to a permit, so a marker keeps the person alone.
+            originator=self._originator.person if self._originator is not None else None,
             event_time=datetime.now(UTC).isoformat(),
         )
 
@@ -845,7 +847,7 @@ def _marker_fields(marker: LineageMarker) -> EmitFields:
         uuids=marker.uuids,
         event_time=marker.event_time,
         renamed_from=fga_ids.canonical_object_id(marker.renamed_from) if marker.renamed_from is not None else None,
-        originator=marker.originator,
+        originator=Originator(person=marker.originator) if marker.originator is not None else None,
     )
 
 
@@ -1000,7 +1002,7 @@ async def get_announcer(
         resolver=resolver,
         control=control,
         lineage=app_wire(request, "lineage_emitter", LineageEmitter),
-        originator=originator_hint(request.headers.get("x-lance-originator")),
+        originator=request_originator(request),
         publisher=app_wire(request, "owed_publisher", OwedPublisher, none_is_off=True),
     )
 

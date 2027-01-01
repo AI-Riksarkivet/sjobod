@@ -58,9 +58,14 @@
               "minLength": 1
             },
             "originator": {
-              "description": "The person a service-authored run was done for, as a principal key.",
+              "description": "The person a service-authored run was done for, as a principal key. With a permit beside it, the person who gave that permit; without one, what the author's request claimed.",
               "type": "string",
               "minLength": 1
+            },
+            "permit": {
+              "description": "The id of the permit the author acted under, which the catalog held the write to.",
+              "type": "string",
+              "format": "uuid"
             }
           }
         }

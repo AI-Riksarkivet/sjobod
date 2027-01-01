@@ -12,9 +12,11 @@ from lance_namespace import InternalError, InvalidInputError, NamespaceNotFoundE
 from openfga_sdk import OpenFgaClient
 from pydantic import BaseModel, ConfigDict
 
+from catalog.api.authz import permitted
 from catalog.api.authz.context import AuthzContext, AuthzContextDep
 from catalog.api.authz.decisions import (
     record_undeclared,
+    refusal_of_absent,
     require_audited,
     require_rung,
     require_trashed,
@@ -30,6 +32,7 @@ from catalog.api.authz.rungs import (
     DECLARED_GRANTS_SUFFIX,
     FGA_TYPE,
     GRANT_SUFFIXES,
+    LISTING_SUFFIXES,
     REVOKE_SUFFIX,
     ROOT_READ_SUFFIXES,
     TRANSACTION_SUFFIXES,
@@ -42,11 +45,13 @@ from catalog.api.authz.rungs import (
 )
 from catalog.api.authz.write_doors import judge_write, write_door
 from catalog.api.dependencies import Resolver, ResolverDep
+from catalog.api.permit_gate import require_still_standing
 from catalog.api.route_path import route_path
 from catalog.api.security import Caller
 from catalog.core import write_judge
 from catalog.core.identifiers import parse_identifier, transaction_table
 from lakehouse.governed import fga_ids, fga_reads
+from lakehouse.governed.asker import Asker
 from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
 
 
@@ -75,13 +80,9 @@ async def authorize_transaction(client: OpenFgaClient, resolver: Resolver, segme
     relation = "can_get_metadata" if suffix == "describe" else "can_write_data"
     if suffix == "describe" and (dropped := await resolver.trashed_as_transaction(segments)):
         named = write_judge.Named(kind="table", segments=tuple(table), in_trash=True)
-        await require_trashed(
-            client, resolver, user=token.subject, relation=relation, named=named, label=fga_ids.canonical_object_id(segments), trashed=dropped
-        )
+        await require_trashed(client, resolver, user=token.asker, relation=relation, named=named, label=fga_ids.canonical_object_id(segments), trashed=dropped)
         return
-    await require_rung(
-        client, resolver, user=token.subject, rung=write_judge.Rung(relation=relation, on=write_judge.Named(kind="table", segments=tuple(table)))
-    )
+    await require_rung(client, resolver, user=token.asker, rung=write_judge.Rung(relation=relation, on=write_judge.Named(kind="table", segments=tuple(table))))
 
 
 async def _batch_body(request: Request) -> dict[str, object]:
@@ -113,7 +114,7 @@ def _batch_rungs(body: dict[str, object]) -> set[write_judge.Rung]:
     return rungs
 
 
-async def authorize_batch(request: Request, client: OpenFgaClient, resolver: Resolver, *, user: str) -> None:
+async def authorize_batch(request: Request, client: OpenFgaClient, resolver: Resolver, *, user: Asker) -> None:
     """Authorize a batch route, whose body names the tables, on every table it names.
 
     A declare asks `can_create_table` on the table's namespace, a deregister `can_deregister`, and everything else
@@ -128,12 +129,12 @@ async def authorize_batch(request: Request, client: OpenFgaClient, resolver: Res
     # One round trip per relation: the caller chooses how many tables it names, up to `MOST_TABLES_IN_A_BATCH`.
     for relation in sorted({rung.relation for rung in rungs}):
         asked = sorted((rung for rung in rungs if rung.relation == relation), key=rung_label)
-        objects = {rung_label(rung): await resolve_rung(resolver, rung) for rung in asked}
+        objects = {rung_label(rung): await resolve_rung(resolver, rung, user=user) for rung in asked}
         present = sorted({obj for obj in objects.values() if obj is not None})
         allowed = await fga_reads.batch_check(client, user=user, relation=relation, objects=present) if present else {}
         for label, obj in objects.items():
             granted = obj is not None and allowed.get(obj, False)
-            audit(AuditAction.AUTHZ, AuditOutcome.ALLOW if granted else AuditOutcome.DENY, relation=relation, subject=user, resource=obj or label)
+            audit(AuditAction.AUTHZ, AuditOutcome.ALLOW if granted else AuditOutcome.DENY, relation=relation, subject=user.subject, resource=obj or label)
             if not granted:
                 denied.append(label)
     if denied:
@@ -168,8 +169,10 @@ async def _decide(request: Request, context: AuthzContext, *, resolver: Resolver
 
     The write judge decides every write of a table or a view, where authorization is off too. OpenFGA decides the rest,
     and allows where authorization is off. The handler reads names through the same `resolver`, so it acts on the object
-    that was authorized.
+    that was authorized. The body has arrived by now, so a permit the caller acts under is read again, as the grants are read
+    first here.
     """
+    await require_still_standing(request, context.token)
     if (write := await write_door(request)) is not None:
         await judge_write(context, resolver=resolver, write=write)
         return
@@ -185,7 +188,7 @@ async def _decide(request: Request, context: AuthzContext, *, resolver: Resolver
 
     if object_id is None:
         if path.rstrip("/") in BATCH_PATHS:
-            await authorize_batch(request, client, resolver, user=context.token.subject)
+            await authorize_batch(request, client, resolver, user=context.token.asker)
         return
 
     resource = resource_for(path)
@@ -215,14 +218,18 @@ async def _decide_on_id(request: Request, context: AuthzContext, resolver: Resol
     path, resource, suffix, object_id, segments = door.path, door.resource, door.suffix, door.object_id, door.segments
     if suffix in CREATE_ON_PARENT_SUFFIXES.get(resource, frozenset()):
         if (parent := create_parent_rung(resource, segments, suffix=suffix)) is not None:
-            await require_rung(client, resolver, user=token.subject, rung=parent)
+            await require_rung(client, resolver, user=token.asker, rung=parent)
         return
 
     if resource == "transaction":
         if suffix not in TRANSACTION_SUFFIXES:
-            record_undeclared(path, "transaction", suffix, user=token.subject, obj=fga_ids.addressed_object("transaction", segments))
+            record_undeclared(path, "transaction", suffix, user=token.asker, obj=fga_ids.addressed_object("transaction", segments))
             raise undeclared_door("transaction", suffix)
         await authorize_transaction(client, resolver, segments, suffix=suffix, token=token)
+        return
+
+    lists = resource == "namespace" and suffix in LISTING_SUFFIXES
+    if lists and (permit := token.asker.permit) is not None and await permitted.admits(client, resolver, user=token.asker, permit=permit, segments=segments):
         return
 
     # The Lance Namespace spec writes the root namespace as the delimiter alone, which parses to no segments. No OpenFGA
@@ -232,6 +239,9 @@ async def _decide_on_id(request: Request, context: AuthzContext, resolver: Resol
         if resource != "namespace":
             raise InvalidInputError(f"{resource} id is empty: {object_id!r} names no {resource}")
         if suffix in ROOT_READ_SUFFIXES:
+            # The root has no uuid, so no permit covers it, and it would pass with no question asked.
+            if token.asker.permit is not None:
+                raise refusal_of_absent(user=token.asker, relation=action_relation("namespace", suffix, method=request.method), label="namespace:$")
             return
         raise PermissionDeniedError(f"the root namespace names no object, so {suffix!r} cannot be authorized on it")
     await _decide_on_object(request, context, resolver, client=client, token=token, door=door)
@@ -242,16 +252,16 @@ async def _decide_on_object(request: Request, context: AuthzContext, resolver: R
     path, fga_type, suffix, segments = door.path, FGA_TYPE[door.resource], door.suffix, door.segments
     if suffix in GRANT_SUFFIXES:
         gate = authorize_revoke if suffix == REVOKE_SUFFIX else authorize_grant
-        await gate(request, client, resolver, context=context, user=token.subject, fga_type=fga_type, segments=segments)
+        await gate(request, client, resolver, context=context, user=token.asker, fga_type=fga_type, segments=segments)
         return
     # `action_relation` names relations the classification type does not define, which OpenFGA refuses and a gate answers as
     # a 503.
     if fga_type == "classification":
         obj = fga_ids.addressed_object(fga_type, segments)
         if suffix != "access/my-permissions":
-            record_undeclared(path, fga_type, suffix, user=token.subject, obj=obj)
+            record_undeclared(path, fga_type, suffix, user=token.asker, obj=obj)
             raise undeclared_door(fga_type, suffix)
-        await require_audited(client, user=token.subject, relation="can_get_metadata", obj=obj)
+        await require_audited(client, user=token.asker, relation="can_get_metadata", obj=obj)
         return
     # The declaring identity holds no rung on a tenant's object; it may read the grants it made there.
     if suffix == DECLARED_GRANTS_SUFFIX and await admit_the_declaring_identity(request, context, fga_type=fga_type, segments=segments):
@@ -259,7 +269,7 @@ async def _decide_on_object(request: Request, context: AuthzContext, resolver: R
     try:
         relation = action_relation(fga_type, suffix, method=request.method)
     except InternalError:
-        record_undeclared(path, fga_type, suffix, user=token.subject, obj=fga_ids.addressed_object(fga_type, segments))
+        record_undeclared(path, fga_type, suffix, user=token.asker, obj=fga_ids.addressed_object(fga_type, segments))
         raise
     rung = rung_on(relation, fga_type, segments, suffix=suffix)
     skips = fga_type == "namespace" and suffix == "drop" and await skips_what_is_absent(request)
@@ -267,7 +277,7 @@ async def _decide_on_object(request: Request, context: AuthzContext, resolver: R
     offers = fga_type == "table" and suffix == "describe" and context.settings.vending_mode != "mode_b" and not await declines_credentials(request)
     beside = VEND_TIER_RUNGS["write"] if offers else None
     try:
-        await require_rung(client, resolver, user=token.subject, rung=rung, absent_succeeds=skips, beside=beside)
+        await require_rung(client, resolver, user=token.asker, rung=rung, absent_succeeds=skips, beside=beside)
     except NamespaceNotFoundError:
         if not skips:
             raise

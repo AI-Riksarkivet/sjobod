@@ -17,7 +17,8 @@ top bar holds only the sidebar's toggle, the breadcrumb (the route's own path, `
 `AppShell`'s `pages`; a group such as Estate is plain text), Jump to a table (`#lib/search/TablePalette.svelte`, the
 design system's command palette through `AppShell`'s `headerActions`, also on ⌘K / Ctrl+K: it searches the catalog's
 `GET /management/v1/tables?q=` once typing settles and each row is a link to the table's page under the open project, and more than 20 matches are said),
-the bell and the account menu. A row the caller may not
+the bell and the account menu, which also links the pages about the signed-in person themselves (`OWN` in `#lib/nav.ts`, My
+permits): they are no project's and not the estate's, so the sidebar has no row for them. A row the caller may not
 open (the Estate rows for anyone but an estate admin) renders DISABLED
 with a plain-words reason ("Only estate admins can open this.", or the sign-in reason when `me` is unresolved), printed
 once under its group and set as each row's `aria-describedby`, so a keyboard reaches it too (the icon rail's

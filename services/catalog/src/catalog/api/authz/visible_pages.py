@@ -57,7 +57,7 @@ async def seen_by(
     """
     if authz is None:
         return None
-    held = await fga_reads.whole_object_list(authz.client, user=authz.subject, relation=relation, object_type=object_type)
+    held = await fga_reads.whole_object_list(authz.client, user=authz.asker, relation=relation, object_type=object_type)
     return None if held is None else frozenset(held)
 
 
@@ -80,9 +80,12 @@ async def authorized_names(
     after: str | None,
     limit: int,
     among: Container[str] | None = None,
+    above: Sequence[str] = (),
     kept: Kept[Sequence[str]] | None = None,
 ) -> tuple[list[str], str | None]:
     """`judged_rows` over names, each with the segments of the object it names, on `LISTING_RELATION`.
+
+    `above` holds the objects every one of them lies beneath, outermost first.
 
     A name with no recorded uuid can hold no grant, so it is left out for every caller. With authorization off every name
     `kept` keeps, asked by its segments, is answered and none is resolved to its uuid.
@@ -100,6 +103,7 @@ async def authorized_names(
         fetch=keyed,
         objects_of=resolved,
         among=among,
+        above=(lambda _: above) if above else None,
         kept=None if kept is None else lambda named: kept(named[1]),
         after=after,
         limit=limit,
@@ -143,6 +147,7 @@ async def judged_rows[K, T](
     fetch: Callable[[K | None, int], Awaitable[Sequence[tuple[K, T]]]],
     objects_of: Callable[[Sequence[T]], Awaitable[Sequence[str | None]]],
     among: Container[str] | None = None,
+    above: Callable[[T], Sequence[str]] | None = None,
     kept: Kept[T] | None = None,
     after: K | None,
     limit: int,
@@ -158,6 +163,7 @@ async def judged_rows[K, T](
         fetch: Reads up to the number of candidates asked for after a key, in the listing's order.
         objects_of: The object each item of a batch is judged on; `None` leaves the item out.
         among: Every object the caller holds `relation` on (`seen_by`), which then decides. `None` checks each object.
+        above: The objects an item lies beneath, outermost first. Without it a permit reaches only what it names itself.
         kept: The listing's own filter on the items the caller may see. `None` keeps them all.
         after: The key to resume after.
         limit: The most items to answer.
@@ -177,7 +183,11 @@ async def judged_rows[K, T](
         fetched = await fetch(cursor, size + 1)
         batch, more = fetched[:size], len(fetched) > size
         items = [item for _, item in batch]
-        shown = await seen_among(authz, relation, await objects_of(items) if items else [], among=among, lists=lists)
+        judged_on = await objects_of(items) if items else []
+        asked = authz
+        if authz is not None and above is not None:
+            asked = authz.reaching(*([*above(item), obj] for item, obj in zip(items, judged_on, strict=True) if obj is not None))
+        shown = await seen_among(asked, relation, judged_on, among=among, lists=lists)
         if kept is not None:
             answers = iter(await asyncio.gather(*(kept(item) for item, seen in zip(items, shown, strict=True) if seen)))
             shown = [seen and next(answers) for seen in shown]

@@ -205,6 +205,14 @@ from the release's own accounts each machine role on the root git stopped declar
 made at a door is never taken. The estate's administrator moves only once the successor holds both rungs. A file that
 cannot be read as a declaration converges nothing and releases nothing.
 
+**Accounts held to a permit.** `auth.permitOnly` lists machine accounts that act only under a
+[permit](getting-started/agents.md) (ADR 0244). The
+catalog refuses every request of such an account that presents none with 403, whatever it was granted. Only the
+doors that read, insert and merge-insert accept a permit, so an account named there can make no table, change no schema
+and drop nothing. The list is in the same file and is read at each request of a machine account, so a change holds once
+the kubelet has refreshed the file, with no restart. While the file cannot be read, every machine account is answered 503, maintenance's and the
+operator's among them, and the catalog logs `declaration_unreadable`; people are not affected.
+
 **The tenants, as resources.** Projects, warehouses, a project's roles and grants on a project, warehouse or namespace
 are lakehouse resources (`sjobod.dev/v1alpha1`: `LakehouseProject`, `LakehouseWarehouse`, `LakehouseRole`,
 `LakehouseGrant`), applied to the namespaces the Sjöbod operator watches. The operator is its own release
@@ -877,7 +885,7 @@ Size the server's connection limit for the sum of:
 - `postgres.catalog.pool.size` connections a catalog replica (6), `postgres.catalog.pool.rowsSize` a rows replica (5)
   and `postgres.catalog.pool.maintenanceSize` a maintenance replica (1);
 - a readiness login of each pod;
-- one for each catalog timer whose tick a replica runs (nine at most, each held while its tick runs: the timer's session
+- one for each catalog timer whose tick a replica runs (ten at most, each held while its tick runs: the timer's session
   lock, `<application name>-lock` in `pg_stat_activity`);
 - one for each running migration Job.
 

@@ -1,6 +1,8 @@
 """The storage credential the Lance Namespace's own doors answer beside a table, as the caller's permissions allow."""
 
 import logging
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
 from functools import partial
 
 from fastapi.concurrency import run_in_threadpool
@@ -9,6 +11,7 @@ from lance_namespace import LanceNamespace, LanceNamespaceError, PermissionDenie
 from catalog.api.authz import write_doors
 from catalog.api.authz.context import AuthzContext
 from catalog.api.dependencies import Resolver
+from catalog.api.permit_standing import read_standing
 from catalog.core.base_judge import BaseJudge
 from catalog.core.config import Settings
 from catalog.core.vending import (
@@ -16,6 +19,7 @@ from catalog.core.vending import (
     ModeBVendor,
     Tier,
     VendableBases,
+    VendedSession,
     dataset_facts,
     require_vendable_bases,
     role_session_name,
@@ -23,9 +27,12 @@ from catalog.core.vending import (
     vend_or_refuse,
 )
 from lakehouse.governed import fga_ids
+from lakehouse.governed.asker import PresentedPermit
 from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
 from lakehouse.governed.door_caller import caller_subject
+from lakehouse.governed.fga_reads import Lack
 from lakehouse.storage.options import StorageOptions
+from lakehouse.storage.store_session import SHORTEST_SESSION_SECONDS
 
 
 log = logging.getLogger(__name__)
@@ -60,53 +67,85 @@ async def vend_on_spec_door(
     for (`asked` is false), a refusal or a failure is logged and `None` returned, so that a metadata read does not fail
     with the object store.
 
+    The store knows nothing of a permit, and a credential it gave cannot be taken back. So one given under a permit only
+    reads, lasts the shortest time a store gives one for, and is withheld where it would outlive the permit and where the
+    permit ended while the table was opened.
+
     Raises:
-        PermissionDeniedError: The caller asked, and may not read the table's data.
+        PermissionDeniedError: The caller asked, and may not read the table's data, or its permit ended or ends too soon.
         LanceNamespaceError: The caller asked, and the credential was refused or could not be issued.
     """
+    permit = None if context.token is None else context.token.asker.permit
     try:
         bases = await run_in_threadpool(_vendable_bases, location, context.settings, so, judge=judge)
         if bases is None or isinstance(vendor, ModeBVendor):
             return None
         tier = await write_doors.spec_vend_tier(context, resolver=resolver, ns=ns, segments=segments, table_uuid=table_uuid, door=door)
         subject, resource = caller_subject(context.token), fga_ids.table_object(table_uuid)
-        if tier is None:
+        if tier is None or isinstance(tier, Lack):
             if asked:
                 name = fga_ids.canonical_object_id(segments)
-                audit(AuditAction.AUTHZ, AuditOutcome.DENY, relation="can_read_data", subject=subject, resource=resource, table=name)
+                lack = {} if tier is None else {"reason": tier.value}
+                audit(AuditAction.AUTHZ, AuditOutcome.DENY, relation="can_read_data", subject=subject, resource=resource, table=name, **lack)
                 raise PermissionDeniedError(f"can_read_data required on table:{name} to vend credentials")
             return None
-        options = await run_in_threadpool(partial(_mint, location, tier=tier, bases=bases, vendor=vendor, session_name=role_session_name(subject)))
+        mint = partial(_mint, location, tier=tier, bases=bases, vendor=vendor, session_name=role_session_name(subject))
+        if permit is None:
+            vended = await run_in_threadpool(mint)
+        else:
+            # Opening the dataset took a while, and the store would honour the credential after the permit ended.
+            await read_standing(await resolver.database(), permit.id, account=subject)
+            vended = await _mint_within(permit, mint)
+        if vended is None and permit is not None and asked:
+            audit(AuditAction.AUTHZ, AuditOutcome.DENY, relation="can_read_data", subject=subject, resource=resource, reason="permit_ends_too_soon")
+            raise PermissionDeniedError("the permit has less time left than a storage credential lasts")
     except LanceNamespaceError:
         if asked:
             raise
         log.warning("spec_vend_skipped", extra={"door": door, "table": "/".join(segments)}, exc_info=True)
         return None
-    if options is not None:
-        audit(AuditAction.VEND_CREDENTIALS, AuditOutcome.SUCCESS, subject=subject, resource=resource, tier=tier, door=door)
-    return options
+    if vended is None:
+        return None
+    audit(AuditAction.VEND_CREDENTIALS, AuditOutcome.SUCCESS, subject=subject, resource=resource, tier=tier, door=door)
+    # The secrets leave the catalog in this answer and nowhere else. Lance clients look for the expiry among the options.
+    return {**vended.as_storage_options().in_clear(), "expires_at_millis": str(vended.expires_at_millis)}
+
+
+async def _mint_within(permit: PresentedPermit, mint: Callable[..., VendedSession | None]) -> VendedSession | None:
+    """A new credential of the shortest life, or `None` where it would outlive `permit` by this pod's clock or by the store's."""
+    if datetime.now(UTC) + timedelta(seconds=SHORTEST_SESSION_SECONDS) > permit.ends_at:
+        return None
+    vended = await run_in_threadpool(mint, seconds=SHORTEST_SESSION_SECONDS)
+    if vended is None or vended.expires_at_millis > permit.ends_at.timestamp() * 1000:
+        return None
+    return vended
 
 
 def _vendable_bases(location: str, settings: Settings, so: StorageOptions, *, judge: BaseJudge) -> VendableBases | None:
     """The storage locations a credential for the table grants, or `None` where only the catalog may read it.
 
-    That is so for a table with a classified column, which no storage grant can leave out since any file may hold it, and
-    for one with an approved location that a storage policy cannot name.
+    That is so for a table with a classified column, which no storage grant can leave out since any file may hold it, for
+    one that reads another table's files, as a clone does, and for one with an approved location that a storage policy
+    cannot name.
 
     Raises:
         InvalidTableStateError: The table names a location the catalog did not approve.
     """
     facts = dataset_facts(location, so)
     bases = require_vendable_bases(location, facts, judge)
-    if facts.classified or unsanctioned_bases(location, bases.bases, settings.multibase_data_base_list):
+    if facts.classified or bases.reads_another_table or unsanctioned_bases(location, bases.bases, settings.multibase_data_base_list):
         return None
     return bases
 
 
-def _mint(location: str, *, tier: Tier, bases: VendableBases, vendor: CredentialVendor, session_name: str) -> dict[str, str] | None:
-    """The storage options of a new credential, with `expires_at_millis` among them, where Lance clients look for it."""
-    vended = vend_or_refuse(vendor, table_location=location, tier=tier, session_name=session_name, bases=bases.bases, data_directories=bases.data_directories)
-    if vended is None:
-        return None
-    # The secrets leave the catalog in this answer and nowhere else.
-    return {**vended.as_storage_options().in_clear(), "expires_at_millis": str(vended.expires_at_millis)}
+def _mint(location: str, *, tier: Tier, bases: VendableBases, vendor: CredentialVendor, session_name: str, seconds: int | None = None) -> VendedSession | None:
+    """A new credential, which lasts `seconds` or as long as the catalog is set to give one."""
+    return vend_or_refuse(
+        vendor,
+        table_location=location,
+        tier=tier,
+        session_name=session_name,
+        bases=bases.bases,
+        data_directories=bases.data_directories,
+        seconds=seconds,
+    )

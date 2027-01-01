@@ -8,7 +8,7 @@ from functools import partial
 from typing import Annotated, Final, cast
 from uuid import UUID
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
 from fastapi.concurrency import run_in_threadpool
 from lance_namespace import (
     BatchCommitTablesRequest,
@@ -42,6 +42,7 @@ from catalog.api.dependencies import (
     StorageOptionsDep,
 )
 from catalog.api.pagination import ListLimit, paginate_versions
+from catalog.api.permit_gate import document_the_header
 from catalog.api.security import CurrentToken
 from catalog.core import run_context, version_retention
 from catalog.core.identifiers import parse_identifier, reconcile_body_id
@@ -102,6 +103,9 @@ class HistoryRow(BaseModel):
     data_change: bool | None = None
     #: The verified caller; absent when the catalog did not record the commit.
     author: str | None = None
+    #: The person for whom the author wrote, and the permit that person gave it; both absent when it wrote under none.
+    person: str | None = None
+    permit: UUID | None = None
     #: The run as the writer named it; absent when it named none.
     run_id: UUID | None = None
     job_namespace: str | None = None
@@ -161,7 +165,7 @@ async def get_table_history(
         if (who := recorded.get(int(row["version"]))) is not None:
             row.update(who.model_dump(exclude_none=True))
     if client is not None and token is not None and (uuid := table.resolved.uuid) is not None:
-        reads = await decisions.check_recording_outage(client, user=token.subject, relation="can_read_data", obj=fga_ids.table_object(uuid))
+        reads = await decisions.check_recording_outage(client, user=token.asker, relation="can_read_data", obj=fga_ids.table_object(uuid))
         if not reads:
             for row in rows:
                 row.pop("predicate", None)
@@ -208,7 +212,7 @@ def batch_commit_tables(body: BatchCommitTablesRequest) -> BatchCommitTablesResp
     raise _batches_are_not_judged("BatchCommitTables")
 
 
-@spec_router.post("/{id}/version/list", response_model_exclude_none=True)
+@spec_router.post("/{id}/version/list", response_model_exclude_none=True, dependencies=[Depends(document_the_header)])
 def list_table_versions(
     *,
     id: str,
@@ -440,7 +444,7 @@ async def _finalize_the_judged_version(
     return response
 
 
-@spec_router.post("/{id}/version/describe", response_model_exclude_none=True)
+@spec_router.post("/{id}/version/describe", response_model_exclude_none=True, dependencies=[Depends(document_the_header)])
 def describe_table_version(
     *,
     id: str,

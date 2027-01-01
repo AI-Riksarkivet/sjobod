@@ -4,19 +4,22 @@
 	import { Button } from '@ui-kit/core/button';
 	import { appearance } from '@ui-kit/core/appearance';
 	import { Sun, Moon, LogIn, LogOut } from '@lucide/svelte';
-	import type { NavUser } from './nav-config.ts';
+	import type { NavUser, PageNavLeaf } from './nav-config.ts';
 
-	// The account menu: who is signed in, the theme, and sign in or sign out. Signing out is a callback and has no
+	// The account menu: who is signed in, the pages that are theirs alone, the theme, and sign in or sign out. Signing out is a callback and has no
 	// address, so that no link from elsewhere can sign somebody out.
 	let {
 		user = null,
 		authEnabled = false,
 		pathname = '',
+		own = [],
 		onsignout,
 	}: {
 		user?: NavUser | null;
 		authEnabled?: boolean;
 		pathname?: string;
+		/** The pages about the signed-in person themselves. */
+		own?: readonly PageNavLeaf[];
 		onsignout?: (() => void) | undefined;
 	} = $props();
 
@@ -54,6 +57,19 @@
 			</div>
 		</DropdownMenu.Label>
 		<DropdownMenu.Separator />
+		{#if signedIn}
+			{#each own as leaf (leaf.href)}
+				{const Icon = $derived(leaf.icon)}
+				<DropdownMenu.Item>
+					{#snippet child({ props })}
+						<a {...props} href={leaf.href} aria-current={leaf.match(pathname) ? 'page' : undefined}>
+							<Icon class="size-4" />
+							{leaf.title}
+						</a>
+					{/snippet}
+				</DropdownMenu.Item>
+			{/each}
+		{/if}
 		<DropdownMenu.Item onclick={() => appearance.set({ mode: appearance.dark ? 'light' : 'dark' })}>
 			<Sun class="size-4 dark:hidden" />
 			<Moon class="hidden size-4 dark:block" />

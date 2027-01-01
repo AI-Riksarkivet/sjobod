@@ -19,6 +19,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, insert
 from sqlmodel import Field, SQLModel, col, delete, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from catalog.core.run_context import Originator
 from lakehouse.database import SCHEMA
 from lakehouse.naming import is_canonical_uuid
 from lakehouse.records.committed_files import CommittedFileRow
@@ -72,7 +73,9 @@ class CommitAuthorRow(SQLModel, table=True):
     author: str = Field(sa_column=Column(Text, nullable=False))
     manifest: str | None = Field(default=None, sa_column=Column(Text(collation="C"), nullable=True))
     recorded_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=False, server_default=func.clock_timestamp()))
+    #: The person the author acted for: the one who gave `permit`, or without a permit the one the request claimed.
     originator: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    permit: uuid.UUID | None = Field(default=None, sa_column=Column(Uuid, nullable=True))
 
 
 class CommitPendingRow(SQLModel, table=True):
@@ -111,13 +114,12 @@ class AuthorRecordedError(Exception):
 
 
 class CommitCaller(BaseModel):
-    """The caller one commit was authorized for, and the person that caller's request named."""
+    """The caller one commit was authorized for, and the person that caller acted for."""
 
     model_config = ConfigDict(frozen=True)
 
     author: str
-    #: The person the `x-lance-originator` header named. It says whom to tell and authorizes nothing.
-    originator: str | None = None
+    originator: Originator | None = None
 
 
 class CommitAuthor(CommitCaller):
@@ -169,7 +171,15 @@ async def _require_standing(session: AsyncSession, table_uuid: str) -> uuid.UUID
 
 
 async def record_author(
-    session: AsyncSession, table_uuid: str, *, transaction_uuid: str, version: int, ref: str, author: str, manifest: str | None, originator: str | None = None
+    session: AsyncSession,
+    table_uuid: str,
+    *,
+    transaction_uuid: str,
+    version: int,
+    ref: str,
+    author: str,
+    manifest: str | None,
+    originator: Originator | None = None,
 ) -> bool:
     """Record whom a commit was authorized for; whether this call created the row.
 
@@ -184,7 +194,16 @@ async def record_author(
     table = await _require_standing(session, table_uuid)
     statement = (
         insert(CommitAuthorRow)
-        .values(table_uuid=table, transaction_uuid=transaction, version=version, ref=ref, author=author, manifest=manifest, originator=originator)
+        .values(
+            table_uuid=table,
+            transaction_uuid=transaction,
+            version=version,
+            ref=ref,
+            author=author,
+            manifest=manifest,
+            originator=originator.person if originator is not None else None,
+            permit=originator.permit if originator is not None else None,
+        )
         .on_conflict_do_nothing(index_elements=["table_uuid", "transaction_uuid", "version"])
         .returning(col(CommitAuthorRow.version))
     )
@@ -223,7 +242,7 @@ async def recorded(session: AsyncSession, table_uuid: str, *, transaction_uuid: 
         return None
     return CommitAuthor(
         author=found.author,
-        originator=found.originator,
+        originator=Originator(person=found.originator, permit=found.permit) if found.originator is not None else None,
         transaction_uuid=transaction_uuid,
         ref=found.ref,
         version=found.version,

@@ -146,9 +146,9 @@ _CATALOG_TIMERS: Final[dict[str, Callable[[Any], dict[str, Any]]]] = {}
 
 
 def _without_the_relay(settings: Any) -> dict[str, Any]:  # noqa: ANN401 — the catalog's Settings and its timers
-    from catalog.api.timers import EVENTS_RELAY_TIMER, IDEMPOTENCY_EXPIRY_TIMER, OWED_STEPS_TIMER
+    from catalog.api.timers import EVENTS_RELAY_TIMER, IDEMPOTENCY_EXPIRY_TIMER, OWED_STEPS_TIMER, PERMIT_EXPIRY_TIMER
 
-    ticked_by_the_test = {EVENTS_RELAY_TIMER, OWED_STEPS_TIMER, IDEMPOTENCY_EXPIRY_TIMER}
+    ticked_by_the_test = {EVENTS_RELAY_TIMER, OWED_STEPS_TIMER, IDEMPOTENCY_EXPIRY_TIMER, PERMIT_EXPIRY_TIMER}
     return {name: timer for name, timer in _CATALOG_TIMERS["catalog"](settings).items() if name not in ticked_by_the_test}
 
 

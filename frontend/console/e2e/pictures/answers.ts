@@ -21,6 +21,7 @@ import {
 	DROPPED,
 	INGEST,
 	NAMESPACES,
+	PERMITS,
 	namespaceObject,
 	PROJECT,
 	TABLES,
@@ -448,6 +449,7 @@ const access: Answers = {
 };
 
 export const ANSWERS: Answers = {
+	'GET /management/v1/permits': { permits: PERMITS, page_token: null },
 	...estate,
 	...access,
 	...Object.assign({}, ...everyTable.map(tableAnswers)),

@@ -161,6 +161,9 @@ Bun.serve({
 		if (commitsOf !== undefined && req.method === 'GET') {
 			return json({ project: commitsOf, commits: [], complete: true, page_token: null });
 		}
+		if (url.pathname === '/management/v1/permits' && req.method === 'GET') {
+			return json({ permits: [], page_token: null });
+		}
 		// No commits. A test that shows some answers this path with `page.route`.
 		if (url.pathname === '/management/v1/commit-events' && req.method === 'GET') {
 			return json({ events: [], cursor: 0, reset: false });

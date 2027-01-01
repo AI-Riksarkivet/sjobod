@@ -53,6 +53,8 @@ export type Change = {
 	moment: string;
 	kind: Kind;
 	actor: Actor;
+	/** The key of the person whose permit the actor acted under. */
+	person: string | null;
 	/** Changes with the same `act`, by one actor in one place, may be one line. */
 	act: string;
 	/** What was done, up to the object: `created`. */
@@ -218,6 +220,8 @@ const WORDINGS = {
 		did: 'set a date to delete the tags and branches that still hold erased rows of',
 	},
 	principal_deleted: role('took'),
+	permit_made: role('gave a permit to'),
+	permit_ended: role('ended a permit of'),
 	role_created: role('created'),
 	role_updated: role('changed the description of'),
 	role_deleted: { ...role('deleted'), ends: true },
@@ -394,6 +398,7 @@ const actorOf = (actor: string | null): Actor =>
 	actor === null || actor === 'system:declaration' ? 'catalog' : { key: principalKey(actor) };
 
 const EMPTY = {
+	person: null,
 	join: null,
 	detail: [],
 	tail: '',
@@ -438,6 +443,11 @@ export function changeOf(e: ControlEvent): Change {
 	if (e.action === 'principal_deleted') {
 		const person = thing('person', e.object_id, principalKey(e.object_id));
 		return { ...said, of: person, the: false, join: 'off', within: ESTATE };
+	}
+	if (e.action === 'permit_made' || e.action === 'permit_ended') {
+		const account = text(e.extra['account']);
+		const given = thing('person', account === null ? e.object_id : `user:${account}`, account);
+		return { ...said, of: given, the: false, join: null, within: null };
 	}
 	if (part !== undefined) {
 		const name = text(e.extra[part.kind]);
@@ -534,6 +544,7 @@ export function changeOfCommit(c: Written): Change {
 		moment: c.committed_at,
 		kind: 'write',
 		actor: c.author ? { key: principalKey(c.author) } : 'unknown',
+		person: c.person ? principalKey(c.person) : null,
 		of,
 		told: `${c.operation} ${of.ref}`,
 	} as const;

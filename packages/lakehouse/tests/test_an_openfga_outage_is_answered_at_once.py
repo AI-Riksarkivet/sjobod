@@ -11,6 +11,7 @@ from lance_namespace import ServiceUnavailableError
 from openfga_sdk import OpenFgaClient
 
 from lakehouse.governed import fga_provision, fga_reads, fga_resilience
+from lakehouse.governed.asker import Asker
 
 
 class _OpenFga:
@@ -33,7 +34,7 @@ _NO_WAIT = fga_resilience.RetryPolicy(attempts=_ATTEMPTS, backoff_seconds=0.0, m
 
 
 async def _ask(client: OpenFgaClient) -> bool:
-    return await fga_reads.check(client, user="dex~alice", relation="can_read", obj="table:t", retry=_NO_WAIT)
+    return await fga_reads.check(client, user=Asker(subject="dex~alice"), relation="can_read", obj="table:t", retry=_NO_WAIT)
 
 
 async def _answer(client: OpenFgaClient) -> bool | str:

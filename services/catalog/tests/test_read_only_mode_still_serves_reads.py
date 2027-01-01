@@ -108,4 +108,5 @@ def test_every_catalog_timer_is_held_through_the_window(monkeypatch: pytest.Monk
         turns = {name: client.portal.call(timer.turn).outcome for name, timer in timers.items()}
 
     assert turns == dict.fromkeys(turns, Outcome.HELD)
-    assert len(turns) == len(TIMER_PERIODS)
+    # The permits' timer has a fixed period, and no setting.
+    assert len(turns) == len(TIMER_PERIODS) + 1

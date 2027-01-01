@@ -68,8 +68,8 @@ add that reuses the field id, both landing between that look and Lance's put, st
 
 Every commit of an operation the doors announce records the caller it was authorized for (ADR 0187), as a row of
 `sjobod.commit_authors` keyed by the table's uuid, the transaction's uuid and the version
-(`catalog.services.commit_rows`, revisions 0037 and 0044; the key is the create-if-absent). The row keeps the person
-the request named (`x-lance-originator`), so an announcement made again names them too, and the ref's key (`ref_key`:
+(`catalog.services.commit_rows`, revisions 0037, 0044 and 0052; the key is the create-if-absent). The row keeps the person
+the request was made for (`originator`) and the permit that proves it (`permit`, null for a claim), so an announcement made again names them too, and the ref's key (`ref_key`:
 the branch and its incarnation, `""` for main), so a version put past every door under another commit's transaction
 uuid (pylance 13.0.0 commits any uuid it is given, measured) matches no record; a record written before its finalize
 also names the SHA-256 of the manifest the catalog judged, which the backend lands unchanged (measured), and the

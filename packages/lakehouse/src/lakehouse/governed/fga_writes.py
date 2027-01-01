@@ -69,10 +69,19 @@ TupleOrigin = Literal[
 ]
 
 
+def audited_end(t: ClientTuple) -> str | None:
+    """When a grant ends, as an audit row names it, or `None` for one with no limit."""
+    end = fga_reads.end_of(t)
+    return None if end is None else end.isoformat()
+
+
 def _audit_tuples(action: AuditAction, tuples: list[ClientTuple], actor: str, *, origin: TupleOrigin, **extra: str) -> None:
     """Write an audit row for each tuple that OpenFGA confirmed. A row about anything else must say so in `extra`."""
     for t in tuples:
-        audit(action, AuditOutcome.SUCCESS, subject=actor, resource=t.object, grantee=t.user, relation=t.relation, origin=origin, **extra)
+        # OpenFGA deletes by user, relation and object alone, so the limit on a tuple a caller named may not be the stored one.
+        known = action is AuditAction.ACCESS_TUPLE_WRITE or isinstance(t, fga_reads.StoredTuple)
+        ends_at = audited_end(t) if known else None
+        audit(action, AuditOutcome.SUCCESS, subject=actor, resource=t.object, grantee=t.user, relation=t.relation, origin=origin, ends_at=ends_at, **extra)
 
 
 async def write_tuples(

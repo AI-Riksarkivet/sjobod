@@ -16,6 +16,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    SmallInteger,
     Text,
     UniqueConstraint,
     Uuid,
@@ -26,6 +27,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlmodel import Field, SQLModel
 
 from lakehouse.database import SCHEMA
+from lakehouse.governed.asker import PermitRung
 
 
 __all__ = [
@@ -41,6 +43,10 @@ __all__ = [
     "IdempotencyState",
     "LabelDefinitionRow",
     "LabelRow",
+    "PermitEnding",
+    "PermitKind",
+    "PermitObjectRow",
+    "PermitRow",
     "PrincipalProfileRow",
     "PrincipalRow",
     "ProvenanceRow",
@@ -80,6 +86,56 @@ class PrincipalProfileRow(SQLModel, table=True):
     kind: Literal["person", "machine"] = Field(sa_column=Column(Text, nullable=False))
     first_seen: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False, server_default=func.now()))
     last_seen: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False, server_default=func.now()))
+
+
+#: What a permit can cover, and what ended one. The tables' CHECKs name the same.
+type PermitKind = Literal["table", "namespace"]
+type PermitEnding = Literal["person", "administrator", "offboarding"]
+
+
+class PermitRow(SQLModel, table=True):
+    """A permit a person gave a machine account. Only its ending is written after it is made."""
+
+    __tablename__ = "permits"
+    __table_args__ = (
+        Index("permits_listing", "made_at", "id"),
+        Index("permits_by_person", "person", "made_at", "id"),
+        Index("permits_open_by_person", "person", "ends_at", postgresql_where=text("ended_at IS NULL")),
+        Index("permits_open_by_account", "account", "ends_at", postgresql_where=text("ended_at IS NULL")),
+        {"schema": SCHEMA},
+    )
+
+    id: uuid.UUID = Field(sa_column=Column(Uuid, primary_key=True))
+    person: str = Field(sa_column=Column(Text(collation="C"), nullable=False))
+    account: str = Field(sa_column=Column(Text(collation="C"), nullable=False))
+    made_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
+    ends_at: datetime = Field(sa_column=Column(DateTime(timezone=True), nullable=False))
+    #: When somebody ended it. `None` for a permit that stands, and for one that ran out.
+    ended_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
+    ended_by: str | None = Field(default=None, sa_column=Column(Text(collation="C"), nullable=True))
+    ended_how: PermitEnding | None = Field(default=None, sa_column=Column(Text, nullable=True))
+
+
+class PermitObjectRow(SQLModel, table=True):
+    """One object a permit covers, by the uuid it keeps when it is renamed."""
+
+    __tablename__ = "permit_objects"
+    __table_args__ = (
+        UniqueConstraint("permit", "position", name="permit_objects_position"),
+        Index("permit_objects_by_project", "project", "permit"),
+        {"schema": SCHEMA},
+    )
+
+    permit: uuid.UUID = Field(sa_column=Column(Uuid, ForeignKey(f"{SCHEMA}.permits.id", ondelete="CASCADE"), primary_key=True))
+    object_uuid: uuid.UUID = Field(sa_column=Column(Uuid, primary_key=True))
+    position: int = Field(sa_column=Column(SmallInteger, nullable=False))
+    kind: PermitKind = Field(sa_column=Column(Text, nullable=False))
+    rung: PermitRung = Field(sa_column=Column(Text, nullable=False))
+    #: The object's name when the permit was made.
+    name: str = Field(sa_column=Column(Text(collation="C"), nullable=False))
+    #: The project of the object's warehouse, with the time it was created, since a deleted project's id can be taken again.
+    project: str | None = Field(default=None, sa_column=Column(Text(collation="C"), nullable=True))
+    project_created_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
 
 
 class RoleRow(SQLModel, table=True):
@@ -143,6 +199,7 @@ class ProvenanceRow(SQLModel, table=True):
     __table_args__ = (
         Index("provenance_by_table_recorded", "table_uuid", "recorded_at", postgresql_include=["ref", "incarnation", "version"]),
         Index("provenance_by_author", "author", "table_uuid", postgresql_where=text("author IS NOT NULL")),
+        Index("provenance_by_person", "person", "table_uuid", postgresql_where=text("person IS NOT NULL")),
         {"schema": SCHEMA},
     )
 
@@ -154,6 +211,10 @@ class ProvenanceRow(SQLModel, table=True):
     version: int = Field(sa_column=Column(BigInteger, primary_key=True))
     operation: str = Field(sa_column=Column(Text, nullable=False))
     author: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    #: The permit the author acted under, and the person who gave it: both or neither. A person a request only claimed to act
+    #: for is not kept.
+    person: str | None = Field(default=None, sa_column=Column(Text(collation="C"), nullable=True))
+    permit: uuid.UUID | None = Field(default=None, sa_column=Column(Uuid, nullable=True))
     run_id: uuid.UUID | None = Field(default=None, sa_column=Column(Uuid, nullable=True))
     job_namespace: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
     job: str | None = Field(default=None, sa_column=Column(Text, nullable=True))

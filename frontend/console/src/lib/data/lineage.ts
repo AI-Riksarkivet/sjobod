@@ -18,6 +18,8 @@ const LinkCommitSchema = mirrors<components['schemas']['LinkCommit']>()(
 		ref: v.optional(v.nullable(v.string())),
 		version: v.number(),
 		author: v.optional(v.nullable(v.string())),
+		/** Who gave the permit that the author wrote under. */
+		person: v.optional(v.nullable(v.string())),
 		committed_at: v.string(),
 		job_namespace: v.optional(v.nullable(v.string())),
 		job: v.optional(v.nullable(v.string())),
@@ -84,6 +86,8 @@ export type LineageJob = {
 	job: string | null;
 	namespace: string | null;
 	author: string | null;
+	/** Whose permit the author wrote under. */
+	person: string | null;
 	inputs: ReadonlySet<string>;
 	/** The newest commit on each table written, by the table's uuid. */
 	wrote: ReadonlyMap<string, LinkCommit>;
@@ -113,13 +117,15 @@ function jobsOf(links: readonly Link[]): LineageJob[] {
 		if (commit === null) continue;
 		const job = commit.job ?? null;
 		const author = commit.author ?? null;
+		const person = commit.person ?? null;
 		const namespace = commit.job_namespace ?? null;
-		const id = `${job === null ? `by ${author}` : `${namespace}/${job}`} into ${output}`;
+		const id = `${job === null ? `by ${author} for ${person}` : `${namespace}/${job}`} into ${output}`;
 		const entry = perTable.get(id) ?? {
 			id,
 			job,
 			namespace,
 			author,
+			person,
 			inputs: new Set(),
 			wrote: new Map(),
 		};
@@ -276,7 +282,8 @@ const isJobOf = (entry: LineageJob, commit: LinkCommit, output: string): boolean
 	entry.wrote.has(output) &&
 	entry.job === (commit.job ?? null) &&
 	entry.namespace === (commit.job_namespace ?? null) &&
-	(entry.job !== null || entry.author === (commit.author ?? null));
+	(entry.job !== null ||
+		(entry.author === (commit.author ?? null) && entry.person === (commit.person ?? null)));
 
 /** What the sentence above the graph says of the page's own table. */
 export type LineageSummary = {

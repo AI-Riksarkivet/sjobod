@@ -340,6 +340,10 @@ def test_a_registration_reaches_no_base_approved_for_another_warehouse(estate: _
         pytest.param({"LANCE_EXTERNAL_BLOB_BASES": '{"s3://ext/media/": []}'}, "name none", id="an-external-base-naming-no-warehouse"),
         # One table's directory could hold another table's, and the end of neither would empty it.
         pytest.param({"LANCE_MULTIBASE_DATA_BASES": "s3://ext/a%20b/in,s3://ext/a b"}, "may lie inside another", id="a-data-base-inside-another"),
+        # A credential for one table could then name another's files.
+        pytest.param(
+            {"LANCE_REST_ROOT": "s3://ext/a b/estate", "LANCE_MULTIBASE_DATA_BASES": "s3://ext/a%20b"}, "may hold the estate's root", id="over-the-root"
+        ),
     ],
 )
 def test_an_approved_base_is_refused_when_the_settings_are_read(approved: dict[str, str], refusal: str, monkeypatch: pytest.MonkeyPatch) -> None:

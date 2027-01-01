@@ -285,12 +285,14 @@ async def intend(session: AsyncSession, filing: UUID, events: Sequence[tuple[Owe
 async def mark_owed(session: AsyncSession, event_id: str, *, body: str | None = None) -> OwedEvent | None:
     """Mark the intended event `event_id` owed from now, replacing its body when `body` is given.
 
+    The relay sends it after every event owed before this call, those of the same transaction included.
+
     `None` when no intended row has the id: nothing was filed, or another door or the relay settled it.
     """
     owed = await session.exec(
         update(EventOwedRow)
         .where(col(EventOwedRow.event_id) == event_id, col(EventOwedRow.state) == "intended")
-        .values(state="owed", owed_at=func.now(), **({} if body is None else {"body": body}))
+        .values(state="owed", owed_at=func.now(), seq=literal_column("DEFAULT"), **({} if body is None else {"body": body}))
         .returning(col(EventOwedRow.event_id), col(EventOwedRow.topic), col(EventOwedRow.body))
     )
     row = owed.mappings().first()

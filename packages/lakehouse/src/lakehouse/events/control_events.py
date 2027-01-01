@@ -1,4 +1,4 @@
-"""The catalog's control event: a notice that a grant, project, warehouse, policy, namespace, table, role or label changed.
+"""The catalog's control event: a notice that a grant, project, warehouse, policy, namespace, table, permit, role or label changed.
 
 An event tells a consumer to read again. It is never the state itself, since one may be dropped, repeated or late.
 Clients read it by its published contract, `docs/COMMIT-EVENTS.md`.
@@ -62,6 +62,11 @@ type ControlAction = Literal[
     "erasure_release_scheduled",
     # `object_id` and `extra.subject` are the OpenFGA user removed. A notifier erases what it keeps for that person.
     "principal_deleted",
+    # `object_id` is `permit:<uuid>`, `extra.subject` the OpenFGA user who gave it and `extra.account` whom it is for. A
+    # made one holds `extra.ends_at`, and an ended one `extra.how`: `person`, `administrator` or `offboarding`. One that
+    # runs out is not announced.
+    "permit_made",
+    "permit_ended",
     # `object_id` is `role:<uuid>`; `extra` holds its `project` and `name`.
     "role_created",
     # Its description changed: `extra.before` and `extra.after`, each null for none.
@@ -81,7 +86,7 @@ type ControlAction = Literal[
 ]
 
 #: The kind of object the action is about.
-type ControlObjectType = Literal["project", "grant", "warehouse", "policy", "namespace", "table", "principal", "role", "label"]
+type ControlObjectType = Literal["project", "grant", "warehouse", "policy", "namespace", "table", "principal", "permit", "role", "label"]
 
 
 class CatalogControlEvent(BaseModel):
@@ -172,6 +177,8 @@ def control_signer_role(action: ControlAction) -> ControlSigner:
             | "table_tag_deleted"
             | "erasure_release_scheduled"
             | "principal_deleted"
+            | "permit_made"
+            | "permit_ended"
             | "role_created"
             | "role_updated"
             | "role_deleted"

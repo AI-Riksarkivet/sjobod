@@ -238,6 +238,16 @@ const PICTURES: readonly Picture[] = [
 		},
 	},
 	{
+		name: 'permits',
+		path: '/permits',
+		shows: async (_page, main) => {
+			await expect(
+				main.getByRole('list', { name: 'Active permits' }).getByRole('listitem'),
+			).toHaveCount(2);
+			await expect(main).toContainText('You ended it');
+		},
+	},
+	{
 		name: 'workbench',
 		path: `/workbench?table=${encodeURIComponent(TABLES.transcripts.id)}`,
 		shows: async (page) => {

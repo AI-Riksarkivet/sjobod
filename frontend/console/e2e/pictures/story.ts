@@ -1,6 +1,8 @@
 // What the pictures of the documentation show: one small estate in one week of December 2026. Every picture tells the
 // same story, so a number that stands on two pages is written here once.
 
+import type { components } from '../../src/lib/api/generated/catalog';
+
 /** When every picture is taken. */
 export const NOW = new Date('2026-12-17T18:05:00Z');
 
@@ -14,6 +16,7 @@ export const CAROL = 'dex~carol';
 export const INGEST = account('ingest');
 export const TRANSCRIBE = account('transcribe');
 const EMBED_TEXTS = account('embed-texts');
+const REPORTER = account('reporter');
 
 export const PEOPLE = { [ALICE]: 'Alice', [BOB]: 'Bob', [CAROL]: 'Carol' };
 
@@ -322,6 +325,36 @@ export const CONTRACT = {
 	},
 };
 
+const permit = (
+	n: number,
+	made_at: string,
+	ends_at: string,
+	objects: components['schemas']['PermitView']['objects'],
+	ended: components['schemas']['PermitView']['ended'] = null,
+): components['schemas']['PermitView'] => ({
+	id: `5d0e7c3a-91b4-4f26-8c1d-6a2f0b9e4c0${n}`,
+	person: ALICE,
+	account: n === 2 ? TRANSCRIBE : REPORTER,
+	state: ended ? 'ended' : Date.parse(ends_at) > NOW.getTime() ? 'standing' : 'expired',
+	made_at,
+	ends_at,
+	ended,
+	objects,
+	objects_not_shown: 0,
+});
+const onePermitted = (name: TableName, rung: 'reader' | 'writer') => ({
+	kind: 'table' as const,
+	uuid: TABLES[name].uuid,
+	name: TABLES[name].id,
+	rung,
+});
+const inNamespace = (name: NamespaceName, rung: 'describer' | 'reader' | 'writer') => ({
+	kind: 'namespace' as const,
+	uuid: NAMESPACE_UUIDS[name],
+	name: `${WAREHOUSE}$${name}`,
+	rung,
+});
+
 type Event = {
 	action: string;
 	object_type: string;
@@ -341,6 +374,21 @@ export type NamespaceName = keyof typeof NAMESPACE_UUIDS;
 export const NAMESPACES = Object.keys(NAMESPACE_UUIDS) as NamespaceName[];
 export const namespaceObject = (name: NamespaceName): string =>
 	`namespace:${NAMESPACE_UUIDS[name]}`;
+
+/** The permits that Alice gave, the latest first. */
+export const PERMITS = [
+	permit(1, at(17, '16:40'), '2026-12-18T00:40:00Z', [
+		inNamespace('images', 'reader'),
+		onePermitted('embeddings', 'writer'),
+	]),
+	permit(2, at(17, '15:10'), at(17, '19:10'), [onePermitted('transcripts', 'writer')]),
+	permit(3, at(16, '08:30'), at(16, '16:30'), [onePermitted('captions', 'reader')], {
+		at: at(16, '11:05'),
+		how: 'person',
+		by: ALICE,
+	}),
+	permit(4, at(15, '09:00'), at(15, '13:00'), [inNamespace('audio', 'describer')]),
+];
 
 const onTable = (name: TableName) => ({
 	object_type: 'table',

@@ -81,6 +81,7 @@ def lance_facet(
     branch_identifier: str | None = None,
     project: str | None = None,
     originator: str | None = None,
+    permit: str | None = None,
     uuids: DatasetUuids | None = None,
 ) -> SjobodLanceFacet:
     """A `sjobod_lance` facet carrying what its producer knows."""
@@ -93,6 +94,7 @@ def lance_facet(
         branch_identifier=branch_identifier,
         project=project,
         originator=originator,
+        permit=permit,
         table_uuid=uuids.table_uuid if uuids is not None and uuids.table_uuid else None,
         namespace_uuid=uuids.namespace_uuid if uuids is not None and uuids.namespace_uuid else None,
     )

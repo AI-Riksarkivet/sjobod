@@ -13,4 +13,6 @@ and no pod restarts.
 ## `declaration.json: {{ include "lance.declaration" . | quote }}`
 
 `admins` is `auth.bootstrapAdmin`, or empty when that names nobody. `roles` is what `lance.fgaEstateRoles` gives the
-release's own accounts, the operator's `operator` role among them when `operator.enabled` is set.
+release's own accounts, the operator's `operator` role among them when `operator.enabled` is set. `permit_only` is
+`auth.permitOnly`. It is left out when that list is empty, because an image that does not know the key refuses a
+declaration that carries it.

@@ -7,6 +7,7 @@ import hmac
 import secrets
 from collections.abc import Callable
 from typing import Annotated, Final
+from uuid import UUID
 
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESSIV
@@ -15,6 +16,7 @@ from lance_namespace import InvalidInputError, ServiceUnavailableError
 from pydantic import BaseModel, TypeAdapter, ValidationError
 from pydantic_core import to_json
 
+from catalog.api.security import CurrentToken
 from catalog.api.signing_gate import commit_ids_of
 from lakehouse.governed.signing_key import SigningKeyUnavailableError
 
@@ -91,8 +93,13 @@ class ListingTokens:
     needs no lookup, so a page follows on even when the object it stopped at is gone.
     """
 
-    def __init__(self, key: Callable[[], bytes]) -> None:
+    def __init__(self, key: Callable[[], bytes], *, permit: UUID | None = None) -> None:
+        """`permit` is the one the request acts under. A token is read only under the permit it was sealed under, or none."""
         self._key = key
+        self._under = [] if permit is None else [permit.bytes]
+
+    def _bound_to(self, listing: str) -> list[bytes]:
+        return [listing.encode(), *self._under]
 
     def _cipher(self) -> AESSIV:
         try:
@@ -112,27 +119,28 @@ class ListingTokens:
             return None
         plain = to_json(key)
         padded = plain.ljust(-(-len(plain) // _PADDED_TO) * _PADDED_TO)
-        return base64.urlsafe_b64encode(self._cipher().encrypt(padded, [listing.encode()])).decode()
+        return base64.urlsafe_b64encode(self._cipher().encrypt(padded, self._bound_to(listing))).decode()
 
     def read[K](self, listing: str, token: str | None, kind: type[K]) -> K | None:
         """The key a token resumes after; `None` for the first page.
 
         Raises:
-            InvalidInputError: `listing` did not give `token`.
+            InvalidInputError: `listing` did not give `token`, or gave it under another permit.
             ServiceUnavailableError: The catalog's key has not been read yet.
         """
         if not token:
             return None
         cipher = self._cipher()
         try:
-            return TypeAdapter(kind).validate_json(cipher.decrypt(base64.urlsafe_b64decode(token.encode()), [listing.encode()]))
+            return TypeAdapter(kind).validate_json(cipher.decrypt(base64.urlsafe_b64decode(token.encode()), self._bound_to(listing)))
         except (InvalidTag, ValueError) as exc:
             raise InvalidInputError("page_token is no token this listing gave") from exc
 
 
-async def listing_tokens(request: Request) -> ListingTokens:
+async def listing_tokens(request: Request, caller: CurrentToken = None) -> ListingTokens:
     """What seals this catalog's page tokens. Every replica holds the same key, so any of them reads a token."""
-    return ListingTokens(lambda: commit_ids_of(request).key())
+    permit = None if caller is None else caller.asker.permit
+    return ListingTokens(lambda: commit_ids_of(request).key(), permit=None if permit is None else permit.id)
 
 
 ListingTokensDep = Annotated[ListingTokens, Depends(listing_tokens)]

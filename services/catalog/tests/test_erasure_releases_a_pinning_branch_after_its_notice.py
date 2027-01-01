@@ -37,6 +37,7 @@ from catalog.api.security import authenticate
 from catalog.api.ticks import Tick
 from catalog.api.v1.endpoints import erasure as door
 from catalog.core import branch_refs
+from catalog.core.config import get_settings
 from catalog.core.identifiers import with_minted_uuid
 from catalog.services import erasure_release, table_claims
 from catalog.services.request_lease import LEASE
@@ -46,10 +47,12 @@ from lakehouse.governed.fga_resilience import expect_list_deadline
 from lakehouse.governed.signing_key import SIGNING_STATE
 from lakehouse.storage.options import StorageOptions
 from tests import seeding
+from tests.app_state import app_of
 from tests.callers import person
 from tests.catalog_settings import catalog_settings, governed_settings
 from tests.control_emitter_double import ControlEmitterDouble
 from tests.exported_points import Exported
+from tests.governed_catalog import GovernedCatalog
 from tests.postgres_server import PostgresDatabase
 
 
@@ -465,6 +468,21 @@ def _plant_owners_cut(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> No
     openfga = cast(OpenFgaClient, _CutAtTheDeadline())
     expect_list_deadline(openfga, 1e-6)
     client.app.dependency_overrides[door.get_table_owners] = lambda: door.get_table_owners(openfga, governed_settings())
+
+
+def test_the_owners_told_are_those_through_a_role_and_of_the_warehouse_above(administered: tuple[GovernedCatalog, ControlEmitterDouble]) -> None:
+    """The other tests here stand in for this lookup, so the relation it asks is proved on the real model."""
+    catalog, _ = administered
+    root, erin, dave, frank = (catalog.person(name) for name in ("root", "erin", "dave", "frank"))
+    catalog.store.write((root, "owner", catalog.ESTATE), (erin, "owner", catalog.ESTATE))
+    catalog.ok("/v1/namespace/lance_catalog$sales/create", "root", json={})
+    catalog.create_table("root", "lance_catalog$sales$orders")
+    table = f"table:{catalog.uuid('table', 'lance_catalog$sales$orders', 'root')}"
+    catalog.store.write((dave, "assignee", "role:stewards"), ("role:stewards#assignee", "owner", table), (frank, "modifier", table))
+    owners = door.get_table_owners(app_of(catalog.client).state.fga, get_settings())
+    assert catalog.client.portal is not None
+
+    assert sorted(catalog.client.portal.call(owners, table)) == sorted([root, erin, dave])
 
 
 def _plant_table_unopened(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:

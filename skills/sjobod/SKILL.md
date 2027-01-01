@@ -15,6 +15,7 @@ granted, hands out short-lived storage credentials, and records who wrote what f
 | --- | --- |
 | `SJOBOD_CATALOG_URL` | the catalog's address, `https://<host>/api/catalog` |
 | `SJOBOD_TOKEN_FILE` | a file with an access token for that catalog |
+| `SJOBOD_PERMIT` | only when you work under a permit: its id. See "Under a permit" before you start |
 
 Ask the person for what is missing. Do not look for a token elsewhere, do not print one, and do not put one into code, a
 command line or a file. The code below needs `pylance` and runs with version 15.0.0.
@@ -47,25 +48,47 @@ from lance_namespace import DescribeTableRequest
 CATALOG_URL = os.environ["SJOBOD_CATALOG_URL"]
 
 
-def bearer() -> str:
-    return f"Bearer {Path(os.environ['SJOBOD_TOKEN_FILE']).read_text().strip()}"
+def headers() -> dict[str, str]:
+    """What every request to the catalog carries: the token, and the permit where you work under one."""
+    token = Path(os.environ["SJOBOD_TOKEN_FILE"]).read_text().strip()
+    permit = os.environ.get("SJOBOD_PERMIT")
+    return {"Authorization": f"Bearer {token}"} | ({"x-lance-permit": permit} if permit else {})
 
 
-class TokenFromFile(DynamicContextProvider):
+class HeadersOfEachRequest(DynamicContextProvider):
     def provide_context(self, info: dict[str, str]) -> dict[str, str]:
-        return {"headers.Authorization": bearer()}
+        return {f"headers.{name}": value for name, value in headers().items()}
 
 
-catalog = RestNamespace(uri=CATALOG_URL, context_provider=TokenFromFile())
+catalog = RestNamespace(uri=CATALOG_URL, context_provider=HeadersOfEachRequest())
 
 
 def ask(path: str, **query: Any) -> dict[str, Any]:
     """The answer of one of the catalog's management doors, which pylance does not call."""
-    answer = urllib3.request("GET", f"{CATALOG_URL}/management/v1/{path}", fields=query, headers={"Authorization": bearer()})
+    answer = urllib3.request("GET", f"{CATALOG_URL}/management/v1/{path}", fields=query, headers=headers())
     if answer.status != 200:
         raise RuntimeError(f"{answer.status}: {answer.data.decode()}")
     return answer.json()
 ```
+
+## Under a permit
+
+A permit is a person's leave for your account to work for them, on tables and namespaces they chose, until a set time. With
+`SJOBOD_PERMIT` set, `catalog` and `ask` above send it in the header `x-lance-permit`. Give every request you make yourself
+`headers()` too: one without the permit may be answered on all your account's own grants.
+
+- **Ask what it covers before you start**: `catalog.list_all_tables(ListTablesRequest())`, its
+  request from `lance_namespace`, lists the tables, and
+  `POST /management/v1/table/{id}/access/my-permissions` says what you may do with one.
+- **You can look, read, insert and merge rows, and nothing else.** Write with `catalog.insert_into_table` and
+  `catalog.merge_insert_into_table`. They take the run in the request's `context`, as `header.x-sjobod-run-id`,
+  `header.x-sjobod-job-namespace`, `header.x-sjobod-job` and `header.x-sjobod-inputs`, the last one JSON. pylance's own writes,
+  creating a table, and the doors `ask` and `find_tables` call are refused.
+- **A table you are refused, or that "does not exist", may lie outside the permit.** Name it to the person, and let them decide
+  whether to give another.
+- **When `permit_state` says `ended` or `expired`, stop.** Say what you finished and what is left. Do not go on without the
+  header, and do not look for another permit.
+- **Never ask for the person's own token**, and never use one. A new permit is all you need.
 
 ## Find a table
 
@@ -204,6 +227,7 @@ or more lie beyond: say so with the answer.
 | --- | --- | --- |
 | 401 | the token has expired, or is not for this catalog | ask the person for a new one |
 | 403 | the caller lacks the grant that `detail` names, or gave a wrong name in a warehouse they may not see | check the name, then say so; whoever manages access to the object can give it |
+| 403 with `permit_state` | the permit has ended | stop, and ask the person for a new one |
 | 404 | it does not exist, or the caller may not see it | say both; look again with `find_tables` |
 | 400, 406 | the request is wrong, or Lance does not do this | correct it |
 | 409 | it exists already, is protected, or a contract or another write stands in the way | read `detail`; never work around it |

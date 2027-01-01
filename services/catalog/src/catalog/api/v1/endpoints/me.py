@@ -20,6 +20,7 @@ from catalog.schemas import MeLookup, MeProject, MeResponse
 from catalog.services import principal_profiles, row_locks
 from lakehouse.database import Database
 from lakehouse.governed import fga_reads, fga_resilience
+from lakehouse.governed.asker import Asker
 from lakehouse.governed.idp_identity import PersonPrincipal
 from lakehouse.governed.settings import FgaSettings
 
@@ -40,21 +41,21 @@ def _claim(token: Caller, name: str) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
-async def _estate_standing(client: OpenFgaClient, settings: FgaSettings, sub: str, *, relation: str) -> bool | None:
+async def _estate_standing(client: OpenFgaClient, settings: FgaSettings, asker: Asker, *, relation: str) -> bool | None:
     """Whether the caller holds `relation` on the estate root; `None` when OpenFGA does not answer in time."""
     try:
         async with asyncio.timeout(_LOOKUP_BUDGET_SECONDS):
-            return await fga_reads.check(client, user=sub, relation=relation, obj=settings.fga_root_object, retry=fga_resilience.ONE_ATTEMPT)
+            return await fga_reads.check(client, user=asker, relation=relation, obj=settings.fga_root_object, retry=fga_resilience.ONE_ATTEMPT)
     except ServiceUnavailableError, TimeoutError:
         log.warning("me_estate_standing_unavailable", extra={"relation": relation})
         return None
 
 
-async def _project_ids(client: OpenFgaClient, sub: str, *, relation: str) -> list[str] | None:
+async def _project_ids(client: OpenFgaClient, asker: Asker, *, relation: str) -> list[str] | None:
     """The ids of the projects the caller holds `relation` on, sorted; `None` when OpenFGA does not finish in time."""
     try:
         async with asyncio.timeout(_LOOKUP_BUDGET_SECONDS):
-            listing = await fga_reads.list_objects(client, user=sub, relation=relation, object_type="project", retry=fga_resilience.ONE_ATTEMPT)
+            listing = await fga_reads.list_objects(client, user=asker, relation=relation, object_type="project", retry=fga_resilience.ONE_ATTEMPT)
     except ServiceUnavailableError, TimeoutError:
         log.warning("me_projects_unavailable", extra={"relation": relation})
         return None
@@ -109,10 +110,10 @@ async def get_me(context: AuthzContextDep, database: DatabaseDep) -> MeResponse:
         # With authorization off no endpoint refuses anybody, so the caller can do everything.
         return described(estate_admin=True, can_create_project=True, projects=[], unanswered=[])
     estate_admin, can_create_project, admin_ids, member_ids = await asyncio.gather(
-        _estate_standing(client, context.settings, caller.subject, relation="can_administer_estate"),
-        _estate_standing(client, context.settings, caller.subject, relation="can_create_project"),
-        _project_ids(client, caller.subject, relation="can_administer"),
-        _project_ids(client, caller.subject, relation="member"),
+        _estate_standing(client, context.settings, caller.asker, relation="can_administer_estate"),
+        _estate_standing(client, context.settings, caller.asker, relation="can_create_project"),
+        _project_ids(client, caller.asker, relation="can_administer"),
+        _project_ids(client, caller.asker, relation="member"),
     )
     looked_up: dict[MeLookup, object] = {
         "estate_admin": estate_admin,

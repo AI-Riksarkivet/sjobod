@@ -394,6 +394,7 @@ class TestEveryDoorARetryWouldApplyAgainConverges:
             "POST /management/v1/namespace/{id}/undrop",
             "DELETE /management/v1/warehouses/{warehouse_id}",
             "DELETE /management/v1/projects/{project_id}",
+            "POST /management/v1/permits",
         }
         keyed, required = _keyed_doors(real_ns_client.app)
 

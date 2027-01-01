@@ -127,6 +127,12 @@ async def bucket_holder(session: AsyncSession, bucket: str) -> WarehouseRecord |
     return None if row is None else warehouse_record(row)
 
 
+async def ids_on(session: AsyncSession, buckets: Collection[str]) -> list[str]:
+    """The ids of the warehouses on any of `buckets`, sorted, a deleted one whose bytes were kept among them."""
+    found = await session.exec(select(WarehouseRow.id).where(col(WarehouseRow.bucket).in_(buckets)).order_by(col(WarehouseRow.id)))
+    return list(found)
+
+
 async def project_of(session: AsyncSession, warehouse_id: str) -> str | None:
     """The project that owns the warehouse, or `None` for the estate's own warehouse and for an unknown id."""
     record = await get_warehouse(session, warehouse_id)

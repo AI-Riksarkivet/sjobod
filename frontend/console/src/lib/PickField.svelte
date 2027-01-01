@@ -27,6 +27,7 @@
 		empty,
 		loading = false,
 		id,
+		...control
 	}: {
 		value?: string;
 		/** The text in the search field, which decides what the owner puts in `groups`. */
@@ -43,6 +44,9 @@
 		loading?: boolean;
 		/** The field's id, by which a visible label names it. */
 		id?: string;
+		/** What is said about the field: its hint, and what is wrong with it. */
+		'aria-describedby'?: string | undefined;
+		'aria-invalid'?: true | undefined;
 	} = $props();
 
 	let open = $state(false);
@@ -60,6 +64,7 @@
 <Combobox.Root bind:open>
 	<Combobox.Trigger
 		{id}
+		{...control}
 		aria-label={label}
 		title={value || undefined}
 		class={['w-full', { 'font-mono': shown !== '' && shown === value }]}

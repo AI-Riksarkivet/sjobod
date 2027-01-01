@@ -440,7 +440,7 @@ async def assign_role(
     user = fga_ids.require_a_named_issuer(await _assignee(database=database, role=role, raw=body.user), context.settings.named_idp_ids)
     obj = roles.role_object(role.id)
     if context.token is not None:
-        await grant_authority.refuse_self_elevation(wired, user=context.token.subject, grantee=user, relation=roles.ASSIGNEE, obj=obj)
+        await grant_authority.refuse_self_elevation(wired, user=context.token.asker, grantee=user, relation=roles.ASSIGNEE, obj=obj)
     actor = caller_subject(context.token)
     tup = fga_writes.ClientTuple(user=user, relation=roles.ASSIGNEE, object=obj)
     told = announcing.grant_announcement(tup, action="grant_added", actor=actor_of(context.token), extra={"project": project_id})
@@ -519,7 +519,7 @@ async def add_role_owner(
     obj = roles.role_object(role.id)
     # Ownership outlasts the rung that lets the caller give it.
     if context.token is not None:
-        await grant_authority.refuse_self_elevation(wired, user=context.token.subject, grantee=user, relation=roles.OWNER, obj=obj)
+        await grant_authority.refuse_self_elevation(wired, user=context.token.asker, grantee=user, relation=roles.OWNER, obj=obj)
     actor = caller_subject(context.token)
     tup = fga_writes.ClientTuple(user=user, relation=roles.OWNER, object=obj)
     told = announcing.grant_announcement(tup, action="grant_added", actor=actor_of(context.token), extra={"project": project_id})

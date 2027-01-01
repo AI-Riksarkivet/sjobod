@@ -19,6 +19,7 @@ from openfga_sdk.client.models.batch_check_single_response import ClientBatchChe
 from openfga_sdk.models.check_error import CheckError
 
 from lakehouse.governed import fga_provision, fga_reads, fga_resilience
+from lakehouse.governed.asker import Asker
 
 
 #: Two per-item faults, each as OpenFGA reports it.
@@ -59,7 +60,7 @@ def _ask(client: _BatchOpenFga, objects: list[str], *, attempts: int = 1) -> dic
     return asyncio.run(
         fga_reads.batch_check(
             cast("OpenFgaClient", client),
-            user="dex~alice",
+            user=Asker(subject="dex~alice"),
             relation="can_read_data",
             objects=objects,
             retry=fga_resilience.RetryPolicy(attempts=attempts, backoff_seconds=0.0, max_backoff_seconds=0.0),
@@ -126,7 +127,7 @@ def _over_the_wire(objects: list[str]) -> dict[str, bool]:
             try:
                 return await fga_reads.batch_check(
                     client,
-                    user="dex~alice",
+                    user=Asker(subject="dex~alice"),
                     relation="can_read_data",
                     objects=objects,
                     retry=fga_resilience.RetryPolicy(attempts=1, backoff_seconds=0.0, max_backoff_seconds=0.0),

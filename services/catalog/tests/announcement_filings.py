@@ -1,6 +1,7 @@
-"""Reads and ages the events a door filed before its change (`sjobod.events_owed` rows still `intended`), as the superuser."""
+"""Reads and ages the events a door filed or owes (`sjobod.events_owed`), as the superuser."""
 
 from datetime import timedelta
+from typing import Any
 
 import psycopg
 
@@ -12,6 +13,15 @@ def age_filings(database_url: str, *, by: timedelta = announcement_intents.LEASE
     aged = by
     with psycopg.connect(database_url, autocommit=True) as superuser:
         superuser.execute("UPDATE sjobod.events_owed SET owed_at = owed_at - %s WHERE state = 'intended'", (aged,))
+
+
+def left_to_the_relay(database_url: str, action: str) -> list[dict[str, Any]]:
+    """Each control event of `action` owed and not sent, oldest first, as `ControlEmitterDouble` seals it: without an envelope."""
+    with psycopg.connect(database_url, autocommit=True) as superuser:
+        rows = superuser.execute(
+            "SELECT body::json FROM sjobod.events_owed WHERE state = 'owed' AND body::json->>'action' = %s ORDER BY seq", (action,)
+        ).fetchall()
+    return [event for (event,) in rows]
 
 
 def filed_doors(database_url: str, target: str) -> list[str]:

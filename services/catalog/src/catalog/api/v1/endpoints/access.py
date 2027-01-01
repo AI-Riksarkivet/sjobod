@@ -235,7 +235,7 @@ async def _access_graph(context: AuthzContext, *, resolver: Resolver, fga_type: 
         if t.relation in ("parent", "project"):
             edges.append(GraphEdge(source=obj, target=t.user, relation=t.relation, since=t.since))
         else:
-            edges.append(GraphEdge(source=t.user, target=obj, relation=t.relation, since=t.since, expires_at=scoped_grants.end_of(t)))
+            edges.append(GraphEdge(source=t.user, target=obj, relation=t.relation, since=t.since, expires_at=fga_reads.end_of(t)))
     audit(AuditAction.ACCESS_GRAPH, AuditOutcome.SUCCESS, subject=subject, resource=obj)
     return AccessGraphResponse(object=obj, name=name, nodes=list(nodes.values()), edges=edges)
 

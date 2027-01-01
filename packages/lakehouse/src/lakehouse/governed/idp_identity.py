@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 
+from lakehouse.governed.asker import Asker
 from lakehouse.governed.machine_identity import ServicePrincipal, client_principal
 from lakehouse.governed.oidc import IDToken, OIDCVerifier, RefusedTokenError, TokenFault
 from lakehouse.governed.principal import Principal
@@ -51,6 +52,11 @@ class PersonPrincipal(BaseModel):
     def subject(self) -> str:
         """The principal key authorization checks."""
         return self.principal.key
+
+    @property
+    def asker(self) -> Asker:
+        """Whom to ask OpenFGA about for this caller. A person acts under no permit."""
+        return Asker(subject=self.subject)
 
 
 class SubjectNaming(BaseModel):

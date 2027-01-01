@@ -6,6 +6,7 @@ import re
 import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -14,8 +15,18 @@ import lance
 import lance_namespace
 import pyarrow as pa
 import pytest
-from lance_namespace import CreateNamespaceRequest, DescribeTableRequest, UnauthenticatedError
+import urllib3
+from lance_namespace import (
+    CreateNamespaceRequest,
+    DescribeNamespaceRequest,
+    DescribeTableRequest,
+    InsertIntoTableRequest,
+    ListTablesRequest,
+    PermissionDeniedError,
+    UnauthenticatedError,
+)
 
+from lakehouse.arrow_ipc import encode_arrow_stream
 from tests.governed_catalog import GovernedCatalog, governed_app
 from tests.integration.live_catalog import catalog_bus
 from tests.live_server import serve
@@ -107,13 +118,18 @@ def test_the_python_recipes_run_as_published(
     assert (gathered.version, sorted(gathered.to_table()["id"].to_pylist())) == (2, [1, 2, 3, 4]), "the workers' rows are one version"
 
 
-def test_the_assistants_guide_runs_as_published(
+def test_the_assistants_guide_runs_as_published(  # noqa: PLR0913 — the root conftest's fixtures
     openfga_store: Any,  # noqa: ANN401 — the root conftest's OpenFgaStore
+    dex_issuer: Any,  # noqa: ANN401 — the root conftest's DexIssuer
     sign_in: Callable[..., str],
     catalog_url: str,
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """The guide starts from a table its reader made. Another person's table of the same name stays out of every answer."""
+    """The guide starts from a table its reader made. Another person's table of the same name stays out of every answer.
+
+    Under a permit its requests reach what the permit covers, and not the table the account was granted beside it.
+    """
     create = partial(lance.write_dataset, data_storage_version="2.2", enable_stable_row_ids=True)
     for person, namespace in (("bob", "hr"), ("alice", "sales")):
         openfga_store.write((f"user:{GovernedCatalog.IDP}~{person}", "creator", GovernedCatalog.ESTATE))
@@ -152,3 +168,31 @@ def test_the_assistants_guide_runs_as_published(
         page["ask"](f"table/{_WAREHOUSE}$hr$orders/provenance")
     status, _, answer = str(hidden.value).partition(": ")
     assert (status, json.loads(answer)["detail"]) == ("404", f"table '{_WAREHOUSE}$hr$orders' not found")
+
+    namespace = page["catalog"].describe_namespace(DescribeNamespaceRequest(id=[_WAREHOUSE, "sales"])).properties["sjobod.uuid"]
+    openfga_store.write((f"user:{GovernedCatalog.IDP}-client~agent", "writer", f"namespace:{namespace}"))
+    asked = {
+        "account": f"{GovernedCatalog.IDP}-client~agent",
+        "objects": [{"kind": "table", "id": orders, "rung": "writer"}],
+        "ends_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat(),
+    }
+    permit = urllib3.request("POST", f"{catalog_url}/management/v1/permits", json=asked, headers=page["headers"]()).json()["id"]
+    (tmp_path / "token").write_text(dex_issuer.mint_client("agent", audience="lance-catalog"))
+    assert page["ask"]("tables", q="sales$"), "precondition: without the permit the account finds tables"
+
+    monkeypatch.setenv("SJOBOD_PERMIT", permit)
+    catalog = page["catalog"]
+    assert catalog.list_all_tables(ListTablesRequest()).tables == [orders]
+    run = {"run-id": str(uuid.uuid4()), "job-namespace": "sales-pipeline", "job": "late-orders"}
+    context = {f"header.x-sjobod-{name}": value for name, value in run.items()}
+    row = encode_arrow_stream(pa.table({"id": [4], "amount": [40]}))
+    assert catalog.insert_into_table(InsertIntoTableRequest(id=page["ORDERS"], mode="append", context=context), row).version == 2
+    table = lance.dataset(namespace_client=catalog, table_id=page["ORDERS"])
+    assert table.to_table()["id"].to_pylist() == [1, 2, 3, 4]
+    transaction = table.read_transaction(2)
+    stamped = (transaction.transaction_properties or {}) if transaction is not None else {}
+    assert (stamped["sjobod.permit"], stamped["sjobod.run_id"]) == (permit, run["run-id"])
+    with pytest.raises(PermissionDeniedError, match="can_get_metadata required"):
+        catalog.describe_table(DescribeTableRequest(id=page["TOTALS"]))
+    with pytest.raises(RuntimeError, match="403: .*this door takes no request that presents a permit"):
+        page["find_tables"]("sales$")

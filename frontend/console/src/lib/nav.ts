@@ -3,6 +3,7 @@ import {
 	FolderKanban,
 	IdCard,
 	House,
+	KeyRound,
 	LayoutDashboard,
 	Radio,
 	ShieldCheck,
@@ -53,6 +54,12 @@ const WORKBENCH: PageNavLeaf = {
 	match: seg('/workbench'),
 	icon: LayoutDashboard,
 };
+
+/** The pages about the signed-in person themselves, which are in the account menu: they are no project's and not the
+ *  estate's, and the sidebar holds only those two. */
+export const OWN: readonly PageNavLeaf[] = [
+	{ title: 'My permits', href: '/permits', match: seg('/permits'), icon: KeyRound },
+];
 
 /** The row disabled with `reason`, and without its sub-routes, so it links to none of them. */
 function refused(leaf: PageNavLeaf, reason: string): PageNavLeaf {
@@ -157,7 +164,7 @@ export function consoleSidebar(
 
 /** The name of each page outside a project, for its crumb. `#lib/catalog-trail.ts` names a project's. */
 export const PAGE_NAMES: ReadonlyMap<string, string> = new Map(
-	[PROJECTS, ...ESTATE, WORKBENCH].map((leaf): [string, string] => [leaf.href, leaf.title]),
+	[PROJECTS, ...ESTATE, WORKBENCH, ...OWN].map((leaf): [string, string] => [leaf.href, leaf.title]),
 );
 
 /** The paths that are no page, with the sidebar group whose name their plain crumb shows. */

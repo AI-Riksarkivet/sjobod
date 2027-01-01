@@ -85,7 +85,7 @@ async def _sees_the_schema(context: AuthzContext, *, table: ResolvedTable) -> bo
         return True
     obj = fga_ids.table_object(table.require_uuid())
     try:
-        return await fga_reads.check(authz.client, user=authz.subject, relation="can_get_metadata", obj=obj)
+        return await fga_reads.check(authz.client, user=authz.asker, relation="can_get_metadata", obj=obj)
     except ServiceUnavailableError:
         return False
 

@@ -35,6 +35,7 @@ diagram and its pictures along, in the same commit:
 | a program that runs in the cluster | `docs/architecture/index.md` § What runs in the cluster |
 | a page of the console | `docs/getting-started/console.md`, and its picture with `make docs-pictures` |
 | what a client of the catalog meets | `docs/getting-started/python.md` and `skills/sjobod/SKILL.md`, whose code the tests run, and `docs/API.md` |
+| what a permit allows, or how one is given | `docs/getting-started/agents.md`, its rules in `docs/AUTHZ.md` § Permits |
 | a chart value | its `# --` line in `chart/values.yaml`, then `make chart-docs` |
 | a decision | a record in `docs/adr/`, with its row in the index |
 

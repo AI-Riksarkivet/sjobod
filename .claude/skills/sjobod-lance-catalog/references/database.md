@@ -64,8 +64,8 @@ while they write (`projects.require_held`), so a project deleted meanwhile answe
 
 ## Provenance
 
-Rows of `sjobod.provenance` (one an announced commit: run, job, author, table, ref, incarnation, version, inputs as
-JSONB; `SELECT, INSERT`), `sjobod.provenance_links` (one a pair of tables, confirmed by a commit or a clone's
+Rows of `sjobod.provenance` (one an announced commit: run, job, author, the `person` and `permit` it was made under, both or
+neither (revision 0052), table, ref, incarnation, version, inputs as JSONB; `SELECT, INSERT`), `sjobod.provenance_links` (one a pair of tables, confirmed by a commit or a clone's
 registration, never deleted; `SELECT, INSERT, UPDATE`), `sjobod.provenance_declared` (one row a pair of tables a door
 declared before a commit, never deleted; `SELECT, INSERT`) and `sjobod.provenance_tables` (where each named table was
 last seen, and the `project` of its warehouse with that project's `created_at` in `project_created_at`, revision 0050, both
@@ -118,10 +118,19 @@ in the body, off every access log and span) for a caller who may grant somewhere
 (`door_gates.require_may_grant_somewhere`); and by `POST /management/v1/principals/names` (keys in the body), a name
 shown only where its key already is: to the principal itself, the estate admin, a role's assignee to a caller holding
 `can_list_roles` on the role's project and a member to a caller holding `can_read_assignments` there, and whoever
-committed to a table (`sjobod.provenance.author`, index `provenance_by_author`, revision 0049) to a caller holding
-`can_read_data` on it, every other key answered with no name; the offboarding door nulls the name and email in the
+committed to a table, or gave the permit it was written under (`sjobod.provenance.author` and `.person`, indexes
+`provenance_by_author`, revision 0049, and `provenance_by_person`, revision 0052), to a caller holding `can_read_data` on it,
+and who gave a permit that covers an object in a project to a caller holding `can_administer` there, every other key answered with no name; the offboarding door nulls the name and email in the
 transaction that records the deletion, both it and a sighting holding the principal's advisory lock
 (`principal_profiles.hold_principal`), and the search reads a principal holding a deletion record as having none
+
+## Permits
+
+Rows of `sjobod.permits` and `sjobod.permit_objects` (`catalog.core.rows`, revision 0051, the one seam
+`catalog.services.permits`). The catalog's role may update the three ending columns alone, so nothing lengthens a permit.
+An object's row keeps its uuid, its name at the make, and its project with that project's `created_at`, so a project made
+again under an old id shows its administrators nothing old. The timer `catalog-permit-expiry` deletes a permit 91 days after
+its make, in batches; the audit trail keeps what it was. Maintenance holds no grant on either table.
 
 ## Timer windows and idempotency keys
 
@@ -177,12 +186,13 @@ one new serve together; only old maintenance pods run, since an audit firing goe
 
 Through one catalog pod of each image it drives reads, an insert, a grant, a commit naming its run and input, and (new
 pod) an undrop and a drop, each read back through the other pod: grants compared holder by holder, the commit at the
-provenance and upstream doors. It keeps an old maintenance pod's audit on the new schema, and fails on any ERROR line
-or record-not-written event (`event_not_owed`, `provenance_not_recorded`, …) in a held pod's log since the Job,
-because an old pod's commit answers 2xx when its rows were refused. Then it verifies through new pods alone (undrop
-included, the estate declaration's tuples held) and compares both later audits with the one after the seed. It does
-not see a value a new pod holds only inside its own door (`0032`'s `judge`), nor what a door it does not drive, the
-converge or a timer writes; 10 m 4 s warm on aarch64.
+provenance and upstream doors. A member of a provenance, upstream or trash answer that only the new release has passes
+while it is null; one with a value, and one the new release no longer answers, is a difference. It keeps an old
+maintenance pod's audit on the new schema, and fails on any ERROR line or record-not-written event (`event_not_owed`,
+`provenance_not_recorded`, …) in a held pod's log since the Job, because an old pod's commit answers 2xx when its rows
+were refused. Then it verifies through new pods alone (undrop included, the estate declaration's tuples held) and
+compares both later audits with the one after the seed. It does not see a value a new pod holds only inside its own door
+(`0032`'s `judge`), nor what a door it does not drive, the converge or a timer writes; 10 m 4 s warm on aarch64.
 
 Both lanes report a break after the push, since rows go to `main` without waiting for CI.
 

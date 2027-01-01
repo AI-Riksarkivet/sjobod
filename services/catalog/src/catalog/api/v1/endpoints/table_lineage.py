@@ -61,12 +61,17 @@ class LineageTable(BaseModel):
 
 
 class LinkCommit(BaseModel):
-    """The newest commit that declared a link, with the version and branch of the input it read."""
+    """The newest commit that declared a link, with the version and branch of the input it read.
+
+    `person` is who gave the `permit` the author wrote under, both null when it wrote under none.
+    """
 
     ref: str | None = None
     version: int
     operation: str | None = None
     author: str | None = None
+    person: str | None = None
+    permit: str | None = None
     committed_at: datetime
     run_id: str | None = None
     job_namespace: str | None = None
@@ -115,7 +120,8 @@ class ProvenanceInput(BaseModel):
 class VersionProvenance(BaseModel):
     """The commit behind one version of a table: what it did, who made it, under which run, and what it read.
 
-    `complete` is false when an input was left out because the caller may not see it.
+    `person` is who gave the `permit` the author wrote under, both null when it wrote under none. `complete` is false when an
+    input was left out because the caller may not see it.
     """
 
     table: str
@@ -124,6 +130,8 @@ class VersionProvenance(BaseModel):
     branch: str | None = None
     operation: str
     author: str | None = None
+    person: str | None = None
+    permit: str | None = None
     committed_at: datetime
     run_id: str | None = None
     job_namespace: str | None = None
@@ -136,7 +144,7 @@ class CommitOfProject(BaseModel):
     """One commit of a project's table: the version it wrote, what it did, who made it and under which run.
 
     `table` is the table's name now, or the last one recorded when `standing` is false because the table was dropped.
-    `branch` is null for main.
+    `branch` is null for main. `person` is who gave the `permit` the author wrote under, both null when it wrote under none.
     """
 
     table: str
@@ -146,6 +154,8 @@ class CommitOfProject(BaseModel):
     branch: str | None = None
     operation: str
     author: str | None = None
+    person: str | None = None
+    permit: str | None = None
     run_id: str | None = None
     job_namespace: str | None = None
     job: str | None = None
@@ -207,7 +217,7 @@ async def _hidden(context: AuthzContext, tables: Sequence[UUID], seen: Mapping[U
     if not tables or (authz := decisions.authorization(context)) is None:
         return frozenset()
     shown_by = {table: _shown_by(table, seen.get(table), estate=context.settings.fga_root_object) for table in tables}
-    user = fga_ids.user_object(authz.subject)
+    user = fga_ids.user_object(authz.asker.alone)
     questions = {obj: fga_reads.CheckQuestion(fga_user=user, relation=relation, obj=obj) for asked in shown_by.values() for obj, relation in asked.items()}
     held = await fga_reads.check_each(authz.client, questions)
     return frozenset(table for table, asked in shown_by.items() if not any(held[obj] for obj in asked))
@@ -221,6 +231,8 @@ def _link(found: provenance.FoundLink) -> LineageLink:
             version=found.version,
             operation=found.operation,
             author=found.author,
+            person=found.person,
+            permit=str(found.permit) if found.permit is not None else None,
             committed_at=found.committed_at,
             run_id=str(found.run_id) if found.run_id is not None else None,
             job_namespace=found.job_namespace,
@@ -390,6 +402,8 @@ async def get_version_provenance(
         branch=commit.ref or None,
         operation=commit.operation,
         author=commit.author,
+        person=commit.person,
+        permit=str(commit.permit) if commit.permit is not None else None,
         committed_at=commit.committed_at,
         run_id=str(commit.run_id) if commit.run_id is not None else None,
         job_namespace=commit.job_namespace,
@@ -456,6 +470,8 @@ async def list_project_commits(
                 branch=commit.key.ref or None,
                 operation=commit.operation,
                 author=commit.who.author,
+                person=commit.who.person,
+                permit=str(commit.who.permit) if commit.who.permit is not None else None,
                 run_id=str(commit.who.run_id) if commit.who.run_id is not None else None,
                 job_namespace=commit.who.job_namespace,
                 job=commit.who.job,

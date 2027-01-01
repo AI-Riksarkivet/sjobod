@@ -6,10 +6,11 @@ never built: a broken setup must not open the catalog. With OIDC off every calle
 
 from typing import Annotated, overload
 
-from fastapi import Depends
+from fastapi import Depends, Request
 
 from catalog.api.dependencies import request_settings
-from lakehouse.governed.admission import Caller, door_gate
+from catalog.api.permit_gate import judge_the_account, name_the_permit
+from lakehouse.governed.admission import Caller, admitted_caller, door_gate, settings_of
 from lakehouse.governed.door_caller import caller_subject
 from lakehouse.naming import ANONYMOUS
 
@@ -18,7 +19,15 @@ from lakehouse.naming import ANONYMOUS
 #: ServiceAccount of the cluster whose token carries the catalog's audience authenticates; its grants decide the rest.
 _GATE = door_gate(request_settings)
 authenticate = _GATE.authenticate
-judge = _GATE.judge
+
+
+async def judge(request: Request) -> None:
+    """Admit the caller from the headers alone, held to the permit the request presents, or raise."""
+    name_the_permit(request)
+    await _GATE.judge(request)
+    _, caller = admitted_caller(request)
+    await judge_the_account(request, caller, settings=await settings_of(request, request_settings))
+
 
 #: The authenticated caller; `None` with OIDC off.
 CurrentToken = Annotated[Caller | None, Depends(authenticate)]

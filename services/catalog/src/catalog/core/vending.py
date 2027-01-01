@@ -204,6 +204,7 @@ class CredentialVendor(Protocol):
         bases: Sequence[str] = (),
         data_directories: Sequence[str] = (),
         branch: str = "",
+        seconds: int | None = None,
     ) -> VendedSession | None:
         """Return a credential for a table, or `None` where clients have to use the catalog's data endpoints.
 
@@ -214,6 +215,7 @@ class CredentialVendor(Protocol):
             bases: The table's bases outside its location that the credential may read (`require_vendable_bases`).
             data_directories: Those of the bases that belong to the table alone.
             branch: The only branch that the credential may write, or empty for the whole table.
+            seconds: How long the credential lasts, or `None` for as long as the catalog is set to give one.
         """
         ...
 
@@ -558,11 +560,13 @@ def _open_vended_branch(main: lance.LanceDataset, branch: str, *, location: str)
 
 
 class VendableBases(BaseModel):
-    """The bases that a credential for a table may read."""
+    """The bases that a credential for a table may read, which are all the table's own."""
 
     model_config = ConfigDict(frozen=True)
 
     bases: tuple[str, ...] = ()
+    #: Whether the table also reads another table's files, as a clone reads its source's. They are not in `bases`.
+    reads_another_table: bool = False
     #: Those that belong to this table alone, so that maintenance may delete in them.
     data_directories: tuple[str, ...] = ()
 
@@ -575,15 +579,18 @@ def require_vendable_bases(location: str, facts: VendFacts, judge: BaseJudge) ->
     A base for external blobs is allowed on the table but left out here. It can hold the objects of other tenants, and a
     credential would open all of them. Clients read those blobs through the catalog.
 
+    Security: another table's location is left out too. Whoever may read a clone may not therefore read its source, and the
+    store would open every file of it.
+
     Raises:
         InvalidTableStateError: The table has a base that is not in its record.
         ServiceUnavailableError: The table's record could not be read.
     """
     judged = list(zip(facts.base_uris, require_sanctioned_bases(location, facts.bases, judge=judge), strict=True))
-    return VendableBases(
-        bases=tuple(uri for uri, judgement in judged if not _is_pointer_base(judgement)),
-        data_directories=tuple(uri for uri, judgement in judged if _is_own_data_directory(judgement)),
-    )
+    data_directories = tuple(uri for uri, judgement in judged if _is_own_data_directory(judgement))
+    lance_files = [uri for uri, judgement in judged if not _is_pointer_base(judgement)]
+    own = tuple(uri for uri in lance_files if uri in data_directories or location_within(location, uri))
+    return VendableBases(bases=own, reads_another_table=len(own) < len(lance_files), data_directories=data_directories)
 
 
 def _is_own_data_directory(judgement: BaseJudgement) -> bool:
@@ -795,6 +802,7 @@ def vend_or_refuse(
     bases: Sequence[str],
     data_directories: Sequence[str] = (),
     branch: str = "",
+    seconds: int | None = None,
 ) -> VendedSession | None:
     """Call `CredentialVendor.vend` and raise its failures as errors that a client understands.
 
@@ -804,7 +812,15 @@ def vend_or_refuse(
         SessionPolicyTooLongError: The table's location, bases or KMS key are too long.
     """
     with _exchange_failures_as_unavailable(table_location):
-        return vendor.vend(table_location=table_location, tier=tier, session_name=session_name, bases=bases, data_directories=data_directories, branch=branch)
+        return vendor.vend(
+            table_location=table_location,
+            tier=tier,
+            session_name=session_name,
+            bases=bases,
+            data_directories=data_directories,
+            branch=branch,
+            seconds=seconds,
+        )
 
 
 def reclaim_or_refuse(vendor: CredentialVendor, scope: ReclaimScope, *, session_name: str) -> VendedSession | None:
@@ -860,6 +876,7 @@ class ModeBVendor:
         bases: Sequence[str] = (),  # noqa: ARG002
         data_directories: Sequence[str] = (),  # noqa: ARG002
         branch: str = "",  # noqa: ARG002
+        seconds: int | None = None,  # noqa: ARG002
     ) -> VendedSession | None:
         return None
 
@@ -905,9 +922,12 @@ class WebIdentityVendor:
         bases: Sequence[str] = (),
         data_directories: Sequence[str] = (),
         branch: str = "",
+        seconds: int | None = None,
     ) -> VendedSession | None:
         policy = self._table_policy(table_location, tier, bases=bases, data_directories=data_directories, branch=branch)
-        return self._session(policy, session_name=session_name, policy_of=f"the {tier} session policy for {table_location}")
+        return self._session(
+            policy, session_name=session_name, policy_of=f"the {tier} session policy for {table_location}", seconds=self._ttl if seconds is None else seconds
+        )
 
     def vend_reclaim(self, scope: ReclaimScope, *, session_name: str) -> VendedSession | None:
         """Return a credential that can delete what `scope` names.
@@ -918,7 +938,7 @@ class WebIdentityVendor:
             botocore.exceptions.ClientError: The store refused the exchange.
             StoreUnansweredError: The store's answer holds no session that can be read.
         """
-        return self._session(scope.policy(), session_name=session_name, policy_of=f"the reclaim session policy for {scope.location}")
+        return self._session(scope.policy(), session_name=session_name, policy_of=f"the reclaim session policy for {scope.location}", seconds=self._ttl)
 
     def policy_characters(self, *, table_location: str, tier: SessionTier, bases: Sequence[str] = (), data_directories: Sequence[str] = ()) -> int | None:
         """Return the length of the policy that `vend` would send for the whole table."""
@@ -943,7 +963,7 @@ class WebIdentityVendor:
             kms_key=self._encryption.kms_key_id,
         )
 
-    def _session(self, policy: dict[str, object], *, session_name: str, policy_of: str) -> VendedSession:
+    def _session(self, policy: dict[str, object], *, session_name: str, policy_of: str, seconds: int) -> VendedSession:
         """Exchange the token under a policy."""
         text = _as_sent(policy)
         if len(text) > SESSION_POLICY_LIMIT:
@@ -953,7 +973,7 @@ class WebIdentityVendor:
                 "the locations, bases or KMS key it names are too long for a direct credential",
                 characters=len(text),
             )
-        issued = self._exchange(self._identity, session_name=session_name, duration_seconds=self._ttl, policy=text)
+        issued = self._exchange(self._identity, session_name=session_name, duration_seconds=seconds, policy=text)
         return VendedSession(
             key_pair=issued.key_pair,
             endpoint=self._store_endpoint or None,

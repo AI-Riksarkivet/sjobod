@@ -12,6 +12,7 @@ import jwt
 from lance_namespace import ServiceUnavailableError
 from pydantic import BaseModel, ConfigDict, field_validator
 
+from lakehouse.governed.asker import Asker, PresentedPermit
 from lakehouse.governed.oidc import OIDCVerifier, RefusedTokenError, claimed_issuer
 from lakehouse.governed.principal import CLIENT_IDP_SUFFIX, SERVICE_ACCOUNT_IDP, Principal
 from lakehouse.governed.projected_token import EmptyTokenFileError, read_token_file
@@ -50,6 +51,8 @@ class ServicePrincipal(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     principal: Principal
+    #: The permit the request presents. Only the judge that read the permit sets it (`admission.admit_under`).
+    permit: PresentedPermit | None = None
 
     @field_validator("principal")
     @classmethod
@@ -67,6 +70,11 @@ class ServicePrincipal(BaseModel):
     def subject(self) -> str:
         """The principal key authorization checks."""
         return self.principal.key
+
+    @property
+    def asker(self) -> Asker:
+        """Whom to ask OpenFGA about for this caller."""
+        return Asker(subject=self.subject, permit=self.permit)
 
 
 class ServiceAccountVerifier:

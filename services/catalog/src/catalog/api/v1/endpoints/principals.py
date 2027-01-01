@@ -19,7 +19,7 @@ from catalog.api.authz.decisions import Authorization, authorization, check_reco
 from catalog.api.dependencies import DatabaseDep
 from catalog.api.pagination import MAX_LIST_LIMIT, listing_token, page_limit, read_listing_token
 from catalog.schemas import MOST_SELF_VIEW_QUESTIONS
-from catalog.services import principal_profiles, provenance, roles
+from catalog.services import permits, principal_profiles, provenance, roles
 from catalog.services.grant_reconcile import minted_uuid
 from catalog.services.principal_profiles import ProfileKey, ShownProfile
 from lakehouse.database import Database
@@ -172,7 +172,7 @@ async def _key_visible_in_projects(authz: Authorization, database: Database, *, 
     """The principals of `judged` whose key the caller can already read in some project.
 
     That is an assignee or owner of a role in a project where the caller holds `can_list_roles`, and a member of a project
-    where it holds `can_read_assignments`.
+    where it holds `can_read_assignments`, or who gave a permit on an object in a project it administers.
 
     Everything but the membership checks is asked for all of `others`, and the bound on projects is computed from
     `others`, so neither the status nor `complete` tells the caller which keys have a profile.
@@ -187,11 +187,12 @@ async def _key_visible_in_projects(authz: Authorization, database: Database, *, 
         ServiceUnavailableError: OpenFGA or the catalog's database did not answer.
     """
     try:
-        listing = await fga_reads.list_objects(authz.client, user=authz.subject, relation="can_list_roles", object_type="project")
-        reading = await fga_reads.list_objects(authz.client, user=authz.subject, relation="can_read_assignments", object_type="project")
+        listing = await fga_reads.list_objects(authz.client, user=authz.asker, relation="can_list_roles", object_type="project")
+        reading = await fga_reads.list_objects(authz.client, user=authz.asker, relation="can_read_assignments", object_type="project")
         if not (listing.objects or reading.objects):
             # This depends on the caller alone, so stopping early tells nothing about the keys asked.
             return _Visible(principals=frozenset(), complete=not (listing.truncated or reading.truncated))
+        administered = await fga_reads.list_objects(authz.client, user=authz.asker, relation="can_administer", object_type="project")
         held = await _roles_held(authz, others)
         projects = sorted(reading.objects)
         asked = projects[: max(1, MOST_NAME_CHECKS // len(others))]
@@ -205,6 +206,7 @@ async def _key_visible_in_projects(authz: Authorization, database: Database, *, 
         raise
     async with database.reading() as session:
         role_projects = await roles.projects_of(session, set().union(*held.values()))
+        givers = await permits.givers_among(session, others, projects=[project.removeprefix("project:") for project in administered.objects])
     listed = set(listing.objects)
     assignees = {
         principal
@@ -212,13 +214,14 @@ async def _key_visible_in_projects(authz: Authorization, database: Database, *, 
         if any(fga_ids.project_object(project) in listed for role in held[principal] if (project := role_projects.get(role)) is not None)
     }
     members = {principal for i, (principal, _) in enumerate(pairs) if answers[str(i)]}
-    return _Visible(principals=frozenset(assignees | members), complete=len(asked) == len(projects) and not (listing.truncated or reading.truncated))
+    whole = len(asked) == len(projects) and not (listing.truncated or reading.truncated or administered.truncated)
+    return _Visible(principals=givers | assignees | members, complete=whole)
 
 
-async def _writers_of_read_tables(authz: Authorization, database: Database, *, authors: Sequence[str]) -> _Visible:
-    """Those of `authors` who committed to a table the caller may read.
+async def _writers_of_read_tables(authz: Authorization, database: Database, *, writers: Sequence[str]) -> _Visible:
+    """Those of `writers` who committed to a table the caller may read, or gave the permit a commit to one was made under.
 
-    A caller who reads more tables than OpenFGA lists has the tables each author wrote judged instead, as many for each as
+    A caller who reads more tables than OpenFGA lists has the tables each writer wrote judged instead, as many for each as
     `MOST_NAME_CHECKS` leaves room for.
 
     Raises:
@@ -228,15 +231,15 @@ async def _writers_of_read_tables(authz: Authorization, database: Database, *, a
     if held is not None:
         tables = {uuid.UUID(found) for obj in held if (found := minted_uuid(obj)) is not None}
         async with database.reading() as session:
-            return _Visible(principals=await provenance.authors_among(session, authors, tables=tables), complete=True)
-    most = MOST_NAME_CHECKS // len(authors)
+            return _Visible(principals=await provenance.writers_among(session, writers, tables=tables), complete=True)
+    most = MOST_NAME_CHECKS // len(writers)
     async with database.reading() as session:
-        # One more than is judged, to tell whether an author wrote more.
-        written = await provenance.tables_by_author(session, authors, most=most + 1)
-    judged = [(author, fga_ids.table_object(str(table))) for author, tables in written.items() for table in tables[:most]]
+        # One more than is judged, to tell whether a writer wrote more.
+        written = await provenance.tables_by_writer(session, writers, most=most + 1)
+    judged = [(writer, fga_ids.table_object(str(table))) for writer, tables in written.items() for table in tables[:most]]
     readable = await visible_pages.seen_among(authz, "can_read_data", [table for _, table in judged])
-    shown = frozenset(author for (author, _), reads in zip(judged, readable, strict=True) if reads)
-    return _Visible(principals=shown, complete=all(author in shown or len(tables) <= most for author, tables in written.items()))
+    shown = frozenset(writer for (writer, _), reads in zip(judged, readable, strict=True) if reads)
+    return _Visible(principals=shown, complete=all(writer in shown or len(tables) <= most for writer, tables in written.items()))
 
 
 async def _visible(context: AuthzContext, database: Database, *, keys: Sequence[str], with_profile: Collection[str]) -> _Visible:
@@ -253,13 +256,13 @@ async def _visible(context: AuthzContext, database: Database, *, keys: Sequence[
     if not others:
         return _Visible(principals=frozenset(keys), complete=True)
     root = context.settings.fga_root_object
-    if await check_recording_outage(authz.client, user=authz.subject, relation="can_administer_authz", obj=root):
+    if await check_recording_outage(authz.client, user=authz.asker, relation="can_administer_authz", obj=root):
         audit(AuditAction.AUTHZ, AuditOutcome.ALLOW, relation="can_administer_authz", subject=authz.subject, resource=root)
         return _Visible(principals=frozenset(keys), complete=True)
     seen = await _key_visible_in_projects(authz, database, others=others, judged=[key for key in others if key in with_profile])
     shown, complete = seen.principals | ({authz.subject} & set(keys)), seen.complete
     if unanswered := [key for key in others if key not in shown]:
-        writers = await _writers_of_read_tables(authz, database, authors=unanswered)
+        writers = await _writers_of_read_tables(authz, database, writers=unanswered)
         shown, complete = shown | writers.principals, complete and writers.complete
     return _Visible(principals=shown, complete=complete)
 
@@ -269,8 +272,9 @@ async def get_principal_names(*, context: AuthzContextDep, database: DatabaseDep
     """The name and email behind each principal key the caller may see.
 
     A caller may see itself, the assignees and owners of roles in a project where it holds `can_list_roles`, the members
-    of a project where it holds `can_read_assignments`, and whoever committed to a table it may read (`can_read_data`), on
-    any branch. An estate admin may see everybody.
+    of a project where it holds `can_read_assignments`, whoever gave a permit on an object in a project it administers, and
+    whoever committed to a table it may read (`can_read_data`), on any branch, or gave the permit such a commit was made
+    under. An estate admin may see everybody.
 
     A key the caller may not see is answered like an unknown one, with no name and no email. A machine has neither, and a
     person has them only after calling `GET /management/v1/me`. A malformed key is refused with 400.

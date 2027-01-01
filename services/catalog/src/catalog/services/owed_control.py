@@ -7,7 +7,9 @@ row left owed.
 """
 
 import logging
-from typing import Any, Protocol, runtime_checkable
+from collections.abc import Iterable
+from itertools import batched
+from typing import Any, Final, Protocol, runtime_checkable
 
 from lance_namespace import ServiceUnavailableError
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -34,6 +36,9 @@ __all__ = [
 ]
 
 log = logging.getLogger(__name__)
+
+#: Events `leave_to_the_relay` signs and writes at a time, which keeps the event loop free for other requests between them.
+_ROWS_A_STATEMENT: Final = 200
 
 
 class ControlEventUnsignedError(ServiceUnavailableError):
@@ -64,6 +69,16 @@ class CatalogControl(Protocol):
         """
         ...
 
+    async def leave_to_the_relay(self, session: AsyncSession, events: Iterable[CatalogControlEvent]) -> None:
+        """Write `events` as owed in `session`'s transaction, for the relay to publish in their order.
+
+        For a change with any number of events, which a request has no time to publish.
+
+        Raises:
+            ControlEventUnsignedError: An event cannot be signed: the catalog's key is unresolved.
+        """
+        ...
+
     async def send(self, *owed: OwedEvent | None) -> None:
         """Publish the rows `owed`, whose transactions have committed, and mark each sent; never raises."""
         ...
@@ -89,6 +104,9 @@ class NoControl:
     async def owe(self, session: AsyncSession, event: CatalogControlEvent) -> OwedEvent | None:
         del session, event
         return None
+
+    async def leave_to_the_relay(self, session: AsyncSession, events: Iterable[CatalogControlEvent]) -> None:
+        del session, events
 
     async def send(self, *owed: OwedEvent | None) -> None:
         del owed
@@ -133,6 +151,10 @@ class OwedControlEmitter:
     async def owe(self, session: AsyncSession, event: CatalogControlEvent) -> OwedEvent | None:
         held = await events_owed.owe(session, [self.seal(event)])
         return held[0] if held else None
+
+    async def leave_to_the_relay(self, session: AsyncSession, events: Iterable[CatalogControlEvent]) -> None:
+        for batch in batched(events, _ROWS_A_STATEMENT, strict=False):
+            await events_owed.owe(session, [self.seal(event) for event in batch])
 
     def seal(self, event: CatalogControlEvent) -> OwedEvent:
         try:

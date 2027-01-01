@@ -10,7 +10,7 @@ import pytest
 
 from catalog.core.lineage_emit import BaseLineageEmitter, EmitFields, InputRef, OriginatorBoundEmitter, WarehouseOwner
 from catalog.core.provenance_commits import Commit
-from catalog.core.run_context import RunContext
+from catalog.core.run_context import Originator, RunContext
 
 
 class TestTheHeaderIsAClaimAndIsBounded:
@@ -47,7 +47,7 @@ def _optional() -> EmitFields:
         schema_fields=[],
         inputs=[InputRef(name="acme$src", version=2)],
         run=RunContext(run_id="0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a07", job_namespace="pipelines", job="nightly"),
-        originator="dex~bob",
+        originator=Originator(person="dex~bob"),
         owner=WarehouseOwner(project="tenant"),
     )
 
@@ -73,8 +73,8 @@ def test_every_field_in_the_bundle_reaches_the_emitted_event() -> None:
 
 def test_the_originator_binding_still_overrides_only_an_absent_claim() -> None:
     inner = _RecordingEmitter()
-    asyncio.run(_create(OriginatorBoundEmitter(inner=inner, originator="dex~carol"), _optional()))
+    asyncio.run(_create(OriginatorBoundEmitter(inner=inner, originator=Originator(person="dex~carol")), _optional()))
     assert inner.events[-1]["run"]["facets"]["sjobod_lance"]["originator"] == "dex~bob", "an explicit originator must win"
     absent = _optional().model_copy(update={"originator": None})
-    asyncio.run(_create(OriginatorBoundEmitter(inner=inner, originator="dex~carol"), absent))
+    asyncio.run(_create(OriginatorBoundEmitter(inner=inner, originator=Originator(person="dex~carol")), absent))
     assert inner.events[-1]["run"]["facets"]["sjobod_lance"]["originator"] == "dex~carol", "the bound claim must fill an absent one"

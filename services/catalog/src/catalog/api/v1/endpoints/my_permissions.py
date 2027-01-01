@@ -8,16 +8,17 @@ caller, or it is open to everybody signed in.
 from collections.abc import Sequence
 from typing import Final
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from lance_namespace import InvalidInputError, UnauthenticatedError
 from openfga_sdk import OpenFgaClient
 from pydantic import BaseModel, ConfigDict
 
 from catalog.api.authz import decisions, door_gates
 from catalog.api.authz.context import AuthzContext, AuthzContextDep
-from catalog.api.authz.objects import listed_object, named_object
+from catalog.api.authz.objects import listed_object, named_object, within
 from catalog.api.authz.rungs import MOST_TABLES_IN_A_BATCH, UUID_KEYED
 from catalog.api.dependencies import Resolver, ResolverDep
+from catalog.api.permit_gate import document_the_header
 from catalog.api.v1.endpoints.access import can_relations
 from catalog.core.identifiers import parse_identifier, require_names
 from catalog.schemas import (
@@ -29,6 +30,7 @@ from catalog.schemas import (
     SelfViewItem,
 )
 from lakehouse.governed import fga_ids, fga_reads
+from lakehouse.governed.asker import Asker
 
 
 table_router = APIRouter(prefix="/management/v1/table", tags=["access"])
@@ -50,11 +52,24 @@ async def _my_permissions(context: AuthzContext, *, resolver: Resolver, fga_type
         raise UnauthenticatedError("the permission self-view needs an authenticated caller")
     segments = parse_identifier(id)
     obj, name = await named_object(resolver, fga_type, segments)
-    subject = fga_ids.user_object(context.token.subject)
-    relations = can_relations(fga_type)
+    asker, relations = context.token.asker, can_relations(fga_type)
+    subject = fga_ids.user_object(asker.subject)
     # The route's gate has checked that the caller may see the object.
-    (permissions,) = await _permissions_of(client, subject, [_SelfQuestion(obj=obj, relations=relations)])
+    if asker.permit is not None:
+        permissions = await _permissions_under_a_permit(client, await within(resolver, asker, segments, obj=obj), obj=obj, relations=relations)
+    else:
+        (permissions,) = await _permissions_of(client, subject, [_SelfQuestion(obj=obj, relations=relations)])
     return MyPermissionsResponse(object=obj, name=name, subject=subject, permissions=permissions)
+
+
+async def _permissions_under_a_permit(client: OpenFgaClient, asker: Asker, *, obj: str, relations: Sequence[str]) -> dict[str, bool]:
+    """Which of `relations` the permit, the account and the person all reach on `obj`, which the route's gate has shown them.
+
+    Raises:
+        ServiceUnavailableError: OpenFGA did not answer.
+    """
+    # A relation the permit does not cover is asked of nobody (`fga_reads.lacking`).
+    return {relation: relation == _VISIBLE_BY or await fga_reads.check(client, user=asker, relation=relation, obj=obj) for relation in relations}
 
 
 class _SelfQuestion(BaseModel):
@@ -104,14 +119,14 @@ def _pair(relation: str, obj: str) -> str:
     return f"{relation} {obj}"
 
 
-@table_router.post("/{id}/access/my-permissions")
+@table_router.post("/{id}/access/my-permissions", dependencies=[Depends(document_the_header)])
 async def list_my_table_permissions(
     *,
     id: str,
     context: AuthzContextDep,
     resolver: ResolverDep,
 ) -> MyPermissionsResponse:
-    """Tell the caller which `can_*` actions it holds on the table.
+    """Tell the caller which `can_*` actions it holds on the table, or under a permit which of them the permit lets it use.
 
     Requires `can_get_metadata`. Refused with 404 (code 4) for no such table, 406 where authorization is off, and 503 when
     the authorization service does not answer.
@@ -119,14 +134,14 @@ async def list_my_table_permissions(
     return await _my_permissions(context, resolver=resolver, fga_type="table", id=id)
 
 
-@namespace_router.post("/{id}/access/my-permissions")
+@namespace_router.post("/{id}/access/my-permissions", dependencies=[Depends(document_the_header)])
 async def list_my_namespace_permissions(
     *,
     id: str,
     context: AuthzContextDep,
     resolver: ResolverDep,
 ) -> MyPermissionsResponse:
-    """Tell the caller which `can_*` actions it holds on the namespace.
+    """Tell the caller which `can_*` actions it holds on the namespace, or under a permit which of them the permit lets it use.
 
     Requires `can_get_metadata`. Refused with 404 (code 1) for no such namespace, 406 where authorization is off, and 503
     when the authorization service does not answer.
@@ -259,7 +274,7 @@ async def list_my_permissions(*, context: AuthzContextDep, resolver: ResolverDep
     named_as = [_asked_segments(item) for item in body.items]
     await resolver.read_settled_tables([segments for item, segments in zip(body.items, named_as, strict=True) if item.kind == "table"])
     objects = [await _asked_object(resolver, item, segments) for item, segments in zip(body.items, named_as, strict=True)]
-    subject = fga_ids.user_object(context.token.subject)
+    subject = fga_ids.user_object(context.token.asker.alone)
     questions = [_SelfQuestion(obj=obj, relations=relations, visible_by=_VISIBLE_BY) for obj, relations in zip(objects, asked, strict=True)]
     verdicts = await _permissions_of(client, subject, questions)
     return MyPermissionsBatchResponse(

@@ -14,8 +14,8 @@ from pydantic_core import core_schema
 
 #: The record's format, on every record as `audit.format`. A renamed, retyped or dropped field is a new major format, and
 #: a field added to every record a new minor one.
-type AuditFormat = Literal["2.2"]
-AUDIT_FORMAT: Final[AuditFormat] = "2.2"
+type AuditFormat = Literal["2.3"]
+AUDIT_FORMAT: Final[AuditFormat] = "2.3"
 
 
 class AuditOutcome(StrEnum):
@@ -65,6 +65,8 @@ class AuditAction(StrEnum):
     PRINCIPAL_DELETE = "principal_delete"
     PRINCIPAL_SEARCH = "principal_search"
     PRINCIPAL_NAMES = "principal_names"
+    PERMIT_MAKE = "permit_make"
+    PERMIT_END = "permit_end"
     ROLE_CREATE = "role_create"
     ROLE_UPDATE = "role_update"
     ROLE_DELETE = "role_delete"
@@ -99,6 +101,7 @@ type AnyOf = Annotated[
     ),
 ]
 type Grantee = Annotated[str, Field(description="Whom the grant or the question is about: a principal, or a role's members.")]
+type PermitAccount = Annotated[str, Field(description="The machine account the permit is for, as the request named it.")]
 type TableName = Annotated[str, Field(description="The table's name when the record was made.")]
 type NamespaceName = Annotated[str, Field(description="The namespace's name when the record was made.")]
 type Delivered = Annotated[int, Field(description="How many entries were answered.")]
@@ -121,6 +124,8 @@ class AuditRecord(BaseModel):
     route: Annotated[str, Field(description="The endpoint's method and path template, or `-` before the request was routed and outside one.")]
     subject: Annotated[str, Field(description="The principal that acted, empty when nobody was authenticated.")]
     resource: Annotated[str, Field(description="The object acted on, as its grants name it, empty when the action has none.")]
+    permit: Annotated[str, Field(description="The id of the permit the request presents; absent when it presents none.")] | None = None
+    person: Annotated[str, Field(description="The person who gave the permit; absent where no permit has the id presented.")] | None = None
 
 
 class Authn(AuditRecord):
@@ -315,6 +320,7 @@ class AccessTupleWrite(AuditRecord):
     grantee: Grantee
     relation: Relation
     origin: Annotated[str, Field(description="What wrote it.")] | None = None
+    ends_at: Annotated[str, Field(description="When the grant ends, as ISO 8601; absent for one with no time limit.")] | None = None
     changed: Changed | None = None
 
 
@@ -325,6 +331,17 @@ class AccessTupleDelete(AuditRecord):
     grantee: Grantee
     relation: Relation
     origin: Annotated[str, Field(description="What deleted it.")] | None = None
+    ends_at: (
+        Annotated[
+            str,
+            Field(
+                description=(
+                    "When the deleted grant was to end, as ISO 8601; absent for one with no time limit, and for a revoke, which deletes without reading it."
+                )
+            ),
+        ]
+        | None
+    ) = None
     reason: Reason | None = None
     changed: Changed | None = None
 
@@ -409,6 +426,27 @@ class PrincipalNames(AuditRecord):
     action: Literal[AuditAction.PRINCIPAL_NAMES]
     asked: Annotated[int, Field(description="How many principals were asked about.")]
     named: Annotated[int, Field(description="How many were answered with a name.")]
+
+
+class PermitMake(AuditRecord):
+    """A person gave a machine account a permit, or was refused it."""
+
+    action: Literal[AuditAction.PERMIT_MAKE]
+    account: PermitAccount
+    reason: Reason | None = None
+    ends_at: Annotated[str | None, Field(description="When the permit ends, as ISO 8601. Absent from a refusal.")] = None
+    objects: Annotated[
+        str | None,
+        Field(description="What the permit covers: each as `<rung>@<object>`, separated by commas. Absent from a refusal."),
+    ] = None
+
+
+class PermitEnd(AuditRecord):
+    """A permit was ended before its time."""
+
+    action: Literal[AuditAction.PERMIT_END]
+    account: PermitAccount
+    reason: Reason
 
 
 class RoleCreate(AuditRecord):

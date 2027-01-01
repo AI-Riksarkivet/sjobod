@@ -26,6 +26,7 @@ from catalog.schemas.decisions import (
 )
 from catalog.services.object_uuids import UnidentifiedObjectError
 from lakehouse.governed import fga_ids, fga_model, fga_reads
+from lakehouse.governed.asker import Asker
 from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
 from lakehouse.governed.door_caller import caller_subject
 from lakehouse.governed.settings import FgaSettings
@@ -132,10 +133,10 @@ async def _in_scope(client: OpenFgaClient, settings: FgaSettings, *, caller: Cal
     """The objects the caller may be answered about: every one for a caller holding the scope on the estate root."""
     if not objects:
         return frozenset()
-    if await fga_reads.check(client, user=caller.subject, relation=_SCOPE, obj=settings.fga_root_object):
+    if await fga_reads.check(client, user=caller.asker, relation=_SCOPE, obj=settings.fga_root_object):
         return frozenset(objects)
     scoped = [o for o in objects if fga_ids.is_object_id(o) and _defined_on(o, _SCOPE)]
-    held = await fga_reads.batch_check(client, user=caller.subject, relation=_SCOPE, objects=scoped) if scoped else {}
+    held = await fga_reads.batch_check(client, user=caller.asker, relation=_SCOPE, objects=scoped) if scoped else {}
     return frozenset(o for o in scoped if held.get(o))
 
 
@@ -186,7 +187,7 @@ async def check_decision(
     try:
         in_scope = await _in_scope(client, settings, caller=caller, objects=objects)
         decided_on = [o for o in objects if o in in_scope]
-        allowed = await fga_reads.batch_check(client, user=body.user, relation=body.relation, objects=decided_on) if decided_on else {}
+        allowed = await fga_reads.batch_check(client, user=Asker(subject=body.user), relation=body.relation, objects=decided_on) if decided_on else {}
     except ServiceUnavailableError:
         audit(AuditAction.AUTHZ_DECISION, AuditOutcome.FAILURE, subject=subject, reason="authz_unavailable", **asked)
         raise

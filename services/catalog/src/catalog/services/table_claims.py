@@ -31,6 +31,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from catalog.core import native
 from catalog.core.base_judge import BaseJudge
 from catalog.core.namespace import open_resolved_dataset, open_resolved_dataset_unchecked
+from catalog.core.run_context import Originator
 from catalog.core.version_retention import recorded_branch
 from catalog.services import commit_rows, commit_turns, contracts, hidden_branch_rows, namespace_fences, provenance, table_rows
 from catalog.services.hidden_branch_rows import HiddenBranch
@@ -141,15 +142,18 @@ class DoorTable:
         judge: BaseJudge,
         file_commit: CommitFiler | None,
         database: Database,
-        originator: str | None,
+        originator: Originator | None,
+        standing: Callable[[], None] | None = None,
     ) -> None:
         self._ns = ns
         self._resolved = resolved
         self._judge = judge
         self._file_commit = file_commit
         self._database = database
-        #: The person the request named, stored with each commit. It authorizes nothing.
+        #: The person the caller acts for, stored with each commit. It authorizes nothing.
         self._originator = originator
+        #: Raises once the permit the caller acts under no longer stands. `None` under no permit.
+        self._standing = standing
         self._declaration: provenance.Declaration | None = None
 
     @property
@@ -360,6 +364,18 @@ class DoorTable:
             self._turns().wait(ref, mine=mine)
         except commit_turns.CommitTurnBusyError as exc:
             raise TurnWaitRefusedError(f"commit refused: {exc}; retry it") from exc
+
+    def require_still_permitted(self) -> None:
+        """Refuse once the permit the caller acts under no longer stands; nothing is asked under none. Blocking.
+
+        Call it before every attempt to commit, after the wait for the turn and before anything is recorded of the attempt.
+
+        Raises:
+            PermissionDeniedError: The permit was ended, or ran out.
+            ServiceUnavailableError: The catalog's database did not answer.
+        """
+        if self._standing is not None:
+            self._standing()
 
     async def wait_for_turn_in_loop(self, ref: str | None, *, mine: str | None = None) -> bool:
         """`wait_for_turn` on the event loop. Await it before entering the thread pool.

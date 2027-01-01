@@ -53,6 +53,12 @@ first deletion's row; `GET` on the same path reads it), answers `revoked` as the
 `principal_deleted` (signed by the catalog; its announcement's evidence is `PrincipalRecorded`, judged landed by
 reading that row), on which a notifier erases what it keeps for the person.
 
+The transaction that records the deletion also ends every standing permit the principal gave or was given
+(`permits.end_those_of`) and owes a `permit_ended` for each, then the `principal_deleted`. The door publishes none of them:
+the relay sends them in the order they were owed, so no ending, an earlier one still owed included, follows the deletion
+at which a notifier erases the person. A permit's make takes both principals' `hold_principal` locks and refuses an
+offboarded one, so none is made beside an offboarding.
+
 The reconciler's tuple scan skips bookkeeping relations. There is no bootstrap exception in warehouse-create: one
 door, and a warehouse-owner cannot ride a create into project admin.
 

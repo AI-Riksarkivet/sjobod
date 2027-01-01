@@ -21,6 +21,7 @@ from catalog.services.table_claims import ResolvedTable
 from catalog.services.tables import commits
 from lakehouse.database import Database
 from lakehouse.governed import fga_ids, fga_reads
+from lakehouse.governed.asker import Asker
 from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
 from lakehouse.governed.door_caller import caller_subject
 
@@ -184,8 +185,8 @@ async def require_any_relation(context: AuthzContext, *, doors: Sequence[Right],
     """
     if (authz := authorization(context)) is None:
         return
-    if not await holds_any(authz.client, user=authz.subject, doors=doors):
-        raise refusal_of_any(user=authz.subject, doors=doors, about=about)
+    if not await holds_any(authz.client, user=authz.asker, doors=doors):
+        raise refusal_of_any(user=authz.asker, doors=doors, about=about)
 
 
 async def require_relation_on_a_path(
@@ -206,7 +207,7 @@ async def require_relation_on_a_path(
     """
     authz = authorization(context)
     if obj is None:
-        raise refusal_of_absent(user=caller_subject(context.token), relation=relation, label=path)
+        raise refusal_of_absent(user=Asker(subject=caller_subject(context.token)), relation=relation, label=path)
     if authz is None:
         return
     try:
@@ -354,13 +355,13 @@ async def require_may_grant_somewhere(context: AuthzContext) -> None:
     if (authz := authorization(context)) is None:
         return
     root = context.settings.fga_root_object
-    if await check_recording_outage(authz.client, user=authz.subject, relation="can_administer_authz", obj=root):
+    if await check_recording_outage(authz.client, user=authz.asker, relation="can_administer_authz", obj=root):
         audit(AuditAction.AUTHZ, AuditOutcome.ALLOW, relation="can_administer_authz", subject=authz.subject, resource=root)
         return
     cut: list[Right] = []
     for rung in GRANTING_RUNGS:
         try:
-            listing = await fga_reads.list_objects(authz.client, user=authz.subject, relation=rung.relation, object_type=rung.obj)
+            listing = await fga_reads.list_objects(authz.client, user=authz.asker, relation=rung.relation, object_type=rung.obj)
         except ServiceUnavailableError:
             audit(AuditAction.AUTHZ, AuditOutcome.FAILURE, relation=rung.relation, subject=authz.subject, resource=rung.obj, reason="authz_unavailable")
             raise
@@ -374,6 +375,6 @@ async def require_may_grant_somewhere(context: AuthzContext) -> None:
         for rung in cut:
             audit(AuditAction.AUTHZ, AuditOutcome.FAILURE, relation=rung.relation, subject=authz.subject, resource=rung.obj, reason="authz_unavailable")
         raise ServiceUnavailableError("OpenFGA stopped at its deadline before it found an object the caller may grant on")
-    audit_refusal_of_any(user=authz.subject, doors=[Right(relation="can_administer_authz", obj=root), *GRANTING_RUNGS], about=root)
+    audit_refusal_of_any(user=authz.asker, doors=[Right(relation="can_administer_authz", obj=root), *GRANTING_RUNGS], about=root)
     log.info("access_denied", extra={"relation": "may_grant", "object": "any"})
     raise PermissionDeniedError("a principal is searched for by a caller who may grant: can_administer_authz on the estate, or a grant rung on some object")

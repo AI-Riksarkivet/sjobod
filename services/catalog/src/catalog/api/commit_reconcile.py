@@ -23,7 +23,8 @@ from catalog.api.signing_gate import commit_ids_of
 from catalog.api.ticks import Tick
 from catalog.core import native
 from catalog.core.config import Settings
-from catalog.core.lineage_emit import LineageEmitter, OriginatorBoundEmitter, UnsignedMarkerError, WrittenCommit, run_inputs, seal_write_event
+from catalog.core.lineage_emit import LineageEmitter, UnsignedMarkerError, WrittenCommit, run_inputs, seal_write_event
+from catalog.core.run_context import proven_by_a_permit
 from catalog.services import commit_reconcile, commit_rows, erasure_derived, request_lease
 from catalog.services.events_owed import OwedEvent
 from catalog.services.owed_publisher import OwedPublisher, Reannounced, Reannouncement
@@ -216,11 +217,11 @@ async def _announce(
         event_time=commit.committed_at,
         # The event id is derived from it, so this is the id the lost announcement had.
         transaction_uuid=commit.transaction_uuid,
+        originator=commit.originator,
     )
-    named = OriginatorBoundEmitter(inner=emitter, originator=commit.originator)
     with continuing(commit.traceparent):
         try:
-            sealed = await seal_write_event(named, written, uuids=ObjectUuids(request, settings, resolver=Resolver(request, settings)))
+            sealed = await seal_write_event(emitter, written, uuids=ObjectUuids(request, settings, resolver=Resolver(request, settings)))
         except UnsignedMarkerError:
             sealed = None
         if sealed is None or publisher is None:
@@ -442,10 +443,13 @@ async def _reannounce(commit: commit_reconcile.Commit, *, table: _LiveTable, tic
         case Reannounced.WRITTEN | Reannounced.RESENT:
             _reannounced.add(1, {"lance.catalog.operation": commit.operation})
             log.warning("commit_reannounced", extra={**where, "operation": commit.operation, "outcome": done.outcome.value})
+            person, permit = proven_by_a_permit(commit.originator)
             audit(
                 AuditAction.COMMIT_VERSION_ANNOUNCED,
                 AuditOutcome.SUCCESS,
                 subject=commit.author,
+                person=person,
+                permit=str(permit) if permit is not None else None,
                 **about_table(fga_ids.canonical_object_id(table.segments), table.uuids.table_uuid),
                 version=commit.version,
                 operation=commit.operation,
