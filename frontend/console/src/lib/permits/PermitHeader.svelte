@@ -26,7 +26,8 @@
 	<CodeBlock.Content code={header} aria-label="The header to send" />
 </CodeBlock.Root>
 <p class="text-muted-foreground m-0 text-sm">
-	The id is no secret: it works only for this account. The agent's tool must let you set a header of
-	your own. Never give an agent your own sign-in. If it is refused, the account may have no access
-	of its own yet: whoever manages the table can give it.
+	The id works only for this account. If others use the same agent, keep the id to yourself: with it
+	they could work under your permit. The agent's tool must let you set a header of your own. Never
+	give an agent your own sign-in. If it is refused, the account may have no access of its own yet:
+	whoever manages the table can give it.
 </p>

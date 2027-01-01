@@ -78,8 +78,11 @@ The console shows the line to copy. The agent signs in as its own account and ad
 x-lance-permit: 0198c3a1-7d52-4e8f-9b06-5f1c2a7e4d30
 ```
 
-The tool the agent uses must therefore be able to send a header you choose. The id is no secret: it works only for the
-account it names.
+The tool the agent uses must therefore be able to send a header you choose.
+
+The id works only for the account it names, so on its own it opens nothing. But if several people use the same agent, whoever
+can talk to it and knows the id can work under your permit. Give a shared agent's id to nobody else, and let only people you
+trust reach the agent.
 
 An AI assistant learns the rest from the [guide for assistants](assistants.md#under-a-permit).
 
