@@ -24,7 +24,8 @@ DEADLINE_SECONDS = 0.25
 
 
 def test_the_census_counts_a_store_past_the_read_ceiling_whole(openfga_store: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    openfga_store.write(*GRANTS)
+    lock, only_locked = f"lock:{TABLE.partition(':')[2]}", "table:7c1e0d52-1f0b-4d8e-9a57-2b1d5a3e4c20"
+    openfga_store.write(*GRANTS, (lock, "lock", TABLE), (lock, "lock", only_locked), (TABLE, "source", only_locked), ("user:*", "everyone", lock))
     monkeypatch.setattr(fga_reads, "READ_PAGE_SIZE", 1)
     monkeypatch.setattr(fga_reads, "READ_MAX_PAGES", 2)
 

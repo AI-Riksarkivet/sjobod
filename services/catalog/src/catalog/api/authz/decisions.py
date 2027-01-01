@@ -28,9 +28,10 @@ from catalog.api.authz.rungs import UUID_KEYED
 from catalog.api.dependencies import Resolver
 from catalog.core import write_judge
 from catalog.services import object_uuids
-from lakehouse.governed import fga_ids, fga_reads
+from lakehouse.governed import fga_ids, fga_model, fga_reads
 from lakehouse.governed.asker import Asker, PresentedPermit
 from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
+from lakehouse.governed.fga_resilience import ONE_ATTEMPT
 from lakehouse.governed.settings import FgaSettings
 from lakehouse.records.trash import TrashRecord
 
@@ -39,6 +40,7 @@ __all__ = [
     "Authorization",
     "Beside",
     "Right",
+    "audit_denied",
     "audit_refusal_of_any",
     "authorization",
     "check_both_recording_outage",
@@ -62,6 +64,8 @@ log = logging.getLogger(__name__)
 
 #: The relation that shows an object.
 _SIGHT: Final = "can_get_metadata"
+#: Said of a lock where OpenFGA did not answer whether one refused.
+_LOCK_UNKNOWN: Final = "unknown"
 
 
 def record_undeclared(path: str, fga_type: str, suffix: str, *, user: Asker, obj: str) -> None:
@@ -199,11 +203,69 @@ async def require_audited(
         allowed = await check_recording_outage(client, user=user, relation=relation, obj=obj, context=context, **fields)
     else:
         allowed, held_beside = await check_both_recording_outage(client, user=user, relation=relation, beside=beside, obj=obj, context=context, **fields)
-    audit(AuditAction.AUTHZ, AuditOutcome.ALLOW if allowed else AuditOutcome.DENY, relation=relation, subject=user.subject, resource=obj, **fields)
     if not allowed:
+        await audit_denied(client, user=user, relation=relation, refused={obj: fields}, context=context)
         log.info("access_denied", extra={"relation": relation, "object": obj})
         raise PermissionDeniedError(f"{relation} required on {label or obj}")
+    audit(AuditAction.AUTHZ, AuditOutcome.ALLOW, relation=relation, subject=user.subject, resource=obj, **fields)
     return held_beside
+
+
+async def audit_denied(
+    client: OpenFgaClient, *, user: Asker, relation: str, refused: Mapping[str, Mapping[str, str]], context: Mapping[str, Any] | None = None
+) -> None:
+    """Audit that `user` was refused `relation` on each object of `refused`, and whether a lock refused it.
+
+    It never raises for what it cannot ask, since the refusal stands either way. Nothing the caller is answered may tell of a
+    lock: somebody who is not cleared must not learn that one is what refused them.
+
+    Args:
+        client: The OpenFGA client.
+        user: The caller, its permit covering what it reaches.
+        relation: The relation refused.
+        refused: The other fields of each record, by the OpenFGA object refused.
+        context: What the refused question was asked with.
+    """
+    told = dict.fromkeys(refused, _LOCK_UNKNOWN)
+    try:
+        told = await _what_locks_refuse(client, user=user, relation=relation, objects=refused, context=context)
+    finally:
+        # A request stopped while it asks leaves its records too.
+        for obj, fields in refused.items():
+            lock = {"lock": told[obj]} if obj in told else {}
+            audit(AuditAction.AUTHZ, AuditOutcome.DENY, relation=relation, subject=user.subject, resource=obj, **fields, **lock)
+
+
+async def _what_locks_refuse(
+    client: OpenFgaClient,
+    *,
+    user: Asker,
+    relation: str,
+    objects: Iterable[str],
+    context: Mapping[str, Any] | None = None,
+    contextual_tuples: tuple[ClientTuple, ...] = (),
+) -> dict[str, str]:
+    """What the audit record says of a lock, for each of `objects` where `relation` was refused and a lock did or may have.
+
+    Under a permit the account and the person must both be let past a lock, so both are asked. Where the permit itself does
+    not cover the object, nobody was asked for the relation and nobody is asked here.
+    """
+    subjects = [user.subject] if user.permit is None else [user.subject, user.permit.person]
+    asked = [
+        (obj, fga_reads.CheckQuestion(fga_user=fga_ids.user_object(subject), relation=lock, obj=obj, contextual_tuples=contextual_tuples))
+        for obj in objects
+        if user.permit is None or user.permit.covers(relation, obj)
+        if (lock := fga_model.lock_subtracted(obj.partition(":")[0], relation)) is not None
+        for subject in subjects
+    ]
+    if not asked:
+        return {}
+    questions = {str(n): question for n, (_, question) in enumerate(asked)}
+    try:
+        held = await fga_reads.check_each(client, questions, context=context, retry=ONE_ATTEMPT)
+    except ServiceUnavailableError:
+        return {obj: _LOCK_UNKNOWN for obj, _ in asked}
+    return {obj: "refused" for n, (obj, _) in enumerate(asked) if held[str(n)]}
 
 
 def refusal_of_absent(*, user: Asker, relation: str, label: str, **recorded: str) -> PermissionDeniedError:
@@ -323,9 +385,13 @@ async def _ask_as_of_a_hidden_one(
         if standing is None and chain:
             edges.append(ClientTuple(user=chain[-1], relation="parent", object=obj))
         chain.append(obj)
+    reaching, beneath = permit.reaching(chain), tuple(edges)
     for asked in dict.fromkeys((relation, _SIGHT)):
-        answer = fga_reads.lacking(client, user=user, permit=permit.reaching(chain), relation=asked, objects=chain[-1:], contextual_tuples=tuple(edges))
+        answer = fga_reads.lacking(client, user=user, permit=reaching, relation=asked, objects=chain[-1:], contextual_tuples=beneath)
         await _recording_outage(answer, user=user, relation=relation, obj=label, **_named(label, label))
+        if asked == relation:
+            refused = user.model_copy(update={"permit": reaching})
+            await _what_locks_refuse(client, user=refused, relation=relation, objects=chain[-1:], contextual_tuples=beneath)
 
 
 async def _object_of_the_first_attempt(

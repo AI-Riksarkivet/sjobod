@@ -486,6 +486,9 @@ type table
     define barred: barred from lock or barred from parent or barred from source
     define untended: untended from lock or untended from parent or untended from source
     define unmanaged: unmanaged from lock or unmanaged from parent or unmanaged from source
+    # The caller is not the manager of some lock that a move out of the namespace leaves behind. Each `but not` of a lock names a
+    # relation of its own object, since the catalog asks that relation to audit why it refused (`fga_model.lock_subtracted`).
+    define unmanaged_above: unmanaged from parent
     define locked: everyone from lock or locked from parent or locked from source
 
     # ---- the grant axis ----
@@ -542,7 +545,7 @@ type table
     # A rename into another namespace. The table takes its grants along, so this asks grant authority beside the drop's
     # rung: otherwise an owner in a managed scope could move the table to where owning grants again.
     # A lock on a namespace above stays behind, so leaving it is its manager's. The table's own locks travel with it.
-    define can_move: (manage_grants and can_drop) but not unmanaged from parent
+    define can_move: (manage_grants and can_drop) but not unmanaged_above
     # A move after which every lock above the table still covers it. The model cannot compare the two places: ask this only
     # where the recorded places show it, and `can_move` otherwise.
     define can_move_under_same_locks: manage_grants and can_drop

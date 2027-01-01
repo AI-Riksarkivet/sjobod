@@ -109,6 +109,12 @@ new field or action goes there first, then `make audit-schema`. A record that do
 logged as `audit_record_off_schema`, which fails the test that made it (root `conftest.py`,
 `off_schema_audit_records`).
 
+The refusal of one relation is audited by `decisions.audit_denied` alone, for a single check, a batch and a vend: it asks
+once more whether a lock refused (`audit.lock`), and never lets the caller's answer tell. Which relation to ask is read off the
+model (`fga_model.lock_subtracted`), so each `but not` of a lock in `model.fga` names a relation of its own object. Under a
+permit the account and the person are both asked. A new door that refuses by `batch_check` calls it with what it refused.
+A name that holds nothing under a permit is asked about a lock too (`decisions._ask_as_of_a_hidden_one`).
+
 ## Service-account tokens and batches
 
 A service-account token is refused when it was minted for longer than an hour (`SJOBOD_SA_MAX_TOKEN_SECONDS`, chart

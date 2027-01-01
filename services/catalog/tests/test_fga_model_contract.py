@@ -21,7 +21,7 @@ from catalog.api.authz.context import AuthzContext
 from catalog.api.dependencies import Resolver
 from catalog.core import write_judge
 from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE, encode_arrow_stream
-from lakehouse.governed import fga_model, fga_reads
+from lakehouse.governed import fga_model, fga_provision, fga_reads
 from lakehouse.governed.asker import Asker
 from tests.callers import person
 from tests.catalog_settings import governed_settings
@@ -229,6 +229,33 @@ def _types_served_by(suffix: str) -> set[str]:
         for name, obj in vars(access_grants).items()
         if name.endswith("_router") and any(r.path.endswith(f"/{suffix}") for r in obj.routes)
     }
+
+
+def test_the_audit_knows_every_relation_a_lock_takes_from_an_owner(openfga_store: Any) -> None:  # noqa: ANN401 — the root conftest's OpenFgaStore
+    """`lock_subtracted` reads the model, and OpenFGA says what a lock really takes: alice owns everything beneath the warehouse."""
+    lock, warehouse = "lock:0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a10", "warehouse:wh"
+    beneath = {kind: f"{kind}:0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a11" for kind in ("namespace", "table", "materialized_view")}
+    alice = "user:dex~alice"
+    openfga_store.write((alice, "owner", warehouse), (warehouse, "parent", beneath["namespace"]))
+    openfga_store.write(*((beneath["namespace"], "parent", beneath[kind]) for kind in ("table", "materialized_view")))
+
+    async def held() -> set[tuple[str, str]]:
+        questions = {
+            f"{kind} {relation}": fga_reads.CheckQuestion(fga_user=alice, relation=relation, obj=obj)
+            for kind, obj in beneath.items()
+            for relation in _model_relations()[kind]
+            if relation.startswith("can_")
+        }
+        async with fga_provision.make_client(openfga_store.url, openfga_store.store_id, openfga_store.model_id, token_file=None) as client:
+            answers = await fga_reads.check_each(client, questions)
+        return {(kind, relation) for key, yes in answers.items() if yes for kind, _, relation in [key.partition(" ")]}
+
+    before = asyncio.run(held())
+    openfga_store.write(("user:*", "everyone", lock), (lock, "lock", beneath["namespace"]))
+    taken = before - asyncio.run(held())
+
+    assert {"can_read_data", "can_maintain", "can_deregister", "can_move"} <= {relation for kind, relation in taken if kind == "table"}
+    assert taken == {(kind, relation) for kind, relation in before if fga_model.lock_subtracted(kind, relation) is not None}
 
 
 def test_grant_routes_are_intercepted_before_the_resolver(monkeypatch: pytest.MonkeyPatch) -> None:

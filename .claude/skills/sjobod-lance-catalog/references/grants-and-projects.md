@@ -188,7 +188,8 @@ candidate again on its own reads.
 A lost link is asked for from `unlinked_objects` and from `ungoverned_tables` (a table with no tuple at all; its own
 grants stay lost), and an object linked to another container never is (`repair.plan_links`). The census reads the
 whole store page by page, keeping one count per object (a project's `child` tuples left out, or one that lost its
-admin would count as held) and the link tuples of each warehouse, table and namespace, bounded by time, not pages: the
+admin would count as held, and so is what grants nothing, `fga_reads.NOT_GRANTS`, a lock on an object among it) and the
+link tuples of each warehouse, table and namespace, bounded by time, not pages: the
 catalog's request deadline (300 s; 5.5 ms a page of 100 tuples on the dev store, measured, so about 54,000 pages). It
 ends as a 503 (code 17) on a page OpenFGA does not answer, on a continuation token it hands out twice, or when that
 deadline passes before the last page (`fga_reads.census`, log `openfga_census_deadline_passed`); maintenance then logs

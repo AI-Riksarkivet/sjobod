@@ -113,6 +113,57 @@ def machine_relations(fga_type: str) -> frozenset[str]:
     return frozenset(relation for relation, restrictions in _type_restrictions(fga_type).items() if restrictions == {"user"})
 
 
+@functools.cache
+def lock_subtracted(fga_type: str, relation: str) -> str | None:
+    """The relation on `fga_type` by which a lock takes `relation` from a caller, or `None` where no lock takes it from anyone.
+
+    Whoever holds the answer on an object is refused by a lock there. Where a relation has several ways in, it is the first
+    that a lock closes. It is read from the model, so it follows every change to it.
+
+    Raises:
+        ValueError: The model takes it through another object, so there is nothing to ask about the object itself.
+    """
+    relations = _definition(fga_type).get("relations") or {}
+    return _lock_taken_from(relations.get(relation) or {}, relations)
+
+
+def _lock_taken_from(rewrite: dict[str, Any], relations: dict[str, dict[str, Any]]) -> str | None:
+    """`lock_subtracted` of one expression of the model, `relations` being those of its type."""
+    if "difference" in rewrite:
+        subtract = rewrite["difference"]["subtract"]
+        if _follows_a_lock(subtract):
+            raise ValueError(f"the model takes a lock through another object, where it cannot be asked about: {subtract}")
+        name = _computed(subtract)
+        if name is not None and _follows_a_lock(relations[name]):
+            return name
+        parts = [rewrite["difference"]["base"]]
+    elif (name := _computed(rewrite)) is not None:
+        parts = [relations[name]]
+    else:
+        parts = _parts(rewrite)
+    return next((lock for part in parts if (lock := _lock_taken_from(part, relations)) is not None), None)
+
+
+def _follows_a_lock(rewrite: dict[str, Any]) -> bool:
+    """Whether the expression reads, on another object, what a lock says of a caller.
+
+    What a lock refuses by is named alike on `lock` and on every object it reaches, so the verdict of an object above is one too.
+    """
+    verdicts = {*relations_of("lock")} & {*relations_of("table")}
+    followed = [part["tupleToUserset"] for part in _parts(rewrite) or [rewrite] if "tupleToUserset" in part]
+    return any(edge["tupleset"]["relation"] == "lock" or _computed(edge) in verdicts for edge in followed)
+
+
+def _computed(rewrite: dict[str, Any]) -> str | None:
+    """The relation the expression reads by its name alone."""
+    return str(rewrite["computedUserset"]["relation"]) if "computedUserset" in rewrite else None
+
+
+def _parts(rewrite: dict[str, Any]) -> list[dict[str, Any]]:
+    """What a union or an intersection joins; empty for any other expression."""
+    return next((rewrite[way]["child"] for way in ("union", "intersection") if way in rewrite), [])
+
+
 def load_model_dsl() -> str:
     """The text of `model.fga`."""
     return _MODEL_DSL_PATH.read_text()
@@ -124,6 +175,7 @@ __all__ = [
     "hierarchy_edge_tuples",
     "load_model",
     "load_model_dsl",
+    "lock_subtracted",
     "machine_relations",
     "model_types",
     "relations_of",

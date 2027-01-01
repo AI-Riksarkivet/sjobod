@@ -21,6 +21,9 @@ LAKE, DEEP, TABLE, DEEP_TABLE = "wh-acme$lake", "wh-acme$lake$deep", "wh-acme$la
 OUTSIDE = "lance_catalog$other"
 
 
+_LOCK = "lock:0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a10"
+
+
 @pytest.fixture
 def recoverable(monkeypatch: pytest.MonkeyPatch) -> None:
     """A grace period, so a drop keeps its object in the trash. Request it before `estate`, whose catalog reads it."""
@@ -79,6 +82,7 @@ _IN_PROJECT, _IN_WAREHOUSE, _IN_LAKE = f"projects/{PROJECT}", f"warehouses/{WARE
         pytest.param(_IN_PROJECT, "bob", {"relation": "reeder"}, 400, None, id="a-relation-the-model-lacks-is-no-empty-list"),
         pytest.param(_IN_PROJECT, "bob", {"relation": "reader", "kind": "role"}, 400, None, id="nor-is-one-the-kind-lacks"),
         pytest.param(_IN_PROJECT, "bob", {"relation": "parent"}, 400, None, id="nor-is-one-that-is-no-grant"),
+        pytest.param(_IN_PROJECT, "bob", {"relation": "lock"}, 400, None, id="nor-is-a-lock"),
         pytest.param(_IN_WAREHOUSE, "alice", {"relation": "member"}, 400, None, id="nor-is-one-nothing-in-a-warehouse-grants"),
         pytest.param(_IN_LAKE, "alice", {"relation": "member"}, 400, None, id="nor-is-one-nothing-in-a-namespace-grants"),
         pytest.param(_IN_LAKE, "alice", {"relation": "member", "kind": "project"}, 400, None, id="nor-is-one-of-a-kind-no-namespace-holds"),
@@ -129,9 +133,12 @@ def _every_page(catalog: Any, door: str, **query: Any) -> list[tuple[str, str, s
 
 
 def test_every_grant_under_a_warehouse_or_a_namespace_is_listed_in_pages(estate: Any) -> None:  # noqa: ANN401 — the GovernedCatalog above
-    """The deeper namespace is under managed access, a switch stored as tuples naming everyone, which no list shows as a grant."""
+    """The deeper namespace is under managed access, a switch stored as tuples naming everyone, and under a lock, and its table
+    reads through another's files. No list shows these as grants."""
     warehouse_grants = f"/management/v1/warehouses/{WAREHOUSE}/grants"
     estate.ok(f"/management/v1/namespace/{DEEP}/managed-access/set", "alice", json={"enabled": True})
+    table, source = (f"table:{estate.uuid('table', name, 'alice')}" for name in (DEEP_TABLE, TABLE))
+    estate.store.write((_LOCK, "lock", f"namespace:{estate.uuid('namespace', DEEP, 'alice')}"), (source, "source", table))
 
     whole = _every_page(estate, warehouse_grants)
     paged = _every_page(estate, warehouse_grants, limit=1)

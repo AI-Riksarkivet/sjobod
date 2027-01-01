@@ -993,14 +993,17 @@ async def read_subject_tuples(client: OpenFgaClient, user: str, fga_type: str) -
 ADMIN_REVISION: Final = "admin_revision"
 #: A tuple migration the store has run.
 TUPLE_MIGRATION: Final = "tuple_migration"
-#: Relations that grant nothing, so a count of an object's grants leaves them out.
+#: The catalog's own notes about the store, which no permission reads.
 BOOKKEEPING_RELATIONS: Final = frozenset({ADMIN_REVISION, TUPLE_MIGRATION})
+#: Relations that grant nothing, so a list or a count of an object's grants leaves them out: those notes, and what makes a
+#: lock refuse, which is the lock on an object, the table whose files another reads, and the switch that names every user.
+NOT_GRANTS: Final = BOOKKEEPING_RELATIONS | {"lock", "source", "everyone"}
 
 
 class GrantCensus(BaseModel):
     """How many tuples each object of the store holds."""
 
-    #: `{object_type: {object_id: tuple_count}}`, without `BOOKKEEPING_RELATIONS` and without a project's `child` tuples. A
+    #: `{object_type: {object_id: tuple_count}}`, without `NOT_GRANTS` and without a project's `child` tuples. A
     #: project that holds nothing else has no administrator, and must count as one without grants.
     counts_by_type: dict[str, dict[str, int]] = Field(default_factory=dict)
     #: The containers that each table, namespace and warehouse names in its own tuples, by object.
@@ -1059,7 +1062,7 @@ class _CensusRead(BaseModel):
             for item in page:
                 self._keep_link(item)
                 obj_type, _, obj_id = str(item.object).partition(":")
-                if not obj_id or item.relation in BOOKKEEPING_RELATIONS or str(item.object) in exclude or (obj_type, item.relation) == ("project", "child"):
+                if not obj_id or item.relation in NOT_GRANTS or str(item.object) in exclude or (obj_type, item.relation) == ("project", "child"):
                     continue
                 bucket = self.counted.counts_by_type.setdefault(obj_type, {})
                 bucket[obj_id] = bucket.get(obj_id, 0) + 1
@@ -1093,6 +1096,7 @@ __all__ = [
     "LIST_OBJECTS_SERVER_CAP",
     "LIST_USERS_SERVER_CAP",
     "MAX_EXPAND_TREE_DEPTH",
+    "NOT_GRANTS",
     "PAST_EVERY_BOX",
     "READ_MAX_PAGES",
     "READ_PAGE_SIZE",

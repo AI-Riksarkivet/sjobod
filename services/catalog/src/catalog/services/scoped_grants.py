@@ -52,9 +52,9 @@ __all__ = [
 #: Every kind of object a scope holds, in the order a listing names them.
 GRANT_KINDS: Final[tuple[GrantKind, ...]] = ("project", "role", "warehouse", "namespace", "table")
 
-#: Relations whose tuples name no holder: the catalog's bookkeeping, and `managed_access`, a container's switch, which is
+#: Relations whose tuples name no holder: those that grant nothing, and `managed_access`, a container's switch, which is
 #: stored as tuples naming every user and every role.
-HELD_BY_NOBODY: Final = frozenset({"managed_access", *fga_reads.BOOKKEEPING_RELATIONS})
+HELD_BY_NOBODY: Final = frozenset({"managed_access", *fga_reads.NOT_GRANTS})
 
 #: Those, and the relations that record the hierarchy. None of them is a grant.
 _STRUCTURAL: Final = frozenset({"parent", "child", "project", *HELD_BY_NOBODY})

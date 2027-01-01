@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict
 from catalog.api.authz import permitted
 from catalog.api.authz.context import AuthzContext, AuthzContextDep
 from catalog.api.authz.decisions import (
+    audit_denied,
     record_undeclared,
     refusal_of_absent,
     require_audited,
@@ -132,11 +133,15 @@ async def authorize_batch(request: Request, client: OpenFgaClient, resolver: Res
         objects = {rung_label(rung): await resolve_rung(resolver, rung, user=user) for rung in asked}
         present = sorted({obj for obj in objects.values() if obj is not None})
         allowed = await fga_reads.batch_check(client, user=user, relation=relation, objects=present) if present else {}
+        refused = {obj: {} for obj in present if not allowed.get(obj, False)}
+        denied += [label for label, obj in objects.items() if obj is None or obj in refused]
         for label, obj in objects.items():
-            granted = obj is not None and allowed.get(obj, False)
-            audit(AuditAction.AUTHZ, AuditOutcome.ALLOW if granted else AuditOutcome.DENY, relation=relation, subject=user.subject, resource=obj or label)
-            if not granted:
-                denied.append(label)
+            if obj not in refused:
+                audit(
+                    AuditAction.AUTHZ, AuditOutcome.DENY if obj is None else AuditOutcome.ALLOW, relation=relation, subject=user.subject, resource=obj or label
+                )
+        if refused:
+            await audit_denied(client, user=user, relation=relation, refused=refused)
     if denied:
         log.info("access_denied", extra={"objects": sorted(denied)})
         raise PermissionDeniedError(f"permission denied on {', '.join(sorted(denied))}")

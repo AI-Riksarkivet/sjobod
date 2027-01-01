@@ -48,7 +48,7 @@ relations are the one place they all share.
 | `can_vend_upkeep` (new) | the upkeep account alone | The one exception |
 | `can_vend_maintain` | open | The platform's maintenance alone holds it, and it goes on |
 | `can_deregister` | refused unless the caller manages each lock | The files could be registered again without the lock |
-| `can_move` | refused unless the caller manages each lock above the table | Those locks stay behind; the table's own travel |
+| `can_move` | refused unless the caller manages each lock above the table (`unmanaged_above`) | Those locks stay behind; the table's own travel |
 | `can_move_under_same_locks` (new) | open | For a move that leaves no lock, which only the recorded places can tell |
 | `can_drop`, `can_skip_recovery_window` | open | It shows nothing and can be undone until the trash is emptied |
 | `can_get_metadata`, `can_see_name` (new), `can_be_notified`, `can_decide_access` | open | They tell that the table is there, and no row |

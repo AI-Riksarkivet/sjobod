@@ -6,10 +6,12 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 
 from fastapi.concurrency import run_in_threadpool
-from lance_namespace import LanceNamespace, LanceNamespaceError, PermissionDeniedError
+from lance_namespace import InternalError, LanceNamespace, LanceNamespaceError, PermissionDeniedError
 
 from catalog.api.authz import write_doors
 from catalog.api.authz.context import AuthzContext
+from catalog.api.authz.decisions import audit_denied, authorization
+from catalog.api.authz.objects import within
 from catalog.api.dependencies import Resolver
 from catalog.api.permit_standing import read_standing
 from catalog.core.base_judge import BaseJudge
@@ -84,10 +86,7 @@ async def vend_on_spec_door(
         subject, resource = caller_subject(context.token), fga_ids.table_object(table_uuid)
         if tier is None or isinstance(tier, Lack):
             if asked:
-                name = fga_ids.canonical_object_id(segments)
-                lack = {} if tier is None else {"reason": tier.value}
-                audit(AuditAction.AUTHZ, AuditOutcome.DENY, relation="can_read_data", subject=subject, resource=resource, table=name, **lack)
-                raise PermissionDeniedError(f"can_read_data required on table:{name} to vend credentials")
+                raise await _refusal(context, resolver, segments=segments, obj=resource, lack=tier)
             return None
         mint = partial(_mint, location, tier=tier, bases=bases, vendor=vendor, session_name=role_session_name(subject))
         if permit is None:
@@ -109,6 +108,21 @@ async def vend_on_spec_door(
     audit(AuditAction.VEND_CREDENTIALS, AuditOutcome.SUCCESS, subject=subject, resource=resource, tier=tier, door=door)
     # The secrets leave the catalog in this answer and nowhere else. Lance clients look for the expiry among the options.
     return {**vended.as_storage_options().in_clear(), "expires_at_millis": str(vended.expires_at_millis)}
+
+
+async def _refusal(context: AuthzContext, resolver: Resolver, *, segments: list[str], obj: str, lack: Lack | None) -> PermissionDeniedError:
+    """The refusal of a credential to a caller who may not read the table's data, audited.
+
+    Raises:
+        InternalError: Authorization is off, so nobody can have been refused.
+    """
+    if (authorized := authorization(context)) is None:
+        raise InternalError("a credential was refused for want of a permission while authorization is off")
+    name = fga_ids.canonical_object_id(segments)
+    user = await within(resolver, authorized.asker, segments, obj=obj)
+    fields = {"table": name} | ({} if lack is None else {"reason": lack.value})
+    await audit_denied(authorized.client, user=user, relation="can_read_data", refused={obj: fields})
+    return PermissionDeniedError(f"can_read_data required on table:{name} to vend credentials")
 
 
 async def _mint_within(permit: PresentedPermit, mint: Callable[..., VendedSession | None]) -> VendedSession | None:

@@ -872,6 +872,27 @@ def test_a_request_asks_more_only_when_it_presents_a_permit(  # noqa: PLR0913 â€
     assert statuses == [200, 200, 200]
 
 
+@pytest.mark.parametrize(
+    ("cleared", "rung", "said"),
+    [
+        pytest.param("carol", "reader", ("account_lacks_it", "refused"), id="the-account-is-not-cleared"),
+        pytest.param(UNDECLARED, "reader", ("person_lacks_it", "refused"), id="the-person-is-not-cleared"),
+        pytest.param("carol", "describer", ("outside_the_permit", None), id="the-permit-lets-nobody-read"),
+    ],
+)
+def test_a_refusal_under_a_permit_tells_of_a_lock_that_has_not_cleared_both(
+    estate: Estate, caplog: pytest.LogCaptureFixture, cleared: str, rung: str, said: tuple[str, str | None]
+) -> None:
+    lock = "lock:0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a10"
+    table = f"table:{estate.catalog.uuid('table', ORDERS, 'root')}"
+    estate.catalog.store.write(("user:*", "everyone", lock), (estate.reads[cleared][0], "cleared", lock), (lock, "lock", table))
+    permit = estate.permit(UNDECLARED, rung=rung)
+    caplog.clear()
+
+    assert estate.ask(UNDECLARED, f"{_ORDERS_DOOR}/count_rows", permit).status_code == 403
+    assert _trail(caplog, "outcome", "reason", "lock") == [("deny", *said)]
+
+
 @pytest.fixture
 def narrowed(estate: Estate, tmp_path: Path) -> Estate:
     """`estate`, the second account holding nothing but one table, through which it sees `sales`. It sees neither `orders` nor

@@ -41,6 +41,8 @@ ADDS_TUPLES:     FALSE
   `project` and `warehouse`. No door asks them yet.
 - **Added:** `lock` and the relations that follow it on `warehouse`, where no door places a lock. Without them ListObjects
   judges each table by itself.
+- **Added:** `unmanaged_above` on `table`, the locks above it that the caller does not manage, which `can_move` subtracts. The
+  catalog asks what a refused relation subtracts, to audit whether a lock refused.
 - **Changed:** `visible_from_above` on `project`, `warehouse` and `namespace` admits the lock manager, who so passes
   `can_get_metadata` there.
 - **Changed:** each relation that reads or changes rows, makes a table or takes one from under its lock refuses whoever the

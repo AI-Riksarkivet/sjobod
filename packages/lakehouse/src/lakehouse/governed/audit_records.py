@@ -153,6 +153,16 @@ class Authz(AuditRecord):
     decided_on: Annotated[str, Field(description="The object the relation was asked on, where that is not the resource.")] | None = None
     on: Annotated[str, Field(description="The project the request is about, where the resource is the estate root.")] | None = None
     suffix: Annotated[str, Field(description="The path's action, where no relation is declared for the route.")] | None = None
+    lock: (
+        Annotated[
+            Literal["refused", "unknown"],
+            Field(
+                description="On a refusal: `refused` where a lock has not let the caller, or the person whose permit it uses, past, whatever "
+                "grants they hold; `unknown` where that could not be asked. Absent where no lock refused."
+            ),
+        ]
+        | None
+    ) = None
 
 
 class AuthzDecision(AuditRecord):

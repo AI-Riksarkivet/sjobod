@@ -16,10 +16,12 @@ import pytest
 from fastapi.concurrency import run_in_threadpool
 from fastapi.testclient import TestClient
 from lance_namespace import ServiceUnavailableError
+from openfga_sdk import OpenFgaClient
+from openfga_sdk.exceptions import ApiException
 from sqlalchemy import text
 
 from catalog.api import lock_repair, lock_steps, owed_steps
-from catalog.api.dependencies import Resolver
+from catalog.api.dependencies import Resolver, get_vendor
 from catalog.api.ticks import Tick
 from catalog.api.v1.endpoints import labels, projects
 from catalog.core.config import get_settings
@@ -30,6 +32,7 @@ from tests.app_state import app_of
 from tests.control_emitter_double import ControlEmitterDouble
 from tests.governed_catalog import GovernedCatalog
 from tests.postgres_server import PostgresDatabase
+from tests.vendor_double import RecordingVendor
 
 
 PROJECT = "project:acme"
@@ -617,6 +620,98 @@ def test_a_clearance_that_was_removed_or_has_ended_refuses_the_next_request(esta
 
     with psycopg.connect(catalog_database.url) as connection:
         assert connection.execute("SELECT count(*) FROM sjobod.lock_holders WHERE role <> 'manager'").fetchone() == (0,)
+
+
+def _denials(caplog: pytest.LogCaptureFixture) -> list[tuple[object, ...]]:
+    """The relation, the object's kind and what is said of a lock, of every refusal in the audit trail."""
+    trail = [r.__dict__ for r in caplog.records if r.name == AUDIT_LOGGER]
+    denied = [r for r in trail if (r["audit.action"], r["audit.outcome"]) == ("authz", "deny")]
+    return [(r["audit.relation"], r["audit.resource"].partition(":")[0], r.get("audit.lock")) for r in denied]
+
+
+@pytest.mark.parametrize(
+    ("user", "door", "body", "detail", "denied"),
+    [
+        pytest.param("rita", f"{ORDERS}/count_rows", {}, f"can_read_data required on table:{ORDERS}", ("can_read_data", "table", "refused"), id="one-question"),
+        pytest.param(
+            "owen",
+            "batch-commit",
+            {"operations": [{"deregister_table": {"id": ORDERS.split("$")}}]},
+            f"permission denied on table:{ORDERS}",
+            ("can_deregister", "table", "refused"),
+            id="a-batch",
+        ),
+        pytest.param(
+            "rita",
+            f"{ORDERS}/describe",
+            {"vend_credentials": True},
+            f"can_read_data required on table:{ORDERS} to vend credentials",
+            ("can_read_data", "table", "refused"),
+            id="a-credential",
+        ),
+        pytest.param(
+            "owen",
+            f"{ORDERS}/rename",
+            {"new_table_name": "orders", "new_namespace_id": ["wh-acme", "open"]},
+            f"can_move required on table:{ORDERS}",
+            ("can_move", "table", "refused"),
+            id="a-lock-that-stays-behind",
+        ),
+        pytest.param("rita", f"{ORDERS}/drop", {}, f"can_drop required on table:{ORDERS}", ("can_drop", "table", None), id="what-no-lock-refuses"),
+    ],
+)
+def test_a_refusal_by_a_lock_is_told_in_the_audit_record_and_not_to_the_caller(  # noqa: PLR0913 — the case and the trail
+    estate: Administered, caplog: pytest.LogCaptureFixture, user: str, door: str, body: dict[str, Any], detail: str, denied: tuple[object, ...]
+) -> None:
+    catalog, _ = estate
+    catalog.ok("/v1/namespace/wh-acme$open/create", "root", json={})
+    _locked(catalog)
+    app_of(catalog.client).dependency_overrides[get_vendor] = RecordingVendor
+    caplog.clear()
+
+    answer = _send(catalog, user, "POST", f"/v1/table/{door}", body)
+
+    assert (_refused(answer), answer.json()["detail"]) == ((403, 15), detail)
+    assert _denials(caplog) == [denied]
+
+
+def test_a_refusal_alone_asks_about_a_lock_and_stands_where_that_goes_unanswered(
+    estate: Administered, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """dina sees the table and may not read it, so what rita is answered can be compared with a refusal no lock makes."""
+    catalog, _ = estate
+    catalog.ok(f"/management/v1/table/{ORDERS}/access/grant", "root", json={"user": "dex~dina", "relation": "describer"})
+    asked: list[str] = []
+    unanswered: set[str] = set()
+    check, batch_check = OpenFgaClient.check, OpenFgaClient.batch_check
+
+    async def one(client: OpenFgaClient, body: Any, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — the SDK call's own arguments
+        asked.append(body.relation)
+        return await check(client, body, *args, **kwargs)
+
+    async def several(client: OpenFgaClient, body: Any, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — the SDK call's own arguments
+        relations = {question.relation for question in body.checks}
+        asked.append("+".join(sorted(relations)))
+        if relations & unanswered:
+            raise ApiException(status=503, reason="Service Unavailable")
+        return await batch_check(client, body, *args, **kwargs)
+
+    monkeypatch.setattr(OpenFgaClient, "check", one)
+    monkeypatch.setattr(OpenFgaClient, "batch_check", several)
+
+    def counts(user: str) -> tuple[int, str, list[str], list[tuple[object, ...]]]:
+        asked.clear()
+        caplog.clear()
+        answer = _send(catalog, user, "POST", f"/v1/table/{ORDERS}/count_rows", {})
+        return answer.status_code, answer.json()["detail"] if answer.status_code != 200 else "", list(asked), _denials(caplog)
+
+    assert counts("rita") == (200, "", ["can_read_data"], [])
+    status, detail, questions, denied = counts("dina")
+    assert (status, questions, denied) == (403, ["can_read_data", "blocked", "can_get_metadata"], [("can_read_data", "table", None)])
+    _locked(catalog)
+    assert counts("rita") == (status, detail, questions, [("can_read_data", "table", "refused")])
+    unanswered.add("blocked")
+    assert counts("rita") == (status, detail, questions, [("can_read_data", "table", "unknown")])
 
 
 @pytest.mark.parametrize(
