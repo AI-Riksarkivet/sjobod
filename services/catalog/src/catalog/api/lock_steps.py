@@ -11,7 +11,7 @@ from datetime import timedelta
 from functools import partial
 from typing import Final, Literal
 
-from lance_namespace import LanceNamespaceError
+from lance_namespace import ConcurrentModificationError, LanceNamespaceError
 from openfga_sdk import OpenFgaClient
 from openfga_sdk.client.models import ClientTuple
 from pydantic import BaseModel, ConfigDict, SkipValidation
@@ -23,7 +23,8 @@ from catalog.api import lock_alarms
 from catalog.api.dependencies import Resolver, app_wire, get_fga_client
 from catalog.api.ticks import Tick
 from catalog.core.identifiers import parse_identifier
-from catalog.core.rows import HolderState, LockHolderRow, LockPlaceRow, PlaceState
+from catalog.core.not_found import ProjectNotFoundError
+from catalog.core.rows import HolderState, LabelDefinitionRow, LockHolderRow, LockPlaceRow, PlaceState
 from catalog.services import locks, principals, projects
 from catalog.services.object_labels import label_object
 from catalog.services.owed_control import CatalogControl, owe_control
@@ -32,12 +33,13 @@ from lakehouse.database import Database
 from lakehouse.events.control_events import CatalogControlEvent
 from lakehouse.governed import fga_ids, fga_writes
 from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
+from lakehouse.governed.fga_writes import TupleOrigin
 from lakehouse.process.log_handler import said
 
 
 log = logging.getLogger(__name__)
 
-__all__ = ["LockStepsTick", "Settling", "end_lock", "settle_holder", "settle_place", "switch_on", "tell_that_it_ends", "tick"]
+__all__ = ["LockStepsTick", "Settling", "delete_unplaced", "end_lock", "settle_holder", "settle_place", "switch_on", "tell_that_it_ends", "tick"]
 
 _ORIGIN: Final = "lock"
 #: How long a step belongs to its request. With the timer's period, a stopped one is finished within a minute.
@@ -156,17 +158,61 @@ async def settle_holder(wiring: Settling, row_id: uuid.UUID) -> HolderState | No
 async def is_placed(database: Database, resolver: Resolver, *, lock: str, obj: str) -> bool:
     """Whether a row of the lock accounts for its edge to `obj`, in whatever state the row is."""
     async with database.reading() as session:
-        rows = (await session.exec(select(LockPlaceRow).where(cast(LockPlaceRow.definition, Text) == lock.partition(":")[2]))).all()
-        trashed = {row.namespace: await locks.trashed_at(session, row.namespace) for row in rows if row.namespace is not None}
-    for row in rows:
-        leads_to: list[str] = []
+        places = await _places(session, lock)
+    return await _accounted(resolver, places, obj)
+
+
+async def _places(session: AsyncSession, lock: str) -> list[tuple[LockPlaceRow, list[str]]]:
+    """The rows of the lock's places, each with the uuids its name has in the trash."""
+    rows = (await session.exec(select(LockPlaceRow).where(cast(LockPlaceRow.definition, Text) == lock.partition(":")[2]))).all()
+    return [(row, [] if row.namespace is None else await locks.trashed_at(session, row.namespace)) for row in rows]
+
+
+async def _accounted(resolver: Resolver, places: list[tuple[LockPlaceRow, list[str]]], obj: str) -> bool:
+    for row, leads_to in places:
+        standing = None
         if row.namespace is not None:
             segments = parse_identifier(row.namespace)
             standing = await resolver.unless_bucket_missing(segments, resolver.namespace_uuid_now(segments), absent=None)
-            leads_to = [*trashed[row.namespace], *([] if standing is None else [standing])]
-        if obj in {edge.object for edge in locks.edges(row, namespaces=leads_to)}:
+        if obj in {edge.object for edge in locks.edges(row, namespaces=leads_to if standing is None else [*leads_to, standing])}:
             return True
     return False
+
+
+async def delete_unplaced(
+    database: Database, client: OpenFgaClient, edges: list[ClientTuple], /, *, resolver: Resolver, actor: str, origin: TupleOrigin
+) -> list[ClientTuple]:
+    """Delete each `lock` edge while no lock of its project can be placed, and return the ones that were there.
+
+    A lock the database does not know belongs to no project, and no row can place it.
+
+    Raises:
+        ConcurrentModificationError: The lock was placed meanwhile, there or elsewhere, or another change of the project's
+            locks outlasted the wait. That edge was not deleted.
+        ServiceUnavailableError: OpenFGA or the database did not answer.
+    """
+    deleted: list[ClientTuple] = []
+    for edge in edges:
+        async with database.reading() as session:
+            known = {row.id: row.warehouse for row, _ in await _places(session, edge.user)}
+        for warehouse in set(known.values()):
+            # Kept by the resolver, which would otherwise ask the database within the transaction below.
+            await resolver.warehouse_root(warehouse)
+        async with database.writing() as session, waiting_at_most(session, what=f"the locks that {edge.user} belongs to"):
+            await _hold_the_project_of(session, edge.user)
+            places = await _places(session, edge.user)
+            if not {row.id for row, _ in places} <= known.keys() or await _accounted(resolver, places, edge.object):
+                raise ConcurrentModificationError(f"{edge.user} was placed meanwhile; read its relation to {edge.object} again")
+            deleted += await fga_writes.delete_tuples(client, [edge], actor=actor, origin=origin)  # noqa: TID251
+    return deleted
+
+
+async def _hold_the_project_of(session: AsyncSession, lock: str) -> None:
+    of_it = select(LabelDefinitionRow.project).where(cast(LabelDefinitionRow.id, Text) == lock.partition(":")[2])
+    if (project := (await session.exec(of_it)).first()) is not None:
+        # One that is being deleted is held all the same, and takes no place.
+        with suppress(ProjectNotFoundError):
+            await locks.hold_project(session, project)
 
 
 async def settle_place(wiring: Settling, resolver: Resolver, row_id: uuid.UUID) -> PlaceState | None:

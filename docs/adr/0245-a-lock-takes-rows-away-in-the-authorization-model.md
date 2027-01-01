@@ -105,6 +105,14 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
     the `source` edges a lock placed later on the source's own source does not reach the clone.
   - A clone registered before this release has no `source` edge. `catalog.services.source_edges` writes them from the recorded
     bases, before the catalog serves and again with every repair. The repair deletes none, since an edge can only refuse.
+  - **A duty of the step that lets everybody lock:** a registration must write the clone's `source` edges before anybody can read
+    the clone. Until it does, a clone can be read without the locks of its source for the time between the two, and the repair
+    that finds the edge missing meanwhile writes it and raises `relation_changed`, though nobody changed anything. Writing the
+    edges first ends both, and nothing of this is released before.
+  - The repair reports a `lock` edge that no record explains only where it can name the namespace: in the warehouses of the
+    lock's own project whose bucket it read. An edge to a namespace of another project refuses readers there unreported.
+  - A pod serves past a bucket it cannot read, and a lock lost on a namespace there refuses nobody until the bucket answers.
+    The other choice is that one lost bucket keeps every pod from starting. The unread bucket is read again every 30 seconds.
   - A base at which no table is has no edge. A lock lies on a table, so none can lie there, and it refuses no lock either.
 - **A clone reaches every table its base record names.** An edge to one of them is left out where another of them leads to it, so
   a clone of a clone names its direct source alone. The record of a location that was used again also names what the clone

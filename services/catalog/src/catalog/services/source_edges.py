@@ -244,7 +244,7 @@ def _edge(clone: str, source: str) -> ClientTuple:
 
 
 async def _stored(client: OpenFgaClient, clone: str) -> set[str]:
-    return {tup.user for tup in await fga_reads.read_all_tuples(client, obj=clone, relation="source")}
+    return {tup.user async for tup in fga_reads.every_tuple(client, obj=clone, relation="source")}
 
 
 async def _write(client: OpenFgaClient, database: Database, clone: str, *, sources: Collection[str], actor: str) -> None:

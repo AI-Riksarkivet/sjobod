@@ -1273,7 +1273,7 @@ serves and every five minutes, and puts OpenFGA back to the record. The rules ar
 |---|---|---|
 | `LockChangedOutsideItsDoors` (critical) | Somebody changed a lock in OpenFGA past the catalog, or a database was restored. The lock may have let somebody in until it was mended | Read the log for who and what, and rotate the credential that can write to OpenFGA |
 | `LockManagerAppointedByHand` (critical) | The estate's administrator appointed a lock manager, perhaps themselves, that git does not declare. The appointment holds | Read the log for who appointed whom, and ask whether it was agreed |
-| `LockRepairFailing` (warning), and `LakehouseTimerStopped` for `catalog-lock-repair` | The locks refuse, but nobody compares them, so a change past the catalog stays and goes unseen | See to OpenFGA and the catalog's database |
+| `LockRepairFailing` (warning), and `LakehouseTimerStopped` for `catalog-lock-repair` | In one project or in all, nobody compares the locks with their record. One changed past the catalog may stand open, unseen | Read the log for what failed: OpenFGA, the catalog's database, or something in one project |
 | `LockBucketUnread` (warning) | The same, for the namespaces locked in one warehouse, whose bucket cannot be read | See to the bucket, or to the catalog's access to it |
 | `LockStepUnsettled` (warning) | A lock being placed may not refuse yet, or a clearance taken away may still hold, or a clone lies in a chain too long for a lock | See to what does not answer, or end the read-only window; end a clone of the chain |
 | `LockWithoutManager` (warning) | A lock lies in a project where nobody can change it | Appoint a lock manager, or declare one in git |
@@ -1283,7 +1283,11 @@ What git declares raises none of them. Each step is in the [runbook](runbooks/RU
 ### Locks after a restore
 
 **After a restore of the catalog's database or of OpenFGA's, restart every pod of the catalog**, the rows pods too. A starting
-pod compares every lock before it serves, and does not serve while it cannot. A pod that ran through the restore goes on
+pod compares the locks before it serves, and does not serve while OpenFGA or the catalog's database does not answer. It does
+serve without a project that cannot be compared for a reason of its own, and without a bucket that it could not read in a few
+tries. It reads that bucket again every 30 seconds, and until the bucket answers a lock that OpenFGA lost on a namespace there
+lets everybody in who holds a grant. So look that `LockBucketUnread` and `LockRepairFailing` are quiet, and that no starting pod
+logged `lock_repair_bucket_unread` or `lock_repair_part_failed`, before anybody is let in. A pod that ran through the restore goes on
 serving what was restored until the next five-minute run. The [restore procedure](runbooks/RUNBOOK-restore.md) does this by
 closing the window, which rolls every pod. `LockChangedOutsideItsDoors` then fires for each difference between the two.
 

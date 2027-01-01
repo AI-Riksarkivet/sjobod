@@ -559,8 +559,8 @@ async def delete_access_tuple(
     for itself and for whatever a lock is made of, which the project's lock endpoints change. Two of those can be deleted
     here, and doing so raises the alarm for a lock changed by hand: a `lock` relation that no lock of the database accounts
     for, and a `source` relation between two standing tables where the clone's record does not name the other, or with an id
-    that no table can have. The former of these is refused with 409 (code 14) while the clone is being registered or has
-    another step to finish.
+    that no table can have. Refused with 409 (code 14) is the former while its lock is being placed there or another change of
+    the project's locks goes on, and the latter while the clone is being registered or has another step to finish.
     """
     _refuse_bookkeeping(body, token)
     if body.relation not in _DELETED_WITHOUT_A_RECORD:
@@ -574,7 +574,11 @@ async def delete_access_tuple(
         _refuse_a_lock(body, token)
     name = await _name_to_announce(settings, body.object, held.object, database=database)
     alarming = body.relation in _DELETED_WITHOUT_A_RECORD and await fga_writes.is_stored(client, granted.tuple)
-    store = partial(source_edges.delete_unaccounted, database) if body.relation == "source" else fga_writes.delete_tuples  # noqa: TID251
+    store: fga_writes.TupleStore = fga_writes.delete_tuples  # noqa: TID251
+    if body.relation == "lock":
+        store = partial(lock_steps.delete_unplaced, database, resolver=resolver)
+    elif body.relation == "source":
+        store = partial(source_edges.delete_unaccounted, database)
     deleted = await _change_tuple(granted, announcer, token, change=_DELETE, name=name, store=store)
     if alarming:
         lock_alarms.raise_alarm("relation_changed", granted.tuple, done="deleted at the tuple door")

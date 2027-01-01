@@ -133,8 +133,9 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
 - **Order.** Every change takes the project's advisory lock (`hold_project`), because a place and the removal of the last
   manager write different rows. A place holds the warehouse's row, and a warehouse's delete looks for places once it has marked it.
 - **No other door.** The tuple door refuses the relations `lock`, `lock_manager` and `source` and every `lock:` object, but
-  deletes a `lock` edge that no row accounts for, and a `source` edge that no record accounts for
-  (`source_edges.delete_unaccounted`). That one holds both tables' rows, reads the records after them, and refuses where either
+  deletes a `lock` edge that no row accounts for (`lock_steps.delete_unplaced`, which judges it while it holds the project's
+  locks and refuses, 409, where a place came meanwhile), and a `source` edge that no record accounts for
+  (`source_edges.delete_unaccounted`). The latter holds both tables' rows, reads the records after them, and refuses where either
   table has ended (403) or the clone owes a step (409), since a registration writes its record under that step. Ids are compared
   as OpenFGA holds them, as text: an end that `minted_uuid` refuses was never a table of ours, so the repair keeps that edge
   with an alarm and the door deletes it, on an object spelled as it is stored.
@@ -144,6 +145,10 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
 - **The repair** (`catalog.api.lock_repair`) brings OpenFGA back to the rows, before a pod serves and every 5 minutes, also in
   a read-only window, and counts each difference in `catalog.locks.alarms`. It deletes on OpenFGA and the rows alone, keeps a
   `lock` edge without a row, and leaves a row that owes a step to that step. What it cannot read, it does not mend.
+  A project that fails for a reason of its own keeps no other from being judged (`_Repair.apart`): the tick fails at its end, and a
+  pod starts past it. Only OpenFGA or the database not answering stops a repair. A pod also starts past an unread bucket, which
+  `until_read` reads again every 30 s. The repair reads OpenFGA with `fga_reads.every_tuple`, which has no page limit, and what
+  lies beneath a place only once the project's locks are free again. It lays no edge on a table that is released or being ended.
   It begins with the clones' edges (`source_edges.mend`). Its timer's tick first counts the steps nobody finished, with the
   projects where a lock could miss a clone (`catalog.locks.steps_owed`), and the projects where a lock lies and
   nobody manages it (`catalog.locks.unmanaged_projects`). Only the replica that ran the last window reports them.

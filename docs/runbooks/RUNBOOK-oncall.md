@@ -422,7 +422,8 @@ lock stood open is at most the time since the repair's run before, or since the 
 
 **Act.** Find who can write to OpenFGA: its key or address is in somebody's hands, and mending does not take it back. Rotate
 that credential. Where a lock was `kept`, its lock manager places it again, or the estate's administrator deletes that one
-relation at `DELETE /management/v1/access/tuples`, which counts once more as `relation_changed`. A `source` link that was
+relation at `DELETE /management/v1/access/tuples`, which counts once more as `relation_changed`. That door answers 409 while the
+lock is being placed there or another change of the project's locks goes on: read where the lock lies, and ask again. A `source` link that was
 `kept` makes the clone refuse more than it must, and the alert goes on until it is gone. The estate's administrator deletes it
 at the same door, which also counts once more. That door refuses (403) a link that the clone's record accounts for, and one
 where the clone or the other table has ended, since a lock may still need it. While the clone is being registered, or has
@@ -446,22 +447,28 @@ not, remove the manager at the same path with `DELETE`, after appointing another
 
 ## The locks are not checked
 
-**Symptom.** `LockRepairFailing`: every run of the timer `catalog-lock-repair` has failed for 15 minutes. Or
+**Symptom.** `LockRepairFailing`: every run of the timer `catalog-lock-repair` has failed for 15 minutes, for every project or for
+one. Or
 `LakehouseTimerStopped` with that timer: no replica runs it, or a run hangs. Or `LockBucketUnread`: it runs, but cannot read
-the bucket of a warehouse in which a namespace is locked.
+the bucket of a warehouse in which a namespace is locked, or of another one of a project where OpenFGA holds a lock on a namespace
+that no record explains.
 
-**What it means.** The locks go on refusing. But what somebody changes past the catalog stays changed, and the other alerts
-about locks stay quiet, since this timer gives them their numbers. This timer alone runs in a read-only window, so neither alert is
+**What it means.** A lock that nobody changed goes on refusing. One that was changed past the catalog may stand open and stays
+so, and the other alerts about locks may stay quiet, since this timer gives them their numbers. Where a run fails for one project
+alone, the others are checked and mended. This timer alone runs in a read-only window, so neither alert is
 a matter of the window. While a bucket is unread, only the namespaces locked in that warehouse are left as they are: the
 rest is mended.
 
 **Diagnose.** `timer_work_failed` in the catalog's log has the error: OpenFGA ([OpenFGA down](#openfga-down-503-everywhere)) or
 the catalog's database. `lock_repair_project_busy` names a project whose locks another change held for longer than the
-repair waits. For a stopped timer, [A timer has stopped](#a-timer-has-stopped). `lock_repair_bucket_unread` names the
+repair waits. `lock_repair_part_failed` names a project (`judged`) that could not be checked for a reason of its own, with the
+error. For a stopped timer, [A timer has stopped](#a-timer-has-stopped). `lock_repair_bucket_unread` names the
 warehouse and the store's answer: the bucket is gone, or the catalog's access to it is.
 
 **Act.** Bring back what does not answer, and the next run mends what was changed meanwhile. A pod that starts while OpenFGA
-or the database does not answer does not serve, so do not restart the catalog to clear this.
+or the database does not answer does not serve, so do not restart the catalog to clear this. A pod does start past a project that
+cannot be checked and past a bucket that cannot be read, and a lock lost there refuses nobody until it is mended: compare
+`GET /management/v1/projects/{id}/locks/{name}` with who reads there, and take the readers' grants away where that cannot wait.
 
 ## A change of a lock is not finished
 

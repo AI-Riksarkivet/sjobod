@@ -144,7 +144,8 @@ class _LinkRepair(BaseModel):
 
     async def _write_what_is_missing(self, obj: str, *, name: str, container: str) -> None:
         """Write the tuples of the link that OpenFGA lacks. The caller holds the object's row."""
-        parents = {held.user for held in await fga_reads.read_object_tuples(self.client, obj) if held.relation == "parent"}
+        # By the relation, since a namespace holds a tuple for each thing in it.
+        parents = {held.user for held in await fga_reads.read_all_tuples(self.client, obj=obj, relation="parent")}
         # Under a lock the true link is written beside another one, since without it the lock does not reach the object.
         if self.for_a_lock_at is None and (elsewhere := sorted(parents - {container})):
             raise _RefusedError(f"its `parent` tuple names {', '.join(elsewhere)}, and its name {name!r} says {container}: which is right is a person's to say")

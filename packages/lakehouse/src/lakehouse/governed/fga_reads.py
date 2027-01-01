@@ -14,7 +14,7 @@ import asyncio
 import logging
 import re
 import time
-from collections.abc import Callable, Collection, Generator, Iterable, Mapping
+from collections.abc import AsyncGenerator, Callable, Collection, Generator, Iterable, Mapping
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -986,6 +986,28 @@ async def read_all_tuples(
     raise ServiceUnavailableError(f"a tuple read (object {obj}, user {user}) exceeded {READ_MAX_PAGES} pages — refusing to answer with a partial set")
 
 
+async def every_tuple(client: OpenFgaClient, *, user: str | None = None, obj: str | None = None, relation: str | None = None) -> AsyncGenerator[StoredTuple]:
+    """Each stored tuple that matches the filter, which is `read_tuples`' own, one page in memory at a time.
+
+    It reads to the last page however many there are, so it is for background work and never for a request.
+
+    Raises:
+        ServiceUnavailableError: OpenFGA did not answer a page, or repeated a continuation token. What was yielded before
+            that is not all.
+    """
+    handed: set[str | None] = {None}
+    token: str | None = None
+    while True:
+        page, token = await read_tuples(client, user=user, obj=obj, relation=relation, page_size=READ_PAGE_SIZE, continuation_token=token)
+        for tup in page:
+            yield tup
+        if not token:
+            return
+        if token in handed:
+            raise ServiceUnavailableError(f"a tuple read (object {obj}, user {user}) was handed the same page twice and would never end")
+        handed.add(token)
+
+
 async def read_subject_tuples(client: OpenFgaClient, user: str, fga_type: str) -> list[StoredTuple]:
     """Every direct tuple naming `user` on an object of `fga_type`, or an error as `read_all_tuples` raises it."""
     return await read_all_tuples(client, user=user, obj=f"{fga_type}:")
@@ -1116,6 +1138,7 @@ __all__ = [
     "check_each",
     "check_fga_user",
     "condition_context",
+    "every_tuple",
     "expand",
     "expand_tree",
     "lacking",

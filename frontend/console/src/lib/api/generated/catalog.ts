@@ -294,8 +294,8 @@ export interface paths {
          *     for itself and for whatever a lock is made of, which the project's lock endpoints change. Two of those can be deleted
          *     here, and doing so raises the alarm for a lock changed by hand: a `lock` relation that no lock of the database accounts
          *     for, and a `source` relation between two standing tables where the clone's record does not name the other, or with an id
-         *     that no table can have. The former of these is refused with 409 (code 14) while the clone is being registered or has
-         *     another step to finish.
+         *     that no table can have. Refused with 409 (code 14) is the former while its lock is being placed there or another change of
+         *     the project's locks goes on, and the latter while the clone is being registered or has another step to finish.
          */
         delete: operations["DeleteAccessTuple"];
         options?: never;
