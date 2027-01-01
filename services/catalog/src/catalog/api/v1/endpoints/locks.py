@@ -141,7 +141,8 @@ async def appoint_lock_manager(
     """Appoint a manager of the project's locks, and answer all of them.
 
     Requires `can_appoint_lock_manager` on the estate, which the estate's admin holds and a project's admin does not. A
-    manager is a person or an account, never a role. Appointing one again changes nothing.
+    manager is a person or an account, never a role. Appointing one again changes nothing. Each appointment that git does not
+    declare raises an alarm, since whoever appoints can appoint themselves.
 
     Refused with 404 when the project does not exist, and with 409 (code 14) for a principal that was offboarded or is being
     removed.

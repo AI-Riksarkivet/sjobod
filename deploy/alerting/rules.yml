@@ -582,9 +582,9 @@ groups:
       # value: hence the second arm.
       - alert: LockChangedOutsideItsDoors
         expr: >-
-          (sum by (lance_catalog_cause) (increase(catalog_locks_alarms_total{service_namespace="sjobod"}[1h])) > 0)
+          (sum by (lance_catalog_cause) (increase(catalog_locks_alarms_total{service_namespace="sjobod", lance_catalog_cause!="manager_appointed"}[1h])) > 0)
           or
-          (sum by (lance_catalog_cause) (catalog_locks_alarms_total{service_namespace="sjobod"} unless catalog_locks_alarms_total{service_namespace="sjobod"} offset 1h) > 0)
+          (sum by (lance_catalog_cause) (catalog_locks_alarms_total{service_namespace="sjobod", lance_catalog_cause!="manager_appointed"} unless catalog_locks_alarms_total{service_namespace="sjobod"} offset 1h) > 0)
         labels:
           severity: critical
           service: catalog
@@ -597,6 +597,23 @@ groups:
             lock may have let somebody in. Read the catalog's `lock_changed_outside_its_doors` logs for who, on what, and what
             was done, then find out who can write to OpenFGA.
             Runbook: docs/runbooks/RUNBOOK-oncall.md#a-lock-was-changed-past-the-catalog
+
+      - alert: LockManagerAppointedByHand
+        expr: >-
+          (sum(increase(catalog_locks_alarms_total{service_namespace="sjobod", lance_catalog_cause="manager_appointed"}[1h])) > 0)
+          or
+          (sum(catalog_locks_alarms_total{service_namespace="sjobod", lance_catalog_cause="manager_appointed"} unless catalog_locks_alarms_total{service_namespace="sjobod"} offset 1h) > 0)
+        labels:
+          severity: critical
+          service: catalog
+        annotations:
+          summary: "A lock manager was appointed by hand"
+          description: >-
+            In the last hour somebody appointed a lock manager at the catalog's own door, and git does not declare that
+            manager. A lock manager decides who passes a project's locks, and whoever appoints one can appoint themselves. The
+            appointment holds. Read the catalog's `lock_manager_appointed_by_hand` logs for who appointed whom, and ask whether
+            it was agreed.
+            Runbook: docs/runbooks/RUNBOOK-oncall.md#a-lock-manager-was-appointed-by-hand
 
       # LakehouseTimerStopped names this timer when nobody claims its window or its tick hangs. A tick that raises is
       # LakehouseTimerFailing's only after 50 minutes, which is too long here. The last arm is a `ran` that first appears with

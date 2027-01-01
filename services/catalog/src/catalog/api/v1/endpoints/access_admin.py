@@ -24,7 +24,7 @@ from lance_namespace import (
 from openfga_sdk import OpenFgaClient
 from pydantic import BaseModel, ConfigDict
 
-from catalog.api import announcing, lock_repair, lock_steps, permit_endings
+from catalog.api import announcing, lock_alarms, lock_steps, permit_endings
 from catalog.api.announcing import Announcer, AnnouncerDep
 from catalog.api.authz import decisions, door_gates, grant_authority, raw_tuples, userset_members
 from catalog.api.authz.context import AuthzContextDep
@@ -53,7 +53,7 @@ from catalog.schemas import (
     PrincipalRecord,
     TupleCondition,
 )
-from catalog.services import declaration, locks, object_names, permits, principals, roles, row_locks, subject_tuples
+from catalog.services import declaration, locks, object_names, permits, principals, roles, row_locks, source_edges, subject_tuples
 from catalog.services.announcement_intents import Announcement, ControlMessage, PrincipalRecorded
 from catalog.services.row_holds import GrantedTuple, HeldRow, standing_while_granted
 from lakehouse.database import Database
@@ -471,6 +471,8 @@ def _refuse_bookkeeping(body: AccessTuple, token: Caller | None) -> None:
 
 #: The relations that hold a project's locks, beside every one on a lock itself.
 _OF_LOCKS: Final = frozenset({"lock", "lock_manager", "source"})
+#: Those the repair keeps where no record accounts for one, so that only the estate's admin can take it away.
+_DELETED_WITHOUT_A_RECORD: Final = frozenset({"lock", "source"})
 
 
 def _refuse_a_lock(body: AccessTuple, token: Caller | None) -> None:
@@ -481,9 +483,12 @@ def _refuse_a_lock(body: AccessTuple, token: Caller | None) -> None:
     """
     if body.relation in _OF_LOCKS or body.object.startswith("lock:"):
         _audit_refusal(body, token, reason="held_by_a_lock")
-        raise PermissionDeniedError(
-            f"{body.relation!r} on {body.object!r} belongs to a lock. Change it at /management/v1/projects/<project>/locks/<name> or /lock-managers"
+        kept = (
+            "The catalog keeps it as the clone's record says, and for as long as the clone stands where its source has ended"
+            if body.relation == "source"
+            else "Change it at /management/v1/projects/<project>/locks/<name> or /lock-managers"
         )
+        raise PermissionDeniedError(f"{body.relation!r} on {body.object!r} belongs to a lock. {kept}")
 
 
 @management_router.post("/tuples")
@@ -541,20 +546,26 @@ async def delete_access_tuple(
 
     Refused with 400 for a type or relation the model does not define or that no tuple can name, 404 when the table or
     namespace named does not exist, and 403 for the relations `tuple_migration` and `admin_revision`, which the catalog keeps
-    for itself and for whatever a lock is made of, which the project's lock endpoints change. Only a `lock` relation that no
-    lock of the database accounts for can be deleted here, and doing so raises the alarm for a lock changed by hand.
+    for itself and for whatever a lock is made of, which the project's lock endpoints change. Two of those can be deleted
+    here, and doing so raises the alarm for a lock changed by hand: a `lock` relation that no lock of the database accounts
+    for, and a `source` relation between two standing tables where the clone's record does not name the other. The latter is
+    refused with 409 (code 14) while the clone is being registered or has another step to finish.
     """
     _refuse_bookkeeping(body, token)
-    if body.relation != "lock":
+    if body.relation not in _DELETED_WITHOUT_A_RECORD:
         _refuse_a_lock(body, token)
     held = AccessTuple(user=body.user, relation=body.relation, object=await _held_object(resolver, body.object), condition=body.condition)
+    granted = GrantedTuple(client=client, tuple=_validated_write_tuple(held, evaluated=False), actor=caller_subject(token))
     if body.relation == "lock" and await lock_steps.is_placed(database, resolver, lock=body.user, obj=held.object):
         _refuse_a_lock(body, token)
-    granted = GrantedTuple(client=client, tuple=_validated_write_tuple(held, evaluated=False), actor=caller_subject(token))
+    if body.relation == "source" and await source_edges.has_to_stay(database, granted.tuple):
+        _refuse_a_lock(body, token)
     name = await _name_to_announce(settings, body.object, held.object, database=database)
-    deleted = await _change_tuple(granted, announcer, token, change=_DELETE, name=name, store=fga_writes.delete_tuples)  # noqa: TID251
-    if body.relation == "lock":
-        lock_repair.raise_alarm("relation_changed", granted.tuple, done="deleted at the tuple door")
+    alarming = body.relation in _DELETED_WITHOUT_A_RECORD and await fga_writes.is_stored(client, granted.tuple)
+    store = partial(source_edges.delete_unaccounted, database) if body.relation == "source" else fga_writes.delete_tuples  # noqa: TID251
+    deleted = await _change_tuple(granted, announcer, token, change=_DELETE, name=name, store=store)
+    if alarming:
+        lock_alarms.raise_alarm("relation_changed", granted.tuple, done="deleted at the tuple door")
     return deleted
 
 

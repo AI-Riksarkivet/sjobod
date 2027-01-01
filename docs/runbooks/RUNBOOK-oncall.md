@@ -50,6 +50,7 @@ user's report.
 | `CatalogDeclarationNotConverging` firing, `declaration_converge_failed` WARN or `declaration_unreadable` ERROR logs | [The estate is not what git declares](#the-estate-is-not-what-git-declares) |
 | `LakehouseTimerStopped` firing, `timer_claim_unread` WARN or `timer_work_failed` ERROR logs | [A timer has stopped](#a-timer-has-stopped) |
 | `LockChangedOutsideItsDoors` firing, `lock_changed_outside_its_doors` ERROR logs | [A lock was changed past the catalog](#a-lock-was-changed-past-the-catalog) |
+| `LockManagerAppointedByHand` firing, `lock_manager_appointed_by_hand` ERROR logs | [A lock manager was appointed by hand](#a-lock-manager-was-appointed-by-hand) |
 | `LockRepairFailing` or `LockBucketUnread` firing, or `LakehouseTimerStopped` for `catalog-lock-repair` | [The locks are not checked](#the-locks-are-not-checked) |
 | `LockStepUnsettled` firing, `owed_step_not_settled` ERROR logs with `step=lock` | [A change of a lock is not finished](#a-change-of-a-lock-is-not-finished) |
 | `LockWithoutManager` firing | [A lock has no manager](#a-lock-has-no-manager) |
@@ -422,7 +423,25 @@ lock stood open is at most the time since the repair's run before, or since the 
 **Act.** Find who can write to OpenFGA: its key or address is in somebody's hands, and mending does not take it back. Rotate
 that credential. Where a lock was `kept`, its lock manager places it again, or the estate's administrator deletes that one
 relation at `DELETE /management/v1/access/tuples`, which counts once more as `relation_changed`. A `source` link that was
-`kept` makes the clone refuse more than it must. No door deletes it, so the alert goes on until the clone ends.
+`kept` makes the clone refuse more than it must, and the alert goes on until it is gone. The estate's administrator deletes it
+at the same door, which also counts once more. That door refuses (403) a link that the clone's record accounts for, and one
+where the clone or the other table has ended, since a lock may still need it. While the clone is being registered, or has
+another step to finish, it answers 409: ask again.
+
+## A lock manager was appointed by hand
+
+**Symptom.** `LockManagerAppointedByHand` (critical), and a `lock_manager_appointed_by_hand` ERROR line for each appointment.
+
+**Cause.** Somebody appointed a lock manager at `PUT /management/v1/projects/{id}/lock-managers`. Only the estate's
+administrator can, and can appoint themselves: the catalog does not prevent it and raises this alert. A manager that git
+declares raises none, nor does a repeat of an appointment that stands. Nobody wrote past the catalog, and the appointment holds.
+
+**Diagnose.** The log line names the `user` who was appointed, the project (`object`) and who did it (`by`). The audit trail
+holds the same as `lock_change`, and then each person the manager let past a lock.
+
+**Act.** Ask the project whether it was agreed. If it was, there is nothing to do, and the alert is over within the hour. If
+not, remove the manager at the same path with `DELETE`, after appointing another where a lock lies, and read at
+`GET /management/v1/projects/{id}/locks/{name}` whom each lock lets in. Then find out who used the administrator's account.
 
 ## The locks are not checked
 
@@ -824,6 +843,8 @@ is `kubectl logs deploy/sjobod-maintenance-worker -c worker`).
 
 - `LockChangedOutsideItsDoors` (critical): relations of a lock in OpenFGA are not what the catalog's records say. See
   [A lock was changed past the catalog](#a-lock-was-changed-past-the-catalog).
+- `LockManagerAppointedByHand` (critical): the estate's administrator appointed a lock manager that git does not declare. See
+  [A lock manager was appointed by hand](#a-lock-manager-was-appointed-by-hand).
 - `LockRepairFailing`, `LockBucketUnread` (warnings): the check of the locks fails, or cannot read a warehouse's bucket. See
   [The locks are not checked](#the-locks-are-not-checked).
 - `LockStepUnsettled` (warning): a change of a lock has stood unfinished for 10 minutes, or a clone stands beside a lock that

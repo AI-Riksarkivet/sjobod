@@ -9,11 +9,13 @@ locks more than it must, and no lock is missed.
 
 import logging
 import uuid
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import AsyncGenerator, Callable, Collection, Mapping
+from contextlib import asynccontextmanager
 from functools import partial
 from itertools import pairwise
 from typing import Final, Literal
 
+from lance_namespace import ConcurrentModificationError
 from openfga_sdk import OpenFgaClient
 from openfga_sdk.client.models import ClientTuple
 from pydantic import BaseModel, ConfigDict
@@ -25,8 +27,10 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from catalog.core.identifiers import warehouse_of
 from catalog.core.rows import LockPlaceRow
 from catalog.core.waves import in_waves
+from catalog.services.row_locks import waiting_at_most
 from lakehouse.database import Database
 from lakehouse.governed import fga_ids, fga_reads, fga_writes
+from lakehouse.governed.fga_writes import TupleOrigin
 from lakehouse.lancekit.base_refs import decoded_path
 from lakehouse.records import table_rows
 from lakehouse.records.base_registry import BaseEntryRow, BaseRole
@@ -36,7 +40,7 @@ from lakehouse.records.warehouse_records import WarehouseRow
 
 log = logging.getLogger(__name__)
 
-__all__ = ["LONGEST_CHAIN", "mend", "tables_out_of_reach"]
+__all__ = ["LONGEST_CHAIN", "delete_unaccounted", "has_to_stay", "mend", "tables_out_of_reach"]
 
 #: The most edges a check may follow one after another. OpenFGA ends a check that takes more than 25 steps with an error,
 #: and each edge takes some of them.
@@ -173,6 +177,58 @@ async def mend(client: OpenFgaClient, database: Database, *, actor: str, changed
         for clone, source in unaccounted:
             if str(source) in standing:
                 changed(_edge(clone, source), "kept")
+
+
+async def has_to_stay(database: Database, edge: ClientTuple) -> bool:
+    """Whether a lock may need the stored edge: the clone's record names the source, or one of the two has ended.
+
+    A clone may still read the files of an ended source, and no record can say so any more.
+
+    Raises:
+        ConcurrentModificationError: The clone owes a step, such as its registration, which writes its record. Or one of the two
+            is ending.
+        ServiceUnavailableError: The database did not answer.
+    """
+    async with _judged(database, edge) as stays:
+        return stays
+
+
+async def delete_unaccounted(database: Database, client: OpenFgaClient, edges: list[ClientTuple], /, *, actor: str, origin: TupleOrigin) -> list[ClientTuple]:
+    """Delete each edge while neither of its tables can end, and return the ones that were there.
+
+    Raises:
+        ConcurrentModificationError: An edge has to stay by now, or `has_to_stay` raises it. That edge was not deleted.
+        ServiceUnavailableError: OpenFGA or the database did not answer.
+    """
+    deleted: list[ClientTuple] = []
+    for edge in edges:
+        async with _judged(database, edge) as stays:
+            if stays:
+                raise ConcurrentModificationError(f"one of the tables of {edge.object}'s source relation changed meanwhile; read it again")
+            deleted += await fga_writes.delete_tuples(client, [edge], actor=actor, origin=origin)  # noqa: TID251
+    return deleted
+
+
+@asynccontextmanager
+async def _judged(database: Database, edge: ClientTuple) -> AsyncGenerator[bool]:
+    """Yield whether the edge has to stay, and let neither of its tables end during the block."""
+    try:
+        clone, source = (uuid.UUID(end.removeprefix("table:")) for end in (edge.object, edge.user))
+    except ValueError:
+        yield True
+        return
+    async with database.writing() as session, waiting_at_most(session, what="one of the two tables"):
+        for table in sorted({clone, source}):
+            await hold_standing(session, table)
+        # The records are read after these rows. A table gets its record while it owes its registration and never again.
+        rows = (await session.exec(select(GovernedObjectRow).where(col(GovernedObjectRow.object_uuid).in_([clone, source])))).all()
+        standing = {row.object_uuid: row for row in rows if row.released_at is None}
+        if standing.keys() != {clone, source}:
+            yield True
+            return
+        if standing[clone].owed_step is not None:
+            raise ConcurrentModificationError(f"{edge.object} has a step to finish first; retry")
+        yield source in (await _clones(session)).recorded.get(clone, set())
 
 
 def _edge(clone: uuid.UUID, source: uuid.UUID) -> ClientTuple:

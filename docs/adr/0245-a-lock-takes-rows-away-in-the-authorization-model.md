@@ -25,7 +25,9 @@ relations are the one place they all share.
    refuse another with 403 before they admit git's identity. `lock_manager`, `cleared`, `upkeep`, `everyone`, `lock` and `source`
    have none, and no grant door serves the type `lock`. A `can_grant_` for one of them would open all of those doors.
    The estate administrator's tuple door refuses `lock`, `lock_manager`, `source` and every relation of a `lock` too: the locks'
-   own doors keep a row of each, which a tuple written there would lack.
+   own doors keep a row of each, which a tuple written there would lack. It deletes two of them where no record accounts for one:
+   a `lock` edge without a row, and a `source` edge between two standing tables that the clone's record does not name. Where one
+   of the two has ended it refuses, since a clone may still read an ended source's files and no record can say so.
 5. **A lock manager sees names.** It sees the project, its warehouses and its namespaces, as a creator does, and of a table the
    name alone (`can_see_name`): not its columns, its path or its history.
 6. **Nobody gets a locked table's files but its upkeep account.** `can_vend_read` and `can_vend_write` are false for everybody
@@ -101,7 +103,7 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
     on the source is written on the source itself, and its `lock` and its `source` edges stay until the last clone ends. Without
     the `source` edges a lock placed later on the source's own source does not reach the clone.
   - A clone registered before this release has no `source` edge. `catalog.services.source_edges` writes them from the recorded
-    bases, before the catalog serves and again with every repair. It deletes none, since an edge can only refuse.
+    bases, before the catalog serves and again with every repair. The repair deletes none, since an edge can only refuse.
   - A base at which no table is has no edge. A lock lies on a table, so none can lie there, and it refuses no lock either.
 - **A clone reaches every table its base record names.** An edge to one of them is left out where another of them leads to it, so
   a clone of a clone names its direct source alone. The record of a location that was used again also names what the clone

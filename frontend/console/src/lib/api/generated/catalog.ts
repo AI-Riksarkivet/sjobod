@@ -291,8 +291,10 @@ export interface paths {
          *
          *     Refused with 400 for a type or relation the model does not define or that no tuple can name, 404 when the table or
          *     namespace named does not exist, and 403 for the relations `tuple_migration` and `admin_revision`, which the catalog keeps
-         *     for itself and for whatever a lock is made of, which the project's lock endpoints change. Only a `lock` relation that no
-         *     lock of the database accounts for can be deleted here, and doing so raises the alarm for a lock changed by hand.
+         *     for itself and for whatever a lock is made of, which the project's lock endpoints change. Two of those can be deleted
+         *     here, and doing so raises the alarm for a lock changed by hand: a `lock` relation that no lock of the database accounts
+         *     for, and a `source` relation between two standing tables where the clone's record does not name the other. The latter is
+         *     refused with 409 (code 14) while the clone is being registered or has another step to finish.
          */
         delete: operations["DeleteAccessTuple"];
         options?: never;
@@ -1963,7 +1965,8 @@ export interface paths {
          * @description Appoint a manager of the project's locks, and answer all of them.
          *
          *     Requires `can_appoint_lock_manager` on the estate, which the estate's admin holds and a project's admin does not. A
-         *     manager is a person or an account, never a role. Appointing one again changes nothing.
+         *     manager is a person or an account, never a role. Appointing one again changes nothing. Each appointment that git does not
+         *     declare raises an alarm, since whoever appoints can appoint themselves.
          *
          *     Refused with 404 when the project does not exist, and with 409 (code 14) for a principal that was offboarded or is being
          *     removed.

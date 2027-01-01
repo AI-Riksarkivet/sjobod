@@ -1837,6 +1837,9 @@ tests:
         alertname: LockChangedOutsideItsDoors
         exp_alerts: []
       - eval_time: 10m
+        alertname: LockManagerAppointedByHand
+        exp_alerts: []
+      - eval_time: 10m
         alertname: LockChangedOutsideItsDoors
         exp_alerts:
           - exp_labels:
@@ -1866,6 +1869,31 @@ tests:
             exp_annotations:
               summary: "A lock was changed past the catalog (manager_by_hand)"
               description: "In the last hour the catalog found relations of a lock in OpenFGA that its own records do not account for, or found some missing: manager_by_hand. Somebody wrote to OpenFGA past the catalog, or OpenFGA or the catalog's database was restored to another time. The catalog put back what its records say, and until then the lock may have let somebody in. Read the catalog's `lock_changed_outside_its_doors` logs for who, on what, and what was done, then find out who can write to OpenFGA. Runbook: docs/runbooks/RUNBOOK-oncall.md#a-lock-was-changed-past-the-catalog"
+
+  # A manager appointed at the door is no change past the catalog, and has an alert of its own.
+  - interval: 1m
+    input_series:
+      - series: 'catalog_locks_alarms_total{service_namespace="sjobod", lance_catalog_cause="manager_appointed"}'
+        values: "0x4 1x100"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: LockManagerAppointedByHand
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: LockChangedOutsideItsDoors
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: LockManagerAppointedByHand
+        exp_alerts:
+          - exp_labels:
+              severity: "critical"
+              service: "catalog"
+            exp_annotations:
+              summary: "A lock manager was appointed by hand"
+              description: "In the last hour somebody appointed a lock manager at the catalog's own door, and git does not declare that manager. A lock manager decides who passes a project's locks, and whoever appoints one can appoint themselves. The appointment holds. Read the catalog's `lock_manager_appointed_by_hand` logs for who appointed whom, and ask whether it was agreed. Runbook: docs/runbooks/RUNBOOK-oncall.md#a-lock-manager-was-appointed-by-hand"
+      - eval_time: 70m
+        alertname: LockManagerAppointedByHand
+        exp_alerts: []
 
   # The lock repair last ran at minute 0 and every run since has raised: fires once 15 minutes hold none that ran.
   - interval: 1m
@@ -2486,6 +2514,8 @@ tests:
         values: "60x40"
       - series: 'catalog_locks_alarms_total{service_namespace="other", service_name="their-app", lance_catalog_cause="relation_changed"}'
         values: "0+1x40"
+      - series: 'catalog_locks_alarms_total{service_namespace="other", service_name="their-app", lance_catalog_cause="manager_appointed"}'
+        values: "0+1x40"
       - series: 'timer_turns_total{service_namespace="other", service_name="their-app", timer="catalog-lock-repair", outcome="failed"}'
         values: "0+1x40"
       - series: 'catalog_locks_steps_owed{service_namespace="other", service_name="their-app"}'
@@ -2539,6 +2569,9 @@ tests:
         exp_alerts: []
       - eval_time: 35m
         alertname: LockChangedOutsideItsDoors
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: LockManagerAppointedByHand
         exp_alerts: []
       - eval_time: 35m
         alertname: LockRepairFailing

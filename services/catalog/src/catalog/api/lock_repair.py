@@ -13,7 +13,7 @@ import uuid
 from collections import Counter
 from collections.abc import Callable
 from functools import partial
-from typing import Final, Literal, get_args
+from typing import Final
 
 from fastapi.concurrency import run_in_threadpool
 from lance_namespace import ConcurrentModificationError, LanceNamespaceError, ServiceUnavailableError
@@ -26,10 +26,11 @@ from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 from tenacity import retry, retry_if_exception_type, wait_fixed
 
-from catalog.api import lock_steps
+from catalog.api import lock_alarms, lock_steps
 from catalog.api.authz.context import AuthzContext
 from catalog.api.authz.link_repair import rebuild_links
 from catalog.api.dependencies import Resolver, app_wire, get_fga_client
+from catalog.api.lock_alarms import Cause
 from catalog.api.ticks import Tick
 from catalog.core.config import Settings
 from catalog.core.not_found import ProjectNotFoundError
@@ -46,20 +47,18 @@ from lakehouse.records import namespace_index, project_records, warehouse_record
 
 log = logging.getLogger(__name__)
 
-__all__ = ["LockRepairTick", "before_serving", "create_series", "forget_measured", "raise_alarm", "tick"]
+__all__ = ["LockRepairTick", "before_serving", "create_series", "forget_measured", "tick"]
 
 #: How long a relation changed past the doors may stand.
 PERIOD_SECONDS: Final = 300.0
 #: How long a starting pod waits before it tries a busy project again. Each try waits for the project itself too.
 _BUSY_RETRY_SECONDS: Final = 1.0
 
-type Cause = Literal["manager_by_hand", "clearance_without_a_row", "relation_changed"]
 _CAUSE_OF: Final[frozendict[str, Cause]] = frozendict(
     {"lock_manager": "manager_by_hand", "cleared": "clearance_without_a_row", "upkeep": "clearance_without_a_row"}
 )
 
 _meter = metrics.get_meter("lance.catalog")
-_alarms = _meter.create_counter("catalog.locks.alarms", unit="{relation}", description="Relations of a lock that were changed anywhere but at the lock doors.")
 _buckets_unread = _meter.create_counter(
     "catalog.locks.buckets_unread",
     unit="{read}",
@@ -94,20 +93,13 @@ _create_gauges(_meter)
 
 def create_series() -> None:
     """Export every counter at 0, or an alert on the increase would miss the first one."""
-    for cause in get_args(Cause.__value__):
-        _alarms.add(0, {"lance.catalog.cause": cause})
+    lock_alarms.create_series()
     _buckets_unread.add(0)
 
 
 def forget_measured() -> None:
     """Stop reporting what this replica counted, for when another replica ran the window."""
     _measured.clear()
-
-
-def raise_alarm(cause: Cause, tup: ClientTuple, *, done: str) -> None:
-    """Count one relation that somebody changed past the lock doors, and log which."""
-    _alarms.add(1, {"lance.catalog.cause": cause})
-    log.error("lock_changed_outside_its_doors", extra={"cause": cause, "user": tup.user, "relation": tup.relation, "object": tup.object, "done": done})
 
 
 class LockRepairTick(BaseModel):
@@ -143,7 +135,7 @@ class _Repair(BaseModel):
 
     def _alarm(self, cause: Cause, tup: ClientTuple, *, done: str) -> None:
         # At once, since a later read of the same repair may fail.
-        raise_alarm(cause, tup, done=done)
+        lock_alarms.raise_alarm(cause, tup, done=done)
         self.found.alarms[cause] += 1
 
     def _unread(self, warehouse: str, exc: Exception) -> None:

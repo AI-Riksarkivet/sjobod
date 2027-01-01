@@ -19,6 +19,7 @@ from sqlalchemy import Text, cast
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from catalog.api import lock_alarms
 from catalog.api.dependencies import Resolver, app_wire, get_fga_client
 from catalog.api.ticks import Tick
 from catalog.core.identifiers import parse_identifier
@@ -135,6 +136,8 @@ async def settle_holder(wiring: Settling, row_id: uuid.UUID) -> HolderState | No
         owed = None
         if await _is_told(session, row):
             owed = await wiring.control.owe(session, _grant_change(row, action="grant_added" if added else "grant_revoked", by=by))
+    if added and row.role == "manager" and row.managed_by is None:
+        lock_alarms.manager_appointed(tup, by=by)
     await wiring.control.send(owed)
     audit(
         AuditAction.LOCK_CHANGE,

@@ -4,10 +4,12 @@
 """
 
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 
 import boto3
 import lance
+import psycopg
 import pyarrow as pa
 import pytest
 
@@ -22,6 +24,7 @@ from tests.app_state import app_of
 from tests.control_emitter_double import ControlEmitterDouble
 from tests.exported_points import Exported
 from tests.governed_catalog import GovernedCatalog
+from tests.postgres_server import PostgresDatabase
 
 
 PROJECT = "project:acme"
@@ -85,6 +88,15 @@ class _Lab:
         self._caplog.clear()
         assert self.catalog.client.portal is not None
         self.catalog.client.portal.call(lock_repair.tick, Tick(app_of(self.catalog.client), get_settings(), control=self._told))
+        return self._alarms()
+
+    def delete_edge(self, clone: str, source: str) -> tuple[int, Changed]:
+        """Delete the edge at the tuple door, and answer its status and what it told as changed past the doors."""
+        self._caplog.clear()
+        body = dict(zip(("user", "relation", "object"), self.edge(clone, source), strict=True))
+        return self.send("root", "DELETE", "/management/v1/access/tuples", body).status_code, self._alarms()
+
+    def _alarms(self) -> Changed:
         told = [record.__dict__ for record in self._caplog.records if record.message == "lock_changed_outside_its_doors"]
         assert {one["cause"] for one in told} <= {"relation_changed"}
         return [(self._named(one["user"], one["object"]), one["done"]) for one in told]
@@ -137,7 +149,7 @@ def lab(administered: tuple[GovernedCatalog, ControlEmitterDouble], moto_url: st
     return lab
 
 
-def test_a_lock_on_the_original_refuses_the_uncleared_reader_of_a_clone_two_links_away(lab: _Lab) -> None:
+def test_a_lock_on_the_original_refuses_the_uncleared_reader_of_a_clone_two_links_away(lab: _Lab, catalog_database: PostgresDatabase) -> None:
     lab.create("orders")
     lab.clone("orders", "one")
     lab.clone("one", "two")
@@ -155,9 +167,22 @@ def test_a_lock_on_the_original_refuses_the_uncleared_reader_of_a_clone_two_link
     assert [lab.reads(name) for name in ("one", "two", "other")] == [False, False, True]
     assert lab.edges() == {("one", "orders"), ("one", "other"), ("two", "one")}
 
+    with psycopg.connect(catalog_database.url) as owner:
+        owes = "UPDATE sjobod.governed_objects SET owed_step = %s, owed_by = %s, owed_since = %s WHERE claimed_path LIKE '%%/one'"
+        owner.execute(owes, ("register", "a-registration", datetime.now(UTC)))
+        owner.commit()
+        assert lab.delete_edge("one", "other") == (409, []), "its record may not be complete yet"
+        owner.execute(owes, (None, None, None))
+    assert lab.delete_edge("one", "orders") == (403, []), "`one` reads `orders`, and a lock there would no longer hold for it"
+    assert lab.delete_edge("one", "other") == (200, [(("one", "other"), "deleted at the tuple door")])
+    assert lab.delete_edge("one", "other") == (200, []), "nothing was left to delete"
+    assert lab.edges() == {("one", "orders"), ("two", "one")}
+    assert lab.mend() == [], "nothing alarms any more"
+
     assert lab.send("root", "PUT", f"{LOCKS}/lock-managers", {"principal": "dex~root"}).status_code == 200, "who alone may deregister it"
     lab.deregister("one")
     assert lab.mend() == [(("two", "orders"), "written")], "nobody is told of the edge that leads to the ended `one`"
+    assert lab.delete_edge("two", "one") == (403, []), "no record can say any more whether `two` reads the files of `one`"
     assert not lab.reads("two")
 
 

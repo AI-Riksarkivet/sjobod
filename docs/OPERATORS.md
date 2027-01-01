@@ -1272,6 +1272,7 @@ serves and every five minutes, and puts OpenFGA back to the record. The rules ar
 | Alert | What it means | What to do |
 |---|---|---|
 | `LockChangedOutsideItsDoors` (critical) | Somebody changed a lock in OpenFGA past the catalog, or a database was restored. The lock may have let somebody in until it was mended | Read the log for who and what, and rotate the credential that can write to OpenFGA |
+| `LockManagerAppointedByHand` (critical) | The estate's administrator appointed a lock manager, perhaps themselves, that git does not declare. The appointment holds | Read the log for who appointed whom, and ask whether it was agreed |
 | `LockRepairFailing` (warning), and `LakehouseTimerStopped` for `catalog-lock-repair` | The locks refuse, but nobody compares them, so a change past the catalog stays and goes unseen | See to OpenFGA and the catalog's database |
 | `LockBucketUnread` (warning) | The same, for the namespaces locked in one warehouse, whose bucket cannot be read | See to the bucket, or to the catalog's access to it |
 | `LockStepUnsettled` (warning) | A lock being placed may not refuse yet, or a clearance taken away may still hold, or a clone lies in a chain too long for a lock | See to what does not answer, or end the read-only window; end a clone of the chain |

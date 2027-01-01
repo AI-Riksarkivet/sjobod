@@ -133,7 +133,12 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
 - **Order.** Every change takes the project's advisory lock (`hold_project`), because a place and the removal of the last
   manager write different rows. A place holds the warehouse's row, and a warehouse's delete looks for places once it has marked it.
 - **No other door.** The tuple door refuses the relations `lock`, `lock_manager` and `source` and every `lock:` object, but
-  deletes a `lock` edge that no row accounts for.
+  deletes a `lock` edge that no row accounts for, and a `source` edge that no record accounts for
+  (`source_edges.delete_unaccounted`). That one holds both tables' rows, reads the records after them, and refuses where either
+  table has ended (403) or the clone owes a step (409), since a registration writes its record under that step.
+- **Alarms** (`catalog.api.lock_alarms`, `catalog.locks.alarms`): a relation changed past the doors, and `manager_appointed`, a
+  lock manager whom a person appointed at the door. `settle_holder` raises that one once the tuple is written, so the timer does
+  too, and a row with `managed_by` git raises none.
 - **The repair** (`catalog.api.lock_repair`) brings OpenFGA back to the rows, before a pod serves and every 5 minutes, also in
   a read-only window, and counts each difference in `catalog.locks.alarms`. It deletes on OpenFGA and the rows alone, keeps a
   `lock` edge without a row, and leaves a row that owes a step to that step. What it cannot read, it does not mend.

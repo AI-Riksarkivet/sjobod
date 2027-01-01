@@ -81,7 +81,8 @@ def test_the_last_manager_of_a_placed_lock_stays_unless_they_leave_the_estate(
     manages = (catalog.person("maud"), "lock_manager", PROJECT)
 
     assert _refused(_send(catalog, "ann", "PUT", MANAGERS, maud)) == (403, 15), "a project's admin appoints no lock manager"
-    assert _managers(_send(catalog, "root", "PUT", MANAGERS, maud)) == ["dex~maud"]
+    for _ in ("appointed", "asked again"):
+        assert _managers(_send(catalog, "root", "PUT", MANAGERS, maud)) == ["dex~maud"]
     assert manages in catalog.store.tuples()
     assert _managers(_send(catalog, "root", "DELETE", MANAGERS, maud)) == [], "a project whose locks lie nowhere needs no manager"
     assert manages not in catalog.store.tuples()
@@ -89,7 +90,9 @@ def test_the_last_manager_of_a_placed_lock_stays_unless_they_leave_the_estate(
         (action, PROJECT, "lock_manager", "user:dex~maud", "user:dex~root") for action in ("grant_added", "grant_revoked")
     ]
 
-    assert _send(catalog, "maud", "PUT", f"{_locked(catalog)}/holders", mina | {"role": "cleared"}).status_code == 200
+    holders = f"{_locked(catalog)}/holders"
+    assert _refused(_send(catalog, "root", "PUT", holders, {"role": "cleared", "principal": "dex~root"})) == (403, 15), "only a lock manager clears"
+    assert _send(catalog, "maud", "PUT", holders, mina | {"role": "cleared"}).status_code == 200
     assert _refused(_send(catalog, "root", "DELETE", MANAGERS, maud)) == (409, 14), "one the lock lets in does not manage it"
     with monkeypatch.context() as patched:
         patched.setattr(lock_steps.fga_writes, "write_tuples", _stops)
@@ -107,6 +110,11 @@ def test_the_last_manager_of_a_placed_lock_stays_unless_they_leave_the_estate(
     again = _send(catalog, "root", "DELETE", "/management/v1/access/principals/dex~maud")
     assert (again.status_code, again.json()["projects_without_lock_manager"]) == (200, ["acme"]), "a repeat answers what is still to do"
     assert _refused(_send(catalog, "root", "PUT", MANAGERS, maud)) == (409, 14), "one who left is given nothing again"
+
+    catalog.store.write((catalog.person("gitops"), "operator", "estate:sjobod"))
+    assert _managers(_send(catalog, "gitops", "PUT", MANAGERS, mina)) == ["dex~mina"]
+    alarms = [(r.__dict__["user"], r.__dict__["by"]) for r in caplog.records if r.message == "lock_manager_appointed_by_hand"]
+    assert alarms == [(f"user:dex~{name}", "dex~root") for name in ("maud", "maud", "mina")], "each of the three appointments by hand, and not git's"
 
 
 def _define(catalog: GovernedCatalog, user: str, *, locked: bool = True, **body: Any) -> Any:  # noqa: ANN401 — an httpx Response
