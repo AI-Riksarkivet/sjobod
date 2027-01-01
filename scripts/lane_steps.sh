@@ -32,7 +32,7 @@ forward() {
 pods_warned() {
   echo "!! what the pods of $RELEASE warned of:" >&2
   kubectl logs -l "app.kubernetes.io/instance=$RELEASE" --all-containers --prefix --tail=-1 --max-log-requests=40 --ignore-errors 2>/dev/null \
-    | grep -E ' (WARNING|ERROR|CRITICAL) ' | tail -n 80 >&2 || true
+    | grep -E ' (WARNING|ERROR|CRITICAL) |^\[[^]]*\] (WARNING|ERROR|CRITICAL):' | tail -n 80 >&2 || true
 }
 
 # since <seconds since the epoch>: seconds since then.

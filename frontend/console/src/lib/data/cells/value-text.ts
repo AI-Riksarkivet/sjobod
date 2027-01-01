@@ -47,10 +47,14 @@ function halfWidth(value: number): number {
 	return Math.round(value / step) * step;
 }
 
+/** From here on JavaScript writes a number with an exponent, and no longer fills it up with zeros. */
+const EXPONENT_FROM = 1e21;
+
 /** The fewest digits that are this number and no other of its width: a 32-bit 0.1 is not 0.10000000149011612. A whole
- *  number keeps its own, which fewer digits would fill up with zeros. */
+ *  number below 1e21 keeps its own, which fewer digits would fill up with zeros; a larger one is `1e+300`, not 301 digits. */
 function floatText(value: number, precision: Precision): string {
-	if (precision !== Precision.DOUBLE && Number.isFinite(value) && !Number.isSafeInteger(value)) {
+	if (Number.isInteger(value) && Math.abs(value) < EXPONENT_FROM) return String(BigInt(value));
+	if (precision !== Precision.DOUBLE && Number.isFinite(value)) {
 		const stored = precision === Precision.HALF ? halfWidth : Math.fround;
 		for (let digits = 1; digits <= 9; digits++) {
 			const shorter = Number(value.toPrecision(digits));

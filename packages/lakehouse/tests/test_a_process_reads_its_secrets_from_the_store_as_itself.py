@@ -149,7 +149,11 @@ def test_a_login_the_store_does_not_admit_leaves_the_held_token_in_use_until_its
     assert (renewed, served_inside_the_lease, logins_inside_the_lease) == ([False, False], FIELDS, 3)
     assert (renewed_past_it, past_it, logins_by_then, logged_in_again, served_again) == (False, {}, 4, True, FIELDS)
     assert [call.request.headers["X-Vault-Token"] for call in read.calls] == ["s.first", "s.second"]
-    assert [record.message for record in caplog.records] == ["secret_store_login_not_renewed", "secret_store_login_lapsed", "secret_store_read_failed"]
+    assert [(record.message, record.__dict__["error"].partition(":")[0]) for record in caplog.records] == [
+        ("secret_store_login_not_renewed", "HTTPStatusError"),
+        ("secret_store_login_lapsed", "HTTPStatusError"),
+        ("secret_store_read_failed", "_NotServedError"),
+    ]
 
 
 def test_a_read_logs_in_itself_once_the_loop_has_made_no_pass_for_a_minute(secret_store: SecretStoreDouble) -> None:
@@ -379,8 +383,8 @@ def test_a_pass_the_store_does_not_answer_asks_for_no_login_and_is_said_once_an_
         store.log_in(retries=1)
         logged_in_again = [store.keep_logged_in() for _ in range(4)]
 
-    said = [record.message for record in caplog.records]
-    assert (logged_in_again, secret_store.login.call_count, said) == ([False] * 4, 1, ["secret_store_token_not_checked"] * 2)
+    said = [(record.message, record.__dict__["error"].partition(":")[0]) for record in caplog.records]
+    assert (logged_in_again, secret_store.login.call_count, said) == ([False] * 4, 1, [("secret_store_token_not_checked", "ConnectError")] * 2)
 
 
 @pytest.mark.parametrize(

@@ -99,8 +99,14 @@ def _ids(uri: str) -> list[int]:
         ),
         pytest.param(
             _TIMES,
-            ["CAST(ts AS STRING FORMAT 'HH24') = '12'", "TRY_CAST(ts AS STRING FORMAT 'HH24') = '12'", "CAST(ts AS STRING(2)) = '12'", "ts::STRING(2) = '12'"],
-            "without a length or a FORMAT",
+            [
+                "CAST(ts AS STRING FORMAT 'HH24') = '12'",
+                "TRY_CAST(ts AS STRING FORMAT 'HH24') = '12'",
+                "CAST(ts AS STRING(2)) = '12'",
+                "ts::STRING(2) = '12'",
+                "CAST(ts AS STRING ARRAY) IS NOT NULL",
+            ],
+            "without a length, ARRAY or a FORMAT",
             "date_part('hour', CAST(ts AS TIMESTAMP(3))) = 12",
             [1],
             id="a-cast-with-more-than-a-type",

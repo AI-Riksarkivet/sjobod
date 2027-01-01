@@ -57,8 +57,8 @@ _ZONE: Final = (
 _ARITHMETIC: Final = "puts arithmetic between numbers beside a small integer column, which overflows in the column's type: write its result"
 _JSON_OR: Final = "holds a JSON path filter with ||, which Lance gets wrong: write one call for each condition and join them with OR"
 _TYPE_ALONE: Final = (
-    "casts to a type with a length, a size or a FORMAT, which Lance leaves out: name the type without a length or a FORMAT (DOUBLE for FLOAT(53)), "
-    "and cut or format the value with a function, such as `left(..)` or `date_part(..)`"
+    "casts to a type with a length, a size, ARRAY or a FORMAT, which Lance leaves out: name the type without a length, ARRAY or a FORMAT "
+    "(DOUBLE for FLOAT(53)), and cut or format the value with a function, such as `left(..)` or `date_part(..)`"
 )
 _ARGUMENTS_ALONE: Final = (
     "writes more in or after a call than Lance reads: give a function only its arguments, "

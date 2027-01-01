@@ -17,8 +17,10 @@ from typing import Any, LiteralString, NoReturn, cast, override
 
 import psycopg
 import pytest
+from fastapi.concurrency import run_in_threadpool
 from lance_namespace import ErrorCode
 
+from catalog.api import warehouse_delete
 from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE
 from lakehouse.database import Database
 from lakehouse.events.control_events import CatalogControlEvent, ControlAction, ControlObjectType
@@ -472,21 +474,21 @@ def test_a_destroying_drop_landed_inside_a_warehouses_delete_keeps_the_warehouse
     assert (deleted.status_code, estate.objects_at(destroyed_at)) == (200, []), deleted.text
 
 
-def test_a_recoverable_drop_landed_inside_a_warehouses_delete_is_ended_by_the_deletes_reissue(
-    two_connections: PostgresDatabase, estate: _Estate, catalog_database: PostgresDatabase
-) -> None:
-    """The delete has read the trash, and waits for the warehouse's row, which the test holds. The drop lands then. Its
-    record would outlive the warehouse, and maintenance refuses the records of a deleted one, so the delete must stop."""
+def test_a_recoverable_drop_landed_inside_a_warehouses_delete_is_ended_by_the_deletes_reissue(estate: _Estate, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The drop lands once the delete has read the trash for the last time. Its record would outlive the warehouse, and
+    maintenance refuses the records of a deleted one, so the delete must stop."""
     suffix = uuid.uuid4().hex[:6]
     raw = estate.warehouse(f"wh-{suffix}", "raw")
     dropped = estate.create_table(f"{raw}$t")
-    with psycopg.connect(catalog_database.url) as holder, ThreadPoolExecutor(max_workers=1) as pool:
-        holder.execute("SELECT id FROM sjobod.warehouses WHERE id = %s FOR UPDATE", (f"wh-{suffix}",))
-        delete = pool.submit(estate.catalog.delete, f"/management/v1/warehouses/wh-{suffix}?cascade=true")
-        until_waiting_on_a_lock(catalog_database, 1, unless=delete.done)
-        estate.post(f"/v1/table/{raw}$t/drop")
-        holder.commit()
-        stopped = delete.result(timeout=60)
+    announces = warehouse_delete._what_the_delete_announces
+
+    async def dropped_then_announced(*args: Any, **kwargs: Any) -> object:  # noqa: ANN401 — the step's own arguments
+        await run_in_threadpool(estate.post, f"/v1/table/{raw}$t/drop")
+        return await announces(*args, **kwargs)
+
+    with monkeypatch.context() as during:
+        during.setattr(warehouse_delete, "_what_the_delete_announces", dropped_then_announced)
+        stopped = estate.catalog.delete(f"/management/v1/warehouses/wh-{suffix}?cascade=true")
 
     standing = estate.catalog.get(f"/management/v1/warehouses/wh-{suffix}").status_code
     assert (stopped.status_code != 200, standing, estate.record(dropped) is not None) == (True, 200, True), stopped.text

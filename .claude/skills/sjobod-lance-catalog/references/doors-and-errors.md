@@ -155,7 +155,7 @@ right spelling and what is let through are in `docs/API.md`. Beside a type Lance
 measured to be right and refuses the rest; a shape is added there once it is measured. A new door that takes a caller's SQL calls both. The catalog's
 own SQL does not pass through it: `erasure_columns` joins a predicate's copies with OR. The module goes with the upgrade to
 the first release that holds the fixes, which are in v17.0.0-beta.6, but for its refusals of words that Lance parses and
-leaves out (a length, a size or a FORMAT in a cast; more in or after a call than its arguments): that beta still does.
+leaves out (a length, a size, ARRAY or a FORMAT in a cast; more in or after a call than its arguments): that beta still does.
 
 ## A change Lance would misread is refused
 

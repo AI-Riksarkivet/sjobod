@@ -31,7 +31,7 @@ from lakehouse.process.supervision import is_fault
 from lakehouse.records import base_registry, data_directories, maintenance_policies, warehouse_records
 from lakehouse.records.history_holds import TableHistory
 from lakehouse.records.maintenance_due import delete_due
-from lakehouse.records.maintenance_outcomes import RAISED_STEP, READINGS_UNREAD, DeclinedBy, PassFailure, PassRemoval, record_outcome
+from lakehouse.records.maintenance_outcomes import RAISED_STEP, READINGS_UNREAD, DeclinedBy, PassFailure, PassRemoval, read_outcome, record_outcome
 from lakehouse.records.table_rows import TableRow
 from lakehouse.storage.options import StorageOptions, on_s3
 from lakehouse.storage.uri import split_s3_uri
@@ -131,6 +131,8 @@ class WriteProbe(BaseModel):
     mixed_data_file_versions: bool = False
     #: How many versions the policy would remove; `None` when not counted.
     reclaimable_versions: int | None = None
+    #: Whether the dataset could not be read, so the other answers are the cautious ones.
+    unread: bool = False
 
 
 def emit_zero_baselines() -> None:
@@ -170,7 +172,7 @@ def _probe_before_vending(
         )
     except Exception as exc:
         log.warning("maintenance_write_probe_unreadable", extra={"uri": uri, "error": said(exc)}, exc_info=exc)
-        return WriteProbe(may_write=True, armed=True, mixed_data_file_versions=mixes_data_file_versions(flags_from_open_error(exc) or 0))
+        return WriteProbe(may_write=True, armed=True, mixed_data_file_versions=mixes_data_file_versions(flags_from_open_error(exc) or 0), unread=True)
 
 
 def _on_governed_elsewhere(result: DatasetResult, exc: Exception, _table_id: str | None) -> None:
@@ -251,6 +253,27 @@ def _branch_of(uri: str, table: str, *, readings: PassReadings) -> str | None:
     path = base_refs.normalise(uri)
     prefix = f"{location}/{BRANCH_CONTAINER}/"
     return path.removeprefix(prefix) if location is not None and path.startswith(prefix) else None
+
+
+def _branch_deleted(uri: str, table: str, *, readings: PassReadings, settings: MaintenanceStore) -> bool:
+    """Whether the dataset at `uri` is a branch its table no longer lists. Asked once the branch could not be read.
+
+    A listing that fails answers no, so the branch's own failure stands.
+    """
+    branch = _branch_of(uri, table, readings=readings)
+    if branch is None:
+        return False
+    try:
+        main = open_dataset(
+            uri.removesuffix(f"/{BRANCH_CONTAINER}/{branch}"), storage_options=settings.storage_options().in_clear(), session=shared_lance_session()
+        )
+        listed = branch in main.branches.list()
+    except Exception as exc:  # noqa: BLE001 — the branch's failure is reported in its place
+        log.warning("maintenance_branches_unread", extra={"uri": uri, "error": said(exc)})
+        return False
+    if not listed:
+        log.info("maintenance_branch_deleted_mid_pass", extra={"uri": uri, "table_id": table})
+    return not listed
 
 
 def _disarm(uri: str, table: str, *, readings: PassReadings, settings: MaintenanceCatalogDoor) -> DisarmOutcome:
@@ -367,6 +390,8 @@ def _expire(uri: str, named: NamedDataset, plan: DatasetPlan, *, readings: PassR
     if not probe.may_write:
         # The expiry reads the handle the probe counted on, so the count still holds.
         return expire_versions(target.model_copy(update={"reclaimable_versions": probe.reclaimable_versions}), policy, opener=opened)
+    if probe.unread and _branch_deleted(uri, table, readings=readings, settings=settings):
+        return _untouched(probe, target)
     try:
         vended = readings.vends.write_options_for(uri, settings, table_id=table)
     except VEND_STOPS as exc:
@@ -393,6 +418,9 @@ def _expire_in_span(
         span.set_attribute("lance.maintenance.dataset_uri", uri)
         started = perf_counter()
         result = _expire(uri, named, plan, readings=readings, settings=settings, opened=opened)
+        if result.error is not None and _branch_deleted(uri, named.table, readings=readings, settings=settings):
+            # What the pass removed before the branch went stays on the result, for its audit record.
+            result = result.model_copy(update={"error": None, "error_type": None, "failed_at": None})
         if _lane_of(result) is not None:
             result.uuids = read_uuids(readings.table_ids, named.table, database=readings.database)
         result.duration_seconds = round(perf_counter() - started, 3)
@@ -769,6 +797,17 @@ def _record_outcome(
         log.warning("maintenance_outcome_not_recorded", extra={"uuid": table_uuid, "error": said(exc)})
 
 
+def _clear_failure(database: Database, table_uuid: str) -> None:
+    """End the failure a table without a version shows, and record nothing for one that shows none. Never raises."""
+    try:
+        last = database.read_blocking(partial(read_outcome, table_uuid=table_uuid))
+    except LanceNamespaceError as exc:
+        log.warning("maintenance_outcome_unread", extra={"uuid": table_uuid, "error": said(exc)})
+        return
+    if last is not None and not last.ok:
+        _record_outcome(database, table_uuid, failure=None)
+
+
 def record_failed_pass(database: Database, table_uuid: str, *, error_class: str) -> None:
     """Record that the table's last pass failed as a whole."""
     _record_outcome(database, table_uuid, failure=PassFailure(step=RAISED_STEP, error_class=error_class))
@@ -817,6 +856,7 @@ def _pass_of(task: TableTask, held: TableRow, settings: MaintenanceSettings, *, 
     datasets = _datasets_of(held_location(task.location), settings)
     if datasets is None:
         log.info("maintenance_task_table_unwritten", extra={"uuid": task.uuid, "table": held.name})
+        _clear_failure(database, task.uuid)
         return PassOutcome(next_due=now + timedelta(hours=settings.recheck_hours))
     readings = read_for(task.location, held, settings, database=database, now=now)
     if readings is None:
@@ -885,6 +925,8 @@ def _dataset_due_at(result: DatasetResult, readings: PassReadings, *, settings: 
         due = [at for at in (versions_due_at(ds, policy, now=now), staged_due_at(ds, result.uri, policy=policy, options=options, now=now)) if at is not None]
     except (OSError, ValueError) as exc:
         # Any other error is a bug here and must fail the task: retried like this it would repeat for ever, unseen.
+        if _branch_deleted(result.uri, named.table, readings=readings, settings=settings):
+            return None
         log.warning("maintenance_next_due_unread", extra={"uri": result.uri, "error": said(exc)})
         return now + timedelta(seconds=settings.retry_seconds)
     earliest = min(due, default=None)

@@ -5,7 +5,7 @@ It never compacts: a job of the user's own does that, and finds its work on the 
 
 import json
 import uuid
-from collections.abc import AsyncGenerator, Iterator
+from collections.abc import AsyncGenerator, Callable, Iterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -29,16 +29,22 @@ from lakehouse.events.cloud_events import CloudEvent
 from lakehouse.events.lineage_events import DatasetUuids, dataset_uuids
 from lakehouse.naming import UUID_PROPERTY
 from lakehouse.process.supervision import Supervisor
+from lakehouse.records.maintenance_outcomes import read_outcome
+from lakehouse.storage.client import S3Client
 from lakehouse.storage.credential import S3KeyPair
 from lakehouse.storage.objectfs import lance_storage_options
 from lakehouse.storage.options import StorageOptions
+from maintenance.core import metrics
 from maintenance.core.config import get_settings
+from maintenance.services import table_pass
+from maintenance.services.expiry import ExpiryTarget
 from maintenance.services.queue import TaskQueue
 from maintenance.services.queue_wire import Task
 from maintenance.services.table_pass import TableTask, run_table_pass
 from maintenance.services.tasks import run_task
 from tests import seeding
 from tests.app_state import app_of
+from tests.exported_points import Exported
 from tests.postgres_server import PostgresDatabase
 from tests.vend_answers import vended
 
@@ -232,6 +238,72 @@ def test_a_branch_is_passed_through_its_tables_row(estate: StorageOptions, maint
         (BRANCHED, "lance_catalog$db$b", None),
         (BRANCH, "lance_catalog$db$b", None),
     ]
+
+
+def _delete_the_branch(options: StorageOptions, _s3: S3Client) -> None:
+    lance.dataset(BRANCHED, storage_options=options.in_clear()).branches.delete("work")
+
+
+def _damage_the_branch(_options: StorageOptions, s3: S3Client) -> None:
+    for entry in s3.list_objects_v2(Bucket=BUCKET, Prefix=f"{BRANCHED_UUID}/tree/work/_versions/")["Contents"]:
+        s3.put_object(Bucket=BUCKET, Key=entry["Key"], Body=b"not a manifest")
+
+
+def _delete_the_branch_and_the_tables_manifests(options: StorageOptions, s3: S3Client) -> None:
+    _delete_the_branch(options, s3)
+    for entry in s3.list_objects_v2(Bucket=BUCKET, Prefix=f"{BRANCHED_UUID}/_versions/")["Contents"]:
+        s3.delete_object(Bucket=BUCKET, Key=entry["Key"])
+
+
+@pytest.mark.parametrize(
+    ("step", "act", "vends", "failed_at"),
+    [
+        pytest.param("read_for", _delete_the_branch, 0, None, id="deleted-before-its-turn"),
+        pytest.param("expire_versions", _delete_the_branch, 1, None, id="deleted-once-its-credential-was-vended"),
+        pytest.param("next_due", _delete_the_branch, 1, None, id="deleted-before-the-next-pass-is-planned"),
+        pytest.param("read_for", _damage_the_branch, 1, "open", id="still-listed-and-damaged"),
+        pytest.param("expire_versions", _delete_the_branch_and_the_tables_manifests, 1, "open", id="deleted-and-the-branches-cannot-be-listed"),
+    ],
+)
+def test_a_branch_deleted_during_its_tables_pass_is_no_failure_and_one_that_may_still_stand_is(
+    estate: StorageOptions,
+    store_url: str,
+    maintenance: TestClient,
+    maintenance_database: Database,
+    postgres_database: PostgresDatabase,
+    monkeypatch: pytest.MonkeyPatch,
+    step: str,
+    act: Callable[[StorageOptions, S3Client], None],
+    vends: int,
+    failed_at: str | None,
+) -> None:
+    """The branch changes right before `step` of the pass, which is the branch's own where a step is run for each dataset."""
+    lance.write_dataset(pa.table({"id": pa.array([1], pa.int64())}), BRANCH, mode="append", storage_options=estate.in_clear())
+    seeding.put_policy(postgres_database.url, {"kind": "table", "id": f"{WAREHOUSE}$db$b", "uuid": BRANCHED_UUID, "retain_versions": 1})
+    exported = Exported()
+    monkeypatch.setattr(metrics, "_failed", exported.meter.create_counter("maintenance.datasets.failed"))
+    s3 = boto3.client("s3", endpoint_url=store_url, aws_access_key_id="test", aws_secret_access_key="test", region_name="us-east-1")
+    run_step = getattr(table_pass, step)
+
+    def _after_the_change(first: object, *args: object, **named: object) -> object:
+        if not isinstance(first, ExpiryTarget) or first.uri == BRANCH:
+            act(estate, s3)
+        return run_step(first, *args, **named)
+
+    monkeypatch.setattr(table_pass, step, _after_the_change)
+    asked: list[str] = []
+    before = datetime.now(UTC)
+
+    with _vends_for(asked, estate.in_clear()) as doors:
+        doors.post(path__regex=r"/maintenance/disarm$").mock(return_value=httpx.Response(404, json={"code": 4, "detail": "the branch is not there"}))
+        outcome = run_table_pass(TableTask(uuid=BRANCHED_UUID, location=BRANCHED), get_settings(), database=maintenance_database)
+
+    recorded = maintenance_database.read_blocking(partial(read_outcome, table_uuid=BRANCHED_UUID))
+    assert recorded is not None and (recorded.ok, recorded.failed_at) == (failed_at is None, failed_at), recorded
+    assert sum(count for _, count in exported.points("maintenance.datasets.failed")) == (0 if failed_at is None else 1)
+    assert len(asked) == vends, f"the vend door was asked about {asked}"
+    wait = timedelta(hours=get_settings().recheck_hours) if failed_at is None else timedelta(seconds=get_settings().retry_seconds)
+    assert outcome.next_due is not None and before + wait <= outcome.next_due <= datetime.now(UTC) + wait
 
 
 @pytest.mark.parametrize("staged", [pytest.param(False, id="nothing-written"), pytest.param(True, id="a-first-commit-staged-that-never-landed")])

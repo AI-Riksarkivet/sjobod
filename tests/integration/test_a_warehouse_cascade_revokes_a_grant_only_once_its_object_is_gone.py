@@ -19,12 +19,13 @@ import lance
 import psycopg
 import pytest
 from botocore.exceptions import ClientError
+from fastapi.concurrency import run_in_threadpool
 from fastapi.testclient import TestClient
 from lance_namespace import ConcurrentModificationError, DeregisterTableRequest, LanceNamespace, NamespaceNotEmptyError, TableNotFoundError
 from openfga_sdk import OpenFgaClient
 from openfga_sdk.client.models import ClientWriteRequest
 
-from catalog.api import events_relay, owed_steps
+from catalog.api import events_relay, owed_steps, warehouse_delete
 from catalog.api.dependencies import get_control_emitter
 from catalog.api.owed_steps import OwedStepsTick
 from catalog.api.ticks import Tick
@@ -670,6 +671,40 @@ def test_a_warehouse_is_not_deleted_while_a_table_in_it_is_between_its_names(ten
     held = ["namespace:acme-wh$raw", "table:acme-wh$raw$b"]
     assert (renamed.status_code, tenant.present(held)) == (200, held), renamed.text
     assert tenant.delete_warehouse().status_code == 200
+
+
+def test_a_warehouse_delete_removes_what_got_its_name_just_before_the_delete_took_hold(tenant: _Tenant) -> None:
+    """The first look passes, and a namespace is made or a rename finishes before the mark keeps changes out.
+
+    The plain delete is refused over that namespace and leaves no mark, or nothing could be created after it.
+    """
+    start = warehouse_delete._start_delete
+    renamed: list[httpx2.Response] = []
+
+    def _rename_and_create() -> None:
+        renamed.append(tenant.client.post("/v1/table/acme-wh$raw$a/rename", json={"new_table_name": "b"}))
+        tenant.create_namespace("acme-wh$late")
+
+    changes: list[Callable[[], object]] = [lambda: tenant.create_namespace("acme-wh$first"), _rename_and_create]
+
+    async def _once_changed(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — the delete's own arguments, passed through
+        await run_in_threadpool(changes.pop(0))
+        return await start(*args, **kwargs)
+
+    tenant.monkeypatch.setattr(warehouse_delete, "_start_delete", _once_changed)
+
+    refused = tenant.client.delete(f"/management/v1/warehouses/{WAREHOUSE}")
+    tenant.create_table("acme-wh$first$a")
+    tenant.create_namespace("acme-wh$raw")
+    tenant.create_table("acme-wh$raw$a")
+    deleted = tenant.delete_warehouse()
+
+    assert (refused.status_code, refused.json().get("holds")) == (409, ["acme-wh$first"]), refused.text
+    assert (renamed[0].status_code, deleted.status_code) == (200, 200), deleted.text
+    assert (sorted(deleted.json()["tables_removed"]), sorted(deleted.json()["namespaces_dropped"])) == (
+        ["acme-wh$first$a", "acme-wh$raw$b"],
+        ["acme-wh$first", "acme-wh$late", "acme-wh$raw"],
+    )
 
 
 def test_a_table_left_without_a_name_ends_with_its_warehouse(tenant: _Tenant) -> None:

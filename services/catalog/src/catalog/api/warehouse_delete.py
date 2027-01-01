@@ -192,12 +192,12 @@ async def carry_out(
     """
     so = context.settings.storage_options()
     warehouse_id = asked.warehouse_id
-    plan = await _planned(record, asked, request=request, context=context, database=database)
+    # Planned once before the mark, for its refusals alone: a process that dies leaves its mark, and creates are refused under it.
+    await _planned(record, asked, request=request, context=context, database=database)
     run = await _start_delete(database, record, by=caller_subject(context.token), purging=asked.purge_bucket)
-    ns_conn = plan.ns_conn
     async with run.handed_back_on_failure():
-        if plan.bucket_missing and not await run_in_threadpool(warehouses.bucket_is_missing, record.bucket, so):
-            raise ConcurrentModificationError(f"the bucket of warehouse {warehouse_id!r} was missing and exists again; retry")
+        # Planned again, since a create or a rename may have finished before the mark kept them out.
+        plan = await _planned(record, asked, request=request, context=context, database=database, run=run)
         delete = _WarehouseDelete(
             warehouse_id=warehouse_id,
             project=record.project,
@@ -217,7 +217,7 @@ async def carry_out(
         async with announcer.announcing(
             door="delete_warehouse", target=fga_ids.warehouse_object(warehouse_id), announcements=[*announced.detached.values(), announced.deleted]
         ) as filing:
-            steps = _cascade_the_delete(delete, ns_conn, context=context, owe=partial(_owe_the_end, filing=filing, announced=announced))
+            steps = _cascade_the_delete(delete, plan.ns_conn, context=context, owe=partial(_owe_the_end, filing=filing, announced=announced))
             landed, owed = await _run_the_cascade(steps, delete, announced=announced, filing=filing)
 
             log.info(
@@ -323,8 +323,10 @@ async def _announce_a_detached_table(step: _Step, *, announced: _DeleteAnnouncem
         await filing.send(announced.detached[step.detached])
 
 
-async def _planned(record: WarehouseRecord, asked: DeleteAsked, *, request: Request, context: AuthzContext, database: Database) -> _DeletePlan:
-    """Plan the delete, telling the caller to retry when another request removes what is being read.
+async def _planned(
+    record: WarehouseRecord, asked: DeleteAsked, *, request: Request, context: AuthzContext, database: Database, run: DeleteRun | None = None
+) -> _DeletePlan:
+    """Plan the delete, telling the caller to retry when another request removes what is being read. `run` is this delete's own attempt.
 
     Another delete may remove a listed table before it is described, or a manifest or the bucket itself before it is read.
     The last two look like a failure of the store (`InternalError` or `OSError`), so the warehouse's row decides which it was.
@@ -338,7 +340,7 @@ async def _planned(record: WarehouseRecord, asked: DeleteAsked, *, request: Requ
         raise ConcurrentModificationError(f"warehouse {record.id!r} changed while it was deleted; retry") from exc
     except (InternalError, OSError) as exc:
         async with database.reading() as session:
-            changed = await warehouses.changed_under_its_delete(session, record)
+            changed = await warehouses.changed_under_its_delete(session, record, attempt=run.attempt if run is not None else None)
         if changed:
             raise ConcurrentModificationError(f"warehouse {record.id!r} changed while it was deleted, or another delete of it runs; retry") from exc
         raise

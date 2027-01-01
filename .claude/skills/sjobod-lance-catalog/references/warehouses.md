@@ -40,10 +40,12 @@ claim.
 ## A create against a delete
 
 A create holds its project's row `FOR SHARE` and a project's delete marks its row before it reads the warehouses
-naming it, so neither outruns the other. A warehouse's delete marks its row (`deleting_by`) before its first
-destructive step, every create refuses a marked row (409 code 14), and the delete's end acts only on the row it
-marked, a warehouse's delete that is refused or fails before its first step taking back the mark it set itself and
-leaving one an earlier attempt set.
+naming it, so neither outruns the other. A warehouse's delete plans twice (`warehouse_delete.carry_out`): once
+before it marks its row (`deleting_by`), so that one the first plan refuses never marks the warehouse, and once under the
+mark, since a create or a rename may have finished in between. It acts on the second plan only. Every create, register
+and rename refuses a marked row (409 code 14), and the delete's end acts only on the row it marked. A delete that is
+refused or fails under its mark, before its first step, takes back the mark it set itself and leaves one an earlier
+attempt set.
 
 A project's or warehouse's mark lands only on the row its delete read, unchanged in `protected` and `managed_by`, and
 a marked row takes no status, protection or adoption write (`_updated` in both services answers 409 code 14). A
@@ -150,8 +152,9 @@ their rows and maintenance reads no deleted warehouse's bucket (`warehouse_delet
 
 A table its bucket lost is deleted with the warehouse from the catalog's own records. The delete asks the store with
 one listing whether the bucket exists (`warehouses.bucket_is_missing`: only `NoSuchBucket` counts, an outage or a
-refusal raises), and again right after its mark. One plan (`warehouse_delete._plan_the_delete`) serves a missing
-bucket, a bucket made again empty and an ordinary one: it reads the index through a connection opened afresh, and
+refusal raises), in each of its two plans, so a bucket made again between them is handled as one made again before the
+delete. One plan (`warehouse_delete._plan_the_delete`) serves a missing bucket, a bucket made again empty and an
+ordinary one: it reads the index through a connection opened afresh, and
 `warehouse_removal.lost_tables` names each table row the index does not.
 
 A plain delete is refused 409 naming them, or only the namespaces the index lists when there are any; a cascade ends

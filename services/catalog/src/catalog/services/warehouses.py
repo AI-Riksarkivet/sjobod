@@ -357,12 +357,13 @@ async def mark_deleting(session: AsyncSession, read: WarehouseRecord, *, by: str
     return _written(written.mappings().first())
 
 
-async def changed_under_its_delete(session: AsyncSession, read: WarehouseRecord) -> bool:
-    """Whether the warehouse is gone or was made again since `read`, or an attempt runs its delete within its lease."""
+async def changed_under_its_delete(session: AsyncSession, read: WarehouseRecord, *, attempt: str | None = None) -> bool:
+    """Whether the warehouse is gone or was made again since `read`, or an attempt other than `attempt` runs its delete within its lease."""
+    running = col(WarehouseRow.deleting_attempt)
     same = select(col(WarehouseRow.id)).where(
         col(WarehouseRow.id) == read.id,
         col(WarehouseRow.created_at) == read.created_at,
-        delete_runs.free_for_another(col(WarehouseRow.deleting_attempt), col(WarehouseRow.deleting_since)),
+        or_(running == attempt, delete_runs.free_for_another(running, col(WarehouseRow.deleting_since))),
     )
     return (await session.exec(same)).first() is None
 

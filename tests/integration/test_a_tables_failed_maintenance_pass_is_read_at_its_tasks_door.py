@@ -235,6 +235,26 @@ def test_a_failed_pass_is_read_at_the_tables_tasks_door_until_a_pass_succeeds(es
     }
 
 
+def test_a_table_with_no_version_shows_no_old_failure_and_no_pass_before_its_first_commit(estate: _Estate) -> None:
+    """Its first manifest is damaged, so a pass fails, and is then removed, so the next pass finds a table nobody wrote to."""
+    assert estate.client.post("/v1/namespace/lance_catalog$db/create", json={}).status_code == 200
+    declared = estate.client.post(f"/v1/table/{quote(_TABLE, safe='$')}/declare", json={})
+    assert declared.status_code == 200, declared.text
+    described = estate.client.post(f"/v1/table/{quote(_TABLE, safe='$')}/describe", json={}).json()
+    table_uuid, location = str(described["properties"][UUID_PROPERTY]), str(declared.json()["location"])
+    estate.passed(table_uuid, location, datasets=False)
+    assert estate.tasks() == {"trash": []}, "no pass maintained the table yet"
+
+    manifest = f"{location.removeprefix(f's3://{estate.bucket}/').rstrip('/')}/_versions/1.manifest"
+    estate.s3.put_object(Bucket=estate.bucket, Key=manifest, Body=b"not a manifest")
+    estate.passed(table_uuid, location)
+    assert estate.last_pass("outcome", "failed_at") == {"outcome": "failed", "failed_at": "open"}
+
+    estate.s3.delete_object(Bucket=estate.bucket, Key=manifest)
+    estate.passed(table_uuid, location, datasets=False)
+    assert estate.last_pass("outcome", "failed_at", "consecutive_failures") == {"outcome": "ok", "failed_at": None, "consecutive_failures": 0}
+
+
 def test_a_pass_that_declined_the_table_is_read_with_its_reason_beside_the_last_removal(estate: _Estate, postgres_database: PostgresDatabase) -> None:
     """The catalog refuses the first pass its credential, and the third comes too soon for the table's policy, so only the
     second removes a version."""

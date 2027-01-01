@@ -210,8 +210,7 @@ ignore_imports =
     lakehouse.database -> lakehouse.process.request_commits
 
 # The catalog's records sit on the Lance table plane, the store and the catalog's database (ADR 0224, ADR 0230): the
-# registries and governance records kept on the control root or as rows, and the hashed-key layout and prefixes they are
-# kept by. They read a table's locations and feature flags through `lancekit`, read and write their records through
+# registries and governance records kept as rows. They read a table's locations and feature flags through `lancekit`, read and write their records through
 # `storage` at the place `table_paths` names, read the rows maintenance shares with the catalog through `database`, check a warehouse's name by `naming`,
 # and the commit turns read off the loop on a thread set of their own (`process.own_threads`); each such import is named
 # below, one line per edge, and nothing else in the library is imported, directly or through another module. The rest of the library builds on the records (`compaction_gate` asks the base record), so

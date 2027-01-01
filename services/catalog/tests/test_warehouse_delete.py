@@ -6,7 +6,7 @@ reaches S3.
 
 import asyncio
 from contextlib import nullcontext
-from typing import Any
+from typing import Any, override
 from uuid import NAMESPACE_URL, uuid5
 
 import pytest
@@ -149,11 +149,22 @@ def test_deleting_a_warehouse_the_registry_never_heard_of_is_a_404() -> None:
 
 
 def test_a_warehouse_that_still_holds_namespaces_refuses_and_names_every_one_of_them(catalog_database: PostgresDatabase) -> None:
+    """It is refused before the warehouse is marked: a process that died under the mark would leave it closed to every create."""
     settings = _settings()
     _seed(catalog_database.url)
-    ns = _FakeNamespace(held=("bronze", "silver"))
+    marks: list[object] = []
+
+    class _Watched(_FakeNamespace):
+        @override
+        def list_namespaces(self, request: ListNamespacesRequest) -> ListNamespacesResponse:
+            row = seeding.read_warehouse(catalog_database.url, "acme-wh")
+            marks.append(row and row.deleting_by)
+            return super().list_namespaces(request)
+
+    ns = _Watched(held=("bronze", "silver"))
     with pytest.raises(NamespaceNotEmptyError) as exc:
         _delete(settings, _request(ns=ns))
+    assert marks == [None]
     message = str(exc.value)
     assert "acme-wh$bronze" in message and "acme-wh$silver" in message
     assert "cascade=true" in message

@@ -101,7 +101,10 @@ An overwritten file is detected), and schedules its next pass (`next_due`: the e
 comes due, held to the policy's cadence, never later than `recheckHours` (24) and never sooner than 60 s; a pass that
 could not decide, or found the table's history fenced or its policy changed while it ran, is tried again after
 `retrySeconds`). A table that holds no committed version (`table_paths.holds_a_version`) is only declared, whatever a
-first commit that never landed left under it, and waits for `recheckHours`.
+first commit that never landed left under it, and waits for `recheckHours`; a failure its last pass recorded is ended
+(`table_pass._clear_failure`), and one that shows no pass keeps showing none. A branch that could not be read and that the
+table no longer lists was deleted during the pass: no failure, no vend where the probe finds it gone, and no early next
+pass (`table_pass._branch_deleted`); one still listed, or whose listing fails, is the table's failure.
 
 The hourly audit opens no table and queues each table and trashed object that holds neither a schedule nor a queued
 task, which bounds a lost announcement or schedule to one firing (`maintenance.services.audit.run_audit`, reading the

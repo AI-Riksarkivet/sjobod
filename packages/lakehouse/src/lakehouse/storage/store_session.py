@@ -351,7 +351,7 @@ class StoreSession:
         try:
             issued = waiting(self._exchange_and_hold)
         except EXCHANGE_FAILURES as exc:
-            raise RuntimeError(f"the object store exchanged no session for the token at {self._identity.token_file}: {exc}") from exc
+            raise RuntimeError(f"the object store exchanged no session for the token at {self._identity.token_file}: {type(exc).__name__}: {exc}") from exc
         log.info("store_session_issued", extra={"session_name": self._session_name, "expiration": issued.expiration.isoformat()})
 
     def refresh_if_due(self) -> bool:
@@ -367,7 +367,7 @@ class StoreSession:
         try:
             self._exchange_and_hold()
         except EXCHANGE_FAILURES as exc:
-            self._report_failed(str(exc))
+            self._report_failed(f"{type(exc).__name__}: {exc}")
             return False
         self._expired = False
         return True

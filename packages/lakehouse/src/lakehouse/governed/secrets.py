@@ -280,7 +280,7 @@ class SecretStore:
             except _NOT_SERVED as exc:
                 # An unanswered pass counts as one sat out, so an outage does not lengthen the wait.
                 self._sitting_out = max(self._sitting_out - 1, 0)
-                self._say_once(logging.WARNING, "secret_store_token_not_checked", error=str(exc))
+                self._say_once(logging.WARNING, "secret_store_token_not_checked", error=said(exc))
                 return False
             if not refused:
                 self._unanswered = self._sitting_out = 0
@@ -533,9 +533,9 @@ class SecretStore:
     def _report_not_renewed(self, held: _Login | None, exc: Exception) -> None:
         """Log a login not made: a warning while the held one still serves reads, an error once it does not."""
         if held is not None and self._clock() < held.expires:
-            self._say_once(logging.WARNING, "secret_store_login_not_renewed", error=str(exc))
+            self._say_once(logging.WARNING, "secret_store_login_not_renewed", error=said(exc))
         else:
-            self._say_once(logging.ERROR, "secret_store_login_lapsed", error=str(exc))
+            self._say_once(logging.ERROR, "secret_store_login_lapsed", error=said(exc))
 
     def _say_once(self, level: int, event: str, **extra: object) -> None:
         """Log `event` unless it was already logged since the store last answered a question."""
