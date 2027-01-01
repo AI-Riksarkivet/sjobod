@@ -43,6 +43,21 @@ the file. Give it `reader` on what it may read and `writer` only on the namespac
 ([what each grant allows](../architecture/catalog.md#the-authorization-model-openfga)). The history then names the assistant,
 and you take its access back without touching anybody else's.
 
+## Run agents on a platform
+
+An agent runtime on Kubernetes (Agent Substrate, kagent) or a tool server (MCP) is a client like any other: Sjöbod depends on
+none, and none has been tried against it yet. What matters is which identity reaches the catalog:
+
+- **One ServiceAccount for each agent.** The history names each, and each has grants of its own. This is the way to start.
+- **Several agents behind one account**, in shared pods or behind one tool server. The catalog sees one account: it can
+  neither tell the agents apart nor give them different rights.
+- **A runtime that signs each agent in by itself.** Its issuer is added under `auth.oidc.providers`. Each token must be
+  recognisable as a machine's: its `sub` is its `client_id`, or a claim named in `clientMarker` says so. Otherwise the
+  catalog takes the agent for a person.
+
+An agent acts with its account's rights, whoever asked it to work. The header `x-lance-originator` can name that person in
+the history. It is a hint that nobody checks, and it gives no rights.
+
 ## Ask it something
 
 - "Which tables hold orders, and how many rows are in each?"

@@ -1142,3 +1142,71 @@ stops declaring before it writes any, and a role moved from leased to static, or
 logins the leased role issued are revoked first. A static role the entry stops declaring is deleted, and the login stays
 the client's, with the last password the store set. The store is in memory, so a new store pod sets a new password when
 it writes the role; a consumer reads `static-creds` again when a login is refused.
+
+## 11 · Admission policies, network policies and a runtime monitor
+
+Kyverno, Cilium and Tetragon, or tools like them, are the platform's. Sjöbod installs none and
+needs none to run. This is what each finds here, and what it must be told.
+
+None of the three has been run against Sjöbod. What the charts render is tested, and the production overlay's network
+policies are checked as a render; on your cluster, prove them with the probe in step 7 of
+[the production install](runbooks/RUNBOOK-prod-install.md).
+
+### Admission (Kyverno)
+
+**Pod rules.** The pods of the catalog, maintenance, the console and the operator meet the Pod Security Standards'
+`restricted` level: no root, no added privileges, every capability dropped, the runtime's default seccomp profile, and a
+read-only root filesystem. The OpenFGA the product chart can run (`openfga.enabled`) does not. Use
+the platform's OpenFGA, as in production, or except that pod.
+
+**Signed images.** A release signs its images and charts as the release workflow, with no signing key to hand out
+([Releases](architecture/deployment.md#releases)). In an
+[`ImageValidatingPolicy`](https://kyverno.io/docs/policy-types/image-validating-policy/) the signer is a keyless identity:
+
+```yaml
+attestors:
+  - name: sjobod
+    cosign:
+      keyless:
+        identities:
+          - issuer: https://token.actions.githubusercontent.com
+            subjectRegExp: ^https://github\.com/AI-Riksarkivet/sjobod/\.github/workflows/release\.yml@refs/tags/lakehouse-v.+$
+```
+
+Match the images of Sjöbod's release alone, since the platform's others are signed by somebody else or not at all. The
+released charts name their images by digest already. Images you build yourself carry no such signature.
+
+### Network (Cilium)
+
+`networkPolicy.enabled` renders standard Kubernetes NetworkPolicies: everything is denied, and each pod is admitted what it
+needs. Cilium [enforces those](https://docs.cilium.io/en/stable/network/kubernetes/policy/), with two things to know:
+
+- An `ipBlock` rule does not match a pod or a node by default. For a platform service inside the cluster, give its `egress`
+  value a `namespaceSelector` and a `podSelector`.
+- The Kubernetes API server is matched by address only where Cilium's `policyCIDRMatchMode` includes `nodes`. Without it,
+  add a `CiliumNetworkPolicy` with `toEntities: [kube-apiserver]` for the pods that call the API.
+
+Encryption between pods is the platform's too
+([Encryption between pods](architecture/deployment.md#prerequisites-in-production-encryption-between-pods)).
+
+### Runtime (Tetragon)
+
+Tetragon [records every program a pod starts](https://tetragon.io/docs/getting-started/execution/). Sjöbod's services start
+few, so another one is worth an alert:
+
+| Pod | Programs |
+|---|---|
+| The catalog, maintenance | `tini`, then Python, the telemetry launcher included. Before a pod stops, `sh -c "sleep …"` |
+| The console | `tini`, then `bun`. Before a pod stops, `bun` once more |
+| The operator | `/operator` |
+
+While it serves, no service starts a shell or any other program. Some of the release's Jobs are shell scripts. Begin with a
+policy that reports, limited to Sjöbod's namespace (`TracingPolicyNamespaced`), and let it kill a process (`Sigkill`) only
+once it has stayed quiet through an upgrade. A catalog killed in the middle of a write loses no committed data, but the
+write's caller gets no answer.
+
+### Who did what: two records that answer different questions
+
+The audit trail (the `lance.audit` scope, [Observability](architecture/deployment.md#observability-observabilityenabled))
+says who asked for which table and what was decided, and each record carries the trace of its request. A runtime monitor says
+which program ran in which pod. Neither replaces the other: keep both, and match them by pod and time.
