@@ -62,7 +62,7 @@ from lakehouse.events.control_events import CatalogControlEvent
 from lakehouse.events.lineage_events import DatasetUuids
 from lakehouse.events.owed_rows import owed_body
 from lakehouse.events.signing import CanonError
-from lakehouse.governed import fga_ids, fga_reads, fga_writes
+from lakehouse.governed import fga_ids, fga_reads, fga_resilience, fga_writes
 from lakehouse.governed.signing_key import SigningKeyUnavailableError
 from lakehouse.lancekit.lance_session import open_dataset
 from lakehouse.process.log_handler import said
@@ -404,10 +404,10 @@ class Announcer:
             except LocationUnreadError as exc:
                 left += self._unjudged(filing, exc)
                 continue
-            except ServiceUnavailableError as exc:
-                log.warning("events_relay_judging_stopped", extra={"filing": str(filing.filing), "error": said(exc)})
-                return FilingsSettled(judged=judged, unlanded=unlanded, left=left, unreadable=unreadable, owed=owed, next=following, interrupted=True)
             except Exception as exc:  # noqa: BLE001 — one bad filing must not stop those after it
+                if isinstance(exc, ServiceUnavailableError) and not fga_resilience.is_refusal(exc):
+                    log.warning("events_relay_judging_stopped", extra={"filing": str(filing.filing), "error": said(exc)})
+                    return FilingsSettled(judged=judged, unlanded=unlanded, left=left, unreadable=unreadable, owed=owed, next=following, interrupted=True)
                 left += self._unjudged(filing, exc)
                 continue
             owed.extend(settled)
@@ -459,12 +459,7 @@ class Announcer:
         """
         match evidence:
             case TupleGone() | TupleHeld():
-                if self._client is None:  # authorization off: OpenFGA holds no tuple
-                    return isinstance(evidence, TupleGone)
-                held, _ = await fga_reads.read_tuples(self._client, user=evidence.user, relation=evidence.relation, obj=evidence.object)
-                if isinstance(evidence, TupleGone):
-                    return not held
-                return any(_held_as_told(tup, told) for tup in held)
+                return await self._tuple_changed(evidence, told)
             case NameResolves():
                 return await self._resolves(evidence)
             case Unregistered():
@@ -492,6 +487,25 @@ class Announcer:
                     return await roles.read_role(session, project, role) is None
             case TrashedUnder(uuid=uuid, attempt=drop):
                 return await self._drop_landed(uuid, drop)
+
+    async def _tuple_changed(self, evidence: TupleGone | TupleHeld, told: OwedEvent | None) -> bool:
+        """Whether the tuple was revoked, or is held as `told` says.
+
+        Raises:
+            ServiceUnavailableError: OpenFGA did not answer.
+        """
+        if self._client is None:  # authorization off: OpenFGA holds no tuple
+            return isinstance(evidence, TupleGone)
+        try:
+            held, _ = await fga_reads.read_tuples(self._client, user=evidence.user, relation=evidence.relation, obj=evidence.object)
+        except ServiceUnavailableError as exc:
+            if not fga_resilience.is_refusal(exc):
+                raise
+            # OpenFGA cannot hold such a tuple, so none was granted or revoked.
+            return False
+        if isinstance(evidence, TupleGone):
+            return not held
+        return any(_held_as_told(tup, told) for tup in held)
 
     async def _namespace_restored(self, evidence: NamespaceResolves) -> bool:
         """Whether an undrop restored the namespace.

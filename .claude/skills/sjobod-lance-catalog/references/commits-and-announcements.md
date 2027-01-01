@@ -199,8 +199,10 @@ completes it; a recoverable drop is judged landed by its mark on the row (`Trash
 carries an unknown field is never judged: the relay deletes it unread once past its lease
 (`event_owed_filing_unreadable`, `catalog.events_owed.filings_unreadable`); one whose judgement raises or a drop at
 work leaves is counted (`catalog.events_owed.filings_left`) and measured (`catalog.events_owed.oldest_intended_age`,
-alert `CatalogEventsIntendedPastLease`), and the next pass resumes past it; the trash release's wait for a standing
-filing (409 code 19) notes nothing on the record.
+alert `CatalogEventsIntendedPastLease`), and the next pass resumes past it; an outage ends the pass
+(`events_relay_judging_stopped`), since to go on would tell a later event of the same object first; a grant's filing whose tuple
+OpenFGA refuses to read (`fga_resilience.is_refusal`) did not land, since no such tuple can have been held; the trash
+release's wait for a standing filing (409 code 19) notes nothing on the record.
 
 Pinned by `services/catalog/tests/test_a_door_that_stopped_after_its_change_is_announced_by_the_relay.py`.
 

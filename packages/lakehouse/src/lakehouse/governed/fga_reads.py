@@ -851,7 +851,9 @@ async def read_tuples(
         try:
             response = await client.read(tuple_key, options=options)
         except ValidationException as exc:
-            if exc.code != "invalid_continuation_token":
+            # OpenFGA's code for a token of the wrong form is the one it gives a wrong filter. A filter sent with a token has
+            # already been read once, for the page that answered the token.
+            if not continuation_token or exc.code not in {"invalid_continuation_token", "validation_error"}:
                 raise
             raise InvalidInputError("the continuation is not one a page of this read answered") from exc
         # Without its condition a time-limited grant would read as permanent.

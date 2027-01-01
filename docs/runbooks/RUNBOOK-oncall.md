@@ -233,7 +233,9 @@ marks them owed after it; the relay judges what a door that stopped left once th
 each event owed where its change landed and deleting it where it did not. One intended for 30 minutes is a filing the
 relay leaves on every tick: `catalog_events_owed_filings_left_total` by reason, `failed` (a judgement that keeps raising,
 logged as `event_owed_filing_unjudged` with its filing, door, target and error) or `at_work` (a drop whose table a door
-keeps acting on). While it stands, a trash release of its object answers 409 code 19.
+keeps acting on). With neither rising, `events_relay_judging_stopped` in the catalog's log names the filing a pass stopped
+at, where the database, OpenFGA or the store did not answer: no filing behind it is judged until they do. While a filing
+stands, a trash release of its object answers 409 code 19.
 
 **Diagnose.** The catalog's `events_relay_publish_failed` (the bus's answer) and `events_relay_keys_unavailable` (the
 catalog cannot read `signing-public-<catalog identity>` from the secret store, so nothing owed is delivered until it

@@ -41,6 +41,7 @@ USER_ALONE = (
     "add object_type= (that subject's tuples of one type) or object= (one object's tuples)"
 )
 NOT_A_TYPE = "'gizmo' is not a type the authorization model defines"
+NOT_A_PRINCIPAL = "'' is not a principal: '' names no identity provider: a principal is '<idp-id>~<subject>'"
 NOT_A_CONTINUATION = "the continuation is not one a page of this read answered"
 
 
@@ -92,7 +93,9 @@ def test_a_filter_openfga_reads_answers_the_tuples_it_names(
         pytest.param({"object_type": "classification"}, TYPE_ALONE, id="a-type-alone"),
         pytest.param({"user": "dex~alice"}, USER_ALONE, id="a-subject-alone"),
         pytest.param({"user": "dex~alice", "object_type": "gizmo"}, NOT_A_TYPE, id="a-type-the-model-does-not-define"),
+        pytest.param({"user": "", "object_type": "classification"}, NOT_A_PRINCIPAL, id="an-empty-subject-on-one-type"),
         pytest.param({"continuation": "x"}, NOT_A_CONTINUATION, id="a-continuation-openfga-never-gave"),
+        pytest.param({"continuation": "x y"}, NOT_A_CONTINUATION, id="a-continuation-of-no-form-openfga-gives"),
     ],
 )
 def test_a_filter_openfga_cannot_read_is_refused_naming_what_to_add(

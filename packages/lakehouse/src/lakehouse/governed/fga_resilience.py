@@ -106,6 +106,17 @@ def _is_worth_sending_again(exc: BaseException) -> bool:
     return _is_transient(exc) or (isinstance(exc, ApiException) and bool(exc.status == HTTPStatus.CONFLICT))
 
 
+def is_refusal(error: ServiceUnavailableError) -> bool:
+    """Whether `guarded` raised `error` because OpenFGA refused the request as malformed, so asking again changes nothing.
+
+    For a caller that works through stored rows. A door answers a refusal as it answers an outage.
+    """
+    cause = error.__cause__
+    if isinstance(cause, UnansweredBatchItemsError):
+        return not cause.transient
+    return isinstance(cause, ApiException) and bool(cause.status == HTTPStatus.BAD_REQUEST and cause.code == "validation_error")
+
+
 class _Circuit:
     """One OpenFGA client's circuit, which every call `guarded` makes through that client passes.
 
@@ -231,6 +242,7 @@ __all__ = [
     "UnansweredBatchItemsError",
     "expect_list_deadline",
     "guarded",
+    "is_refusal",
     "list_deadline_of",
     "retrying",
 ]

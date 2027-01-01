@@ -1836,6 +1836,22 @@ def test_the_relay_judges_every_filing_behind_one_it_cannot_judge_and_measures_i
     assert backlog is not None and backlog.oldest_intended_seconds >= announcement_intents.LEASE.total_seconds(), backlog
 
 
+def test_a_filing_openfga_refuses_to_read_is_ended_and_the_one_behind_it_is_told(estate: _Estate) -> None:
+    """OpenFGA holds no user id with a space, so nothing was revoked from one and nobody is told of it."""
+    catalog, door = estate.catalog, "/management/v1/access/tuples"
+    revoked = {"user": f"dex~{MEMBER}", "relation": "reader", "object": f"namespace:{catalog.uuid('namespace', 'lance_catalog$db', ADMIN)}"}
+    catalog.ok(door, ADMIN, json=revoked)
+    estate.bus.sent.clear()
+    estate.stopped("DELETE", door, revoked)
+    with psycopg.connect(estate.database.url, autocommit=True) as superuser:
+        superuser.execute("UPDATE sjobod.events_owed SET evidence = jsonb_set(evidence, '{evidence,user}', '\"user:a b\"') WHERE state = 'intended'")
+    estate.stopped("POST", "/v1/namespace/lance_catalog$db$sub/create", {})
+
+    assert estate.judged() == (2, 1, 1, 0)
+    assert [(action, event["object_name"]) for action, _, event in estate.told()] == [("namespace_created", "lance_catalog$db$sub")]
+    assert estate.filed() == []
+
+
 def test_a_pass_an_outage_stops_reports_what_it_judged_before_it(kept_by_the_trash: None, estate: _Estate, monkeypatch: pytest.MonkeyPatch) -> None:
     """An outage ends the tick at the second of two filings, which the next tick judges."""
     from lance_namespace import ServiceUnavailableError

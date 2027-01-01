@@ -269,7 +269,7 @@ async def read_access_tuples(
     try:
         tuples, next_token = await fga_reads.read_tuples(
             client,
-            user=_qualified_subject(user) if user else None,
+            user=_qualified_subject(user) if user is not None else None,
             obj=obj_filter,
             page_size=page_size,
             continuation_token=continuation,
