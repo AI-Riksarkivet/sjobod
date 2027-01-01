@@ -43,10 +43,25 @@ data:
   subjects: {{ $subjects | quote }}
 ---
 {{- $trusted := include "lance.fgaListDeadline" . }}
+{{- range $variable, $spelling := dict "OPENFGA_LIST_OBJECTS_DEADLINE" "OPENFGA_LISTOBJECTSDEADLINE" "OPENFGA_LIST_USERS_DEADLINE" "OPENFGA_LISTUSERSDEADLINE" "OPENFGA_LIST_OBJECTS_MAX_RESULTS" "OPENFGA_LISTOBJECTSMAXRESULTS" "OPENFGA_LIST_USERS_MAX_RESULTS" "OPENFGA_LISTUSERSMAXRESULTS" "OPENFGA_REQUEST_TIMEOUT" "OPENFGA_REQUESTTIMEOUT" }}
+{{- range $fga.extraEnvVars }}{{- if eq .name $spelling }}
+{{- fail (printf "openfga.extraEnvVars sets %s, which OpenFGA reads before %s: set %s" $spelling $variable $variable) }}
+{{- end }}{{- end }}
+{{- end }}
 {{- range $variable := list "OPENFGA_LIST_OBJECTS_DEADLINE" "OPENFGA_LIST_USERS_DEADLINE" }}
 {{- $deadline := "" }}{{- range $fga.extraEnvVars }}{{- if eq .name $variable }}{{- $deadline = .value }}{{- end }}{{- end }}
 {{- if ne $deadline $trusted }}
 {{- fail (printf "OpenFGA's %s is %q, but the catalog trusts a list answered before %q (auth.fgaListDeadline): a list OpenFGA cut at its deadline would be read as whole" $variable $deadline $trusted) }}
+{{- end }}
+{{- end }}
+{{- $ends := toString ($fga.requestTimeout | default "3s") }}{{- range $fga.extraEnvVars }}{{- if eq .name "OPENFGA_REQUEST_TIMEOUT" }}{{- $ends = toString .value }}{{- end }}{{- end }}
+{{- if or (not (regexMatch "^[0-9]+(\\.[0-9]+)?s$" $ends)) (lt (trimSuffix "s" $ends | float64) (trimSuffix "s" $trusted | float64)) }}
+{{- fail (printf "OpenFGA's request timeout is %q, but its list deadline is %q (auth.fgaListDeadline): give openfga.requestTimeout in seconds with an `s`, no shorter than the deadline, or a list OpenFGA cut at the timeout would be read as whole" $ends $trusted) }}
+{{- end }}
+{{- range $variable, $set := dict "OPENFGA_LIST_OBJECTS_MAX_RESULTS" $fga.listObjectsMaxResults "OPENFGA_LIST_USERS_MAX_RESULTS" $fga.listUsersMaxResults }}
+{{- $cap := kindIs "invalid" $set | ternary "1000" (toString $set) }}{{- range $fga.extraEnvVars }}{{- if eq .name $variable }}{{- $cap = toString .value }}{{- end }}{{- end }}
+{{- if or (not (regexMatch "^[0-9]+$" $cap)) (lt (int64 $cap) 1000) }}
+{{- fail (printf "OpenFGA's %s is %q, but the catalog reads a list of fewer than 1000 as whole: set a whole number of 1000 or more, or leave it unset" $variable $cap) }}
 {{- end }}
 {{- end }}
 {{- if .Values.auth.serviceAccountIssuerPublic }}

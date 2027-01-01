@@ -84,6 +84,41 @@ tests:
               summary: "No catalog pod has had an answer from the rows pods for 5m"
               description: "Every catalog pod has read the rows pods (`catalog-rows`) as not answering for 5 minutes. The doors that read or rewrite rows fail; permission checks, metadata and commits of files a client wrote go on. Runbook: docs/runbooks/RUNBOOK-oncall.md#the-rows-pods-do-not-answer"
 
+  # OpenFGA answers neither of two catalog pods from 5m on, while the rows pods answer: fires at 10m, and no sooner.
+  - interval: 1m
+    input_series:
+      - series: 'dependency_answering{service_name="catalog", dependency="openfga", k8s_pod_name="sjobod-catalog-a"}'
+        values: "1x4 0x15"
+      - series: 'dependency_answering{service_name="catalog", dependency="openfga", k8s_pod_name="sjobod-catalog-b"}'
+        values: "1x4 0x15"
+      - series: 'dependency_answering{service_name="catalog", dependency="rows", k8s_pod_name="sjobod-catalog-a"}'
+        values: "1x20"
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: CatalogOpenFgaNotAnswering
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: CatalogOpenFgaNotAnswering
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: catalog
+            exp_annotations:
+              summary: "No catalog pod has had an answer from OpenFGA for 5m"
+              description: "Every catalog pod has read OpenFGA, or the database behind it, as not answering for 5 minutes. Every governed request is refused, and the catalog pods are not Ready. Runbook: docs/runbooks/RUNBOOK-oncall.md#openfga-down-503-everywhere"
+
+  # One of two catalog pods has no answer from OpenFGA, and the other does: quiet.
+  - interval: 1m
+    input_series:
+      - series: 'dependency_answering{service_name="catalog", dependency="openfga", k8s_pod_name="sjobod-catalog-a"}'
+        values: "0x20"
+      - series: 'dependency_answering{service_name="catalog", dependency="openfga", k8s_pod_name="sjobod-catalog-b"}'
+        values: "1x20"
+    alert_rule_test:
+      - eval_time: 18m
+        alertname: CatalogOpenFgaNotAnswering
+        exp_alerts: []
+
   # One of two catalog pods has no answer from them, and the other does; another dependency is down everywhere: quiet.
   - interval: 1m
     input_series:

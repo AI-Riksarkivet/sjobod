@@ -57,6 +57,12 @@ def test_the_check_is_skipped_when_oidc_is_off() -> None:
         pytest.param({"SJOBOD_OIDC_SUBJECT_CLAIMS": ["oid"]}, "never read beside a Dex connector map", id="subject-claims-a-dex-connector-map-never-reads"),
         pytest.param({"SJOBOD_OIDC_CONNECTORS": {}, "SJOBOD_OIDC_SUBJECT_CLAIMS": []}, "name no claim", id="subject-claims-naming-none"),
         pytest.param({"SJOBOD_OIDC_CONNECTORS": {}, "SJOBOD_OIDC_SUBJECT_CLAIMS": ["  "]}, "name no claim", id="a-subject-claim-of-spaces"),
+        *(
+            pytest.param(
+                {"SJOBOD_OIDC_CONNECTORS": {}, "SJOBOD_OIDC_SUBJECT_CLAIMS": ["oid", claim]}, f"name '{claim}', which can pass", id=f"a-subject-claim-{claim}"
+            )
+            for claim in ("email", "name", "preferred_username", "upn")
+        ),
         pytest.param({"SJOBOD_OIDC_CONNECTORS": {"local": "kubernetes"}}, "a machine identity's idp id", id="a-connector-claims-the-clusters-idp-id"),
         pytest.param({"SJOBOD_OIDC_CONNECTORS": {"local": "Corp~1"}}, "no principal can carry", id="an-idp-id-outside-the-grammar"),
         pytest.param(
@@ -81,7 +87,8 @@ def test_settings_no_bearer_could_pass_are_refused_at_construction(over: dict[st
     """Each is refused when the settings are built, not met one request at a time: an issuer verified over http answers
     401 to every bearer. A caller is the principal its issuer's rule names ([[XC-214]], ADR 0208): the issuer's idp id, or
     the one their Dex connector maps to. No idp id, or one no principal can carry, answers 401 to every person; subject
-    claims the connector rule never reads leave which one names a person to the reader; an idp id a machine carries
+    claims the connector rule never reads leave which one names a person to the reader; a claim that can pass to another
+    person, such as an address, hands them the first holder's grants; an idp id a machine carries
     (`kubernetes`, any `-client`) makes people machines; one issuer named twice, or one idp id named by two issuers, puts
     two rules or two issuers' people in one namespace; and one issuer named for both people and the cluster routes every
     person's token as a service account's."""

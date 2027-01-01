@@ -314,6 +314,11 @@ Refuses `kubernetes` and any id ending in `-client`. A person named under one wo
 
 With the development Dex its own connector `local` is added as `dex`, unless the values name one or set `subjectClaims`.
 
+## `{{- define "lance.oidcSubjectClaimFormat" -}}`
+
+Takes the setting's name and one claim. An issuer may give an address or a name to somebody else, who would then hold the
+first person's grants, and OpenFGA's changelog keeps the id after its grants are gone.
+
 ## `{{- define "lance.oidcProviders" -}}`
 
 Refuses what the service would refuse at boot, so that a bad entry stops the release and not the pods.

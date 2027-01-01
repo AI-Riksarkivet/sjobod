@@ -4,6 +4,7 @@ A caller it did not authenticate could write itself the estate's admin or replac
 keys from the issuer mirror, since the cluster's own issuer refuses a fetch with no credential.
 """
 
+import json
 import subprocess
 from pathlib import PurePosixPath
 
@@ -135,22 +136,6 @@ def test_only_a_tuple_writer_holds_an_openfga_token_and_no_governed_service_deci
             'mounts the Secret "other-infra-credentials" as openfga-config, but this release renders the datastore credentials as "sjobod-infra-credentials"',
             id="another-releases-credentials",
         ),
-        # The catalog takes a list answered before the deadline as whole, so both of OpenFGA's deadlines must equal its own.
-        pytest.param(
-            ("--set-string", "auth.fgaListDeadline=5s"),
-            'OpenFGA\'s OPENFGA_LIST_OBJECTS_DEADLINE is "3s", but the catalog trusts a list answered before "5s"',
-            id="a-list-objects-deadline-other-than-the-catalogs",
-        ),
-        pytest.param(
-            (
-                "--set-json",
-                'openfga.extraEnvVars=[{"name":"OPENFGA_AUTHN_OIDC_ISSUER_ALIASES","value":"https://kubernetes.default.svc.cluster.local"},'
-                '{"name":"OPENFGA_AUTHN_OIDC_SUBJECTS","valueFrom":{"configMapKeyRef":{"name":"sjobod-openfga-authn","key":"subjects"}}},'
-                '{"name":"OPENFGA_LIST_OBJECTS_DEADLINE","value":"3s"},{"name":"OPENFGA_LIST_USERS_DEADLINE","value":"5s"}]',
-            ),
-            'OpenFGA\'s OPENFGA_LIST_USERS_DEADLINE is "5s", but the catalog trusts a list answered before "3s"',
-            id="a-list-users-deadline-other-than-the-catalogs",
-        ),
     ],
 )
 def test_a_name_the_subchart_cannot_template_is_refused_unless_it_is_this_releases(values: tuple[str, ...], refusal: str) -> None:
@@ -161,3 +146,77 @@ def test_a_name_the_subchart_cannot_template_is_refused_unless_it_is_this_releas
         render_text(*DEFAULT_ARGS, *values)
 
     assert refusal in refused.value.stderr
+
+
+def _openfga_env(**settings: str) -> tuple[str, str]:
+    """The render flag that gives OpenFGA the chart's own environment with `settings` over it, since a list is replaced whole."""
+    values = {
+        "OPENFGA_AUTHN_OIDC_ISSUER_ALIASES": "https://kubernetes.default.svc.cluster.local",
+        "OPENFGA_LIST_OBJECTS_DEADLINE": "3s",
+        "OPENFGA_LIST_USERS_DEADLINE": "3s",
+        **settings,
+    }
+    subjects = {"name": "OPENFGA_AUTHN_OIDC_SUBJECTS", "valueFrom": {"configMapKeyRef": {"name": "sjobod-openfga-authn", "key": "subjects"}}}
+    return "--set-json", f"openfga.extraEnvVars={json.dumps([subjects, *({'name': name, 'value': value} for name, value in values.items())])}"
+
+
+@pytest.mark.parametrize(
+    ("values", "refusal"),
+    [
+        pytest.param(
+            ("--set-string", "auth.fgaListDeadline=5s"),
+            'OpenFGA\'s OPENFGA_LIST_OBJECTS_DEADLINE is "3s", but the catalog trusts a list answered before "5s"',
+            id="a-list-objects-deadline-other-than-the-catalogs",
+        ),
+        pytest.param(
+            _openfga_env(OPENFGA_LIST_USERS_DEADLINE="5s"),
+            'OpenFGA\'s OPENFGA_LIST_USERS_DEADLINE is "5s", but the catalog trusts a list answered before "3s"',
+            id="a-list-users-deadline-other-than-the-catalogs",
+        ),
+        pytest.param(
+            ("--set-string", "openfga.requestTimeout=2s"), 'OpenFGA\'s request timeout is "2s", but its list deadline is "3s"', id="a-shorter-request-timeout"
+        ),
+        pytest.param(
+            ("--set-string", "openfga.requestTimeout=5s", *_openfga_env(OPENFGA_REQUEST_TIMEOUT="2s")),
+            'OpenFGA\'s request timeout is "2s", but its list deadline is "3s"',
+            id="a-shorter-request-timeout-in-the-environment-which-wins",
+        ),
+        pytest.param(
+            ("--set-string", "auth.fgaListDeadline=5s", *_openfga_env(OPENFGA_LIST_OBJECTS_DEADLINE="5s", OPENFGA_LIST_USERS_DEADLINE="5s")),
+            'OpenFGA\'s request timeout is "3s", but its list deadline is "5s"',
+            id="a-list-deadline-past-the-servers-default-request-timeout",
+        ),
+        pytest.param(
+            ("--set", "openfga.listObjectsMaxResults=999"), 'OpenFGA\'s OPENFGA_LIST_OBJECTS_MAX_RESULTS is "999"', id="a-list-objects-cap-below-the-catalogs"
+        ),
+        pytest.param(
+            _openfga_env(OPENFGA_LIST_USERS_MAX_RESULTS="999"),
+            'OpenFGA\'s OPENFGA_LIST_USERS_MAX_RESULTS is "999"',
+            id="a-list-users-cap-below-the-catalogs-in-the-environment",
+        ),
+        pytest.param(
+            _openfga_env(OPENFGA_LISTOBJECTSMAXRESULTS="10"),
+            "openfga.extraEnvVars sets OPENFGA_LISTOBJECTSMAXRESULTS, which OpenFGA reads before OPENFGA_LIST_OBJECTS_MAX_RESULTS",
+            id="the-spelling-that-overrides-the-one-judged",
+        ),
+    ],
+)
+def test_a_setting_under_which_openfga_would_cut_a_list_unseen_is_refused(values: tuple[str, ...], refusal: str) -> None:
+    """OpenFGA answers a list it cut as a success, and the catalog takes one for whole when it came back before the list
+    deadline with fewer than 1,000 entries."""
+    with pytest.raises(subprocess.CalledProcessError) as refused:
+        render_text(*DEFAULT_ARGS, *values)
+
+    assert refusal in refused.value.stderr
+
+
+def test_only_openfgas_readiness_asks_its_database() -> None:
+    """OpenFGA's gRPC health service and its `/healthz` both ping the database, so a liveness probe on either restarts
+    OpenFGA for as long as the database is away."""
+    (server,) = [c for workload, name, c in containers(render(*DEFAULT_ARGS)) if workload == "Deployment/sjobod-openfga" and name == "openfga"]
+    ports = {port["name"]: port["containerPort"] for port in server["ports"]}
+
+    assert server["readinessProbe"]["grpc"] == {"port": ports["grpc"]}
+    assert "grpc" not in server["livenessProbe"]
+    assert server["livenessProbe"]["httpGet"] == {"path": "/metrics", "port": "metrics"}
+    assert env_of(server)["OPENFGA_METRICS_ADDR"] == f"0.0.0.0:{ports['metrics']}"

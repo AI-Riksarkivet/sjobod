@@ -153,8 +153,8 @@ auth:
   # -- NetworkPolicy egress rules ({to, ports}) admitting the readers of a public ServiceAccount issuer to it. Required under networkPolicy.enabled with `serviceAccountIssuerPublic`.
   serviceAccountIssuerEgress: []
   # At this deadline OpenFGA answers what it has found so far as a success, so the catalog trusts only a list that came
-  # back sooner.
-  # -- OpenFGA's deadline for ListObjects and ListUsers, in seconds with an `s` (SJOBOD_FGA_LIST_DEADLINE_SECONDS). Must equal both deadlines OpenFGA itself runs with.
+  # back sooner. It does the same when its request timeout ends a list first.
+  # -- OpenFGA's deadline for ListObjects and ListUsers, in seconds with an `s` (SJOBOD_FGA_LIST_DEADLINE_SECONDS). Must equal both deadlines OpenFGA itself runs with, and its request timeout (`openfga.requestTimeout`, 3s unless set) must be no shorter.
   fgaListDeadline: &fgaListDeadline 3s
   # -- Seconds one OpenFGA request of the catalog may take (SJOBOD_FGA_TIMEOUT_SECONDS); keep it above `fgaListDeadline`.
   fgaTimeoutSeconds: 5 # @schema type: number; minimum: 0.1
@@ -176,14 +176,16 @@ auth:
     # Every grant and every attribution keys on the principal the keys below make, so changing one orphans both.
     # -- Prefix of the issuer's people and clients (SJOBOD_OIDC_IDP_ID): with `corp`, the person `s` is `corp~s` and the client `etl` is `corp-client~etl`. Lower-case letters, digits and `-`, never `kubernetes`, never ending in `-client`. Empty is `dex` with `dex.enabled`, and refused otherwise.
     idpId: ""
-    # -- Claims a person's subject is read from, the first the token carries winning (SJOBOD_OIDC_SUBJECT_CLAIMS); empty is `sub`. Name another where `sub` is not a stable id (Entra's `oid`). Never set beside `connectors`.
+    # An id given to a second person hands them the first one's grants, and OpenFGA's changelog keeps an id after its
+    # grants are gone.
+    # -- Claims a person's subject is read from, the first the token carries winning (SJOBOD_OIDC_SUBJECT_CLAIMS); empty is `sub`. Name another where `sub` is not a stable id (Entra's `oid`). A subject must be opaque, never given to a second person and no personal data: `email`, `name`, `preferred_username` and `upn` are refused. Never set beside `connectors`.
     subjectClaims: []
     # -- How the issuer marks a token issued to a client for itself, where `sub` is not the client's id (SJOBOD_OIDC_CLIENT_MARKER): `{claim: client_id}` for Keycloak, `{claim: idtyp, value: app}` for Entra, whose tenant must turn that claim on or its apps read as people. Never a claim every token carries. Empty: a token is a client's when its `sub` is its `client_id` (RFC 9068).
     clientMarker: {} # @schema additionalProperties: false; patternProperties: {"^(claim|value)$": {"type": "string"}}
     # -- Further issuers people and clients sign in at (SJOBOD_OIDC_PROVIDERS), each `{issuer, idpId, discoveryUrl, subjectClaims, connectors, clientMarker}` read as the keys above. Each issuer is https and named once, and no two share an idp id. `egress` must admit them under networkPolicy.enabled.
     providers: [] # @schema item: object; itemProperties: {"issuer": {"type": "string"}, "idpId": {"type": "string"}, "discoveryUrl": {"type": "string"}, "subjectClaims": {"type": "array", "items": {"type": "string"}}, "connectors": {"type": "object", "additionalProperties": {"type": "string"}}, "clientMarker": {"type": "object", "additionalProperties": false, "properties": {"claim": {"type": "string"}, "value": {"type": "string"}}}}
     # Renaming a connector in Dex re-keys no grant when the new name maps to the same idp id here.
-    # -- For a Dex that brokers several providers, the idp id of each connector's people, keyed by connector id (SJOBOD_OIDC_CONNECTORS): `{ldap: corp}` makes user `u` of connector `ldap` the principal `corp~u`. Takes the same names as `idpId`, which then names the issuer's clients alone. The development Dex's `local` connector is `dex` unless named here.
+    # -- For a Dex that brokers several providers, the idp id of each connector's people, keyed by connector id (SJOBOD_OIDC_CONNECTORS): `{ldap: corp}` makes user `u` of connector `ldap` the principal `corp~u`. Takes the same names as `idpId`, which then names the issuer's clients alone. The user id Dex reads from the provider (an LDAP connector's `idAttr`) must be opaque and never reused too, which no render can check. The development Dex's `local` connector is `dex` unless named here.
     connectors: {} # @schema additionalProperties: true
   # -- Write the audit records: each sign-in, each authorization decision, each credential vended and each deletion maintenance makes (SJOBOD_AUDIT_ENABLED). The catalog reads it only with `auth.enabled`.
   audit: true
@@ -701,6 +703,17 @@ openfga: # @schema skipProperties: true; additionalProperties: true
   resources:
     requests: { cpu: 600m, memory: 512Mi }
     limits: { memory: 2Gi }
+  # The subchart's own liveness probe asks OpenFGA's health service, which pings the database, so a database away for two
+  # minutes would restart OpenFGA again and again. The metrics port answers without it. A process that answers nothing is
+  # restarted after two minutes; one whose API alone hangs is not, and readiness takes it out of the Service. With
+  # `telemetry.metrics.enabled` off the port is gone and the kubelet restarts nothing.
+  # -- Subchart passthrough: the liveness probe, on the metrics port.
+  customLivenessProbe:
+    httpGet: { path: /metrics, port: metrics }
+    initialDelaySeconds: 60
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 12
   # If the migrate Job fails, OpenFGA never becomes Ready and the release stays in `pending-upgrade` until
   # `make helm-rollback REV=<rev>`.
   image:

@@ -51,6 +51,10 @@ def _require_a_persons_idp_id(setting: str, idp_id: str) -> None:
 
 _CLAIMS_EVERY_TOKEN_CARRIES = frozenset({"iss", "sub", "aud", "exp", "iat"})
 
+#: Addresses and names, which an issuer may give to somebody else. OpenFGA's changelog also keeps a subject after its
+#: grants are gone, so one that is personal data cannot be erased.
+_CLAIMS_THAT_CHANGE_HANDS = frozenset({"email", "name", "preferred_username", "upn"})
+
 
 class ClientMarker(BaseModel):
     """The claim an issuer marks a client's own token with, and the value it must hold (any, when unset)."""
@@ -90,6 +94,9 @@ class OidcProvider(BaseModel):
                 raise ValueError("subject claims are never read beside a Dex connector map, which reports its user id in federated_claims")
             if not self.subject_claims or not all(claim.strip() for claim in self.subject_claims):
                 raise ValueError("the subject claims name no claim, or an empty one")
+            for claim in self.subject_claims:
+                if claim in _CLAIMS_THAT_CHANGE_HANDS:
+                    raise ValueError(f"the subject claims name {claim!r}, which can pass to another person, who would then hold the first one's grants")
         if "" in self.connectors:
             raise ValueError("the connector map names an empty connector id")
         _require_a_persons_idp_id("the idp id is", self.idp_id)
@@ -117,7 +124,8 @@ class OidcSettings:
     #: client `etl` signed in for itself is `corp-client~etl`. Beside `oidc_connectors` it names the clients alone.
     oidc_idp_id: str | None = Field(default=None, alias="SJOBOD_OIDC_IDP_ID")
     #: The claims a person's subject is read from, the first the token carries winning; unset is `sub` alone. For a
-    #: provider whose `sub` is not the id a grant needs, as with Entra's `oid`. Refused beside `oidc_connectors`.
+    #: provider whose `sub` is not the id a grant needs, as with Entra's `oid`. An address or a name is refused
+    #: (`email`, `name`, `preferred_username`, `upn`), and so is any claim beside `oidc_connectors`.
     oidc_subject_claims: list[str] | None = Field(default=None, alias="SJOBOD_OIDC_SUBJECT_CLAIMS")
     #: For a Dex that brokers several providers, the idp id of each connector's users, by connector id: with
     #: `{"local": "dex"}`, user `u` of connector `local` is `dex~u`. A connector absent here authenticates nobody. For a

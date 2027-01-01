@@ -32,7 +32,7 @@ user's report.
 
 | Symptom | Jump to |
 |---|---|
-| Everything returns 503 / auth failures across the board | [OpenFGA down](#openfga-down-503-everywhere) |
+| Everything returns 503 / auth failures across the board; `CatalogOpenFgaNotAnswering` firing | [OpenFGA down](#openfga-down-503-everywhere) |
 | App pods stay `0/1` and restart about every two minutes after a restart/drain | [The secret store sealed](#the-secret-store-sealed-no-app-starts) |
 | Creates, inserts, queries and counts answer 503 code 17 or 500 code 18 while describes and lists serve; `CatalogRowsPodsNotAnswering` firing | [The rows pods do not answer](#the-rows-pods-do-not-answer) |
 | A pod `CrashLoopBackOff` shortly after boot | [Slow boot / startupProbe](#crashloop-on-boot) |
@@ -69,7 +69,7 @@ user's report.
 `authorization service is not available` or FGA check timeouts, and `dependency_unavailable` WARN lines naming
 `dependency=openfga`. Within about 10 s every catalog pod goes `NotReady` (its `/readyz` gates on OpenFGA, ADR 0203), so
 the Gateway answers callers its own 503 rather than a problem body; the pods are Ready again within about 20 s of OpenFGA
-answering.
+answering. After 5 minutes `CatalogOpenFgaNotAnswering` pages.
 
 **Cause.** OpenFGA is the authz chokepoint — every governed call `fga_reads.check`s it and **fails closed**. A
 single-replica OpenFGA (kind) that is drained/OOMed/rescheduling takes the whole estate down until it
@@ -80,7 +80,8 @@ returns. The production overlay runs none (`openfga.enabled: false`): there Open
 `kubectl get pods -l app.kubernetes.io/name=openfga`, then its datastore: it stores tuples in a Postgres
 (`postgres.externalHost`, or `sjobod-postgres` in development).
 
-**Act.** Wait for reschedule / scale it back up; if the datastore is the real cause, see
+**Act.** Wait for reschedule / scale it back up. The kubelet restarts an OpenFGA that answers nothing on its metrics port
+for two minutes, and not one that is Running but not Ready: if its database answers, delete that pod. If the datastore is the real cause, see
 [Postgres down](#openfgas-postgres-down-fga). Never "fix" a fail-closed 503 by disabling auth in prod.
 
 ## The secret store sealed: no app starts
@@ -495,7 +496,7 @@ volume, with no backup.
 **Diagnose.** In development, `kubectl get pods -l app.kubernetes.io/component=postgres`; `pg_isready`; PVC bound?
 In production, the platform's Postgres status.
 
-**Act.** Recover the server; OpenFGA reconnects on its own. A restore of its data is the platform's
+**Act.** Recover the server. OpenFGA stays Running and not Ready meanwhile, and reconnects on its own. A restore of its data is the platform's
 ([RUNBOOK-restore.md](RUNBOOK-restore.md)).
 
 ## The catalog's database unavailable or its pool exhausted
@@ -739,6 +740,8 @@ is `kubectl logs deploy/sjobod-maintenance-worker -c worker`).
 - `CatalogDatabasePoolExhausted` (critical): the catalog's database pool has given requests no connection within its
   acquire timeout for 10 minutes, each answered 503. First check:
   [The catalog's database unavailable or its pool exhausted](#the-catalogs-database-unavailable-or-its-pool-exhausted).
+- `CatalogOpenFgaNotAnswering` (critical): no catalog pod has had an answer from OpenFGA, or from the database behind it,
+  for 5 minutes, so every governed request is refused. See [OpenFGA down](#openfga-down-503-everywhere).
 - `CatalogRowsPodsNotAnswering` (critical): no catalog pod has had an answer from the rows pods for 5 minutes. See
   [The rows pods do not answer](#the-rows-pods-do-not-answer).
 - `CatalogWritesShedSustained` (warning): bulk Arrow-IPC writes answered 429 for 15 minutes. First check: the catalog's

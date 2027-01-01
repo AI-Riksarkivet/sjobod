@@ -463,6 +463,20 @@ groups:
             or rewrite rows fail; permission checks, metadata and commits of files a client wrote go on.
             Runbook: docs/runbooks/RUNBOOK-oncall.md#the-rows-pods-do-not-answer
 
+      # `max`, as above. The catalog's read of OpenFGA reaches its database, so this also fires while that is away.
+      - alert: CatalogOpenFgaNotAnswering
+        expr: max(dependency_answering{service_name="catalog", dependency="openfga"}) == 0
+        for: 5m
+        labels:
+          severity: critical
+          service: catalog
+        annotations:
+          summary: "No catalog pod has had an answer from OpenFGA for 5m"
+          description: >-
+            Every catalog pod has read OpenFGA, or the database behind it, as not answering for 5 minutes. Every governed
+            request is refused, and the catalog pods are not Ready.
+            Runbook: docs/runbooks/RUNBOOK-oncall.md#openfga-down-503-everywhere
+
       # A database that refuses connections fails a request at once and times out no wait: readiness reports that one.
       - alert: CatalogDatabasePoolExhausted
         expr: sum(increase(db_client_connection_timeouts_total{service_name=~"catalog|catalog-rows"}[5m])) > 0

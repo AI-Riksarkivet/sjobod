@@ -111,6 +111,16 @@ _PARTNER = "https://partner.example.com"
             "never one every token carries",
             id="a-client-marker-every-token-carries",
         ),
+        pytest.param(
+            ("--set-json", 'auth.oidc.subjectClaims=["oid","email"]'),
+            "auth.oidc.subjectClaims names email, which can pass to another person",
+            id="a-subject-claim-that-can-pass-to-another-person",
+        ),
+        pytest.param(
+            ("--set-json", f'auth.oidc.providers=[{{"issuer":"{_PARTNER}","idpId":"partner","subjectClaims":["upn"]}}]'),
+            "auth.oidc.providers[0].subjectClaims names upn, which can pass to another person",
+            id="a-further-issuers-subject-claim-that-can-pass-to-another-person",
+        ),
     ],
 )
 def test_an_issuer_the_doors_could_not_name_callers_by_is_refused_at_render(values: tuple[str, ...], refusal: str) -> None:

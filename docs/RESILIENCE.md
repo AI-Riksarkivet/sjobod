@@ -151,7 +151,8 @@ What the chart sets on the deployment itself.
   with no connection fails at once, so a bus that does not answer cannot hold a write handler.
 - **Liveness + readiness probes on every workload.** App pods get an HTTP `readinessProbe` (`/readyz`,
   dependency-aware) **and** `livenessProbe` (`/livez`, process-up only — never restarts on a slow backend);
-  the issuer mirror's liveness is a `tcpSocket` probe (`chart/templates/issuer-mirror.yaml`).
+  the issuer mirror's liveness is a `tcpSocket` probe (`chart/templates/issuer-mirror.yaml`), and OpenFGA's reads its
+  metrics port, since its health check pings the database (`openfga.customLivenessProbe`).
   `/readyz` answers from memory: each dependency is read in the background every 5 s (`lakehouse.process.health`);
   the catalog's store and OpenFGA gate, and the bus, the secret store and maintenance's object store are reported
   only (ADR 0203).

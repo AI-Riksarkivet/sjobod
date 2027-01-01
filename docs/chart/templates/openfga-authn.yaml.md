@@ -34,6 +34,22 @@ When a ListObjects or ListUsers call reaches its deadline, OpenFGA returns what 
 (v1.23.1). The catalog therefore trusts a list only when it came back sooner (ADR 0237), and all three must use the same
 deadline.
 
+## `{{- $ends := toString ($fga.requestTimeout | default "3s") }}`
+
+OpenFGA's request timeout (3 s unless set) ends a list the same way, and OpenFGA boots with one up to 3 s shorter than the
+list deadline. Equal is enough: both of its clocks start after the catalog's own, so a cut list comes back at the
+deadline or later.
+
+## `{{- range $variable, $set := dict "OPENFGA_LIST_OBJECTS_MAX_RESULTS"`
+
+The catalog takes an answer of 1,000 for one that may be cut, and a shorter one for whole. A cap of 0, which is none, is
+refused too: OpenFGA then drops the errors a list met and answers the rest.
+
+## `{{- range $variable, $spelling := dict "OPENFGA_LIST_OBJECTS_DEADLINE"`
+
+OpenFGA reads each setting under two names, and the one with no underscore inside the setting's name wins (measured on
+v1.23.1). The checks read the other.
+
 ## `{{- if .Values.auth.serviceAccountIssuerPublic }}`
 
 With a public issuer there is no mirror, so OpenFGA must fetch the keys from `auth.serviceAccountIssuer` itself. Otherwise

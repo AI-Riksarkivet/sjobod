@@ -334,7 +334,7 @@
           "type": "array"
         },
         "fgaListDeadline": {
-          "description": "OpenFGA's deadline for ListObjects and ListUsers, in seconds with an `s` (SJOBOD_FGA_LIST_DEADLINE_SECONDS). Must equal both deadlines OpenFGA itself runs with.",
+          "description": "OpenFGA's deadline for ListObjects and ListUsers, in seconds with an `s` (SJOBOD_FGA_LIST_DEADLINE_SECONDS). Must equal both deadlines OpenFGA itself runs with, and its request timeout (`openfga.requestTimeout`, 3s unless set) must be no shorter.",
           "type": "string"
         },
         "fgaTimeoutSeconds": {
@@ -375,7 +375,7 @@
               "type": "string"
             },
             "subjectClaims": {
-              "description": "Claims a person's subject is read from, the first the token carries winning (SJOBOD_OIDC_SUBJECT_CLAIMS); empty is `sub`. Name another where `sub` is not a stable id (Entra's `oid`). Never set beside `connectors`.",
+              "description": "Claims a person's subject is read from, the first the token carries winning (SJOBOD_OIDC_SUBJECT_CLAIMS); empty is `sub`. Name another where `sub` is not a stable id (Entra's `oid`). A subject must be opaque, never given to a second person and no personal data: `email`, `name`, `preferred_username` and `upn` are refused. Never set beside `connectors`.",
               "type": "array"
             },
             "clientMarker": {
@@ -432,7 +432,7 @@
               }
             },
             "connectors": {
-              "description": "For a Dex that brokers several providers, the idp id of each connector's people, keyed by connector id (SJOBOD_OIDC_CONNECTORS): `{ldap: corp}` makes user `u` of connector `ldap` the principal `corp~u`. Takes the same names as `idpId`, which then names the issuer's clients alone. The development Dex's `local` connector is `dex` unless named here.",
+              "description": "For a Dex that brokers several providers, the idp id of each connector's people, keyed by connector id (SJOBOD_OIDC_CONNECTORS): `{ldap: corp}` makes user `u` of connector `ldap` the principal `corp~u`. Takes the same names as `idpId`, which then names the issuer's clients alone. The user id Dex reads from the provider (an LDAP connector's `idAttr`) must be opaque and never reused too, which no render can check. The development Dex's `local` connector is `dex` unless named here.",
               "type": "object",
               "additionalProperties": true
             }

@@ -17,8 +17,16 @@ installs each from `deploy/fixtures`, its own Helm release, before Sjöbod's (`m
 | **Postgres** | the catalog's own database, always (§ 9: its migration Job, issued its credential by the store, and the catalog's and maintenance's pods with their credential files), and OpenFGA's config file (`<release>-infra-credentials`) while the chart runs OpenFGA: `postgres.externalHost` with `postgres.egress`, or in development the `postgres` fixture (`postgres.enabled`) |
 | **The OTLP gateway** | `observability.export.endpoint` and `observability.identity.audience`: each service exports to the gateway as itself with its ServiceAccount token ([ADR 0215](adr/0215-each-service-exports-its-telemetry-to-the-platforms-gateway-as-itself.md)); the gateway, store, dashboards and alerting are the platform's |
 
-**Five things the platform owes the lakehouse**, since Sjöbod runs no gateway, no telemetry store, no object store and,
-in production, no OpenFGA:
+**Six things the platform owes the lakehouse**, since Sjöbod runs no identity provider, no gateway, no telemetry store,
+no object store and, in production, no OpenFGA:
+
+- **A subject that is opaque, never given to a second person, and no personal data.** Every grant is keyed on the
+  principal `<idp-id>~<subject>`, so an address or a login name given to somebody else hands them the first holder's
+  grants, and OpenFGA's changelog keeps the principal after its grants are gone. Use the issuer's `sub`, or name
+  another such id in `auth.oidc.subjectClaims` (Entra's `oid`); the render and the catalog refuse `email`, `name`,
+  `preferred_username` and `upn`. Behind a Dex connector (`auth.oidc.connectors`) the subject is the user id that
+  connector reads, such as an LDAP connector's `idAttr`: choose an opaque attribute there, since nothing in the lakehouse
+  can check it.
 
 - **An OpenFGA sized for every door's checks at once, with its ListObjects deadline named.** Every governed door asks
   OpenFGA with `HIGHER_CONSISTENCY`, so its caches answer none of it, and the doors share its datastore connections.
@@ -27,12 +35,17 @@ in production, no OpenFGA:
   `make e2e-load` passes against it, and set `auth.fgaListDeadline` to the `OPENFGA_LIST_OBJECTS_DEADLINE` and
   `OPENFGA_LIST_USERS_DEADLINE` it runs with, which must be equal
   ([ADR 0237](adr/0237-the-root-listing-narrows-its-warehouses-by-openfgas-whole-list.md)). Keep its
-  `OPENFGA_LIST_OBJECTS_MAX_RESULTS` at 1,000 (its default) or above: the catalog reads a ListObjects answer of 1,000
-  objects as possibly cut (`fga_reads.LIST_OBJECTS_SERVER_CAP`) and every shorter one as whole, so under a lower cap a
-  caller holding more objects than it is shown fewer tables, warehouses, projects and roles than it may see, and nothing
-  says so. A list that stops at the deadline is answered 503 wherever it would decide what a caller sees of a project,
-  warehouse or namespace. Run v1.23.1, the version the chart pins, or a later one: on v1.18.3 one question that takes
-  every datastore connection locks the server up, so that it answers nobody and does not stop on SIGTERM.
+  `OPENFGA_REQUEST_TIMEOUT` (3s by default) no shorter than that deadline: OpenFGA answers a list its request timeout cut
+  as a success, and one that comes back before the deadline is read as whole. Keep its
+  `OPENFGA_LIST_OBJECTS_MAX_RESULTS` and `OPENFGA_LIST_USERS_MAX_RESULTS` at 1,000 (their default) or above: the catalog
+  reads an answer of 1,000 as possibly cut (`fga_reads.LIST_OBJECTS_SERVER_CAP`, `LIST_USERS_SERVER_CAP`) and every
+  shorter one as whole, so under a lower cap a caller is shown fewer tables, warehouses, projects and roles than it may
+  see, or an access list with people missing, and nothing says so. Set none of these under its spelling with no
+  underscore inside the setting's name (`OPENFGA_LISTOBJECTSMAXRESULTS`), which OpenFGA reads first. The render refuses
+  all of this of the OpenFGA the chart runs, and sees nothing of the platform's. A list that stops at the deadline is
+  answered 503 wherever it would decide what a caller sees of a project, warehouse or namespace. Run v1.23.1, the version
+  the chart pins, or a later one: on v1.18.3 one question that takes every datastore connection locks the
+  server up, so that it answers nobody and does not stop on SIGTERM.
 
 - **A traffic policy on the Gateway that serves the chart's HTTPRoutes.** No lakehouse service limits a caller's
   request rate (the catalog sheds only concurrent writes). The door to limit first is the catalog's decision door,

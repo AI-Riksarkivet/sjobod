@@ -1043,6 +1043,16 @@ securityContext:
 {{- end -}}
 {{- end -}}
 
+{{- define "lance.oidcSubjectClaimFormat" -}}
+{{- $setting := index . 0 -}}{{- $claim := index . 1 -}}
+{{- if or (not (kindIs "string" $claim)) (not $claim) -}}
+{{- fail (printf "%s names %v, which is no claim" $setting $claim) -}}
+{{- end -}}
+{{- if has $claim (list "email" "name" "preferred_username" "upn") -}}
+{{- fail (printf "%s names %s, which can pass to another person, who would then hold the first one's grants: name an opaque id the issuer never gives to a second person (sub, or Entra's oid)" $setting $claim) -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "lance.oidcProviders" -}}
 {{- $providers := list -}}
 {{- $primary := include "lance.oidcIssuer" . | trimSuffix "/" -}}
@@ -1080,7 +1090,7 @@ securityContext:
 {{- end -}}
 {{- with $provider.subjectClaims -}}
 {{- if $provider.connectors -}}{{- fail (printf "%s.subjectClaims is never set beside its connectors" $at) -}}{{- end -}}
-{{- range . -}}{{- if or (not (kindIs "string" .)) (not .) -}}{{- fail (printf "%s.subjectClaims names %v, which is no claim" $at .) -}}{{- end -}}{{- end -}}
+{{- range . -}}{{- include "lance.oidcSubjectClaimFormat" (list (printf "%s.subjectClaims" $at) .) -}}{{- end -}}
 {{- $_ := set $out "subject_claims" . -}}
 {{- end -}}
 {{- with $provider.discoveryUrl -}}{{- $_ := set $out "discovery_url" . -}}{{- end -}}
@@ -1098,11 +1108,7 @@ securityContext:
 {{- if include "lance.oidcConnectors" . -}}
 {{- fail "auth.oidc.subjectClaims is never set beside auth.oidc.connectors: a Dex connector reports its user id in federated_claims" -}}
 {{- end -}}
-{{- range $claims -}}
-{{- if or (not (kindIs "string" .)) (not .) -}}
-{{- fail (printf "auth.oidc.subjectClaims names %v, which is no claim" .) -}}
-{{- end -}}
-{{- end -}}
+{{- range $claims -}}{{- include "lance.oidcSubjectClaimFormat" (list "auth.oidc.subjectClaims" .) -}}{{- end -}}
 {{- toJson $claims -}}
 {{- end -}}
 {{- end -}}

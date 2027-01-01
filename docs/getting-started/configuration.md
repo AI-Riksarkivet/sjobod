@@ -14,7 +14,7 @@ Declared once in `packages/lakehouse/src/lakehouse/governed/settings.py`, one na
 |---|---|
 | `SJOBOD_OIDC_ENABLED` | Verify an OIDC bearer token on every request (on in the chart). |
 | `SJOBOD_OIDC_ISSUER` / `SJOBOD_OIDC_AUDIENCE` | The issuer (Dex in development) and the lakehouse's own audience the token must carry (`auth.oidc.audience`, never a sign-in client's id). |
-| `SJOBOD_OIDC_IDP_ID` / `SJOBOD_OIDC_SUBJECT_CLAIMS` | The issuer's idp id (its people `<idp-id>~<subject>`, its clients `<idp-id>-client~<client id>`), and the claims a subject is read from, `sub` by default (`auth.oidc.idpId`, `auth.oidc.subjectClaims`): any OpenID provider. |
+| `SJOBOD_OIDC_IDP_ID` / `SJOBOD_OIDC_SUBJECT_CLAIMS` | The issuer's idp id (its people `<idp-id>~<subject>`, its clients `<idp-id>-client~<client id>`), and the claims a subject is read from, `sub` by default and never an address or a name (`auth.oidc.idpId`, `auth.oidc.subjectClaims`): any OpenID provider. |
 | `SJOBOD_OIDC_CONNECTORS` | Instead of subject claims, the idp id of each connector of a Dex that brokers several providers (`auth.oidc.connectors`; the development Dex's `local` is `dex`). |
 | `SJOBOD_OIDC_CLIENT_MARKER` | The claim the issuer marks its client's own token with where the client's `sub` is not its id (`auth.oidc.clientMarker`; Keycloak `{claim: client_id}`, Entra `{claim: idtyp, value: app}`). |
 | `SJOBOD_OIDC_PROVIDERS` | Further issuers beside the console's, each with the same keys (`auth.oidc.providers`). |
