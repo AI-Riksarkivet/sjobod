@@ -7,7 +7,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 
 from lakehouse.process.lifecycle import is_draining, is_started
-from lakehouse.schemas.health import Liveness, LivenessStatus, Readiness, ReadinessStatus
+from lakehouse.process.probe_bodies import Liveness, LivenessStatus, Readiness, ReadinessStatus
 
 
 #: A service's own readiness check, asked only while the process is started and not draining. It must answer from what the

@@ -22,8 +22,8 @@ from catalog.core.identifiers import is_spelled_as_a_uuid
 from catalog.core.vending import ReclaimScope
 from lakehouse.database import Database
 from lakehouse.lancekit.base_refs import decoded_path, decoded_segments, key_uri, store_of
+from lakehouse.lancekit.reserved_segments import CONTROL_PREFIXES
 from lakehouse.records import clone_sources, table_rows, trash
-from lakehouse.records.control_prefixes import CONTROL_PREFIXES
 from lakehouse.records.data_directories import directories_to_end, directory_uri
 from lakehouse.records.table_rows import TableRow
 from lakehouse.records.trash import TrashKind, TrashRecord

@@ -9,13 +9,13 @@ import pyarrow as pa
 from lance_namespace import InvalidInputError
 from pydantic import BaseModel, ConfigDict
 
+from catalog.core.absence import reads_as_absent
 from catalog.core.expression_bounds import Built, refuse_unbounded_expressions, share_a_value
 from catalog.core.expression_meaning import refuse_misread_expressions
 from catalog.core.expression_reads import matching_rows
 from catalog.core.lance_refusals import ROW_COLUMNS
 from catalog.services.erasure_columns import ColumnMissingError, OldValues
 from catalog.services.erasure_history import History, Reference, StorageListing, index_segments, inside_table, version_name
-from lakehouse.lancekit.absence import reads_as_absent
 from lakehouse.process.supervision import is_fault
 from lakehouse.storage.outage import reads_as_store_outage
 

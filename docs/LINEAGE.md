@@ -126,7 +126,7 @@ can admit or refuse an event and cannot forge one (`packages/lakehouse/src/lakeh
 - **Who verifies.** The catalog's commit feed, the catalog's control lane (which feeds `GET /management/v1/events`), the
   maintenance worker's write-event lane and a notifier a client builds verify the same signatures, in the mode
   `SJOBOD_SIGNATURE_DOORS` names (chart `signing.doors`: off, observe or enforce), with the same settings
-  (`lakehouse.events.signature_doors`). A commit event verifies against `SJOBOD_EVENT_SIGNERS` and
+  (`lakehouse.events.signature_settings`). A commit event verifies against `SJOBOD_EVENT_SIGNERS` and
   `SJOBOD_EVENT_DELEGATORS`. A control event verifies against the identities `SJOBOD_CONTROL_SIGNER_ROLES` lists for the
   role its action names. Only an event the door would act on is verified. Enforcing, a refusal is passed over and
   drives nothing: the commit feed counts it on `catalog.commit_feed.events` under outcome `refused`, and the lanes in

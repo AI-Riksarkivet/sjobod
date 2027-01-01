@@ -24,6 +24,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from catalog.api.authz import decisions, object_grants, objects
 from catalog.api.dependencies import ControlEmitterDep, DatabaseDep, FgaClientDep, Resolver, ResolverDep, SettingsDep, app_wire, originator_hint
 from catalog.core import table_objects
+from catalog.core.absence import reads_as_absent
 from catalog.core.config import Settings, shared_lance_session
 from catalog.core.lineage_emit import EmitFields, LineageEmitter, UnsignedMarkerError
 from catalog.core.version_retention import recorded_branch
@@ -63,7 +64,6 @@ from lakehouse.events.owed_rows import owed_body
 from lakehouse.events.signing import CanonError
 from lakehouse.governed import fga_ids, fga_reads, fga_writes
 from lakehouse.governed.signing_key import SigningKeyUnavailableError
-from lakehouse.lancekit.absence import reads_as_absent
 from lakehouse.lancekit.lance_session import open_dataset
 from lakehouse.process.log_handler import said
 from lakehouse.records import table_rows, trash, warehouse_records

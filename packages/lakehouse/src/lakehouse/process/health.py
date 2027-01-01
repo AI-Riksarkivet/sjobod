@@ -17,8 +17,8 @@ from opentelemetry.instrumentation.utils import suppress_instrumentation
 from pydantic import BaseModel, ConfigDict
 
 from lakehouse.process.log_handler import said
+from lakehouse.process.probe_bodies import Readiness, ReadinessStatus
 from lakehouse.process.supervision import Supervisor
-from lakehouse.schemas.health import Readiness, ReadinessStatus
 
 
 log = logging.getLogger(__name__)

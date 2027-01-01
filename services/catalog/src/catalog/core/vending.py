@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from catalog.core.base_judge import BaseJudge, require_sanctioned_bases
 from catalog.core.namespace import open_location
+from catalog.core.store_refusal import store_refusal
 from lakehouse.governed.machine_identity import IdentityTokenUnavailableError
 from lakehouse.lancekit.base_refs import decoded_path, location_within, names_a_location, normalise
 from lakehouse.lancekit.branch_layout import BRANCH_CONTAINER, BRANCH_FILE_DIRS
@@ -31,7 +32,6 @@ from lakehouse.lancekit.features import CREATE_FORMAT, BasePathRef, TableFileFor
 from lakehouse.lancekit.table_layout import BRANCH_STAGING_GLOB, FINAL_MANIFEST_GLOB, REFS_GLOB, WRITER_PUT_GLOBS
 from lakehouse.naming import PLATFORM_PREFIX
 from lakehouse.problems.ns_errors import ProblemExtensions
-from lakehouse.problems.outage import store_refusal
 from lakehouse.process.log_handler import said
 from lakehouse.records.base_registry import BaseJudgement, BaseRole, BaseStanding
 from lakehouse.storage import store_session

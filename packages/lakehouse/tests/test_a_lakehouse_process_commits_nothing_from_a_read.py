@@ -22,7 +22,7 @@ from contextlib import asynccontextmanager
 import lance
 
 from lakehouse.service_app.factory import build_service_app
-from lakehouse.schemas.health import Readiness, ReadinessStatus
+from lakehouse.process.probe_bodies import Readiness, ReadinessStatus
 
 
 @asynccontextmanager

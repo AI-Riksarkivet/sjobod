@@ -15,9 +15,9 @@ from typing import Any, Literal
 from cachetools import TLRUCache
 from pydantic import BaseModel, ConfigDict
 
-from lakehouse.events.door_verdict import DoorMode, DoorVerdict
-from lakehouse.events.door_verdict import judge as judge_door
 from lakehouse.events.published_keys import KEY_TTL_SECONDS, PublishedKeys
+from lakehouse.events.signature_verdict import DoorMode, DoorVerdict
+from lakehouse.events.signature_verdict import judge as judge_door
 from lakehouse.events.signing import signature_of, verify_signature
 
 

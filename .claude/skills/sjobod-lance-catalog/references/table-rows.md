@@ -259,7 +259,7 @@ the backend RESOLVED: another registered table overlapping it, flag 256 (mixed d
 names the recreate remedy) or a declared base nothing sanctions is a 400 `InvalidInput`; any other feature flag
 pylance cannot open or maintenance refuses (`features.describe_gc_unsupported_flags`, inline deletions among them) is
 a 406 (code 0); an open the store did not answer is a 503 and a dataset that is there and does not open a 500 (code
-18, `lakehouse.problems.outage.store_refusal`); each deregisters what the call attached. An absent location still
+18, `catalog.core.store_refusal.store_refusal`); each deregisters what the call attached. An absent location still
 registers.
 
 ## Re-registering

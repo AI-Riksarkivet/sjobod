@@ -25,8 +25,8 @@ from moto.sts.models import sts_backends
 
 from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE, encode_arrow_stream
 from lakehouse.events.control_events import CatalogControlEvent
+from lakehouse.lancekit import reserved_segments
 from lakehouse.naming import UUID_PROPERTY
-from lakehouse.records import control_prefixes
 from lakehouse.records.base_registry import BaseOrigin, BaseRole, RecordedBase
 from tests import seeding
 from tests.iam_verdict import permits
@@ -298,7 +298,7 @@ def test_a_reclaim_session_deletes_its_tables_bytes_and_nothing_else(estate: _Es
     asked = {
         "deletes-its-bytes": ("s3:DeleteObject", f"{_within(location, estate.bucket)}/data/f.lance"),
         "puts-none-of-its-bytes": ("s3:PutObject", f"{_within(location, estate.bucket)}/data/f.lance"),
-        "deletes-nothing-on-the-control-root": ("s3:DeleteObject", f"{control_prefixes.NAMESPACE_INDEX}/data/kept.lance"),
+        "deletes-nothing-on-the-control-root": ("s3:DeleteObject", f"{reserved_segments.NAMESPACE_INDEX}/data/kept.lance"),
         "deletes-no-other-table": ("s3:DeleteObject", f"{_within(estate.location, estate.bucket)}/data/f.lance"),
     }
     granted = {name: permits(policy, action, estate.bucket, key) for name, (action, key) in asked.items()}

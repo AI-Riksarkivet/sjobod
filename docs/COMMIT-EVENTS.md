@@ -507,7 +507,7 @@ event rides the envelope its first publish rode.
 
 A client reads these events with no import from the lakehouse: this section and the facet schemas
 (`spec/facets/sjobod/`) are the contract. Inside the lakehouse, its producers and doors share one definition of each name:
-the modules `cloud_events`, `control_events`, `lineage_events`, `openlineage_models` and `signature_doors` of
+the modules `cloud_events`, `control_events`, `lineage_events`, `openlineage_models` and `signature_settings` of
 `lakehouse.events`, and the address rule in `lakehouse.governed.subjects`.
 
 ### An event's identity

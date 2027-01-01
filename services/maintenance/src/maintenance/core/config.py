@@ -12,7 +12,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from lakehouse.events.bus import BusSettings
 from lakehouse.events.openlineage import DEFAULT_DATASET_NAMESPACE, require_dataset_namespace
-from lakehouse.events.signature_doors import SignatureDoorSettings
+from lakehouse.events.signature_settings import SignatureDoorSettings
 from lakehouse.governed.settings import ESTATE_WAREHOUSE
 from lakehouse.lancekit.lance_session import affordable_cache_bytes, lance_session
 from lakehouse.maintenance_doors import MAX_OBJECTS_PER_REQUEST

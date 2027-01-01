@@ -7,7 +7,7 @@ one would report a gap that blocks the purge for good.
 import pyarrow.fs as pafs
 from pydantic import BaseModel
 
-from lakehouse.records.control_prefixes import CONTROL_PREFIXES
+from lakehouse.lancekit.reserved_segments import CONTROL_PREFIXES
 
 
 class Discovery(BaseModel):

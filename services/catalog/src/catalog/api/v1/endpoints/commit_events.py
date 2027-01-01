@@ -28,8 +28,8 @@ from catalog.schemas import CommitEvent, CommitEvents
 from lakehouse.events.bus import Bus, BusUnavailableError, StreamPage
 from lakehouse.events.bus_delivery import Delivery
 from lakehouse.events.cloud_events import CloudEvent
-from lakehouse.events.door_verdict import DoorMode
 from lakehouse.events.lineage_events import DatasetUuids, dataset_uuids
+from lakehouse.events.signature_verdict import DoorMode
 from lakehouse.governed import fga_ids
 from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
 from lakehouse.governed.door_caller import caller_subject

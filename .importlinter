@@ -147,24 +147,21 @@ ignore_imports =
 # The process is what a lakehouse process is and says about itself while it runs (ADR 0203, ADR 0224): its supervised
 # loops and its end, its lifecycle flags and SIGTERM drain, its dependencies' latest answers and the probes that serve
 # them, the trace its records are joined by, and its logs. The bus, the store, the auth plane, the spec's answers and the
-# service app all build on it, so it imports nothing else in the library, directly or through another module, beyond the
-# probe's body (`schemas.health`), which the watch and the probe router answer with. A dependency that names the bus or
-# the store is built beside the bus or the store, so the auth plane reaches neither through the probe.
+# service app all build on it, so it imports nothing else in the library, directly or through another module. A dependency
+# that names the bus or the store is built beside the bus or the store, so the auth plane reaches neither through the
+# probe.
 [importlinter:contract:the-process-imports-nothing-else-in-the-library]
-name = ADR 0224: lakehouse.process imports nothing else in the library beyond the probe's body
+name = ADR 0224: lakehouse.process imports nothing else in the library
 type = forbidden
 source_modules =
     lakehouse.process
 forbidden_modules =
     lakehouse.*
-ignore_imports =
-    lakehouse.process.health -> lakehouse.schemas.health
-    lakehouse.process.probes -> lakehouse.schemas.health
 
 # The problems are how a lakehouse service answers an error (ADR 0224): the RFC 9457 body and its media type, the spec's
-# error mapping and the handlers every service app installs, the committed set of spec routes and the store-outage
-# reading. The service app installs them and the services answer through them, so they import nothing else in the
-# library, directly or through another module, beyond the request's trace id the body names as its `instance`
+# error mapping and the handlers every service app installs, and the committed set of spec routes. The service app
+# installs them and the services answer through them, so they import nothing else in the library, directly or through
+# another module, beyond the request's trace id the body names as its `instance`
 # (`process.correlation`) and the store's rule for which of its clients' failures is an outage (`storage.outage`, which
 # imports nothing in the library but the store's own errors).
 [importlinter:contract:the-problems-import-nothing-else-in-the-library]
@@ -177,7 +174,6 @@ forbidden_modules =
 ignore_imports =
     lakehouse.problems.envelope -> lakehouse.process.correlation
     lakehouse.problems.ns_errors -> lakehouse.storage.outage
-    lakehouse.problems.outage -> lakehouse.storage.outage
 
 # The Lance table plane is the floor of the library (ADR 0224): how every service reads and judges a Lance table, from a
 # version's commit time and a manifest's wire to its feature flags, its layout and a location's spellings. It is built
@@ -253,6 +249,7 @@ ignore_imports =
     lakehouse.records.maintenance_policies -> lakehouse.storage.uri
     lakehouse.records.namespace_index -> lakehouse.lancekit.lance_session
     lakehouse.records.namespace_index -> lakehouse.lancekit.manifest_ids
+    lakehouse.records.namespace_index -> lakehouse.lancekit.reserved_segments
     lakehouse.records.namespace_index -> lakehouse.naming
     lakehouse.records.namespace_index -> lakehouse.storage.objectfs
     lakehouse.records.namespace_index -> lakehouse.storage.options

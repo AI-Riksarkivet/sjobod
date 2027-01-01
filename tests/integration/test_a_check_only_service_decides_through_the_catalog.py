@@ -14,9 +14,9 @@ import pytest
 from lance_namespace import ServiceUnavailableError
 from pydantic import BaseModel, ConfigDict
 
+from catalog.schemas.decisions import DECISIONS_PREFIX, DecisionCheckResult, DecisionListUsersResult, TableDecision
 from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE
 from lakehouse.governed import fga_reads
-from lakehouse.governed.decider import DECISIONS_PREFIX, DecisionCheckResult, DecisionListUsersResult, TableDecision
 from lakehouse.governed.fga_ids import user_object
 from lakehouse.naming import UUID_PROPERTY
 from tests import served_warehouses

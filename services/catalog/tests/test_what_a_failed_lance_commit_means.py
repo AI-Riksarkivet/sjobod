@@ -3,7 +3,7 @@
 import pytest
 from lance.commit import CommitConflictError
 
-from lakehouse.lancekit.commit_verdict import CommitVerdict, classify_commit_failure, is_retryable_conflict
+from catalog.core.commit_verdict import CommitVerdict, classify_commit_failure, is_retryable_conflict
 
 
 #: The retryable text is Lance's own, from `add_columns` calls that ran at once; the others hold the phrases looked for.

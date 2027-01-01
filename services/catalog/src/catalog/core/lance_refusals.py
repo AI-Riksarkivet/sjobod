@@ -32,7 +32,7 @@ from lance_namespace import (
 )
 from pydantic import BaseModel, ConfigDict
 
-from lakehouse.lancekit.commit_verdict import CommitVerdict, classify_commit_failure, is_retryable_conflict
+from catalog.core.commit_verdict import CommitVerdict, classify_commit_failure, is_retryable_conflict
 from lakehouse.process.log_handler import said
 from lakehouse.storage.outage import reads_as_store_outage
 

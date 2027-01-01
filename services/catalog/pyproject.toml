@@ -78,9 +78,9 @@ exhaustive = true
 
 [[tool.importlinter.contracts]]
 id = "catalog-lance-refusals-are-the-floor"
-name = "ADR 0224: a query and an expression are bounded on top of how Lance's failures read, each on its own"
+name = "ADR 0224: a query and an expression are bounded on top of how Lance's failures read, each on its own, and those on what a failed commit means"
 type = "layers"
-layers = ["catalog.core.expression_reads", "catalog.core.query_bounds | catalog.core.expression_bounds", "catalog.core.lance_refusals | catalog.core.scan_bounds"]
+layers = ["catalog.core.expression_reads", "catalog.core.query_bounds | catalog.core.expression_bounds", "catalog.core.lance_refusals | catalog.core.scan_bounds", "catalog.core.commit_verdict"]
 
 [[tool.importlinter.contracts]]
 id = "catalog-table-operations-import-one-way"

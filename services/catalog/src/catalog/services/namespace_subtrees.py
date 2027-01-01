@@ -32,6 +32,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from catalog.core import native, waves
 from catalog.core.config import CatalogStore, shared_lance_session
 from catalog.core.identifiers import MAX_NAMESPACE_DEPTH
+from catalog.core.store_refusal import store_refusal
 from catalog.services import namespace_fences, object_uuids, protections, request_lease, table_claims, trashing
 from catalog.services.governed_object import GovernedObject, UnidentifiedTable
 from catalog.services.table_claims import ResolvedTable
@@ -40,7 +41,6 @@ from lakehouse.database import Database
 from lakehouse.events.lineage_events import DatasetUuids
 from lakehouse.governed import fga_ids
 from lakehouse.naming import uuid_of
-from lakehouse.problems.outage import store_refusal
 from lakehouse.records import clone_sources, namespace_index
 from lakehouse.storage.options import StorageOptions
 

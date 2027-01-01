@@ -246,7 +246,7 @@ A location holding only a declaration's marker is emptied in the request and the
 (`retirement.end_destroyed`), with no `transaction_id` and its grants revoked by the door.
 
 The purge deletes `_versions/` last. The control prefixes a drop, the purge and discovery refuse are one set,
-`lakehouse.records.control_prefixes`.
+`lakehouse.lancekit.reserved_segments`.
 
 ## A cascade removes each table as its own door does
 
@@ -326,6 +326,6 @@ Anything making a DESTRUCTIVE decision reads strictly, and only enumeration read
 catalog's database, shaped by its columns and checks (revision 0012), so no trashed object is unreadable, and a read
 the database does not answer raises (503 code 17) and decides nothing.
 
-Every such refusal tells an outage from a record (`lakehouse.problems.outage.store_refusal`): a store that did not
+Every such refusal tells an outage from a record (`catalog.core.store_refusal.store_refusal`): a store that did not
 answer is 503 code 17, which a retry may clear; a record that is there and cannot be read as one is 500 code 18, which
 only writing it again clears.

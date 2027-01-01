@@ -137,7 +137,7 @@ take, renew and release their own), and each ref's commit turn in `sjobod.commit
 `catalog.services.commit_turns`, the catalog's alone), each a child of its table's `sjobod.governed_objects` row under
 `ON DELETE CASCADE` (ADR 0230 §4); maintenance keeps no copy.
 
-No record of the catalog's is on the object store: `control_prefixes` names only what the namespace backend and a
+No record of the catalog's is on the object store: `reserved_segments` names only what the namespace backend and a
 distributed write keep there (`__manifest`, `_staging`)
 
 ## Authorization

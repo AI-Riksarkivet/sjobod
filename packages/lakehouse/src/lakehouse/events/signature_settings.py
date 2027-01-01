@@ -5,7 +5,7 @@ from typing import Self
 from pydantic import Field, model_validator
 
 from lakehouse.events.control_events import ControlSigner
-from lakehouse.events.door_verdict import DoorMode
+from lakehouse.events.signature_verdict import DoorMode
 
 
 class EventSignerSettings:

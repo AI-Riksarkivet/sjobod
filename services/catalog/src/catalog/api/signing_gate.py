@@ -17,8 +17,8 @@ from catalog.core.commit_ids import STATE as COMMIT_IDS_STATE
 from catalog.core.commit_ids import CommitIds
 from lakehouse.governed.signing_key import SIGNING_STATE, SigningKeyHolder
 from lakehouse.problems.envelope import problem_response
+from lakehouse.process.probe_bodies import Readiness, ReadinessStatus
 from lakehouse.process.probes import ReadyCheck
-from lakehouse.schemas.health import Readiness, ReadinessStatus
 
 
 #: How often `lakehouse.governed.signing_key` reads a missing key again.

@@ -7,8 +7,8 @@ the time from the verdict instead would add up to a whole key TTL.
 from typing import Any
 
 from catalog.api.commit_feed_verdicts import SignatureRule, Verdicts, judge_signature
-from lakehouse.events.door_verdict import DoorMode
 from lakehouse.events.published_keys import KEY_TTL_SECONDS, PublishedKeys
+from lakehouse.events.signature_verdict import DoorMode
 
 
 CATALOG = "kubernetes~system:serviceaccount:default:sjobod-sa-catalog"

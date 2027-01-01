@@ -13,7 +13,8 @@ from pydantic import BaseModel
 
 from catalog.core.config import CatalogStore, shared_lance_session
 from lakehouse.database import Database
-from lakehouse.records import control_prefixes, namespace_index
+from lakehouse.lancekit import reserved_segments
+from lakehouse.records import namespace_index
 from lakehouse.records.warehouse_records import standing_warehouses
 from lakehouse.storage import stored_objects
 from lakehouse.storage.options import StorageOptions
@@ -21,7 +22,7 @@ from lakehouse.storage.options import StorageOptions
 
 log = logging.getLogger(__name__)
 
-MANIFEST_TABLE: Final = control_prefixes.NAMESPACE_INDEX
+MANIFEST_TABLE: Final = reserved_segments.NAMESPACE_INDEX
 
 
 class RootReclaim(BaseModel):

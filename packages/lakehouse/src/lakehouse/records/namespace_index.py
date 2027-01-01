@@ -14,8 +14,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from lakehouse.lancekit.lance_session import open_dataset
 from lakehouse.lancekit.manifest_ids import catalog_id
+from lakehouse.lancekit.reserved_segments import NAMESPACE_INDEX
 from lakehouse.naming import uuid_of
-from lakehouse.records.control_prefixes import NAMESPACE_INDEX
 from lakehouse.storage.objectfs import is_lance_dataset_root
 from lakehouse.storage.options import StorageOptions
 

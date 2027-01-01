@@ -21,9 +21,9 @@ from pydantic import BaseModel
 from lakehouse.database import Database
 from lakehouse.events.bus import processing
 from lakehouse.events.bus_delivery import envelope_of
-from lakehouse.events.door_verdict import DoorMode, DoorVerdict, judge
 from lakehouse.events.lineage_events import LANCE_FACET, dataset_uuids
 from lakehouse.events.published_keys import PublishedKeys
+from lakehouse.events.signature_verdict import DoorMode, DoorVerdict, judge
 from lakehouse.events.signing import signature_of, verify_signature
 from lakehouse.governed.signing_key import published_key_fetch
 from lakehouse.naming import is_canonical_uuid

@@ -31,9 +31,9 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, InstanceOf, SkipVali
 
 from lakehouse.governed.projected_token import read_token_file
 from lakehouse.process.log_handler import said
+from lakehouse.process.loop_traces import loop_turn, turn_failed
 from lakehouse.process.own_threads import ThreadSet
 from lakehouse.process.paced_refetch import PacedRefetch, Turn
-from lakehouse.process.turns import loop_turn, turn_failed
 
 
 _DISCOVERY_SUFFIX = "/.well-known/openid-configuration"

@@ -29,14 +29,13 @@ from lakehouse.database import Database
 from lakehouse.events.control_emit import ControlEmitter
 from lakehouse.events.control_events import CatalogControlEvent, ControlAction, ControlObjectType, ControlUuids
 from lakehouse.lancekit.base_refs import decoded_path, decoded_segments, location_within, names_a_location, store_of
-from lakehouse.lancekit.filters import lance_filter
 from lakehouse.lancekit.lance_session import open_dataset
 from lakehouse.lancekit.manifest_ids import catalog_id, manifest_object_id
+from lakehouse.lancekit.reserved_segments import CONTROL_PREFIXES
 from lakehouse.lancekit.table_layout import VERSIONS_DIR, are_the_tables_own
 from lakehouse.process.log_handler import said
 from lakehouse.records import trash, warehouse_records
 from lakehouse.records.base_registry import RecordedBase
-from lakehouse.records.control_prefixes import CONTROL_PREFIXES
 from lakehouse.records.data_directories import TableAlreadyEndedError, delete_directories, directories_to_end, directory_uri, require_standing
 from lakehouse.records.trash import TrashRecord
 from lakehouse.storage.objectfs import fs_and_base
@@ -44,6 +43,7 @@ from lakehouse.storage.options import StorageOptions, on_s3
 from lakehouse.storage.stored_objects import StoredObject, delete_objects, list_under
 from lakehouse.table_paths import objects_at, spellings
 from maintenance.core.config import MaintenanceCatalogDoor, MaintenanceSettings, MaintenanceStore, shared_lance_session
+from maintenance.core.filters import lance_filter
 from maintenance.core.metrics import record_trash_purge
 from maintenance.services.credentials import (
     MaintenanceDenied,

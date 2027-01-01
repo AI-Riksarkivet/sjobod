@@ -16,7 +16,7 @@ from fastapi import APIRouter, Request
 from fastapi.testclient import TestClient
 
 from lakehouse.problems.spec_routes import SPEC_ROUTES
-from lakehouse.schemas.health import Readiness, ReadinessStatus
+from lakehouse.process.probe_bodies import Readiness, ReadinessStatus
 from lakehouse.service_app.factory import build_service_app
 from tests.app_state import app_of
 

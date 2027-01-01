@@ -9,8 +9,8 @@ from typing import Any
 import pytest
 
 from catalog.api.commit_feed_verdicts import SignatureRule, judge_signature
-from lakehouse.events.door_verdict import DoorMode, DoorVerdict
 from lakehouse.events.published_keys import PublishedKeys
+from lakehouse.events.signature_verdict import DoorMode, DoorVerdict
 from lakehouse.governed.secrets import SecretStore
 from lakehouse.governed.signing_key import published_key_fetch
 from tests.secret_store_double import SecretStoreDouble

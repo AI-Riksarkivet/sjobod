@@ -35,10 +35,10 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.core import native
 from catalog.core.identifiers import with_minted_uuid
+from catalog.core.store_refusal import store_refusal
 from catalog.services import delete_runs, request_lease
 from catalog.services.registries import GIT, Claim, ListingKey, ProtectionChange, judge_claim, protection_values
 from lakehouse.naming import CATALOG_DELIMITER
-from lakehouse.problems.outage import store_refusal
 from lakehouse.records import trash
 from lakehouse.records.trash import TrashRecord
 from lakehouse.records.warehouse_records import DeleteMode, WarehouseRecord, WarehouseRow, WarehouseStatus, get_warehouse, warehouse_record

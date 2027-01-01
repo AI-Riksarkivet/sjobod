@@ -22,9 +22,9 @@ from opentelemetry.trace import Link, SpanKind
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from lakehouse.process.log_handler import said
+from lakehouse.process.loop_traces import loop_turn, turn_failed
 from lakehouse.process.spans import mark_failed
 from lakehouse.process.supervision import FLUSH_SECONDS, EndProcess, end_process, is_panic
-from lakehouse.process.turns import loop_turn, turn_failed
 from maintenance.core.metrics import (
     ArrivalOutcome,
     record_arrival_settled,

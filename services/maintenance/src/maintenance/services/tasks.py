@@ -14,8 +14,8 @@ from lakehouse.database import Database
 from lakehouse.events.control_emit import ControlEmitter
 from lakehouse.governed.secrets import SecretStore
 from lakehouse.process.log_handler import said
+from lakehouse.process.loop_traces import loop_turn
 from lakehouse.process.supervision import EndProcess, Supervisor, end_process
-from lakehouse.process.turns import loop_turn
 from lakehouse.records.maintenance_outcomes import WORKER_LOST
 from maintenance.core.config import MaintenanceQueue, MaintenanceSettings
 from maintenance.core.lineage_emit import MaintenanceEmitter

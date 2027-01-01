@@ -11,7 +11,7 @@ import pytest
 from fastapi import FastAPI, Request
 
 from lakehouse.governed.audit import AUDIT_LOGGER
-from lakehouse.schemas.health import Readiness, ReadinessStatus
+from lakehouse.process.probe_bodies import Readiness, ReadinessStatus
 from lakehouse.service_app.factory import build_service_app
 
 

@@ -19,8 +19,8 @@ from lakehouse.governed.signing_key import SigningKeyHolder, attach_signing, mak
 from lakehouse.lance_metrics import register_lance_metrics
 from lakehouse.process.health import Dependency, HealthWatch
 from lakehouse.process.own_threads import ThreadSet
+from lakehouse.process.probe_bodies import Readiness, ReadinessStatus
 from lakehouse.process.supervision import Supervisor
-from lakehouse.schemas.health import Readiness, ReadinessStatus
 from lakehouse.storage.objectfs import store_dependency
 from lakehouse.storage.store_session import require_env_pair, start_store_session
 from maintenance.core.config import DATABASE_APPLICATION_NAME, MaintenanceSettings, MaintenanceStore

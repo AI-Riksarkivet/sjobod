@@ -187,7 +187,7 @@ For LH-631 (#885), on local datasets, 2026-12-02 and 2026-12-03. What changed fr
   write.
 - **A namespace that refuses a staged commit leaves the client "Commit result for version N is unknown: the commit may
   or may not have been applied"** (`rust/lance-table-runtime/src/commit/transaction.rs:746` at v15.0.0) after three
-  reads of the target manifest, and the namespace's reason only in a WARN log line. `lakehouse.lancekit.commit_verdict`
+  reads of the target manifest, and the namespace's reason only in a WARN log line. `catalog.core.commit_verdict`
   names it `OUTCOME_UNKNOWN`, neither retryable nor an outage. The catalog's own capture answers that read itself
   (`tables.commits._CapturingNamespace.describe_table_version`).
 - **`describe`'s JSON schema keeps temporal units**: `timestamp:<s|ms|us|ns>:<zone or ->`, `duration:<unit>`, with

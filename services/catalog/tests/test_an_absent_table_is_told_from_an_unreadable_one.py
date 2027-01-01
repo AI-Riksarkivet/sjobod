@@ -6,7 +6,7 @@ exist" is in S3's body for a missing bucket.
 
 import pytest
 
-from lakehouse.lancekit.absence import reads_as_absent
+from catalog.core.absence import reads_as_absent
 
 
 #: pylance 11.0.0's own wording, taken from a stub S3 endpoint.

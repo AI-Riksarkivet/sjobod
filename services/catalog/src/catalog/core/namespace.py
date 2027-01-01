@@ -26,13 +26,13 @@ from lance_namespace import (
 from pydantic import BaseModel, ConfigDict, Field
 
 from catalog.core import encoding, formats
+from catalog.core.absence import reads_as_absent
 from catalog.core.base_judge import BaseJudge, require_sanctioned_bases
 from catalog.core.config import CatalogMaintenanceSettings, Settings, StorePlane, shared_lance_session
 from catalog.core.identifiers import MAX_S3_KEY_BYTES
 from catalog.core.lance_refusals import malformed_ref
 from catalog.core.store_endpoint import require_estate_store
 from lakehouse.lancekit import auto_cleanup, branch_layout
-from lakehouse.lancekit.absence import reads_as_absent
 from lakehouse.lancekit.features import (
     BasePathRef,
     describe_gc_unsupported_flags,

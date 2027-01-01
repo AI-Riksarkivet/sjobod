@@ -9,7 +9,7 @@ from typing import NoReturn
 
 import pytest
 
-from lakehouse.events.door_verdict import KEYS_UNAVAILABLE, DoorMode, DoorVerdict, judge
+from lakehouse.events.signature_verdict import KEYS_UNAVAILABLE, DoorMode, DoorVerdict, judge
 from lakehouse.events.signing import KeySourceUnavailableError, SignatureRefusedError, VerifiedSignature
 
 

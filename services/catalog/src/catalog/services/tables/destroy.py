@@ -26,12 +26,12 @@ from catalog.core.table_objects import RESERVED_MARKER, dataset_fs
 from catalog.services import directory_endings
 from lakehouse.database import Database
 from lakehouse.lancekit.base_refs import decoded_path, decoded_segments, location_in_store, normalise, store_of
+from lakehouse.lancekit.reserved_segments import CONTROL_PREFIXES
 from lakehouse.lancekit.table_layout import VERSIONS_DIR, are_the_tables_own
 from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.problems.ns_errors import PartiallyAppliedError
 from lakehouse.process.log_handler import said
 from lakehouse.records import clone_sources
-from lakehouse.records.control_prefixes import CONTROL_PREFIXES
 from lakehouse.storage import stored_objects
 from lakehouse.storage.options import StorageOptions, on_s3
 

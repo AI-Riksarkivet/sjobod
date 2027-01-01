@@ -28,7 +28,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from catalog.core.rows import TimerWindowRow as Row
 from lakehouse.database import Database, SessionLock
 from lakehouse.process.log_handler import said
-from lakehouse.process.turns import turn_failed, turn_trace
+from lakehouse.process.loop_traces import turn_failed, turn_trace
 
 
 log = logging.getLogger(__name__)

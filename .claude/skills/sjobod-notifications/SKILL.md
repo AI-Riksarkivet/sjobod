@@ -12,7 +12,7 @@ tells anyone (`can_be_notified` through the catalog's decision door, the whole c
 /management/v1/commit-events` for an `event_reader`). That contract lives in `docs/COMMIT-EVENTS.md` § Telling people,
 and a client reads it from there, importing nothing of the lakehouse's; inside the lakehouse its producers and doors
 share one definition of it (`lakehouse.events.control_events`, `lakehouse.events.lineage_events`,
-`lakehouse.governed.subjects`, `lakehouse.events.signature_doors`).
+`lakehouse.governed.subjects`, `lakehouse.events.signature_settings`).
 
 **A notification names a PERSON and a REASON; a feed names an estate.** A notifier's whole job is to discard everything
 except events that name a person under one of six reasons. So **a state change that names nobody is not

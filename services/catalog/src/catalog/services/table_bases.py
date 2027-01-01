@@ -32,6 +32,7 @@ from catalog.core import blobs, encoding, formats, native, vending
 from catalog.core.base_judge import BaseJudge, GovernedStorage
 from catalog.core.identifiers import MAX_S3_KEY_BYTES, is_spelled_as_a_uuid
 from catalog.core.namespace import RegisteredDataset, registered_dataset_facts
+from catalog.core.store_refusal import store_refusal
 from catalog.core.vending import IAM_POLICY_SYNTAX, CredentialVendor
 from catalog.services import clone_ending_records, provenance
 from catalog.services import table_rows as catalog_rows
@@ -40,7 +41,6 @@ from lakehouse.governed import fga_ids
 from lakehouse.lancekit.base_refs import decoded_path, decoded_segments, location_in_store, location_within, names_a_location, normalise, store_of
 from lakehouse.lancekit.features import FLAG_MIXED_DATA_FILE_VERSIONS, BasePathRef
 from lakehouse.problems.ns_errors import TransactionRolledBackError
-from lakehouse.problems.outage import store_refusal
 from lakehouse.process.log_handler import said
 from lakehouse.records import base_registry, clone_sources, table_rows
 from lakehouse.records.history_holds import HistoryFencedError

@@ -18,10 +18,10 @@ from catalog.api.authz.context import AuthzContextDep
 from catalog.api.dependencies import DatabaseDep
 from catalog.core.config import shared_lance_session
 from catalog.core.not_found import WarehouseNotFoundError
+from catalog.core.store_refusal import store_refusal
 from catalog.services import table_search
 from lakehouse.governed import fga_ids
 from lakehouse.naming import CATALOG_DELIMITER
-from lakehouse.problems.outage import store_refusal
 from lakehouse.records import namespace_index, warehouse_records
 from lakehouse.records.namespace_index import RecordedNamespaces
 

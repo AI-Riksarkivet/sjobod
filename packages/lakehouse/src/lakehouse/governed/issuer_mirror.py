@@ -26,9 +26,9 @@ from lakehouse.process.draining import arm_drain_on_sigterm
 from lakehouse.process.health import Dependency, HealthWatch
 from lakehouse.process.lifecycle import mark_draining, mark_started
 from lakehouse.process.log_handler import said, setup_logging
+from lakehouse.process.probe_bodies import Readiness
 from lakehouse.process.probes import make_probes_router
 from lakehouse.process.supervision import Supervisor
-from lakehouse.schemas.health import Readiness
 
 
 log = logging.getLogger(__name__)

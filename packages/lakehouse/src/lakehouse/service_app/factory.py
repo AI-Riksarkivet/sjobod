@@ -33,8 +33,8 @@ from lakehouse.service_app import thread_pool
 from lakehouse.service_app.body_limit import BodySizeLimitMiddleware, BulkBodies
 from lakehouse.service_app.deadline import RequestDeadlineMiddleware
 from lakehouse.service_app.no_store import NoStoreMiddleware
-from lakehouse.service_app.outage_answer import StoreOutageMiddleware
 from lakehouse.service_app.panic_catcher import PanicCatcherMiddleware
+from lakehouse.service_app.store_outage import StoreOutageMiddleware
 
 
 #: Lance's switch for the migrations a read commits, which Lance reads at each call.

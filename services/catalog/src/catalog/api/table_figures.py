@@ -15,12 +15,12 @@ from catalog.api.authz import decisions, objects, visible_pages
 from catalog.api.authz.context import AuthzContext
 from catalog.api.dependencies import Resolver, door_table_named
 from catalog.core import waves
+from catalog.core.absence import reads_as_absent
 from catalog.services import commit_rows
 from catalog.services.table_claims import DoorTable, TableChangedError
 from catalog.services.tables import sizes, versions
 from lakehouse.database import Database
 from lakehouse.governed.fga_ids import canonical_object_id
-from lakehouse.lancekit.absence import reads_as_absent
 from lakehouse.process.log_handler import said
 from lakehouse.process.supervision import is_panic
 from lakehouse.records import table_rows

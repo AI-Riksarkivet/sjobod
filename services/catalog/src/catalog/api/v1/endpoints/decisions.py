@@ -16,10 +16,7 @@ from catalog.api.authz.context import AuthzContext, AuthzContextDep
 from catalog.api.dependencies import FgaClientDep, Resolver, ResolverDep, SettingsDep
 from catalog.api.security import Caller, CurrentToken
 from catalog.core.identifiers import parse_identifier, require_names
-from catalog.services.object_uuids import UnidentifiedObjectError
-from lakehouse.governed import fga_ids, fga_model, fga_reads
-from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
-from lakehouse.governed.decider import (
+from catalog.schemas.decisions import (
     DECISIONS_PREFIX,
     DecisionCheck,
     DecisionCheckResult,
@@ -27,6 +24,9 @@ from lakehouse.governed.decider import (
     DecisionListUsersResult,
     TableDecision,
 )
+from catalog.services.object_uuids import UnidentifiedObjectError
+from lakehouse.governed import fga_ids, fga_model, fga_reads
+from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
 from lakehouse.governed.door_caller import caller_subject
 from lakehouse.governed.settings import FgaSettings
 

@@ -30,7 +30,6 @@ dev = [
     "respx>=0.23",
     "nats-py>=2.17",
     "jsonschema>=4.26",
-    "duckdb>=2.0",
     "requests>=2.34",
     "ruff>=0.17.8",
     "ty>=1.5.0",

@@ -22,8 +22,8 @@ from opentelemetry.sdk.metrics.export import HistogramDataPoint, InMemoryMetricR
 from lakehouse.process import health, probe_server
 from lakehouse.process.health import Dependency, HealthWatch
 from lakehouse.process.lifecycle import mark_draining, mark_started
+from lakehouse.process.probe_bodies import Readiness, ReadinessStatus
 from lakehouse.process.supervision import Supervisor
-from lakehouse.schemas.health import Readiness, ReadinessStatus
 from lakehouse.service_app.factory import build_service_app
 from tests.ended_traces import ended_traces
 from tests.exported_points import Exported

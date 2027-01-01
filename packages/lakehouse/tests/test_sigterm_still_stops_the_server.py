@@ -55,7 +55,7 @@ _APP = textwrap.dedent(
 
     from lakehouse.service_app.factory import build_service_app
     from lakehouse.process.lifecycle import is_draining
-    from lakehouse.schemas.health import Readiness, ReadinessStatus
+    from lakehouse.process.probe_bodies import Readiness, ReadinessStatus
 
     routes = APIRouter()
 

@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from typing import Final
 
 from lakehouse.process.log_handler import said
-from lakehouse.process.turns import loop_turn, turn_failed
+from lakehouse.process.loop_traces import loop_turn, turn_failed
 from maintenance.core.metrics import record_consumer_backlog, record_consumer_unsampled, record_stream_depth, record_stream_unsampled
 from maintenance.services.queue import QueueUnavailableError, TaskQueue
 from maintenance.services.queue_wire import (

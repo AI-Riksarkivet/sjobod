@@ -745,16 +745,32 @@ openfga: # @schema skipProperties: true; additionalProperties: true
   http:
     corsAllowedOrigins: ["https://openfga.invalid"]
     corsAllowedHeaders: ["Authorization"]
-  # -- Subchart passthrough: fsGroup 65532, the image's own user, so it can read the mounted config file.
+  # -- Subchart passthrough: the pod's security context. 65532 is the image's own user, and its fsGroup lets it read the mounted config file.
   podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
     fsGroup: 65532
-  # -- Subchart passthrough: OpenFGA's config file, which holds the Postgres password, so the password never enters the environment.
+    seccompProfile: { type: RuntimeDefault }
+  # -- Subchart passthrough: the container's security context, as the Pod Security Standards' `restricted` level asks, with a read-only root filesystem.
+  securityContext: &openfgaContainerSecurityContext
+    runAsNonRoot: true
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities: { drop: ["ALL"] }
+    seccompProfile: { type: RuntimeDefault }
+  # -- Subchart passthrough: the same security context for the pod `helm test` runs, which the subchart always renders.
+  testContainerSpec:
+    securityContext: *openfgaContainerSecurityContext
+  # OpenFGA's HTTP server reaches its gRPC server over a socket it makes in /tmp.
+  # -- Subchart passthrough: OpenFGA's config file, which holds the Postgres password, so the password never enters the environment, and its scratch directory.
   extraVolumes:
     - name: openfga-config
       secret: { secretName: sjobod-infra-credentials, items: [{ key: openfga-config.yaml, path: config.yaml }], defaultMode: 0440 }
-  # -- Subchart passthrough: mounts it where OpenFGA looks for its config file.
+    - { name: tmp, emptyDir: { sizeLimit: 64Mi } }
+  # -- Subchart passthrough: mounts the file where OpenFGA looks for its config, and the scratch directory at /tmp.
   extraVolumeMounts:
     - { name: openfga-config, mountPath: /etc/openfga, readOnly: true }
+    - { name: tmp, mountPath: /tmp }
   # -- Subchart passthrough: the Postgres datastore and its pool. `maxOpenConns` counts against `postgres.maxConnections`.
   datastore:
     engine: postgres

@@ -40,6 +40,7 @@ from opentelemetry import trace
 from pydantic import BaseModel, ConfigDict, JsonValue, SkipValidation
 
 from catalog.core import encoding, manifest_bytes, primary_keys
+from catalog.core.commit_verdict import CommitVerdict, classify_commit_failure, is_retryable_conflict
 from catalog.core.config import shared_lance_session
 from catalog.core.lance_refusals import refuses_the_write
 from catalog.core.namespace import disarm_commit_path_cleanup
@@ -51,7 +52,6 @@ from catalog.services import commit_attempts, commit_rows, commit_turns, committ
 from catalog.services.commit_attempts import Ending, WrittenBy
 from catalog.services.tables.versions import CommitReadback, identifier_to_commit_to, readback_of
 from lakehouse.lancekit import branch_layout, manifest_names
-from lakehouse.lancekit.commit_verdict import CommitVerdict, classify_commit_failure, is_retryable_conflict
 from lakehouse.lancekit.lance_session import open_dataset
 from lakehouse.problems.ns_errors import answers_as_fault
 from lakehouse.process.log_handler import said

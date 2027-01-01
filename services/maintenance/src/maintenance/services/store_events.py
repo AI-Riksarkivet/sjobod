@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from lakehouse.database import Database
 from lakehouse.lancekit import table_layout
-from lakehouse.process.turns import loop_turn
+from lakehouse.process.loop_traces import loop_turn
 from lakehouse.records import table_rows
 from maintenance.core.config import MaintenanceSettings
 from maintenance.services.naming import claimed_location

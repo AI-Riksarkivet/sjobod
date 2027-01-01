@@ -18,9 +18,9 @@ from fastapi import FastAPI, Request
 from lakehouse.governed.principal import Principal
 from lakehouse.governed.secrets import SecretStore, SecretStoreUnansweredError
 from lakehouse.process.health import Dependency
+from lakehouse.process.loop_traces import loop_turn
+from lakehouse.process.probe_bodies import Readiness, ReadinessStatus
 from lakehouse.process.probes import ReadyCheck
-from lakehouse.process.turns import loop_turn
-from lakehouse.schemas.health import Readiness, ReadinessStatus
 
 
 if TYPE_CHECKING:

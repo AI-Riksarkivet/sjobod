@@ -16,7 +16,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from lakehouse.database import DatabaseSettings
 from lakehouse.events.bus import BusSettings
 from lakehouse.events.openlineage import DEFAULT_DATASET_NAMESPACE, require_dataset_namespace
-from lakehouse.events.signature_doors import SignatureDoorSettings
+from lakehouse.events.signature_settings import SignatureDoorSettings
 from lakehouse.governed.principal import PrincipalKey
 from lakehouse.governed.settings import GovernedAuthSettings
 from lakehouse.lancekit.base_refs import decoded_path

@@ -11,7 +11,7 @@ from opentelemetry import metrics
 
 from catalog.api.authz import warehouse_grants
 from lakehouse.process.log_handler import said
-from lakehouse.process.turns import turn_failed
+from lakehouse.process.loop_traces import turn_failed
 from lakehouse.records.warehouse_records import standing_warehouses
 
 

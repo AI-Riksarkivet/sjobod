@@ -274,7 +274,7 @@ def install_problem_handlers(app: FastAPI, log: logging.Logger) -> None:
 
     @app.exception_handler(Exception)
     async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
-        # `lakehouse.service_app.outage_answer` answers most of the store's outages before this handler. One raised after
+        # `lakehouse.service_app.store_outage` answers most of the store's outages before this handler. One raised after
         # the answer began, or outside that layer, arrives here.
         if reads_as_store_outage(exc):
             return store_unavailable(exc, request.scope, log=log)

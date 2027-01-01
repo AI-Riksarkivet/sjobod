@@ -24,8 +24,8 @@ from fastapi import FastAPI, Request, Response
 from fastapi.testclient import TestClient
 
 from lakehouse.process.lifecycle import mark_started
+from lakehouse.process.probe_bodies import Readiness, ReadinessStatus
 from lakehouse.process.request_commits import commit_begins
-from lakehouse.schemas.health import Readiness, ReadinessStatus
 from lakehouse.service_app.factory import build_service_app
 
 
@@ -122,7 +122,7 @@ def test_a_doors_own_timeout_is_not_told_as_the_requests_deadline(caplog: pytest
     assert (answered.status_code, answered.json()["code"], _recorded(caplog)) == (500, 18, []), answered.text
 
 
-#: An object store that did not answer, as Lance reports one through pyarrow (`lakehouse.problems.outage`).
+#: An object store that did not answer, as Lance reports one through pyarrow (`lakehouse.storage.outage`).
 _STORE_DID_NOT_ANSWER = "LanceError(IO): Generic S3 error: error sending request for url (http://store:9000/b/t.lance/_versions/1.manifest)"
 
 #: What the app records about a door past its deadline and how it ended.

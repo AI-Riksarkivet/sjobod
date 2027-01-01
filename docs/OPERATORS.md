@@ -1154,10 +1154,9 @@ policies are checked as a render; on your cluster, prove them with the probe in 
 
 ### Admission (Kyverno)
 
-**Pod rules.** The pods of the catalog, maintenance, the console and the operator meet the Pod Security Standards'
-`restricted` level: no root, no added privileges, every capability dropped, the runtime's default seccomp profile, and a
-read-only root filesystem. The OpenFGA the product chart can run (`openfga.enabled`) does not. Use
-the platform's OpenFGA, as in production, or except that pod.
+**Pod rules.** Every pod the product chart and the operator's chart render meets the Pod Security Standards' `restricted`
+level: no root, no added privileges, every capability dropped, the runtime's default seccomp profile. Each also runs on a
+read-only root filesystem. That includes the OpenFGA the product chart can run (`openfga.enabled`), and the Jobs.
 
 **Signed images.** A release signs its images and charts as the release workflow, with no signing key to hand out
 ([Releases](architecture/deployment.md#releases)). In an

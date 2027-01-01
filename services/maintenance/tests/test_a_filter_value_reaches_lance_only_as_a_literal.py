@@ -7,7 +7,7 @@ import lance
 import pyarrow as pa
 import pytest
 
-from lakehouse.lancekit.filters import lance_filter
+from maintenance.core.filters import lance_filter
 
 
 KEYS = ["plain", "O'Brien", "ends\\"]

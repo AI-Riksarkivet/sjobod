@@ -7,7 +7,7 @@ import pytest
 from pydantic import ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from lakehouse.events.signature_doors import SignatureDoorSettings
+from lakehouse.events.signature_settings import SignatureDoorSettings
 
 
 class _Door(SignatureDoorSettings, BaseSettings):

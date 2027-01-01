@@ -280,15 +280,15 @@ build straight from the root uv workspace via `uv sync --package <name>`, one do
     (`naming`); the spec's error mapping and the problem bodies (`lakehouse.problems`); the input and credential guards
     (`arrow_ipc`, `storage.options`); the catalog's records and registries, rows of its database
     (`lakehouse.records`: trash, history holds, the table rows that hold each table's location and data directories in `table_rows`, the maintenance policies); what every plane reads and judges a Lance table by (`lakehouse.lancekit`: versions,
-    filters, absence and the commit verdict, the manifest's wire and names in `manifest_wire` and `manifest_names`, its
-    feature checks in `features`, the table layout in `table_layout` and `branch_layout`, a location's spellings in
+    the path segments no table may use in `reserved_segments`, the manifest's wire and names in `manifest_wire` and
+    `manifest_names`, its feature checks in `features`, the table layout in `table_layout` and `branch_layout`, a location's spellings in
     `base_refs`, the bounded session in `lance_session`, and the config keys
-    in `auto_cleanup`); the events (`lakehouse.events`: `control_events`, `control_emit`, `signature_doors`, `lineage_events`,
+    in `auto_cleanup`); the events (`lakehouse.events`: `control_events`, `control_emit`, `signature_settings`, `lineage_events`,
     `cloud_events`, the CloudEvents envelope each event rides the bus in, `bus`, the one module
     that publishes an event and reads a stream, on the process's own connection to NATS JetStream, `bus_delivery`,
     a delivery and the one reading of its body as an envelope, the OpenLineage builders in
     `openlineage` with the parent run facet's model, and the Ed25519 signing and verifying seam in
-    `signing`, `published_keys` and `door_verdict`; the address rule `governed.subjects` stays with the auth plane);
+    `signing`, `published_keys` and `signature_verdict`; the address rule `governed.subjects` stays with the auth plane);
     and the store (`lakehouse.storage`: the S3 and STS clients in `client` and `sts`, `split_s3_uri`
     in `uri`, the `StorageError` family in `errors`, the key pair in `credential`, `options`, `endpoint_scheme`, `objectfs`,
     the store session in `store_session`, and objects by key in `stored_objects`). A client reaches the

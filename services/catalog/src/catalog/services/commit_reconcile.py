@@ -21,6 +21,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.core import lineage_emit, run_context
 from catalog.core.config import Settings
+from catalog.core.store_refusal import store_refusal
 from catalog.services import commit_rows, managed_versions, provenance
 from catalog.services.tables import commits, versions
 from lakehouse.database import Database
@@ -28,7 +29,6 @@ from lakehouse.lancekit import auto_cleanup
 from lakehouse.lancekit.features import flags_from_open_error
 from lakehouse.lancekit.lance_session import fresh_session, open_dataset
 from lakehouse.lancekit.manifest_names import committed_version
-from lakehouse.problems.outage import store_refusal
 from lakehouse.process.log_handler import said
 from lakehouse.records.governed_objects import hold_standing
 from lakehouse.storage import stored_objects

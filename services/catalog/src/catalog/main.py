@@ -60,10 +60,10 @@ from lakehouse.lance_metrics import register_lance_metrics
 from lakehouse.process.health import Dependency, HealthWatch
 from lakehouse.process.lifecycle import mark_draining, mark_started, mark_starting
 from lakehouse.process.log_handler import said
+from lakehouse.process.loop_traces import loop_turn, turn_failed
 from lakehouse.process.own_threads import ThreadSet
+from lakehouse.process.probe_bodies import Readiness
 from lakehouse.process.supervision import Supervisor
-from lakehouse.process.turns import loop_turn, turn_failed
-from lakehouse.schemas.health import Readiness
 from lakehouse.service_app.body_limit import BulkBodies
 from lakehouse.service_app.factory import build_service_app
 from lakehouse.storage.objectfs import store_dependency

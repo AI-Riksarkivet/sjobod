@@ -19,12 +19,13 @@ from sqlalchemy import TextClause, text
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from lakehouse.database import Database
+from lakehouse.lancekit import reserved_segments
 from lakehouse.lancekit.lance_session import fresh_session, open_dataset
 from lakehouse.lancekit.manifest_ids import catalog_id
 from lakehouse.maintenance_doors import GrantCensusResponse
 from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.process.log_handler import said
-from lakehouse.records import control_prefixes, governed_objects, namespace_index, table_rows, trash
+from lakehouse.records import governed_objects, namespace_index, table_rows, trash
 from lakehouse.records.project_records import ProjectRecord, standing_projects
 from lakehouse.records.trash import TrashRecord
 from lakehouse.records.warehouse_records import WarehouseRecord, standing_warehouses
@@ -39,7 +40,7 @@ log = logging.getLogger(__name__)
 
 #: A root's index of its namespaces and tables. The purge reads the same one before it deletes: from a wrong path it would
 #: find no live table and delete them all.
-MANIFEST_DIR = control_prefixes.NAMESPACE_INDEX
+MANIFEST_DIR = reserved_segments.NAMESPACE_INDEX
 _MANIFEST_NAMESPACE_TYPE = "namespace"
 _MANIFEST_TABLE_TYPE = "table"
 
