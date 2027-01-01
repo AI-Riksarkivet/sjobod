@@ -137,10 +137,11 @@ async def create_table(
 ) -> CreateTableResponse:
     """Create a table from the rows of an Arrow IPC stream.
 
-    Requires `can_create_table` on the namespace; the caller becomes the table's owner. `mode` says what happens when the
-    table exists: `Create`, the default, is refused with 409, `ExistOk` keeps it unchanged, and `Overwrite`, which needs
-    `can_drop` on the table, replaces its rows and schema in a new version, keeping its grants and earlier versions. A
-    protected table can be overwritten, since protection only stops a drop. `properties` is a JSON object of strings.
+    Requires `can_create_table` on the namespace. A person who holds that without a time limit becomes the table's owner;
+    otherwise the namespace's owners own it. `mode` says what happens when the table exists: `Create`, the default, is
+    refused with 409, `ExistOk` keeps it unchanged, and `Overwrite`, which needs `can_drop` on the table, replaces its rows
+    and schema in a new version, keeping its grants and earlier versions. A protected table can be overwritten, since
+    protection only stops a drop. `properties` is a JSON object of strings.
 
     `data_base`, which may be repeated, spreads the table's files over other buckets, and `external_blob_base` names one
     location its blob columns may point into. The catalog must have approved each.

@@ -17,7 +17,7 @@ from lance_namespace import (
 from openfga_sdk import OpenFgaClient
 
 from catalog.api.authz.context import AuthzContext
-from catalog.api.authz.decisions import authorization, check_both_recording_outage, check_recording_outage, require_rung
+from catalog.api.authz.decisions import Beside, authorization, check_both_recording_outage, check_recording_outage, require_rung
 from catalog.api.authz.objects import rung_label, rung_on
 from catalog.api.authz.request_reads import json_body_or_none, rename_landing
 from catalog.api.authz.rungs import (
@@ -307,7 +307,7 @@ async def _granted_vend_tier(client: OpenFgaClient, resolver: Resolver, *, subje
     if writes:
         audit(AuditAction.AUTHZ, AuditOutcome.ALLOW, relation=writing, subject=subject, resource=obj)
         return "write"
-    reads, maintains = await check_both_recording_outage(client, user=subject, relations=("can_read_data", "can_maintain"), obj=obj)
+    reads, maintains = await check_both_recording_outage(client, user=subject, relation="can_read_data", beside=Beside(relation="can_maintain"), obj=obj)
     if not reads:
         return None
     audit(AuditAction.AUTHZ, AuditOutcome.ALLOW, relation="can_read_data", subject=subject, resource=obj)

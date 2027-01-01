@@ -8,6 +8,7 @@ import asyncio
 import json
 import logging
 import uuid
+from collections.abc import Mapping
 from enum import Enum
 from typing import Any, Literal, cast, get_args, get_origin
 
@@ -35,7 +36,7 @@ from tests.catalog_settings import governed_settings
 
 _ID = "acme$events"
 
-#: Never called: `fga_reads.check` is replaced below, and a door that asked anything else of OpenFGA would fail here.
+#: Never called: `fga_reads.check` and `check_each` are replaced below, and a door that asked anything else of OpenFGA would fail here.
 _CLIENT = cast("OpenFgaClient", object())
 
 
@@ -69,7 +70,12 @@ def asked(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
         recorded.append((relation, obj))
         return True
 
+    async def check_each(_client: object, questions: Mapping[str, fga_reads.CheckQuestion], **_: Any) -> dict[str, bool]:
+        recorded.extend((question.relation, question.obj) for question in questions.values())
+        return dict.fromkeys(questions, True)
+
     monkeypatch.setattr(fga_reads, "check", check)
+    monkeypatch.setattr(fga_reads, "check_each", check_each)
     return recorded
 
 
@@ -107,6 +113,9 @@ class _EveryNameHolds(Resolver):
 
     def keep_answer(self, relation: str | None, obj: str, held: bool | None) -> None:
         del relation, obj, held
+
+    def keep_create_right(self, *, for_good: bool) -> None:
+        del for_good
 
 
 def _authorize(template: str, body: dict[str, object] | None = None, query: str = "") -> None:

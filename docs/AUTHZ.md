@@ -77,6 +77,11 @@ The console is a single-page app with no backend of its own:
 
 ## Known and deliberate
 
+- **Who creates something for good owns it; who may create for a time does not.** A person becomes the owner of a table or
+  namespace they create when they hold the right to create it without a time limit, and so for a register both rights it
+  asks. With a grant that ends, their own or a role's, nobody is made its owner: the owners above it own it, as for what a
+  machine creates, and the creator has on it only what the grant gives through the namespace, until it ends. Someone who
+  may only create (`creator`) can then not read or write the table they made.
 - **A destructive control renders only on the caller's own allowed verdict.** A page asks the catalog what the caller may
   do to the objects it shows (`POST /management/v1/access/my-permissions`), and drop, rename, deregister, protection and
   the label controls render only where the answer allows them; a verdict that did not come offers none and says so

@@ -4,10 +4,18 @@ The estate's administrator boxes a rung in time at the raw tuple door. The grant
 rung for an hour could otherwise grant it to themselves for good.
 """
 
+import asyncio
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
+import lance
+import pyarrow as pa
 import pytest
+
+from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE
+from lakehouse.governed import fga_provision, fga_reads
+from tests.governed_catalog import ROWS
 
 
 ESTATE = "warehouse:lance_catalog"
@@ -26,10 +34,12 @@ def estate(administered: Any) -> Any:  # noqa: ANN401 — the conftest's Governe
     return catalog
 
 
-def _boxed(estate: Any, person: str, relation: str, obj: str, *, granted: timedelta) -> dict[str, Any]:  # noqa: ANN401 — the GovernedCatalog
-    """Give `person` `relation` on `obj` for the hour that began `granted` ago, at the raw tuple door."""
+def _boxed(estate: Any, grantee: str, relation: str, obj: str, *, granted: timedelta) -> dict[str, Any]:  # noqa: ANN401 — the GovernedCatalog
+    """Give `grantee`, a person or a role's assignees, `relation` on `obj` for the hour that began `granted` ago, at the raw
+    tuple door."""
     window = {"grant_time": (datetime.now(UTC) - granted).isoformat(), "grant_duration": "1h"}
-    body = {"user": f"dex~{person}", "relation": relation, "object": obj, "condition": {"name": "non_expired_grant", "context": window}}
+    user = grantee if "#" in grantee else f"dex~{grantee}"
+    body = {"user": user, "relation": relation, "object": obj, "condition": {"name": "non_expired_grant", "context": window}}
     return estate.ok("/management/v1/access/tuples", "root", json=body)
 
 
@@ -65,6 +75,57 @@ def test_a_holder_of_a_boxed_rung_never_gives_it_to_herself_for_good(estate: Any
     bobs = {"reader", "writer"} if to_bob == (200, None) else {"reader"}
     assert estate.store.tuples() - before == {(estate.person("bob"), rung, namespace) for rung in bobs}
     assert (seen["can_create_table"], seen["can_grant_writer"], seen["can_grant_reader"]) == (True, "writer" in bobs, True)
+
+
+async def _holds_after_the_hour(estate: Any, person: str, relations: tuple[str, ...], obj: str) -> list[str]:  # noqa: ANN401 — the GovernedCatalog
+    """Which of `relations` on `obj` OpenFGA gives `person` once every box of this file has ended."""
+    store, later = estate.store, {"current_time": (datetime.now(UTC) + timedelta(hours=2)).isoformat()}
+    async with fga_provision.make_client(store.url, store.store_id, store.model_id, token_file=None) as client:
+        return [
+            relation
+            for relation in relations
+            if await fga_reads.check_fga_user(client, fga_user=estate.person(person), relation=relation, obj=obj, context=later)
+        ]
+
+
+@pytest.mark.parametrize(
+    ("kind", "door", "grantee", "boxed"),
+    [
+        pytest.param("namespace", "create", "judy", ("creator", "namespace"), id="a-namespace-by-her-own-grant"),
+        pytest.param("namespace", "create", "role:crew#assignee", ("creator", "namespace"), id="a-namespace-by-her-roles-grant"),
+        pytest.param("table", "create", "judy", ("creator", "namespace"), id="a-table-by-her-own-grant"),
+        pytest.param("table", "create", "role:crew#assignee", ("creator", "namespace"), id="a-table-by-her-roles-grant"),
+        pytest.param("table", "register", "judy", ("registrar", "warehouse"), id="a-registered-table-by-one-lasting-right-and-one-that-ends"),
+    ],
+)
+def test_what_is_created_by_a_right_that_ends_is_not_the_creators(  # noqa: PLR0913 — the case and what it reads
+    estate: Any,  # noqa: ANN401 — the GovernedCatalog
+    tmp_path: Path,
+    kind: str,
+    door: str,
+    grantee: str,
+    boxed: tuple[str, str],
+) -> None:
+    """judy creates within the hour she may. An owner's right has no end, so she would keep the object, and the right to
+    share it, after that hour: alice owns it instead, through the namespace above it."""
+    namespace = f"namespace:{estate.uuid('namespace', NAMESPACE, 'alice')}"
+    estate.store.write((estate.person("judy"), "assignee", "role:crew"))
+    relation, on = boxed
+    _boxed(estate, grantee, relation, {"namespace": namespace, "warehouse": ESTATE}[on], granted=LIVE)
+    name, rows = f"{NAMESPACE}$made", {"content": ROWS, "headers": {"Content-Type": ARROW_STREAM_MEDIA_TYPE}}
+    if door == "register":
+        estate.store.write((estate.person("judy"), "modifier", namespace))
+        lance.write_dataset(pa.table({"id": [1]}), str(tmp_path / "raw"), data_storage_version="2.2", enable_stable_row_ids=True)
+    asked = {("namespace", "create"): {"json": {}}, ("table", "create"): rows, ("table", "register"): {"json": {"location": "raw"}}}
+
+    estate.ok(f"/v1/{kind}/{name}/{door}", "judy", **asked[kind, door])
+
+    made = f"{kind}:{estate.uuid(kind, name, 'alice')}"
+    granted_on_it = {(user, held) for user, held, obj in estate.store.tuples() if obj == made}
+    kept = asyncio.run(_holds_after_the_hour(estate, "judy", ("can_grant_owner", "can_grant_reader"), made))
+    assert (granted_on_it, kept) == ({(namespace, "parent")}, [])
+    if kind == "namespace":
+        estate.create_table("judy", f"{name}$t")
 
 
 @pytest.mark.parametrize("door", ["tuples", "simulate"])

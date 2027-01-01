@@ -4,7 +4,8 @@ An unwired client and an OpenFGA outage both raise 503, so neither is ever read 
 """
 
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
+from functools import partial
 from typing import Any
 
 from lance_namespace import (
@@ -33,6 +34,7 @@ from lakehouse.records.trash import TrashRecord
 
 __all__ = [
     "Authorization",
+    "Beside",
     "Right",
     "audit_refusal_of_any",
     "authorization",
@@ -87,21 +89,37 @@ async def check_recording_outage(
         raise
 
 
+class Beside(BaseModel):
+    """A second question about the same object, asked in the call that decides the first."""
+
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
+
+    relation: str
+    #: Used in place of the first question's context; `None` for the same.
+    context: frozendict[str, Any] | None = None
+
+
 async def check_both_recording_outage(
-    client: OpenFgaClient, *, user: str, relations: tuple[str, str], obj: str, context: Mapping[str, Any] | None = None, **recorded: str
+    client: OpenFgaClient, *, user: str, relation: str, beside: Beside, obj: str, context: Mapping[str, Any] | None = None, **recorded: str
 ) -> tuple[bool, bool]:
-    """Whether `user` holds each of `relations` on `obj`, asked in one call. An outage is audited once, under the first.
+    """Whether `user` holds `relation` on `obj`, and the answer to `beside`, asked in one call.
+
+    An outage is audited once, under `relation`.
 
     Raises:
         ServiceUnavailableError: OpenFGA did not answer both.
     """
-    questions = {relation: fga_reads.CheckQuestion(fga_user=fga_ids.user_object(user), relation=relation, obj=obj) for relation in relations}
+    subject = fga_ids.user_object(user)
+    questions = {
+        "asked": fga_reads.CheckQuestion(fga_user=subject, relation=relation, obj=obj),
+        "beside": fga_reads.CheckQuestion(fga_user=subject, relation=beside.relation, obj=obj, context=beside.context),
+    }
     try:
         held = await fga_reads.check_each(client, questions, context=None if context is None else dict(context))
     except ServiceUnavailableError:
-        audit(AuditAction.AUTHZ, AuditOutcome.FAILURE, relation=relations[0], subject=user, **{"resource": obj, **recorded, "reason": "authz_unavailable"})
+        audit(AuditAction.AUTHZ, AuditOutcome.FAILURE, relation=relation, subject=user, **{"resource": obj, **recorded, "reason": "authz_unavailable"})
         raise
-    return held[relations[0]], held[relations[1]]
+    return held["asked"], held["beside"]
 
 
 def _named(obj: str, label: str | None) -> dict[str, str]:
@@ -118,7 +136,7 @@ async def require_audited(
     obj: str,
     label: str | None = None,
     context: Mapping[str, Any] | None = None,
-    beside: str | None = None,
+    beside: Beside | None = None,
     **recorded: str,
 ) -> bool | None:
     """Refuse unless `user` holds `relation` on `obj`, the decision audited.
@@ -131,11 +149,11 @@ async def require_audited(
         label: What the refusal names: a table's or namespace's name, so that it reads the same whether the name holds an
             object or not. The audit record then carries the name too.
         context: As in `check_recording_outage`.
-        beside: A second relation to ask on `obj` in the same call. It decides nothing here, so it is not audited.
+        beside: A second question to ask about `obj` in the same call. It decides nothing here, so it is not audited.
         **recorded: More fields of the audit record.
 
     Returns:
-        Whether `user` holds `beside`; `None` when it was not asked.
+        The answer to `beside`; `None` when it was not asked.
 
     Raises:
         PermissionDeniedError: The caller does not hold the relation.
@@ -146,7 +164,7 @@ async def require_audited(
     if beside is None:
         allowed = await check_recording_outage(client, user=user, relation=relation, obj=obj, context=context, **fields)
     else:
-        allowed, held_beside = await check_both_recording_outage(client, user=user, relations=(relation, beside), obj=obj, context=context, **fields)
+        allowed, held_beside = await check_both_recording_outage(client, user=user, relation=relation, beside=beside, obj=obj, context=context, **fields)
     audit(AuditAction.AUTHZ, AuditOutcome.ALLOW if allowed else AuditOutcome.DENY, relation=relation, subject=user, resource=obj, **fields)
     if not allowed:
         log.info("access_denied", extra={"relation": relation, "object": obj})
@@ -187,12 +205,13 @@ async def require_rung(
         client: The OpenFGA client.
         resolver: The request's name resolver.
         user: The caller's subject.
-        rung: The relation, and the object or the name it is asked on.
+        rung: The relation, and the object or the name it is asked on. For one that makes an owner, whether `user` holds it
+            without a time limit is asked in the same call and left on `resolver` (`Resolver.may_create_for_good`).
         context: As in `check_recording_outage`. Not used for a name in the trash.
         absent_succeeds: Whether the endpoint answers a not found with success. One raised for a name that holds no object
             is then no refusal, and is not audited; one that hides an object the caller may not act on is.
         beside: A second relation the endpoint will need on the same object, asked in the same call and its answer left on
-            `resolver` (`Resolver.answered`). Not asked for a name in the trash.
+            `resolver` (`Resolver.answered`). Not asked for a name in the trash, nor for a rung that makes an owner.
         **recorded: More fields of the audit record.
 
     Raises:
@@ -230,14 +249,27 @@ async def require_rung(
     try:
         if obj is None:
             raise refusal_of_absent(user=user, relation=rung.relation, label=label, **recorded)
-        resolver.keep_answer(
-            beside, obj, await require_audited(client, user=user, relation=rung.relation, obj=obj, label=label, context=context, beside=beside, **recorded)
+        await _ask_and_keep(
+            partial(require_audited, client, user=user, relation=rung.relation, obj=obj, label=label, context=context, **recorded),
+            resolver,
+            rung=rung,
+            obj=obj,
+            beside=beside,
         )
     except PermissionDeniedError:
         if not isinstance(rung.on, str):
             await refuse_as_absent(client, resolver, user=user, named=rung.on, asked=[] if obj is None else [obj])
         raise
     return obj
+
+
+async def _ask_and_keep(ask: Callable[..., Awaitable[bool | None]], resolver: Resolver, *, rung: write_judge.Rung, obj: str, beside: str | None) -> None:
+    """Ask `rung`, and leave on `resolver` the answer to what was asked beside it."""
+    if rung.makes_owner:
+        held = await ask(beside=Beside(relation=rung.relation, context=fga_reads.PAST_EVERY_BOX))
+        resolver.keep_create_right(for_good=held is True)
+    else:
+        resolver.keep_answer(beside, obj, await ask(beside=None if beside is None else Beside(relation=beside)))
 
 
 async def require_trashed(
@@ -387,7 +419,7 @@ class Authorization(BaseModel):
 
     async def require(self, relation: str, obj: str, *, label: str | None = None, **recorded: str) -> None:
         """Refuse as `require_audited` does unless the subject holds `relation` on `obj`."""
-        await require_audited(self.client, user=self.subject, relation=relation, obj=obj, label=label, context=None, **recorded)
+        await require_audited(self.client, user=self.subject, relation=relation, obj=obj, label=label, context=None, beside=None, **recorded)
 
     async def batch_check(self, relation: str, objects: Sequence[str], *, lists: fga_reads.SightLists | None = None) -> dict[str, bool]:
         """Whether the subject holds `relation` on each of `objects`; `lists` is `fga_reads.check_each`'s."""

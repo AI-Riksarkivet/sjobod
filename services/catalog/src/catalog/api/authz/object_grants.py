@@ -116,6 +116,22 @@ async def seed_project_admin(
     return True
 
 
+def _owner_of_what_is_created(caller: Caller, resolver: Resolver) -> str | None:
+    """The subject to make owner of what `caller` creates, or `None` where only the owners above it are to own it.
+
+    Security: an owner's right has no end. A machine never owns what it creates, or it would keep drop and grant rights on
+    every table it ever wrote. A person whose right to create has a time limit does not either, or they would keep the
+    object, and could share it, once that right has ended. The type tells a machine, because a subject's name proves
+    nothing.
+
+    Raises:
+        InternalError: A person's request asked for no right to create.
+    """
+    if isinstance(caller, ServicePrincipal) or not resolver.may_create_for_good():
+        return None
+    return caller.subject
+
+
 async def seed_ownership(
     context: AuthzContext,
     *,
@@ -124,22 +140,20 @@ async def seed_ownership(
     segments: list[str],
     uuid: str,
 ) -> None:
-    """Make the caller owner of the table `uuid` and link it to its parent.
+    """Link the table `uuid` to its parent, and make the caller its owner where `_owner_of_what_is_created` says so.
 
-    Call it only for a table this request creates. On a table it merely found, it would hand another caller's table to
-    this one. Does nothing when OpenFGA is off or the caller is not authenticated.
+    Call it only for a table this request creates, once the right to create it was asked with `resolver`. On a table it
+    merely found, it would hand another caller's table to this one. Does nothing when OpenFGA is off or the caller is not
+    authenticated.
 
     Raises:
         ServiceUnavailableError: OpenFGA is on but not connected, or did not answer.
     """
     if context.token is None or (client := wired(context.settings, context.client)) is None:
         return
-    # Security: a machine never owns what it creates, or it would keep drop and grant rights on every table it ever wrote.
-    # The project's admin owns the table through its parent. The type tells a machine, because a subject's name proves
-    # nothing.
     await fga_writes.grant_on_create(  # noqa: TID251
         client,
-        owner=None if isinstance(context.token, ServicePrincipal) else context.token.subject,
+        owner=_owner_of_what_is_created(context.token, resolver),
         obj=owned_object(resource, uuid),
         actor=context.token.subject,
         origin="create",
@@ -162,16 +176,16 @@ async def seed_before_write(context: AuthzContext, *, resolver: Resolver, segmen
 async def seed_namespace_before_write(context: AuthzContext, *, resolver: Resolver, segments: list[str], uuid: str) -> None:
     """Write the grants of a namespace that is about to be written, and take them back if that fails.
 
-    A namespace without them would be invisible to its creator and to the project's admin, while its name stayed taken. A
-    machine becomes no owner. The `child` edge waits for `name_namespace_child`: it gives sight of the parent, so it must
-    not exist for a namespace that was never written.
+    A namespace without them would be invisible to its creator and to the project's admin, while its name stayed taken.
+    Who becomes its owner is as in `seed_ownership`. The `child` edge waits for `name_namespace_child`: it gives sight of
+    the parent, so it must not exist for a namespace that was never written.
     """
     if context.token is None or (client := wired(context.settings, context.client)) is None:
         return
     try:
         await fga_writes.grant_before_arrival(  # noqa: TID251
             client,
-            owner=None if isinstance(context.token, ServicePrincipal) else context.token.subject,
+            owner=_owner_of_what_is_created(context.token, resolver),
             obj=fga_ids.namespace_object(uuid),
             actor=context.token.subject,
             origin="create",

@@ -19,7 +19,9 @@ The ladder is **owner > modifier > writer > reader > describer**. Each rung hold
 
 Beside it, a warehouse and a namespace have a **`creator`** rung, which every writer holds. A creator creates tables and namespaces
 there and beneath, and sees those containers. The rung alone reads, writes and shows no table. The catalog makes a person the owner
-of what they create; a machine owns nothing it creates, and the project's admins own it through the parent.
+of what they create when they hold the right they created it by without a time limit. Ownership has no end, so a person whose right
+ends, by their own grant or a role's, does not become the owner: they have on the new object what that right gives them through the
+parent, for as long as it lasts. A machine owns nothing it creates. In both cases the parent's owners own it.
 
 Registering existing storage is not creating: the files may lie anywhere in the warehouse's bucket, so a right on one namespace does
 not cover them. `RegisterTable` asks `can_register_table` twice: on the parent, which its `modifier` holds, and on the warehouse,

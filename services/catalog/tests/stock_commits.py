@@ -2,7 +2,7 @@
 
 import struct
 import uuid
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -66,8 +66,12 @@ def serve_catalog(served: Served, env: dict[str, str], monkeypatch: pytest.Monke
     async def check(_client: object, **_kw: object) -> bool:
         return True
 
+    async def check_each(_client: object, questions: Mapping[str, fga_reads.CheckQuestion], **_kw: object) -> dict[str, bool]:
+        return dict.fromkeys(questions, True)
+
     if served.fga is None:
         monkeypatch.setattr(fga_reads, "check", check)
+        monkeypatch.setattr(fga_reads, "check_each", check_each)
         monkeypatch.setattr(fga_writes, "grant_on_create", AsyncMock())
         monkeypatch.setattr(fga_writes, "grant_before_arrival", AsyncMock())
         monkeypatch.setattr(fga_writes, "name_child", AsyncMock())

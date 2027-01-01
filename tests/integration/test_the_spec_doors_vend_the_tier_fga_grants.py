@@ -6,7 +6,7 @@ credential is given, because the store would accept writes the catalog refuses.
 """
 
 import logging
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -68,7 +68,11 @@ def _grants(monkeypatch: pytest.MonkeyPatch, relations: set[str]) -> None:
     async def check(_client: object, *, relation: str, **_kw: object) -> bool:
         return relation in relations or relation == "can_create_table"
 
+    async def check_each(client: object, questions: Mapping[str, fga_reads.CheckQuestion], **_kw: object) -> dict[str, bool]:
+        return {key: await check(client, relation=question.relation) for key, question in questions.items()}
+
     monkeypatch.setattr(fga_reads, "check", check)
+    monkeypatch.setattr(fga_reads, "check_each", check_each)
     monkeypatch.setattr(fga_writes, "grant_on_create", AsyncMock())
     monkeypatch.setattr(fga_writes, "grant_before_arrival", AsyncMock())
     monkeypatch.setattr(fga_writes, "name_child", AsyncMock())

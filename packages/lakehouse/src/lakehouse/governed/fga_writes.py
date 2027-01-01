@@ -158,8 +158,9 @@ async def grant_on_create(
 
     Args:
         client: The OpenFGA client.
-        owner: The principal who becomes the owner. Pass `None` for a service, which would otherwise keep the right to
-            drop and share everything it creates. The object's parents still give it owners.
+        owner: The principal who becomes the owner. Pass `None` for a service, or for a person whose right to create has a
+            time limit: either would otherwise keep the right to drop and share what it creates. The object's parents still
+            give it owners.
         obj: The object in OpenFGA, which for a table or a namespace has its uuid.
         actor: The principal for the audit.
         origin: The reason for the audit.

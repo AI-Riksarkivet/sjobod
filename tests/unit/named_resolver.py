@@ -48,6 +48,7 @@ class NamedResolver(Resolver):
         self._admitted_trash: dict[tuple[str, tuple[str, ...]], list[TrashRecord]] = {}
         self._settled: dict[str, TableRow] = {}
         self._answers: dict[tuple[str, str], bool] = {}
+        self._create_rights: list[bool] = []
 
     @property
     @override

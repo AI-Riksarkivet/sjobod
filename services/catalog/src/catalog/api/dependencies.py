@@ -318,6 +318,7 @@ class Resolver:
         self._trashed: dict[tuple[str, tuple[str, ...]], list[TrashRecord]] = {}
         self._admitted: dict[tuple[str, tuple[str, ...]], list[TrashRecord]] = {}
         self._answers: dict[tuple[str, str], bool] = {}
+        self._create_rights: list[bool] = []
 
     @property
     def request(self) -> Request:
@@ -540,6 +541,20 @@ class Resolver:
     def answered(self, relation: str, obj: str) -> bool | None:
         """Whether the caller holds `relation` on `obj`; `None` when this request did not ask it beside another."""
         return self._answers.get((relation, obj))
+
+    def keep_create_right(self, *, for_good: bool) -> None:
+        """Keep whether the caller holds a right this request creates by without a time limit."""
+        self._create_rights.append(for_good)
+
+    def may_create_for_good(self) -> bool:
+        """Whether the caller holds every right this request creates by without a time limit.
+
+        Raises:
+            InternalError: No such right was asked.
+        """
+        if not self._create_rights:
+            raise InternalError("an object is made with no right to create it asked")
+        return all(self._create_rights)
 
     def admit_trashed(self, kind: TrashKind, segments: list[str], records: list[TrashRecord]) -> None:
         """Record which objects in the trash the caller was authorized to act on."""

@@ -65,10 +65,10 @@ async def create_namespace(
 ) -> CreateNamespaceResponse:
     """Create a namespace.
 
-    Requires `can_create_namespace` on the warehouse or namespace it is created in; the caller becomes its owner. `mode`
-    says what happens when the namespace exists: `Create`, the default, is refused with 409, `ExistOk` keeps it unchanged
-    and grants the caller nothing, and `Overwrite`, which needs `can_delete` on the namespace, drops it when it is empty and
-    creates a new one.
+    Requires `can_create_namespace` on the warehouse or namespace it is created in. A person who holds that without a time
+    limit becomes its owner; otherwise the owners above it own it. `mode` says what happens when the namespace exists:
+    `Create`, the default, is refused with 409, `ExistOk` keeps it unchanged and grants the caller nothing, and `Overwrite`,
+    which needs `can_delete` on the namespace, drops it when it is empty and creates a new one.
 
     The property `sjobod.requires_run` set to `true` makes every write that adds data beneath the namespace name its run. Only
     an administrator of the project may declare it, only when the namespace is created, or remove it with an `Overwrite`.
@@ -101,8 +101,8 @@ async def create_namespace(
     await converge.intend([created_event.evidence], CreateNamespaceResponse(properties=req.properties))
     # Filed before the grants: the grant repair deletes grants on a uuid no namespace holds unless a create has filed it.
     async with announcer.announcing(door="create_namespace", target=fga_ids.namespace_object(minted), announcements=[created_event]) as filing:
-        # Granted before the namespace exists, so none ever stands without an owner. The grants name the uuid minted here, so
-        # they give nothing on a namespace that already holds the name.
+        # Granted before the namespace exists, so none ever stands without its grants. They name the uuid minted here, so they
+        # give nothing on a namespace that already holds the name.
         await object_grants.seed_namespace_before_write(context, resolver=resolver, segments=segments, uuid=minted)
         created = await _create_in_its_mode(create, req, create_mode)
         response = created.response

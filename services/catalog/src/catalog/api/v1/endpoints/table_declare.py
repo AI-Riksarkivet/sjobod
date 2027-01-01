@@ -59,10 +59,11 @@ async def declare_table(
 ) -> DeclareTableResponse:
     """Reserve a name and a storage location for a table that has no data yet.
 
-    Requires `can_create_table` on the namespace; the caller becomes the table's owner. The catalog chooses the location and
-    answers it, with storage credentials to write the table there unless `vend_credentials` is false. Where the catalog
-    gives out credentials, `storage_options` name the store in every answer and hold a key only when one is vended. The
-    table exists once its first version is committed.
+    Requires `can_create_table` on the namespace. A person who holds that without a time limit becomes the table's owner;
+    otherwise the namespace's owners own it. The catalog chooses the location and answers it, with storage credentials to
+    write the table there unless `vend_credentials` is false. Where the catalog gives out credentials, `storage_options`
+    name the store in every answer and hold a key only when one is vended. The table exists once its first version is
+    committed.
 
     Send an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with
     the first response, without its `storage_options`. The key is refused with 400 for any other request.
@@ -81,7 +82,7 @@ async def declare_table(
     req = body or DeclareTableRequest()
     req.id = reconcile_body_id(segments, req.id)
     canonical = fga_ids.canonical_object_id(segments)
-    # The database row comes first, then the grants, then the table itself, so no table stands without an owner. The row
+    # The database row comes first, then the grants, then the table itself, so no table stands without its grants. The row
     # owes the create until this request is done, and the catalog settles one that stopped.
     table_uuid = str(uuid4())
     named = NameResolves(segments=segments, uuid=table_uuid)

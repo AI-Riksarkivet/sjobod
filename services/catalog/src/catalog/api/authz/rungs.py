@@ -346,12 +346,12 @@ def create_parent_rung(resource: str, id_segments: list[str], *, suffix: str) ->
     if len(id_segments) < 2:
         return None
     relation = REGISTER_RELATION if resource == "table" and suffix == "register" else _CREATE_RELATIONS.get(resource, "can_create_table")
-    return write_judge.Rung(relation=relation, on=write_judge.Named(kind="namespace", segments=tuple(id_segments[:-1])))
+    return write_judge.Rung(relation=relation, on=write_judge.Named(kind="namespace", segments=tuple(id_segments[:-1])), makes_owner=True)
 
 
 def register_warehouse_rung(id_segments: list[str]) -> write_judge.Rung:
     """What a register asks on its warehouse, beside `create_parent_rung`: the files may lie anywhere in its bucket."""
-    return write_judge.Rung(relation=REGISTER_RELATION, on=fga_ids.warehouse_object(id_segments[0]))
+    return write_judge.Rung(relation=REGISTER_RELATION, on=fga_ids.warehouse_object(id_segments[0]), makes_owner=True)
 
 
 TRANSACTION_SUFFIXES: Final = frozenset({"describe", "alter"})

@@ -282,7 +282,7 @@ A registration at a location a table's row holds, whatever step that row owes, a
 ## Registering bytes written elsewhere
 
 `register_table` is the door for bytes written outside the catalog's own doors. It turns written bytes into a `table:`
-object, seeds ownership tuples (it asks `can_register_table` on the parent, the modifier's, above a create's
+object, seeds its `parent` edge and, for a person who holds both rights it asks without a time limit, `owner` (it asks `can_register_table` on the parent, the modifier's, above a create's
 `can_create_table`, and then on the warehouse, whose `registrar` or modifier holds it, because the files may lie
 anywhere in its bucket: `rungs.register_warehouse_rung`, `Write.also`), and every governed path (protection, trash,
 credential vending, the FGA doors) keys off that object. It needs no warehouse, so it works in the reserved bucket.

@@ -3808,10 +3808,10 @@ export interface paths {
          * Create Namespace
          * @description Create a namespace.
          *
-         *     Requires `can_create_namespace` on the warehouse or namespace it is created in; the caller becomes its owner. `mode`
-         *     says what happens when the namespace exists: `Create`, the default, is refused with 409, `ExistOk` keeps it unchanged
-         *     and grants the caller nothing, and `Overwrite`, which needs `can_delete` on the namespace, drops it when it is empty and
-         *     creates a new one.
+         *     Requires `can_create_namespace` on the warehouse or namespace it is created in. A person who holds that without a time
+         *     limit becomes its owner; otherwise the owners above it own it. `mode` says what happens when the namespace exists:
+         *     `Create`, the default, is refused with 409, `ExistOk` keeps it unchanged and grants the caller nothing, and `Overwrite`,
+         *     which needs `can_delete` on the namespace, drops it when it is empty and creates a new one.
          *
          *     The property `sjobod.requires_run` set to `true` makes every write that adds data beneath the namespace name its run. Only
          *     an administrator of the project may declare it, only when the namespace is created, or remove it with an `Overwrite`.
@@ -4243,10 +4243,11 @@ export interface paths {
          * Create Table
          * @description Create a table from the rows of an Arrow IPC stream.
          *
-         *     Requires `can_create_table` on the namespace; the caller becomes the table's owner. `mode` says what happens when the
-         *     table exists: `Create`, the default, is refused with 409, `ExistOk` keeps it unchanged, and `Overwrite`, which needs
-         *     `can_drop` on the table, replaces its rows and schema in a new version, keeping its grants and earlier versions. A
-         *     protected table can be overwritten, since protection only stops a drop. `properties` is a JSON object of strings.
+         *     Requires `can_create_table` on the namespace. A person who holds that without a time limit becomes the table's owner;
+         *     otherwise the namespace's owners own it. `mode` says what happens when the table exists: `Create`, the default, is
+         *     refused with 409, `ExistOk` keeps it unchanged, and `Overwrite`, which needs `can_drop` on the table, replaces its rows
+         *     and schema in a new version, keeping its grants and earlier versions. A protected table can be overwritten, since
+         *     protection only stops a drop. `properties` is a JSON object of strings.
          *
          *     `data_base`, which may be repeated, spreads the table's files over other buckets, and `external_blob_base` names one
          *     location its blob columns may point into. The catalog must have approved each.
@@ -4326,10 +4327,11 @@ export interface paths {
          * Declare Table
          * @description Reserve a name and a storage location for a table that has no data yet.
          *
-         *     Requires `can_create_table` on the namespace; the caller becomes the table's owner. The catalog chooses the location and
-         *     answers it, with storage credentials to write the table there unless `vend_credentials` is false. Where the catalog
-         *     gives out credentials, `storage_options` name the store in every answer and hold a key only when one is vended. The
-         *     table exists once its first version is committed.
+         *     Requires `can_create_table` on the namespace. A person who holds that without a time limit becomes the table's owner;
+         *     otherwise the namespace's owners own it. The catalog chooses the location and answers it, with storage credentials to
+         *     write the table there unless `vend_credentials` is false. Where the catalog gives out credentials, `storage_options`
+         *     name the store in every answer and hold a key only when one is vended. The table exists once its first version is
+         *     committed.
          *
          *     Send an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with
          *     the first response, without its `storage_options`. The key is refused with 400 for any other request.
@@ -4729,10 +4731,10 @@ export interface paths {
          * @description Register a table that already exists in storage under a name.
          *
          *     Requires `can_register_table` on the namespace, which a `modifier` holds, and on its warehouse, which a `registrar` or
-         *     a `modifier` of the warehouse holds, since the files may lie anywhere in its bucket. The caller becomes the table's
-         *     owner. `location` is a path relative to the storage root of the namespace. The data stays where it is, and from then
-         *     on belongs to this table alone. A shallow clone may be registered by a caller who may read and tag each table it was
-         *     cloned from.
+         *     a `modifier` of the warehouse holds, since the files may lie anywhere in its bucket. A person who holds both without a
+         *     time limit becomes the table's owner; otherwise the namespace's owners own it. `location` is a path relative to the
+         *     storage root of the namespace. The data stays where it is, and from then on belongs to this table alone. A shallow
+         *     clone may be registered by a caller who may read and tag each table it was cloned from.
          *
          *     Send an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with
          *     the first response. The key is refused with 400 for any other request.

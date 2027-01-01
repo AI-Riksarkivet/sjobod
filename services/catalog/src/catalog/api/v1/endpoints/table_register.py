@@ -72,10 +72,10 @@ async def register_table(
     """Register a table that already exists in storage under a name.
 
     Requires `can_register_table` on the namespace, which a `modifier` holds, and on its warehouse, which a `registrar` or
-    a `modifier` of the warehouse holds, since the files may lie anywhere in its bucket. The caller becomes the table's
-    owner. `location` is a path relative to the storage root of the namespace. The data stays where it is, and from then
-    on belongs to this table alone. A shallow clone may be registered by a caller who may read and tag each table it was
-    cloned from.
+    a `modifier` of the warehouse holds, since the files may lie anywhere in its bucket. A person who holds both without a
+    time limit becomes the table's owner; otherwise the namespace's owners own it. `location` is a path relative to the
+    storage root of the namespace. The data stays where it is, and from then on belongs to this table alone. A shallow
+    clone may be registered by a caller who may read and tag each table it was cloned from.
 
     Send an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with
     the first response. The key is refused with 400 for any other request.

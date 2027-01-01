@@ -60,6 +60,8 @@ class Rung(BaseModel):
 
     relation: str
     on: Named | str
+    #: Whether a person becomes the owner of what they make by it. It is then also asked without a time limit.
+    makes_owner: bool = False
 
 
 class Write(BaseModel):
