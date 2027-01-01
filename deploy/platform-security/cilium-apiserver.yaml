@@ -1,0 +1,43 @@
+# The pods that call the Kubernetes API: the chart's own list, and the operator, which its chart's `networkPolicy` admits
+# by address alone. Give the port your API server listens on: Cilium judges a connection after the Service's port, 443, has
+# become that one.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: sjobod-to-the-api-server
+  namespace: default
+spec:
+  endpointSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: In
+        values: [catalog, catalog-rows, issuer-mirror, openbao, bus-signer]
+  # This only adds a permission. What is denied stays the chart's decision.
+  enableDefaultDeny:
+    ingress: false
+    egress: false
+  egress:
+    - toEntities: [kube-apiserver]
+      toPorts:
+        - ports:
+            - port: "6443"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: sjobod-operator-to-the-api-server
+  namespace: default
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: sjobod-operator
+  enableDefaultDeny:
+    ingress: false
+    egress: false
+  egress:
+    - toEntities: [kube-apiserver]
+      toPorts:
+        - ports:
+            - port: "6443"
+              protocol: TCP

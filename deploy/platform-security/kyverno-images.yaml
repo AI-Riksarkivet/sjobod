@@ -1,0 +1,46 @@
+# An image under Sjöbod's name runs only when Sjöbod's release workflow signed it. Other images are not judged.
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: sjobod-released-images
+spec:
+  validationActions: [Deny]
+  failurePolicy: Fail
+  webhookConfiguration:
+    timeoutSeconds: 30
+  # A pull secret in Kyverno's namespace, for images nobody can read anonymously. Without one the registry is read anonymously.
+  credentials:
+    secrets: [sjobod-registry]
+  # Kyverno does not add `pods/ephemeralcontainers` by itself, and `kubectl debug` starts an image through it.
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, pods/ephemeralcontainers]
+  matchConditions:
+    - name: only-namespace-default
+      expression: "request.namespace == 'default'"
+  matchImageReferences:
+    - glob: "ghcr.io/ai-riksarkivet/lance-rest-catalog*"
+    - glob: "ghcr.io/ai-riksarkivet/web-console*"
+    - glob: "ghcr.io/ai-riksarkivet/lance-operator*"
+  attestors:
+    - name: release
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              subjectRegExp: '^https://github\.com/AI-Riksarkivet/sjobod/\.github/workflows/release\.yml@refs/tags/lakehouse-v.+$'
+        ctlog:
+          url: https://rekor.sigstore.dev
+  validations:
+    - expression: >-
+        images.containers.map(image, verifyImageSignatures(image, [attestors.release])).all(count, count > 0)
+      message: "an image under Sjöbod's name is not signed by Sjöbod's release workflow"
+    - expression: >-
+        images.initContainers.map(image, verifyImageSignatures(image, [attestors.release])).all(count, count > 0)
+      message: "an image under Sjöbod's name is not signed by Sjöbod's release workflow"
+    - expression: >-
+        images.ephemeralContainers.map(image, verifyImageSignatures(image, [attestors.release])).all(count, count > 0)
+      message: "an image under Sjöbod's name is not signed by Sjöbod's release workflow"

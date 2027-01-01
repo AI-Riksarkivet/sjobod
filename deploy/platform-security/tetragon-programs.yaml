@@ -1,0 +1,23 @@
+# Reports every program started in the pods of Sjöbod's own services and of OpenFGA, and has no selector, so it stops
+# nothing. Without Tetragon's runtime hooks it takes effect a moment after a container starts, and the container's first
+# programs are in Tetragon's own process_exec events alone. Read docs/OPERATORS.md § 11 before you turn the hooks on. It
+# reads one raw tracepoint: a probe on a function's return can crash Linux 6.14 and later (cilium/tetragon#6347).
+# Format: https://tetragon.io/docs/concepts/tracing-policy/hooks/#raw-tracepoints
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicyNamespaced
+metadata:
+  name: sjobod-programs
+  namespace: default
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [sjobod, lance-ns, sjobod-operator, openfga]
+  tracepoints:
+    - subsystem: sched
+      event: sched_process_exec
+      raw: true
+      args:
+        - index: 2
+          type: linux_binprm

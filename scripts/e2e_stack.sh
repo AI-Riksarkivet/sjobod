@@ -9,6 +9,8 @@
 #   PUBLISHED_CHARTS    the registry that release's charts are in, read only with PUBLISHED_VERSION
 #   E2E_SESSIONS        `all` (default: lane, then phase1), `lane`, `phase1` or `cleanup`
 #   E2E_CHAOS           `0` leaves the drills out of the phase1 session
+#   E2E_EXTRA_VALUES    values files for the release, separated by spaces, read beside the lane's own
+#   E2E_TESTS           test files, separated by spaces, run in place of the sessions
 #   CI                  `true` deletes the cluster when the run ends
 #   KEEP_STACK          `1` keeps the cluster where CI is `true`; elsewhere it is always kept
 set -euo pipefail
@@ -136,6 +138,8 @@ HELM_SET+=(
 HELM_SET+=(--set-string openbao.identity.tokenTtl=2m)
 # Each test that waits for the pass after a table's commits waits this hold out, five minutes at the chart's default.
 HELM_SET+=(--set maintenance.queue.commitPassDelaySeconds=20)
+
+for values in ${E2E_EXTRA_VALUES:-}; do HELM_SET+=(-f "$values"); done
 
 # Every image the render names must be loaded onto the node: `image.localImages=true` renders a bare `<component>:dev`,
 # which no registry holds. Each line is the image and its dockerfile stem.
@@ -411,6 +415,11 @@ case "$SESSIONS" in
   *) echo "!! E2E_SESSIONS is '$SESSIONS': all, lane, phase1 or cleanup"; exit 2 ;;
 esac
 runs() { [ "$SESSIONS" = all ] || [ "$SESSIONS" = "$1" ]; }
+if [ -n "${E2E_TESTS:-}" ]; then
+  SESSIONS="$E2E_TESTS"
+  read -ra tests <<<"$E2E_TESTS"
+  "${PYTEST[@]}" "${tests[@]}" || failed+=("the chosen tests")
+fi
 
 # Every module without one of these markers runs here, so a new module needs no edit:
 #   phase1               the next session

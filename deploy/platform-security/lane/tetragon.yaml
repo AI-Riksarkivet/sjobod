@@ -1,0 +1,18 @@
+tetragon:
+  # kind-config.yaml mounts the host's /proc here.
+  hostProcPath: /procHost
+  # The agent sees every process of the computer. The file holds those of Sjöbod's namespace.
+  exportAllowList: |-
+    {"namespace":["default"],"event_set":["PROCESS_EXEC","PROCESS_TRACEPOINT"]}
+  exportDenyList: ""
+  # Large enough that no record of a run is rotated away.
+  exportFileMaxSizeMB: 100
+# The checks read the file, so nothing copies it to the pod's log.
+export:
+  mode: ""
+# Tetragon 1.8.0's hooks cannot work on kind. The hook sends the cgroup path that the node's container runtime knows, and the
+# agent looks for it under the computer's own cgroup root (`HostCgroupPath` in Tetragon's pkg/rthooks/args.go), where kind's
+# node sits deeper: /system.slice/docker-<id>.scope/kubelet.slice/…. The agent then answers with an error, and the hook stops
+# every container outside kube-system.
+rthooks:
+  enabled: false

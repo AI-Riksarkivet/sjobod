@@ -1,0 +1,68 @@
+name: Platform security
+
+# Sjöbod under the tools a platform guards its cluster with: Cilium, Kyverno and Tetragon (deploy/platform-security/README.md).
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 5 * * 1'
+
+concurrency:
+  group: platform-security-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  # A check has Kyverno read a released image and its signature.
+  packages: read
+
+jobs:
+  platform-security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The kernel, and room on the disk
+        run: |
+          uname -a
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc
+          df -h / | tail -1
+          free -h
+      - uses: ./.github/actions/dagger
+        with:
+          tools: fga,helm,jq,kind,kubectl,uv
+      - name: Sync dependencies (Linux-only lockfile)
+        run: uv sync --frozen --all-packages --all-groups
+
+      - name: A kind cluster on Cilium
+        timeout-minutes: 15
+        run: bash scripts/platform_security_lane.sh cluster
+      - name: Kyverno and its policies
+        timeout-minutes: 15
+        run: bash scripts/platform_security_lane.sh kyverno
+      - name: Tetragon and its policy
+        timeout-minutes: 10
+        run: bash scripts/platform_security_lane.sh tetragon
+      - name: Sjöbod, and its live tests
+        timeout-minutes: 50
+        run: bash scripts/platform_security_lane.sh lane
+      # After a red test too: what was caught is worth knowing either way.
+      - name: What must work, and what must be caught
+        if: success() || failure()
+        timeout-minutes: 15
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash scripts/platform_security_lane.sh checks
+      - name: What the cluster says of itself
+        if: always()
+        timeout-minutes: 5
+        run: bash scripts/platform_security_lane.sh evidence
+      - name: Upload the evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: platform-security
+          path: ${{ runner.temp }}/platform-security/
+          if-no-files-found: ignore
+          retention-days: 30

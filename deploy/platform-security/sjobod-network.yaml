@@ -1,0 +1,39 @@
+# Values for the Sjöbod chart under Cilium. Under another network plugin, `apiServerEgress` admits the API server by itself.
+networkPolicy:
+  enabled: true
+  # The addresses of your API servers. The chart refuses an empty list, and by Cilium's default an ipBlock never matches a
+  # node, so there cilium-apiserver.yaml is what admits them.
+  apiServerEgress:
+    - to:
+        - ipBlock:
+            cidr: API_SERVER_IP/32
+      ports:
+        - protocol: TCP
+          port: 6443
+  openbaoExtraFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: external-secrets
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: external-secrets
+  openfgaMetricsFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: observability
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/component: otel-collector
+observability:
+  export:
+    egress:
+      - to:
+          - namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: observability
+            podSelector:
+              matchLabels:
+                app.kubernetes.io/component: otel-collector
+        ports:
+          - protocol: TCP
+            port: 4318

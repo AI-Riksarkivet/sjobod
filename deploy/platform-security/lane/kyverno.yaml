@@ -1,0 +1,11 @@
+# Kyverno's admission alone, since the runner has 4 CPUs. Exceptions are off by default, and are taken from this namespace only.
+features:
+  policyExceptions:
+    enabled: true
+    namespace: kyverno
+backgroundController:
+  enabled: false
+cleanupController:
+  enabled: false
+reportsController:
+  enabled: false

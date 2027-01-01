@@ -1161,8 +1161,12 @@ it writes the role; a consumer reads `static-creds` again when a login is refuse
 Kyverno, Cilium and Tetragon, or tools like them, are the platform's. Sjöbod installs none and
 needs none to run. This is what each finds here, and what it must be told.
 
-None of the three has been run against Sjöbod. What the charts render is tested, and the production overlay's network
-policies are checked as a render; on your cluster, prove them with the probe in step 7 of
+`.github/workflows/platform-security.yml` runs the development install under all three once a week: on one node, with the
+development stand-ins for the platform's services. It checks that Sjöbod works there, that the network policies and the
+admission rules below refuse what they should, and that Tetragon reports what starts. Tetragon only reports: nothing is
+stopped. Not proven yet is the signature rule on Sjöbod's own released images, which waits for the next release; until then it
+is tried on other projects' images. Nor does it prove Tetragon's runtime hooks (below), which cannot work on its kind cluster.
+`deploy/platform-security/` holds the files, to copy. On your cluster, prove the network policies with the probe in step 7 of
 [the production install](runbooks/RUNBOOK-prod-install.md).
 
 ### Admission (Kyverno)
@@ -1173,7 +1177,8 @@ read-only root filesystem. That includes the OpenFGA the product chart can run (
 
 **Signed images.** A release signs its images and charts as the release workflow, with no signing key to hand out
 ([Releases](architecture/deployment.md#releases)). In an
-[`ImageValidatingPolicy`](https://kyverno.io/docs/policy-types/image-validating-policy/) the signer is a keyless identity:
+[`ImageValidatingPolicy`](https://kyverno.io/docs/policy-types/image-validating-policy/) (`policies.kyverno.io/v1`) the
+signer is a keyless identity:
 
 ```yaml
 attestors:
@@ -1188,6 +1193,11 @@ attestors:
 Match the images of Sjöbod's release alone, since the platform's others are signed by somebody else or not at all. The
 released charts name their images by digest already. Images you build yourself carry no such signature.
 
+**Debug containers.** `kubectl debug` adds a container to a running pod through `pods/ephemeralcontainers`, and Kyverno does not
+look there for a policy that matches `pods` alone. The image rule in `deploy/platform-security/` names both. Kyverno's own
+`kyverno-policies` chart (3.10.0) matches `pods` alone, so its `restricted` level does not judge a debug container: say with
+RBAC who may `patch` `pods/ephemeralcontainers`, or enforce the level with Kubernetes' own Pod Security Admission too.
+
 ### Network (Cilium)
 
 `networkPolicy.enabled` renders standard Kubernetes NetworkPolicies: everything is denied, and each pod is admitted what it
@@ -1196,7 +1206,11 @@ needs. Cilium [enforces those](https://docs.cilium.io/en/stable/network/kubernet
 - An `ipBlock` rule does not match a pod or a node by default. For a platform service inside the cluster, give its `egress`
   value a `namespaceSelector` and a `podSelector`.
 - The Kubernetes API server is matched by address only where Cilium's `policyCIDRMatchMode` includes `nodes`. Without it,
-  add a `CiliumNetworkPolicy` with `toEntities: [kube-apiserver]` for the pods that call the API.
+  add a `CiliumNetworkPolicy` with `toEntities: [kube-apiserver]`, limited to the port the API server listens on, for the
+  pods that call the API.
+
+A client outside the cluster that reads tables with a vended credential opens the store itself, so the platform must admit it
+at the store: no rule of Sjöbod's does.
 
 Encryption between pods is the platform's too
 ([Encryption between pods](architecture/deployment.md#prerequisites-in-production-encryption-between-pods)).
@@ -1208,9 +1222,20 @@ few, so another one is worth an alert:
 
 | Pod | Programs |
 |---|---|
-| The catalog, maintenance | `tini`, then Python, the telemetry launcher included. Before a pod stops, `sh -c "sleep …"` |
+| The catalog, maintenance, the issuer mirror | `tini`, then Python, the telemetry launcher included. Before a pod stops, `sh -c "sleep …"` |
 | The console | `tini`, then `bun`. Before a pod stops, `bun` once more |
 | The operator | `/operator` |
+| OpenFGA, where the product chart runs it | `/openfga` |
+
+Tetragon's own process events show all of these. A policy limited to a namespace or to labels takes effect a moment after a
+container starts, and misses its first programs, unless Tetragon is installed with its
+[runtime hooks](https://tetragon.io/docs/concepts/runtime-hooks/) (`rthooks.enabled`, off by default).
+
+**The hooks fail closed.** Once they are on, a container whose hook gets no answer from Tetragon's agent, or an error, does not
+start. By default only Tetragon's own namespace is excepted, so an agent that is down or wrongly set up stops every new
+container on its node, Sjöbod's and the platform's alike. Name the namespaces that must start regardless in
+`rthooks.failAllowNamespaces`; a policy can then miss their first programs again. Try the hooks on a cluster that carries
+nothing first.
 
 While it serves, no service starts a shell or any other program. Some of the release's Jobs are shell scripts. Begin with a
 policy that reports, limited to Sjöbod's namespace (`TracingPolicyNamespaced`), and let it kill a process (`Sigkill`) only

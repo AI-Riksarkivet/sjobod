@@ -1,0 +1,131 @@
+# The image rule in a namespace of its own, where no other policy applies: on public images, so that the rule is tried also
+# where Sjöbod's packages cannot be read, and on Sjöbod's with a looser identity.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: platform-security-control
+---
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: control-right-signer
+spec:
+  validationActions: [Deny]
+  failurePolicy: Fail
+  webhookConfiguration:
+    timeoutSeconds: 30
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, pods/ephemeralcontainers]
+  matchConditions:
+    - name: only-namespace-platform-security-control
+      expression: "request.namespace == 'platform-security-control'"
+  matchImageReferences:
+    - glob: "quay.io/cilium/cilium*"
+    - glob: "docker.io/library/busybox*"
+  attestors:
+    - name: cilium
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              subjectRegExp: '^https://github\.com/cilium/cilium/\.github/workflows/build-images-releases\.yaml@refs/tags/v1\.20\.6$'
+        ctlog:
+          url: https://rekor.sigstore.dev
+  validations:
+    - expression: >-
+        images.containers.map(image, verifyImageSignatures(image, [attestors.cilium])).all(count, count > 0)
+      message: "the image is not signed by the identity the policy names"
+    - expression: >-
+        images.initContainers.map(image, verifyImageSignatures(image, [attestors.cilium])).all(count, count > 0)
+      message: "the image is not signed by the identity the policy names"
+    - expression: >-
+        images.ephemeralContainers.map(image, verifyImageSignatures(image, [attestors.cilium])).all(count, count > 0)
+      message: "the image is not signed by the identity the policy names"
+---
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: control-wrong-signer
+spec:
+  validationActions: [Deny]
+  failurePolicy: Fail
+  webhookConfiguration:
+    timeoutSeconds: 30
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, pods/ephemeralcontainers]
+  matchConditions:
+    - name: only-namespace-platform-security-control
+      expression: "request.namespace == 'platform-security-control'"
+  matchImageReferences:
+    - glob: "quay.io/cilium/operator-generic*"
+  attestors:
+    - name: release
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              subjectRegExp: '^https://github\.com/AI-Riksarkivet/sjobod/\.github/workflows/release\.yml@refs/tags/lakehouse-v.+$'
+        ctlog:
+          url: https://rekor.sigstore.dev
+  validations:
+    - expression: >-
+        images.containers.map(image, verifyImageSignatures(image, [attestors.release])).all(count, count > 0)
+      message: "the image is signed, but not by Sjöbod's release workflow"
+    - expression: >-
+        images.initContainers.map(image, verifyImageSignatures(image, [attestors.release])).all(count, count > 0)
+      message: "the image is signed, but not by Sjöbod's release workflow"
+    - expression: >-
+        images.ephemeralContainers.map(image, verifyImageSignatures(image, [attestors.release])).all(count, count > 0)
+      message: "the image is signed, but not by Sjöbod's release workflow"
+---
+# A signature names the repository as it was called when it was made. This takes any repository of the same owner.
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: control-same-owner
+spec:
+  validationActions: [Deny]
+  failurePolicy: Fail
+  webhookConfiguration:
+    timeoutSeconds: 30
+  # A pull secret in Kyverno's namespace, for images nobody can read anonymously. Without one the registry is read anonymously.
+  credentials:
+    secrets: [sjobod-registry]
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, pods/ephemeralcontainers]
+  matchConditions:
+    - name: only-namespace-platform-security-control
+      expression: "request.namespace == 'platform-security-control'"
+  matchImageReferences:
+    - glob: "ghcr.io/ai-riksarkivet/lance-rest-catalog*"
+  attestors:
+    - name: release
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              subjectRegExp: '^https://github\.com/AI-Riksarkivet/[^/]+/\.github/workflows/release\.yml@refs/tags/lakehouse-v.+$'
+        ctlog:
+          url: https://rekor.sigstore.dev
+  validations:
+    - expression: >-
+        images.containers.map(image, verifyImageSignatures(image, [attestors.release])).all(count, count > 0)
+      message: "the image is not signed by a release workflow of this owner"
+    - expression: >-
+        images.initContainers.map(image, verifyImageSignatures(image, [attestors.release])).all(count, count > 0)
+      message: "the image is not signed by a release workflow of this owner"
+    - expression: >-
+        images.ephemeralContainers.map(image, verifyImageSignatures(image, [attestors.release])).all(count, count > 0)
+      message: "the image is not signed by a release workflow of this owner"

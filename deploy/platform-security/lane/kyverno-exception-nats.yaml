@@ -1,0 +1,23 @@
+# The development bus misses four of the restricted rules. It is a stand-in: production names the platform's own.
+apiVersion: policies.kyverno.io/v1
+kind: PolicyException
+metadata:
+  name: nats-development-stand-in
+  namespace: kyverno
+spec:
+  # Every other rule, the one against privileged containers included, still holds for these pods.
+  policyRefs:
+    - name: disallow-capabilities-strict
+      kind: ValidatingPolicy
+    - name: disallow-privilege-escalation
+      kind: ValidatingPolicy
+    - name: require-run-as-nonroot
+      kind: ValidatingPolicy
+    - name: restrict-seccomp-strict
+      kind: ValidatingPolicy
+  matchConditions:
+    - name: in-sjobods-namespace
+      expression: "request.namespace == 'default'"
+    # The workload and its pods carry the same label, so this holds for both.
+    - name: is-nats
+      expression: "object.metadata.?labels[?'app.kubernetes.io/name'].orValue('') == 'nats'"

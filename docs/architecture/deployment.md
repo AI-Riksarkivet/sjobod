@@ -444,6 +444,8 @@ Every value the chart takes, with its default: `chart/README.md`.
   run by hand.
 - **`.github/workflows/docs.yml`** builds this Zensical site (`zensical build --clean`) and deploys it to GitHub
   Pages.
+- **`.github/workflows/platform-security.yml`** runs the development install under Cilium, Kyverno and Tetragon once a week and by
+  hand ([the operators' guide](../OPERATORS.md), § 11).
 - **`.github/workflows/release.yml`** publishes a lakehouse release when the tag `lakehouse-vX.Y.Z` is pushed (§ Releases).
 
 ## Releases

@@ -1,0 +1,8 @@
+# The Pod Security Standards' `restricted` level, which includes `baseline`, enforced in the one namespace Sjöbod runs in.
+podSecurityStandard: restricted
+validationFailureAction: Enforce
+failurePolicy: Fail
+vpolExclude:
+  matchConditions:
+    - name: only-the-namespace-sjobod-runs-in
+      expression: "request.namespace == 'default'"

@@ -1,0 +1,18 @@
+# Cilium in place of kind's network. Every value not named here is the chart's default.
+ipam:
+  # Pods take the node's podCIDR. The default pool, 10.0.0.0/8, can hold the runner's own network.
+  mode: kubernetes
+operator:
+  replicas: 1
+l7Proxy: false
+envoy:
+  enabled: false
+hubble:
+  export:
+    # Hubble holds the last 4095 flows in memory, which is under a minute of this cluster. The checks and the evidence read
+    # every dropped packet of the run from this file, in the agent's container.
+    static:
+      enabled: true
+      filePath: /var/run/cilium/hubble/drops.log
+      allowList: ['{"verdict":["DROPPED"]}']
+      fileMaxSizeMb: 100
