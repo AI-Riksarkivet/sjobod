@@ -28,13 +28,11 @@ from catalog.services import warehouses
 from catalog.services.tables.creation import create_table
 from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE, encode_arrow_stream
 from lakehouse.database import Database
-from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
 from tests import seeding
 from tests.callers import person
 from tests.catalog_settings import catalog_settings
 from tests.control_emitter_double import ControlEmitterDouble
-from tests.door_tables import judged
 from tests.postgres_server import PostgresDatabase
 
 
@@ -49,14 +47,8 @@ class _Clock:
         return self.now
 
 
-def _control(root: str | Path) -> Path:
-    """The control root beside the data root `root`."""
-    return Path(root).parent / "control"
-
-
 def _create(ns: LanceNamespace, root: str, table_id: list[str], catalog_pool: Database) -> None:
     """Create `table_id` at `root`: the subject beside bob in one fragment, with a BTREE index on `pii`."""
-    registry = ControlRoot(control_root=str(_control(root)), storage_options={})
     create_table(
         ns,
         StorageOptions(),
@@ -64,7 +56,7 @@ def _create(ns: LanceNamespace, root: str, table_id: list[str], catalog_pool: Da
         table=rows("bob", SUBJECT),
         root=root,
         mode="create",
-        claims=judged(registry, catalog_pool),
+        database=catalog_pool,
         holder="$".join(table_id),
     )
     open_by_name(ns, StorageOptions(), table_id).create_scalar_index("pii", "BTREE")
@@ -79,9 +71,9 @@ def _subjects(root: Path, catalog_pool: Database) -> LanceNamespace:
 
 
 @contextmanager
-def _catalog(ns: LanceNamespace, control: Path, clock: _Clock, *, lane: ControlEmitterDouble | None = None) -> Generator[TestClient]:
+def _catalog(ns: LanceNamespace, clock: _Clock, *, lane: ControlEmitterDouble | None = None) -> Generator[TestClient]:
     """The erasure doors, the owner `dex~olivia` signed in, authorization off; `lane` takes the control events."""
-    application = erasure_doors(ns, catalog_settings(LANCE_CONTROL_ROOT=str(control)))
+    application = erasure_doors(ns, catalog_settings())
     application.dependency_overrides[authenticate] = lambda: person("olivia")
     application.dependency_overrides[get_clock] = lambda: clock
     if lane is not None:
@@ -112,7 +104,7 @@ def test_the_door_records_an_obligation_and_commits_nothing(tmp_path: Path, cata
     location = open_by_name(ns, StorageOptions(), _TABLE_ID).uri
     history = [entry["version"] for entry in lance.dataset(location).versions()]
 
-    with _catalog(ns, tmp_path / "control", _Clock()) as client:
+    with _catalog(ns, _Clock()) as client:
         obligation = _record(client)
 
     expected = ("open", {"main": history[-1]}, "user:dex~olivia", [])
@@ -140,7 +132,7 @@ def test_a_job_that_skips_a_surface_leaves_the_obligation_open_naming_it(
     nothing, since only the job says what it was built from."""
     ns = _subjects(tmp_path / "data", catalog_pool=catalog_pool)
     location = open_by_name(ns, StorageOptions(), _TABLE_ID).uri
-    with _catalog(ns, tmp_path / "control", _Clock()) as client:
+    with _catalog(ns, _Clock()) as client:
         obligation = _record(client)
         job = erasure_job(location, PREDICATE)
         for step in steps:
@@ -206,7 +198,7 @@ def test_a_verification_the_obligation_does_not_admit_is_refused_and_changes_not
     catalog_pool: Database,
 ) -> None:
     ns = _subjects(tmp_path / "data", catalog_pool=catalog_pool)
-    with _catalog(ns, tmp_path / "control", _Clock()) as client:
+    with _catalog(ns, _Clock()) as client:
         obligation, attempt = arrange(client, ns, erasure_job, catalog_pool)
         before = _view(client, obligation)
         response = attempt()
@@ -226,7 +218,7 @@ def test_each_tag_the_verification_drops_is_announced_on_the_control_lane(tmp_pa
     lance.dataset(location).create_branch("work", 2)
     lance.dataset(location).tags.create("trained-on-work", ("work", 2))
     lane = ControlEmitterDouble()
-    with _catalog(ns, tmp_path / "control", _Clock(), lane=lane) as client:
+    with _catalog(ns, _Clock(), lane=lane) as client:
         obligation = _record(client)["obligation_id"]
         erasure_job(location, PREDICATE).run()
         verified = _verify(client, obligation)
@@ -256,7 +248,7 @@ def test_an_obligation_that_could_not_be_fulfilled_is_refused_and_nothing_is_rec
     tmp_path: Path, body: dict[str, str], said: str, catalog_pool: Database
 ) -> None:
     ns = _subjects(tmp_path / "data", catalog_pool=catalog_pool)
-    with _catalog(ns, tmp_path / "control", _Clock()) as client:
+    with _catalog(ns, _Clock()) as client:
         response = client.post("/management/v1/table/lance_catalog$db$subjects/erasure", json=body)
         listed = client.get("/management/v1/erasures").json()["obligations"]
 
@@ -337,7 +329,7 @@ def test_an_obligation_open_past_its_deadline_is_listed_overdue_and_nothing_acts
     ns = _subjects(tmp_path / "data", catalog_pool=catalog_pool)
     location = open_by_name(ns, StorageOptions(), _TABLE_ID).uri
     clock = _Clock()
-    with _catalog(ns, tmp_path / "control", clock) as client:
+    with _catalog(ns, clock) as client:
         _record(client)
         listed = []
         for days in (29, 2):

@@ -34,6 +34,7 @@ from lakehouse.database import CommitOutcomeUnknownError, Database
 from lakehouse.events.lineage_events import DatasetUuids
 from lakehouse.governed import fga_ids
 from lakehouse.problems.ns_errors import PartiallyAppliedError
+from lakehouse.process.log_handler import said
 from lakehouse.records import base_registry, trash
 from lakehouse.storage.options import StorageOptions
 
@@ -64,7 +65,7 @@ async def drop_resolved[T](
     so: StorageOptions,
     database: Database,
 ) -> tuple[DropTableResponse, T]:
-    """Drop `table` into the trash when `dropping.grace` is above 0, else destroy it.
+    """Drop `table` into the trash when `dropping.grace_days` is above 0, else destroy it.
 
     Marking the table's row dropped is the drop (ADR 0230 §1). A failure before the mark commits changed nothing. After
     it the drop will finish, by this request or by the catalog's timer, even where this request answers an error.
@@ -85,9 +86,8 @@ async def drop_resolved[T](
     if table.location is None:
         raise TableNotFoundError(f"table not found: {canonical}")
     table.require_uuid()
-    claims = table_claims.claims_of(settings, database)
-    held = HeldDrop(ns=ns, settings=settings, database=database, table=table, claims=claims, canonical=canonical, dropping=dropping)
-    if dropping.grace > 0:
+    held = HeldDrop(ns=ns, settings=settings, database=database, table=table, canonical=canonical, dropping=dropping)
+    if dropping.grace_days > 0:
         return await _drop_into_the_trash(held, owe=owe)
     return await destroy_held(held, so=so, owe=owe)
 
@@ -104,7 +104,7 @@ class Dropping(BaseModel):
     #: The drop's own id, carried by its row and its events.
     drop: str
     #: Days the drop stays recoverable. 0 destroys the bytes.
-    grace: float
+    grace_days: float
     #: The uuids of every namespace above the table, for a recoverable drop. Empty for one that destroys.
     above: list[str]
     #: Whether to override the table's protection.
@@ -122,7 +122,6 @@ class HeldDrop(BaseModel):
     settings: SkipValidation[CatalogStore]
     database: SkipValidation[Database]
     table: ResolvedTable
-    claims: table_claims.TableClaims
     canonical: str
     dropping: Dropping
 
@@ -155,8 +154,8 @@ class HeldDrop(BaseModel):
                 its name is under way. Nothing changed.
         """
         dropping = self.dropping
-        grace = 0 if residue else dropping.grace
-        if not await trashing.mark_dropped(session, [self.dropped(residue=residue)], drop=dropping.drop, grace_days=grace, force=dropping.force):
+        grace_days = 0 if residue else dropping.grace_days
+        if not await trashing.mark_dropped(session, [self.dropped(residue=residue)], drop=dropping.drop, grace_days=grace_days, force=dropping.force):
             protected, _ = await trashing.refused_as(session, [dropping.table_uuid])
             protections.require_not_protected(protected=bool(protected), kind="table", obj_id=self.canonical, force=False)
             raise await table_claims.lost_turn(session, self.canonical, location=self.location, verb="drop")
@@ -264,9 +263,9 @@ async def destroy_held[T](held: HeldDrop, *, so: StorageOptions, owe: Callable[[
         dropping.segments,
         location=held.location,
         laid_out=held.table.require_row().catalog_laid_out,
-        estate_roots=(held.settings.registry_root, held.settings.root),
+        estate_root=held.settings.root,
         table_uuid=dropping.table_uuid,
-        claims=held.claims,
+        database=held.database,
         before_removal=before,
     )
     try:
@@ -390,21 +389,8 @@ async def detach(
     """
     canonical = fga_ids.canonical_object_id(segments)
     location = str(table.location)
-    # Filed in the mark's transaction, so maintenance finishes a tag release that fails below. It stays after a failed
-    # `deregister_table` too, whose outcome is then unknown.
-    intent = await run_in_threadpool(partial(clone_endings.intent_for, database, location, table=canonical, forget_record=False, door="deregister"))
-    marked = await run_in_threadpool(
-        partial(
-            table_claims.mark,
-            database,
-            table,
-            step="deregister",
-            verb="deregister",
-            force=force,
-            then=None if intent is None else clone_endings.files(intent),
-        )
-    )
-    ending = None if intent is None else FiledEnding(**intent.model_dump(), filing=marked.by)
+    # The ending stays after a failed `deregister_table` too, whose outcome is then unknown.
+    marked, ending = await run_in_threadpool(partial(clone_endings.mark_deregister, database, table, force=force, door="deregister"))
     try:
         response = await _deregister(ns, segments)
     except Exception:
@@ -418,7 +404,7 @@ async def detach(
         await run_in_threadpool(partial(base_registry.release_clone_sources, database, location, uuid=table.uuid, storage_options=so))
         await run_in_threadpool(table_claims.end, database, marked)
     except (OSError, ValueError) as exc:
-        log.error("deregister_clone_tags_kept", extra={"table": canonical, "location": location, "error": f"{type(exc).__name__}: {exc}"[:300]})
+        log.error("deregister_clone_tags_kept", extra={"table": canonical, "location": location, "error": said(exc)})
         await run_in_threadpool(table_claims.leave_to_the_catalog, database, marked)
         raise PartiallyAppliedError(
             f"table {canonical} was detached, and its tag on a table it clones could not be deleted: its location stays held, and "

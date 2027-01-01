@@ -71,10 +71,8 @@ def foreign_store() -> Iterator[_ForeignStore]:
 def catalog(tmp_path: Path, moto_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     """The catalog on a local root, with the moto server as the estate's store."""
     (tmp_path / "default").mkdir()
-    (tmp_path / "registry").mkdir()
     monkeypatch.setenv("LANCE_REST_IMPL", "dir")
     monkeypatch.setenv("LANCE_REST_ROOT", str(tmp_path / "default"))
-    monkeypatch.setenv("LANCE_CONTROL_ROOT", _control(tmp_path))
     monkeypatch.setenv("LANCE_S3_ENDPOINT", moto_url)
     monkeypatch.setenv("LANCE_S3_ACCESS_KEY_ID", _ESTATE_KEY_ID)
     monkeypatch.setenv("LANCE_S3_SECRET_ACCESS_KEY", _ESTATE_SECRET)
@@ -87,10 +85,6 @@ def catalog(tmp_path: Path, moto_url: str, monkeypatch: pytest.MonkeyPatch) -> I
     with TestClient(app) as client:
         yield client
     get_settings.cache_clear()
-
-
-def _control(tmp_path: Path) -> str:
-    return f"file://{tmp_path / 'registry'}"
 
 
 def _seed_project(database_url: str) -> None:

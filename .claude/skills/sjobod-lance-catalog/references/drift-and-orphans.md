@@ -43,7 +43,7 @@ estate's nine are the catalog's (`catalog.services.timer_windows`, `catalog.api.
 
 ## A record written during a sweep is never treated as missing
 
-A record written during a sweep is never treated as missing: `reconcile.load_sources` reads in the order the doors
+A record written during a sweep is never treated as missing: `drift_sources.load_sources` reads in the order the doors
 write. The projects and warehouses come first (the warehouses name the roots scanned and judge
 `unreachable_namespaces`), then the manifests, then the grant census and the bucket listing. Then it waits until every
 transaction open on the server when the census was read has ended (`_settled`: its own xid as the horizon, since a
@@ -55,7 +55,7 @@ Past the bound, the row-derived categories are unavailable. `ghost_tables` subtr
 (trashed and mid-create included), as the catalog's revoke judges (`grant_reconcile.row_refusal`); `ghost_namespaces`
 subtracts from every uuid the indexes of the roots read after the census record and from every namespace row that
 keeps its grants (in the trash, or owing a step), the rows read once and then the indexes, a candidate list the
-catalog's door judges again under its claim (`reconcile._read_standing_namespaces`; an unreadable root or a namespace
+catalog's door judges again under its claim (`drift_sources._read_standing_namespaces`; an unreadable root or a namespace
 carrying no uuid makes it unavailable, which does not gate the purge, `purge.UNREAD_BY_THE_PURGE`), and a namespace
 whose create is still being settled is kept by the catalog, which reads its filing; `unreferenced_projects` counts
 only projects standing both before the census and after, and `unlinked_objects` only the tables and namespaces that
@@ -68,7 +68,7 @@ within the deadline or not at all.
 
 ## A location is compared as the path it decodes to
 
-The storage walk (`reconcile._trashed_keys`) and the trash purge compare a row's location as the path it decodes to
+The storage walk (`drift_findings._trashed_keys`) and the trash purge compare a row's location as the path it decodes to
 (`base_refs.decoded_path`): a row holds the location `describe_table` answered, which percent-encodes a registered
 location (`…/r%C3%A4ksm%C3%B6rg%C3%A5s`), while discovery lists the decoded directory the store keeps (`…/räksmörgås`)
 and an event names the encoded one. Every other maintenance reader of a location the catalog records reads it the same
@@ -112,8 +112,8 @@ of a table dropped, deregistered or renamed during its check, logged `maintenanc
 check rides the schedule's body (`Task.interval_hours`):
 
 - stranded or undecided -> a day;
-- every stranded file deleted (`reclaimed`), clean or only Lance-reclaimable -> twice its interval up to
-  `maintenance.orphanCheck.ceilingDays` (30);
+- every stranded file deleted (`reclaimed`), clean, no version committed yet or only Lance-reclaimable -> twice its
+  interval up to `maintenance.orphanCheck.ceilingDays` (30);
 - excluded (a branch, MemWAL, an unsupported flag, files through a base, past 500 versions,
   `orphans._MAX_REFERENCED_FILES` referenced or `_MAX_LISTED_FILES` listed files) or an ungoverned bucket -> the
   ceiling;

@@ -27,16 +27,16 @@ from tables_by_name import open_by_name
 from catalog.core import scan_bounds
 from catalog.core.config import Settings
 from catalog.core.identifiers import with_minted_uuid
-from catalog.services import erasure, erasure_columns
-from catalog.services.erasure import ErasureReport, ref_heads, verify
+from catalog.services import erasure_columns, erasure_outside, erasure_probe
+from catalog.services.erasure import ref_heads, verify
+from catalog.services.erasure_report import ErasureReport
 from catalog.services.tables.creation import create_table
 from catalog.services.tables.writes import read_arrow_body
 from lakehouse.arrow_ipc import encode_arrow_stream
 from lakehouse.database import Database
-from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
 from tests.catalog_settings import catalog_settings
-from tests.door_tables import BODY_LIMIT, judged
+from tests.door_tables import BODY_LIMIT
 
 
 _TABLE_ID = ["db", "subjects"]
@@ -923,7 +923,7 @@ class _Panic(BaseException):
             "the store did not answer, so whether it holds the subject is unknown: verify again",
             id="no-answer",
         ),
-        pytest.param(erasure, "_held", _Panic("index out of bounds"), "verifying again will not help", id="a-damaged-file-of-a-column-in-use"),
+        pytest.param(erasure_probe, "holds_a_match", _Panic("index out of bounds"), "verifying again will not help", id="a-damaged-file-of-a-column-in-use"),
     ],
 )
 def test_a_file_the_check_cannot_read_keeps_the_erasure_open(
@@ -1457,7 +1457,6 @@ def _table(root: Path, first: pa.Table, *more: pa.Table, catalog_pool: Database)
     """The table `subjects`, made through the catalog's create, with one fragment per batch."""
     ns = lance_namespace.connect("dir", {"root": str(root)})
     ns.create_namespace(CreateNamespaceRequest(id=_TABLE_ID[:-1], properties=with_minted_uuid(None)))
-    registry = ControlRoot(control_root=str(_control(root)))
     create_table(
         ns,
         StorageOptions(),
@@ -1465,7 +1464,7 @@ def _table(root: Path, first: pa.Table, *more: pa.Table, catalog_pool: Database)
         table=first,
         root=str(root),
         mode="create",
-        claims=judged(registry, catalog_pool),
+        database=catalog_pool,
         holder="$".join(_TABLE_ID),
     )
     for batch in more:
@@ -1500,8 +1499,8 @@ def _door(namespace: Any, settings: Settings) -> Generator[TestClient]:
         yield test_client
 
 
-def _settings(tmp_path: Path) -> Settings:
-    return catalog_settings(LANCE_CONTROL_ROOT=str(tmp_path / "control"))
+def _settings() -> Settings:
+    return catalog_settings()
 
 
 def _recorded(namespace: LanceNamespace, settings: Settings, erasure_job: Any) -> str:  # noqa: ANN401 — conftest.ErasureJob
@@ -1519,7 +1518,7 @@ def _verified(client: TestClient, obligation_id: str) -> Any:  # noqa: ANN401 �
 
 def test_the_door_verifies_the_location_it_resolved_without_resolving_it_again(tmp_path: Path, erasure_job: Any, catalog_pool: Database) -> None:  # noqa: ANN401 — conftest.ErasureJob
     """A namespace that fails later must not turn a finished erasure into a 500."""
-    namespace, settings = _namespace(tmp_path / "data", catalog_pool=catalog_pool), _settings(tmp_path)
+    namespace, settings = _namespace(tmp_path / "data", catalog_pool=catalog_pool), _settings()
     obligation = _recorded(namespace, settings, erasure_job)
     with _door(_ResolvesOnce(namespace), settings) as client:
         response = _verified(client, obligation)
@@ -1564,16 +1563,12 @@ def _created(root: Path, table: Callable[[Path], pa.Table], *, external: bool, c
         table=payload,
         root=str(root),
         mode="create",
-        claims=judged(ControlRoot(control_root=str(_control(root))), catalog_pool),
+        database=catalog_pool,
         holder="$".join(_TABLE_ID),
         external_blob_bases=bases if external else None,
         data_bases=None if external else bases,
     )
     return ns
-
-
-def _control(root: Path) -> Path:
-    return root.parent / "control"
 
 
 def _payloads(base: Path) -> pa.Table:
@@ -1663,6 +1658,17 @@ def _tagged_after_a_plain_delete(root: Path, catalog_pool: Database) -> LanceNam
     return ns
 
 
+def _deleted_by_name(condition: str) -> Callable[[Path, Database], LanceNamespace]:
+    """The subject's row, alone in its data file, was deleted by `condition`, and that delete made the newest version."""
+
+    def build(root: Path, catalog_pool: Database) -> LanceNamespace:
+        ns = _table(root, rows("bob"), rows(_IDENTIFIER), catalog_pool=catalog_pool)
+        open_by_name(ns, StorageOptions(), _TABLE_ID).delete(condition)
+        return ns
+
+    return build
+
+
 @pytest.mark.parametrize(
     ("build", "compacts", "expected"),
     [
@@ -1693,6 +1699,10 @@ def _tagged_after_a_plain_delete(root: Path, catalog_pool: Database) -> LanceNam
         pytest.param(_indexed("BTREE"), True, (True, True, [], []), id="a-btree-indexed-column"),
         pytest.param(_indexed("BITMAP"), True, (True, True, [], []), id="a-bitmap-indexed-column"),
         pytest.param(_tagged_before_the_subject_arrived, True, (True, True, [], []), id="a-tag-over-an-indexed-version-the-subject-never-touched"),
+        pytest.param(
+            _deleted_by_name(f"pii = '{_IDENTIFIER}'"), True, (False, False, [], ["history:main", "main", "verify"]), id="the-filter-of-the-newest-delete"
+        ),
+        pytest.param(_deleted_by_name("pii <> 'bob'"), True, (True, True, [], []), id="a-newest-delete-that-names-someone-else"),
         pytest.param(_tagged_after_a_plain_delete, True, (False, False, ["pinned_by"], ["verify"]), id="a-tag-over-an-earlier-plain-delete"),
         pytest.param(_tagged_over_a_stale_index_segment, True, (False, False, ["pinned_by"], ["verify"]), id="a-tag-over-a-stale-index-segment"),
         pytest.param(_external_payloads, True, (False, False, ["external_base"], []), id="an-external-payload"),
@@ -1724,7 +1734,7 @@ def test_no_object_under_the_table_root_holds_the_identifier_or_the_report_names
     """
     root = tmp_path / "data"
     predicate = f"pii = '{_IDENTIFIER}'"
-    settings = catalog_settings(LANCE_CONTROL_ROOT=str(_control(root)))
+    settings = catalog_settings()
     namespace = build(root, catalog_pool)
     assert _stored_under(root), "the byte oracle must find the identifier before the erasure"
     with _door(namespace, settings) as client:
@@ -1794,7 +1804,7 @@ def test_a_store_that_does_not_answer_costs_no_version_that_names_an_external_pa
         raise OSError("LanceError(IO): Generic S3 error: error sending request for url (http://store/t)")
 
     with monkeypatch.context() as away, suppress(ServiceUnavailableError):
-        away.setattr(erasure, "_held_outside", _no_answer)
+        away.setattr(erasure_outside, "_held_outside", _no_answer)
         _verify(uri, predicate=f"pii = '{_IDENTIFIER}'")
     report = _verify(uri, predicate=f"pii = '{_IDENTIFIER}'")
 
@@ -1850,7 +1860,7 @@ def test_a_predicate_lance_refuses_answers_400_and_records_nothing(tmp_path: Pat
     ns = _namespace(tmp_path / "data", catalog_pool=catalog_pool)
     location = open_by_name(ns, StorageOptions(), _TABLE_ID).uri
     before = _history(location)
-    with _door(ns, _settings(tmp_path)) as client:
+    with _door(ns, _settings()) as client:
         response = client.post("/management/v1/table/db$subjects/erasure", json={"predicate": predicate})
         listed = client.get("/management/v1/erasures").json()["obligations"]
 

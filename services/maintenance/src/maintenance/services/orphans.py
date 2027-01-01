@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from lakehouse.lancekit import branch_layout, lance_session
 from lakehouse.lancekit.features import unsupported_features, unsupported_features_from_open_error
 from lakehouse.lancekit.versions import committed_at
+from lakehouse.process.log_handler import said
 from lakehouse.storage.options import StorageOptions
 from maintenance.core.config import shared_lance_session
 
@@ -216,7 +217,7 @@ def _classify_against_floor(orphans: list[OrphanFile], ds: lance.LanceDataset, d
     try:
         floor = min(committed_at(v).timestamp() for v in ds.versions())
     except Exception as exc:  # noqa: BLE001 — an unread floor leaves the class unknown
-        log.warning("orphan_floor_unreadable", extra={"dataset": dataset_uri, "error": str(exc)})
+        log.warning("orphan_floor_unreadable", extra={"dataset": dataset_uri, "error": said(exc)})
         return
     for orphan in floor_bound:
         orphan.reclaimable_by_lance = listed_at_or_below(orphan.mtime_epoch, floor)
@@ -262,7 +263,7 @@ def scan_dataset(fs: pafs.FileSystem, dataset_uri: str, *, prefix: str, storage_
         # exclusion; any other failure may pass.
         refusal = unsupported_features_from_open_error(exc)
         reason = f"{prefix}: {refusal}" if refusal is not None else f"{type(exc).__name__}: {exc}"
-        log.warning("orphan_scan_unreadable", extra={"dataset": dataset_uri, "error": str(exc)}, exc_info=exc)
+        log.warning("orphan_scan_unreadable", extra={"dataset": dataset_uri, "error": said(exc)}, exc_info=exc)
         return DatasetOrphanScan(dataset=dataset_uri, checked=False, reason=reason, excluded=refusal is not None)
 
     if (unscannable := _unscannable_reason(ds, fs=fs, prefix=prefix)) is not None:
@@ -275,8 +276,8 @@ def scan_dataset(fs: pafs.FileSystem, dataset_uri: str, *, prefix: str, storage_
         log.warning("orphan_scan_skipped", extra={"dataset": dataset_uri, "reason": str(exc)})
         return DatasetOrphanScan(dataset=dataset_uri, checked=False, versions_scanned=versions, reason=str(exc), excluded=True)
     except Exception as exc:
-        log.warning("orphan_listing_failed", extra={"dataset": dataset_uri, "error": str(exc)}, exc_info=exc)
-        return DatasetOrphanScan(dataset=dataset_uri, checked=False, versions_scanned=versions, reason=f"listing failed: {exc}")
+        log.warning("orphan_listing_failed", extra={"dataset": dataset_uri, "error": said(exc)}, exc_info=exc)
+        return DatasetOrphanScan(dataset=dataset_uri, checked=False, versions_scanned=versions, reason=f"listing failed: {said(exc)}")
     _classify_against_floor(orphans, ds, dataset_uri)
     return DatasetOrphanScan(dataset=dataset_uri, checked=True, orphans=orphans, versions_scanned=versions)
 

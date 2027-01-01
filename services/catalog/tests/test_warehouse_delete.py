@@ -46,8 +46,8 @@ def _the_bucket_stands(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(warehouses, "bucket_is_missing", lambda _bucket, _storage_options: False)
 
 
-def _settings(tmp_path: Any) -> Settings:
-    return catalog_settings(control_root=f"file://{tmp_path}")
+def _settings() -> Settings:
+    return catalog_settings()
 
 
 class _FakeNamespace:
@@ -143,13 +143,13 @@ def _delete(
     return asyncio.run(_deleted())
 
 
-def test_deleting_a_warehouse_the_registry_never_heard_of_is_a_404(tmp_path: Any) -> None:
+def test_deleting_a_warehouse_the_registry_never_heard_of_is_a_404() -> None:
     with pytest.raises(WarehouseNotFoundError):
-        _delete(_settings(tmp_path), _request(), warehouse_id="ghost-wh")
+        _delete(_settings(), _request(), warehouse_id="ghost-wh")
 
 
-def test_a_warehouse_that_still_holds_namespaces_refuses_and_names_every_one_of_them(tmp_path: Any, catalog_database: PostgresDatabase) -> None:
-    settings = _settings(tmp_path)
+def test_a_warehouse_that_still_holds_namespaces_refuses_and_names_every_one_of_them(catalog_database: PostgresDatabase) -> None:
+    settings = _settings()
     _seed(catalog_database.url)
     ns = _FakeNamespace(held=("bronze", "silver"))
     with pytest.raises(NamespaceNotEmptyError) as exc:
@@ -164,9 +164,9 @@ def test_a_warehouse_that_still_holds_namespaces_refuses_and_names_every_one_of_
     assert ns.dropped == []
 
 
-def test_a_delete_survives_a_warehouse_whose_own_row_is_already_gone(tmp_path: Any, catalog_database: PostgresDatabase) -> None:
+def test_a_delete_survives_a_warehouse_whose_own_row_is_already_gone(catalog_database: PostgresDatabase) -> None:
     # An earlier delete stopped after dropping the warehouse's namespace. Refused here, nobody could delete the warehouse.
-    settings = _settings(tmp_path)
+    settings = _settings()
     _seed(catalog_database.url)
     ns = _FakeNamespace(missing=frozenset({"acme-wh"}))
     result = _delete(settings, _request(ns=ns), cascade=True)
@@ -175,12 +175,12 @@ def test_a_delete_survives_a_warehouse_whose_own_row_is_already_gone(tmp_path: A
     assert not _stands(catalog_database.url)
 
 
-def test_a_purge_refuses_a_bucket_that_is_reserved_platform_storage(tmp_path: Any, monkeypatch: pytest.MonkeyPatch, catalog_database: PostgresDatabase) -> None:
+def test_a_purge_refuses_a_bucket_that_is_reserved_platform_storage(monkeypatch: pytest.MonkeyPatch, catalog_database: PostgresDatabase) -> None:
     """A bucket can be reserved after a warehouse on it was made, so the delete asks again.
 
     Purging a reserved bucket would delete the estate's own storage.
     """
-    settings = _settings(tmp_path)
+    settings = _settings()
     monkeypatch.setattr(type(settings), "reserved_bucket_set", property(lambda _self: frozenset({"acme-bkt"})))
     _seed(catalog_database.url)
     purged: list[str] = []
@@ -194,8 +194,8 @@ def test_a_purge_refuses_a_bucket_that_is_reserved_platform_storage(tmp_path: An
     assert _stands(catalog_database.url)
 
 
-def test_force_true_overrides_the_protection_flag(tmp_path: Any, catalog_database: PostgresDatabase) -> None:
-    settings = _settings(tmp_path)
+def test_force_true_overrides_the_protection_flag(catalog_database: PostgresDatabase) -> None:
+    settings = _settings()
     _seed(catalog_database.url, protected=True)
     _delete(settings, _request(), force=True)
     assert not _stands(catalog_database.url)
@@ -209,10 +209,10 @@ def test_force_true_overrides_the_protection_flag(tmp_path: Any, catalog_databas
     ],
 )
 def test_a_cascade_over_a_protected_namespace_removes_nothing_unless_forced(
-    tmp_path: Any, catalog_database: PostgresDatabase, force: bool, refused: bool, dropped: list[list[str]]
+    catalog_database: PostgresDatabase, force: bool, refused: bool, dropped: list[list[str]]
 ) -> None:
     """The protection of everything the cascade would remove is checked before anything is removed."""
-    settings = _settings(tmp_path)
+    settings = _settings()
     _seed(catalog_database.url)
     seeding.put_protection(catalog_database.url, str(uuid5(NAMESPACE_URL, "acme-wh$bronze")), kind="namespace", armed_by="dex~alice")
     ns = _FakeNamespace(held=("bronze", "silver"))

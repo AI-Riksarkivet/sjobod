@@ -21,6 +21,7 @@ from opentelemetry import propagate, trace
 from opentelemetry.trace import Link, SpanKind
 from pydantic import BaseModel, ConfigDict, ValidationError
 
+from lakehouse.process.log_handler import said
 from lakehouse.process.spans import mark_failed
 from lakehouse.process.supervision import FLUSH_SECONDS, EndProcess, end_process, is_panic
 from lakehouse.process.turns import loop_turn, turn_failed
@@ -107,8 +108,8 @@ def _record_delivery(task: Task, msg: Msg) -> None:
 def _parsed(msg: Msg) -> Task | None:
     try:
         return Task.model_validate_json(msg.data)
-    except ValidationError:
-        log.error("maintenance_task_unreadable", extra={"subject": msg.subject})
+    except ValidationError as exc:
+        log.error("maintenance_task_unreadable", extra={"subject": msg.subject, "error": said(exc)})
         return None
 
 
@@ -313,7 +314,7 @@ class Worker:
         try:
             return await self._queue.pulled(stream, consumer, wait=_FETCH_TIMEOUT, answered_within=API_TIMEOUT)
         except NatsError as exc:
-            log.warning("maintenance_fetch_failed", extra={"consumer": consumer, "error": f"{type(exc).__name__}: {exc}"[:300]})
+            log.warning("maintenance_fetch_failed", extra={"consumer": consumer, "error": said(exc)})
             await self.pause(_FETCH_TIMEOUT)
             return None
 
@@ -409,7 +410,7 @@ class Worker:
             try:
                 revision = await self._queue.claim(key, lease.token, within=self._heartbeat)
             except QueueUnavailableError as exc:
-                log.warning("maintenance_claim_unanswered", extra={"key": key, "error": str(exc)[:300]})
+                log.warning("maintenance_claim_unanswered", extra={"key": key, "error": said(exc)})
             else:
                 if revision is not None:
                     lease.claim = revision
@@ -434,7 +435,7 @@ class Worker:
         try:
             await self._queue.schedule_at(task, datetime.now(UTC) + timedelta(seconds=_FOLLOW_UP_RETRY))
         except QueueUnavailableError as exc:
-            log.warning("maintenance_task_end_unscheduled", extra={"subject": msg.subject, "error": str(exc)[:300]})
+            log.warning("maintenance_task_end_unscheduled", extra={"subject": msg.subject, "error": said(exc)})
 
     async def _keep_alive(self, msg: Msg, task: Task, lease: _Lease) -> None:
         """Renew `lease` until cancelled; end the process if the renewing itself fails, or the pass is hung."""
@@ -491,7 +492,7 @@ class Worker:
             try:
                 revision = await self._queue.renew(key, lease.token, lease.claim, within=min(self._heartbeat, left - _VOUCH_MARGIN))
             except QueueUnavailableError as exc:
-                log.warning("maintenance_claim_unanswered", extra={"key": key, "error": str(exc)[:300]})
+                log.warning("maintenance_claim_unanswered", extra={"key": key, "error": said(exc)})
                 await asyncio.sleep(min(_VOUCH_RETRY, max(lease.until - monotonic() - _VOUCH_MARGIN, 0.0)))
                 continue
             if revision is None:
@@ -525,7 +526,7 @@ class Worker:
         try:
             await self._queue.schedule_at(task.ended(), datetime.now(UTC) + timedelta(seconds=self._retry_ended))
         except QueueUnavailableError as exc:
-            log.warning("maintenance_task_end_unscheduled", extra={"subject": msg.subject, "error": str(exc)[:300]})
+            log.warning("maintenance_task_end_unscheduled", extra={"subject": msg.subject, "error": said(exc)})
 
     async def run_due(self) -> None:
         """Move each fired schedule onto the queue until `stop`.
@@ -601,7 +602,7 @@ class Worker:
         try:
             outcome = await lane.handle(msg.data)
         except ValueError as exc:
-            log.error(lane.said.unreadable, extra={"subject": msg.subject, "error": str(exc)[:300]})
+            log.error(lane.said.unreadable, extra={"subject": msg.subject, "error": said(exc)})
             await msg.term()
             lane.settled("unreadable")
             return
@@ -629,7 +630,7 @@ class Worker:
         try:
             await handling
         except NatsError as exc:
-            log.warning("maintenance_message_unsettled", extra={"subject": msg.subject, "error": f"{type(exc).__name__}: {exc}"[:300]})
+            log.warning("maintenance_message_unsettled", extra={"subject": msg.subject, "error": said(exc)})
 
     @loop_turn()
     async def _move(self, msg: Msg) -> None:
@@ -640,7 +641,7 @@ class Worker:
         try:
             queued = await self._queue.enqueue(task, carried=_carried_by(msg.headers or {}))
         except QueueUnavailableError as exc:
-            log.warning("maintenance_due_not_queued", extra={"subject": msg.subject, "error": f"{type(exc).__name__}: {exc}"[:300]})
+            log.warning("maintenance_due_not_queued", extra={"subject": msg.subject, "error": said(exc)})
             record_schedule_not_queued()
             turn_failed(type(exc))
             await msg.nak(delay=redelivery_delay(msg.metadata.num_delivered or 1))

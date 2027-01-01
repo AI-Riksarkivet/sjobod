@@ -139,7 +139,6 @@ class _Estate:
                 "s3_access_key_id": "test",
                 "s3_secret_access_key": "test",
                 "s3_bucket": self.bucket,
-                "control_root": f"s3://{self.bucket}",
                 "catalog_url": CATALOG_URL,
                 **extra,
             }
@@ -179,7 +178,6 @@ def estate(moto_url: str, monkeypatch: pytest.MonkeyPatch, postgres_database: Po
     for key, value in {
         "LANCE_REST_IMPL": "dir",
         "LANCE_REST_ROOT": f"s3://{bucket}",
-        "LANCE_CONTROL_ROOT": f"s3://{bucket}",
         "LANCE_S3_ENDPOINT": moto_url,
         "LANCE_S3_ACCESS_KEY_ID": "test",
         "LANCE_S3_SECRET_ACCESS_KEY": "test",
@@ -332,16 +330,16 @@ def _deleted_while_its_branch_is_hidden(estate: _Estate, location: str, relative
 @pytest.mark.parametrize(
     ("commit", "tamper"),
     [
-        pytest.param(_a_blob_sidecar_of_the_create_doors_write, _overwritten, id="a-blob-sidecar"),
+        pytest.param(_a_blob_sidecar_of_the_create_doors_write, _deleted, id="a-blob-sidecar-deleted"),
         pytest.param(_the_create_doors_overwrite, _overwritten, id="the-create-doors-overwrite"),
         pytest.param(_the_insert_doors_append, _overwritten, id="the-insert-doors-append"),
         pytest.param(_the_insert_doors_append_naming_main, _overwritten, id="the-insert-doors-append-naming-main"),
         pytest.param(_a_doors_stamped_merge, _overwritten, id="a-doors-stamped-merge"),
-        pytest.param(_a_deletion_file_of_a_doors_stamped_delete, _overwritten, id="a-deletion-file"),
+        pytest.param(_a_deletion_file_of_a_doors_stamped_delete, _deleted, id="a-deletion-file-deleted"),
         pytest.param(_a_branch_data_file_of_a_doors_stamped_merge, _overwritten, id="a-branch-data-file"),
         pytest.param(_a_stock_clients_version_create, _overwritten, id="a-stock-clients-version-create"),
-        pytest.param(_the_transaction_file_of_a_stock_clients_version_create, _overwritten, id="a-transaction-file"),
-        pytest.param(_an_index_file_of_a_stock_clients_version_create, _overwritten, id="an-index-file"),
+        pytest.param(_the_transaction_file_of_a_stock_clients_version_create, _deleted, id="a-transaction-file-deleted"),
+        pytest.param(_an_index_file_of_a_stock_clients_version_create, _deleted, id="an-index-file-deleted"),
         pytest.param(_the_create_doors_write, _deleted, id="deleted"),
         pytest.param(_the_create_doors_write, _deleted_then_put_back, id="deleted-then-put-back"),
         pytest.param(_a_branch_data_file_of_a_doors_stamped_merge, _deleted_while_its_branch_is_hidden, id="deleted-while-its-branch-is-hidden"),

@@ -20,10 +20,8 @@ from catalog.core.identifiers import with_minted_uuid
 from catalog.services.tables.creation import create_table
 from lakehouse.database import Database
 from lakehouse.records import clone_sources
-from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
 from tests.catalog_settings import catalog_settings
-from tests.door_tables import judged
 
 
 @pytest.fixture
@@ -38,7 +36,7 @@ def namespace(tmp_path: Path, catalog_pool: Database) -> LanceNamespace:
         table=rows(SUBJECT, "bob"),
         root=str(tmp_path / "data"),
         mode="create",
-        claims=judged(ControlRoot(control_root=str(tmp_path / "control")), catalog_pool),
+        database=catalog_pool,
         holder="db$subjects",
     )
     open_by_name(ns, StorageOptions(), ["db", "subjects"]).insert(rows("carol"))
@@ -51,8 +49,8 @@ def namespace(tmp_path: Path, catalog_pool: Database) -> LanceNamespace:
 
 
 @pytest.fixture
-def client(namespace: LanceNamespace, tmp_path: Path) -> Iterator[TestClient]:
-    with TestClient(erasure_doors(namespace, catalog_settings(LANCE_CONTROL_ROOT=str(tmp_path / "control")))) as test_client:
+def client(namespace: LanceNamespace) -> Iterator[TestClient]:
+    with TestClient(erasure_doors(namespace, catalog_settings())) as test_client:
         yield test_client
 
 

@@ -25,7 +25,7 @@ from lakehouse.process.correlation import FRAMEWORK_TELEMETRY_OFF
 from lakehouse.process.draining import arm_drain_on_sigterm
 from lakehouse.process.health import Dependency, HealthWatch
 from lakehouse.process.lifecycle import mark_draining, mark_started
-from lakehouse.process.log_handler import setup_logging
+from lakehouse.process.log_handler import said, setup_logging
 from lakehouse.process.probes import make_probes_router
 from lakehouse.process.supervision import Supervisor
 from lakehouse.schemas.health import Readiness
@@ -96,15 +96,15 @@ async def _fetch[M: BaseModel](client: httpx.AsyncClient, url: str, token_file: 
         log.exception("issuer_mirror_token_unreadable")
         raise ServiceUnavailableError("the mirror's own token cannot be read") from exc
     except httpx.HTTPError as exc:
-        log.warning("issuer_mirror_upstream_unanswered", extra={"url": url, "error": f"{type(exc).__name__}: {exc}"[:300]})
-        raise IssuerUnansweredError(f"the issuer did not answer {url}: {exc}") from exc
+        log.warning("issuer_mirror_upstream_unanswered", extra={"url": url, "error": said(exc)})
+        raise IssuerUnansweredError(f"the issuer did not answer {url}: {said(exc)}") from exc
     if response.status_code != 200:
         log.warning("issuer_mirror_upstream_unanswered", extra={"url": url, "status": response.status_code})
         raise IssuerUnansweredError(f"the issuer answered {response.status_code} to {url}")
     try:
         return shape.model_validate_json(response.content)
     except ValidationError as exc:
-        log.warning("issuer_mirror_upstream_unanswered", extra={"url": url, "status": response.status_code, "error": str(exc)[:300]})
+        log.warning("issuer_mirror_upstream_unanswered", extra={"url": url, "status": response.status_code, "error": said(exc)})
         raise IssuerUnansweredError(f"the issuer answered {url} with a body that is not its {shape.__name__.lstrip('_').lower()}") from exc
 
 

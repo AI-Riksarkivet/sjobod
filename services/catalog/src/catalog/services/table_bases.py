@@ -9,7 +9,7 @@ import json
 import logging
 import math
 from collections.abc import Callable, Sequence
-from functools import partial
+from functools import cache, partial
 from typing import Final, cast
 from uuid import UUID
 
@@ -41,8 +41,8 @@ from lakehouse.lancekit.base_refs import decoded_path, decoded_segments, locatio
 from lakehouse.lancekit.features import FLAG_MIXED_DATA_FILE_VERSIONS, BasePathRef
 from lakehouse.problems.ns_errors import TransactionRolledBackError
 from lakehouse.problems.outage import store_refusal
+from lakehouse.process.log_handler import said
 from lakehouse.records import base_registry, clone_sources, table_rows
-from lakehouse.records.control_root import ControlRoot
 from lakehouse.records.history_holds import HistoryFencedError
 from lakehouse.storage.objectfs import same_store_uri
 from lakehouse.storage.options import StorageOptions
@@ -100,18 +100,17 @@ def requested_external_blob_base(
     return base
 
 
-def require_registrable_location(location: str | None, *, root: str, control_root: str, configured: Sequence[str]) -> str:
+def require_registrable_location(location: str | None, *, root: str, configured: Sequence[str]) -> str:
     """The location a register names, relative to the namespace `root`, refused when its path alone breaks a rule.
 
     Each segment is judged percent-decoded once, so an escape hides nothing:
 
-    - No segment is empty, `.` or `..`, or holds a control character, a `?` or an escaped separator. pylance drops a
-      control character inside `..` and resolves the rest, so such a path could open another table (12.0.0).
+    - No segment is empty, `.` or `..`, or holds a control character, a `?`, a `#` or an escaped separator, and the last
+      does not end with a space. pylance drops such a character and resolves the rest, so the path could open another table.
     - The whole is at most an S3 key long.
     - No segment holds `*` or `${`, which would widen every credential vended for the table.
     - No segment begins with `_`, as every control prefix does.
     - The first segment is not a uuid, since the catalog lays out the tables it makes in such directories.
-    - It neither equals nor contains `control_root`. It may lie under it, as every table does where the two roots are one.
     - It overlaps no `configured` base. A table containing one could write the bytes its pointers name, and a table
       beneath one could be read through every table that registers the base.
 
@@ -126,8 +125,8 @@ def require_registrable_location(location: str | None, *, root: str, control_roo
     if decoded is None:
         raise InvalidInputError(
             f"register location {stated!r} must name one directory beneath the namespace root: no segment may decode to nothing, '.' "
-            "or '..', or hold a control character, a '?' or a separator its escapes add, because such a spelling does not name the location "
-            "the store would open"
+            "or '..', or hold a control character, a '?', a '#' or a separator its escapes add, and the last may not end with a space, because "
+            "such a spelling does not name the location the store would open"
         )
     if (size := len("/".join(decoded).encode())) > MAX_S3_KEY_BYTES:
         raise InvalidInputError(f"register location is {size} bytes of UTF-8, and an S3 key holds at most {MAX_S3_KEY_BYTES}")
@@ -143,8 +142,6 @@ def require_registrable_location(location: str | None, *, root: str, control_roo
             f"register location {stated!r} is in a uuid directory directly under the namespace root, where the catalog lays out the tables it makes"
         )
     absolute = f"{root.rstrip('/')}/{relative}"
-    if location_within(absolute, control_root):
-        raise InvalidInputError(f"register location {stated!r} contains the catalog's control root")
     for base in configured:
         if location_within(absolute, base) or location_within(base, absolute):
             raise InvalidInputError(f"register location {stated!r} overlaps a configured base, which every vended credential may read")
@@ -241,7 +238,7 @@ def judge_before_registering(location: str, so: StorageOptions, context: Registr
     except UnsupportedOperationError:
         raise
     except Exception as exc:
-        log.warning("register_clone_unreadable", extra={"location": location, "error": str(exc)[:300]})
+        log.warning("register_clone_unreadable", extra={"location": location, "error": said(exc)})
         raise store_refusal(exc, reading="opening the dataset at the registered location", so="what it clones was not read") from exc
     _require_a_location_a_credential_can_name(location, [] if facts is None else facts.bases, context)
     return None if facts is None else clone_of(facts.clone, facts.bases, location=location, context=context)
@@ -391,12 +388,11 @@ def entries_for_registration(
         InvalidInputError: A declared base is none of those, or is a clone source that cannot be tagged.
         ServiceUnavailableError: The catalog's database did not answer.
     """
-    state: dict[str, base_registry.BaseRecord | None] = {}
     judge = BaseJudge(database=database, configured=list(configured), governed=governed)
 
-    def _load() -> base_registry.BaseRecord | None:
-        state["record"] = judge.read_record(location)
-        return state["record"]
+    @cache
+    def _has_no_record() -> bool:
+        return judge.read_record(location) is None
 
     judged = judge.judge(location, bases)
     entries: list[base_registry.RecordedBase] = []
@@ -413,8 +409,7 @@ def entries_for_registration(
         elif _read_through_with_no_tag_to_take(judgement):
             untagged.append(ref.path)
         elif judgement.standing is base_registry.BaseStanding.UNRECORDED:
-            first_record = (state["record"] if "record" in state else _load()) is None
-            if first_record and _is_a_data_directory(ref, data_allowlist):
+            if _has_no_record() and _is_a_data_directory(ref, data_allowlist):
                 entries.append(
                     base_registry.RecordedBase(path=ref.path, role=base_registry.BaseRole.DATA, name=ref.name, origin=base_registry.BaseOrigin.REGISTER)
                 )
@@ -465,7 +460,6 @@ class RegistrationContext(BaseModel):
 
     #: The namespace root the relative location is resolved against.
     root: str
-    control: ControlRoot
     #: The external blob bases approved for the table's warehouse.
     configured: list[str]
     #: The approved data bases, which count only while the table has no record.
@@ -532,7 +526,7 @@ def judge_registered_table(ns: LanceNamespace, so: StorageOptions, segments: lis
     except UnsupportedOperationError:
         raise
     except Exception as exc:
-        log.warning("register_flags_unreadable", extra={"table": table, "error": str(exc)[:300]})
+        log.warning("register_flags_unreadable", extra={"table": table, "error": said(exc)})
         raise store_refusal(exc, reading=f"opening the dataset registered at {table}", so="its feature flags were not read") from exc
     if facts is None:
         return RegistrationVerdict(location=location)
@@ -557,7 +551,7 @@ def _registered_location(ns: LanceNamespace, segments: list[str], *, table: str)
     except LanceNamespaceError:
         raise
     except Exception as exc:
-        log.warning("register_location_unreadable", extra={"table": table, "error": str(exc)[:300]})
+        log.warning("register_location_unreadable", extra={"table": table, "error": said(exc)})
         raise store_refusal(exc, reading=f"describing the table registered at {table}", so="its dataset was not judged") from exc
     if not described.location:
         raise InternalError(f"the table registered at {table} describes no location, so its dataset was not judged")
@@ -650,7 +644,7 @@ def admit_registered_table(so: StorageOptions, *, verdict: RegistrationVerdict, 
         except Exception as undo:
             log.error(
                 "register_admission_undo_incomplete",
-                extra={"table": context.holder, "location": verdict.location, "error": f"{type(undo).__name__}: {undo}"[:300]},
+                extra={"table": context.holder, "location": verdict.location, "error": said(undo)},
                 exc_info=undo,
             )
         raise
@@ -680,7 +674,7 @@ def settle_admitted(admitted: Admitted, *, context: RegistrationContext) -> None
     try:
         context.database.write_blocking(partial(clone_ending_records.remove, ending=admitted.ending))
     except (ServiceUnavailableError, InternalError, TransactionRolledBackError) as exc:
-        log.warning("clone_ending_left_standing", extra={"location": admitted.ending.location, "error": f"{type(exc).__name__}: {exc}"[:300]})
+        log.warning("clone_ending_left_standing", extra={"location": admitted.ending.location, "error": said(exc)})
 
 
 def _tag(source: clone_sources.CloneSource, *, clone_location: str, so: StorageOptions, context: RegistrationContext) -> None:

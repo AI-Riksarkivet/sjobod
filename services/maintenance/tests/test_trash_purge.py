@@ -14,6 +14,7 @@ from typing import Any, cast
 from uuid import uuid4
 
 import httpx
+import lance
 import psycopg
 import pyarrow as pa
 import pytest
@@ -47,7 +48,7 @@ from lakehouse.storage.options import StorageOptions
 from maintenance.core.config import MaintenanceSettings
 from maintenance.services import purge as mod
 from maintenance.services import trash_release
-from maintenance.services.reconcile import CATEGORIES, CategoryUnavailable, IncompleteScan, ReconcileReport
+from maintenance.services.drift_report import CATEGORIES, CategoryUnavailable, IncompleteScan, ReconcileReport
 from tests import seeding
 
 
@@ -59,20 +60,19 @@ _GONE_UUID = "4a9c6e13-d72b-4f80-b5e1-28c7a3f0d6e4"
 _ARCHIVE_UUID = "e815b3d7-6f2a-4c94-9d08-b1a7c5e2f3a6"
 
 
-def _unarmed(tmp_path: Path, **over: Any) -> MaintenanceSettings:
+def _unarmed(**over: Any) -> MaintenanceSettings:
     """Settings that say nothing about the purge."""
     base: dict[str, Any] = {
         "s3_bucket": "lance-catalog",
         "s3_secret_access_key": SecretStr("unit"),
-        "control_root": f"file://{tmp_path / 'control'}",
         "catalog_url": CATALOG_URL,
     }
     return MaintenanceSettings(**{**base, **over})
 
 
-def _settings(tmp_path: Path, **over: Any) -> MaintenanceSettings:
+def _settings(**over: Any) -> MaintenanceSettings:
     """Those settings with the purge turned on."""
-    return _unarmed(tmp_path, **{"trash_purge_enabled": True, **over})
+    return _unarmed(**{"trash_purge_enabled": True, **over})
 
 
 @pytest.fixture(autouse=True)
@@ -96,7 +96,6 @@ class _Estate:
         self.database_url = catalog_database.url
         self.data = tmp_path / "data"
         self.data.mkdir(parents=True, exist_ok=True)
-        self.control_root = f"file://{tmp_path / 'control'}"
         self.data_root = f"file://{self.data}"
         self.ns = connect("dir", {"root": str(self.data)})
 
@@ -149,8 +148,12 @@ class _Estate:
         properties: dict[str, str] | None = None,
         namespace_uuid: str | None = None,
         released: bool = True,
+        laid_out: bool = True,
     ) -> str:
-        """Write the trash record of an object, by default dropped thirty days ago and released, and return its uuid."""
+        """Write the trash record of an object, by default dropped thirty days ago and released, and return its uuid.
+
+        `laid_out` is false for a table that was registered at a location its registrar gave.
+        """
         minted = uuid or str(uuid4())
         dropped = dropped_at or (datetime.now(UTC) - timedelta(days=30))
         seeding.put_trash(
@@ -165,6 +168,7 @@ class _Estate:
             properties=properties,
             namespace_uuid=namespace_uuid,
             released_at=datetime.now(UTC) - timedelta(days=1) if released else None,
+            **({} if kind == "namespace" else {"catalog_laid_out": laid_out}),
         )
         return minted
 
@@ -189,7 +193,7 @@ def _run(
 ) -> mod.TrashPurgeReport:
     return asyncio.run(
         mod.purge_expired_trash(
-            settings or _settings(estate.tmp_path),
+            settings or _settings(),
             database=estate.database,
             report=report or _clean_report(),
             control=NoopControlEmitter(),
@@ -204,7 +208,7 @@ def test_purge_is_off_by_default(maintenance_database: Database, catalog_databas
     canonical, location = estate.drop_recoverably("team", "orders")
     before = _fingerprint(tmp_path)
 
-    out = _run(estate, settings=_unarmed(tmp_path))
+    out = _run(estate, settings=_unarmed())
 
     assert out.enabled is False
     assert out.ran is False
@@ -274,6 +278,44 @@ def test_a_namespace_record_is_ended_and_deletes_nothing(
     assert (doors.routes["credentials"].call_count, doors.routes["end"].call_count) == (0, 1)
 
 
+def _namespace(properties: dict[str, str] | None) -> Callable[[_Estate], object]:
+    return lambda estate: estate.ns.create_namespace(CreateNamespaceRequest(id=["archive"], properties=properties))
+
+
+@pytest.mark.parametrize(
+    ("kind", "make_stand", "ended"),
+    [
+        pytest.param("namespace", _namespace({UUID_PROPERTY: _ARCHIVE_UUID}), False, id="the-same-namespace"),
+        pytest.param("namespace", _namespace(None), False, id="a-namespace-of-no-known-uuid"),
+        pytest.param("namespace", _namespace({UUID_PROPERTY: _GONE_UUID}), True, id="another-namespace-of-its-name"),
+        pytest.param("table", lambda estate: estate.create_table("archive"), False, id="a-table-of-its-name"),
+        pytest.param("table", lambda estate: estate.create_table("orders"), True, id="only-a-table-of-another-name"),
+    ],
+)
+def test_the_record_of_an_object_without_bytes_is_ended_unless_the_object_stands_again(  # noqa: PLR0913 — the fixtures and the case
+    maintenance_database: Database,
+    catalog_database: PostgresDatabase,
+    tmp_path: Path,
+    kind: trash.TrashKind,
+    make_stand: Callable[[_Estate], object],
+    ended: bool,
+) -> None:
+    """A namespace, or a table that was only declared, has no location to be told by.
+
+    A namespace is told by its uuid, since another may have taken the free name, and such a table by its name.
+    """
+    estate = _Estate(tmp_path, maintenance_database, catalog_database)
+    make_stand(estate)
+    estate.put_record("archive", uuid=_ARCHIVE_UUID, location="", kind=kind)
+
+    out = _run(estate)
+
+    assert ([p.id for p in out.purged], [(r.id, "still registered" in r.reason) for r in out.refused]) == (
+        (["archive"], []) if ended else ([], [("archive", True)])
+    )
+    assert (estate.record("archive", kind=kind) is None) is ended
+
+
 def test_an_unreadable_manifest_refuses_every_record(maintenance_database: Database, catalog_database: PostgresDatabase, tmp_path: Path) -> None:
     """The namespace index says which tables are live. If a damaged one were read as empty, live tables would be deleted."""
     estate = _Estate(tmp_path, maintenance_database, catalog_database)
@@ -292,6 +334,26 @@ def test_an_unreadable_manifest_refuses_every_record(maintenance_database: Datab
     assert "manifest could not be read" in out.refused[0].reason
     assert (orphan / "data.lance").exists()
     assert estate.record("team$orders") is not None
+
+
+@pytest.mark.parametrize("dropped_lies", ["around-a-live-table", "inside-a-live-table"])
+def test_a_dropped_table_whose_directory_overlaps_a_live_tables_keeps_its_files(
+    maintenance_database: Database, catalog_database: PostgresDatabase, tmp_path: Path, dropped_lies: str
+) -> None:
+    """The delete takes the directory whole, so it would take the live table's files as well."""
+    estate = _Estate(tmp_path, maintenance_database, catalog_database)
+    estate.create_table("outer")
+    lance.write_dataset(pa.table({"a": [1]}), estate.data / "outer.lance" / "inner.lance")
+    dropped, live = ("outer.lance", "outer.lance/inner.lance") if dropped_lies == "around-a-live-table" else ("outer.lance/inner.lance", "outer.lance")
+    estate.ns.deregister_table(DeregisterTableRequest(id=["outer"]))
+    estate.ns.register_table(RegisterTableRequest(id=["live"], location=live))
+    estate.put_record("gone", location=f"{estate.data_root}/{dropped}")
+    before = _fingerprint(tmp_path)
+
+    out = _run(estate)
+
+    assert (out.purged, [(r.id, r.reason) for r in out.refused]) == ([], [("gone", mod._LOCATION_LIVE)])
+    assert _fingerprint(tmp_path) == before
 
 
 def test_a_location_outside_the_maintained_estate_is_refused(maintenance_database: Database, catalog_database: PostgresDatabase, tmp_path: Path) -> None:
@@ -379,7 +441,7 @@ def test_a_deactivated_warehouses_bucket_is_outside_the_maintained_estate(
 
     seeding.put_warehouse(catalog_database.url, {"id": "wh-live", "bucket": "bkt-live", "project": "acme"})
     seeding.put_warehouse(catalog_database.url, {"id": "wh-gone", "bucket": "bkt-quarantined", "project": "acme", "status": "deactivated"})
-    settings = _settings(tmp_path)
+    settings = _settings()
 
     roots = mod.maintained_roots(settings, maintenance_database)
 
@@ -395,12 +457,12 @@ def test_a_deactivated_warehouses_bucket_is_outside_the_maintained_estate(
 
 
 def _purges(estate: _Estate) -> tuple[bool, str | None]:
-    out = asyncio.run(mod.purge_expired_trash(_settings(estate.tmp_path), database=estate.database, report=_clean_report(), control=NoopControlEmitter()))
+    out = asyncio.run(mod.purge_expired_trash(_settings(), database=estate.database, report=_clean_report(), control=NoopControlEmitter()))
     return out.ran, out.reason
 
 
 def _releases(estate: _Estate) -> tuple[bool, str | None]:
-    out = asyncio.run(trash_release.release_expired_trash(_settings(estate.tmp_path), database=estate.database))
+    out = asyncio.run(trash_release.release_expired_trash(_settings(), database=estate.database))
     return out.ran, out.reason
 
 
@@ -422,7 +484,7 @@ def test_one_records_failed_release_is_reported_as_failed_and_the_step_goes_on(
 
     doors.routes["release"].side_effect = _fails_once
 
-    out = asyncio.run(trash_release.release_expired_trash(_settings(tmp_path, s3_bucket=""), database=estate.database))
+    out = asyncio.run(trash_release.release_expired_trash(_settings(s3_bucket=""), database=estate.database))
 
     # Their random uuids decide which of the two comes first, so either may be the one that failed.
     assert ([one.error for one in out.failed], {one.id for one in (*out.failed, *out.released)}, len(out.released), out.refused) == (
@@ -439,7 +501,7 @@ def test_the_backstop_releases_at_most_its_cap_and_says_how_many_it_left(
     estate = _Estate(tmp_path, maintenance_database, catalog_database)
     for name in ("a", "b", "c"):
         estate.put_record(name, location="", kind="namespace", released=False, dropped_at=_NOW - timedelta(days=60))
-    settings = _settings(tmp_path, s3_bucket="", trash_release_max_per_tick=2)
+    settings = _settings(s3_bucket="", trash_release_max_per_tick=2)
 
     out = asyncio.run(trash_release.release_expired_trash(settings, database=estate.database))
 
@@ -464,7 +526,7 @@ def test_a_record_the_catalog_refuses_run_after_run_frees_its_slot_to_the_one_be
         return httpx.Response(409, json={"code": 19, "detail": why})
 
     doors.routes["release"].side_effect = _refusing_the_stuck_one
-    settings = _settings(tmp_path, s3_bucket="", trash_release_max_per_tick=1)
+    settings = _settings(s3_bucket="", trash_release_max_per_tick=1)
 
     runs = [asyncio.run(trash_release.release_expired_trash(settings, database=estate.database)) for _ in range(2)]
 
@@ -477,7 +539,7 @@ def test_a_record_the_backstop_holds_itself_takes_no_request_of_the_cap(
     estate = _Estate(tmp_path, maintenance_database, catalog_database)
     estate.put_record("elsewhere", location="s3://no-bucket-this-tick-read/t", released=False, dropped_at=_NOW - timedelta(days=60))
     estate.put_record("behind", location="", kind="namespace", released=False, dropped_at=_NOW - timedelta(days=50))
-    settings = _settings(tmp_path, s3_bucket="", trash_release_max_per_tick=1)
+    settings = _settings(s3_bucket="", trash_release_max_per_tick=1)
 
     out = asyncio.run(trash_release.release_expired_trash(settings, database=estate.database))
 
@@ -662,7 +724,7 @@ def test_the_purge_is_capped_per_tick_oldest_first(maintenance_database: Databas
     middle, middle_path = estate.drop_recoverably("team", "b", dropped_at=_NOW - timedelta(days=60))
     newest, newest_path = estate.drop_recoverably("team", "c", dropped_at=_NOW - timedelta(days=30))
 
-    out = _run(estate, settings=_settings(tmp_path, trash_purge_max_per_tick=2))
+    out = _run(estate, settings=_settings(trash_purge_max_per_tick=2))
 
     assert out.due == 3
     assert out.capped == 1
@@ -672,7 +734,7 @@ def test_the_purge_is_capped_per_tick_oldest_first(maintenance_database: Databas
     assert Path(newest_path.removeprefix("file://")).is_dir(), "the capped record was purged anyway"
     assert estate.record(newest) is not None
 
-    again = _run(estate, settings=_settings(tmp_path, trash_purge_max_per_tick=2))
+    again = _run(estate, settings=_settings(trash_purge_max_per_tick=2))
     assert [p.id for p in again.purged] == [newest]
     assert again.capped == 0
 
@@ -686,7 +748,7 @@ def test_a_record_refused_before_gives_its_purge_slot_to_one_never_refused(
     seeding.put_trash(estate.database_url, stuck, name="team$stuck", refusals=57)
     older, _ = estate.drop_recoverably("team", "older", dropped_at=_NOW - timedelta(days=60))
     newer, _ = estate.drop_recoverably("team", "newer", dropped_at=_NOW - timedelta(days=30))
-    settings = _settings(tmp_path, trash_purge_max_per_tick=1)
+    settings = _settings(trash_purge_max_per_tick=1)
 
     runs = [_run(estate, settings=settings) for _ in range(3)]
 
@@ -736,7 +798,7 @@ def test_a_second_refusal_counts_up_rather_than_looking_like_the_first(
     estate = _Estate(tmp_path, maintenance_database, catalog_database)
     canonical, location = estate.drop_recoverably("team", "orders", dropped_at=datetime.now(UTC) - timedelta(days=30))
     estate.reregister("team", "orders", location=location)
-    settings = _settings(tmp_path, trash_purge_enabled=True)
+    settings = _settings(trash_purge_enabled=True)
 
     _run(estate, settings=settings)
     out = _run(estate, settings=settings)
@@ -751,7 +813,7 @@ def test_a_second_refusal_counts_up_rather_than_looking_like_the_first(
 
 def _a_refusal_the_catalog_cannot_note(estate: _Estate, doors: respx.MockRouter, _monkeypatch: pytest.MonkeyPatch) -> tuple[str, str | None]:
     """A table that is registered again, so its purge is refused, and the catalog fails to note the refusal."""
-    doors.routes["refusals"].mock(return_value=httpx.Response(503, json={"code": 17, "detail": "the control root is unreachable"}))
+    doors.routes["refusals"].mock(return_value=httpx.Response(503, json={"code": 17, "detail": "the catalog's database did not answer"}))
     canonical, location = estate.drop_recoverably("team", "orders", dropped_at=datetime.now(UTC) - timedelta(days=30))
     estate.reregister("team", "orders", location=location)
     return canonical, None
@@ -770,6 +832,16 @@ def _a_row_read_the_database_does_not_answer(estate: _Estate, _doors: respx.Mock
 
     monkeypatch.setattr(mod, "directories_to_end", _unanswered_for_the_first)
     return broken, ordinary
+
+
+def _a_directory_that_is_no_table(estate: _Estate, _doors: respx.MockRouter, _monkeypatch: pytest.MonkeyPatch) -> tuple[str, str | None]:
+    """Two dropped tables. The first was registered, and what lies at its location is not a table."""
+    stray = estate.data / "not-a-table"
+    stray.mkdir()
+    (stray / "someones-file.txt").write_bytes(b"z")
+    estate.put_record("team$a", location=f"file://{stray}", dropped_at=_NOW - timedelta(days=60), laid_out=False)
+    ordinary, _ = estate.drop_recoverably("team", "b", dropped_at=_NOW - timedelta(days=30))
+    return "team$a", ordinary
 
 
 def _bytes_the_store_refuses_to_delete(estate: _Estate, _doors: respx.MockRouter, monkeypatch: pytest.MonkeyPatch) -> tuple[str, str | None]:
@@ -793,6 +865,7 @@ def _bytes_the_store_refuses_to_delete(estate: _Estate, _doors: respx.MockRouter
         pytest.param(_a_refusal_the_catalog_cannot_note, "still registered", id="a-refusal-the-catalog-cannot-note"),
         pytest.param(_a_row_read_the_database_does_not_answer, "ServiceUnavailableError", id="a-records-row-read-is-not-answered"),
         pytest.param(_bytes_the_store_refuses_to_delete, "StoreRefusedError", id="its-bytes-are-refused-deletion"),
+        pytest.param(_a_directory_that_is_no_table, "not-a-table", id="its-location-holds-no-table"),
     ],
 )
 def test_one_records_failure_is_its_refusal_and_the_run_goes_on(
@@ -833,7 +906,7 @@ def test_a_dry_run_names_what_it_would_purge_and_deletes_nothing(
     canonical, location = estate.drop_recoverably("team", "orders", dropped_at=datetime.now(UTC) - timedelta(days=30))
     before = _fingerprint(tmp_path)
 
-    out = _run(estate, settings=_settings(tmp_path, trash_purge_enabled=enabled, trash_purge_dry_run=True))
+    out = _run(estate, settings=_settings(trash_purge_enabled=enabled, trash_purge_dry_run=True))
 
     assert out.ran is True, f"the dry run never got past the gates: {out.reason}"
     assert out.dry_run is True
@@ -851,7 +924,7 @@ def test_a_dry_run_does_not_write_the_refusal_memory_either(maintenance_database
     canonical, location = estate.drop_recoverably("team", "orders", dropped_at=datetime.now(UTC) - timedelta(days=30))
     estate.reregister("team", "orders", location=location)  # registered again, so its purge is refused
 
-    out = _run(estate, settings=_settings(tmp_path, trash_purge_enabled=False, trash_purge_dry_run=True))
+    out = _run(estate, settings=_settings(trash_purge_enabled=False, trash_purge_dry_run=True))
 
     assert [r.id for r in out.refused] == [canonical], "the dry run hid the refusal it was meant to preview"
     record = estate.record(canonical)
@@ -870,7 +943,7 @@ def test_the_dry_run_reports_the_same_gate_that_would_block_a_real_purge(
     drifting.counts["ghost_projects"] = 1
     drifting.total = 1
 
-    out = _run(estate, settings=_settings(tmp_path, trash_purge_enabled=False, trash_purge_dry_run=True), report=drifting)
+    out = _run(estate, settings=_settings(trash_purge_enabled=False, trash_purge_dry_run=True), report=drifting)
 
     assert out.ran is False
     assert "NOT clean" in (out.reason or ""), out.reason

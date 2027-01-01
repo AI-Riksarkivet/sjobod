@@ -18,6 +18,7 @@ from lance_namespace_urllib3_client.models.create_namespace_request import Creat
 from catalog.api import announcing, dependencies
 from catalog.api.dependencies import ControlEmitterDep, FgaClientDep, NamespaceDep, NamespaceRootDep, SettingsDep
 from catalog.api.security import CurrentToken
+from catalog.api.v1.endpoints import namespace_drop, namespace_undrop, table_undrop
 from catalog.api.v1.endpoints import namespaces as namespace_doors
 from catalog.api.v1.endpoints import tables as table_doors
 from catalog.core.identifiers import with_minted_uuid
@@ -28,12 +29,10 @@ from catalog.services.owed_control import NoControl
 from catalog.services.tables.creation import create_table
 from lakehouse.database import Database
 from lakehouse.problems.ns_errors import install_problem_handlers
-from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
 from tests.callers import person
 from tests.catalog_database_lifespan import catalog_database_lifespan
 from tests.catalog_settings import catalog_settings
-from tests.door_tables import judged
 
 
 #: A person as Dex reports one: `sub` packs the user id with the connector id, and the principal is the user id under the
@@ -59,8 +58,6 @@ def client(tmp_path: Path, emitted: list[dict[str, Any]], monkeypatch: pytest.Mo
     ns = connect("dir", {"root": str(tmp_path / "data")})
     warehouses.ensure_catalog_row(ns, "lance_catalog")
     ns.create_namespace(CreateNamespaceRequest(id=NS.split("$"), properties=with_minted_uuid(None)))
-    control = tmp_path / "control"
-    registry = ControlRoot(control_root=str(control), storage_options={})
     for table_id in TABLES:
         rows = pa.table({"id": pa.array([1, 2, 3], pa.int64())})
         create_table(
@@ -70,7 +67,7 @@ def client(tmp_path: Path, emitted: list[dict[str, Any]], monkeypatch: pytest.Mo
             table=rows,
             root=str(tmp_path / "data"),
             mode="create",
-            claims=judged(registry, catalog_pool),
+            database=catalog_pool,
             holder="$".join(table_id),
         )
 
@@ -79,8 +76,10 @@ def client(tmp_path: Path, emitted: list[dict[str, Any]], monkeypatch: pytest.Mo
     for door in (namespace_doors, table_doors):
         application.include_router(door.spec_router)
         application.include_router(door.management_router)
-    control.mkdir(exist_ok=True)
-    settings = catalog_settings(control_root=str(control), trash_grace_days=7, root=str(tmp_path / "data"))
+    application.include_router(namespace_drop.spec_router)
+    application.include_router(namespace_undrop.management_router)
+    application.include_router(table_undrop.management_router)
+    settings = catalog_settings(trash_grace_days=7, root=str(tmp_path / "data"))
     for dependency, value in (
         (SettingsDep, settings),
         (NamespaceDep, ns),

@@ -102,7 +102,8 @@
 
 	function onkeydown(e: KeyboardEvent): void {
 		const last = bars.length - 1;
-		if (last < 0) return;
+		// With one of these held the key is the browser's: Alt and the left arrow go back a page.
+		if (last < 0 || e.altKey || e.ctrlKey || e.metaKey) return;
 		const step = Math.max(1, Math.ceil(bars.length / 10));
 		if (e.key === 'Enter' || e.key === ' ') {
 			if (shown === undefined) return;

@@ -177,13 +177,6 @@ def test_a_deletion_that_would_strand_an_administration_or_undo_git_is_refused_w
     assert [e.action for e in recorder.events if e.action == "principal_deleted"] == []
 
 
-@pytest.fixture
-def two_connections(catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch) -> PostgresDatabase:
-    """The catalog's pool at two connections, for two requests held at once."""
-    monkeypatch.setenv("SJOBOD_DATABASE_POOL_SIZE", "2")
-    return catalog_database
-
-
 def test_two_offboardings_at_once_record_one_deletion(two_connections: PostgresDatabase, estate: tuple[Any, ControlEmitterDouble]) -> None:
     catalog, _ = estate
     headers = catalog.bearer("root")

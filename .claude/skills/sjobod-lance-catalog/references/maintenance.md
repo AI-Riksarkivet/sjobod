@@ -13,11 +13,11 @@ the catalog's database (`lakehouse.records.maintenance_due`), deleted with its t
 ## Read the code first
 
 Reclamation, scheduling and the GC design live in `services/maintenance` itself — read
-`services/maintenance/src/maintenance/services/{queue,queue_wire,queue_worker,queue_sampler,tasks,table_pass,orphan_check,orphans,expiry,arrival,store_events,committed_files,due,plan,trash_task,audit,purge,reconcile,index_health}.py`
+`services/maintenance/src/maintenance/services/{queue,queue_wire,queue_worker,queue_sampler,tasks,table_pass,orphan_check,orphans,expiry,arrival,store_events,committed_files,due,plan,trash_task,audit,purge,reconcile,drift_sources,drift_findings,drift_report,index_health}.py`
 and ADR 0198 with its amendments — plus `packages/lakehouse/src/lakehouse/records/clone_sources.py`, the tag a
 registered shallow clone holds on the source version it reads (ADR 0198 §1), which lives in the `lakehouse` library
 beside `base_registry`, whose `forget_base_record` releases that tag wherever a clone's base record is forgotten
-(`trash.end` included), and `base_refs.py`, the one spelling rule every reader comparing two locations asks.
+(`object_endings.end_trashed` included), and `base_refs.py`, the one spelling rule every reader comparing two locations asks.
 
 Read them before changing anything a table's pass, a table's orphan check, the audit, the scan or the reconciler
 touches.
@@ -100,7 +100,8 @@ A table's pass (`maintenance.services.table_pass.run_table_pass`) expires the ta
 An overwritten file is detected), and schedules its next pass (`next_due`: the earliest a version or a staged manifest
 comes due, held to the policy's cadence, never later than `recheckHours` (24) and never sooner than 60 s; a pass that
 could not decide, or found the table's history fenced or its policy changed while it ran, is tried again after
-`retrySeconds`).
+`retrySeconds`). A table that holds no committed version (`table_paths.holds_a_version`) is only declared, whatever a
+first commit that never landed left under it, and waits for `recheckHours`.
 
 The hourly audit opens no table and queues each table and trashed object that holds neither a schedule nor a queued
 task, which bounds a lost announcement or schedule to one firing (`maintenance.services.audit.run_audit`, reading the
@@ -207,7 +208,7 @@ version a tag or a child branch pins (409, naming it), and judges every range be
 The reclaim also removes data files only those versions referenced, so a version a registered clone reads is kept by
 the clone's tag (ADR 0198 §1): this door refuses it as it refuses any tagged version, `maintenance/run` exempts it as
 every cleanup exempts a tagged version, and the erasure's verification reports the tag as a `held` surface it never
-drops, which the clone's own end releases (`erasure._HELD_BY_A_CLONE`).
+drops, which the clone's own end releases (`erasure_pins.HELD_BY_A_CLONE`).
 
 ## The table's history hold
 

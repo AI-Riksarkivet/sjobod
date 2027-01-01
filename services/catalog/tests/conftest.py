@@ -18,7 +18,8 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from pydantic import BaseModel
 
 from catalog.api.dependencies import get_control_emitter
-from catalog.services.erasure import ErasureReport, ref_heads
+from catalog.services.erasure import ref_heads
+from catalog.services.erasure_report import ErasureReport
 from tests.control_emitter_double import ControlEmitterDouble
 from tests.ended_traces import ended_spans
 from tests.governed_catalog import GovernedCatalog, governed_catalog_app
@@ -192,7 +193,6 @@ def two_store_catalog(two_stores: TwoStores, tmp_path: Path, monkeypatch: pytest
     for key, value in {
         "LANCE_REST_IMPL": "dir",
         "LANCE_REST_ROOT": f"s3://{two_stores.estate_bucket}",
-        "LANCE_CONTROL_ROOT": f"s3://{two_stores.estate_bucket}",
         "LANCE_S3_ENDPOINT": two_stores.url,
         "LANCE_S3_WEB_IDENTITY_TOKEN_FILE": str(token),
         "LANCE_S3_STS_ENDPOINT": two_stores.url,

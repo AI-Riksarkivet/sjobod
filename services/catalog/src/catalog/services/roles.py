@@ -6,6 +6,7 @@ is unique within its project.
 
 import uuid
 from collections.abc import Collection
+from datetime import datetime
 from typing import Final
 
 from lance_namespace import ConcurrentModificationError
@@ -72,7 +73,7 @@ async def claim_role(session: AsyncSession, *, stood: RoleRecord, claim: Claim, 
         NotDeclaredByGitError: The claim does not adopt, and git does not declare the role.
         ConcurrentModificationError: The role ended, or passed between git and its doors, after the caller read it.
     """
-    row = (await session.exec(select(RoleRow).where(col(RoleRow.id) == stood.id).with_for_update())).first()
+    row = (await session.exec(select(RoleRow).where(col(RoleRow.id) == stood.id).with_for_update(key_share=True))).first()
     if row is None or (row.managed_by == GIT) != (stood.managed_by == GIT):
         raise ConcurrentModificationError(f"{role_object(stood.id)} changed while it was claimed; retry")
     judge_claim(row.managed_by, claim, obj=role_object(row.id))
@@ -88,7 +89,7 @@ async def describe_role(session: AsyncSession, *, stood: RoleRecord, description
     Raises:
         ConcurrentModificationError: The role passed between git and its doors after the caller read it.
     """
-    row = (await session.exec(select(RoleRow).where(col(RoleRow.id) == stood.id).with_for_update())).first()
+    row = (await session.exec(select(RoleRow).where(col(RoleRow.id) == stood.id).with_for_update(key_share=True))).first()
     if row is None:
         return None
     before = RoleRecord.model_validate(row.model_dump())
@@ -143,6 +144,34 @@ async def read_role(session: AsyncSession, project: str, role_id: uuid.UUID | st
         return None
     row = (await session.exec(select(RoleRow).where(col(RoleRow.project) == project, col(RoleRow.id) == wanted))).first()
     return None if row is None else RoleRecord.model_validate(row.model_dump())
+
+
+def names_no_role(grantee: str) -> str:
+    """Why a grant to a role that does not exist is refused."""
+    role_id = grantee.partition("#")[0].removeprefix("role:")
+    return f"{grantee!r} names no role: none has the id {role_id!r}"
+
+
+async def hold_while_granted(session: AsyncSession, role_id: str) -> datetime | None:
+    """`standing_since`, holding the row until the transaction ends so that a delete of the role waits."""
+    # `FOR KEY SHARE`: whoever describes the role or marks it as git's need not wait for a grant.
+    held = select(RoleRow.created_at).where(col(RoleRow.id) == uuid.UUID(role_id)).with_for_update(read=True, key_share=True)
+    return (await session.exec(held)).first()
+
+
+async def standing_since(session: AsyncSession, role_id: str) -> datetime | None:
+    """When the role was made, or `None` when it does not exist."""
+    return (await session.exec(select(RoleRow.created_at).where(col(RoleRow.id) == uuid.UUID(role_id)))).first()
+
+
+async def stands(session: AsyncSession, role_id: str) -> bool:
+    """Whether the role exists."""
+    return await standing_since(session, role_id) is not None
+
+
+async def hold_for_its_end(session: AsyncSession, role_id: uuid.UUID) -> None:
+    """Wait for every grant that names the role and is still being written, and keep later ones waiting until the transaction ends."""
+    await session.exec(select(RoleRow.id).where(col(RoleRow.id) == role_id).with_for_update())
 
 
 async def end_role(session: AsyncSession, role_id: uuid.UUID) -> bool:

@@ -4,12 +4,12 @@ import json
 import logging
 import re
 from collections.abc import Callable
-from typing import Annotated, Final
+from typing import Annotated, Final, Literal
 
 import lance
 from fastapi import APIRouter, Body, Header, Query
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse, Response, StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from lance_namespace import (
     AnalyzeTableQueryPlanRequest,
     CountTableRowsRequest,
@@ -19,6 +19,7 @@ from lance_namespace import (
     InsertIntoTableRequest,
     InsertIntoTableResponse,
     InvalidInputError,
+    LanceNamespace,
     MergeInsertIntoTableRequest,
     MergeInsertIntoTableResponse,
     QueryTableRequest,
@@ -48,7 +49,7 @@ from catalog.api.dependencies import (
     SettingsDep,
     StorageOptionsDep,
 )
-from catalog.api.query_bodies import AnalyzeBody, CountBody, ExplainBody, QueryBody, columns_named
+from catalog.api.query_bodies import AnalyzeBody, ExplainBody, QueryBody, columns_named
 from catalog.api.security import Caller, CurrentToken
 from catalog.api.sjobod_params import SjobodDataBase, SjobodExternalBlobBase
 from catalog.core import (
@@ -60,8 +61,10 @@ from catalog.core import (
     lance_refusals,
     provenance_guard,
     query_bounds,
+    text_query_bounds,
     version_retention,
 )
+from catalog.core.config import Settings
 from catalog.core.formats import reject_unsupported_properties
 from catalog.core.identifiers import parse_identifier, reconcile_body_id
 from catalog.core.lineage_emit import DELETE, INSERT, MERGE_INSERT, OVERWRITE_TABLE, UPDATE
@@ -71,6 +74,7 @@ from catalog.core.serialization import dump
 from catalog.core.storable import MAX_INTEGER
 from catalog.schemas import TableChangesRequest
 from catalog.services import blob_serving
+from catalog.services.table_claims import DoorTable
 from catalog.services.tables import reads, writes
 from catalog.services.tables.commits import CommittedUnderKey, KeyFence
 from catalog.services.tables.versions import CommitReadback
@@ -78,6 +82,7 @@ from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE
 from lakehouse.governed import fga_ids
 from lakehouse.governed.audit import about_table, audit_read
 from lakehouse.governed.door_caller import caller_subject
+from lakehouse.storage.options import StorageOptions
 
 
 log = logging.getLogger(__name__)
@@ -681,6 +686,32 @@ def _judge_expressions_on_the_table(
             expression_reads.refuse_a_scan_past_the_budget(dataset, f"{within}columns.column_aliases", alias, rows=answered)
 
 
+def _run_within_the_limits(
+    table: DoorTable,
+    query: QueryTableRequest | AnalyzeTableQueryPlanRequest,
+    operation: Literal["query_table", "analyze_table_query_plan"],
+    *,
+    via: LanceNamespace,
+    so: StorageOptions,
+    settings: Settings,
+) -> object:
+    """Run `query` natively, refusing first one whose answer or expressions one request may not hold.
+
+    It leaves the version it read on `query`.
+    """
+    built = _refuse_unbounded_expressions(query)
+    # Opening the table checks the storage locations its version names. The native query opens it again unchecked, so it is
+    # held to that version: a location added since could otherwise answer another table's rows.
+    judged = table.open(so, version=query.version)
+    query_bounds.refuse_an_unbounded_result(judged, query, max_bytes=settings.query_max_response_mb << 20)
+    text_query_bounds.refuse_an_unbounded_text_query(judged, query.full_text_query)
+    _judge_expressions_on_the_table(judged, query, built)
+    query_bounds.find_the_skipped_rows_too(query)
+    query.version = int(judged.version)
+    with lance_refusals.caller_query("invalid query", judged, columns=columns_named(query)):
+        return table.read_natively(operation, query, via=via)
+
+
 def _refuse_a_text_query_no_plan_shows(query: QueryTableRequest | AnalyzeTableQueryPlanRequest) -> None:
     """Refuse the plan of a text query. Lance plans a scan of the table in its place (pylance 15.0.0).
 
@@ -721,23 +752,15 @@ def query_table(
     the rows found, and the offset would skip rows that no page has held.
 
     Refused with 400 when `k` is 0 or its rows would exceed the limit, when the filter or an alias reads a column of values
-    too large for one request, when the query is not valid, and when it holds a field the operation does not define or two
-    options that exclude each other; with 404 when the table, the version or a column the query names does not exist; and
-    with 406 for what Lance does not run, and for a branch other than main, which queries do not support. The problem body
-    of a query refused for the size of its answer gives the largest `k` that fits as `rows_that_fit`.
+    too large for one request, when the text query searches for more texts or characters than one request may hold, when the
+    query is not valid, and when it holds a field the operation does not define or two options that exclude each other; with
+    404 when the table, the version or a column the query names does not exist; and with 406 for what Lance does not run,
+    and for a branch other than main, which queries do not support. The problem body of a query refused for the size of its
+    answer gives the largest `k` that fits as `rows_that_fit`.
     """
     body.id = reconcile_body_id(parse_identifier(id), body.id)
     reads.refuse_a_branch_this_door_cannot_honour(body.branch, door="query_table")
-    built = _refuse_unbounded_expressions(body)
-    # Opening the table checks the storage locations its version names. The native query opens it again unchecked, so it is
-    # held to that version: a location added since could otherwise answer another table's rows.
-    judged = table.open(so, version=body.version)
-    query_bounds.refuse_an_unbounded_result(judged, body, max_bytes=settings.query_max_response_mb << 20)
-    _judge_expressions_on_the_table(judged, body, built)
-    query_bounds.find_the_skipped_rows_too(body)
-    body.version = int(judged.version)
-    with lance_refusals.caller_query("invalid query", judged, columns=columns_named(body)):
-        response = table.read_natively("query_table", body, via=data_ns)
+    response = _run_within_the_limits(table, body, "query_table", via=data_ns, so=so, settings=settings)
     if not isinstance(response, QueryTableResponse) or not isinstance(response.data, bytes):
         raise TypeError(f"query_table must answer a QueryTableResponse carrying Arrow bytes, got {type(response).__name__}: {response!r:.200}")
     audit_read(
@@ -783,7 +806,7 @@ def count_table_rows(
     id: str,
     table: DoorTableDep,
     so: StorageOptionsDep,
-    body: CountBody = None,
+    body: CountTableRowsRequest | None = None,
     token: CurrentToken = None,
 ) -> int:
     """Count the rows of a table, answered as a bare number.
@@ -801,7 +824,7 @@ def count_table_rows(
 
 
 @spec_router.post("/{id}/explain_plan")
-def explain_table_query_plan(*, id: str, body: ExplainBody, table: DoorTableDep, so: StorageOptionsDep, token: CurrentToken = None) -> Response:
+def explain_table_query_plan(*, id: str, body: ExplainBody, table: DoorTableDep, so: StorageOptionsDep, token: CurrentToken = None) -> str:
     """Return the plan of a query without running it, as a JSON string.
 
     Requires `can_read_data` on the table. Refused with 400 when the query is not valid, holds a field the operation does
@@ -830,7 +853,7 @@ def explain_table_query_plan(*, id: str, body: ExplainBody, table: DoorTableDep,
         version=body.query.version,
         columns=_column_names(body.query.columns),
     )
-    return JSONResponse(content=plan)
+    return plan
 
 
 @spec_router.post("/{id}/analyze_plan")
@@ -843,7 +866,7 @@ def analyze_table_query_plan(
     settings: SettingsDep,
     so: StorageOptionsDep,
     token: CurrentToken = None,
-) -> Response:
+) -> str:
     """Run a query and return its plan with the measured cost of each step, as a JSON string.
 
     Requires `can_read_data` on the table. The query is held to the same size limits as one that returns rows. Refused with
@@ -855,14 +878,7 @@ def analyze_table_query_plan(
     body.id = reconcile_body_id(parse_identifier(id), body.id)
     reads.refuse_a_branch_this_door_cannot_honour(body.branch, door="analyze_table_query_plan")
     _refuse_a_text_query_no_plan_shows(body)
-    built = _refuse_unbounded_expressions(body)
-    judged = table.open(so, version=body.version)
-    query_bounds.refuse_an_unbounded_result(judged, body, max_bytes=settings.query_max_response_mb << 20)
-    _judge_expressions_on_the_table(judged, body, built)
-    query_bounds.find_the_skipped_rows_too(body)
-    body.version = int(judged.version)
-    with lance_refusals.caller_query("invalid query", judged, columns=columns_named(body)):
-        result = table.read_natively("analyze_table_query_plan", body, via=data_ns)
+    result = _run_within_the_limits(table, body, "analyze_table_query_plan", via=data_ns, so=so, settings=settings)
     plan = result if isinstance(result, str) else json.dumps(dump(result))
     audit_read(
         subject=_reader(token),
@@ -870,4 +886,4 @@ def analyze_table_query_plan(
         version=body.version,
         columns=_column_names(body.columns),
     )
-    return JSONResponse(content=plan)
+    return plan

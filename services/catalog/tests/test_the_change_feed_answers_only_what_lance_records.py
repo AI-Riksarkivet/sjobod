@@ -24,18 +24,16 @@ def root(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def catalog(root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+def catalog(root: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     """The catalog, rooted on a local directory."""
     from catalog.core.config import get_settings
 
     for key, value in {
         "LANCE_REST_IMPL": "dir",
         "LANCE_REST_ROOT": f"file://{root}",
-        "LANCE_CONTROL_ROOT": f"file://{tmp_path / 'control'}",
         "LANCE_CONTROL_EMIT_ENABLED": "false",
         "LANCE_S3_ACCESS_KEY_ID": "x",
         "LANCE_S3_SECRET_ACCESS_KEY": "x",
-        "LANCE_S3_ENDPOINT_URL": "http://127.0.0.1:9",
     }.items():
         monkeypatch.setenv(key, value)
     get_settings.cache_clear()

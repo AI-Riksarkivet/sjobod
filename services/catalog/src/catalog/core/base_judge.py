@@ -40,20 +40,20 @@ class GovernedStorage(BaseModel):
     name any of them.
     """
 
-    #: The catalog's root and its control root.
-    roots: list[str]
+    #: The catalog's root.
+    root: str
     #: Whether a bucket is reserved or held by a warehouse.
     governed_bucket: Callable[[str], bool]
 
     def covers(self, base: str) -> bool:
         """Whether `base` contains or lies in a governed root, or lies in a governed bucket."""
-        if any(base_refs.location_in_store(root, base) or base_refs.location_in_store(base, root) for root in self.roots if root):
+        if self.root and (base_refs.location_in_store(self.root, base) or base_refs.location_in_store(base, self.root)):
             return True
         return base_refs.store_of(base) == "s3" and self.governed_bucket(base.partition("://")[2].split("/", 1)[0])
 
     @classmethod
     def from_settings(cls, settings: Settings, *, held: BucketHeld) -> GovernedStorage:
-        return cls(roots=[settings.root, settings.registry_root], governed_bucket=partial(_governed_bucket, settings, held))
+        return cls(root=settings.root, governed_bucket=partial(_governed_bucket, settings, held))
 
 
 def _governed_bucket(settings: Settings, held: BucketHeld, bucket: str) -> bool:

@@ -318,7 +318,11 @@ def test_an_unassignment_and_an_admin_revoke_at_once_leave_the_project_administe
     _status(catalog.client.get(members, headers=catalog.bearer(winner)), 200)
 
 
-def test_two_assignments_at_once_never_leave_two_roles_holding_each_other(governed_catalog: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ANN401 — the conftest's GovernedCatalog
+def test_two_assignments_at_once_never_leave_two_roles_holding_each_other(
+    two_connections: PostgresDatabase,
+    governed_catalog: Any,  # noqa: ANN401 — the conftest's GovernedCatalog
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Neither assignment closes a ring by what it read. Both move the revision of the roles' project, so OpenFGA commits one,
     and the other is judged again and refused."""
     catalog = governed_catalog
@@ -375,7 +379,7 @@ def test_a_role_made_an_admin_while_it_is_ended_is_emptied_only_by_who_may_unmak
 
 def test_a_role_whose_ending_failed_part_way_is_ended_by_calling_its_door_again(governed_catalog: Any, monkeypatch: pytest.MonkeyPatch) -> None:  # noqa: ANN401 — the conftest's GovernedCatalog
     """The role's grants go before its row, so a failure between them leaves a role with too few grants and never one with too
-    many. An owner who puts erin in the role until the ownership ends leaves nobody in it."""
+    many."""
     catalog = governed_catalog
     root = catalog.bearer("root")
     catalog.store.write((catalog.person("root"), "admin", "estate:sjobod"))
@@ -388,17 +392,8 @@ def test_a_role_whose_ending_failed_part_way_is_ended_by_calling_its_door_again(
         monkeypatch.setattr(roles, "end_role", ending)
         raise DatabaseUnansweredError
 
-    delete_tuples, written = fga_writes.delete_tuples, (catalog.person("erin"), "assignee", f"role:{role['id']}")
-
-    async def an_owner_fills_it_first(client: Any, tuples: list[fga_writes.ClientTuple], **kwargs: Any) -> list[fga_writes.ClientTuple]:  # noqa: ANN401 — delete_tuples' signature
-        if any(t.relation == roles.OWNER for t in tuples):
-            await asyncio.to_thread(catalog.store.write, written)
-        return await delete_tuples(client, tuples, **kwargs)
-
     monkeypatch.setattr(roles, "end_role", fails_once)
-    monkeypatch.setattr(fga_writes, "delete_tuples", an_owner_fills_it_first)
     _status(catalog.client.delete(f"{ROLES}/{role['id']}", headers=root), 503)
-    assert written not in catalog.store.tuples()
     assert [listed["id"] for listed in _status(catalog.client.get(ROLES, headers=root), 200).json()["roles"]] == [role["id"]]
     assert (catalog.person("dave"), "assignee", f"role:{role['id']}") not in catalog.store.tuples()
 

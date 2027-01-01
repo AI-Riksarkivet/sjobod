@@ -5,7 +5,6 @@ from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, Query
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import JSONResponse
 from lance_namespace import (
     AlterTableAddColumnsRequest,
     AlterTableAddColumnsResponse,
@@ -20,12 +19,13 @@ from lance_namespace import (
     TableColumnNotFoundError,
     UpdateFieldMetadataRequest,
     UpdateFieldMetadataResponse,
-    UpdateTableSchemaMetadataResponse,
+    UpdateTableSchemaMetadataRequest,
 )
 
 from catalog.api import lineage_deps
 from catalog.api.authz import decisions, door_gates
 from catalog.api.authz.context import AuthzContext, AuthzContextDep
+from catalog.api.body_fields import read_strictly
 from catalog.api.dependencies import (
     DataNamespaceDep,
     DoorTableDep,
@@ -263,11 +263,12 @@ async def update_table_schema_metadata(
     emitter: LineageEmitterDep,
     uuids: ObjectUuidsDep,
     branch_named: Annotated[str | None, Query(alias="branch", description="The branch to write; omit for main.")] = None,
-) -> JSONResponse:
+) -> dict[str, str]:
     """Merge a map of string values into the table's schema metadata, and answer the whole map as it stands afterwards.
 
-    The body is the map itself, or `{"metadata": {...}}` with an optional `id` and `branch` beside it. A key left out is
-    kept, and a key set to null is deleted. The change is one new version of the table.
+    The body is the map itself, or `{"metadata": {...}}` with an optional `id` and `branch` beside it, and any other field
+    there is refused with 400. A key left out is kept, and a key set to null is deleted. The change is one new version of the
+    table.
 
     A body branch that differs from the query's is refused with 400. So is a key under `lineage.*` or `sjobod.*`, set or
     null, and a key that turns on a Lance feature the catalog does not serve.
@@ -275,10 +276,10 @@ async def update_table_schema_metadata(
     segments = parse_identifier(id)
     nested = body.get("metadata")
     if isinstance(nested, dict):
-        raw_id = body.get("id")
-        reconcile_body_id(segments, raw_id if isinstance(raw_id, list) else None)
-        raw_branch = body.get("branch")
-        branch = raw_branch if isinstance(raw_branch, str) and raw_branch else branch_named
+        # Without the map, whose values the model refuses as null, which here deletes a key.
+        beside = read_strictly(UpdateTableSchemaMetadataRequest, {name: value for name, value in body.items() if name != "metadata"})
+        reconcile_body_id(segments, beside.id)
+        branch = beside.branch or branch_named
         if branch_named is not None and branch != branch_named:
             raise InvalidInputError(f"the body names branch {branch!r} and the query branch {branch_named!r}; name one")
         raw = nested
@@ -291,12 +292,10 @@ async def update_table_schema_metadata(
     # Nulls are judged too: deleting `lineage.dataset_id` would erase the name the catalog stamped on the table.
     provenance_guard.refuse_reserved_keys(values, door="schema_metadata/update")
     formats.refuse_flag_locking_keys([key for key, value in values.items() if value is not None], door="schema_metadata/update")
-    response: UpdateTableSchemaMetadataResponse
     # Written on an opened handle, because the native operation ignores the branch and would write main.
     updated, readback = await run_in_threadpool(
         partial(schema.update_schema_metadata, table, so, values, branch=branch, transaction_properties=lineage_deps.door_stamp(token, UPDATE_SCHEMA_METADATA))
     )
-    response = UpdateTableSchemaMetadataResponse(metadata=updated)
     await lineage_deps.emit_committed_write(
         emitter,
         segments,
@@ -308,4 +307,4 @@ async def update_table_schema_metadata(
         branch=branch,
     )
     # The map alone, as the spec says of REST: pylance's client fails to parse anything around it, after the commit.
-    return JSONResponse(content=response.metadata or {})
+    return updated

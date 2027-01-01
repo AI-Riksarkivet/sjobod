@@ -24,11 +24,9 @@ from catalog.core import version_retention
 from catalog.services.tables.creation import create_table
 from lakehouse.database import Database
 from lakehouse.problems.ns_errors import install_problem_handlers
-from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
 from tests.catalog_database_lifespan import catalog_database_lifespan
 from tests.catalog_settings import catalog_settings
-from tests.door_tables import judged
 
 
 TABLE_ID = ["db", "rows"]
@@ -38,11 +36,6 @@ NESTED = "deeper"
 
 def _rows(start: int) -> pa.Table:
     return pa.table({"id": pa.array([start], pa.int64())})
-
-
-def _registry(tmp_path: Path) -> ControlRoot:
-    """The control root the doors read."""
-    return ControlRoot(control_root=str(tmp_path / "control"), storage_options={})
 
 
 @pytest.fixture
@@ -60,7 +53,7 @@ def namespace(tmp_path: Path, catalog_pool: Database) -> LanceNamespace:
         table=_rows(0),
         root=str(tmp_path / "data"),
         mode="create",
-        claims=judged(_registry(tmp_path), catalog_pool),
+        database=catalog_pool,
         holder="db$rows",
     )
     open_by_name(ns, StorageOptions(), TABLE_ID).insert(_rows(1))
@@ -77,8 +70,8 @@ def namespace(tmp_path: Path, catalog_pool: Database) -> LanceNamespace:
 
 
 @pytest.fixture
-def client(namespace: LanceNamespace, tmp_path: Path) -> Iterator[TestClient]:
-    settings = catalog_settings(LANCE_CONTROL_ROOT=str(tmp_path / "control"))
+def client(namespace: LanceNamespace) -> Iterator[TestClient]:
+    settings = catalog_settings()
     application = FastAPI(lifespan=catalog_database_lifespan)
     install_problem_handlers(application, logging.getLogger(__name__))
     application.include_router(door.table_router)

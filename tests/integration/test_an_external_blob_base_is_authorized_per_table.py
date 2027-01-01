@@ -72,7 +72,6 @@ def estate(moto_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> It
     for key, value in {
         "LANCE_REST_IMPL": "dir",
         "LANCE_REST_ROOT": f"s3://{bucket}",
-        "LANCE_CONTROL_ROOT": f"s3://{bucket}",
         "LANCE_S3_ENDPOINT": moto_url,
         "LANCE_S3_WEB_IDENTITY_TOKEN_FILE": str(token),
         "LANCE_CONTROL_EMIT_ENABLED": "false",
@@ -141,6 +140,11 @@ def test_a_create_is_vended_nothing_outside_its_table_prefix(estate: _Estate, re
             "s3://{corpus}/rented/pages/",
             "not inside an external blob base approved for warehouse 'lance_catalog'",
             id="a-create-naming-a-base-approved-for-another-warehouse",
+        ),
+        pytest.param(
+            "s3://{corpus}/media/..#",
+            "not inside an external blob base approved for warehouse 'lance_catalog'",
+            id="a-create-naming-a-base-the-store-opens-as-its-parent",
         ),
     ],
 )

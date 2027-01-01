@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from opentelemetry import metrics
 
 from catalog.api.authz import warehouse_grants
+from lakehouse.process.log_handler import said
 from lakehouse.process.turns import turn_failed
 from lakehouse.records.warehouse_records import standing_warehouses
 
@@ -62,8 +63,8 @@ async def backfill(settings: Settings, client: OpenFgaClient | None, *, database
             written += await warehouse_grants.converge_warehouse_grants(client, settings, warehouse_id=warehouse_id, project=project, actor=ACTOR)
         except Exception as exc:
             # One warehouse's failure must not keep the others from being repaired.
-            failures.append(f"{warehouse_id}: {exc}")
+            failures.append(f"{warehouse_id}: {said(exc)}")
             _failed.add(1)
-            log.warning("warehouse_grant_backfill_failed", extra={"warehouse": warehouse_id, "error": str(exc)}, exc_info=exc)
+            log.warning("warehouse_grant_backfill_failed", extra={"warehouse": warehouse_id, "error": said(exc)}, exc_info=exc)
             turn_failed(type(exc))
     return (seen, written, failures)

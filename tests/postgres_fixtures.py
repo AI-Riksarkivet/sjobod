@@ -116,8 +116,8 @@ def catalog_database(
     """This test's database, with the `SJOBOD_DATABASE_*` environment of a catalog app built after this fixture set to it.
 
     The app acts as the catalog's base role, so a missing GRANT fails the test. Its pool has one connection, so a request
-    path that takes a second one inside a transaction fails too; a test that sends two requests at once raises
-    `SJOBOD_DATABASE_POOL_SIZE`.
+    path that takes a second one inside a transaction fails too; a test that sends two requests at once takes
+    `two_connections`.
 
     The timers that relay owed events, settle owed steps and expire idempotency keys do not run, because a tick would
     take the only connection or change rows the test reads. A test ticks them itself, or takes `relay_on_its_timer`.
@@ -129,6 +129,16 @@ def catalog_database(
     _CATALOG_TIMERS.setdefault("catalog", timers.catalog_timers)
     monkeypatch.setattr(timers, "catalog_timers", _without_the_relay)
     return postgres_database
+
+
+@pytest.fixture
+def two_connections(catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch) -> PostgresDatabase:
+    """`catalog_database` with two connections in the catalog's pool, for two requests at once.
+
+    The catalog reads the size as it starts, so ask for this before the fixture that starts it.
+    """
+    monkeypatch.setenv("SJOBOD_DATABASE_POOL_SIZE", "2")
+    return catalog_database
 
 
 #: The unpatched `catalog.api.timers.catalog_timers`, which `catalog_database` filters.

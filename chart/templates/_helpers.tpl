@@ -267,6 +267,7 @@ metadata:
   labels: {{- include "lance.labels" $root | nindent 4 }}
 spec:
   minAvailable: {{ $root.Values.podDisruptionBudget.minAvailable }}
+  unhealthyPodEvictionPolicy: AlwaysAllow
   selector:
     matchLabels:
       app.kubernetes.io/component: {{ $component }}
@@ -473,7 +474,10 @@ spec:
 {{- $on := true -}}
 {{- range $path := splitList "," $paths -}}
 {{- $v := $.Values -}}
-{{- range $k := splitList "." $path }}{{- if kindIs "map" $v }}{{- $v = get $v $k }}{{- else }}{{- $v = false }}{{- end }}{{- end -}}
+{{- range $k := splitList "." $path -}}
+{{- if not (and (kindIs "map" $v) (hasKey $v $k)) }}{{- fail (printf "nats.auth.flagged: %s names no value of this chart" $path) }}{{- end -}}
+{{- $v = get $v $k -}}
+{{- end -}}
 {{- if not $v }}{{- $on = false }}{{- end -}}
 {{- end -}}
 {{- if $on -}}
@@ -655,8 +659,7 @@ lifecycle:
 {{- end -}}
 
 {{- define "lance.resources" -}}
-{{- $tier := (index .root.Values.resources .comp) | default .root.Values.resources.default -}}
-{{- toYaml $tier -}}
+{{- toYaml (required (printf "resources.%s is required" .comp) (index .root.Values.resources .comp)) -}}
 {{- end -}}
 
 {{- define "lance.spreadConstraints" -}}
@@ -705,16 +708,6 @@ livenessProbe:
   periodSeconds: 20
   timeoutSeconds: 3
   failureThreshold: 3
-{{- end -}}
-
-{{- define "lance.rootSecurityContext" -}}
-securityContext:
-  allowPrivilegeEscalation: false
-  readOnlyRootFilesystem: true
-  capabilities:
-    drop: ["ALL"]
-  seccompProfile:
-    type: RuntimeDefault
 {{- end -}}
 
 {{- define "lance.rootlessSecurityContext" -}}

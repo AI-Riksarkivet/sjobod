@@ -17,10 +17,11 @@ from typing import TYPE_CHECKING, Final
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
+from lakehouse.process.log_handler import said
 from maintenance.services import drain
 from maintenance.services.credentials import MaintenanceDenied, TableNotGoverned, UnsendableRequest, VendUndecided, rebuild_links, revoke_ghosts
+from maintenance.services.drift_report import ReconcileReport, UnlinkedObject
 from maintenance.services.outcomes import Refused, named
-from maintenance.services.reconcile import ReconcileReport, UnlinkedObject
 
 
 if TYPE_CHECKING:
@@ -156,7 +157,7 @@ async def _link(settings: MaintenanceSettings, unlinked: list[LinkedObject], out
     try:
         answered = await run_in_threadpool(rebuild_links, settings, [link.fga_object for link in unlinked])
     except (MaintenanceDenied, TableNotGoverned, VendUndecided, UnsendableRequest) as exc:
-        log.warning("link_repair_refused_by_the_catalog", extra={"objects": len(unlinked), "error": str(exc)})
+        log.warning("link_repair_refused_by_the_catalog", extra={"objects": len(unlinked), "error": said(exc)})
         out.error = str(exc) if out.error is None else f"{out.error}; {exc}"
         return
     out.linked = [LinkedObject(fga_object=fga_object, written=written) for fga_object, written in answered.written.items()]
@@ -168,7 +169,7 @@ async def _revoke(settings: MaintenanceSettings, planned: list[RevokedObject], o
     try:
         answered = await run_in_threadpool(partial(revoke_ghosts, settings, [target.fga_object for target in planned], limit=limit))
     except (MaintenanceDenied, TableNotGoverned, VendUndecided, UnsendableRequest) as exc:
-        log.warning("drift_repair_refused_by_the_catalog", extra={"objects": len(planned), "error": str(exc)})
+        log.warning("drift_repair_refused_by_the_catalog", extra={"objects": len(planned), "error": said(exc)})
         out.error = str(exc)
         return
     out.revoked = [target.model_copy(update={"tuples": answered.revoked[target.fga_object]}) for target in planned if target.fga_object in answered.revoked]

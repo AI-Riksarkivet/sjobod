@@ -236,7 +236,6 @@ ignore_imports =
     lakehouse.records.clone_sources -> lakehouse.storage.options
     lakehouse.records.clone_sources -> lakehouse.storage.stored_objects
     lakehouse.records.clone_sources -> lakehouse.table_paths
-    lakehouse.records.control_root -> lakehouse.storage.options
     lakehouse.records.data_directories -> lakehouse.database
     lakehouse.records.data_directories -> lakehouse.lancekit.base_refs
     lakehouse.records.data_directories -> lakehouse.storage.errors

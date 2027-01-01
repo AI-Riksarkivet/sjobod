@@ -10,8 +10,10 @@ from lakehouse.lancekit.base_refs import normalise
 from maintenance.core.config import MaintenanceSettings
 from maintenance.services import reconcile as mod
 from maintenance.services.discovery import Discovery
+from maintenance.services.drift_findings import unregistered_datasets
+from maintenance.services.drift_report import ReconcileReport
+from maintenance.services.drift_sources import Sources
 from maintenance.services.naming import TableIds
-from maintenance.services.reconcile import _unregistered_datasets
 
 
 _TABLE = "s3://acme-wh/0d9c6f3e-7b2a-4c1e-9f5d-2a8b3c4d5e6f"
@@ -50,12 +52,12 @@ _TABLE = "s3://acme-wh/0d9c6f3e-7b2a-4c1e-9f5d-2a8b3c4d5e6f"
 def test_a_dataset_no_manifest_row_names_is_reported_by_its_location(discovered: list[str], registered: list[str], trashed: set[str], named: list[str]) -> None:
     names = TableIds(by_location={normalise(location): f"db$t{index}" for index, location in enumerate(registered)})
 
-    found = _unregistered_datasets(discovered=discovered, names=names, trashed=trashed)
+    found = unregistered_datasets(discovered=discovered, names=names, trashed=trashed)
 
     assert [f.location for f in found] == named
 
 
-def _category(monkeypatch: pytest.MonkeyPatch, sources: mod.Sources) -> mod.ReconcileReport:
+def _category(monkeypatch: pytest.MonkeyPatch, sources: Sources) -> ReconcileReport:
     """The report of a walk that finds one dataset in one bucket."""
     monkeypatch.setattr(mod, "fs_and_base", lambda _uri, _opts: (object(), ""))
     monkeypatch.setattr(mod, "_scannable_buckets", lambda _r, _s, _src: ["lance-catalog"])
@@ -66,7 +68,7 @@ def _category(monkeypatch: pytest.MonkeyPatch, sources: mod.Sources) -> mod.Reco
     )
 
     settings = MaintenanceSettings(s3_bucket="lance-catalog", s3_access_key_id="unit", s3_secret_access_key=SecretStr("unit"))
-    report = mod.ReconcileReport(checked_at="2026-09-20T00:00:00Z")
+    report = ReconcileReport(checked_at="2026-09-20T00:00:00Z")
     mod._walk_storage(report, settings, sources)
     return report
 
@@ -74,11 +76,11 @@ def _category(monkeypatch: pytest.MonkeyPatch, sources: mod.Sources) -> mod.Reco
 @pytest.mark.parametrize(
     "sources",
     [
-        pytest.param(mod.Sources(tables_error="catalog unreachable: connection refused"), id="table-listing"),
-        pytest.param(mod.Sources(tables=[], trash_error="registry:trash: OSError: unreachable"), id="trash-index"),
+        pytest.param(Sources(tables_error="catalog unreachable: connection refused"), id="table-listing"),
+        pytest.param(Sources(tables=[], trash_error="registry:trash: OSError: unreachable"), id="trash-index"),
     ],
 )
-def test_an_unread_input_reports_unavailable_rather_than_the_whole_estate(monkeypatch: pytest.MonkeyPatch, sources: mod.Sources) -> None:
+def test_an_unread_input_reports_unavailable_rather_than_the_whole_estate(monkeypatch: pytest.MonkeyPatch, sources: Sources) -> None:
     """A dataset counts as unregistered when the table listing and the trash do not name it, so with either unread every
     dataset would. The categories carry no count then, since a 0 would say that the check ran and found none."""
     report = _category(monkeypatch, sources)

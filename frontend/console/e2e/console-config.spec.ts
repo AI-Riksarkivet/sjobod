@@ -50,17 +50,22 @@ test('the console starts although the network dropped its first request for /con
 	await expect(page.getByRole('navigation', { name: 'Pages' })).toBeVisible();
 });
 
-test('a malformed percent-escape in the path is a 400, not a server error', async ({ request }) => {
-	const res = await request.get('/catalog/%E0%A4%A');
-	expect(res.status()).toBe(400);
-	const sent = res.headers();
-	expect(sent['content-security-policy']).toContain("frame-ancestors 'none'");
-	// An error answer carries the security headers too.
-	expect([sent['strict-transport-security'], sent['cross-origin-opener-policy']]).toEqual([
-		'max-age=31536000',
-		'same-origin',
-	]);
-});
+for (const { name, path } of [
+	{ name: 'a malformed percent-escape', path: '/catalog/%E0%A4%A' },
+	{ name: 'a NUL byte', path: '/catalog/%00' },
+]) {
+	test(`${name} in the path is a 400, not a server error`, async ({ request }) => {
+		const res = await request.get(path);
+		expect(res.status()).toBe(400);
+		const sent = res.headers();
+		expect(sent['content-security-policy']).toContain("frame-ancestors 'none'");
+		// An error answer carries the security headers too.
+		expect([sent['strict-transport-security'], sent['cross-origin-opener-policy']]).toEqual([
+			'max-age=31536000',
+			'same-origin',
+		]);
+	});
+}
 
 test('the built files are sent compressed as the browser accepts, under the same policy', async ({
 	page,

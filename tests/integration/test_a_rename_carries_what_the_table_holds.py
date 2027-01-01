@@ -90,7 +90,7 @@ def _listed(client: TestClient, path: str, field: str) -> list[str]:
 
 
 def test_a_rename_keeps_the_tables_protection_policy_and_contract(
-    real_ns_client: TestClient, governed: TupleStore, tmp_path: Path, maintenance_database: Database
+    real_ns_client: TestClient, governed: TupleStore, tmp_path: Path, maintenance_database: Database, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _ok(real_ns_client, "/management/v1/table/lance_catalog$db$src/protection", json={"protected": True})
     _ok(real_ns_client, "/management/v1/table/lance_catalog$db$src/policy/set", json={"retention_days": 7})
@@ -105,7 +105,8 @@ def test_a_rename_keeps_the_tables_protection_policy_and_contract(
     assert _ok(real_ns_client, "/management/v1/table/lance_catalog$db$dst/contract/describe")["contract"] == _CONTRACT
     gone = real_ns_client.post("/management/v1/table/lance_catalog$db$src/policy/describe")
     assert (gone.status_code, gone.json()["code"]) == (404, 4), "the name the rename left answers a policy read as a table"
-    settings = MaintenanceSettings.model_validate({"MAINTENANCE_CONTROL_ROOT": str(tmp_path)})
+    monkeypatch.setattr(MaintenanceSettings, "catalog_root", str(tmp_path))
+    settings = MaintenanceSettings()
     held = naming.row_at(maintenance_database, location)
     assert held is not None, "no row holds the renamed table's location"
     readings = read_for(location, held, settings, database=maintenance_database, now=datetime.now(UTC))

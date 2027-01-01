@@ -5,6 +5,7 @@ from collections.abc import Collection
 from datetime import UTC, datetime
 from typing import Final
 
+from lakehouse.process.log_handler import said
 from lakehouse.process.turns import loop_turn, turn_failed
 from maintenance.core.metrics import record_consumer_backlog, record_consumer_unsampled, record_stream_depth, record_stream_unsampled
 from maintenance.services.queue import QueueUnavailableError, TaskQueue
@@ -50,7 +51,7 @@ async def sample_queue(queue: TaskQueue, consumers: Collection[tuple[str, str]] 
         try:
             state = await queue.stream_state(stream)
         except QueueUnavailableError as exc:
-            log.warning("maintenance_queue_unsampled", extra={"stream": stream, "error": str(exc)[:300]})
+            log.warning("maintenance_queue_unsampled", extra={"stream": stream, "error": said(exc)})
             record_stream_unsampled(stream=stream, reads=1)
             turn_failed(type(exc))
             unread += 1
@@ -61,7 +62,7 @@ async def sample_queue(queue: TaskQueue, consumers: Collection[tuple[str, str]] 
         try:
             backlog = await queue.consumer_state(stream, durable)
         except QueueUnavailableError as exc:
-            log.warning("maintenance_queue_unsampled", extra={"consumer": durable, "error": str(exc)[:300]})
+            log.warning("maintenance_queue_unsampled", extra={"consumer": durable, "error": said(exc)})
             record_consumer_unsampled(consumer=durable, reads=1)
             turn_failed(type(exc))
             unread += 1

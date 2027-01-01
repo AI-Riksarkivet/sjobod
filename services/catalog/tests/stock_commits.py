@@ -45,7 +45,6 @@ def local_root(tmp_path: Path) -> dict[str, str]:
     """The settings of a catalog whose tables lie under `tmp_path`."""
     return {
         "LANCE_REST_ROOT": str(tmp_path / "root"),
-        "LANCE_CONTROL_ROOT": str(tmp_path / "control"),
         "LANCE_S3_ACCESS_KEY_ID": "unused",
         "LANCE_S3_SECRET_ACCESS_KEY": "unused",
         # The reconciler runs, so `version/create` files each commit; its timer claims one window at the start and no other.

@@ -88,6 +88,9 @@ TAMPERED = [
         _rewritten(_stream(pa.table({"d": pa.DictionaryArray.from_arrays(pa.array([0], pa.int32()), pa.array([{"zzzq": 1}]))})), b"zzzq", _NOT_UTF8),
         id="a-dictionary-value-field-name-that-is-not-utf8",
     ),
+    pytest.param(
+        _stream(pa.table({"d": pa.DictionaryArray.from_arrays(pa.array([0], pa.int8()), pa.array(["a"], pa.string_view()))})), id="a-dictionary-of-views"
+    ),
     pytest.param(_stream(_TWO_BATCHES)[:-20], id="a-stream-cut-inside-its-second-batch"),
     pytest.param(_stream(_TWO_BATCHES) + b"\x00 bytes after the end of the stream", id="bytes-after-the-end-of-the-stream"),
 ]
@@ -161,6 +164,11 @@ def test_what_a_registered_deserializer_raises_is_a_refusal(_refusing_type_regis
             "the schema's metadata holds a key or value that is not UTF-8",
             id="schema-metadata",
         ),
+        pytest.param(
+            _rewritten(_stream(pa.table({"t": pa.array([1], pa.timestamp("us", "zzzq"))})), b"zzzq", _NOT_UTF8),
+            "the time zone of column 0 ('t') is not UTF-8",
+            id="a-time-zone",
+        ),
     ],
 )
 def test_a_refused_name_or_metadata_is_named_by_where_it_sits(body: bytes, names: str) -> None:
@@ -182,6 +190,34 @@ def test_a_decoded_table_is_aligned_as_lance_reads_it(tmp_path: Path) -> None:
     lance.write_dataset(decode_arrow_body(_stream(_DECIMAL_AFTER_INT8), max_bytes=_LIMIT), str(tmp_path / "t"))
 
     assert lance.dataset(str(tmp_path / "t")).to_table().equals(_DECIMAL_AFTER_INT8)
+
+
+def _nested(values: pa.Array) -> dict[str, pa.Array]:
+    entries = pa.array([0, len(values)], pa.int32())
+    return {
+        "itself": values,
+        "in-a-struct": pa.StructArray.from_arrays([values], names=["v"]),
+        "in-a-list": pa.ListArray.from_arrays(entries, values),
+        "in-a-list-of-a-fixed-size": pa.FixedSizeListArray.from_arrays(values, len(values)),
+        "in-a-map": pa.MapArray.from_arrays(entries, pa.array(["a", "b"]), values),
+        "in-an-extension-type": pa.ExtensionArray.from_storage(_Labelled(pa.struct([("v", values.type)])), pa.StructArray.from_arrays([values], names=["v"])),
+    }
+
+
+@pytest.mark.parametrize("kind", [pa.string_view(), pa.binary_view()], ids=str)
+@pytest.mark.parametrize("where", _nested(pa.nulls(2, pa.string_view())))
+def test_what_a_body_has_in_the_slot_of_a_null_view_reaches_no_one(_labelled_registered: Any, where: str, kind: pa.DataType) -> None:
+    """Arrow lets a null's slot hold anything, and Lance uses the length and the place in it (pylance 15.0.0)."""
+    stray = struct.pack("<iiii", -1, 7, 7, 7)
+    views = pa.py_buffer(struct.pack("<i12s", 1, b"a") + stray)
+    column = _nested(pa.Array.from_buffers(kind, 2, [pa.py_buffer(b"\x01"), views]))[where]
+    body = _stream(pa.table({"c": column}))
+    assert stray in body
+
+    decoded = decode_arrow_body(body, max_bytes=_LIMIT)
+
+    assert decoded.equals(pa.table({"c": column}))
+    assert stray not in _stream(decoded)
 
 
 def test_the_stream_decoder_takes_no_file() -> None:

@@ -59,9 +59,9 @@ def _resolver(settings: Settings, ns: Any, monkeypatch: pytest.MonkeyPatch, *, d
     return Resolver(Request(scope if database is None else {**scope, "app": app_holding(database=database)}), settings)
 
 
-def _settings(tmp_path: Any, *, grace_days: int = 0) -> Settings:
+def _settings(*, grace_days: int = 0) -> Settings:
     """The catalog's settings. With `grace_days=0`, also the shipped default, a drop destroys at once."""
-    return catalog_settings(trash_grace_days=grace_days, control_root=f"file://{tmp_path}", s3_endpoint_url="http://localhost:9")
+    return catalog_settings(trash_grace_days=grace_days, s3_endpoint_url="http://localhost:9")
 
 
 def _uuid(canonical: str) -> str:
@@ -129,14 +129,14 @@ class _TrashableNamespace(_RecordingNamespace):
         return RegisterTableResponse(location=request.location)
 
 
-def test_undrop_without_a_record_is_an_honest_404(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    from catalog.api.v1.endpoints import tables as t_ep
+def test_undrop_without_a_record_is_an_honest_404(monkeypatch: pytest.MonkeyPatch) -> None:
+    from catalog.api.v1.endpoints import table_undrop
 
-    settings = _settings(tmp_path, grace_days=7)
+    settings = _settings(grace_days=7)
     ns: Any = _TrashableNamespace()
     with pytest.raises(TableNotFoundError, match="no recoverable drop"):
         _with_database(
-            lambda database: t_ep.undrop_table(
+            lambda database: table_undrop.undrop_table(
                 database=database,
                 id="bronze$gone",
                 keyed=KeyedDoor(scope="anonymous", key=None),
@@ -189,11 +189,11 @@ class _CascadableNamespace(_TrashableNamespace):
 def _drop_namespace_cascade(settings: Settings, ns: Any, database_url: str, *, purge: bool = False) -> Any:
     from lance_namespace import DropNamespaceRequest
 
-    from catalog.api.v1.endpoints import namespaces as n_ep
+    from catalog.api.v1.endpoints import namespace_drop
 
     _stand(database_url, "bronze$pages", "bronze$inner$t2")
     return _with_database(
-        lambda database: n_ep.drop_namespace(
+        lambda database: namespace_drop.drop_namespace(
             database=database,
             context=AuthzContext(client=None, settings=settings, token=None),
             id="bronze",
@@ -208,10 +208,10 @@ def _drop_namespace_cascade(settings: Settings, ns: Any, database_url: str, *, p
     )
 
 
-def test_a_recoverable_cascade_detaches_the_subtree_and_files_a_record_per_child(tmp_path: Any, catalog_database: PostgresDatabase) -> None:
+def test_a_recoverable_cascade_detaches_the_subtree_and_files_a_record_per_child(catalog_database: PostgresDatabase) -> None:
     """The native cascade deletes the tables' bytes, and an undrop would have nothing to restore. So each table is
     deregistered, and each namespace dropped once it is empty. A table no row identifies is detached and leaves no record."""
-    settings = _settings(tmp_path, grace_days=7)
+    settings = _settings(grace_days=7)
     ns: Any = _CascadableNamespace()
     ns.unidentified = ("ghost",)
     _drop_namespace_cascade(settings, ns, catalog_database.url)
@@ -234,10 +234,10 @@ def test_a_recoverable_cascade_detaches_the_subtree_and_files_a_record_per_child
     }
 
 
-def test_a_recoverable_cascade_its_mark_refuses_detaches_nothing(tmp_path: Any, catalog_database: PostgresDatabase) -> None:
+def test_a_recoverable_cascade_its_mark_refuses_detaches_nothing(catalog_database: PostgresDatabase) -> None:
     """The subtree is marked dropped before anything is detached. The mark is refused here because a listed table's row owes
     a step another request holds."""
-    settings = _settings(tmp_path, grace_days=7)
+    settings = _settings(grace_days=7)
     ns: Any = _CascadableNamespace()
     ns.unidentified = ("ghost",)
     _stand(catalog_database.url, "bronze$pages", "bronze$inner$t2")
@@ -250,9 +250,9 @@ def test_a_recoverable_cascade_its_mark_refuses_detaches_nothing(tmp_path: Any, 
     assert seeding.trashed(catalog_database.url) == []
 
 
-def test_a_purging_cascade_removes_bottom_up_and_a_table_holding_no_data_leaves_no_trash_record(tmp_path: Any, catalog_database: PostgresDatabase) -> None:
+def test_a_purging_cascade_removes_bottom_up_and_a_table_holding_no_data_leaves_no_trash_record(catalog_database: PostgresDatabase) -> None:
     """The door walks the subtree itself, because Lance's `dir` backend does not implement the native cascade."""
-    settings = _settings(tmp_path, grace_days=7)
+    settings = _settings(grace_days=7)
     ns: Any = _CascadableNamespace()
     _drop_namespace_cascade(settings, ns, catalog_database.url, purge=True)
     assert "drop_namespace:bronze:restrict" in ns.calls  # the root, once every child is gone
@@ -261,12 +261,12 @@ def test_a_purging_cascade_removes_bottom_up_and_a_table_holding_no_data_leaves_
     assert seeding.trashed(catalog_database.url) == [], "a destructive cascade left a trash record behind it"
 
 
-def test_namespace_undrop_rebuilds_the_whole_subtree(tmp_path: Any, monkeypatch: pytest.MonkeyPatch, catalog_database: PostgresDatabase) -> None:
+def test_namespace_undrop_rebuilds_the_whole_subtree(monkeypatch: pytest.MonkeyPatch, catalog_database: PostgresDatabase) -> None:
     """Namespaces come back parents first, then every table, registered by a location relative to the root, the form the
     `dir` backend takes. A table an earlier cascade of the same namespace dropped stays in the trash."""
-    from catalog.api.v1.endpoints import namespaces as n_ep
+    from catalog.api.v1.endpoints import namespace_undrop
 
-    settings = _settings(tmp_path, grace_days=7)
+    settings = _settings(grace_days=7)
     seeding.put_warehouse(catalog_database.url, {"id": "bronze", "project": "acme"})
     ns: Any = _CascadableNamespace()
     _drop_namespace_cascade(settings, ns, catalog_database.url)
@@ -279,7 +279,7 @@ def test_namespace_undrop_rebuilds_the_whole_subtree(tmp_path: Any, monkeypatch:
 
     async def _undropped() -> None:
         async with opened_catalog_database() as database:
-            await n_ep.undrop_namespace(
+            await namespace_undrop.undrop_namespace(
                 database=database,
                 id="bronze",
                 keyed=KeyedDoor(scope="anonymous", key=None),
@@ -302,16 +302,16 @@ def test_namespace_undrop_rebuilds_the_whole_subtree(tmp_path: Any, monkeypatch:
     assert [row["object_uuid"] for row in seeding.trashed(catalog_database.url)] == [UUID(earlier)], "a recovered record must be cleared"
 
 
-def test_namespace_undrop_without_a_record_is_an_honest_404(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_namespace_undrop_without_a_record_is_an_honest_404(monkeypatch: pytest.MonkeyPatch) -> None:
     from lance_namespace import NamespaceNotFoundError
 
-    from catalog.api.v1.endpoints import namespaces as n_ep
+    from catalog.api.v1.endpoints import namespace_undrop
 
-    settings = _settings(tmp_path, grace_days=7)
+    settings = _settings(grace_days=7)
     ns: Any = _CascadableNamespace()  # structural stand-in, same as every door test here
     with pytest.raises(NamespaceNotFoundError, match="no recoverable drop"):
         _with_database(
-            lambda database: n_ep.undrop_namespace(
+            lambda database: namespace_undrop.undrop_namespace(
                 database=database,
                 id="bronze",
                 keyed=KeyedDoor(scope="anonymous", key=None),
@@ -325,11 +325,11 @@ def test_namespace_undrop_without_a_record_is_an_honest_404(tmp_path: Any, monke
         )
 
 
-def test_namespace_tasks_reports_the_pending_expiry(tmp_path: Any, monkeypatch: pytest.MonkeyPatch, catalog_database: PostgresDatabase) -> None:
+def test_namespace_tasks_reports_the_pending_expiry(monkeypatch: pytest.MonkeyPatch, catalog_database: PostgresDatabase) -> None:
     """An owner needs the deadline, and the uuid an undrop names the object by."""
     from catalog.api.v1.endpoints import namespaces as n_ep
 
-    settings = _settings(tmp_path, grace_days=7)
+    settings = _settings(grace_days=7)
     ns: Any = _CascadableNamespace()
 
     def _tasks() -> Any:  # noqa: ANN401 — the door's own answer

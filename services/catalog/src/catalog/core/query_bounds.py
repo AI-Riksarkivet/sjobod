@@ -41,8 +41,8 @@ def refuse_rows_past_the_budget(rows: int, row_bytes: int, *, asked: str) -> Non
         raise TooManyRowsError(f"{asked}, and one commit is judged over at most {fits:,} rows here; commit at most {fits:,} rows at a time", rows_that_fit=fits)
 
 
-#: Lance takes `k` and `offset` as u32 and raises `OverflowError` past it.
-_U32_MAX: Final = 2**32 - 1
+#: The largest `k` and `offset` that Lance takes, as signed 32-bit integers.
+_MOST_ROWS: Final = 2**31 - 1
 
 
 #: The columns only a search has. A scan of the table, which the width of a row is read with, refuses them.
@@ -67,7 +67,7 @@ def refuse_an_unbounded_result(dataset: lance.LanceDataset, query: QueryTableReq
 
     Raises:
         TooManyRowsError: The rows exceed `max_bytes`, and a smaller `k` would fit.
-        InvalidInputError: `k` is 0, `k` or `offset` exceeds u32, or no `k` fits behind this `offset` or for this many
+        InvalidInputError: `k` is 0, `k` or `offset` exceeds 32 bits, or no `k` fits behind this `offset` or for this many
             vectors.
         TableColumnNotFoundError: The query names a column the table lacks.
     """
@@ -75,8 +75,8 @@ def refuse_an_unbounded_result(dataset: lance.LanceDataset, query: QueryTableReq
     if k == 0:
         raise InvalidInputError("k must be at least 1: k=0 asks for every row in one answer; read a whole table through /changes or a credential vend")
     for name, value in (("k", k), ("offset", skip)):
-        if value > _U32_MAX:
-            raise InvalidInputError(f"{name}={value} exceeds {_U32_MAX}, the largest row count a query can carry")
+        if value > _MOST_ROWS:
+            raise InvalidInputError(f"{name}={value} exceeds {_MOST_ROWS}, the largest row count a query can carry")
     row_bytes = _projected_row_bytes(dataset, query.columns)
     ceiling = max(1, max_bytes // row_bytes)
     searches = _searches(dataset, query)
@@ -106,7 +106,7 @@ def find_the_skipped_rows_too(query: QueryTableRequest | AnalyzeTableQueryPlanRe
     `offset` of those that are left, so every page would lose rows (pylance 15.0.0).
 
     Raises:
-        InvalidInputError: `k + offset` exceeds u32, or the filter runs after the search.
+        InvalidInputError: `k + offset` exceeds 32 bits, or the filter runs after the search.
     """
     if not query.offset or not query.k or not _searches_by_one_vector(query):
         return
@@ -115,8 +115,8 @@ def find_the_skipped_rows_too(query: QueryTableRequest | AnalyzeTableQueryPlanRe
             "a vector search with an offset filters the rows it found and then skips some of those left, so its pages would lose rows; "
             "send `prefilter: true`, which filters before the search and pages through every match"
         )
-    if (found := query.k + query.offset) > _U32_MAX:
-        raise InvalidInputError(f"k + offset = {found} exceeds {_U32_MAX}, the largest row count a query can carry")
+    if (found := query.k + query.offset) > _MOST_ROWS:
+        raise InvalidInputError(f"k + offset = {found} exceeds {_MOST_ROWS}, the largest row count a query can carry")
     # Lance refuses an `ef` below the candidates it needs, `refine_factor` for each row to find (pylance 15.0.0). One too
     # small for the caller's own `k` is left for it to refuse.
     candidates_per_row = query.refine_factor or 1

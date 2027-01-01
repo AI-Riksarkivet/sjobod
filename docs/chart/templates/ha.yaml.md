@@ -6,6 +6,10 @@ Disruption budgets for the catalog, its rows pods, the maintenance worker, the c
 but the last render only above one replica: `minAvailable: 1` over a single pod blocks every voluntary drain, so draining its node
 hangs. OpenFGA's has no such check, so give it more than one replica before turning budgets on.
 
+`unhealthyPodEvictionPolicy: AlwaysAllow` lets a drain evict a pod that is not ready. Under the default a budget keeps such pods
+while too few are ready. No catalog pod is ready while the object store or OpenFGA does not answer, so until it does no node
+that runs one would drain.
+
 ## `{{- range $name := include "lance.catalogComponents" . | fromJsonArray }}`
 
 The replica count is the lowest the Deployment may run at: its `minReplicas` under `autoscaling` while autoscaling is on,

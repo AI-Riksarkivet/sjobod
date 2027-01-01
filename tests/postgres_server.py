@@ -265,9 +265,29 @@ class PostgresServer:
 
     def create_database(self) -> PostgresDatabase:
         """A new database cloned from the template, under a name of its own."""
+        return self._create_database(sql.SQL("TEMPLATE {}").format(sql.Identifier(TEMPLATE)))
+
+    def create_empty_database(self, encoding: str) -> PostgresDatabase:
+        """A new database in `encoding`, neither provisioned nor migrated."""
+        return self._create_database(sql.SQL("TEMPLATE template0 ENCODING {} LOCALE_PROVIDER libc LOCALE 'C'").format(encoding))
+
+    def create_database_with_other_defaults(self, scratch: pathlib.Path) -> PostgresDatabase:
+        """A new database with the locale `C`, whose sessions start with other formats than the server's own defaults.
+
+        It is provisioned and migrated for itself, since a clone keeps its template's locale.
+        """
+        database = self._create_database(sql.SQL("TEMPLATE template0 LOCALE_PROVIDER libc LOCALE 'C'"))
+        with psycopg.connect(database.url, autocommit=True) as connection:
+            for setting, value in (("client_encoding", "LATIN1"), ("DateStyle", "German, DMY"), ("IntervalStyle", "iso_8601"), ("array_nulls", "off")):
+                connection.execute(sql.SQL("ALTER DATABASE {} SET {} TO {}").format(sql.Identifier(database.name), sql.Identifier(setting), value))
+        self._provision(database.name, scratch)
+        self.migrate_to(database, "head")
+        return database
+
+    def _create_database(self, options: sql.Composable) -> PostgresDatabase:
         name = f"test_{uuid.uuid4().hex[:16]}"
         with psycopg.connect(self._conninfo(self.port, "postgres"), autocommit=True) as connection:
-            connection.execute(sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(sql.Identifier(name), sql.Identifier(TEMPLATE)))
+            connection.execute(sql.SQL("CREATE DATABASE {} {}").format(sql.Identifier(name), options))
         return PostgresDatabase(name=name, url=self._conninfo(self.port, name), issuer_url=self._issuer_conninfo(self.port, name))
 
     def drop_database(self, database: PostgresDatabase) -> None:

@@ -29,6 +29,7 @@ from catalog.services import project_admins, role_grants, roles, subject_tuples
 from catalog.services import projects as project_registry
 from catalog.services.owed_control import CatalogControl, owe_control
 from catalog.services.registries import GIT, Claim, NotDeclaredByGitError
+from catalog.services.row_holds import GrantedTuple, standing_while_granted
 from lakehouse.governed import fga_ids, fga_reads, fga_writes
 from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
 from lakehouse.governed.door_caller import caller_subject
@@ -349,8 +350,9 @@ async def delete_role(
     Requires `can_delete` on the role, and `can_grant_admin` on each project the role makes people admins of. A role git
     declares is deleted only by the identity that applies the declaration, with 403 for others who could otherwise delete
     it. Refused with 404 when the role does not exist or the caller may not delete it, and with 409 (code 14), before
-    anything is revoked, when a project would be left without an admin. A delete that fails part-way may have revoked some
-    of the grants; the role is still listed, and deleting it again finishes the work.
+    anything is revoked, when a project would be left without an admin or a grant that names the role is still being
+    written. A delete that fails part-way may have revoked some of the grants; the role is still listed, and deleting it
+    again finishes the work.
     """
     wired, role = await _changeable_role(context=context, database=database, project_id=project_id, role_id=role_id, relation="can_delete")
     actor, announced = caller_subject(context.token), actor_of(context.token)
@@ -429,7 +431,7 @@ async def assign_role(
     access, or when git declares the role and the caller is not the identity that applies the declaration; with 400 when the
     assignee is neither a person nor another role of the project, when git declares this role but not that one, and when the
     roles would contain each other or be nested too deep; and with 409 (code 14) when the project's admins changed during the
-    call: send it again.
+    call or one of the roles is being deleted: send it again.
     """
     grantee = grant_authority.recorded_grantee(body.user)
     wired, role = await _changeable_role(
@@ -444,7 +446,9 @@ async def assign_role(
     told = announcing.grant_announcement(tup, action="grant_added", actor=actor_of(context.token), extra={"project": project_id})
     permit = _admin_grant(context=context, role=role, grantee=user)
     async with announcer.announcing(door="role_assign", target=obj, announcements=[told]) as filing:
-        if await project_admins.confer(wired, tup, actor=actor, origin="grant_api", permit=permit):
+        async with standing_while_granted(database, GrantedTuple(client=wired, tuple=tup, actor=actor)):
+            conferred = await project_admins.confer(wired, tup, actor=actor, origin="grant_api", permit=permit)
+        if conferred:
             audit(AuditAction.ROLE_ASSIGN, AuditOutcome.SUCCESS, subject=actor, resource=obj, project=project_id, grantee=user)
             await filing.send(told)
     return await _answered(wired, role)
@@ -521,7 +525,8 @@ async def add_role_owner(
     told = announcing.grant_announcement(tup, action="grant_added", actor=actor_of(context.token), extra={"project": project_id})
     async with announcer.announcing(door="role_owner_add", target=obj, announcements=[told]) as filing:
         if not await fga_writes.is_stored(wired, tup):
-            await fga_writes.write_tuples(wired, [tup], actor=actor, origin="grant_api")  # noqa: TID251
+            async with standing_while_granted(database, GrantedTuple(client=wired, tuple=tup, actor=actor)):
+                await fga_writes.write_tuples(wired, [tup], actor=actor, origin="grant_api")  # noqa: TID251
             audit(AuditAction.ROLE_OWNER_ADD, AuditOutcome.SUCCESS, subject=actor, resource=obj, project=project_id, grantee=user)
             await filing.send(told)
     return await _answered(wired, role)

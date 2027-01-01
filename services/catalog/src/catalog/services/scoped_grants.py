@@ -221,6 +221,20 @@ def grants(tuples: Iterable[fga_reads.StoredTuple], names: dict[str, Named]) -> 
     )
 
 
+def is_readable_time(value: object) -> bool:
+    """Whether `end_of` can read the time a grant starts at.
+
+    OpenFGA 1.18 also takes an hour of one digit, an offset of 24 hours and the year 0, which a `datetime` cannot hold or parse.
+    """
+    if not isinstance(value, str):
+        return False
+    try:
+        datetime.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
 def end_of(held: fga_writes.ClientTuple) -> datetime | None:
     """When a time-limited grant ends, or `None` for one with no limit.
 
@@ -228,7 +242,7 @@ def end_of(held: fga_writes.ClientTuple) -> datetime | None:
     """
     if held.condition is None:
         return None
-    # OpenFGA has checked both when the tuple was written: an RFC 3339 time and a Go duration.
+    # Both were checked when the tuple was written: a time `is_readable_time` takes, and a Go duration.
     window = held.condition.context
     granted, spelled = datetime.fromisoformat(window["grant_time"]), window["grant_duration"]
     seconds = sum(float(count) * _SECONDS[unit] for count, unit in _DURATION_PART.findall(spelled))

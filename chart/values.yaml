@@ -75,10 +75,6 @@ image:
   console: { repository: web-console }
 
 resources:
-  # -- CPU/memory of a lakehouse app container that has no tier of its own below.
-  default:
-    requests: { cpu: 50m, memory: 128Mi }
-    limits: { cpu: "1", memory: 512Mi }
   # The worker holds about 200 Mi idle and 256 Mi in a burst of passes.
   # -- CPU/memory of maintenance's worker pods.
   maintenanceWorker:
@@ -183,9 +179,9 @@ auth:
     # -- Claims a person's subject is read from, the first the token carries winning (SJOBOD_OIDC_SUBJECT_CLAIMS); empty is `sub`. Name another where `sub` is not a stable id (Entra's `oid`). Never set beside `connectors`.
     subjectClaims: []
     # -- How the issuer marks a token issued to a client for itself, where `sub` is not the client's id (SJOBOD_OIDC_CLIENT_MARKER): `{claim: client_id}` for Keycloak, `{claim: idtyp, value: app}` for Entra, whose tenant must turn that claim on or its apps read as people. Never a claim every token carries. Empty: a token is a client's when its `sub` is its `client_id` (RFC 9068).
-    clientMarker: {} # @schema additionalProperties: true
+    clientMarker: {} # @schema additionalProperties: false; patternProperties: {"^(claim|value)$": {"type": "string"}}
     # -- Further issuers people and clients sign in at (SJOBOD_OIDC_PROVIDERS), each `{issuer, idpId, discoveryUrl, subjectClaims, connectors, clientMarker}` read as the keys above. Each issuer is https and named once, and no two share an idp id. `egress` must admit them under networkPolicy.enabled.
-    providers: []
+    providers: [] # @schema item: object; itemProperties: {"issuer": {"type": "string"}, "idpId": {"type": "string"}, "discoveryUrl": {"type": "string"}, "subjectClaims": {"type": "array", "items": {"type": "string"}}, "connectors": {"type": "object", "additionalProperties": {"type": "string"}}, "clientMarker": {"type": "object", "additionalProperties": false, "properties": {"claim": {"type": "string"}, "value": {"type": "string"}}}}
     # Renaming a connector in Dex re-keys no grant when the new name maps to the same idp id here.
     # -- For a Dex that brokers several providers, the idp id of each connector's people, keyed by connector id (SJOBOD_OIDC_CONNECTORS): `{ldap: corp}` makes user `u` of connector `ldap` the principal `corp~u`. Takes the same names as `idpId`, which then names the issuer's clients alone. The development Dex's `local` connector is `dex` unless named here.
     connectors: {} # @schema additionalProperties: true
@@ -213,8 +209,8 @@ vending:
   # A vended session may use no KMS key this does not name, so a bucket whose default is a customer-managed key needs that
   # key here. Lance ignores an option it does not know and would write plaintext, so the catalog refuses an invalid pair at
   # boot. The key's own policy must grant the catalog's role.
-  # -- Server-side encryption of direct writes: `algorithm` (AES256, aws:kms or aws:kms:dsse) and, with a kms value only, `kmsKeyId` (the key's ARN under `web_identity`). Empty: the bucket's default.
-  encryption: {} # @schema additionalProperties: true
+  # -- Server-side encryption of direct writes: `algorithm` (AES256, aws:kms or aws:kms:dsse) and, with a kms value only, `kmsKeyId` (the key's ARN under `web_identity`) and `bucketKeyEnabled`. Empty: the bucket's default.
+  encryption: {} # @schema additionalProperties: false; patternProperties: {"^(algorithm|kmsKeyId)$": {"type": "string"}, "^bucketKeyEnabled$": {"type": "boolean"}}
   # The catalog reads an external pointer under its own identity, so a pointer outside every approved base would let a
   # writer read whatever the catalog can.
   #   externalBlobBases: { "s3://media-bucket/approved/": ["acme"] }
@@ -853,7 +849,7 @@ openbao:
   # -- Port of the development store's Service.
   port: 8200
   # -- Clients that read the store, keyed by app id: `{<app>: {serviceAccount: <name>, secrets: [<name>]}}`, each under a role of its own bound to its ServiceAccount. A reader may hold `nats-user-<app>`, names of its own (`<app>-<name>`) and `signing-public-<name>`; the render refuses anything else, and an app id or ServiceAccount of the lakehouse's.
-  externalReaders: {} # @schema additionalProperties: true
+  externalReaders: {} # @schema additionalProperties: {"type": "object", "additionalProperties": false, "properties": {"serviceAccount": {"type": "string"}, "secrets": {"type": "array", "items": {"type": "string"}}}}
   # Each service logs in with its pod's projected token, as role `<release>-<app id>`, whose policy reads that service's
   # secrets alone. The roles and policies render in `<release>-secret-store-identities`: the development store's seed
   # writes them, and a platform store's operator creates them.
@@ -938,8 +934,10 @@ observability:
     # -- Audience of the ServiceAccount token each export presents as a bearer; the gateway verifies it against the cluster's issuer.
     audience: sjobod-otlp
   # The lines go to stderr, outside OTLP, so the platform's log collector must keep them. `lance::error` is off because its
-  # message can quote a row's value (pylance 15.0.0).
+  # message can quote a row's value (pylance 15.0.0). The two `commit` loggers warn that a commit failed or that its outcome
+  # is unknown at every update, delete, merge and schema change that the catalog takes from Lance to commit itself. What
+  # really fails is raised as well.
   # -- LANCE_LOG of the catalog and maintenance: one line for each file Lance creates or deletes and for each dataset it opens or commits. Empty turns them off. Keep `lance::error=off`: that logger prints a row's value.
-  lanceLog: "warn,lance::events::file_audit=info,lance::events::dataset_events=info,lance::error=off"
+  lanceLog: "warn,lance::events::file_audit=info,lance::events::dataset_events=info,lance::error=off,lance_table::io::commit::external_manifest=error,lance_table_runtime::commit::publish=error"
   # -- SJOBOD_LOG_LEVEL of every lakehouse container: the level of the lakehouse's own loggers. Libraries stay at INFO or above, and `auth.audit` alone switches the audit records.
   logLevel: INFO # @schema enum: [DEBUG, INFO, WARNING, ERROR, CRITICAL]

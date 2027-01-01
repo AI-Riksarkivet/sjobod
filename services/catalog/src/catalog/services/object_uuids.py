@@ -19,6 +19,7 @@ from catalog.core import native
 from lakehouse.database import Database
 from lakehouse.governed import fga_ids
 from lakehouse.naming import uuid_of
+from lakehouse.process.log_handler import said
 from lakehouse.process.supervision import is_fault
 from lakehouse.records import table_rows
 
@@ -37,7 +38,7 @@ class UnidentifiedObjectError(LanceNamespaceError):
     def __init__(self, segments: list[str], *, location: str | None = None) -> None:
         self.segments = list(segments)
         self.location = location
-        super().__init__(f"{self.kind} {segments} carries no uuid, so nothing kept for it can be read")
+        super().__init__(f"{self.kind} {fga_ids.canonical_object_id(segments)} carries no uuid, so nothing kept for it can be read")
 
 
 class UnidentifiedTableError(UnidentifiedObjectError):
@@ -98,7 +99,7 @@ def require_namespace_uuid(ns: LanceNamespace, segments: list[str]) -> str:
     """
     uuid = resolve_namespace_uuid(ns, segments)
     if uuid is None:
-        raise NamespaceNotFoundError(f"namespace not found: {segments}")
+        raise NamespaceNotFoundError(f"namespace not found: {fga_ids.canonical_object_id(segments)}")
     return uuid
 
 
@@ -116,7 +117,7 @@ def table_uuid(ns: LanceNamespace, database: Database, segments: list[str], *, l
     except BaseException as exc:  # a native panic is a `BaseException`
         if not is_fault(exc):
             raise
-        log.info("event_table_uuid_unread", extra={"table": segments, "error": str(exc)[:300]})
+        log.info("event_table_uuid_unread", extra={"table": segments, "error": said(exc)})
         return None
     return held.uuid if held is not None else None
 

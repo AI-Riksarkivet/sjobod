@@ -137,7 +137,7 @@ Tables keep their own judge: a table's grants are kept while its row stands.
 
 ## Ghost namespaces: what one request ends
 
-Maintenance's report only finds candidates (`reconcile._read_standing_namespaces`: one read of the rows, one of the
+Maintenance's report only finds candidates (`drift_sources._read_standing_namespaces`: one read of the rows, one of the
 indexes); the door decides. The door reads the trees of the namespaces asked for, at most `limit` namespaces of them
 (`object_grants.read_ghost_trees`; one past the bound waits, with every namespace above it), and judges every object
 in them once (`GhostEnding`): a ghost is ended as the door that removed it would have ended it, what the catalog keeps

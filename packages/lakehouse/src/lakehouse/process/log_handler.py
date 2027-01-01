@@ -16,6 +16,8 @@ from lakehouse.process.correlation import CorrelationFilter
 #: The packages whose loggers follow the level. Never add a client's.
 _LAKEHOUSE_LOGGERS: Final = ("catalog", "maintenance", "lakehouse")
 _HANDLER_NAME: Final = "sjobod-stdout"
+#: The most characters of an id or an error one log line carries.
+_MAX_LOGGED_CHARS: Final = 300
 _FORMAT: Final = "%(asctime)s %(levelname)-7s %(name)s [%(trace_id)s] — %(message)s"
 
 # The fields a record carries that its caller did not pass: the ones the standard library sets, read off a real record; the
@@ -30,6 +32,16 @@ _AMBIENT_RECORD_FIELDS: Final = frozenset(vars(logging.LogRecord("", 0, "", 0, "
     "otelTraceSampled",
     "color_message",
 }
+
+
+def bounded(text: str) -> str:
+    """`text` cut to the length one log line carries."""
+    return text if len(text) <= _MAX_LOGGED_CHARS else f"{text[:_MAX_LOGGED_CHARS]}..."
+
+
+def said(failure: BaseException) -> str:
+    """`failure` for a log line, led by its type because a bare `TimeoutError()` has no text."""
+    return bounded(f"{type(failure).__name__}: {failure}")
 
 
 class LogSettings(BaseSettings):
@@ -87,4 +99,4 @@ def _stdout_handler() -> logging.Handler:
     return handler
 
 
-__all__ = ["DiagnosticFormatter", "LogSettings", "setup_logging"]
+__all__ = ["DiagnosticFormatter", "LogSettings", "bounded", "said", "setup_logging"]

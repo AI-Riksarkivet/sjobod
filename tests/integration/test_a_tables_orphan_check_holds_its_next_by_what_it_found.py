@@ -35,7 +35,7 @@ from lakehouse.storage.objectfs import lance_storage_options
 from lakehouse.storage.options import StorageOptions
 from maintenance.core.config import MaintenanceSettings
 from maintenance.core.lineage_emit import NoopEmitter
-from maintenance.services import orphan_check, orphans
+from maintenance.services import orphans
 from maintenance.services.orphan_check import OrphanCheckIncompleteError
 from maintenance.services.queue import TaskQueue
 from maintenance.services.queue_wire import Task
@@ -201,6 +201,14 @@ def _too_many_listed(*, moto_url: str, bucket: str, monkeypatch: pytest.MonkeyPa
     _a_data_file(moto_url=moto_url, bucket=bucket)
 
 
+def _its_first_commit_never_landed(*, moto_url: str, bucket: str, **_: Any) -> None:
+    """Leave the table as a writer does whose first commit the catalog refused: its manifest staged and none committed."""
+    s3 = _s3(moto_url)
+    (written,) = [item["Key"] for item in s3.list_objects_v2(Bucket=bucket, Prefix=f"{LOCATION}/_versions/")["Contents"]]
+    s3.copy_object(Bucket=bucket, CopySource={"Bucket": bucket, "Key": written}, Key=f"{written}-{uuid.uuid4()}")
+    s3.delete_object(Bucket=bucket, Key=written)
+
+
 def _in_the_trash(*, task: Task, database_url: str, **_: Any) -> None:
     seeding.put_trash(database_url, task.uuid, name=TABLE, location=task.location)
 
@@ -214,6 +222,7 @@ def _in_the_trash(*, task: Task, database_url: str, **_: Any) -> None:
         pytest.param(24, _a_branch, True, False, (24 * 30, 30 * DAY), id="a-table-with-a-branch-is-excluded-to-the-ceiling"),
         pytest.param(24, _too_many_files, True, False, (24 * 30, 30 * DAY), id="a-table-past-the-file-ceiling-is-excluded-to-the-ceiling"),
         pytest.param(24, _too_many_listed, True, False, (24 * 30, 30 * DAY), id="a-table-past-the-listing-ceiling-is-excluded-to-the-ceiling"),
+        pytest.param(24, _its_first_commit_never_landed, True, False, (48, 2 * DAY), id="a-table-whose-first-commit-never-landed-doubles-it-too"),
         pytest.param(24 * 4, _clean, False, False, (24, DAY), id="a-table-no-manifest-row-names-is-held-at-the-floor"),
         pytest.param(24, _in_the_trash, True, False, None, id="a-table-in-the-trash-is-checked-no-more"),
         pytest.param(24, _clean, True, True, None, id="a-table-gone-from-its-location-is-checked-no-more"),
@@ -347,8 +356,8 @@ def _outcomes(caplog: pytest.LogCaptureFixture) -> list[str]:
     return [record.__dict__["outcome"] for record in caplog.records if record.getMessage() == "maintenance_orphan_check"]
 
 
-def _refused(status: int) -> StorageError:
-    """What reading the table's files raises when the store answers `status`."""
+def _store_answers(status: int) -> StorageError:
+    """What the store's answer `status` to a request for the table's files is raised as."""
     answer: Any = {"Error": {"Code": "ServiceUnavailable"}, "ResponseMetadata": {"HTTPStatusCode": status}}
     try:
         with store_call("opening the table's objects"):
@@ -359,33 +368,43 @@ def _refused(status: int) -> StorageError:
 
 
 @pytest.mark.parametrize(
-    "failure",
+    ("step", "failure"),
     [
-        pytest.param(_refused(503), id="the-store-answers-503-to-the-tables-objects"),
-        pytest.param(StoreCredentialUnavailableError("the store session has lapsed"), id="the-pods-store-session-has-lapsed"),
+        pytest.param("maintenance.services.orphan_check.fs_and_base", _store_answers(503), id="the-store-answers-503-to-the-tables-objects"),
+        pytest.param(
+            "maintenance.services.orphan_check.fs_and_base",
+            StoreCredentialUnavailableError("the store session has lapsed"),
+            id="the-pods-store-session-has-lapsed",
+        ),
+        pytest.param("lance.LanceDataset.all_files", OSError("the listing was cut short"), id="the-listing-of-the-tables-files-fails"),
+        pytest.param("maintenance.services.orphan_check.delete_objects", _store_answers(503), id="the-store-answers-503-to-the-delete-of-a-stranded-file"),
     ],
 )
 def test_a_check_the_store_does_not_answer_is_an_incomplete_check(  # noqa: PLR0913 — one case's store and what the check must say
     *,
+    moto_url: str,
     bucket: str,
     store: StorageOptions,
     settings: Callable[..., MaintenanceSettings],
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
+    step: str,
     failure: Exception,
     maintenance_database: Database,
     catalog_database: PostgresDatabase,
 ) -> None:
-    """A store that refuses the read, or a store session that has expired, says nothing about the table."""
+    """A store that refuses the read, or a store session that has expired, says nothing about the table, and a file it did
+    not delete is still there."""
     task = _table(database_url=catalog_database.url, bucket=bucket, options=store)
+    _a_second_after(_plant(moto_url, bucket, f"_transactions/9-{uuid.uuid4()}.txn"))
 
     def unanswered(*_args: object, **_kwargs: object) -> None:
         raise failure
 
-    monkeypatch.setattr(orphan_check, "fs_and_base", unanswered)
+    monkeypatch.setattr(step, unanswered)
 
     with caplog.at_level(logging.WARNING, logger="maintenance.services.orphan_check"), pytest.raises(OrphanCheckIncompleteError):
-        _check(task, settings(), database=maintenance_database)
+        _check(task, settings(MAINTENANCE_UNREFERENCED_GRACE_SECONDS="0"), database=maintenance_database)
 
     assert _outcomes(caplog) == ["incomplete"]
 
@@ -403,7 +422,7 @@ def _until(at: float) -> None:
         time.sleep(0.05)
 
 
-def _refused(_task: Task, _database_url: str) -> httpx.Response:
+def _vend_refused(_task: Task, _database_url: str) -> httpx.Response:
     return httpx.Response(403, json={"code": 13, "detail": "not yours"})
 
 
@@ -419,7 +438,7 @@ def _dropped_first(task: Task, database_url: str) -> httpx.Response:
         pytest.param(False, None, None, 0, True, "reclaimed", (48, 2 * DAY), id="every-aged-file-is-deleted-and-the-interval-doubles"),
         pytest.param(True, None, None, 0, True, "stranded", (24, DAY), id="a-file-within-its-grace-is-kept-and-holds-the-floor"),
         pytest.param(False, {"cleanup_enabled": False}, None, 0, False, "stranded", (24, DAY), id="a-table-kept-whole-is-deleted-nothing"),
-        pytest.param(False, None, _refused, 2, False, "stranded", (24, DAY), id="a-vend-the-catalog-refuses-deletes-nothing"),
+        pytest.param(False, None, _vend_refused, 2, False, "stranded", (24, DAY), id="a-vend-the-catalog-refuses-deletes-nothing"),
         pytest.param(False, None, _dropped_first, 0, False, "stranded", (24, DAY), id="a-table-dropped-during-its-check-withholds-nothing"),
     ],
 )

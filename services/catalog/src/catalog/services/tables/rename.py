@@ -1,7 +1,7 @@
 """A table's rename. The name moves, and no data is read, written or deleted."""
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 
 from lance_namespace import (
     ConcurrentModificationError,
@@ -16,12 +16,14 @@ from lance_namespace import (
 from pydantic import BaseModel, ConfigDict, SkipValidation
 
 from catalog.core.identifiers import rename_destination
-from catalog.core.table_objects import holds_a_version, relative_location
+from catalog.core.table_objects import relative_location
 from catalog.services import request_lease, table_claims
 from catalog.services.tables.creation import existing_location
 from lakehouse.database import Database
 from lakehouse.naming import CATALOG_DELIMITER
+from lakehouse.process.log_handler import said
 from lakehouse.storage.options import StorageOptions
+from lakehouse.table_paths import holds_a_version
 
 
 __all__ = [
@@ -62,6 +64,7 @@ def rename_table(
     database: Database,
     root: str,
     force: bool = False,
+    above: Collection[str] = (),
     reparent: Reparent | None = None,
     admitted: Callable[[], None] | None = None,
 ) -> tuple[list[str], str]:
@@ -87,6 +90,7 @@ def rename_table(
         database: The catalog's database.
         root: The root that the namespace's locations are relative to.
         force: Whether the caller overrides the table's protection.
+        above: The uuids of the namespaces the table is in. A rename that is undone needs them to stand.
         reparent: How to move what the table inherits from, for a rename into another namespace.
         admitted: Called once the new name is registered. When it raises, the rename is undone and the error is raised.
 
@@ -98,8 +102,8 @@ def rename_table(
         TableNotFoundError: The table does not exist, or was declared and never written.
         TableAlreadyExistsError: The new name is taken.
         ProtectedTableError: The table is protected and `force` is not set. Nothing changed.
-        ConcurrentModificationError: Another request is at work on the table, or this one took so long that the catalog
-            settled the rename.
+        ConcurrentModificationError: Another request is at work on the table, or is dropping a namespace of `above` or deleting
+            the warehouse, and nothing changed. Or this one took so long that the catalog settled the rename.
         LeftToTheCatalogError: The new name is registered, but the rename could not be cleared from the row. The catalog
             completes it.
     """
@@ -114,7 +118,7 @@ def rename_table(
     location = relative_location(source_uri, root=root)
     source_id, dest_id = CATALOG_DELIMITER.join(segments), CATALOG_DELIMITER.join(new_segments)
     detail = RenameDetail(destination=new_segments, location=location, left=reparent.left if reparent else None, entered=reparent.entered if reparent else None)
-    marked = table_claims.mark(database, source, step="rename", verb="rename", force=force, detail=detail.model_dump())
+    marked = table_claims.mark(database, source, step="rename", verb="rename", force=force, detail=detail.model_dump(), above=above)
     move = _Move(
         ns=ns,
         database=database,
@@ -184,10 +188,10 @@ def _renamed_location(ns: LanceNamespace, segments: list[str], new_segments: lis
     """The table's location, once the table is known to be written and the new name to be free."""
     source_uri = source.location
     if source_uri is None or not holds_a_version(source_uri, so):
-        raise TableNotFoundError(f"table not found: {'.'.join(segments)}")
+        raise TableNotFoundError(f"table not found: {CATALOG_DELIMITER.join(segments)}")
     if len(segments) == 1:
         raise InvalidInputError(
-            f"cannot rename {'.'.join(segments)}: it is a root-namespace table, which the directory catalog stores "
+            f"cannot rename {CATALOG_DELIMITER.join(segments)}: it is a root-namespace table, which the directory catalog stores "
             "under V1 compatibility naming (<name>.lance) where the location IS the name. The spec's rule is that such "
             "a rename transitions the table to V2 hash-based naming, which relocates its data — unbounded work this "
             "door will not do in a request. Move the table into a namespace first."
@@ -195,7 +199,7 @@ def _renamed_location(ns: LanceNamespace, segments: list[str], new_segments: lis
     # A name that is only declared counts as taken. Using it would skip `register_table`, which is what decides between two
     # renames to one name.
     if existing_location(ns, new_segments) is not None:
-        raise TableAlreadyExistsError(f"table already exists: {'.'.join(new_segments)}")
+        raise TableAlreadyExistsError(f"table already exists: {CATALOG_DELIMITER.join(new_segments)}")
     return source_uri
 
 
@@ -228,7 +232,7 @@ def _withdraw(move: _Move, put_back: Callable[[], None] | None) -> None:
         try:
             put_back()
         except Exception as exc:
-            log.exception("rename_parent_not_put_back", extra={"source": move.source_id, "destination": move.dest_id, "error": str(exc)[:300]})
+            log.exception("rename_parent_not_put_back", extra={"source": move.source_id, "destination": move.dest_id, "error": said(exc)})
             table_claims.leave_to_the_catalog(move.database, move.marked)
             return
     table_claims.put_back(move.ns, move.database, move.marked)
@@ -247,7 +251,7 @@ def _arrive(move: _Move, put_back: Callable[[], None] | None, *, reparent: Repar
             reparent.arrive()
         except Exception as exc:
             # The rename has happened, so the request must not fail.
-            log.exception("rename_arrival_not_settled", extra={"source": move.source_id, "destination": move.dest_id, "error": str(exc)[:300]})
+            log.exception("rename_arrival_not_settled", extra={"source": move.source_id, "destination": move.dest_id, "error": said(exc)})
 
 
 def _undo_arrival(move: _Move, put_back: Callable[[], None] | None) -> None:
@@ -260,7 +264,7 @@ def _undo_arrival(move: _Move, put_back: Callable[[], None] | None) -> None:
         owed = table_claims.record(move.database, move.marked, move.detail.model_copy(update={"undoing": True}).model_dump())
     except LanceNamespaceError as exc:
         # The undo goes on. If the backend fails too, the catalog does not know that this rename was refused.
-        log.error("rename_undoing_not_recorded", extra={"source": move.source_id, "destination": move.dest_id, "error": str(exc)[:300]})
+        log.error("rename_undoing_not_recorded", extra={"source": move.source_id, "destination": move.dest_id, "error": said(exc)})
     else:
         if not owed:
             log.warning("rename_settled_by_the_catalog", extra={"source": move.source_id, "destination": move.dest_id})
@@ -269,7 +273,7 @@ def _undo_arrival(move: _Move, put_back: Callable[[], None] | None) -> None:
         move.ns.deregister_table(DeregisterTableRequest(id=move.new_segments))
         move.ns.register_table(RegisterTableRequest(id=move.segments, location=move.location))
     except Exception as exc:
-        log.exception("rename_refused_arrival_not_undone", extra={"source": move.source_id, "destination": move.dest_id, "error": str(exc)[:300]})
+        log.exception("rename_refused_arrival_not_undone", extra={"source": move.source_id, "destination": move.dest_id, "error": said(exc)})
         table_claims.leave_to_the_catalog(move.database, move.marked)
         return
     _withdraw(move, put_back)
@@ -289,7 +293,7 @@ def _register_destination(move: _Move, put_back: Callable[[], None] | None) -> N
             move.ns.register_table(RegisterTableRequest(id=move.segments, location=move.location))
         except Exception as restore:
             # The table has no name until the catalog registers one of the two.
-            log.error("rename_source_pointer_lost", extra={"source": move.source_id, "location": move.location, "error": str(restore)}, exc_info=restore)
+            log.error("rename_source_pointer_lost", extra={"source": move.source_id, "location": move.location, "error": said(restore)}, exc_info=restore)
             table_claims.leave_to_the_catalog(move.database, move.marked)
         else:
             _withdraw(move, put_back)

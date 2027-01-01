@@ -14,15 +14,16 @@ from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE, encode_arrow_stream
 
 _ARROW = {"content-type": ARROW_STREAM_MEDIA_TYPE}
 _DIM = 1024
-_U32_OVER = 2**32
+_TOO_LARGE = 2**31
 
 
 def _wide_table(rows: int) -> bytes:
     """Each row's vector repeats its id, so a search from 0 finds the rows in the order of their ids. `many` holds two
-    vectors a row."""
+    vectors a row, and `txt` the same words in each."""
     values = pa.array([float(row) for row in range(rows) for _ in range(_DIM)], pa.float32())
     many = pa.array([[[float(row)] * 2] * 2 for row in range(rows)], pa.list_(pa.list_(pa.float32(), 2)))
-    table = pa.table({"id": pa.array(range(rows), pa.int64()), "vec": pa.FixedSizeListArray.from_arrays(values, _DIM), "many": many})
+    ids = pa.array(range(rows), pa.int64())
+    table = pa.table({"id": ids, "vec": pa.FixedSizeListArray.from_arrays(values, _DIM), "many": many, "txt": ["alpha beta"] * rows})
     return encode_arrow_stream(table)
 
 
@@ -40,12 +41,14 @@ def client(real_ns_client: TestClient) -> TestClient:
     ("door", "body"),
     [
         pytest.param("query", {"k": 0, "vector": {}}, id="query-k0-every-row"),
-        pytest.param("query", {"k": _U32_OVER, "vector": {}}, id="query-k-above-u32"),
-        pytest.param("query", {"k": 1, "offset": _U32_OVER, "vector": {}}, id="query-offset-above-u32"),
+        pytest.param("query", {"k": _TOO_LARGE, "vector": {}}, id="query-k-past-32-bits"),
+        pytest.param("query", {"k": 1, "offset": _TOO_LARGE, "vector": {}}, id="query-offset-past-32-bits"),
+        pytest.param("query", {"k": 1, "nprobes": _TOO_LARGE, "vector": {}}, id="query-nprobes-past-32-bits"),
+        pytest.param("explain_plan", {"query": {"k": _TOO_LARGE, "vector": {}}}, id="explain-k-past-32-bits"),
         pytest.param("analyze_plan", {"k": 0, "vector": {}}, id="analyze-k0-every-row"),
     ],
 )
-def test_an_unbounded_row_count_is_refused_as_invalid_input(client: TestClient, door: str, body: dict[str, object]) -> None:
+def test_a_number_no_query_can_carry_is_refused_as_invalid_input(client: TestClient, door: str, body: dict[str, object]) -> None:
     response = client.post(f"/v1/table/lance_catalog$wide$t/{door}", json=body)
 
     problem = response.json() if response.headers["content-type"].startswith("application/problem+json") else {}
@@ -74,6 +77,59 @@ def test_a_query_refused_for_its_size_is_told_how_many_rows_fit(client: TestClie
 
     assert (refused["status"], refused.get("code"), refused.get("rows_that_fit")) == (400, 13, fits), refused
     assert [asked(k, query)["status"] for k in (fits, fits + 1)] == [200, 400]
+
+
+def _in_columns(columns: int) -> dict[str, object]:
+    return {"string_query": {"query": "alpha", "columns": ["txt"] * columns}}
+
+
+def _for_words(terms: str, *, fuzziness: int = 0) -> dict[str, object]:
+    return {"structured_query": {"query": {"match": {"terms": terms, "column": "txt", "fuzziness": fuzziness}}}}
+
+
+def _for_all_of(texts: int) -> dict[str, object]:
+    every = [{"match": {"terms": "alpha", "column": "txt"}}] * texts
+    return {"structured_query": {"query": {"boolean": {"must": every, "should": [], "must_not": []}}}}
+
+
+@pytest.mark.parametrize(
+    ("fits", "too_much"),
+    [
+        pytest.param(_in_columns(32), _in_columns(33), id="columns"),
+        pytest.param(_for_all_of(32), _for_all_of(33), id="conditions"),
+        pytest.param(_for_words("alpha " * 100), _for_words("alpha " * 200), id="words"),
+        pytest.param(_for_words("alpah " * 5, fuzziness=2), _for_words("alpah " * 20, fuzziness=2), id="misspelled-words"),
+    ],
+)
+def test_a_text_query_that_could_exhaust_the_process_is_refused_before_lance_runs_it(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, fits: dict[str, object], too_much: dict[str, object]
+) -> None:
+    monkeypatch.setattr("catalog.core.text_query_bounds.request_budget_bytes", lambda: 100 << 20)
+
+    found, refused = (client.post("/v1/table/lance_catalog$wide$t/query", json={"k": 3, "vector": {}, "full_text_query": text}) for text in (fits, too_much))
+
+    assert (found.status_code, refused.status_code) == (200, 400), (found.text[:300], refused.text[:300])
+    assert refused.json()["code"] == 13
+    assert pa.ipc.open_file(found.content).read_all().num_rows == 3
+
+
+def test_texts_that_must_all_match_are_joined_only_over_rows_an_index_covers(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Past the rows that fit in memory, the caller is told to index the column."""
+    monkeypatch.setattr("catalog.core.text_query_bounds.request_budget_bytes", lambda: 2 << 20)
+    rows = pa.table({"id": pa.array(range(5_000), pa.int64()), "txt": ["alpha beta"] * 5_000})
+    assert client.post("/v1/table/lance_catalog$wide$many/create", content=encode_arrow_stream(rows), headers=_ARROW).status_code == 200
+    every = [{"match": {"terms": word, "column": "txt"}} for word in "ab"] * 8
+    query = {"boolean": {"must": every, "should": [], "must_not": []}}
+
+    def asked() -> tuple[int, str]:
+        answer = client.post("/v1/table/lance_catalog$wide$many/query", json={"k": 3, "vector": {}, "full_text_query": {"structured_query": {"query": query}}})
+        return answer.status_code, answer.json()["detail"] if answer.status_code != 200 else ""
+
+    without = asked()
+    location = client.post("/v1/table/lance_catalog$wide$many/describe", json={}).json()["location"]
+    lance.dataset(location).create_scalar_index("txt", "INVERTED")
+
+    assert (without[0], "index the column" in without[1], asked()) == (400, True, (200, "")), without
 
 
 _SEARCH = {"k": 3, "vector": {"single_vector": [0.0] * _DIM}, "vector_column": "vec", "columns": {"column_names": ["id"]}}

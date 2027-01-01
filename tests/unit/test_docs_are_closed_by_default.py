@@ -45,14 +45,12 @@ def _docs(module: str, expr: str, flags: dict[str, str]) -> dict[str, dict[str, 
         k: v
         for k, v in os.environ.items()
         # A developer may have docs turned on in their shell.
-        if not (k.endswith("_DOCS") or k == "SJOBOD_DOCS")
+        if not k.endswith("_DOCS")
     }
     # The catalog cannot be imported without these settings. Nothing connects to them.
     env |= flags | {
         "LANCE_S3_ACCESS_KEY_ID": "gate",
         "LANCE_S3_SECRET_ACCESS_KEY": "gate",
-        "SJOBOD_S3_ACCESS_KEY_ID": "gate",
-        "SJOBOD_S3_SECRET_ACCESS_KEY": "gate",
         "SJOBOD_DATABASE_HOST": "gate",
         "SJOBOD_DATABASE_NAME": "gate",
         "SJOBOD_DATABASE_CREDENTIALS_DIR": "gate",

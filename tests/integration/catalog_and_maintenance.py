@@ -1,4 +1,4 @@
-"""The real catalog and maintenance's worker over one control root on moto, for a test whose claim crosses the two."""
+"""The real catalog and maintenance's worker over one bucket on moto, for a test whose claim crosses the two."""
 
 import json
 import uuid
@@ -88,7 +88,6 @@ def catalog_and_maintenance(
     for key, value in {
         "LANCE_REST_IMPL": "dir",
         "LANCE_REST_ROOT": f"s3://{bucket}",
-        "LANCE_CONTROL_ROOT": f"s3://{bucket}",
         "LANCE_S3_ENDPOINT": moto_url,
         "LANCE_S3_ACCESS_KEY_ID": "test",
         "LANCE_S3_SECRET_ACCESS_KEY": "test",
@@ -97,7 +96,6 @@ def catalog_and_maintenance(
         "MAINTENANCE_S3_ACCESS_KEY_ID": "test",
         "MAINTENANCE_S3_SECRET_ACCESS_KEY": "test",
         "MAINTENANCE_S3_BUCKET": bucket,
-        "MAINTENANCE_CONTROL_ROOT": f"s3://{bucket}",
         **governed_env,
         **env,
     }.items():

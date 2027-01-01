@@ -2,6 +2,7 @@
 import {
 	DataType,
 	Int64,
+	Precision,
 	TimeUnit,
 	Vector,
 	type Data,
@@ -40,13 +41,22 @@ export const exactly = (vector: Vector): Vector => new Vector(vector.data.map(wh
 export const isNumber = (type: DataType): boolean =>
 	DataType.isInt(type) || DataType.isFloat(type) || DataType.isDecimal(type);
 
-/** The fewest digits that are this number and no other of its width: a 32-bit 0.1 is not 0.10000000149011612. */
-function floatText(value: number, narrow: boolean): string {
-	if (narrow && Number.isFinite(value))
-		for (let digits = 1; digits < 9; digits++) {
+/** The 16-bit fraction nearest to a number. `Math.f16round` is missing before Chrome 135 and Safari 18.2. */
+function halfWidth(value: number): number {
+	const step = 2 ** (Math.max(Math.floor(Math.log2(Math.abs(value))), -14) - 10);
+	return Math.round(value / step) * step;
+}
+
+/** The fewest digits that are this number and no other of its width: a 32-bit 0.1 is not 0.10000000149011612. A whole
+ *  number keeps its own, which fewer digits would fill up with zeros. */
+function floatText(value: number, precision: Precision): string {
+	if (precision !== Precision.DOUBLE && Number.isFinite(value) && !Number.isSafeInteger(value)) {
+		const stored = precision === Precision.HALF ? halfWidth : Math.fround;
+		for (let digits = 1; digits <= 9; digits++) {
 			const shorter = Number(value.toPrecision(digits));
-			if (Math.fround(shorter) === value) return String(shorter);
+			if (stored(shorter) === value) return String(shorter);
 		}
+	}
 	return String(value);
 }
 
@@ -141,7 +151,7 @@ const typeOf = ({ type }: Field): DataType =>
 /** The text of a value that holds no other. */
 function plainText(field: Field, value: unknown): string {
 	const type = typeOf(field);
-	if (DataType.isFloat(type)) return floatText(value as number, type.precision < 2);
+	if (DataType.isFloat(type)) return floatText(value as number, type.precision);
 	if (DataType.isDecimal(type)) return decimalText(value as Uint32Array, type.scale);
 	if (DataType.isDate(type)) return dayText(split(BigInt(value as number), 86_400_000n)[0]);
 	if (DataType.isTime(type)) return clockText(BigInt(value as number | bigint), type.unit);

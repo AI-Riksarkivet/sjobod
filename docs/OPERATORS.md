@@ -17,7 +17,7 @@ installs each from `deploy/fixtures`, its own Helm release, before Sjöbod's (`m
 | **Postgres** | the catalog's own database, always (§ 9: its migration Job, issued its credential by the store, and the catalog's and maintenance's pods with their credential files), and OpenFGA's config file (`<release>-infra-credentials`) while the chart runs OpenFGA: `postgres.externalHost` with `postgres.egress`, or in development the `postgres` fixture (`postgres.enabled`) |
 | **The OTLP gateway** | `observability.export.endpoint` and `observability.identity.audience`: each service exports to the gateway as itself with its ServiceAccount token ([ADR 0215](adr/0215-each-service-exports-its-telemetry-to-the-platforms-gateway-as-itself.md)); the gateway, store, dashboards and alerting are the platform's |
 
-**Four things the platform owes the lakehouse**, since Sjöbod runs no gateway, no telemetry store, no object store and,
+**Five things the platform owes the lakehouse**, since Sjöbod runs no gateway, no telemetry store, no object store and,
 in production, no OpenFGA:
 
 - **An OpenFGA sized for every door's checks at once, with its ListObjects deadline named.** Every governed door asks
@@ -50,6 +50,11 @@ in production, no OpenFGA:
   `object_store_full`; a client writing on a vended credential reads the store's own refusal. The words the catalog
   recognises are RustFS's ("Bucket quota exceeded", measured on 1.0.7): on another store, a full bucket reads as a 500
   until that store's words are added to `lakehouse.storage.outage`.
+- **An end to the older versions of the store's objects.** The buckets keep versions, so that a file somebody wrote over
+  can be restored. A cleanup, the purge of a table and an erasure therefore remove only the current object. The catalog
+  releases an erasure obligation on the files the store serves now, and the erased rows stay in the older versions, in a
+  replica and in a backup until those expire. Set that expiry past the time it takes to answer a page, and count it into
+  the date you promise the person: `catalog.erasure.deadlineDays` (30) counts the obligation alone.
 
 The lakehouse runs no compute and submits no job
 ([ADR 0155](adr/0155-the-medallion-is-tier-governance-in-the-catalog.md)): KubeRay, Kueue, GPU operators and whatever
@@ -64,6 +69,10 @@ dataset it opens or commits. Add one of these to the value while you look for a 
   and peak memory. `lance::events::io_events=info` adds each index and index part it loaded from the store.
 - **Does the store slow Lance down?** `lance::events::object_store::throttle=debug` logs each request the store
   throttled, and each change Lance made to its request rate.
+- **Why did a commit of Lance's own not go through?** `lance_table::io::commit::external_manifest=warn` and
+  `lance_table_runtime::commit::publish=warn`, in place of the default's `=error`, log the store's answer to it. Each
+  update, delete, merge and schema change that succeeds logs a failed commit there too, because the catalog takes the
+  commit from Lance and makes it itself.
 - **What uses the memory?** `lance::events::memory=info` logs the peak memory of each write, update and index build, step
   by step. It logs nothing unless the process runs with `LANCE_MEMORY_OBSERVE=1`, which the chart does not set.
 
@@ -144,7 +153,8 @@ in a row (measured with 2 CPUs; a pod on the development estate rests about 60 M
   share one value count for it once each. Beside its values a write counts 512 bytes for each column of each record batch,
   nested ones too, and 90 for each blob, a quarter more for the rows of a merge, and for JSON a quarter more than its text and
   what its costliest value holds. A write that would pass either limit is answered 429 with `Retry-After` and has changed
-  nothing. In memory a write takes up to about four times what it counts for (measured with eight at once: 2.0 times for
+  nothing. One whose body sends nothing for 60 seconds is answered 408 and has changed nothing either, so a client that lost
+  its network does not keep a place. In memory a write takes up to about four times what it counts for (measured with eight at once: 2.0 times for
   uncompressed creates, 1.1 for zstd ones, 2.6 to 3.6 for compressed inserts whose cast doubles them; one at a time over some
   fifty kinds of rows: at most 4.4). So the memory limit must hold 768 MiB, for the process with its caches full, plus 4 ×
   `catalog.maxConcurrentWriteBytes`: 2816 MiB at the defaults, under a limit of 3 GiB. The render refuses a smaller limit, one
@@ -810,7 +820,7 @@ CREATE ROLE sjobod_issuer      LOGIN NOSUPERUSER NOCREATEDB CREATEROLE NOREPLICA
 GRANT sjobod_migrator, sjobod_catalog, sjobod_maintenance TO sjobod_issuer WITH ADMIN TRUE, INHERIT FALSE, SET FALSE;
 CREATE ROLE sjobod_session_ender NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD NULL;
 GRANT pg_signal_backend TO sjobod_session_ender;
-CREATE DATABASE catalog OWNER sjobod_migrator;  -- any collation: every key column of the schema compares by code point (revision 0006, and each key a later revision makes)
+CREATE DATABASE catalog OWNER sjobod_migrator ENCODING 'UTF8' TEMPLATE template0;  -- the migration refuses any other encoding; any collation: every key column of the schema compares by code point (revision 0006, and each key a later revision makes), and a search folds case by the server's built-in rules
 REVOKE ALL ON DATABASE catalog FROM PUBLIC;
 GRANT CONNECT ON DATABASE catalog TO sjobod_catalog, sjobod_maintenance, sjobod_issuer;
 -- for each other database on the server, unless a role of another tenant relies on PUBLIC's CONNECT there:
@@ -855,6 +865,11 @@ Size the server's connection limit for the sum of:
 - one for each catalog timer whose tick a replica runs (nine at most, each held while its tick runs: the timer's session
   lock, `<application name>-lock` in `pg_stat_activity`);
 - one for each running migration Job.
+
+**Plan its disk for the provenance.** Each commit the catalog announces leaves a row that is kept for good, also after the
+table has ended ([ADR 0231](adr/0231-the-catalog-keeps-provenance-and-the-lakehouse-runs-no-lineage-service.md)). With a
+run and two inputs it takes about 0.55 KB, its indexes included, so 10,000 commits a day add 2 GB a year. Nothing else in
+the database keeps growing with the number of commits.
 
 **Connect the pods to Postgres directly or through a pooler in session mode.** A transaction-mode pooler drops the
 timers' locks and each connection's base role, time zone and timeouts, which it carries as startup options

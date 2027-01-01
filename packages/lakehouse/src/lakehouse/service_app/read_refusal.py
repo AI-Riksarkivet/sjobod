@@ -17,14 +17,13 @@ class _ReadRefusedError(Exception):
 class ReadRefusal:
     """One request's refusable read: run the app through `run`, and call `refuse` from the read."""
 
-    def __init__(self, send: Send, answer: Callable[[Send], Awaitable[None]]) -> None:
+    def __init__(self, send: Send) -> None:
         self._send = send
-        self._answer = answer
         self._started = False
         self._refused = False
 
-    async def refuse(self) -> NoReturn:
-        """Send the refusal, unless the app has begun its answer, and stop the app's read.
+    async def refuse(self, answer: Callable[[Send], Awaitable[None]]) -> NoReturn:
+        """Send the refusal with `answer`, unless the app has begun its own, and stop the app's read.
 
         After an answer has begun nothing can be sent, so `run` raises and the server ends the connection.
 
@@ -33,7 +32,7 @@ class ReadRefusal:
         """
         if not self._started:
             self._refused = True
-            await self._answer(self._send)
+            await answer(self._send)
         raise _ReadRefusedError
 
     async def run(self, app: ASGIApp, scope: Scope, receive: Receive) -> None:

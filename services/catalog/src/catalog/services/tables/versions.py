@@ -23,6 +23,7 @@ from catalog.core.version_retention import recorded_branch
 from catalog.services import committed_files, table_claims
 from lakehouse.lancekit.versions import committed_at
 from lakehouse.problems.outage import store_refusal
+from lakehouse.process.log_handler import said
 from lakehouse.process.supervision import is_fault
 from lakehouse.storage.options import StorageOptions
 from lakehouse.storage.outage import reads_as_store_outage
@@ -90,7 +91,7 @@ def read_version_and_schema(
     except BaseException as exc:
         if not is_fault(exc):
             raise
-        log.warning("lineage_readback_failed", extra={"table": table_id, "error": str(exc)}, exc_info=exc)
+        log.warning("lineage_readback_failed", extra={"table": table_id, "error": said(exc)}, exc_info=exc)
         return CommitReadback(version=pin_version, schema_fields=[], uri=None)
     if pin_version is None:
         return CommitReadback(version=None, schema_fields=[], uri=uri)
@@ -117,7 +118,7 @@ def readback_of(
     except BaseException as exc:
         if not is_fault(exc):
             raise
-        log.warning("schema_facet_read_failed", extra={"table": table_id, "error": str(exc)}, exc_info=exc)
+        log.warning("schema_facet_read_failed", extra={"table": table_id, "error": said(exc)}, exc_info=exc)
         fields = []
     return CommitReadback(
         version=version,
@@ -139,7 +140,7 @@ def _transaction_uuid(dataset: lance.LanceDataset, version: int) -> str | None:
     except BaseException as exc:
         if not is_fault(exc):
             raise
-        log.warning("transaction_unread", extra={"uri": str(getattr(dataset, "uri", "")), "version": version, "error": str(exc)}, exc_info=exc)
+        log.warning("transaction_unread", extra={"uri": str(getattr(dataset, "uri", "")), "version": version, "error": said(exc)}, exc_info=exc)
         return None
     return transaction.uuid if transaction is not None else None
 
@@ -151,7 +152,7 @@ def commit_time(dataset: lance.LanceDataset) -> str | None:
     except BaseException as exc:
         if not is_fault(exc):
             raise
-        log.warning("commit_time_unread", extra={"uri": str(getattr(dataset, "uri", "")), "error": str(exc)}, exc_info=exc)
+        log.warning("commit_time_unread", extra={"uri": str(getattr(dataset, "uri", "")), "error": said(exc)}, exc_info=exc)
         return None
     return when.isoformat() if when is not None else None
 
@@ -169,7 +170,7 @@ def branch_identifier(location: str, so: StorageOptions, table_id: list[str], *,
     except BaseException as exc:
         if not is_fault(exc):
             raise
-        log.warning("branch_identifier_unreadable", extra={"table": table_id, "branch": name, "error": str(exc)}, exc_info=exc)
+        log.warning("branch_identifier_unreadable", extra={"table": table_id, "branch": name, "error": said(exc)}, exc_info=exc)
         return None
     return identifier_of(entry)
 
@@ -238,7 +239,7 @@ def payload_schema_fields(schema: pa.Schema, table_id: list[str]) -> SchemaField
     except BaseException as exc:
         if not is_fault(exc):
             raise
-        log.warning("schema_facet_parse_failed", extra={"table": table_id, "error": str(exc)}, exc_info=exc)
+        log.warning("schema_facet_parse_failed", extra={"table": table_id, "error": said(exc)}, exc_info=exc)
         return []
 
 
@@ -256,7 +257,7 @@ def identifier_to_commit_to(location: str, so: StorageOptions, table_id: list[st
     except (OSError, ValueError) as exc:
         if reads_as_store_outage(exc):
             raise ServiceUnavailableError("the object store did not answer listing the table's branches") from exc
-        log.warning("commit_ref_unread", extra={"table": table_id, "location": location, "error": str(exc)[:300]})
+        log.warning("commit_ref_unread", extra={"table": table_id, "location": location, "error": said(exc)})
         raise table_claims.TableChangedError("the table changed while the request was served: its branches could not be listed") from exc
     return identifier_of(listed.get(branch))
 
@@ -345,7 +346,7 @@ def _unmodelled_operation(table: table_claims.DoorTable, so: StorageOptions, tra
         with fs.open_input_stream(f"{base.rstrip('/')}/{name}") as source:
             return manifest_bytes.operation_name(source.read())
     except (OSError, InvalidInputError) as exc:
-        log.info("txn_unreadable", extra={"table": table.segments, "transaction": transaction.uuid, "error": str(exc), "error_type": type(exc).__name__})
+        log.info("txn_unreadable", extra={"table": table.segments, "transaction": transaction.uuid, "error": said(exc), "error_type": type(exc).__name__})
         return None
 
 
@@ -381,7 +382,7 @@ def table_history(table: table_claims.DoorTable, so: StorageOptions, limit: int 
         except Exception as exc:  # noqa: BLE001 — one version's failure is that version's row, never the door's
             # The version is still listed, with a null operation. It is logged without a traceback, since many versions of
             # one table can fail alike.
-            log.info("txn_unreadable", extra={"table": table.segments, "version": version, "error": str(exc), "error_type": type(exc).__name__})
+            log.info("txn_unreadable", extra={"table": table.segments, "version": version, "error": said(exc), "error_type": type(exc).__name__})
             out.append(row)
             continue
         if txn is None:

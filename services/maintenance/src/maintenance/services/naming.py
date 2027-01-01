@@ -18,6 +18,7 @@ from lakehouse.governed import fga_ids
 from lakehouse.lancekit.base_refs import key_uri, normalise, store_of
 from lakehouse.lancekit.branch_layout import BRANCH_CONTAINER
 from lakehouse.naming import CATALOG_DELIMITER, uuid_of
+from lakehouse.process.log_handler import said
 from lakehouse.records import table_rows
 from lakehouse.records.table_rows import TableRow
 
@@ -44,14 +45,14 @@ def stands_as_read(database: Database, held: TableRow) -> bool:
     try:
         rows = database.read_blocking(partial(table_rows.at_keys, paths=[held.path]))
     except LanceNamespaceError as exc:
-        log.warning("maintenance_table_row_unreadable", extra={"uuid": held.uuid, "error": f"{type(exc).__name__}: {exc}"[:300]})
+        log.warning("maintenance_table_row_unreadable", extra={"uuid": held.uuid, "error": said(exc)})
         return True
     return rows.get(held.path) == held
 
 
-def claimed_location(control_root: str, row: TableRow) -> str:
-    """The URI of a row's table. The row keeps only the decoded key; the store is the control root's."""
-    return key_uri(store_of(control_root), row.path)
+def claimed_location(catalog_root: str, row: TableRow) -> str:
+    """The URI of a row's table. The row keeps only the decoded key; the store is the catalog root's."""
+    return key_uri(store_of(catalog_root), row.path)
 
 
 class TableIds(BaseModel):
@@ -124,7 +125,7 @@ def read_uuids(names: TableIds, table: str, *, database: Database) -> DatasetUui
     try:
         uuid = table_uuid(names, table, database=database)
     except Exception as exc:  # noqa: BLE001 - an unread row costs the event its uuid, never the event
-        log.warning("maintenance_table_uuid_unread", extra={"table": table, "error": f"{type(exc).__name__}: {exc}"})
+        log.warning("maintenance_table_uuid_unread", extra={"table": table, "error": said(exc)})
         uuid = None
     return DatasetUuids(table_uuid=uuid, namespace_uuid=namespace_uuid)
 
@@ -138,7 +139,7 @@ def policy_owners(names: TableIds, table: str, *, database: Database) -> PolicyO
     try:
         uuid = table_uuid(names, table, database=database)
     except Exception as exc:  # noqa: BLE001 - an unread row skips the table this pass
-        log.warning("maintenance_table_uuid_unread", extra={"table": table, "error": f"{type(exc).__name__}: {exc}"})
+        log.warning("maintenance_table_uuid_unread", extra={"table": table, "error": said(exc)})
         return None
     if uuid is None:
         return None

@@ -210,7 +210,7 @@ revision is one Kubernetes Secret capped at 1 MiB. Template rationale is kept ou
 | observability.export.egress | list | `[]` | NetworkPolicy egress rules ({to, ports}) admitting the services to `endpoint`. Required under networkPolicy.enabled while `enabled`. |
 | observability.export.endpoint | string | `""` | OTLP/HTTP base URL of the platform's gateway (`/v1/traces` and so on are appended). Required while `enabled`; https on a real deployment. |
 | observability.identity.audience | string | `"sjobod-otlp"` | Audience of the ServiceAccount token each export presents as a bearer; the gateway verifies it against the cluster's issuer. |
-| observability.lanceLog | string | `"warn,lance::events::file_audit=info,lance::events::dataset_events=info,lance::error=off"` | LANCE_LOG of the catalog and maintenance: one line for each file Lance creates or deletes and for each dataset it opens or commits. Empty turns them off. Keep `lance::error=off`: that logger prints a row's value. |
+| observability.lanceLog | string | `"warn,lance::events::file_audit=info,lance::events::dataset_events=info,lance::error=off,lance_table::io::commit::external_manifest=error,lance_table_runtime::commit::publish=error"` | LANCE_LOG of the catalog and maintenance: one line for each file Lance creates or deletes and for each dataset it opens or commits. Empty turns them off. Keep `lance::error=off`: that logger prints a row's value. |
 | observability.logLevel | string | `"INFO"` | SJOBOD_LOG_LEVEL of every lakehouse container: the level of the lakehouse's own loggers. Libraries stay at INFO or above, and `auth.audit` alone switches the audit records. |
 | openbao.ca.configMap | string | `""` | ConfigMap holding the CA certificate of a platform store under a private CA. Empty: public roots. Refused beside `enabled`. |
 | openbao.ca.key | string | `"ca.crt"` | Key of `ca.configMap` that holds the certificate, in PEM. |
@@ -278,7 +278,6 @@ revision is one Kubernetes Secret capped at 1 MiB. Template rationale is kept ou
 | readOnlyWindow | bool | `false` | Read-only window: the catalog refuses every write with 503 and Retry-After, vends read credentials only and holds its timers, and maintenance's worker takes no task. A change rolls both services. |
 | resources.catalog | object | `{"limits":{"cpu":"1","memory":"640Mi"},"requests":{"cpu":"250m","memory":"384Mi"}}` | CPU/memory of the catalog. |
 | resources.catalogRows | object | `{"limits":{"cpu":"1","memory":"3Gi"},"requests":{"cpu":"250m","memory":"512Mi"}}` | CPU/memory of the rows pods. |
-| resources.default | object | `{"limits":{"cpu":"1","memory":"512Mi"},"requests":{"cpu":"50m","memory":"128Mi"}}` | CPU/memory of a lakehouse app container that has no tier of its own below. |
 | resources.maintenanceWorker | object | `{"limits":{"cpu":"1","memory":"512Mi"},"requests":{"cpu":"50m","memory":"256Mi"}}` | CPU/memory of maintenance's worker pods. |
 | route.enabled | bool | `true` | Render the HTTPRoutes that publish `/api/*`, the console's `/` and, with the development Dex, `/dex`. |
 | route.hostnames | list | `[]` | Hostnames routed to this release. Required on a real deployment. Empty: every host the listener accepts. |
@@ -294,7 +293,7 @@ revision is one Kubernetes Secret capped at 1 MiB. Template rationale is kept ou
 | services.catalogRows.replicas | int | `1` | Replicas of the rows pods while `autoscaling.enabled` is off. Not rendered while it is on. |
 | signing.doors | string | `"enforce"` | What a door does with an event whose signature does not verify: "enforce" drops and counts it, "observe" only counts it, "off" does not check. Keep the quotes: YAML reads a bare off as false. |
 | signing.provisioned | bool | `false` | Attest that the platform's store holds `signing-public-<name>` and `signing-key-<name>` for every signer. The render names the missing attestation and fails until it is true. |
-| vending.encryption | object | `{}` | Server-side encryption of direct writes: `algorithm` (AES256, aws:kms or aws:kms:dsse) and, with a kms value only, `kmsKeyId` (the key's ARN under `web_identity`). Empty: the bucket's default. |
+| vending.encryption | object | `{}` | Server-side encryption of direct writes: `algorithm` (AES256, aws:kms or aws:kms:dsse) and, with a kms value only, `kmsKeyId` (the key's ARN under `web_identity`) and `bucketKeyEnabled`. Empty: the bucket's default. |
 | vending.endpoint | string | `""` | Object-store endpoint every vended credential names (LANCE_S3_VENDED_ENDPOINT). Empty: the catalog's own. https on a real deployment. |
 | vending.externalBlobBases | object | `{}` | Base URIs a blob column's external pointers may lead to, each with the warehouse ids whose tables may register it (LANCE_EXTERNAL_BLOB_BASES). Empty approves none. |
 | vending.mode | string | `"web_identity"` | How a client reaches a table's objects: `web_identity` vends a short-lived credential scoped to one table and tier; `mode_b` vends none, and bytes go through the catalog. |

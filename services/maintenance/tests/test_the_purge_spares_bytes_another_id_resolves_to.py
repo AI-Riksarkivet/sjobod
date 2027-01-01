@@ -20,8 +20,8 @@ from tests.postgres_server import PostgresDatabase
 from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE, encode_arrow_stream
 from lakehouse.events.control_emit import NoopControlEmitter
 from maintenance.core.config import MaintenanceSettings
+from maintenance.services.drift_report import CATEGORIES, ReconcileReport
 from maintenance.services.purge import purge_expired_trash
-from maintenance.services.reconcile import CATEGORIES, ReconcileReport
 from tests import seeding
 
 
@@ -32,7 +32,6 @@ def test_an_expired_record_whose_bytes_another_id_resolves_to_is_refused(
     tmp_path: Path, opened_maintenance_pool: OpenedPool, catalog_database: PostgresDatabase
 ) -> None:
     data = tmp_path / "data"
-    control_root = f"file://{tmp_path / 'control'}"
     ns = connect("dir", {"root": str(data)})
     ns.create_namespace(CreateNamespaceRequest(id=["lance_catalog"]))
     ns.create_namespace(CreateNamespaceRequest(id=["lance_catalog", "team"]))
@@ -56,9 +55,7 @@ def test_an_expired_record_whose_bytes_another_id_resolves_to_is_refused(
         counts=dict.fromkeys(CATEGORIES, 0),
         total=0,
     )
-    settings = MaintenanceSettings(
-        s3_bucket="lance-catalog", s3_secret_access_key=SecretStr("unit"), control_root=control_root, trash_purge_enabled=True, catalog_url=CATALOG
-    )
+    settings = MaintenanceSettings(s3_bucket="lance-catalog", s3_secret_access_key=SecretStr("unit"), trash_purge_enabled=True, catalog_url=CATALOG)
 
     # Maintenance refuses by itself, so the only request it makes has the catalog note the refusal on the record.
     with respx.mock() as door:

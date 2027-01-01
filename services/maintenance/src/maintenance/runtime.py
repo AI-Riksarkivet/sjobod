@@ -41,7 +41,7 @@ def reported_health(
     The blocking reads run on `threads`.
     """
     dependencies = [
-        store_dependency(settings.resolved_control_root, settings.storage_options, required=False, threads=threads),
+        store_dependency(settings.catalog_root, settings.storage_options, required=False, threads=threads),
         database_dependency(database_settings, threads=threads, application_name=DATABASE_APPLICATION_NAME),
     ]
     if queue is not None:

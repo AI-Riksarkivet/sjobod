@@ -165,7 +165,8 @@ class ScopedGrant(BaseModel):
 class ScopedGrantPage(BaseModel):
     """A page of grants in object order. An object's grants are never split over two pages.
 
-    `page_token` continues the listing and is null on the last page.
+    A page can therefore hold more grants than `limit`. It can also hold fewer, or none, while more follow. `page_token`
+    continues the listing and is null on the last page.
     """
 
     grants: list[ScopedGrant]
@@ -283,10 +284,8 @@ class AccessModelResponse(BaseModel):
     """Each condition's parameters with their types: `{"non_expired_grant": {"grant_time": "timestamp", ...}}`."""
 
 
-class CheckContext(BaseModel):
-    """The values a check gives the model's conditions. One that no condition declares changes nothing."""
-
-    model_config = ConfigDict(extra="allow")
+class CheckContext(RequestBody):
+    """The values a check gives the model's conditions. The others are stored with each grant."""
 
     #: Read here because OpenFGA reads it only where a condition applies, and its refusal is answered as an outage.
     current_time: AwareDatetime | None = None

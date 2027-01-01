@@ -19,7 +19,7 @@ from lance_namespace import InvalidInputError
 from pydantic import BaseModel, ConfigDict
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from catalog.core import lineage_emit, run_context, table_objects
+from catalog.core import lineage_emit, run_context
 from catalog.core.config import Settings
 from catalog.services import commit_rows, managed_versions, provenance
 from catalog.services.tables import commits, versions
@@ -29,10 +29,11 @@ from lakehouse.lancekit.features import flags_from_open_error
 from lakehouse.lancekit.lance_session import fresh_session, open_dataset
 from lakehouse.lancekit.manifest_names import committed_version
 from lakehouse.problems.outage import store_refusal
+from lakehouse.process.log_handler import said
 from lakehouse.records.governed_objects import hold_standing
 from lakehouse.storage import stored_objects
 from lakehouse.storage.options import StorageOptions
-from lakehouse.table_paths import store_place
+from lakehouse.table_paths import holds_a_version, store_place
 
 
 log = logging.getLogger(__name__)
@@ -149,7 +150,7 @@ def registered_heads(location: str, so: StorageOptions) -> dict[str, int]:
     try:
         return _heads_of(location, so)
     except (OSError, ValueError) as exc:
-        log.warning("registered_heads_unmarked", extra={"location": location, "error": str(exc)[:300]})
+        log.warning("registered_heads_unmarked", extra={"location": location, "error": said(exc)})
         raise store_refusal(exc, reading=f"marking the heads of the dataset at {location!r}", so="it was not registered") from exc
 
 
@@ -159,7 +160,7 @@ def _heads_of(location: str, so: StorageOptions) -> dict[str, int]:
     Also empty when pylance refuses the dataset's feature flags, because `table_bases.judge_registered_table` refuses it
     with the right error.
     """
-    if not table_objects.holds_a_version(location, so):
+    if not holds_a_version(location, so):
         return {}
     try:
         dataset = open_dataset(location, storage_options=so.in_clear() or None, session=fresh_session())
@@ -304,7 +305,7 @@ def _judge_version(reading: _RefReading, handle: lance.LanceDataset, version: in
         commit = _commit_at(handle, version, branch=reading.branch, branch_identifier=reading.branch_identifier)
     except UnidentifiedCommitError as exc:
         if not announced and reading.authenticates:
-            log.warning("commit_reconcile_unidentified", extra={"location": reading.location, "branch": reading.branch, "version": version, "error": str(exc)})
+            log.warning("commit_reconcile_unidentified", extra={"location": reading.location, "branch": reading.branch, "version": version, "error": said(exc)})
             return _VersionFinding(unauthored=True)
         commit = None
     if commit is None:
@@ -476,7 +477,7 @@ def reconcile_table(
     Raises:
         ServiceUnavailableError: The catalog's database did not answer. No mark moved and no author was forgotten.
     """
-    if not table_objects.holds_a_version(location, so):
+    if not holds_a_version(location, so):
         return TableReconcile()
     marks = database.read_blocking(partial(commit_rows.read_marks, table_uuid=table_uuid))
     root = open_dataset(location, storage_options=so.in_clear() or None, session=fresh_session())
@@ -502,7 +503,7 @@ def reconcile_table(
                 )
             )
         except ReconcileReadError as exc:
-            log.error("commit_reconcile_ref_unreadable", extra={"table": segments, "branch": branch, "error": str(exc)[:300]})
+            log.error("commit_reconcile_ref_unreadable", extra={"table": segments, "branch": branch, "error": said(exc)})
             unreadable.append(commit_rows.ref_key(branch, identifier))
     raised: dict[str, int] = {}
     lowered: dict[str, int | None] = {}

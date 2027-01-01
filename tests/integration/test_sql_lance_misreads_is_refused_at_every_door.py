@@ -98,6 +98,37 @@ def _ids(uri: str) -> list[int]:
             _SIGNED_ZERO, ["nullif(f, 0) IS NOT NULL", "nullif(f, 0.0) IS NOT NULL"], "column itself", "f != 0", [1], id="nullif-of-a-zero-with-a-sign"
         ),
         pytest.param(
+            _TIMES,
+            ["CAST(ts AS STRING FORMAT 'HH24') = '12'", "TRY_CAST(ts AS STRING FORMAT 'HH24') = '12'", "CAST(ts AS STRING(2)) = '12'", "ts::STRING(2) = '12'"],
+            "without a length or a FORMAT",
+            "date_part('hour', CAST(ts AS TIMESTAMP(3))) = 12",
+            [1],
+            id="a-cast-with-more-than-a-type",
+        ),
+        pytest.param(
+            _NUMBERS,
+            [
+                "abs(x)(id) = 1",
+                "abs(DISTINCT x) = 1",
+                "abs(x) OVER (PARTITION BY id) = 1",
+                "coalesce(x, id ORDER BY id) = 1",
+                "coalesce(x, id) IGNORE NULLS = 1",
+                "abs(x) WITHIN GROUP (ORDER BY id) = 1",
+            ],
+            "only its arguments",
+            "abs(x) = 1",
+            [0],
+            id="a-call-with-more-than-its-arguments",
+        ),
+        pytest.param(
+            _PRICES,
+            ["price = get_field()", "CAST(price AS DECIMAL(8, -3)) = 1000", "nullif(price, ) 'n", "coalesce(price = 1e99999999999999999999, false)"],
+            "",
+            "price = 8.55",
+            [0],
+            id="a-mistake-lance-gives-no-reason-for",
+        ),
+        pytest.param(
             _NOTES,
             ["json_exists(note, '$.tags[*] ? (@ == 1 || @ == 2)')"],
             "one call for each",

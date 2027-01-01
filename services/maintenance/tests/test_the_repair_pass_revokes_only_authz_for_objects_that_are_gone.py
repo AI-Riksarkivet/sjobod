@@ -16,8 +16,7 @@ from pydantic import ValidationError
 from lakehouse.maintenance_doors import MAX_OBJECTS_PER_REQUEST
 from maintenance.core.config import MaintenanceSettings
 from maintenance.services import repair
-from maintenance.services.outcomes import Refused
-from maintenance.services.reconcile import (
+from maintenance.services.drift_report import (
     GhostObject,
     OrphanBucket,
     OrphanedTrash,
@@ -27,6 +26,7 @@ from maintenance.services.reconcile import (
     UnreachableNamespace,
     UnreferencedProject,
 )
+from maintenance.services.outcomes import Refused
 from maintenance.services.repair import RepairReport
 
 
@@ -137,6 +137,20 @@ async def test_the_cap_truncates_and_says_it_did(door: respx.MockRouter) -> None
 
 
 @pytest.mark.asyncio
+async def test_a_link_the_run_writes_leaves_the_catalog_one_ghost_less_to_end(door: respx.MockRouter) -> None:
+    """The catalog also ends what lies beneath a ghost namespace, so it is told how many of the run's cap are left."""
+    raw, bare = "namespace:raw", "table:bare"
+    asked = _revoking(door)
+    door.post(f"{CATALOG}/management/v1/grants/links/rebuild").mock(return_value=httpx.Response(200, json={"written": {bare: []}, "refused": {}}))
+    report = _report()
+    report.ungoverned_tables += [UngovernedTable(table="wh$raw$bare", root="s3://wh", fga_object=bare, container=raw, missing=["parent", "child"])]
+
+    out = await repair.repair_drift(_settings(MAINTENANCE_DRIFT_REPAIR_DRY_RUN=False, MAINTENANCE_DRIFT_REPAIR_MAX_PER_TICK=5), report=report)
+
+    assert (len(out.revoked), len(out.linked), json.loads(asked.calls.last.request.content)["limit"]) == (3, 1, 4), out.model_dump()
+
+
+@pytest.mark.asyncio
 async def test_a_ghost_the_catalog_keeps_holds_no_slot_from_one_run_to_the_next(door: respx.MockRouter) -> None:
     asked = _revoking(door, kept="project:gone-p")
     settings = _settings(MAINTENANCE_DRIFT_REPAIR_DRY_RUN=False, MAINTENANCE_DRIFT_REPAIR_MAX_PER_TICK=1)
@@ -168,7 +182,7 @@ def test_a_cap_above_what_one_request_names_is_refused_at_boot(cap: str) -> None
 
 def test_every_drift_category_is_either_handled_or_refused_by_name() -> None:
     """Whoever adds a category must decide which it is. In neither list, it would be skipped and nobody told."""
-    from maintenance.services.reconcile import CATEGORIES
+    from maintenance.services.drift_report import CATEGORIES
 
     handled, refused = {*repair._REVOCABLE, *repair._RELINKED}, set(repair._REFUSED)
     unclassified = sorted(set(CATEGORIES) - (handled | refused))

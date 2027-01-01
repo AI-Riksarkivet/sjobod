@@ -8,7 +8,7 @@ import asyncio
 import logging
 import uuid
 from collections.abc import Sequence
-from contextlib import AbstractAsyncContextManager, nullcontext
+from contextlib import nullcontext
 from functools import lru_cache, partial
 from typing import Annotated, Final, Literal
 
@@ -53,9 +53,9 @@ from catalog.schemas import (
     PrincipalRecord,
     TupleCondition,
 )
-from catalog.services import declaration, object_names, principals, roles, subject_tuples
+from catalog.services import declaration, object_names, principals, roles, scoped_grants, subject_tuples
 from catalog.services.announcement_intents import Announcement, ControlMessage, PrincipalRecorded
-from catalog.services.row_holds import GrantedTuple, standing_while_granted
+from catalog.services.row_holds import GrantedTuple, HeldRow, standing_while_granted
 from lakehouse.database import Database
 from lakehouse.events.control_events import CatalogControlEvent
 from lakehouse.governed import fga_ids, fga_model, fga_reads, fga_writes
@@ -74,29 +74,9 @@ _MAX_PAGE_SIZE = fga_reads.READ_PAGE_SIZE
 _MAINTENANCE = "maintenance"
 
 
-@lru_cache
-def _model_types() -> frozenset[str]:
-    """Every type the model defines."""
-    return frozenset(td["type"] for td in fga_model.load_model()["type_definitions"])
-
-
-@lru_cache
-def _defined_relations(fga_type: str) -> frozenset[str]:
-    """Every relation the model defines on the type, which a check may ask about."""
-    for td in fga_model.load_model()["type_definitions"]:
-        if td["type"] == fga_type:
-            return frozenset(td.get("relations") or {})
-    return frozenset()
-
-
-@lru_cache
 def _assignable_relations(fga_type: str) -> frozenset[str]:
     """The relations on the type that a tuple may name, which leaves out the derived `can_*` permissions."""
-    for td in fga_model.load_model()["type_definitions"]:
-        if td["type"] == fga_type:
-            meta = (td.get("metadata") or {}).get("relations") or {}
-            return frozenset(r for r, m in meta.items() if m.get("directly_related_user_types"))
-    return frozenset()
+    return frozenset(r for r in fga_model.relations_of(fga_type) if fga_model.type_restrictions(fga_type, r))
 
 
 @lru_cache
@@ -115,15 +95,10 @@ def _model_conditions() -> dict[str, dict[str, str]]:
     return out
 
 
-@lru_cache
 def _conditions_for(fga_type: str, relation: str) -> frozenset[str]:
     """The conditions the relation may be granted with, none when it can only be granted permanently."""
-    for td in fga_model.load_model()["type_definitions"]:
-        if td["type"] != fga_type:
-            continue
-        meta = ((td.get("metadata") or {}).get("relations") or {}).get(relation) or {}
-        return frozenset(t["condition"] for t in meta.get("directly_related_user_types") or [] if t.get("condition"))
-    return frozenset()
+    restrictions = (restriction.partition(" with ") for restriction in fga_model.type_restrictions(fga_type, relation))
+    return frozenset(condition for _, _, condition in restrictions if condition)
 
 
 def _validated_object(obj: str) -> str:
@@ -131,7 +106,7 @@ def _validated_object(obj: str) -> str:
     obj_type, sep, obj_id = obj.partition(":")
     if not sep or not obj_id:
         raise InvalidInputError(f"object must be '<type>:<id>', got {obj!r}")
-    if obj_type not in _model_types():
+    if obj_type not in fga_model.model_types():
         raise InvalidInputError(f"{obj_type!r} is not a type the authorization model defines")
     return obj
 
@@ -216,9 +191,12 @@ def _tuple_user(user: str, *, evaluated: bool) -> str:
 
     A delete keeps a `user:<id>` that is no valid principal as it is written, since a stored grant to one could not be
     revoked otherwise.
+
+    Raises:
+        InvalidInputError: `user` names no principal, and for a delete no user OpenFGA could hold a grant to either.
     """
-    kind, typed, stored = user.partition(":")
-    if not evaluated and typed and kind == "user" and not is_principal(fga_ids.subject_of(stored)):
+    kind, _, stored = user.partition(":")
+    if not evaluated and kind == "user" and fga_ids.is_storable_user(user) and not is_principal(fga_ids.subject_of(stored)):
         return user
     return _qualified_subject(user)
 
@@ -271,7 +249,7 @@ async def read_access_tuples(
     if object is not None:
         obj_filter: str | None = await _held_object(resolver, object)
     elif object_type is not None:
-        if object_type not in _model_types():
+        if object_type not in fga_model.model_types():
             raise InvalidInputError(f"{object_type!r} is not a type the authorization model defines")
         if user is None:
             raise InvalidInputError(
@@ -317,16 +295,50 @@ def _as_access_tuple(t: fga_writes.ClientTuple, *, name: str | None = None) -> N
     return NamedAccessTuple(user=t.user, relation=t.relation, object=t.object, condition=condition, name=name, since=since)
 
 
+def _validated_condition(condition: TupleCondition, *, fga_type: str, relation: str) -> fga_writes.RelationshipCondition:
+    """The condition of a tuple a caller named, checked against the model.
+
+    Raises:
+        InvalidInputError: The relation does not take the condition, or a parameter is missing or unknown.
+    """
+    allowed = _conditions_for(fga_type, relation)
+    if condition.name not in allowed:
+        detail = f"one of {', '.join(sorted(allowed))}" if allowed else f"{fga_type}#{relation} accepts no condition"
+        raise InvalidInputError(f"{condition.name!r} is not a condition on {fga_type}#{relation} ({detail})")
+    # A condition stored without a parameter makes OpenFGA fail every later check of the object.
+    declared = _model_conditions().get(condition.name, {})
+    supplied = set(condition.context)
+    required = set(declared) - {fga_reads.CLOCK_PARAMETER}
+    if missing := required - supplied:
+        raise InvalidInputError(f"condition {condition.name!r} needs {', '.join(sorted(missing))}")
+    if unknown := supplied - set(declared):
+        raise InvalidInputError(f"condition {condition.name!r} has no parameter {', '.join(sorted(unknown))}")
+    return fga_writes.RelationshipCondition(name=condition.name, context=dict(condition.context))
+
+
+def _refuse_an_unreadable_time(condition: fga_writes.RelationshipCondition | None) -> None:
+    """Refuse a time the catalog could not read back: no list could then say when the grant ends.
+
+    Raises:
+        InvalidInputError: A parameter that is a time cannot be read. The answer names the parameter.
+    """
+    if condition is None:
+        return
+    times = {name for name, kind in _model_conditions().get(condition.name, {}).items() if kind == "timestamp"}
+    if unread := sorted(name for name in times & set(condition.context) if not scoped_grants.is_readable_time(condition.context[name])):
+        raise InvalidInputError(f"condition {condition.name!r} needs a time such as 2026-01-01T00:00:00Z: the catalog cannot read {', '.join(unread)}")
+
+
 def _validated_write_tuple(body: AccessTuple, *, evaluated: bool) -> fga_writes.ClientTuple:
     """The tuple a caller named, checked against the model.
 
     `evaluated` is false for a delete, which OpenFGA resolves by key alone. Only an evaluated tuple is refused for carrying
-    the check's clock, or a subject the model does not let the relation name: refusing either in a delete would leave such a
-    stored grant impossible to revoke.
+    the check's clock, a time that cannot be read, or a subject the model does not let the relation name: refusing one of them
+    in a delete would leave such a stored grant impossible to revoke.
 
     Raises:
-        InvalidInputError: The model does not allow the relation, subject or condition, or a condition parameter is missing
-            or unknown.
+        InvalidInputError: The model does not allow the relation, subject or condition, or a condition parameter is missing,
+            unknown or unreadable.
     """
     obj = _validated_object(body.object)
     fga_type = obj.partition(":")[0]
@@ -334,27 +346,13 @@ def _validated_write_tuple(body: AccessTuple, *, evaluated: bool) -> fga_writes.
     if body.relation not in assignable:
         raise InvalidInputError(f"{body.relation!r} is not a directly-assignable relation on {fga_type} (one of {', '.join(sorted(assignable))})")
 
-    condition = None
-    if body.condition is not None:
-        allowed = _conditions_for(fga_type, body.relation)
-        if body.condition.name not in allowed:
-            detail = f"one of {', '.join(sorted(allowed))}" if allowed else f"{fga_type}#{body.relation} accepts no condition"
-            raise InvalidInputError(f"{body.condition.name!r} is not a condition on {fga_type}#{body.relation} ({detail})")
-        # A condition stored without a parameter makes OpenFGA fail every later check of the object.
-        declared = _model_conditions().get(body.condition.name, {})
-        supplied = set(body.condition.context or {})
-        required = set(declared) - {fga_reads.CLOCK_PARAMETER}
-        if missing := required - supplied:
-            raise InvalidInputError(f"condition {body.condition.name!r} needs {', '.join(sorted(missing))}")
-        if unknown := supplied - set(declared):
-            raise InvalidInputError(f"condition {body.condition.name!r} has no parameter {', '.join(sorted(unknown))}")
-        condition = fga_writes.RelationshipCondition(name=body.condition.name, context=dict(body.condition.context or {}))
-
+    condition = _validated_condition(body.condition, fga_type=fga_type, relation=body.relation) if body.condition is not None else None
     tup = fga_writes.ClientTuple(user=_tuple_user(body.user, evaluated=evaluated), relation=body.relation, object=obj, condition=condition)
     if evaluated:
         condition_name = body.condition.name if body.condition is not None else None
         grant_authority.refuse_a_subject_the_model_does_not_name(tup.user, fga_type=fga_type, relation=body.relation, condition=condition_name)
         fga_reads.reject_stored_clock([tup])
+        _refuse_an_unreadable_time(condition)
     return tup
 
 
@@ -373,17 +371,13 @@ _WRITE = _TupleChange(evaluated=True, event=AuditAction.ACCESS_TUPLE_WRITE, acti
 _DELETE = _TupleChange(evaluated=False, event=AuditAction.ACCESS_TUPLE_DELETE, action="grant_revoked", door="access_tuple_delete")
 
 
-def _hold(database: Database, granted: GrantedTuple) -> AbstractAsyncContextManager[None]:
-    """The hold on a project's or a warehouse's row that a tuple on it is written inside.
-
-    A delete of the object then finds the tuple. The estate's own warehouse has no row and is never deleted.
-    """
-    kind, _, object_id = granted.tuple.object.partition(":")
-    if kind == "project":
-        return standing_while_granted(database, kind="project", object_id=object_id, granted=granted)
-    if kind == "warehouse" and granted.tuple.object != FgaSettings.fga_default_warehouse_object:
-        return standing_while_granted(database, kind="warehouse", object_id=object_id, granted=granted)
-    return nullcontext()
+def _held_on(obj: str) -> HeldRow | None:
+    """The row of the project or warehouse a tuple is on. The estate's own warehouse has none and is never deleted."""
+    match obj.split(":", 1):
+        case ["project" | "warehouse" as kind, object_id] if obj != FgaSettings.fga_default_warehouse_object:
+            return HeldRow(kind=kind, id=object_id)
+        case _:
+            return None
 
 
 async def _change_tuple(
@@ -398,8 +392,8 @@ async def _change_tuple(
 ) -> AccessTuple:
     """Write or delete one tuple and announce it. A tuple that stands as asked, or a delete of none, is audited and not announced.
 
-    `name` is the object's, where it has one beside its id. `held_in` is the database holding the object's row, for a write
-    that a delete of the object must not miss.
+    `name` is the object's, where it has one beside its id. `held_in` is the database holding the rows of what the tuple names,
+    for a write that a delete of one of them must not miss.
     """
     client, tup, actor = granted.client, granted.tuple, granted.actor
     condition = getattr(tup, "condition", None)
@@ -415,7 +409,7 @@ async def _change_tuple(
             if change is _WRITE and await fga_writes.is_stored(client, tup):
                 audit(change.event, AuditOutcome.SUCCESS, subject=actor, resource=tup.object, grantee=tup.user, relation=tup.relation, changed="nothing")
                 return _as_access_tuple(tup)
-            async with nullcontext() if held_in is None else _hold(held_in, granted):
+            async with nullcontext() if held_in is None else standing_while_granted(held_in, granted, on=_held_on(tup.object)):
                 stored = await store(client, [tup], actor=actor, origin="admin_api")
         except ServiceUnavailableError:
             # `store` audits its own success, but not its failure.
@@ -481,8 +475,8 @@ async def write_access_tuple(
     be given by its name and is stored by its uuid.
 
     Refused with 400 for a type or relation the model does not define, a `can_*` permission, which is derived and
-    cannot be stored, a subject the relation cannot name, or a condition the relation does not take or that lacks a
-    parameter. Refused with 400 too for a role of a project on anything that is not that project's, the estate included,
+    cannot be stored, a subject the relation cannot name, or a condition the relation does not take, that lacks a
+    parameter or whose value cannot be read. Refused with 400 too for a role of a project on anything that is not that project's, the estate included,
     because the project's own managers decide who is in the role, for a `project` or `child` relation that ties a role or
     a warehouse to a project it is not in, and for a role nested in itself or in a chain of more than 10 roles. Refused with 404 when
     the `object` does not exist, and with 400 when the `user` is a role that does not exist; with 409 when the project or
@@ -548,13 +542,13 @@ async def check_access(
 
     Requires `can_administer_authz` on the estate. A table or namespace may be given by its name or its uuid, and `checked`
     answers which object was asked about. A userset such as `role:<id>#assignee` is checked as a member who holds nothing
-    else. `context` gives the values a condition reads: set `current_time` to ask about another moment than now.
+    else. Set `current_time` in `context` to ask about another moment than now.
 
     Refused with 400 for a type or relation the model does not define, and with 404 when a table or namespace given by
     its name does not exist.
     """
     fga_type = _validated_object(body.object).partition(":")[0]
-    if body.relation not in _defined_relations(fga_type):
+    if not fga_model.defines(fga_type, body.relation):
         raise InvalidInputError(f"{body.relation!r} is not a relation the model defines on {fga_type}")
     obj, name = await _named(resolver, settings, body.object, database=database)
     user = _qualified_subject(body.user)
@@ -576,7 +570,7 @@ async def check_access(
 def _validated_relation(obj_or_type: str, relation: str) -> str:
     """The relation as given; refused unless the model defines it on the type."""
     fga_type = obj_or_type.partition(":")[0]
-    if relation not in _defined_relations(fga_type):
+    if not fga_model.defines(fga_type, relation):
         raise InvalidInputError(f"{relation!r} is not a relation the model defines on {fga_type}")
     return relation
 
@@ -591,7 +585,7 @@ async def list_access_objects(
     nothing else. `names` gives the current name of each table and namespace, and `truncated` is true when the answer may be
     missing objects. Refused with 400 for a type or relation the model does not define.
     """
-    if body.type not in _model_types():
+    if body.type not in fga_model.model_types():
         raise InvalidInputError(f"{body.type!r} is not a type the authorization model defines")
     relation = _validated_relation(body.type, body.relation)
     user = _qualified_subject(body.user)
@@ -639,9 +633,9 @@ async def list_access_users(
     """
     relation = _validated_relation(_validated_object(body.object), body.relation)
     obj, name = await _named(resolver, settings, body.object, database=database)
-    if body.user_type not in _model_types():
+    if body.user_type not in fga_model.model_types():
         raise InvalidInputError(f"{body.user_type!r} is not a type the authorization model defines")
-    if body.user_relation is not None and body.user_relation not in _defined_relations(body.user_type):
+    if body.user_relation is not None and not fga_model.defines(body.user_type, body.user_relation):
         raise InvalidInputError(f"{body.user_relation!r} is not a relation the model defines on {body.user_type}")
     if body.user_relation is not None:
         userset_members.require_a_member(body.user_type, body.user_relation)

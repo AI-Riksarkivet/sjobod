@@ -29,8 +29,8 @@ from lakehouse.storage.client import S3Client
 from lakehouse.storage.credential import S3KeyPair
 from lakehouse.storage.objectfs import dataset_root_probe, lance_storage_options
 from maintenance.core.config import MaintenanceSettings
+from maintenance.services.drift_report import CATEGORIES, ReconcileReport
 from maintenance.services.purge import objects_held, purge_expired_trash
-from maintenance.services.reconcile import CATEGORIES, ReconcileReport
 from tests import seeding
 from tests.integration.maintenance_vend_doors import CATALOG_URL, catalog_doors
 from tests.postgres_server import PostgresDatabase
@@ -119,7 +119,6 @@ def estate(moto_url: str, monkeypatch: pytest.MonkeyPatch, catalog_database: Pos
     for name, value in {
         "LANCE_REST_IMPL": "dir",
         "LANCE_REST_ROOT": f"s3://{bucket}",
-        "LANCE_CONTROL_ROOT": f"s3://{bucket}",
         "LANCE_S3_ENDPOINT": moto_url,
         "LANCE_S3_ACCESS_KEY_ID": "test",
         "LANCE_S3_SECRET_ACCESS_KEY": "test",
@@ -202,7 +201,6 @@ def test_an_expired_record_reclaims_its_table_under_every_spelling_of_its_locati
             "s3_access_key_id": "test",
             "s3_secret_access_key": "test",
             "s3_bucket": estate.bucket,
-            "control_root": estate.root,
             "trash_purge_enabled": True,
             "catalog_url": CATALOG_URL,
         }

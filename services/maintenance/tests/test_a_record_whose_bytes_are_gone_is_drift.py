@@ -6,7 +6,10 @@ registered one.
 
 import pytest
 
-from maintenance.services.reconcile import ReconcileReport, Sources, _absent_datasets, _registration_drift
+from maintenance.services.drift_findings import absent_datasets
+from maintenance.services.drift_report import ReconcileReport
+from maintenance.services.drift_sources import Sources
+from maintenance.services.reconcile import _registration_drift
 
 
 ROOT = "s3://lance-catalog"
@@ -41,7 +44,7 @@ ROOT = "s3://lance-catalog"
 def test_a_record_is_drift_only_when_its_resolved_location_is_absent(
     registered: dict[str, tuple[str, str | None]], discovered: set[str], trashed: set[str], absent: list[tuple[str, str]]
 ) -> None:
-    found = _absent_datasets(registered=registered, discovered=discovered, trashed=trashed)
+    found = absent_datasets(registered=registered, discovered=discovered, trashed=trashed)
     assert [(f.table, f.location) for f in found] == absent
 
 

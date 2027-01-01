@@ -32,7 +32,7 @@ from catalog.api.authz import door_gates, hierarchy, object_grants, write_doors
 from catalog.api.authz.context import AuthzContext
 from catalog.api.dependencies import Resolver, declared_base_judge, door_commit_filer, governed_storage
 from catalog.api.security import actor_of
-from catalog.core import encoding, native, provenance_guard, run_context, table_objects
+from catalog.core import encoding, native, provenance_guard, run_context
 from catalog.core.base_judge import BaseJudge
 from catalog.core.config import Settings
 from catalog.core.formats import reject_unsupported_properties
@@ -49,6 +49,7 @@ from lakehouse.database import Database
 from lakehouse.events.control_events import CatalogControlEvent
 from lakehouse.governed import fga_ids
 from lakehouse.storage.options import StorageOptions
+from lakehouse.table_paths import holds_a_version
 
 
 log = logging.getLogger(__name__)
@@ -172,7 +173,6 @@ async def create_governed_table(
         # The write is held to the table just authorized, whatever the name resolves to by then.
         overwriting = table_claims.DoorTable(
             ns,
-            table_claims.claims_of(context.settings, database),
             overwritten,
             judge=declared_base_judge(context.settings, database),
             file_commit=door_commit_filer(context.settings, database),
@@ -198,7 +198,7 @@ async def create_governed_table(
         properties=shape.properties,
         external_blob_bases=[external_base] if external_base else [],
         data_bases=data_base or None,
-        claims=table_claims.claims_of(context.settings, database),
+        database=database,
         holder=table_id,
         transaction_properties=_attempted(run_context.commit_properties(run, author=created_by, operation=operation), planned),
         # Whom the reconciler names if it has to announce this write again.
@@ -215,7 +215,9 @@ async def create_governed_table(
     target = fga_ids.table_object(planned.uuid) if planned is not None else table_id
     async with announcer.announcing(door="create_table", target=target, announcements=announced) as filing:
         async with filing.changing():
-            written = await _write_the_table(create, kept=partial(creation.kept_table, ns, so, segments), ns=ns, mode=mode, grants=grants)
+            written = await _write_the_table(
+                create, kept=partial(creation.kept_table, ns, so, segments, database=database, holder=table_id), ns=ns, mode=mode, grants=grants
+            )
         response = await _govern_the_written(
             written,
             _Created(
@@ -297,7 +299,7 @@ async def _planned(resolver: Resolver, segments: list[str], *, root: str, so: St
             location=f"{root.rstrip('/')}/{minted}",
             landed=NameResolves(segments=segments, uuid=minted, written=True, attempt=uuid4().hex),
         )
-    elif standing.uuid is not None and not await run_in_threadpool(table_objects.holds_a_version, standing.location, so):
+    elif standing.uuid is not None and not await run_in_threadpool(holds_a_version, standing.location, so):
         planned = _Planned(
             uuid=standing.uuid,
             minted=None,

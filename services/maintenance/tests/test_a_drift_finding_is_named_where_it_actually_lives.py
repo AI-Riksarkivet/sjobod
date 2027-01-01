@@ -4,7 +4,7 @@ import pytest
 from pydantic import BaseModel
 
 from maintenance.services.audit import _drift_names
-from maintenance.services.reconcile import OrphanedTrash, ReconcileReport, UnregisteredDataset
+from maintenance.services.drift_report import OrphanedTrash, ReconcileReport, UnregisteredDataset
 
 
 @pytest.mark.parametrize(

@@ -7,7 +7,6 @@ Run by `make rustfs-provisioning`, whose store has a notify target: RustFS takes
 import json
 import secrets
 import uuid
-from pathlib import Path
 
 import pytest
 from pydantic import SecretStr
@@ -27,7 +26,7 @@ _FIXTURE_CONFIGURATION = {"QueueConfigurations": [{"Id": "store-events", "QueueA
 
 
 def test_the_store_answers_maintenance_which_buckets_send_store_events(
-    rustfs_store: ThrowawayStore, tmp_path: Path, postgres_database: PostgresDatabase, maintenance_database: Database
+    rustfs_store: ThrowawayStore, postgres_database: PostgresDatabase, maintenance_database: Database
 ) -> None:
     suffix = uuid.uuid4().hex[:8]
     configured, unconfigured = f"events-on-{suffix}", f"events-off-{suffix}"
@@ -47,7 +46,6 @@ def test_the_store_answers_maintenance_which_buckets_send_store_events(
             "MAINTENANCE_S3_ENDPOINT": rustfs_store.endpoint,
             "MAINTENANCE_S3_ACCESS_KEY_ID": user,
             "MAINTENANCE_S3_SECRET_ACCESS_KEY": SecretStr(secret),
-            "MAINTENANCE_CONTROL_ROOT": str(tmp_path),
         }
     )
 

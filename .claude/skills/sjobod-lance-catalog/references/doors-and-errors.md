@@ -131,6 +131,10 @@ fits (`catalog.core.query_bounds`), and so is an update or a merge, whose `rows_
 request (`catalog.services.tables.rewrite_bounds`). Both ask `catalog.core.scan_bounds` how wide a row is and what one
 request may hold, a third of the pod's memory limit; a scan the catalog runs itself takes its batch size there too.
 
+A `full_text_query` is held to the same third by what it searches for (`catalog.core.text_query_bounds`, 400): the number
+of its texts, their characters by `fuzziness`, and the rows no index covers where it combines texts. The byte counts are
+measured on pylance 15.0.0, so measure them again when it moves.
+
 A client's commit at `version/create` is refused the same way, by the third of the catalog's own pods' limit
 (`resources.catalog`, not the rows pods'): 8 bytes for each key it writes (`catalog.core.primary_keys`) and 40 for
 each row it moves (`catalog.services.row_versions`), its `rows_that_fit` the most rows of one commit. The console
@@ -150,7 +154,8 @@ it names (`catalog.core.expression_meaning.refuse_misread_expressions`; a merge'
 right spelling and what is let through are in `docs/API.md`. Beside a type Lance misreads, the module takes only the shapes
 measured to be right and refuses the rest; a shape is added there once it is measured. A new door that takes a caller's SQL calls both. The catalog's
 own SQL does not pass through it: `erasure_columns` joins a predicate's copies with OR. The module goes with the upgrade to
-the first release that holds the fixes, all of them in v17.0.0-beta.6.
+the first release that holds the fixes, which are in v17.0.0-beta.6, but for its refusals of words that Lance parses and
+leaves out (a length, a size or a FORMAT in a cast; more in or after a call than its arguments): that beta still does.
 
 ## A change Lance would misread is refused
 
@@ -177,8 +182,9 @@ The published OpenAPI declares on every spec operation the error statuses `spec.
 body, and 406, which any of them may answer (`lakehouse.problems.spec_routes.UNSUPPORTED_STATUS`, ADR 0020 row 11);
 every other operation's 400 for a body or parameter it cannot read names the same `ProblemDetails` (ADR 0232: no door
 answers a 422, and the router refuses, 400, a query parameter the route does not declare, so a spec body field such as
-`version` is never read from the query), every operation's 503 names the optional `Retry-After` it carries (a probe's
-own 503 is kept), and every operation's `default` names the problem body.
+`version` is never read from the query, and a body field its model does not define, at any depth, which the spec's
+generated models would drop: `catalog.api.body_fields`, ADR 0243), every operation's 503 names the optional `Retry-After`
+it carries (a probe's own 503 is kept), and every operation's `default` names the problem body.
 
 `packages/lakehouse/tests/test_ns_errors_contract.py` pins the map against the ENUM, so the next spec-added code fails
 a test instead of a client.

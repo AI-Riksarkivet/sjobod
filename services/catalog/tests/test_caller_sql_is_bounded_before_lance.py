@@ -12,6 +12,7 @@ from catalog.core.expression_bounds import (
     MAX_OWN_BYTES,
     Built,
     refuse_unbounded_expressions,
+    share_a_value,
 )
 
 
@@ -165,6 +166,21 @@ def test_an_everyday_expression_is_accepted_and_answers_what_it_builds(
     sql: str | None, own_bytes: int, copies: dict[str, int], text_copies: dict[str, int]
 ) -> None:
     assert refuse_unbounded_expressions([("filter", sql)]) == [Built(own_bytes=own_bytes, copies=copies, text_copies=text_copies)]
+
+
+@pytest.mark.parametrize(
+    ("deleted_by", "shared"),
+    [
+        pytest.param("mail LIKE '%ALICE@x.se%'", True, id="a-text-in-a-pattern"),
+        pytest.param('"Person".id IN (6, 7.0)', True, id="a-number-beside-its-column"),
+        pytest.param("age > 7", False, id="a-number-of-another-column"),
+        pytest.param("_rowid IN (7)", False, id="a-row-id"),
+        pytest.param("mail = '' OR `id` IS NULL", False, id="no-value"),
+        pytest.param("mail = 'bob@x.se' AND id = 8", False, id="someone-else"),
+    ],
+)
+def test_two_filters_that_hold_the_same_value_are_told_from_two_that_do_not(deleted_by: str, shared: bool) -> None:
+    assert share_a_value(deleted_by, "mail = 'alice@x.se' OR person.id = 7 OR note = ''", columns=["mail", "person.id", "note"]) is shared
 
 
 @pytest.mark.parametrize("sql", ["v = 1 -- '\n + 1", "v = 1 /* ' */ + 1", "v = $$'$$ + 1"])

@@ -63,7 +63,7 @@ async def test_one_failure_does_not_abandon_the_rest(monkeypatch: pytest.MonkeyP
         del project, actor
         calls.append(warehouse_id)
         if warehouse_id == "boom":
-            raise RuntimeError("openfga said no")
+            raise TimeoutError
         return 2
 
     monkeypatch.setattr(warehouse_grants, "converge_warehouse_grants", _flaky)
@@ -72,7 +72,7 @@ async def test_one_failure_does_not_abandon_the_rest(monkeypatch: pytest.MonkeyP
 
     assert calls == ["a", "boom", "z"], "the walk stopped at the failure"
     assert (seen, written) == (3, 4)
-    assert len(failures) == 1 and "openfga said no" in failures[0]
+    assert failures == ["boom: TimeoutError: "], "a failure without text is told by its type"
 
 
 def _client() -> OpenFgaClient:

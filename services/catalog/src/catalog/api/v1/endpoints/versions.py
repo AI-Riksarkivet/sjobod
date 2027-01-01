@@ -46,6 +46,7 @@ from catalog.api.security import CurrentToken
 from catalog.core import run_context, version_retention
 from catalog.core.identifiers import parse_identifier, reconcile_body_id
 from catalog.services import commit_rows, maintenance, managed_versions, provenance
+from catalog.services.commit_rules.judged import StagedVersion
 from catalog.services.table_claims import DoorTable
 from catalog.services.tables import sizes, versions
 from lakehouse.governed import fga_ids
@@ -322,7 +323,7 @@ class _StagedCommit(BaseModel):
 
     model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
 
-    staged: managed_versions.StagedVersion
+    staged: StagedVersion
     table: SkipValidation[DoorTable]
     so: StorageOptions
     segments: list[str]

@@ -9,7 +9,7 @@ from collections.abc import Sequence
 from fastapi.concurrency import run_in_threadpool
 
 from catalog.api.dependencies import Resolver
-from catalog.core import table_objects
+from lakehouse import table_paths
 from lakehouse.storage.options import StorageOptions
 
 
@@ -22,4 +22,4 @@ async def holds_a_version(resolver: Resolver, so: StorageOptions, segments: Sequ
         segments: The segments of the table's name.
     """
     location = await resolver.table_location(list(segments))
-    return location is not None and await run_in_threadpool(table_objects.holds_a_version, location, so)
+    return location is not None and await run_in_threadpool(table_paths.holds_a_version, location, so)

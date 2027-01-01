@@ -19,16 +19,15 @@ from fastapi.testclient import TestClient
 from catalog.api.dependencies import get_storage_options
 from catalog.api.v1.endpoints import erasure as door
 from catalog.core.identifiers import with_minted_uuid
-from catalog.services.erasure import ErasureReport, ref_heads, verify
+from catalog.services.erasure import ref_heads, verify
+from catalog.services.erasure_report import ErasureReport
 from catalog.services.tables.creation import create_table
 from lakehouse.database import Database
 from lakehouse.records import history_holds
-from lakehouse.records.control_root import ControlRoot
 from lakehouse.records.history_holds import TableHistory
 from lakehouse.storage.options import StorageOptions
 from tests import seeding
 from tests.catalog_settings import catalog_settings
-from tests.door_tables import judged
 from tests.postgres_server import PostgresDatabase
 
 
@@ -161,7 +160,7 @@ def test_the_door_reads_the_store_the_table_lives_in_with_the_requests_options(t
         table=rows(SUBJECT),
         root=str(tmp_path / "data"),
         mode="create",
-        claims=judged(ControlRoot(control_root=str(tmp_path / "control"), storage_options={}), catalog_pool),
+        database=catalog_pool,
         holder="db$subjects",
     )
     so = StorageOptions(options={"aws_region": "eu-north-1"})
@@ -172,7 +171,7 @@ def test_the_door_reads_the_store_the_table_lives_in_with_the_requests_options(t
         return ErasureReport(table="db$subjects", predicate=PREDICATE)
 
     monkeypatch.setattr(door.erasure, "verify", _record)
-    application = erasure_doors(ns, catalog_settings(LANCE_CONTROL_ROOT=str(tmp_path / "control")))
+    application = erasure_doors(ns, catalog_settings())
     application.dependency_overrides[get_storage_options] = lambda: so
     with TestClient(application) as client:
         recorded = client.post("/management/v1/table/db$subjects/erasure", json={"predicate": PREDICATE})

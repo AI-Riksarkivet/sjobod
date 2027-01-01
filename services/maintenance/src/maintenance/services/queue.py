@@ -32,6 +32,7 @@ from opentelemetry import propagate
 from pydantic import BaseModel, Field, ValidationError
 
 from lakehouse.events.bus import BusSettings, is_dialling, pull
+from lakehouse.process.log_handler import said
 from lakehouse.process.supervision import EndProcess, Supervisor, end_process
 from maintenance.services.queue_wire import CLAIMS_BUCKET, SCHEDULES_STREAM, TASKS_STREAM, HeldKind, Task
 
@@ -188,7 +189,7 @@ class TaskQueue:
                 if away:
                     return
                 away = True
-            log.warning("maintenance_bus_error", extra={"error": f"{type(exc).__name__}: {exc}"[:300]})
+            log.warning("maintenance_bus_error", extra={"error": said(exc)})
 
         async def reconnected() -> None:
             nonlocal began, away
@@ -249,7 +250,7 @@ class TaskQueue:
                 return False
             raise QueueUnavailableError(f"the queue refused {task.subject('task')}: {exc}") from exc
         except (NatsError, TimeoutError) as exc:
-            raise QueueUnreachableError(f"the bus did not take {task.subject('task')}: {exc}") from exc
+            raise QueueUnreachableError(f"the bus did not take {task.subject('task')}: {said(exc)}") from exc
         return True
 
     async def told(self, msg: Msg, said: bytes, *, within: float) -> bool:
@@ -282,7 +283,7 @@ class TaskQueue:
             await self._require_claims_stream()
             raise QueueUnavailableError(f"no stream answered the claim on {key}: {exc}") from exc
         except (NatsError, TimeoutError) as exc:
-            raise QueueUnavailableError(f"the bus did not answer the claim on {key}: {exc}") from exc
+            raise QueueUnavailableError(f"the bus did not answer the claim on {key}: {said(exc)}") from exc
 
     async def _require_claims_stream(self) -> None:
         """Raise when the bus answers that it holds no claims bucket. A lookup it does not answer decides nothing.
@@ -309,7 +310,7 @@ class TaskQueue:
             claims = await self._bucket()
             return await asyncio.wait_for(self._update(claims, key, token, revision=revision), within)
         except (NatsError, TimeoutError) as exc:
-            raise QueueUnavailableError(f"the bus did not answer the renewal of the claim on {key}: {exc}") from exc
+            raise QueueUnavailableError(f"the bus did not answer the renewal of the claim on {key}: {said(exc)}") from exc
 
     @staticmethod
     async def _create(claims: KeyValue, key: str, token: str) -> int | None:
@@ -331,7 +332,7 @@ class TaskQueue:
             claims = await self._bucket()
             await asyncio.wait_for(self._delete(claims, key, token, revision=revision), API_TIMEOUT)
         except (NatsError, TimeoutError) as exc:
-            log.warning("maintenance_claim_kept", extra={"key": key, "error": f"{type(exc).__name__}: {exc}"[:300]})
+            log.warning("maintenance_claim_kept", extra={"key": key, "error": said(exc)})
 
     @staticmethod
     async def _delete(claims: KeyValue, key: str, token: str, *, revision: int) -> None:
@@ -354,7 +355,7 @@ class TaskQueue:
         try:
             await asyncio.wait_for(self._bucket(), API_TIMEOUT)
         except (NatsError, TimeoutError) as exc:
-            raise QueueUnavailableError(f"the bus did not answer the claims bucket's lookup: {exc}") from exc
+            raise QueueUnavailableError(f"the bus did not answer the claims bucket's lookup: {said(exc)}") from exc
 
     async def _bucket(self) -> KeyValue:
         """The claims bucket, looked up once.
@@ -437,7 +438,7 @@ class TaskQueue:
         except APIError:
             raise
         except (NatsError, TimeoutError) as exc:
-            raise QueueUnreachableError(f"the bus did not take {held}: {exc}") from exc
+            raise QueueUnreachableError(f"the bus did not take {held}: {said(exc)}") from exc
 
     async def held(self, area: Literal["task", "schedule"], kind: HeldKind) -> set[str]:
         """The uuid of every `kind` task that is queued (`task`) or scheduled (`schedule`).
@@ -494,7 +495,7 @@ class TaskQueue:
         try:
             reply = await self._client.request(subject, json.dumps(body).encode(), timeout=API_TIMEOUT)
         except (NatsError, TimeoutError) as exc:
-            raise QueueUnreachableError(f"the bus did not answer {subject}: {exc}") from exc
+            raise QueueUnreachableError(f"the bus did not answer {subject}: {said(exc)}") from exc
         try:
             refusal = _ApiRefusal.model_validate_json(reply.data)
             read = answer.model_validate_json(reply.data)
@@ -529,5 +530,5 @@ class TaskQueue:
             await self._client.drain()
         except NatsError as exc:
             # Raising here would hide the error that ended the caller's block.
-            log.warning("maintenance_queue_closed_undrained", extra={"error": f"{type(exc).__name__}: {exc}"[:300]})
+            log.warning("maintenance_queue_closed_undrained", extra={"error": said(exc)})
             await self._client.close()

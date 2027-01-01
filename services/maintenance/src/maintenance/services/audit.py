@@ -20,6 +20,7 @@ from pydantic import BaseModel
 from lakehouse.database import Database
 from lakehouse.events.control_emit import ControlEmitter
 from lakehouse.naming import is_canonical_uuid
+from lakehouse.process.log_handler import said
 from lakehouse.records import table_rows, trash
 from maintenance.core.config import MaintenanceSettings, MaintenanceStore
 from maintenance.services.bucket_events import report_bucket_events
@@ -28,16 +29,18 @@ from maintenance.services.credentials import (
     end_trash,
     grant_census,
 )
+from maintenance.services.drift_report import CATEGORIES, ReconcileReport
+from maintenance.services.drift_sources import GrantCensusReader
+from maintenance.services.drift_sources import Sources as ReconcileSources
 from maintenance.services.naming import claimed_location
 from maintenance.services.orphan_check import FLOOR
 from maintenance.services.purge import held_by, purge_expired_trash, purged_event, refusal_log_entry
 from maintenance.services.queue import QueueUnreachableError, TaskQueue
 from maintenance.services.queue_wire import Task
-from maintenance.services.rebuild import rebuild_tuples
-from maintenance.services.reconcile import CATEGORIES, GrantCensusReader, Reconciled, ReconcileReport, reconcile, reconcile_walking
-from maintenance.services.reconcile import Sources as ReconcileSources
-from maintenance.services.repair import repair_drift
-from maintenance.services.tombstones import Tombstone, sweep_tombstones
+from maintenance.services.rebuild import RebuildReport, rebuild_tuples
+from maintenance.services.reconcile import Reconciled, reconcile, reconcile_walking
+from maintenance.services.repair import RepairReport, repair_drift
+from maintenance.services.tombstones import Tombstone, TombstoneReport, sweep_tombstones
 from maintenance.services.trash_release import release_expired_trash
 
 
@@ -47,9 +50,7 @@ log = logging.getLogger(__name__)
 class Reconciling(Protocol):
     """How a run builds its drift report: `reconcile` for the audit, `reconcile_walking` for the scan."""
 
-    async def __call__(
-        self, settings: MaintenanceSettings, grants: GrantCensusReader | None = None, *, database: Database, control_root: str | None = None
-    ) -> Reconciled: ...
+    async def __call__(self, settings: MaintenanceSettings, grants: GrantCensusReader | None = None, *, database: Database) -> Reconciled: ...
 
 
 async def run_audit(settings: MaintenanceSettings, *, queue: TaskQueue | None, control: ControlEmitter, database: Database) -> dict[str, Any]:
@@ -94,9 +95,41 @@ async def _report_and_repair(
     Returns:
         The payload of every step, and the report with the records it was built from.
     """
-    found = await reconciling(settings, partial(grant_census, settings), database=database, control_root=settings.resolved_control_root)
+    found = await reconciling(settings, partial(grant_census, settings), database=database)
     report = found.report
     payload = report.model_dump(mode="json")
+    _log_the_report(report)
+    # Before the purge: a tenant this restores may own datasets the purge would act on.
+    rebuilt = await rebuild_tuples(settings, report=report, sources=found.sources)
+    payload["tuple_rebuild"] = rebuilt.model_dump(mode="json")
+    _log_the_rebuild(rebuilt)
+    # After the rebuild: in the other order one run could revoke a grant that the next run writes back.
+    repaired = await repair_drift(settings, report=report)
+    payload["drift_repair"] = repaired.model_dump(mode="json")
+    _log_the_repair(repaired)
+
+    # A trash record is the last pointer to its bytes, so it is ended only where its location is proven empty. The
+    # catalog lists the location again before it ends the record.
+    trashed = {record.uuid: record for record in found.sources.trash or []}
+
+    def _clear(tombstone: Tombstone) -> None:
+        event = control.signed(purged_event(trashed[tombstone.uuid], bytes_deleted=0))
+        end_trash(tombstone.kind, tombstone.uuid, settings, event=event)
+
+    options = settings.storage_options()
+    probe = partial(held_by, storage_options=options, database=database)
+    swept = await run_in_threadpool(sweep_tombstones, settings, report=report, probe=probe, delete=_clear)
+    payload["tombstone_sweep"] = swept.model_dump(mode="json")
+    _log_the_sweep(swept)
+    # Needs neither a clean report nor the purge's opt-in, since a release deletes no byte. It comes before the purge,
+    # which takes only released records.
+    payload["trash_release"] = await _release_expired_trash(settings, database)
+    payload["clone_endings"] = (await finish_clone_endings(settings)).model_dump(mode="json")
+    return payload, found
+
+
+def _log_the_report(report: ReconcileReport) -> None:
+    """Log what the report found, as a warning when it found drift or could not check everything."""
     summary = {
         "total": report.total,
         "counts": report.counts,
@@ -111,9 +144,10 @@ async def _report_and_repair(
         log.warning("reconcile_drift", extra=summary)
     else:
         log.info("reconcile_clean", extra=summary)
-    # Before the purge: a tenant this restores may own datasets the purge would act on.
-    rebuilt = await rebuild_tuples(settings, report=report, sources=found.sources)
-    payload["tuple_rebuild"] = rebuilt.model_dump(mode="json")
+
+
+def _log_the_rebuild(rebuilt: RebuildReport) -> None:
+    """Log the grants written back, and those nothing justifies. A run that had none to write logs nothing."""
     if rebuilt.written or rebuilt.unjustified or rebuilt.error:
         log.warning(
             "tuple_rebuild_result",
@@ -125,9 +159,10 @@ async def _report_and_repair(
                 "error": rebuilt.error,
             },
         )
-    # After the rebuild: in the other order one run could revoke a grant that the next run writes back.
-    repaired = await repair_drift(settings, report=report)
-    payload["drift_repair"] = repaired.model_dump(mode="json")
+
+
+def _log_the_repair(repaired: RepairReport) -> None:
+    """Log the grants revoked and the links written. A run that had nothing to repair logs nothing."""
     if repaired.revoked or repaired.linked or repaired.kept_by_the_catalog or repaired.error:
         log.warning(
             "drift_repair_result",
@@ -142,18 +177,9 @@ async def _report_and_repair(
             },
         )
 
-    # A trash record is the last pointer to its bytes, so it is ended only where its location is proven empty. The
-    # catalog lists the location again before it ends the record.
-    trashed = {record.uuid: record for record in found.sources.trash or []}
 
-    def _clear(tombstone: Tombstone) -> None:
-        event = control.signed(purged_event(trashed[tombstone.uuid], bytes_deleted=0))
-        end_trash(tombstone.kind, tombstone.uuid, settings, event=event)
-
-    options = settings.storage_options()
-    probe = partial(held_by, storage_options=options, database=database)
-    swept = await run_in_threadpool(sweep_tombstones, settings, report=report, probe=probe, delete=_clear)
-    payload["tombstone_sweep"] = swept.model_dump(mode="json")
+def _log_the_sweep(swept: TombstoneReport) -> None:
+    """Log the trash records ended, and those kept. A run that found none to end logs nothing."""
     if swept.swept or swept.refused or swept.failed:
         log.warning(
             "tombstone_sweep_result",
@@ -165,11 +191,6 @@ async def _report_and_repair(
                 "failed": [f.model_dump() for f in swept.failed],
             },
         )
-    # Needs neither a clean report nor the purge's opt-in, since a release deletes no byte. It comes before the purge,
-    # which takes only released records.
-    payload["trash_release"] = await _release_expired_trash(settings, database)
-    payload["clone_endings"] = (await finish_clone_endings(settings)).model_dump(mode="json")
-    return payload, found
 
 
 async def _release_expired_trash(settings: MaintenanceSettings, database: Database) -> dict[str, Any]:
@@ -253,7 +274,7 @@ async def _queue_what_holds_nothing(settings: MaintenanceSettings, queue: TaskQu
     except QueueUnreachableError as exc:
         # Raising would run the whole audit again, repairs included, for what the next audit finds anyway. A refusal by
         # the bus is raised: it would be the same next hour, and a failing audit is what alerts on it.
-        log.warning("maintenance_unscheduled_left_for_the_next_audit", extra={**queued, "error": str(exc)[:300]})
+        log.warning("maintenance_unscheduled_left_for_the_next_audit", extra={**queued, "error": said(exc)})
     if any(queued.values()):
         log.warning("maintenance_unscheduled_queued", extra=queued)
     return queued
@@ -292,4 +313,4 @@ async def _queued(
 
 def _held_tables(settings: MaintenanceStore, rows: list[table_rows.TableRow]) -> dict[str, str]:
     """Each table's location URI by its uuid."""
-    return {row.uuid: claimed_location(settings.resolved_control_root, row) for row in rows}
+    return {row.uuid: claimed_location(settings.catalog_root, row) for row in rows}

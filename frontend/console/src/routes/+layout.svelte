@@ -116,14 +116,16 @@
 	// gets no click until it ends.
 	onNavigate((navigation) => {
 		if (!document.startViewTransition) return;
+		// A navigation that a later one takes the place of ends its fade, and the later one starts its own.
+		const superseded = () => {};
 		const { style } = document.documentElement;
 		style.viewTransitionName = 'root';
 		return new Promise((resolve) => {
-			document.startViewTransition(async () => {
+			const fade = document.startViewTransition(async () => {
 				resolve();
-				await navigation.complete;
-				style.viewTransitionName = 'none';
+				await navigation.complete.then(() => (style.viewTransitionName = 'none'), superseded);
 			});
+			fade.ready.catch(superseded);
 		});
 	});
 	// On the page of an object that cannot be shown, the breadcrumb links only the ancestors that the catalog answered.

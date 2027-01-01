@@ -3,7 +3,6 @@
 Nothing here checks what the caller may do. Authorize the caller and check the subtree's protection before a drop.
 """
 
-import asyncio
 import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
@@ -30,7 +29,7 @@ from lance_namespace import (
 from pydantic import BaseModel, ConfigDict
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from catalog.core import native
+from catalog.core import native, waves
 from catalog.core.config import CatalogStore, shared_lance_session
 from catalog.core.identifiers import MAX_NAMESPACE_DEPTH
 from catalog.services import namespace_fences, object_uuids, protections, request_lease, table_claims, trashing
@@ -318,7 +317,7 @@ async def _resolve_listed_tables(ns: LanceNamespace, database: Database, tables:
     Raises:
         ConcurrentModificationError: Another table has one of the names now.
     """
-    resolved_all = await asyncio.gather(*(run_in_threadpool(table_claims.resolve, ns, database, item.segments) for item in tables))
+    resolved_all = await waves.in_waves(tables, lambda item: run_in_threadpool(table_claims.resolve, ns, database, item.segments))
     return [(item, resolved) for item, resolved in zip(tables, resolved_all, strict=True) if table_claims.still_listed(resolved, listed_uuid=item.uuid)]
 
 
@@ -441,14 +440,13 @@ async def _destroy_listed_table(
 ) -> bool:
     """Destroy one listed table, and answer whether this call removed it.
 
-    `False` means that the table had left the namespace. It may live on under another name, so end none of its grants.
+    `False` means that the table had left the namespace. The request that took it out ends its grants.
 
     Raises:
         ConcurrentModificationError: The table changed, or another request holds it. Nothing of it changed.
         ProtectedTableError: The table is protected, and the cascade does not force the drop.
         TableBytesLeftError: The table is gone, but its location, which held no data, could not be emptied.
     """
-    claims = table_claims.claims_of(settings, database)
     resolved = await run_in_threadpool(table_claims.resolve, ns, database, item.segments)
     if not table_claims.still_listed(resolved, listed_uuid=item.uuid):
         return False
@@ -457,7 +455,6 @@ async def _destroy_listed_table(
         settings=settings,
         database=database,
         table=resolved,
-        claims=claims,
         canonical=fga_ids.canonical_object_id(item.segments),
         dropping=retirement.Dropping(
             segments=item.segments,
@@ -465,7 +462,7 @@ async def _destroy_listed_table(
             known=DatasetUuids(table_uuid=item.uuid, namespace_uuid=namespace_uuid),
             dropped_by=cascade.dropped_by,
             drop=cascade.drop,
-            grace=0,
+            grace_days=0,
             above=[],
             force=cascade.force,
             door="namespace_cascade",

@@ -16,8 +16,10 @@ words: what it did, from the catalog's own name for the operation (`recorded_ope
 rows it added or removed. The panel says who wrote it, what it was made from (`MadeFrom.svelte` over
 `fetchVersionProvenance`) and what it changed, keeps Lance's own fields behind a fold, and holds the tag and the restore. A
 version that the list does not hold (on a branch, older than the pages read, or removed by a clean-up) gets the panel too,
-which says which of these it is. Beneath the list stand the tags and branches as Lance has them, no tag name treated
-specially, and the deleted branches that the catalog still keeps (`TableRefs.svelte`, ADR 0229).
+which says which of these it is. Beneath the list stand the tags and branches as Lance has them, and the deleted
+branches that the catalog still keeps (`TableRefs.svelte`, ADR 0229). No tag name of a client's is treated specially. A tag of
+the catalog's own (`sjobod.clone.…`, `sjobod.trash.…`) says what it keeps its version for, and has no Move and no Delete,
+which the catalog refuses.
 
 **Lineage opens with a sentence and one step** (`#lib/data/TableLineage.svelte`, ADR 0231). The `upstream` and the
 `downstream` door are each read once, as deep as the catalog goes, and the reader picks one step, two or all. `lineageOf`

@@ -24,9 +24,8 @@ from lance_namespace import (
 
 from catalog.services.tables.creation import create_table
 from lakehouse.database import Database
-from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
-from tests.door_tables import door_table, held_and_resolved, judged
+from tests.door_tables import door_table, held_and_resolved
 from tests.postgres_server import PostgresDatabase
 
 
@@ -77,13 +76,12 @@ def test_create_table_writes_plain_schema_at_2_2_with_stable_row_ids(tmp_path: P
 def test_overwrite_replaces_existing_blob_table(tmp_path: Path, catalog_pool: Database) -> None:
     ns = connect("dir", {"root": str(tmp_path / "data")})
     _declare_namespace(ns, "db")
-    control = ControlRoot(control_root=str(tmp_path / "control"))
     create = partial(create_table, ns, StorageOptions(), ["db", "o1"], root=str(tmp_path / "data"), holder="db$o1")
-    create(table=_blob_table([b"a", b"b", b"c"]), mode="create", claims=judged(control, catalog_pool))
+    create(table=_blob_table([b"a", b"b", b"c"]), mode="create", database=catalog_pool)
     resp = create(
         table=_blob_table([b"z"]),
         mode="overwrite",
-        overwriting=door_table(ns, control, ["db", "o1"], database=catalog_pool),
+        overwriting=door_table(ns, ["db", "o1"], database=catalog_pool),
         transaction_properties={"sjobod.author": "alice", "sjobod.operation": "overwrite_table"},
     )
 
@@ -100,15 +98,14 @@ def test_a_blob_overwrite_of_a_table_at_an_older_file_version_is_the_callers_mis
     """
     ns = connect("dir", {"root": str(tmp_path / "data")})
     _declare_namespace(ns, "db")
-    control = ControlRoot(control_root=str(tmp_path / "control"))
     create = partial(create_table, ns, StorageOptions(), ["db", "o1"], root=str(tmp_path / "data"), holder="db$o1")
     rows = pa.table({"id": pa.array([1], pa.int64())})
-    location = create(table=rows, mode="create", claims=judged(control, catalog_pool)).response.location
+    location = create(table=rows, mode="create", database=catalog_pool).response.location
     lance.write_dataset(rows, location, mode="overwrite", data_storage_version="2.1")
     overwrite = partial(
         create,
         mode="overwrite",
-        overwriting=door_table(ns, control, ["db", "o1"], database=catalog_pool),
+        overwriting=door_table(ns, ["db", "o1"], database=catalog_pool),
         transaction_properties={"sjobod.author": "alice", "sjobod.operation": "overwrite_table"},
     )
 
@@ -182,7 +179,7 @@ def test_a_create_whose_write_and_rollback_both_fail_answers_the_write_and_logs_
         )
 
     logged = [(record.getMessage(), getattr(record, "error", None)) for record in caplog.records if record.name == "catalog.services.tables.creation"]
-    assert logged == [("create_rollback_drop_failed", "the store refused the delete")]
+    assert logged == [("create_rollback_drop_failed", "OSError: the store refused the delete")]
 
 
 # The rename tests use tables in a namespace: a table in the root namespace is stored at `<name>.lance`, where the

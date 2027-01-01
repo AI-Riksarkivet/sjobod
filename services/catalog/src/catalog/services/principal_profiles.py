@@ -21,6 +21,7 @@ from catalog.core.display_text import why_not_displayable
 from catalog.core.pagination import refuse_nul
 from catalog.core.rows import PrincipalProfileRow, PrincipalRow
 from catalog.services.row_locks import hold_key
+from catalog.services.text_match import holds_text
 from lakehouse.governed.admission import Caller
 from lakehouse.governed.idp_identity import PersonPrincipal
 
@@ -210,17 +211,13 @@ def _unless_departed(field: Mapped[str | None]) -> ColumnElement[str | None]:
 
 
 def _holding(search: str) -> ColumnElement[bool]:
-    """Whether a profile's key, name or email holds the searched text, in any case.
-
-    The key is folded in the database's collation, since its own collation folds ASCII only.
-    """
-    wanted = func.lower(bindparam("search", search, type_=Text))
+    """Whether a profile's key, name or email holds the searched text, in any case."""
     fields = (
-        col(PrincipalProfileRow.principal).collate("default"),
+        col(PrincipalProfileRow.principal),
         _unless_departed(col(PrincipalProfileRow.display_name)),
         _unless_departed(col(PrincipalProfileRow.email)),
     )
-    return or_(*(func.strpos(func.lower(field), wanted) > 0 for field in fields))
+    return or_(*(holds_text(field, search) for field in fields))
 
 
 async def search_page(session: AsyncSession, search: str, *, after: ProfileKey | None, limit: int) -> list[FoundProfile]:

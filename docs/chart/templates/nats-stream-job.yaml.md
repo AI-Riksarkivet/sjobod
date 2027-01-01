@@ -20,10 +20,10 @@ leaves a finished pod behind.
 
 The policies of the bus admit the component `nats-stream`. Without the label the pod reaches no bus.
 
-## `seccompProfile: { type: RuntimeDefault }`
+## `workingDir: /tmp`
 
-The nats-box image runs as root, with no capabilities and a read-only root filesystem, so the pod cannot use
-`lance.podSecurityContext`, which sets `runAsNonRoot`.
+The nats-box image starts in `/root`, which only root may enter. The `nats` CLI loads its schemas relative to the current
+directory, so from there it answers `could not load schema` under any other user (nats-box 0.20.2).
 
 ## `- { name: BUS_TOKEN_FILE, value: {{ include "lance.busTokenFile" $ | quote }} }`
 

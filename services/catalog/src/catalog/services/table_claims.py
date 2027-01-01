@@ -25,15 +25,14 @@ from lance_namespace import (
     NamespaceNotFoundError,
     TableNotFoundError,
 )
-from pydantic import BaseModel, ConfigDict, SkipValidation
+from pydantic import BaseModel, ConfigDict
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.core import native
 from catalog.core.base_judge import BaseJudge
-from catalog.core.config import CatalogStore
 from catalog.core.namespace import open_resolved_dataset, open_resolved_dataset_unchecked
 from catalog.core.version_retention import recorded_branch
-from catalog.services import commit_rows, commit_turns, contracts, hidden_branch_rows, provenance, table_rows
+from catalog.services import commit_rows, commit_turns, contracts, hidden_branch_rows, namespace_fences, provenance, table_rows
 from catalog.services.hidden_branch_rows import HiddenBranch
 from catalog.services.object_uuids import UnidentifiedTableError
 from catalog.services.protections import require_not_protected
@@ -42,9 +41,9 @@ from lakehouse.database import Database
 from lakehouse.governed import fga_ids
 from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.problems.ns_errors import CommitOutcomeUnknownError
+from lakehouse.process.log_handler import said
 from lakehouse.records import committed_files, history_holds
 from lakehouse.records import table_rows as rows
-from lakehouse.records.control_root import ControlRoot
 from lakehouse.records.table_rows import TableRow
 from lakehouse.storage.options import StorageOptions
 from lakehouse.storage.outage import reads_as_store_outage
@@ -89,29 +88,11 @@ class ResolvedTable(BaseModel):
             UnidentifiedTableError: No row holds the table's location.
         """
         if self.location is None:
-            raise TableNotFoundError(f"table not found: {self.segments}")
+            raise TableNotFoundError(f"table not found: {fga_ids.canonical_object_id(self.segments)}")
         if self.claim is None:
             log.warning("table_uuid_unrecorded", extra={"table": self.segments, "location": self.location})
             raise UnidentifiedTableError(self.segments, location=self.location)
         return self.claim
-
-
-class TableClaims(ControlRoot):
-    """The control root, with the database that holds the tables' rows."""
-
-    model_config = ConfigDict(arbitrary_types_allowed=True)
-
-    database: SkipValidation[Database]
-
-
-def control_root(settings: CatalogStore) -> ControlRoot:
-    """The catalog's control root, with the credential that writes it."""
-    return ControlRoot(control_root=settings.registry_root, storage_options=settings.storage_options())
-
-
-def claims_of(settings: CatalogStore, database: Database) -> TableClaims:
-    """`control_root`, with the database that holds the tables' rows."""
-    return TableClaims(control_root=settings.registry_root, storage_options=settings.storage_options(), database=database)
 
 
 def resolve(ns: LanceNamespace, database: Database, segments: list[str]) -> ResolvedTable:
@@ -155,7 +136,6 @@ class DoorTable:
     def __init__(
         self,
         ns: LanceNamespace,
-        claims: TableClaims,
         resolved: ResolvedTable,
         *,
         judge: BaseJudge,
@@ -164,7 +144,6 @@ class DoorTable:
         originator: str | None,
     ) -> None:
         self._ns = ns
-        self._claims = claims
         self._resolved = resolved
         self._judge = judge
         self._file_commit = file_commit
@@ -362,7 +341,7 @@ class DoorTable:
         try:
             self._turns().hand(ref, writer)
         except Exception as exc:  # noqa: BLE001 — the writer's 409 is the answer
-            log.warning("commit_turn_not_handed", extra={"table": self.segments, "ref": ref, "error": f"{type(exc).__name__}: {exc}"[:300]})
+            log.warning("commit_turn_not_handed", extra={"table": self.segments, "ref": ref, "error": said(exc)})
             return False
         return True
 
@@ -512,12 +491,14 @@ class DoorTable:
             with history.held(work):
                 yield
         except history_holds.HistoryEndedError as exc:
-            raise TableChangedError(
-                f"table {fga_ids.canonical_object_id(self.segments)} ended while this request was being served; describe it and retry"
-            ) from exc
+            raise self._ended() from exc
         except history_holds.HistoryFencedError as exc:
             log.info("table_history_fenced", extra={"table": self.segments, "work": work, "reason": str(exc)})
             raise ConcurrentModificationError(f"table {fga_ids.canonical_object_id(self.segments)}: {exc}") from exc
+
+    def _ended(self) -> TableChangedError:
+        """The refusal of a request whose table ended while it was served."""
+        return TableChangedError(f"table {fga_ids.canonical_object_id(self.segments)} ended while this request was being served; describe it and retry")
 
     def record_committed_files(self, committed: committed_files.CommittedFiles) -> None:
         """Record the files a commit adds. Call it before the version is final: maintenance's sweep finds the files here.
@@ -531,7 +512,7 @@ class DoorTable:
         """
         table_uuid = self._resolved.require_uuid()
         if not self._database.file_blocking(partial(committed_files.record, table_uuid=table_uuid, committed=committed)):
-            raise TableChangedError(f"table {fga_ids.canonical_object_id(self.segments)} ended while this request was being served; describe it and retry")
+            raise self._ended()
 
     def contract(self) -> contracts.Contract | None:
         """The table's data contract as it is now, or `None`. Blocking. On the event loop use `read_governance`.
@@ -580,6 +561,7 @@ class DoorTable:
 
         Raises:
             UnidentifiedTableError: No row holds the table's location.
+            TableChangedError: The table ended while the request was served.
             ServiceUnavailableError: The database or the store did not answer.
         """
         if self._declaration is not None and self._declaration.inputs:
@@ -588,7 +570,10 @@ class DoorTable:
             )
             self._declaration.declare_from_thread(output)
         if self._file_commit is not None:
-            self._file_commit(self._resolved.require_uuid(), location=self.location)
+            try:
+                self._file_commit(self._resolved.require_uuid(), location=self.location)
+            except commit_rows.TableEndedError as exc:
+                raise self._ended() from exc
 
     def record_author(self, transaction_uuid: str, *, version: int, ref: str, author: str, manifest: str | None) -> bool:
         """Record the caller this door authenticated as the author of a commit. Blocking.
@@ -609,21 +594,24 @@ class DoorTable:
             UnidentifiedTableError: No row holds the table's location.
             commit_rows.InvalidTransactionUuidError: The transaction names no canonical uuid.
             commit_rows.AuthorRecordedError: The transaction is recorded at the version for another commit.
-            commit_rows.TableEndedError: The table ended while the request was served.
+            TableChangedError: The table ended while the request was served.
             ServiceUnavailableError: The catalog's database did not answer.
         """
-        return self._database.file_blocking(
-            partial(
-                commit_rows.record_author,
-                table_uuid=self._resolved.require_uuid(),
-                transaction_uuid=transaction_uuid,
-                version=version,
-                ref=ref,
-                author=author,
-                manifest=manifest,
-                originator=self._originator,
+        try:
+            return self._database.file_blocking(
+                partial(
+                    commit_rows.record_author,
+                    table_uuid=self._resolved.require_uuid(),
+                    transaction_uuid=transaction_uuid,
+                    version=version,
+                    ref=ref,
+                    author=author,
+                    manifest=manifest,
+                    originator=self._originator,
+                )
             )
-        )
+        except commit_rows.TableEndedError as exc:
+            raise self._ended() from exc
 
     def forget_author(self, transaction_uuid: str, *, version: int) -> None:
         """Delete the author recorded for a commit, once the commit is known not to have landed. Blocking.
@@ -779,6 +767,7 @@ def mark(
     verb: str,
     force: bool,
     detail: dict[str, Any] | None = None,
+    above: Collection[str] | None = None,
     then: Callable[[AsyncSession, str], Awaitable[object]] | None = None,
 ) -> Marked:
     """Mark the table's row with a step this request owes. Call it before the first change to `__manifest`. Blocking.
@@ -792,12 +781,15 @@ def mark(
         verb: What the request does, for the error's text.
         force: Whether the caller overrides the table's protection.
         detail: What the catalog needs to settle the step.
+        above: The uuids of the namespaces above the table, for a step that must not meet a drop of one of them, nor the
+            delete of the table's warehouse.
         then: Called with the request's token after the mark lands, to write more in the same transaction.
 
     Raises:
         TableNotFoundError: The name names no table, or its table is dropped.
         ProtectedTableError: The table is protected and `force` is not set.
-        ConcurrentModificationError: The row changed since it was read, or owes another step.
+        ConcurrentModificationError: The row changed since it was read, or owes another step, or, with `above`, one of those
+            namespaces is being dropped or the warehouse deleted.
         UnidentifiedTableError: No row holds the table's location.
         ServiceUnavailableError: The catalog's database did not answer.
     """
@@ -809,6 +801,9 @@ def mark(
     by = uuid4().hex
 
     async def marking(session: AsyncSession) -> rows.TableRow:
+        if above is not None:
+            await namespace_fences.keep_out_drops(session, above, resource="table", segments=table.segments)
+            await namespace_fences.keep_out_a_warehouse_delete(session, table.segments[0], resource="table", segments=table.segments)
         marked = await table_rows.mark(session, read, step=step, by=by, force=force, detail=detail)
         if marked is None:
             require_not_protected(protected=await table_rows.only_protected(session, read), kind="table", obj_id=holder, force=force)
@@ -840,7 +835,7 @@ def settle_the_create(database: Database, owed: Marked | None) -> None:
     try:
         settled = settle(database, owed)
     except Exception as exc:  # noqa: BLE001 — what the door did stands, and its answer is what the caller is told
-        log.warning("create_left_owed", extra={"table": owed.row.name, "error": str(exc)[:300]})
+        log.warning("create_left_owed", extra={"table": owed.row.name, "error": said(exc)})
         return
     if not settled:
         log.warning("create_settled_by_another", extra={"table": owed.row.name})
@@ -883,7 +878,7 @@ def leave_to_the_catalog(database: Database, marked: Marked) -> None:
     try:
         database.write_blocking(partial(table_rows.hand_over, table_uuid=marked.row.uuid, step=marked.step, by=marked.by))
     except LanceNamespaceError as exc:
-        log.error("table_step_not_handed_over", extra={"table": marked.row.name, "step": marked.step, "error": str(exc)[:300]})
+        log.error("table_step_not_handed_over", extra={"table": marked.row.name, "step": marked.step, "error": said(exc)})
 
 
 def put_back(ns: LanceNamespace, database: Database, marked: Marked, *, undo: Callable[[Database, Marked], bool] = settle) -> None:
@@ -902,7 +897,7 @@ def put_back(ns: LanceNamespace, database: Database, marked: Marked, *, undo: Ca
         try:
             undo(database, marked)
         except LanceNamespaceError as exc:
-            log.error("table_step_not_put_back", extra={"table": marked.row.name, "step": marked.step, "error": str(exc)[:300]})
+            log.error("table_step_not_put_back", extra={"table": marked.row.name, "step": marked.step, "error": said(exc)})
         return
     leave_to_the_catalog(database, marked)
 
@@ -914,7 +909,7 @@ def resolves_at(ns: LanceNamespace, segments: list[str], path: str) -> bool | No
     except TableNotFoundError, NamespaceNotFoundError:
         return False
     except LanceNamespaceError as exc:
-        log.warning("table_name_unresolved", extra={"table": CATALOG_DELIMITER.join(segments), "error": str(exc)[:300]})
+        log.warning("table_name_unresolved", extra={"table": CATALOG_DELIMITER.join(segments), "error": said(exc)})
         return None
     return now is not None and rows.claimed_path(now) == path
 
@@ -1001,6 +996,22 @@ def hold_unidentified(database: Database, table: ResolvedTable) -> Marked:
         log.warning("door_refused_changed_table", extra={"table": holder, "verb": "deregister"})
         raise ConcurrentModificationError(f"cannot deregister {holder}: it changed while this request was being served; describe it and retry")
     return Marked(row=held, step="deregister", by=by)
+
+
+def require_not_dropped(database: Database, location: str, *, table: str) -> None:
+    """Refuse a create that would keep a table that is dropped, or that a drop or an undrop has not finished with. Blocking.
+
+    Raises:
+        TableChangedError: The table is dropped, or one of these is unfinished.
+        ServiceUnavailableError: The catalog's database did not answer.
+    """
+    now = database.read_blocking(partial(rows.at_path, location=location))
+    if now is None or not now.dropped:
+        return
+    log.warning("door_refused_changed_table", extra={"table": table, "verb": "create", "owed_step": now.owed_step})
+    if now.owed_step is None:
+        raise TableChangedError(f"table {table} was dropped while this create was being served; retry")
+    raise _dropped(table, now)
 
 
 def take_declared(database: Database, location: str, *, table: str) -> Marked:

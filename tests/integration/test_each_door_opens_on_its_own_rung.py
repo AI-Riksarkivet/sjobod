@@ -10,7 +10,7 @@ from typing import Any, Final
 import pytest
 from pydantic import BaseModel, ConfigDict
 
-from catalog.api.v1.endpoints.access import _can_relations as _model_can_relations
+from catalog.api.v1.endpoints.access import can_relations as _model_can_relations
 from catalog.core.config import get_settings
 from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE
 from tests.governed_catalog import ROWS, GovernedCatalog

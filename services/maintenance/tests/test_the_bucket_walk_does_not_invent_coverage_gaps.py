@@ -74,14 +74,12 @@ def test_the_reconciler_walks_the_configured_bound(tmp_path: Path, monkeypatch: 
         s3_secret_access_key=SecretStr("unit"),
         discovery_max_depth=5,
     )
-    (tmp_path / "control").mkdir(parents=True, exist_ok=True)
     (tmp_path / "data").mkdir(parents=True, exist_ok=True)
 
     opened_maintenance_pool.run(
         reconcile_mod.reconcile_walking,
         settings,
         None,
-        control_root=f"file://{tmp_path / 'control'}",
         namespace_root=f"file://{tmp_path / 'data'}",
         bucket_client=_NoBuckets(),
     )

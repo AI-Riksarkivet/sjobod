@@ -15,7 +15,7 @@ from typing import Final
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import Text, Uuid, and_, any_, bindparam, exists, func, literal, literal_column, or_, text, tuple_
+from sqlalchemy import Text, Uuid, and_, any_, exists, func, literal, literal_column, or_, text, tuple_
 from sqlalchemy import select as core_select
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.sql.elements import ColumnElement
@@ -23,6 +23,7 @@ from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.core.rows import LabelDefinitionRow, LabelRow
+from catalog.services.text_match import holds_text
 from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.records.governed_objects import GovernedObjectRow
 from lakehouse.records.table_rows import TableRow, table_row
@@ -123,9 +124,7 @@ def _matching(wanted: TableSearch) -> list[ColumnElement[bool]]:
     conditions = [_not_dropped()]
     conditions.extend(_beneath(place) for place in (wanted.warehouse, wanted.namespace) if place is not None)
     if wanted.text is not None:
-        # Folded in the database's collation: under the column's `COLLATE "C"`, `lower` folds ASCII only.
-        folded = func.lower(col(GovernedObjectRow.name).collate("default"))
-        held = func.strpos(folded, func.lower(bindparam("text", wanted.text, type_=Text))) > 0
+        held = holds_text(col(GovernedObjectRow.name), wanted.text)
         spelled = _uuid_spelled(wanted.text)
         conditions.append(held if spelled is None else or_(held, col(GovernedObjectRow.object_uuid) == spelled))
     if wanted.label is not None:

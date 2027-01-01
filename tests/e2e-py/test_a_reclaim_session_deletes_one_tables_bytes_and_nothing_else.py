@@ -27,8 +27,8 @@ from lakehouse.events.control_emit import NoopControlEmitter
 from lakehouse.storage.credential import S3KeyPair
 from lakehouse.storage.objectfs import lance_storage_options
 from maintenance.core.config import MaintenanceSettings
+from maintenance.services.drift_report import CATEGORIES, ReconcileReport
 from maintenance.services.purge import purge_expired_trash
-from maintenance.services.reconcile import CATEGORIES, ReconcileReport
 from tests import seeding
 from tests.postgres_server import PostgresDatabase
 
@@ -36,7 +36,7 @@ from tests.postgres_server import PostgresDatabase
 pytestmark = pytest.mark.rustfs_provisioning
 
 CATALOG = "http://catalog.test"
-#: An object on the control root, under no table's location.
+#: An object in the catalog's own bucket, under no table's location.
 _CONTROL_OBJECT = "__manifest/kept.json"
 
 
@@ -70,7 +70,6 @@ class _Reclaim(BaseModel):
                 "s3_access_key_id": self.parent[0],
                 "s3_secret_access_key": self.parent[1],
                 "s3_bucket": self.control,
-                "control_root": f"s3://{self.control}",
                 "trash_purge_enabled": True,
                 "catalog_url": CATALOG,
             }
@@ -160,7 +159,7 @@ def test_the_purge_deletes_a_trashed_tables_bytes_under_its_reclaim_session(
     assert (out.refused, [purged.id for purged in out.purged]) == ([], [reclaim.table]), out
     assert {key for key in reclaim.keys(reclaim.data) if not key.startswith("ns/sibling/")} == set(), "the purge left the table's bytes"
     assert any(key.startswith("ns/sibling/_versions/") for key in reclaim.keys(reclaim.data)), "the purge reached the sibling table"
-    assert reclaim.keys(reclaim.control) == {reclaim.control_object}, "the reclaim reached the control root"
+    assert reclaim.keys(reclaim.control) == {reclaim.control_object}, "the reclaim reached the catalog's own bucket"
 
 
 @pytest.mark.parametrize(

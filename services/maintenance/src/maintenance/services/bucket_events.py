@@ -12,6 +12,7 @@ from lance_namespace import LanceNamespaceError
 from pydantic import BaseModel, Field
 
 from lakehouse.database import Database
+from lakehouse.process.log_handler import said
 from lakehouse.records import warehouse_records
 from lakehouse.storage.credential import StoreCredentialUnavailableError
 from lakehouse.storage.options import object_client
@@ -61,7 +62,7 @@ def report_bucket_events(settings: MaintenanceStore, database: Database) -> Buck
         options = settings.storage_options()
         records = database.read_blocking(warehouse_records.standing_warehouses)
     except (LanceNamespaceError, StoreCredentialUnavailableError) as exc:
-        log.warning("maintenance_bucket_store_events_unchecked", extra={"error": f"{type(exc).__name__}: {exc}"[:300]})
+        log.warning("maintenance_bucket_store_events_unchecked", extra={"error": said(exc)})
         return None
     # A root may carry a key prefix and several may share a bucket, while the configuration is the bucket's.
     roots = (*settings.sweep_buckets, *warehouse_records.maintainable_buckets(records))
@@ -73,7 +74,7 @@ def report_bucket_events(settings: MaintenanceStore, database: Database) -> Buck
             try:
                 configuration = client.get_bucket_notification_configuration(Bucket=bucket)
             except (ClientError, BotoCoreError) as exc:
-                log.warning("maintenance_bucket_store_events_unknown", extra={"bucket": bucket, "error": f"{type(exc).__name__}: {exc}"[:300]})
+                log.warning("maintenance_bucket_store_events_unknown", extra={"bucket": bucket, "error": said(exc)})
                 report.unknown.append(bucket)
                 record_store_event_bucket_checked(outcome="unknown")
                 continue

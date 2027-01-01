@@ -9,7 +9,6 @@ Every function but `listing` blocks, so call it from a worker thread.
 """
 
 import logging
-from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from functools import partial
 from typing import Final
@@ -25,10 +24,13 @@ from pydantic import BaseModel, Field
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.core.config import CatalogStore
-from catalog.services import clone_ending_records, request_lease
+from catalog.services import clone_ending_records, request_lease, table_claims
 from catalog.services.clone_ending_records import CloneEnding, EndingIntent, FiledEnding
+from catalog.services.table_claims import Marked, ResolvedTable
 from lakehouse.database import Database
+from lakehouse.governed import fga_ids
 from lakehouse.problems.ns_errors import TransactionRolledBackError
+from lakehouse.process.log_handler import said
 from lakehouse.records import base_registry, clone_sources, table_rows
 from lakehouse.storage import objectfs
 from lakehouse.storage.options import StorageOptions
@@ -79,13 +81,25 @@ def intent_for(database: Database, location: str, *, table: str, forget_record: 
     return EndingIntent(location=location, table=table, uuid=uuid, sources=sources, forget_record=forget_record, door=door)
 
 
-def files(intent: EndingIntent) -> Callable[[AsyncSession, str], Awaitable[FiledEnding]]:
-    """A function that files `intent` in the transaction marking the clone's row, given that session and a request's token."""
+def mark_deregister(database: Database, table: ResolvedTable, *, force: bool, door: str) -> tuple[Marked, FiledEnding | None]:
+    """Mark the row of a table that `door` is about to deregister, and file the ending of one that is a clone.
 
-    async def filing(session: AsyncSession, by: str) -> FiledEnding:
-        return await clone_ending_records.file(session, intent, filing=by)
+    Both land in one transaction, so the catalog can finish a release of the clone's tags that the door does not.
 
-    return filing
+    Raises:
+        ProtectedTableError: The table is protected and `force` is not set. Nothing changed.
+        ConcurrentModificationError: The row changed since it was read, or owes another step. Nothing changed.
+        ServiceUnavailableError: The catalog's database did not answer.
+    """
+    canonical = fga_ids.canonical_object_id(table.segments)
+    intent = intent_for(database, str(table.location), table=canonical, forget_record=False, door=door)
+
+    async def filing(session: AsyncSession, by: str) -> None:
+        if intent is not None:
+            await clone_ending_records.file(session, intent, filing=by)
+
+    marked = table_claims.mark(database, table, step="deregister", verb="deregister", force=force, then=filing)
+    return marked, None if intent is None else FiledEnding(**intent.model_dump(), filing=marked.by)
 
 
 def clear_ending(database: Database, ending: FiledEnding) -> None:
@@ -93,7 +107,7 @@ def clear_ending(database: Database, ending: FiledEnding) -> None:
     try:
         database.write_blocking(partial(clone_ending_records.remove, ending=ending))
     except (ServiceUnavailableError, InternalError, TransactionRolledBackError) as exc:
-        log.warning("clone_ending_left_standing", extra={"location": ending.location, "error": f"{type(exc).__name__}: {exc}"[:300]})
+        log.warning("clone_ending_left_standing", extra={"location": ending.location, "error": said(exc)})
 
 
 def refuse_registration_while_ending(database: Database, location: str) -> None:
@@ -149,7 +163,7 @@ def finish(settings: CatalogStore, database: Database, *, digest: str, filing: s
     except _Refused as refused:
         raise InvalidTableStateError(str(refused)) from None
     except _UNREAD as exc:
-        log.error("clone_ending_unfinished", extra={"location": ending.location, "error": f"{type(exc).__name__}: {exc}"[:300]})
+        log.error("clone_ending_unfinished", extra={"location": ending.location, "error": said(exc)})
         raise ServiceUnavailableError(f"the ending could not be finished, and stands for the next finish: {type(exc).__name__}") from exc
     log.info(
         "clone_ending_finished",

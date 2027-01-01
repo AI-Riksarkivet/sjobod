@@ -46,6 +46,7 @@ from lakehouse.governed import fga_ids
 from lakehouse.governed.signing_key import SigningKeyUnavailableError
 from lakehouse.governed.subjects import is_person_subject
 from lakehouse.naming import is_safe_project
+from lakehouse.process.log_handler import said
 
 
 log = logging.getLogger(__name__)
@@ -168,7 +169,7 @@ def _as_dataset_event(write: _Write, *, event_time: str) -> DatasetEvent:
     facets = {
         **_output_facets_of(write),
         AUTHOR_FACET: author_facet(_PRODUCER, write.author) if write.author is not None else None,
-        LANCE_FACET: _run_lance_of(write, uuids=write.uuids),
+        LANCE_FACET: _run_lance_of(write, uuids=write.fields.uuids),
     }
     return DatasetEvent(
         event_time=event_time,
@@ -176,159 +177,6 @@ def _as_dataset_event(write: _Write, *, event_time: str) -> DatasetEvent:
         schema_url=DATASET_EVENT_SCHEMA_URL,
         dataset=StaticDataset(namespace=write.namespace, name=write.table_id, facets=facet_bag(facets)),
     )
-
-
-def build_write_event(
-    *,
-    table_id: str,
-    namespace: str,
-    author: str | None,
-    version: int | None,
-    operation: str,
-    run_id: str,
-    event_time: str,
-    job_namespace: str,
-    source_uri: str | None = None,
-    schema_fields: SchemaFields | None = None,
-    inputs: list[InputRef] | None = None,
-    run: RunContext | None = None,
-    project: str | None = None,
-    originator: str | None = None,
-    branch: str | None = None,
-    branch_identifier: str | None = None,
-    commits_rows: bool = False,
-    catalog_impl: str = "",
-    warehouse_uri: str = "",
-    uuids: DatasetUuids | None = None,
-    renamed_from: str | None = None,
-) -> dict[str, Any]:
-    """The OpenLineage event of a catalog write, as wire JSON.
-
-    It is a `DatasetEvent` for a change of the table's definition with no rows and no inputs, else a `RunEvent`.
-
-    `table_id` is the canonical id, such as `alpha$bronze$images`, and `namespace` the catalog's dataset namespace
-    (`lance-namespace://<host><prefix>`), which the inputs are named under too. `run_id` is this event's own id; the run
-    the writer named is `run`, which becomes its parent. `EmitFields` says what the other optional arguments are.
-    """
-    write = _Write(
-        table_id=table_id,
-        namespace=namespace,
-        author=author,
-        version=version,
-        operation=operation,
-        job_namespace=job_namespace,
-        source_uri=source_uri,
-        schema_fields=schema_fields,
-        run=run,
-        project=project,
-        originator=originator,
-        branch=branch,
-        branch_identifier=branch_identifier,
-        catalog_impl=catalog_impl,
-        warehouse_uri=warehouse_uri,
-        uuids=uuids,
-        renamed_from=renamed_from,
-    )
-    # A `DatasetEvent` has no inputs, and a follower reads writes of rows off runs only.
-    if _is_ddl(operation) and not inputs and not commits_rows:
-        return wire(_as_dataset_event(write, event_time=event_time))
-    output = OutputDataset(
-        namespace=namespace,
-        name=table_id,
-        facets=facet_bag({**_output_facets_of(write), LANCE_FACET: dataset_lance_facet(_PRODUCER, uuids or DatasetUuids())}),
-    )
-    event = RunEvent(
-        event_type="COMPLETE",
-        event_time=event_time,
-        producer=_PRODUCER,
-        schema_url=RUN_EVENT_SCHEMA_URL,
-        run=Run(run_id=run_id, facets=facet_bag(_run_facets_of(write))),
-        # The table is in the job's name, or one job `insert` would have every table as its output.
-        job=Job(namespace=job_namespace, name=f"{operation}.{table_id}"),
-        inputs=[_input_dataset(ref, namespace=namespace) for ref in (inputs or [])],
-        outputs=[output],
-    )
-    return wire(event)
-
-
-class _Write(BaseModel):
-    """The arguments of `build_write_event` that both event shapes read."""
-
-    model_config = ConfigDict(frozen=True)
-
-    table_id: str
-    namespace: str
-    author: str | None
-    version: int | None
-    operation: str
-    job_namespace: str
-    source_uri: str | None
-    schema_fields: SchemaFields | None
-    run: RunContext | None
-    project: str | None
-    originator: str | None
-    branch: str | None
-    branch_identifier: str | None
-    catalog_impl: str
-    warehouse_uri: str
-    uuids: DatasetUuids | None
-    renamed_from: str | None
-
-
-def _run_lance_of(write: _Write, *, uuids: DatasetUuids | None = None) -> SjobodLanceFacet:
-    """The `sjobod_lance` facet of the write.
-
-    `uuids` is given when the facet goes on a dataset. The project is what a notifier finds a project's watchers by. The
-    originator is the person a service wrote for, and grants nothing.
-    """
-    branch, branch_identifier, project, originator = write.branch, write.branch_identifier, write.project, write.originator
-    # A main write names no ref, so a consumer tells a branch write by the ref being there. A project that is not
-    # path-safe is left out: a corrected one could name another tenant, whose watchers would then be told.
-    return lance_facet(
-        _PRODUCER,
-        operation=write.operation,
-        version=write.version,
-        ref=branch or None,
-        branch_identifier=(branch_identifier or None) if branch else None,
-        project=project if project and is_safe_project(project) else None,
-        originator=originator if is_person_subject(originator) else None,
-        uuids=uuids,
-    )
-
-
-def _run_facets_of(write: _Write) -> dict[str, BaseFacet | None]:
-    run, author = write.run, write.author
-    return {
-        LANCE_FACET: _run_lance_of(write),
-        "processing_engine": processing_engine_facet(_PRODUCER, name="lance", version=lance.__version__),
-        "parent": parent_run_facet(_PRODUCER, run_id=str(run.run_id), job_namespace=run.job_namespace, job=run.job) if run is not None else None,
-        AUTHOR_FACET: author_facet(_PRODUCER, author) if author is not None else None,
-    }
-
-
-def _output_facets_of(write: _Write) -> dict[str, BaseFacet | None]:
-    """The facets of the table written, without its `sjobod_lance` facet."""
-    namespace, version, operation, job_namespace = write.namespace, write.version, write.operation, write.job_namespace
-    source_uri, schema_fields, catalog_impl, warehouse_uri = write.source_uri, write.schema_fields, write.catalog_impl, write.warehouse_uri
-    renamed_from = write.renamed_from
-    facets: dict[str, BaseFacet | None] = {}
-    if version is not None:
-        facets["version"] = version_facet(_PRODUCER, version)
-    if source_uri:
-        facets["dataSource"] = datasource_facet(_PRODUCER, source_uri)
-        # An engine that reads the table by its location names it so; the symlink joins that engine's events to this table's.
-        facets[SYMLINKS_FACET] = symlinks_facet(_PRODUCER, location=source_uri)
-    facets["lifecycleStateChange"] = lifecycle_facet(_PRODUCER, operation, renamed_from=(namespace, renamed_from) if renamed_from is not None else None)
-    if schema_fields:
-        facets["schema"] = schema_facet(_PRODUCER, schema_fields)
-    facets["catalog"] = catalog_facet(_PRODUCER, impl=catalog_impl, name=job_namespace, warehouse_uri=warehouse_uri)
-    facets["datasetType"] = table_type_facet(_PRODUCER)
-    return facets
-
-
-#: Reads the project that owns the warehouse with this id. Never derive it from the id: `acme-bronze` may belong to project
-#: `acme` or to project `acme-bronze`, and a wrong guess tells another tenant's watchers.
-type ProjectResolver = Callable[[str], Awaitable[str | None]]
 
 
 class WarehouseOwner(BaseModel):
@@ -374,6 +222,136 @@ class EmitFields(BaseModel):
 
 
 NO_FIELDS: Final = EmitFields()
+
+
+def build_write_event(
+    *,
+    table_id: str,
+    namespace: str,
+    author: str | None,
+    version: int | None,
+    operation: str,
+    run_id: str,
+    event_time: str,
+    job_namespace: str,
+    project: str | None = None,
+    catalog_impl: str = "",
+    warehouse_uri: str = "",
+    fields: EmitFields = NO_FIELDS,
+) -> dict[str, Any]:
+    """The OpenLineage event of a catalog write, as wire JSON.
+
+    It is a `DatasetEvent` for a change of the table's definition with no rows and no inputs, else a `RunEvent`.
+
+    `table_id` is the canonical id, such as `alpha$bronze$images`, and `namespace` the catalog's dataset namespace
+    (`lance-namespace://<host><prefix>`), which the inputs are named under too. `run_id` is this event's own id; the run
+    the writer named is `fields.run`, which becomes its parent. The event is of `event_time`, whatever `fields` says.
+    """
+    write = _Write(
+        table_id=table_id,
+        namespace=namespace,
+        author=author,
+        version=version,
+        operation=operation,
+        job_namespace=job_namespace,
+        project=project,
+        catalog_impl=catalog_impl,
+        warehouse_uri=warehouse_uri,
+        fields=fields,
+    )
+    # A `DatasetEvent` has no inputs, and a follower reads writes of rows off runs only.
+    if _is_ddl(operation) and not fields.inputs and not fields.commits_rows:
+        return wire(_as_dataset_event(write, event_time=event_time))
+    output = OutputDataset(
+        namespace=namespace,
+        name=table_id,
+        facets=facet_bag({**_output_facets_of(write), LANCE_FACET: dataset_lance_facet(_PRODUCER, fields.uuids or DatasetUuids())}),
+    )
+    event = RunEvent(
+        event_type="COMPLETE",
+        event_time=event_time,
+        producer=_PRODUCER,
+        schema_url=RUN_EVENT_SCHEMA_URL,
+        run=Run(run_id=run_id, facets=facet_bag(_run_facets_of(write))),
+        # The table is in the job's name, or one job `insert` would have every table as its output.
+        job=Job(namespace=job_namespace, name=f"{operation}.{table_id}"),
+        inputs=[_input_dataset(ref, namespace=namespace) for ref in (fields.inputs or [])],
+        outputs=[output],
+    )
+    return wire(event)
+
+
+class _Write(BaseModel):
+    """The arguments of `build_write_event` that both event shapes read."""
+
+    model_config = ConfigDict(frozen=True)
+
+    table_id: str
+    namespace: str
+    author: str | None
+    version: int | None
+    operation: str
+    job_namespace: str
+    project: str | None
+    catalog_impl: str
+    warehouse_uri: str
+    fields: EmitFields
+
+
+def _run_lance_of(write: _Write, *, uuids: DatasetUuids | None = None) -> SjobodLanceFacet:
+    """The `sjobod_lance` facet of the write.
+
+    `uuids` is given when the facet goes on a dataset. The project is what a notifier finds a project's watchers by. The
+    originator is the person a service wrote for, and grants nothing.
+    """
+    branch, branch_identifier, project, originator = write.fields.branch, write.fields.branch_identifier, write.project, write.fields.originator
+    # A main write names no ref, so a consumer tells a branch write by the ref being there. A project that is not
+    # path-safe is left out: a corrected one could name another tenant, whose watchers would then be told.
+    return lance_facet(
+        _PRODUCER,
+        operation=write.operation,
+        version=write.version,
+        ref=branch or None,
+        branch_identifier=(branch_identifier or None) if branch else None,
+        project=project if project and is_safe_project(project) else None,
+        originator=originator if is_person_subject(originator) else None,
+        uuids=uuids,
+    )
+
+
+def _run_facets_of(write: _Write) -> dict[str, BaseFacet | None]:
+    run, author = write.fields.run, write.author
+    return {
+        LANCE_FACET: _run_lance_of(write),
+        "processing_engine": processing_engine_facet(_PRODUCER, name="lance", version=lance.__version__),
+        "parent": parent_run_facet(_PRODUCER, run_id=str(run.run_id), job_namespace=run.job_namespace, job=run.job) if run is not None else None,
+        AUTHOR_FACET: author_facet(_PRODUCER, author) if author is not None else None,
+    }
+
+
+def _output_facets_of(write: _Write) -> dict[str, BaseFacet | None]:
+    """The facets of the table written, without its `sjobod_lance` facet."""
+    namespace, version, operation, job_namespace = write.namespace, write.version, write.operation, write.job_namespace
+    source_uri, schema_fields, renamed_from = write.fields.source_uri, write.fields.schema_fields, write.fields.renamed_from
+    catalog_impl, warehouse_uri = write.catalog_impl, write.warehouse_uri
+    facets: dict[str, BaseFacet | None] = {}
+    if version is not None:
+        facets["version"] = version_facet(_PRODUCER, version)
+    if source_uri:
+        facets["dataSource"] = datasource_facet(_PRODUCER, source_uri)
+        # An engine that reads the table by its location names it so; the symlink joins that engine's events to this table's.
+        facets[SYMLINKS_FACET] = symlinks_facet(_PRODUCER, location=source_uri)
+    facets["lifecycleStateChange"] = lifecycle_facet(_PRODUCER, operation, renamed_from=(namespace, renamed_from) if renamed_from is not None else None)
+    if schema_fields:
+        facets["schema"] = schema_facet(_PRODUCER, schema_fields)
+    facets["catalog"] = catalog_facet(_PRODUCER, impl=catalog_impl, name=job_namespace, warehouse_uri=warehouse_uri)
+    facets["datasetType"] = table_type_facet(_PRODUCER)
+    return facets
+
+
+#: Reads the project that owns the warehouse with this id. Never derive it from the id: `acme-bronze` may belong to project
+#: `acme` or to project `acme-bronze`, and a wrong guess tells another tenant's watchers.
+type ProjectResolver = Callable[[str], Awaitable[str | None]]
 
 
 def provenance_commit(*, table_id: str, author: str | None, version: int | None, operation: str, fields: EmitFields) -> Commit | None:
@@ -595,7 +573,7 @@ class BaseLineageEmitter:
         try:
             return await self._project_resolver(warehouse_id)
         except Exception as exc:  # noqa: BLE001 — the write has committed and must be answered
-            log.warning("lineage_project_unresolved", extra={"warehouse": warehouse_id, "error": str(exc)[:300]})
+            log.warning("lineage_project_unresolved", extra={"warehouse": warehouse_id, "error": said(exc)})
             return None
 
     async def emit_create(
@@ -625,11 +603,11 @@ class BaseLineageEmitter:
             # `catalog.api.signing_gate` refuses writes while the key is missing, so it was lost during this one. The commit
             # reconcile announces the write once the key is back.
             self._undelivered.withheld("derive")
-            log.warning("lineage_emit_withheld_underived", extra={"operation": operation, "table": table_id, "error": str(exc)})
+            log.warning("lineage_emit_withheld_underived", extra={"operation": operation, "table": table_id, "error": said(exc)})
             return
         except ValidationError as exc:
             self._undelivered.withheld("unbuilt")
-            log.error("lineage_emit_unbuilt", extra={"operation": operation, "table": table_id, "error": str(exc)[:300]}, exc_info=exc)
+            log.error("lineage_emit_unbuilt", extra={"operation": operation, "table": table_id, "error": said(exc)}, exc_info=exc)
             return
         commit = provenance_commit(table_id=table_id, author=author, version=version, operation=operation, fields=fields)
         await self._send(event, operation=operation, table_id=table_id, commit=commit)
@@ -671,19 +649,10 @@ class BaseLineageEmitter:
             run_id=self._run_id(version, operation, fields),
             event_time=fields.event_time or datetime.now(UTC).isoformat(),
             job_namespace=self._job_namespace,
-            source_uri=fields.source_uri,
-            schema_fields=fields.schema_fields,
-            inputs=fields.inputs,
-            run=fields.run,
             project=project,
-            originator=fields.originator,
-            branch=fields.branch,
-            branch_identifier=fields.branch_identifier,
-            commits_rows=fields.commits_rows,
-            uuids=fields.uuids,
-            renamed_from=fields.renamed_from,
             catalog_impl=self._catalog_impl,
             warehouse_uri=self._warehouse_uri,
+            fields=fields,
         )
 
     def _run_id(self, version: int | None, operation: str, fields: EmitFields) -> str:

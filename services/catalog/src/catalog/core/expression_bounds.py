@@ -11,7 +11,8 @@ and the door that opens the table picks by the column's type.
 
 import re
 from collections import Counter
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from decimal import Decimal, InvalidOperation
 from typing import Final
 
 import numpy as np
@@ -32,6 +33,7 @@ __all__ = [
     "lone_literal_or_column",
     "read_tokens",
     "refuse_unbounded_expressions",
+    "share_a_value",
     "unquoted_path",
     "with_columns",
 ]
@@ -334,6 +336,8 @@ _TOKEN = re.compile(
     re.IGNORECASE,
 )
 _NAME_PART = re.compile(_PART)
+_QUOTED_TEXT = re.compile(_TEXT)
+_BARE_NUMBER = re.compile(rf"(?<![\w.@#])\.?{_NUMBER}")
 
 
 class Token(BaseModel):
@@ -388,6 +392,43 @@ def lone_literal_or_column(sql: str) -> LoneOperand | None:
     if match.lastgroup == "text":
         return LoneOperand(text=_text(match[0]))
     return LoneOperand(column=_path(match[0])) if match.lastgroup == "name" else None
+
+
+def share_a_value(one: str, other: str, *, columns: Iterable[str]) -> bool:
+    """Whether two expressions hold the same quoted text, or the same number while both name one of `columns`.
+
+    The case of a text does not count, nor do a pattern's `%` around it. A number says little without its column. Neither
+    expression needs to be one that this module accepts.
+    """
+    if _quoted_texts(one) & _quoted_texts(other):
+        return True
+    names = {_names(path)[-1] for path in columns}
+    return bool(_numbers_beside(names, one) & _numbers_beside(names, other))
+
+
+def _quoted_texts(sql: str) -> set[str]:
+    """The quoted texts of an expression without the empty ones, which say nothing."""
+    texts = {(_text(part[0]) or "").strip("%").casefold() for part in _QUOTED_SQL.finditer(sql)}
+    return texts - {""}
+
+
+def _numbers_beside(names: Collection[str], sql: str) -> set[str | Decimal]:
+    """The numbers of an expression that has one of `names`, none for any other."""
+    unquoted = _QUOTED_TEXT.sub(" ", sql)
+    if not set(names).intersection(_names(unquoted)):
+        return set()
+    return {_number(match[0]) for match in _BARE_NUMBER.finditer(unquoted)}
+
+
+def _names(unquoted: str) -> list[str]:
+    return [part.strip("`").casefold() for part in _NAME_PART.findall(unquoted)]
+
+
+def _number(written: str) -> str | Decimal:
+    try:
+        return Decimal(written)
+    except InvalidOperation:  # it has a suffix or another base, so only the same spelling matches it
+        return written.casefold()
 
 
 def unquoted_path(path: str) -> str:
@@ -549,7 +590,7 @@ class _Reader:
             built = self._call_with_a_lambda(name)
         else:
             arguments = self._bracket()
-            if not arguments:
+            if not arguments and name != "get_field":
                 built = _Size()
             elif name in QUOTED_PREDICATE_CALLS:
                 built = self._call_with_a_quoted_predicate(name, arguments)
@@ -913,24 +954,37 @@ class _ArrowType(BaseModel):
     item_bytes: int | None = 1
 
 
+def _held_types(words: list[str]) -> tuple[list[_ArrowType], int | None]:
+    """Read the types that a type holds, and its length if it has one, to its closing bracket."""
+    held: list[_ArrowType] = []
+    length: int | None = None
+    while words and (word := words.pop()) != ")":
+        if word.isdecimal():
+            length = int(word)
+        elif word != "(" and word not in _PASSED_WORDS and not word.startswith('"'):
+            words.append(word)
+            held.append(_arrow_type(words))
+    return held, length
+
+
+def _skip_arguments(words: list[str]) -> None:
+    """Pass over arguments that do not change a type's width, such as those of ``Timestamp(ns, None)``."""
+    depth = 0
+    while words:
+        depth += {"(": 1, ")": -1}.get(words.pop(), 0)
+        if depth == 0:
+            return
+
+
 def _arrow_type(words: list[str]) -> _ArrowType:
     """Read one type from the front of ``words``, which come last first."""
     name = words.pop() if words else ""
     held: list[_ArrowType] = []
     length: int | None = None
     if name in _LISTS or name in _HOLDERS or name.startswith("FixedSize"):
-        while words and (word := words.pop()) != ")":
-            if word.isdecimal():
-                length = int(word)
-            elif word != "(" and word not in _PASSED_WORDS and not word.startswith('"'):
-                words.append(word)
-                held.append(_arrow_type(words))
+        held, length = _held_types(words)
     elif words and words[-1] == "(":
-        depth = 0
-        while words:
-            depth += {"(": 1, ")": -1}.get(words.pop(), 0)
-            if depth == 0:
-                break
+        _skip_arguments(words)
     width, copies = sum(one.width for one in held), sum(one.copies for one in held)
     if name in _WIDTHS:
         texts = name in _CHARACTERS

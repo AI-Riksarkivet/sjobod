@@ -9,16 +9,12 @@
 		ALWAYS_KEPT,
 		governedBy,
 		keptInWords,
-		policyDraftOf,
-		policyRequestFrom,
 		type EffectivePolicy,
 		type Policy,
-		type PolicyDraft,
 	} from '#lib/policies.ts';
 	import ConfirmWrite from '#lib/ConfirmWrite.svelte';
-	import { formInPanel } from '#lib/settings/open-forms.ts';
-	import { MODIFIERS_ONLY, writeFailed } from '#lib/write-failed.ts';
-	import type { ApiFailure } from '#lib/api/client.ts';
+	import { PolicyForm } from '#lib/policy-form.svelte.ts';
+	import { MODIFIERS_ONLY } from '#lib/write-failed.ts';
 	import { deleteTablePolicy, setTablePolicy } from '../remote/catalog.api';
 	import PolicyBadges from '../PolicyBadges.svelte';
 	import PolicyFields from '../PolicyFields.svelte';
@@ -39,68 +35,25 @@
 		onchanged: () => Promise<void>;
 	} = $props();
 
-	let busy = $state(false);
-	let policyError = $state<string | null>(null);
-	let editing = $state(false);
-	let opened = $state.raw<PolicyDraft>(policyDraftOf(null));
-	let draft = $state<PolicyDraft>(policyDraftOf(null));
-
-	formInPanel({
-		typed: () => editing && JSON.stringify(draft) !== JSON.stringify(opened),
-		busy: () => busy,
+	const form = new PolicyForm({
+		set: (body) => setTablePolicy({ table, policy: body }),
+		remove: () => deleteTablePolicy({ table }),
+		settled: () => onchanged(),
+		act: 'change this table’s policy',
+		rule: MODIFIERS_ONLY,
 	});
-
-	function startEdit(): void {
-		opened = policyDraftOf(policy);
-		draft = policyDraftOf(policy);
-		policyError = null;
-		editing = true;
-	}
-
-	const failed = (failure: ApiFailure): string =>
-		writeFailed(failure, {
-			act: 'change this table’s policy',
-			maybe: 'the policy may have changed',
-			rule: MODIFIERS_ONLY,
-		});
-
-	async function save(): Promise<void> {
-		if (busy) return;
-		busy = true;
-		policyError = null;
-		try {
-			const res = await setTablePolicy({ table, policy: policyRequestFrom(draft, opened) });
-			if (res.ok) {
-				editing = false;
-				await onchanged();
-			} else policyError = failed(res);
-		} finally {
-			busy = false;
-		}
-	}
-
-	/** The policy whose removal is asked about. */
-	let removing = $state.raw<Policy | null>(null);
-
-	async function remove(): Promise<void> {
-		if (busy) return;
-		busy = true;
-		policyError = null;
-		try {
-			const res = await deleteTablePolicy({ table });
-			if (res.ok) await onchanged();
-			else policyError = failed(res);
-		} finally {
-			busy = false;
-		}
-	}
 </script>
 
 <div class="flex flex-col gap-7">
 	<section class="flex flex-col gap-3" aria-labelledby="kept-for">
 		<h3 id="kept-for" class="text-sm">For how long they are kept</h3>
-		{#if editing}
-			<PolicyFields bind:draft {busy} onsave={save} oncancel={() => (editing = false)} />
+		{#if form.editing}
+			<PolicyFields
+				bind:draft={form.draft}
+				busy={form.busy}
+				onsave={form.save}
+				oncancel={form.cancel}
+			/>
 		{:else if policyUnavailable}
 			<Alert.Root variant="warning" size="sm">
 				<Alert.Title>
@@ -119,25 +72,25 @@
 			<div class="flex flex-wrap items-center gap-2">
 				{#if policy}
 					<PolicyBadges {policy} />
-					<Button variant="secondary" size="sm" onclick={startEdit}>Edit</Button>
+					<Button variant="secondary" size="sm" onclick={() => form.edit(policy)}>Edit</Button>
 					<Button
 						variant="destructive"
 						size="sm"
-						disabled={busy}
-						onclick={() => (removing = policy)}
+						disabled={form.busy}
+						onclick={() => (form.removing = policy)}
 					>
 						<Trash2 aria-hidden="true" /> Remove
 					</Button>
 				{:else}
-					<Button variant="secondary" size="sm" onclick={startEdit}
+					<Button variant="secondary" size="sm" onclick={() => form.edit(policy)}
 						>Set a policy for this table</Button
 					>
 				{/if}
 			</div>
 		{/if}
-		{#if policyError}
+		{#if form.error}
 			<Alert.Root live="assertive" variant="destructive" size="sm"
-				><Alert.Title>{policyError}</Alert.Title></Alert.Root
+				><Alert.Title>{form.error}</Alert.Title></Alert.Root
 			>
 		{/if}
 	</section>
@@ -146,11 +99,11 @@
 </div>
 
 <ConfirmWrite
-	bind:about={removing}
+	bind:about={form.removing}
 	title={() => 'Remove this table’s maintenance policy?'}
 	actionLabel={() => 'Remove'}
-	{busy}
-	onconfirm={remove}
+	busy={form.busy}
+	onconfirm={form.remove}
 >
 	The nearest namespace that has a policy then governs the table, else the project’s, else the
 	estate’s defaults. They can delete old versions that this policy keeps.

@@ -51,6 +51,7 @@ from stock_commits import with_message_fields as _with_message_fields
 
 from catalog.core import manifest_bytes, primary_keys
 from catalog.services import commit_attempts, commit_rows, commit_turns, contracts, table_claims
+from catalog.services.commit_rules.judged import StagedVersion
 from catalog.services.managed_versions import MAX_STAGED_MANIFEST_BYTES
 from catalog.services.tables import commits
 from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE, encode_arrow_stream
@@ -135,7 +136,6 @@ def served_on_s3(moto_url: str, monkeypatch: pytest.MonkeyPatch, openfga_store: 
     boto3.client("s3", endpoint_url=moto_url, region_name="us-east-1", aws_access_key_id="test", aws_secret_access_key="test").create_bucket(Bucket=bucket)
     env = {
         "LANCE_REST_ROOT": f"s3://{bucket}",
-        "LANCE_CONTROL_ROOT": f"s3://{bucket}",
         "LANCE_S3_ENDPOINT": moto_url,
         "LANCE_S3_ACCESS_KEY_ID": "test",
         "LANCE_S3_SECRET_ACCESS_KEY": "test",
@@ -160,7 +160,6 @@ def served_through_a_proxy(moto_url: str, catalogs_store: store_requests.Counted
     boto3.client("s3", endpoint_url=moto_url, region_name="us-east-1", aws_access_key_id="test", aws_secret_access_key="test").create_bucket(Bucket=bucket)
     env = {
         "LANCE_REST_ROOT": f"s3://{bucket}",
-        "LANCE_CONTROL_ROOT": f"s3://{bucket}",
         "LANCE_S3_ENDPOINT": catalogs_store.url,
         "LANCE_S3_VENDED_ENDPOINT": moto_url,
         "LANCE_S3_ACCESS_KEY_ID": "test",
@@ -1606,7 +1605,7 @@ def test_what_lands_is_what_was_judged_whatever_the_writer_puts_over_its_staged_
 
     judged_then = managed_versions.discard
 
-    def swap_after_judging(staged: managed_versions.StagedVersion, so: StorageOptions) -> None:
+    def swap_after_judging(staged: StagedVersion, so: StorageOptions) -> None:
         Path(staged.staged_uri.removeprefix("file://")).write_bytes(b"not the manifest that was judged")
         judged_then(staged, so)
 
@@ -1729,7 +1728,7 @@ def test_a_version_landed_past_every_door_under_an_in_flight_commits_transaction
     finalize = managed_versions.finalize
     forged: list[int] = []
 
-    def beaten_to_its_version(table: table_claims.DoorTable, staged: managed_versions.StagedVersion, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — finalize's own arguments and answer
+    def beaten_to_its_version(table: table_claims.DoorTable, staged: StagedVersion, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — finalize's own arguments and answer
         if not forged:
             root = staged.table_location
             planned = lance.fragment.write_fragments(_keyed([9], ["forged"]), root, return_transaction=True, data_storage_version="2.2")

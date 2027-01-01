@@ -30,7 +30,6 @@ __all__ = [
     "dataset_fs",
     "delete_table_object",
     "discard_detached_manifest",
-    "holds_a_version",
     "object_sizes",
     "object_store_path",
     "relative_location",
@@ -70,17 +69,6 @@ def dataset_fs(uri: str, so: StorageOptions) -> tuple[pafs.FileSystem, str]:
         return s3_filesystem(so), decoded_path(uri)
     resolved, path = pafs.FileSystem.from_uri(uri)
     return resolved, path
-
-
-def holds_a_version(location: str, so: StorageOptions) -> bool:
-    """Whether the table at `location` has a committed version. One that has none is only declared.
-
-    Ask here and never the `dir` backend, whose own answer is wrong in two cases (pylance 13): it finds no storage for a
-    table at a nested or non-ASCII path, and it counts a staged manifest that was never committed.
-    """
-    fs, path = dataset_fs(location, so)
-    listed = fs.get_file_info(pafs.FileSelector(f"{path.rstrip('/')}/_versions", allow_not_found=True))
-    return any(info.type == pafs.FileType.File and manifest_names.committed_version(info.base_name) is not None for info in listed)
 
 
 def written_by_create(location: str, so: StorageOptions, attempt: str) -> lance.LanceDataset | None:
@@ -135,7 +123,7 @@ def verify_fragment_data_files(location: str, so: StorageOptions, fragments: lis
 def object_sizes(uris: Sequence[str], *, so: StorageOptions) -> list[int | None]:
     """The size of each object, or `None` for one that is absent."""
     if uris and all(on_s3(uri) for uri in uris):
-        infos = s3_filesystem(so).get_file_info([uri.removeprefix("s3://") for uri in uris])
+        infos = s3_filesystem(so).get_file_info([decoded_path(uri) for uri in uris])
     else:
         infos = [fs.get_file_info(path) for fs, path in (dataset_fs(uri, so) for uri in uris)]
     return _file_sizes(infos)

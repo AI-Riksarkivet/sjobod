@@ -19,7 +19,7 @@ from catalog.api.dependencies import DatabaseDep, ResolverDep
 from catalog.api.security import actor_of
 from catalog.schemas import GRANTABLE, GrantRequest, Member, MemberList
 from catalog.services import project_admins
-from catalog.services.row_holds import GrantedTuple, standing_while_granted
+from catalog.services.row_holds import GrantedTuple, HeldRow, standing_while_granted
 from lakehouse.database import Database
 from lakehouse.governed import fga_ids, fga_reads, fga_writes
 from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
@@ -158,13 +158,13 @@ async def grant_member(
     # Filed before the write, so that a request failing after it still announces the grant.
     told = announcing.grant_announcement(tup, action="grant_added", actor=actor_of(context.token))
     async with announcer.announcing(door="member_grant", target=obj, announcements=[told]) as filing:
-        # The project's row is held while the tuple is written, so the project cannot be deleted in between. If the project
-        # went, only this tuple is taken back, and the check for a last administrator does not apply.
+        # The rows of the project and of a role granted to are held while the tuple is written, so neither is deleted in
+        # between. If one went, only this tuple is taken back, and the check for a last administrator does not apply.
         conferred = True
         granted = GrantedTuple(client=wired, tuple=tup, actor=actor)
         async with (
             declared_grants.recorded_first(database, granted) if declaring else nullcontext(),
-            standing_while_granted(database, kind="project", object_id=project_id, granted=granted),
+            standing_while_granted(database, granted, on=HeldRow(kind="project", id=project_id)),
         ):
             if payload.relation in ADMINISTRATIVE:
                 conferred = await project_admins.confer(wired, tup, actor=actor, origin="grant_api")

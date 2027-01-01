@@ -14,6 +14,7 @@ from tests.postgres_fixtures import OpenedPool
 from lakehouse.storage.options import StorageOptions
 from maintenance.core.config import MaintenanceSettings
 from maintenance.services import reconcile as mod
+from maintenance.services.drift_report import ReconcileReport
 
 
 class _NoBuckets:
@@ -23,20 +24,18 @@ class _NoBuckets:
         return {"Buckets": []}
 
 
-def _run(tmp_path: Path, maintenance: OpenedPool) -> mod.ReconcileReport:
+def _run(tmp_path: Path, maintenance: OpenedPool) -> ReconcileReport:
     settings = MaintenanceSettings(
         s3_bucket="lance-catalog",
         # An empty key would fail in Lance's store client before the injected fault is reached.
         s3_access_key_id="unit",
         s3_secret_access_key=SecretStr("unit"),
     )
-    (tmp_path / "control").mkdir(parents=True, exist_ok=True)
     (tmp_path / "data").mkdir(parents=True, exist_ok=True)
     return maintenance.run(
         mod.reconcile_walking,
         settings,
         None,
-        control_root=f"file://{tmp_path / 'control'}",
         namespace_root=f"file://{tmp_path / 'data'}",
         bucket_client=_NoBuckets(),
     ).report

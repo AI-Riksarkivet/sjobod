@@ -20,9 +20,8 @@ from catalog.services.tables.creation import create_table
 from catalog.services.tables.writes import insert_into_table
 from lakehouse.arrow_ipc import encode_arrow_stream
 from lakehouse.database import Database
-from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
-from tests.door_tables import door_table, judged
+from tests.door_tables import door_table
 
 
 TABLE_ID = ["wh", "keyed"]
@@ -38,7 +37,6 @@ class _Keyed:
 
     def __init__(self, tmp_path: Path, catalog_pool: Database) -> None:
         root = str(tmp_path / "data")
-        control = ControlRoot(control_root=str(tmp_path / "control"), storage_options={})
         self.namespace: LanceNamespace = connect("dir", {"root": root})
         self.namespace.create_namespace(CreateNamespaceRequest(id=TABLE_ID[:-1]))
         create_table(
@@ -48,10 +46,10 @@ class _Keyed:
             table=pa.table({"id": pa.array([1], pa.int64())}),
             root=root,
             mode="create",
-            claims=judged(control, catalog_pool),
+            database=catalog_pool,
             holder="$".join(TABLE_ID),
         )
-        self._table = door_table(self.namespace, control, TABLE_ID, database=catalog_pool)
+        self._table = door_table(self.namespace, TABLE_ID, database=catalog_pool)
         self.opened = self.landed().version
         # Stands for the key's row: every version its attempts planned, shown to each attempt.
         self._planned: set[int] = set()

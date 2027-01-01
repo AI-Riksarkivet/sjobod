@@ -48,11 +48,11 @@ from lakehouse.storage.options import StorageOptions
 from lakehouse.storage.stored_objects import FILE_AUDIT_LOGGER
 from maintenance.core.config import MaintenanceSettings
 from maintenance.services import base_reclaim, purge, table_pass
+from maintenance.services.drift_report import CATEGORIES, ReconcileReport
 from maintenance.services.due import TableIds
 from maintenance.services.expiry import HISTORY_FENCED, DatasetResult
 from maintenance.services.naming import policy_owners, row_at
 from maintenance.services.plan import PlanContext
-from maintenance.services.reconcile import CATEGORIES, ReconcileReport
 from tests import seeding
 from tests.app_state import app_of
 from tests.callers import person
@@ -146,7 +146,6 @@ class _Estate:
                 "s3_access_key_id": "test",
                 "s3_secret_access_key": "test",
                 "s3_bucket": self.bucket,
-                "control_root": self.root,
                 **extra,
             }
         )
@@ -196,7 +195,6 @@ def estate(moto_url: str, monkeypatch: pytest.MonkeyPatch, maintenance_database:
     for name, value in {
         "LANCE_REST_IMPL": "dir",
         "LANCE_REST_ROOT": f"s3://{bucket}",
-        "LANCE_CONTROL_ROOT": f"s3://{bucket}",
         "LANCE_S3_ENDPOINT": moto_url,
         "LANCE_S3_ACCESS_KEY_ID": "test",
         "LANCE_S3_SECRET_ACCESS_KEY": "test",
@@ -263,6 +261,26 @@ def test_the_expiry_pass_reclaims_a_base_file_nothing_references(  # noqa: PLR09
         seeding.end_base_record(catalog_database.url, f"{estate.root}/copy")
         estate.maintained(table, location, now=datetime.now(UTC) + timedelta(days=days))
         assert estate.files(directory) == {**branched, **current}, "the pass left the file though no other record names the directory any more"
+
+
+def test_the_expiry_pass_keeps_a_large_value_with_the_data_file_of_its_row(estate: _Estate) -> None:
+    """Lance writes a value past 64 kB to a file of its own, in a directory named after the data file, and no fragment lists it."""
+    table = f"lance_catalog$db$v{uuid.uuid4().hex[:8]}"
+
+    def _holding(value: bytes) -> pa.Table:
+        return pa.table({"id": pa.array([1], pa.int64()), "image": lance.blob_array([value * 200_000])})
+
+    location = estate.create(table, _holding(b"a"))
+    directory = estate.directory(location)
+    superseded = estate.files(directory)
+    estate.create(table, _holding(b"b"), mode="overwrite")
+    current = {name: size for name, size in estate.files(directory).items() if name not in superseded}
+    assert [sum("/" in name for name in files) for files in (superseded, current)] == [1, 1], f"precondition: each value has a file: {superseded}, {current}"
+
+    result = estate.maintained(table, location, now=datetime.now(UTC) + timedelta(days=8))
+
+    assert (result.error, result.refused, result.base_files_removed, result.base_fragments_holding_deleted_rows) == (None, None, len(superseded), 0), result
+    assert estate.files(directory) == current
 
 
 def test_the_expiry_pass_keeps_the_base_files_of_a_branch_a_recoverable_delete_hides(estate: _Estate) -> None:
@@ -730,7 +748,6 @@ def warehoused(moto_url: str, monkeypatch: pytest.MonkeyPatch, maintenance_datab
     for name, value in {
         "LANCE_REST_IMPL": "dir",
         "LANCE_REST_ROOT": f"s3://{bucket}",
-        "LANCE_CONTROL_ROOT": f"s3://{bucket}",
         "LANCE_S3_ENDPOINT": moto_url,
         "LANCE_S3_ACCESS_KEY_ID": "test",
         "LANCE_S3_SECRET_ACCESS_KEY": "test",
@@ -1263,7 +1280,7 @@ def _an_earlier_purge_stops(warehoused: _Warehoused, table: str) -> None:
         pytest.param(_a_create_stops, False, False, 409, 1, id="a-create"),
         pytest.param(_a_deregister_stops, False, False, 503, 1, id="a-deregister"),
         pytest.param(_a_deregister_stops, True, False, 409, 1, id="a-deregister-and-the-bucket-is-missing"),
-        pytest.param(_a_rename_stops_without_a_name, False, False, 503, 0, id="a-rename-without-a-name"),
+        pytest.param(_a_rename_stops_without_a_name, False, False, 409, 1, id="a-rename-without-a-name"),
         pytest.param(_a_rename_stops_without_a_name, True, False, 409, 0, id="a-rename-and-the-bucket-is-missing"),
         pytest.param(_a_rename_stops_at_a_new_name_whose_namespace_is_lost, False, True, 503, 0, id="a-rename-whose-new-name-stands-in-a-lost-namespace"),
         pytest.param(_a_registration_again_stops, False, False, 503, 1, id="a-registration-again"),

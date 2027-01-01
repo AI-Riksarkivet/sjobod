@@ -7,7 +7,6 @@ import logging
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime, timedelta
 from functools import partial
-from pathlib import Path
 from typing import Any, cast
 from uuid import uuid4
 
@@ -22,10 +21,12 @@ from lakehouse.database import Database
 from lakehouse.events.control_emit import ControlEmitter, NoopControlEmitter
 from maintenance.core.config import MaintenanceSettings
 from maintenance.services import audit
+from maintenance.services.drift_report import ReconcileReport
+from maintenance.services.drift_sources import GrantCensusReader, Sources
 from maintenance.services.purge import TrashPurgeReport
 from maintenance.services.queue import QueueUnavailableError, QueueUnreachableError, TaskQueue
 from maintenance.services.queue_wire import Task
-from maintenance.services.reconcile import GrantCensusReader, Reconciled, ReconcileReport, Sources
+from maintenance.services.reconcile import Reconciled
 from tests import seeding
 
 
@@ -56,7 +57,6 @@ class _Reconciler:
         grants: GrantCensusReader | None = None,
         *,
         database: Database,
-        control_root: str | None = None,
         namespace_root: str | None = None,
         platform_buckets: Iterable[str] | None = None,
         bucket_client: object = None,
@@ -65,7 +65,6 @@ class _Reconciler:
             {
                 "walk": walk,
                 "grants": grants,
-                "control_root": control_root,
                 "bucket_client": bucket_client,
             }
         )
@@ -117,7 +116,7 @@ def test_the_audit_hands_the_reconciler_the_catalogs_grant_census(opened_mainten
     assert (out["total"], out["trash_purge"]["enabled"], out["trash_purge"]["ran"]) == (0, False, False)
     call = reconciler.calls[-1]
     assert call["grants"] is not None, "the scan handed the reconciler no grant census"
-    assert (call["bucket_client"], call["control_root"]) == (None, settings.resolved_control_root)
+    assert call["bucket_client"] is None
 
 
 @pytest.mark.parametrize(
@@ -143,14 +142,12 @@ def test_only_the_daily_scan_walks_storage_and_purges(
     assert purged_on == ([id(reconciler.reports[-1])] if scans_and_purges else [])
 
 
-def test_the_audit_asks_the_catalog_to_finish_every_clones_ending_it_lists(
-    opened_maintenance_pool: OpenedPool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_the_audit_asks_the_catalog_to_finish_every_clones_ending_it_lists(opened_maintenance_pool: OpenedPool, monkeypatch: pytest.MonkeyPatch) -> None:
     """A clone holds a tag on its source table. When the clone ends and the tag could not be released, the catalog keeps a
     record of it, and only the catalog may write the tag. One refusal must not stop the audit."""
     _Reconciler().stand_in(monkeypatch)
     catalog = "http://catalog.test"
-    settings = _settings(catalog_url=catalog).model_copy(update={"control_root": str(tmp_path)})
+    settings = _settings(catalog_url=catalog)
     finished, refused = f"{'a' * 64}/{'c' * 32}", f"{'b' * 64}/{'c' * 32}"
     listed = [{"digest": d, "filing": f, "door": "deregister", "filed_at": _CHECKED_AT} for d, f in (e.split("/") for e in (finished, refused))]
 
@@ -194,7 +191,7 @@ class _HoldingQueue:
 
 
 def test_the_audit_queues_what_neither_a_schedule_nor_the_queue_holds(
-    opened_maintenance_pool: OpenedPool, catalog_database: PostgresDatabase, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    opened_maintenance_pool: OpenedPool, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An announcement may be lost, and with it the task it asked for. The audit finds what has no task and queues one.
 
@@ -203,10 +200,10 @@ def test_the_audit_queues_what_neither_a_schedule_nor_the_queue_holds(
     """
 
     _Reconciler().stand_in(monkeypatch)
-    settings = _settings().model_copy(update={"control_root": str(tmp_path)})
+    settings = _settings()
     names = ("scheduled", "queued", "lost", "trashed", "released", "destroyed")
     # Spelled as `lakehouse.lancekit.base_refs.key_uri` names a table's location from its row.
-    tables = {name: (str(uuid4()), f"file://{tmp_path}/{name}") for name in names}
+    tables = {name: (str(uuid4()), f"s3://lance-catalog/{name}") for name in names}
     for name, (table_uuid, location) in tables.items():
         seeding.put_table(catalog_database.url, table_uuid, name=f"db${name}", location=location)
     trashed_uuid, trashed_at = tables["trashed"]
@@ -244,18 +241,18 @@ def test_the_audit_queues_what_neither_a_schedule_nor_the_queue_holds(
     )
 
 
-def _three_tables_no_task_holds(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, database_url: str) -> MaintenanceSettings:
+def _three_tables_no_task_holds(monkeypatch: pytest.MonkeyPatch, database_url: str) -> MaintenanceSettings:
     _Reconciler().stand_in(monkeypatch)
     for name in ("a", "b", "c"):
-        seeding.put_table(database_url, str(uuid4()), name=f"db${name}", location=f"{tmp_path}/{name}")
-    return _settings(orphan_check_enabled=False).model_copy(update={"control_root": str(tmp_path)})
+        seeding.put_table(database_url, str(uuid4()), name=f"db${name}", location=f"s3://lance-catalog/{name}")
+    return _settings(orphan_check_enabled=False)
 
 
 def test_an_audit_the_bus_stops_answering_says_what_it_left_and_ends(
-    opened_maintenance_pool: OpenedPool, catalog_database: PostgresDatabase, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    opened_maintenance_pool: OpenedPool, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     """A failed audit would run again from the start. So it ends here, and the next hour's audit queues what is left."""
-    settings = _three_tables_no_task_holds(tmp_path, monkeypatch, catalog_database.url)
+    settings = _three_tables_no_task_holds(monkeypatch, catalog_database.url)
     queue = _HoldingQueue({}, takes=1)
 
     with caplog.at_level(logging.WARNING, logger="maintenance.services.audit"):
@@ -269,10 +266,10 @@ def test_an_audit_the_bus_stops_answering_says_what_it_left_and_ends(
 
 
 def test_an_audit_the_bus_refuses_fails_so_its_page_fires(
-    opened_maintenance_pool: OpenedPool, catalog_database: PostgresDatabase, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    opened_maintenance_pool: OpenedPool, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The bus would refuse again in an hour, so somebody must be told. The alert fires on an audit that does not complete."""
-    settings = _three_tables_no_task_holds(tmp_path, monkeypatch, catalog_database.url)
+    settings = _three_tables_no_task_holds(monkeypatch, catalog_database.url)
     queue = _HoldingQueue({}, takes=1, then=QueueUnavailableError)
 
     with pytest.raises(QueueUnavailableError):

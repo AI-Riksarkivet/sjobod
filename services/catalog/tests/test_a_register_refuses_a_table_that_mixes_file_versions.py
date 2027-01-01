@@ -28,19 +28,17 @@ def root(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def catalog(root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+def catalog(root: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     """The catalog app as it boots, rooted on a local directory, with a recoverable drop configured."""
     from catalog.core.config import get_settings
 
     for key, value in {
         "LANCE_REST_IMPL": "dir",
         "LANCE_REST_ROOT": f"file://{root}",
-        "LANCE_CONTROL_ROOT": f"file://{tmp_path / 'control'}",
         "LANCE_TRASH_GRACE_DAYS": "1",
         "LANCE_CONTROL_EMIT_ENABLED": "false",
         "LANCE_S3_ACCESS_KEY_ID": "x",
         "LANCE_S3_SECRET_ACCESS_KEY": "x",
-        "LANCE_S3_ENDPOINT_URL": "http://127.0.0.1:9",
     }.items():
         monkeypatch.setenv(key, value)
     get_settings.cache_clear()
@@ -290,19 +288,19 @@ class TestThePublicDoor:
 
     def test_a_refusal_whose_detach_fails_is_a_503_not_a_clean_400(self, catalog: TestClient, root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         """A 400 says nothing was attached, and here the dataset still is."""
-        from catalog.api.v1.endpoints import tables
+        from catalog.api.v1.endpoints import table_register
 
         _create_namespace(catalog, "lance_catalog$db")
         _write(root / "t", [1, 2], version="2.1")
         _mix(root / "t")
-        call = tables.native.call
+        call = table_register.native.call
 
         def _no_detach(ns: Any, method: str, *args: object) -> Any:
             if method == "deregister_table":
                 raise RuntimeError("store unavailable")
             return call(ns, method, *args)
 
-        monkeypatch.setattr(tables.native, "call", _no_detach)
+        monkeypatch.setattr(table_register.native, "call", _no_detach)
 
         resp = catalog.post("/v1/table/lance_catalog$db$t/register", json={"location": "t"})
 

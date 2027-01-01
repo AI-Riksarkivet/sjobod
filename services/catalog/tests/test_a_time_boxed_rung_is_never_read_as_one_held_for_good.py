@@ -68,17 +68,30 @@ def test_a_holder_of_a_boxed_rung_never_gives_it_to_herself_for_good(estate: Any
 
 
 @pytest.mark.parametrize("door", ["tuples", "simulate"])
-@pytest.mark.parametrize(("parameter", "unreadable"), [("grant_time", "yesterday"), ("grant_duration", "1d")])
-def test_a_box_openfga_cannot_read_is_the_callers_mistake(estate: Any, door: str, parameter: str, unreadable: str) -> None:  # noqa: ANN401
-    """The answer names the parameter OpenFGA could not read, leaves out its value, and asks for no retry."""
+@pytest.mark.parametrize(
+    ("parameter", "unreadable"),
+    [
+        ("grant_duration", "1d"),
+        ("grant_time", "2026-01-01T00:00:00"),
+        # OpenFGA reads these three, and the catalog could not list the grant.
+        ("grant_time", "2026-01-01T1:00:00Z"),
+        ("grant_time", "2026-01-01T00:00:00+24:00"),
+        ("grant_time", "0000-01-01T00:00:00Z"),
+    ],
+)
+def test_a_box_that_cannot_be_read_is_the_callers_mistake(estate: Any, door: str, parameter: str, unreadable: str) -> None:  # noqa: ANN401
+    """The answer names the parameter that could not be read, leaves out its value, and asks for no retry. A delete is not refused
+    for it, so one that is stored can be taken away."""
     window = {"grant_time": "2026-01-01T00:00:00Z", "grant_duration": "1h"} | {parameter: unreadable}
     boxed = {"user": "dex~dave", "relation": "writer", "object": ESTATE, "condition": {"name": "non_expired_grant", "context": window}}
     asked = {"tuples": boxed, "simulate": {"user": "dex~dave", "relation": "writer", "object": ESTATE, "hypothetical": [boxed]}}
     before = estate.store.tuples()
 
     answer = estate.client.post(f"/management/v1/access/{door}", json=asked[door], headers=estate.bearer("root"))
+    deleted = estate.client.request("DELETE", "/management/v1/access/tuples", json=boxed, headers=estate.bearer("root"))
 
     assert (answer.status_code, answer.json()["code"], "retry-after" in answer.headers) == (400, 13, False), answer.text
+    assert deleted.status_code == 200, deleted.text
     assert [name for name in ("grant_time", "grant_duration", unreadable) if name in answer.json()["detail"]] == [parameter]
     assert estate.store.tuples() == before
 

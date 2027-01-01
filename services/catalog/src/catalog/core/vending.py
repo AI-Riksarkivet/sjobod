@@ -24,7 +24,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from catalog.core.base_judge import BaseJudge, require_sanctioned_bases
 from catalog.core.namespace import open_location
-from catalog.core.table_objects import holds_a_version
 from lakehouse.governed.machine_identity import IdentityTokenUnavailableError
 from lakehouse.lancekit.base_refs import decoded_path, location_within, names_a_location, normalise
 from lakehouse.lancekit.branch_layout import BRANCH_CONTAINER, BRANCH_FILE_DIRS
@@ -33,6 +32,7 @@ from lakehouse.lancekit.table_layout import BRANCH_STAGING_GLOB, FINAL_MANIFEST_
 from lakehouse.naming import PLATFORM_PREFIX
 from lakehouse.problems.ns_errors import ProblemExtensions
 from lakehouse.problems.outage import store_refusal
+from lakehouse.process.log_handler import said
 from lakehouse.records.base_registry import BaseJudgement, BaseRole, BaseStanding
 from lakehouse.storage import store_session
 from lakehouse.storage.credential import S3KeyPair
@@ -41,6 +41,7 @@ from lakehouse.storage.objectfs import lance_storage_options, same_store_uri
 from lakehouse.storage.options import StorageOptions
 from lakehouse.storage.outage import reads_as_store_outage
 from lakehouse.storage.store_session import IssuedSession, WebIdentity
+from lakehouse.table_paths import holds_a_version
 
 
 if TYPE_CHECKING:
@@ -538,7 +539,7 @@ def _open_vended_main(location: str, storage_options: StorageOptions) -> lance.L
         raise store_refusal(exc, reading="listing the table's committed versions", so=_VENDED_NOTHING) from exc
     if declared:
         return None
-    log.warning("vend_open_failed", extra={"location": location, "error": str(failed)[:300]})
+    log.warning("vend_open_failed", extra={"location": location, "error": said(failed)})
     raise store_refusal(failed, reading="opening the table's committed version", so=_VENDED_NOTHING) from failed
 
 
@@ -552,7 +553,7 @@ def _open_vended_branch(main: lance.LanceDataset, branch: str, *, location: str)
     try:
         return main.checkout_version((branch, None))
     except (ValueError, OSError) as exc:
-        log.warning("vend_open_failed", extra={"location": location, "branch": branch, "error": str(exc)[:300]})
+        log.warning("vend_open_failed", extra={"location": location, "branch": branch, "error": said(exc)})
         raise store_refusal(exc, reading="opening the branch", so=_VENDED_NOTHING) from exc
 
 

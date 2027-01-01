@@ -11,9 +11,8 @@ from lance_namespace import CreateNamespaceRequest, InvalidInputError, connect
 from catalog.core.vending import unsanctioned_bases
 from catalog.services.tables import creation
 from lakehouse.database import Database
-from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
-from tests.door_tables import door_table, judged
+from tests.door_tables import door_table
 
 
 def _table() -> pa.Table:
@@ -43,13 +42,12 @@ def test_a_create_registers_its_bases_and_writes_its_data_only_to_its_own_direct
     """
     ns = connect("dir", {"root": str(tmp_path / "data")})
     ns.create_namespace(CreateNamespaceRequest(id=["db"]))
-    control = ControlRoot(control_root=str(tmp_path / "control"))
     media = str(tmp_path / "media")
     approved = [str(tmp_path / "b1"), str(tmp_path / "b2" / "data")]
     create = partial(creation.create_table, ns, StorageOptions(), ["db", "t"], root=str(tmp_path / "data"), data_bases=approved, holder="db$t")
     rows = pa.table({"id": pa.array(range(_TWO_FILES), pa.int64())})
 
-    location = create(table=rows, mode="create", external_blob_bases=[media], claims=judged(control, catalog_pool)).response.location
+    location = create(table=rows, mode="create", external_blob_bases=[media], database=catalog_pool).response.location
 
     created = lance.dataset(location)
     registered = _registered(created)
@@ -60,7 +58,7 @@ def test_a_create_registers_its_bases_and_writes_its_data_only_to_its_own_direct
     assert (created.data_storage_version, created.has_stable_row_ids) == ("2.2", True)
 
     stamp = {"sjobod.author": "alice", "sjobod.operation": "overwrite_table"}
-    create(table=_table(), mode="overwrite", overwriting=door_table(ns, control, ["db", "t"], database=catalog_pool), transaction_properties=stamp)
+    create(table=_table(), mode="overwrite", overwriting=door_table(ns, ["db", "t"], database=catalog_pool), transaction_properties=stamp)
 
     overwritten = lance.dataset(location)
     assert _registered(overwritten) == registered, "an overwrite registered a base"

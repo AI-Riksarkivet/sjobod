@@ -207,7 +207,7 @@ client `maintenance.services.credentials`), each asking `can_reclaim_trash` on t
   claiming the row for the release in one statement (`trashing.claim_release`), announces a catalog-signed
   `grant_revoked` per person and stamps the row (`trashing.confirm_release`);
 - `POST .../credentials` vends a released table record's bytes session (`vending.ReclaimScope`: list and delete over
-  its location in both spellings and its data directories, nothing on the control root, a whole-bucket place refused,
+  its location in both spellings and its data directories and nothing else, a whole-bucket place refused,
   and none while a registered clone's tag stands on the table, `trash_reclaim.clone_refusal`, ADR 0198 §1);
 - `DELETE ...` ends a released object once its place holds nothing (`catalog.services.object_endings.end_trashed`: its
   policy and contract, the records it holds under its uuid, its base record and with it a clone's tags, then its row,
@@ -255,8 +255,8 @@ warehouse delete resolve each listed table's name again (`table_claims.still_lis
 delete owes `deregister`, a namespace cascade marks it dropped) before its `__manifest` row goes, so a rename landed
 inside a table's removal answers 409 itself.
 
-A listed table whose name names nothing by then left since the listing (a drop of its own, or a rename that carried it
-out alive): the cascade skips it and ends, announces and tracks only what it removed itself; one whose name another
+A listed table whose name names nothing by then left since the listing (a drop of its own or a deregister; a rename is refused
+while the drop or the delete goes on): the cascade skips it and ends, announces and tracks only what it removed itself; one whose name another
 table took answers the cascade 409. The destroying cascade and the warehouse delete resolve each name as its turn
 comes; the recoverable cascade resolves every name before its first write (concurrently), so a table that changed
 since answers it 409 at that table's turn.
@@ -294,6 +294,23 @@ before the timer settled the table; pinned by
 `test_a_rename_into_another_namespace_needs_grant_authority_and_moves_the_parent_edge_whole.py::test_a_cascade_fences_its_namespace_before_it_lists_and_a_refused_cascade_lowers_its_fence`
 and `::test_what_arrives_while_an_empty_namespace_is_dropped_is_refused_and_leaves_nothing`).
 
+A rename that starts beneath a fenced namespace is refused 409 code 14 before it moves anything: undone, it would have to
+register its old name in a namespace that may be gone. `table_claims.mark` looks for the fence in the transaction that
+marks the rename (`above`, through `namespace_fences.keep_out_drops`), and `raise_fence` in turn refuses while a table
+beneath the namespace owes a rename (`table_rows.renaming_beneath`), since that table may have neither of its names in the
+index and a drop would miss it. Pinned by the same file's
+`::test_a_namespace_is_not_dropped_while_a_table_in_it_is_between_its_names` and
+`::test_a_cascade_removes_each_listed_table_under_its_fence_and_none_that_left`.
+
+A warehouse's delete raises no fence, and its mark on the warehouse's row works the same way with a rename: the
+transaction that marks the rename holds that row and refuses one that is being deleted
+(`namespace_fences.keep_out_a_warehouse_delete`), and the delete's own mark waits for it and is not set while a table in
+the warehouse owes a rename younger than the lease (`warehouse_delete._start_delete`). An older one is a stopped
+request's: `warehouse_removal.lost_tables` finds its table and the delete ends it. Pinned by
+`tests/integration/test_a_warehouse_cascade_revokes_a_grant_only_once_its_object_is_gone.py::test_a_warehouse_is_not_deleted_while_a_table_in_it_is_between_its_names`,
+`::test_a_table_left_without_a_name_ends_with_its_warehouse` and
+`::test_a_warehouse_delete_refuses_every_rename_beneath_it_and_ends_each_table_it_listed`.
+
 ## A refusal part-way through a cascade
 
 A refusal part-way through a cascade leaves the tables and namespaces already removed as the walk listed them (each
@@ -305,8 +322,7 @@ it removed is announced, and so is the root's drop, under this door, though anot
 
 Anything making a DESTRUCTIVE decision reads strictly, and only enumeration reads tolerantly. The trash is rows of the
 catalog's database, shaped by its columns and checks (revision 0012), so no trashed object is unreadable, and a read
-the database does not answer raises (503 code 17) and decides nothing. A record on the control root you cannot read
-may be the one the decision is about.
+the database does not answer raises (503 code 17) and decides nothing.
 
 Every such refusal tells an outage from a record (`lakehouse.problems.outage.store_refusal`): a store that did not
 answer is 503 code 17, which a retry may clear; a record that is there and cannot be read as one is 500 code 18, which

@@ -10,8 +10,10 @@ from openfga_sdk.client import OpenFgaClient
 from unfiled_announcer import unfiled
 
 from catalog.api.authz.context import AuthzContext
-from catalog.api.v1.endpoints import access
+from catalog.api.v1.endpoints import access, access_grants
 from catalog.services.owed_control import NoControl
+from lakehouse.database import Database
+from lakehouse.governed import fga_reads, fga_writes
 from lakehouse.governed.audit import AUDIT_LOGGER, AuditOutcome
 from lakehouse.naming import UUID_PROPERTY
 from lakehouse.problems.ns_errors import status_for
@@ -28,37 +30,39 @@ def _run(
     fga_type: str = "table",
     ident: str = "db1$users",
     outage: bool = False,
-) -> tuple[access.AccessGrantResponse, list[Any]]:
+) -> tuple[access_grants.AccessGrantResponse, list[Any]]:
     captured: list[Any] = []
 
     # The grant path reads a `role:` grantee's tenant to refuse a cross-tenant grant; an empty answer is an estate-wide role.
     async def fake_read(_client: object, _obj: str) -> list[object]:
         return []
 
-    monkeypatch.setattr(access.fga_reads, "read_object_tuples", fake_read)
+    monkeypatch.setattr(fga_reads, "read_object_tuples", fake_read)
 
     async def fake_write(_client: object, tuples: list[object], **_kw: object) -> None:
         if outage:
             raise ServiceUnavailableError("fga down")
         captured.extend(tuples)
 
-    monkeypatch.setattr(access.fga_writes, "write_tuples", fake_write)
+    monkeypatch.setattr(fga_writes, "write_tuples", fake_write)
 
     # The door asks whether the store holds the tuple before it writes; the store here holds nothing.
     async def fake_held(_granted: object) -> bool:
         return False
 
-    monkeypatch.setattr(access.GrantedTuple, "held", fake_held)
+    monkeypatch.setattr(access_grants.GrantedTuple, "held", fake_held)
     client = cast(OpenFgaClient, object())
     settings = governed_settings()
     token = person("alice")
-    body = access.AccessGrantRequest(user=user, relation=relation)
+    body = access_grants.AccessGrantRequest(user=user, relation=relation)
     resp = asyncio.run(
-        access._grant_access(
+        access_grants._grant_access(
             AuthzContext(client=client, settings=settings, token=token),
             announcer=unfiled(NoControl()),
             resolver=NamedResolver(),
-            target=access._AccessTarget(fga_type=fga_type, id=ident, body=body),
+            # A grant on a table to a person names nothing whose row it holds.
+            database=cast(Database, object()),
+            target=access_grants._AccessTarget(fga_type=fga_type, id=ident, body=body),
         )
     )
     return resp, captured

@@ -35,6 +35,7 @@ from lakehouse.maintenance_doors import (
     TrashRefusalResponse,
     TrashReleaseResponse,
 )
+from lakehouse.process.log_handler import said
 from lakehouse.records.trash import TrashKind
 from lakehouse.storage.options import StorageOptions
 
@@ -629,7 +630,7 @@ def _answered(settings: MaintenanceCatalogDoor, door: Door) -> httpx.Response:
             timeout=httpx.Timeout(door.wait_s, connect=_CONNECT_SECONDS),
         )
     except httpx.HTTPError as exc:
-        raise VendUndecided(f"the catalog's door could not be asked for {door.answer} for {door.asked_for}: {exc}") from exc
+        raise VendUndecided(f"the catalog's door could not be asked for {door.answer} for {door.asked_for}: {said(exc)}") from exc
     if (refusal := _refusal_of(response, door, identity=settings.catalog_service_identity)) is not None:
         raise refusal
     return response

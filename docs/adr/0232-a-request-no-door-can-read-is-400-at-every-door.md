@@ -1,6 +1,7 @@
 # 0232. A request no door can read is 400 at every door (2026-12-06)
 
-**Status:** accepted. Amends [ADR 0226](0226-every-lakehouse-door-answers-the-specs-error-response.md) §7.
+**Status:** accepted. Amends [ADR 0226](0226-every-lakehouse-door-answers-the-specs-error-response.md) §7. Extended to the body by
+[ADR 0243](0243-a-body-field-a-door-does-not-define-is-refused.md).
 
 ## Context
 

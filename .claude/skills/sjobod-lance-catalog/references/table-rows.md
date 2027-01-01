@@ -238,12 +238,13 @@ pylance 12.0.0: a mixed table, an absent location and a nested path are all acce
 
 BEFORE anything is attached, `require_registrable_location` refuses an absolute location; one whose spelling is not
 the place the store opens, by the base judge's own rule (`base_refs.names_a_location`, each segment percent-decoded
-once: one that decodes to empty, `.` or `..`, holds a control character or a `?`, or gains a `/` or `\` from the
-decode — pylance drops the tab from `x/.\t./<victim>` and opens the victim, and the store keeps a `?` under a
-re-encoded name; every judge asks the same rule); a segment holding IAM policy syntax once decoded
+once: one that decodes to empty, `.` or `..`, holds a control character, a `?` or a `#`, or gains a `/` or `\` from
+the decode, and a last one that ends with a space — pylance drops the tab from `x/.\t./<victim>` and opens the victim,
+drops a `#` with what follows and a space at the end, and the store keeps a `?` under a re-encoded name; every judge
+asks the same rule); a segment holding IAM policy syntax once decoded
 (`vending.IAM_POLICY_SYNTAX`: `*` and `?`, which IAM reads as wildcards, and `${`, a policy variable, in every policy
-a credential for the table is scoped by); a segment beginning with `_` once decoded; one equal to or containing the
-control root; and one overlapping a configured base. Any other `%` is a name: `describe_table` answers a registered
+a credential for the table is scoped by); a segment beginning with `_` once decoded; and one
+overlapping a configured base. Any other `%` is a name: `describe_table` answers a registered
 location's non-ASCII characters percent-encoded (`räksmörgås` -> `r%C3%A4ksm%C3%B6rg%C3%A5s`), so a rule refusing
 every `%` would strand those tables.
 

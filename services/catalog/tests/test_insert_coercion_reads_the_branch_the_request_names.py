@@ -15,9 +15,8 @@ from catalog.services.tables.creation import create_table
 from catalog.services.tables.writes import insert_into_table
 from lakehouse.arrow_ipc import encode_arrow_stream
 from lakehouse.database import Database
-from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
-from tests.door_tables import BODY_LIMIT, door_table, judged
+from tests.door_tables import BODY_LIMIT, door_table
 
 
 TABLE_ID = ["db", "rows"]
@@ -40,7 +39,7 @@ def ns(tmp_path: Path, catalog_pool: Database):  # noqa: ANN201 — LanceNamespa
         table=pa.table({"id": pa.array([1], pa.int64()), "s": pa.array(["a"])}, schema=MAIN_SCHEMA),
         root=str(tmp_path / "data"),
         mode="create",
-        claims=judged(ControlRoot(control_root=str(tmp_path / "control"), storage_options={}), catalog_pool),
+        database=catalog_pool,
         holder="$".join(TABLE_ID),
     )
     dataset = open_by_name(namespace, StorageOptions(), TABLE_ID)
@@ -51,9 +50,9 @@ def ns(tmp_path: Path, catalog_pool: Database):  # noqa: ANN201 — LanceNamespa
 
 
 @pytest.fixture
-def table(ns, tmp_path: Path, catalog_pool: Database) -> DoorTable:  # noqa: ANN001
+def table(ns, catalog_pool: Database) -> DoorTable:  # noqa: ANN001
     """The table as a door acts on it, resolved on `ns`."""
-    return door_table(ns, ControlRoot(control_root=str(tmp_path / "control")), TABLE_ID, database=catalog_pool)
+    return door_table(ns, TABLE_ID, database=catalog_pool)
 
 
 def test_a_branch_insert_lands_the_branch_only_column(ns, table: DoorTable) -> None:  # noqa: ANN001

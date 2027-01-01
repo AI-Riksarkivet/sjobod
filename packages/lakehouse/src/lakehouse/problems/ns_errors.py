@@ -197,9 +197,14 @@ _STATUS_CODE_FALLBACK: Final[frozendict[int, ErrorCode]] = frozendict(
 )
 
 
+def _said(failure: BaseException) -> str:
+    """`failure` for a log line, led by its type: a timeout has no text. The import contracts keep `log_handler.said` out."""
+    return f"{type(failure).__name__}: {failure}"[:300]
+
+
 def store_unavailable(exc: BaseException, scope: Scope, *, log: logging.Logger) -> JSONResponse:
     """Log and answer a request the object store did not answer: 503 with a `Retry-After`."""
-    log.warning("object_store_unavailable", extra={"method": scope.get("method"), "path": scope.get("path"), "error": str(exc)[:300]})
+    log.warning("object_store_unavailable", extra={"method": scope.get("method"), "path": scope.get("path"), "error": _said(exc)})
     return problem_response(ErrorCode.SERVICE_UNAVAILABLE, status=503, title="ServiceUnavailable", detail="Service Unavailable", headers=_RETRY)
 
 
@@ -209,7 +214,7 @@ def store_full(exc: BaseException, scope: Scope, *, log: logging.Logger) -> JSON
     It has no `Retry-After`: only removed bytes or a raised quota clear it. The spec has no code for it, so it carries 17,
     service unavailable, the nearest.
     """
-    log.warning("object_store_full", extra={"method": scope.get("method"), "path": scope.get("path"), "error": str(exc)[:300]})
+    log.warning("object_store_full", extra={"method": scope.get("method"), "path": scope.get("path"), "error": _said(exc)})
     return problem_response(
         ErrorCode.SERVICE_UNAVAILABLE,
         status=507,
@@ -239,9 +244,9 @@ def install_problem_handlers(app: FastAPI, log: logging.Logger) -> None:
         if status == status_for(ErrorCode.UNSUPPORTED):
             log.info("unsupported_operation", extra={"method": request.method, "path": request.scope["path"], "status": status})
         elif status == status_for(ErrorCode.SERVICE_UNAVAILABLE) and reads_as_store_outage(exc):
-            log.warning("object_store_unavailable", extra={"method": request.method, "path": request.scope["path"], "error": str(exc)[:300]})
+            log.warning("object_store_unavailable", extra={"method": request.method, "path": request.scope["path"], "error": _said(exc)})
         elif isinstance(exc, DatabaseUnansweredError):
-            log.warning("database_unavailable", extra={"method": request.method, "path": request.scope["path"], "error": str(exc.__cause__ or exc)[:300]})
+            log.warning("database_unavailable", extra={"method": request.method, "path": request.scope["path"], "error": _said(exc.__cause__ or exc)})
         elif status >= 500:
             log.error("domain_error", extra={"method": request.method, "path": request.scope["path"], "status": status}, exc_info=exc)
         return error_response(exc)

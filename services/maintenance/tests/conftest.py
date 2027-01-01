@@ -57,9 +57,7 @@ def catalog(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestCli
 
 
 @pytest.fixture
-def maintain_one(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, maintenance_database: Database, catalog_database: PostgresDatabase
-) -> Callable[..., DatasetResult]:
+def maintain_one(monkeypatch: pytest.MonkeyPatch, maintenance_database: Database, catalog_database: PostgresDatabase) -> Callable[..., DatasetResult]:
     """Runs one dataset's pass, `table_pass.maintain_dataset`, outside a task.
 
     `plan` stands in for the plan the table's policy gives, and `table_id` is the table the dataset is maintained as.
@@ -71,7 +69,6 @@ def maintain_one(
         if plan is not None:
             monkeypatch.setattr(table_pass, "resolve_plan", lambda *_a, **_k: plan.model_copy())
         now = datetime.now(UTC)
-        settings = settings.model_copy(update={"control_root": str(tmp_path / "control")})
         segments = table_id.split(CATALOG_DELIMITER)
         if seeding.table_at(catalog_database.url, normalise(uri)) is None:
             seeding.put_table(catalog_database.url, str(uuid4()), name=table_id, location=normalise(uri))

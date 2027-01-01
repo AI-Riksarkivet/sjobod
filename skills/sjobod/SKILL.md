@@ -107,6 +107,7 @@ pylance, as above, is not checked. So write one whole expression, put `a IS DIST
 never `nvl` or `ifnull`, test one column against one list of values, compare a decimal or float32 column with a
 fraction only as `price = 8.55` and never inside a function, compare a computed decimal with
 `CAST('8.55' AS DECIMAL(10, 2))`, use `trunc(price)` or a range in place of `CAST(price AS INT)`,
+cast to a type alone, without a length or a `FORMAT` (`date_part('year', ts) = 2024`),
 and compare a time column in another zone than UTC only as `ny < TIMESTAMP '2024-01-01 00:00:00'`.
 
 ## Create a table, with the run that made it

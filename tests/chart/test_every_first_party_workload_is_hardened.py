@@ -83,17 +83,6 @@ def _missing(pod: dict, container: dict) -> list[str]:
     return [key for key in BASELINE if not (key in effective and HOLDS[key](effective[key]))]
 
 
-#: The baseline keys a container may lack, by `Kind/workload/container` and slot. A container is listed only for what its
-#: image cannot run under, so the list shrinks and never grows.
-_UNHARDENED_TODAY: Final[frozendict[str, dict[str, tuple[str, ...]]]] = frozendict(
-    {
-        # Run as any uid but root, the nats CLI of nats-box 0.20.2 fails with `could not load schema`.
-        "Job/nats-stream/nats": {"containers": ("runAsNonRoot",)},
-        "Job/nats-stream-retire/nats": {"containers": ("runAsNonRoot",)},
-    }
-)
-
-
 def _key(kind: str, name: str, container: str) -> str:
     """`Kind/workload/container`, without the release prefix and the revision suffix."""
     name = name.removeprefix("sjobod-")
@@ -101,24 +90,14 @@ def _key(kind: str, name: str, container: str) -> str:
 
 
 @pytest.mark.parametrize("slot", SLOTS)
-def test_no_new_first_party_container_renders_without_the_baseline(slot: str) -> None:
-    tag = "init" if slot == "initContainers" else "containers"
-    unexpected: dict[str, list[str]] = {}
-    for kind, name, pod in _first_party_workloads():
-        for container in pod.get(slot) or []:
-            missing = _missing(pod, container)
-            if not missing:
-                continue
-            key = _key(kind, name, container["name"])
-            allowed = _UNHARDENED_TODAY.get(key, {}).get(tag, ())
-            surprising = [m for m in missing if m not in allowed]
-            if surprising:
-                unexpected[key] = surprising
-
-    assert not unexpected, (
-        f"NEW first-party {slot} rendering without the baseline: {unexpected}. "
-        "Harden it, or argue for it by name in `_UNHARDENED_TODAY` — the list only shrinks."
-    )
+def test_every_first_party_container_holds_the_baseline(slot: str) -> None:
+    unhardened = {
+        _key(kind, name, container["name"]): missing
+        for kind, name, pod in _first_party_workloads()
+        for container in pod.get(slot) or []
+        if (missing := _missing(pod, container))
+    }
+    assert not unhardened, f"first-party {slot} rendering without the baseline: {unhardened}"
 
 
 @pytest.mark.parametrize("fixture", FIXTURES)

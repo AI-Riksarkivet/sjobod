@@ -37,7 +37,6 @@ from catalog.services.table_claims import DoorTable
 from catalog.services.tables.creation import create_table
 from catalog.services.tables.refs import create_branch, create_tag, delete_branch, delete_tag, get_tag_version, list_branches, list_tags, update_tag
 from lakehouse.database import Database
-from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
 from tests import seeding
 from tests.door_tables import door_table, held_and_resolved
@@ -77,11 +76,10 @@ def ns(tmp_path: Path):  # noqa: ANN201 — LanceNamespace is runtime-only
 
 
 @pytest.fixture
-def table(ns, tmp_path: Path, catalog_pool: Database, postgres_database: PostgresDatabase) -> DoorTable:  # noqa: ANN001
+def table(ns, catalog_pool: Database, postgres_database: PostgresDatabase) -> DoorTable:  # noqa: ANN001
     """The table as a door acts on it, resolved on `ns`, with its row in the database."""
-    control = ControlRoot(control_root=str(tmp_path / "control"))
     held_and_resolved(ns, catalog_pool, postgres_database.url, TABLE_ID)
-    return door_table(ns, control, TABLE_ID, database=catalog_pool)
+    return door_table(ns, TABLE_ID, database=catalog_pool)
 
 
 @pytest.mark.parametrize("tag", [pytest.param(ABSENT, id="absent"), pytest.param(TOO_LONG_FOR_A_KEY_SEGMENT, id="no-ref-file-can-name-it")])
@@ -164,7 +162,7 @@ def test_a_branch_no_key_can_name_mints_branch_not_found(moto_url: str) -> None:
     location = f"s3://{bucket}/rows"
     lance.write_dataset(_table([1]), location, storage_options=so.in_clear())
 
-    with pytest.raises(TableBranchNotFoundError):
+    with pytest.raises(TableBranchNotFoundError, match=r"table db\$rows "):
         open_resolved_dataset_unchecked(location, so, TABLE_ID, branch="a" * 70_000)
 
 

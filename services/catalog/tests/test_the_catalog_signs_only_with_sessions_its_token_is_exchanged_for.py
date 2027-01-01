@@ -112,7 +112,6 @@ def sessions(store_clock: None, encryption: None, two_stores: Any, tmp_path: Pat
     for key, value in {
         "LANCE_REST_IMPL": "dir",
         "LANCE_REST_ROOT": f"s3://{two_stores.estate_bucket}",
-        "LANCE_CONTROL_ROOT": f"s3://{two_stores.estate_bucket}",
         "LANCE_S3_ENDPOINT": two_stores.url,
         "LANCE_S3_WEB_IDENTITY_TOKEN_FILE": str(token),
         "LANCE_S3_STS_ENDPOINT": two_stores.url,

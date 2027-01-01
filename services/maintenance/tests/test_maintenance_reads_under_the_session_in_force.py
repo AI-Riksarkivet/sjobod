@@ -105,7 +105,7 @@ async def test_the_drift_report_lists_the_stores_buckets_under_the_services_sess
         try:
             # Runs on a thread of its own, so that this loop can go on renewing the session.
             def reconciled() -> Reconciled:
-                return opened_maintenance_pool.run(reconcile, settings, control_root=f"s3://{store.swept}", namespace_root=f"s3://{store.swept}")
+                return opened_maintenance_pool.run(reconcile, settings, namespace_root=f"s3://{store.swept}")
 
             report = (await asyncio.to_thread(reconciled)).report
         finally:

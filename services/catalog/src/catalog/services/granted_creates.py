@@ -14,6 +14,7 @@ from catalog.services.events_owed import OwedEvent
 from catalog.services.row_locks import hold_key, waiting_at_most
 from lakehouse.database import Database
 from lakehouse.problems.ns_errors import CommitOutcomeUnknownError
+from lakehouse.process.log_handler import said
 
 
 log = logging.getLogger(__name__)
@@ -107,4 +108,4 @@ async def _take_back_unless_made(
 
 
 def _log_not_taken_back(key: str, exc: Exception) -> None:
-    log.warning("seed_not_taken_back", extra={"object": key, "error": str(exc)[:300]})
+    log.warning("seed_not_taken_back", extra={"object": key, "error": said(exc)})

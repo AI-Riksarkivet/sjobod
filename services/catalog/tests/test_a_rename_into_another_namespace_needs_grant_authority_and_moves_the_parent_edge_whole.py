@@ -804,37 +804,35 @@ def _once_it_has_listed_its_tables(scene: _Scene, rival: Callable[[], object]) -
     scene.monkeypatch.setattr(trash_doors, "drop_grace_days", _after_the_rival)
 
 
-class _Rival(NamedTuple):
-    """What another request does to a table a cascade listed, while the cascade runs."""
-
-    #: Act on `open$<name>` and answer what the door said: its refusal, else its last step's answer.
-    act: Callable[[Any, str], tuple[int, int | None]]
-    #: The namespace a table it acted on is named in afterwards.
-    leaves_it_in: str
+type _Rival = Callable[[Any, str], tuple[int, int | None]]
 
 
-def _rename_into_managed(estate: Any, name: str) -> tuple[int, int | None]:
+def _renamed_out(estate: Any, name: str) -> tuple[int, int | None]:
     answered = _move(estate, f"lance_catalog$open${name}", "lance_catalog$managed")
     return answered.status_code, answered.json().get("code")
 
 
-_RENAMED_OUT = _Rival(_rename_into_managed, "lance_catalog$managed")
+def _deregistered(estate: Any, name: str) -> tuple[int, int | None]:
+    answered = _post(estate, f"/v1/table/lance_catalog$open${name}/deregister", "alice", json={})
+    return answered.status_code, answered.json().get("code")
+
+
 _DONE = (200, None)
 _REFUSED = (409, ErrorCode.CONCURRENT_MODIFICATION.value)
 
 
-#: A cascade lists its tables once, and another request acts on both of them while it runs. A destroying cascade removes
-#: them one at a time: it holds the one it is removing, and the other can still be renamed out, which the cascade notices
-#: when that name's turn comes. A recoverable cascade marks all its tables dropped in one transaction before the first
-#: goes, so both refuse. Renamed out before it resolves its names, both have left and it detaches neither.
+#: A cascade lists its tables once, and another request acts on both of them while it runs. None can be renamed out of a
+#: namespace that is being dropped, since a rename that failed would have to put the table back in it. One can still be
+#: deregistered. A destroying cascade removes the tables one at a time: it holds the one it is removing, and notices that
+#: the other left when that name's turn comes. A recoverable cascade detaches neither of two that left before it resolved
+#: their names.
 @pytest.mark.parametrize(
-    ("trash_grace_days", "lands", "rival", "answers", "cascade_answer"),
+    ("trash_grace_days", "lands", "rival", "answers"),
     [
-        pytest.param("0", _as_its_first_row_goes, _RENAMED_OUT, [_DONE, _REFUSED], _DONE, id="a-destroying-cascade"),
-        pytest.param("7", _as_its_first_row_goes, _RENAMED_OUT, [_REFUSED, _REFUSED], _DONE, id="a-recoverable-cascade"),
-        pytest.param(
-            "7", _once_it_has_listed_its_tables, _RENAMED_OUT, [_DONE, _DONE], _DONE, id="a-recoverable-cascade-whose-tables-left-before-it-resolved-them"
-        ),
+        pytest.param("0", _as_its_first_row_goes, _renamed_out, [_REFUSED, _REFUSED], id="a-rename-out-of-a-destroying-cascade"),
+        pytest.param("7", _once_it_has_listed_its_tables, _renamed_out, [_REFUSED, _REFUSED], id="a-rename-out-of-a-recoverable-cascade"),
+        pytest.param("0", _as_its_first_row_goes, _deregistered, [_DONE, _REFUSED], id="a-table-that-left-a-destroying-cascade"),
+        pytest.param("7", _once_it_has_listed_its_tables, _deregistered, [_DONE, _DONE], id="tables-that-left-a-recoverable-cascade"),
     ],
 )
 def test_a_cascade_removes_each_listed_table_under_its_fence_and_none_that_left(
@@ -844,7 +842,6 @@ def test_a_cascade_removes_each_listed_table_under_its_fence_and_none_that_left(
     lands: Callable[[_Scene, Callable[[], object]], None],
     rival: _Rival,
     answers: list[tuple[int, int | None]],
-    cascade_answer: tuple[int, int | None],
     catalog_database: PostgresDatabase,
 ) -> None:
     from catalog.core.config import get_settings
@@ -860,7 +857,7 @@ def test_a_cascade_removes_each_listed_table_under_its_fence_and_none_that_left(
 
     def _act_on_both() -> None:
         for name in listed:
-            answered[name] = rival.act(estate, name)
+            answered[name] = rival(estate, name)
 
     lands(_Scene(estate, monkeypatch, listed["t"], catalog_database.url), _act_on_both)
 
@@ -870,43 +867,34 @@ def test_a_cascade_removes_each_listed_table_under_its_fence_and_none_that_left(
     left = [name for name in listed if answered[name] == _DONE]
     taken = [name for name in listed if name not in left]
     names = [f"{namespace}${name}" for namespace in ("lance_catalog$open", "lance_catalog$managed") for name in listed]
-    standing = {name: _object(estate, "table", name) for name in names if _post(estate, f"/v1/table/{name}/describe", "alice", json={}).status_code == 200}
+    standing = [name for name in names if _post(estate, f"/v1/table/{name}/describe", "alice", json={}).status_code == 200]
     tasks = {name: estate.client.get(f"/management/v1/table/lance_catalog$open${name}/tasks", headers=estate.bearer("alice")) for name in listed}
     tracked = [name for name, answer in tasks.items() if answer.status_code == 200 and answer.json()]
     # A table the cascade removed is in the trash with its grants, which its release revokes. No request deletes a table's
-    # bytes, so every location still holds its objects. A table renamed out first stands where the rename left it, linked
-    # to that namespace alone, owned by alice, and with no trash record.
-    entered = _object(estate, "namespace", rival.leaves_it_in)
-    now = {name: str(standing.get(f"{rival.leaves_it_in}${name}")) for name in left}
-    cascade_finished_destroying = cascade_answer == _DONE and not recoverable
+    # bytes, so every location still holds its objects.
     assert (
-        (dropped.status_code, dropped.json().get("code")),
-        list(standing),
-        {name: _naming(estate, obj) for name, obj in now.items()},
-        {name: obj == listed[name] for name, obj in now.items()},
-        {name: _naming(estate, listed[name]) for name in taken},
+        dropped.status_code,
+        standing,
+        {name: _naming(estate, listed[name]) for name in listed},
         {name: path.exists() for name, path in stored.items()},
         tracked,
         dropped.json().get("transaction_id"),
     ) == (
-        cascade_answer,
-        [f"{rival.leaves_it_in}${name}" for name in left],
-        {name: {*_edges(obj, entered), ("user:dex~alice", "owner", obj)} for name, obj in now.items()},
-        dict.fromkeys(left, True),
-        {name: {edge for edge in held[name] if not (cascade_finished_destroying and edge[1] == "child")} for name in taken},
+        200,
+        [],
+        {name: set() if name in left else {edge for edge in held[name] if recoverable or edge[1] != "child"} for name in listed},
         dict.fromkeys(listed, True),
         taken,
-        # A recoverable cascade that finished names each table it trashed, to track its deletion by.
-        [f"lance_catalog$open${name}${listed[name].removeprefix('table:')}" for name in taken] if recoverable and cascade_answer == _DONE and taken else None,
+        # A recoverable cascade names each table it trashed, to track its deletion by.
+        [f"lance_catalog$open${name}${listed[name].removeprefix('table:')}" for name in taken] if recoverable and taken else None,
     ), dropped.text
 
 
 @pytest.fixture
-def two_connections(catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch) -> PostgresDatabase:
-    """The catalog's pool at two connections, for a cascade held on the database and a create served beside it."""
-    monkeypatch.setenv("SJOBOD_DATABASE_POOL_SIZE", "2")
+def two_connections(two_connections: PostgresDatabase, monkeypatch: pytest.MonkeyPatch) -> PostgresDatabase:
+    """`two_connections` for a cascade held on two sessions at once, with a dropped table kept for a week."""
     monkeypatch.setenv("LANCE_TRASH_GRACE_DAYS", "7")
-    return catalog_database
+    return two_connections
 
 
 class _UnansweredOnce:
@@ -1022,6 +1010,36 @@ def test_a_cascade_fences_its_namespace_before_it_lists_and_a_refused_cascade_lo
         },
         dict.fromkeys(late, 200),
     ), dropped.text
+
+
+@pytest.mark.parametrize(
+    ("ended_by", "body"),
+    [
+        pytest.param("drop", {}, id="a-plain-drop"),
+        pytest.param("drop", {"behavior": "Cascade"}, id="a-cascade"),
+        pytest.param("create", {"mode": "Overwrite"}, id="an-overwrite"),
+    ],
+)
+def test_a_namespace_is_not_dropped_while_a_table_in_it_is_between_its_names(
+    two_connections: PostgresDatabase, estate: Any, monkeypatch: pytest.MonkeyPatch, ended_by: str, body: dict[str, str]
+) -> None:
+    """A rename takes the old name out before it registers the new one, so for a moment the namespace looks empty."""
+    from catalog.core.config import get_settings
+
+    get_settings.cache_clear()
+    _create_table(estate, "lance_catalog$open$t")
+    table = _object(estate, "table", "lance_catalog$open$t")
+    dropped: list[Any] = []
+
+    def _dropped() -> None:
+        with estate.holding((estate.person("alice"), "writer", estate.ESTATE)):
+            dropped.append(_post(estate, f"/v1/namespace/lance_catalog$open/{ended_by}", "alice", json=body))
+
+    _land_before(_Scene(estate, monkeypatch, table, two_connections.url), "register_table", _dropped)
+    renamed = _move(estate, "lance_catalog$open$t", "lance_catalog$open", name="u")
+
+    assert [(each.status_code, each.json().get("code")) for each in dropped] == [(409, ErrorCode.CONCURRENT_MODIFICATION.value)]
+    assert (renamed.status_code, _object(estate, "table", "lance_catalog$open$u")) == (200, table), renamed.text
 
 
 @pytest.mark.parametrize("replacing", [False, True], ids=["a-plain-drop", "an-overwrite"])

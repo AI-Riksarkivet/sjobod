@@ -318,6 +318,8 @@ test('a summary whose first page was full says it counts at least that page, nev
 });
 
 test('Home and the Tables list are walked by keyboard alone', async ({ page }) => {
+	const uncaught: string[] = [];
+	page.on('pageerror', (error) => uncaught.push(error.message));
 	await seedHome(page);
 	await page.goto('/');
 	const project = page
@@ -340,4 +342,5 @@ test('Home and the Tables list are walked by keyboard alone', async ({ page }) =
 	await tabTo(page, pagesLink);
 	await page.keyboard.press('Enter');
 	await expect(page).toHaveURL(/\/projects\/acme\/tables\/acme-wh%24raw%24pages$/);
+	expect(uncaught).toEqual([]);
 });

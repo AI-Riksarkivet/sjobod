@@ -34,7 +34,7 @@ from catalog.api.dependencies import Resolver, app_wire, get_fga_client, namespa
 from catalog.api.ticks import Tick
 from catalog.core import native
 from catalog.core.config import Settings
-from catalog.core.table_objects import RESERVED_MARKER, delete_table_object, holds_a_version
+from catalog.core.table_objects import RESERVED_MARKER, delete_table_object
 from catalog.services import object_endings, table_claims, table_rows
 from catalog.services.table_claims import ResolvedTable
 from catalog.services.tables import registering
@@ -43,8 +43,10 @@ from lakehouse.database import Database
 from lakehouse.governed import fga_ids, fga_reads, fga_writes
 from lakehouse.lancekit.base_refs import key_uri, store_of
 from lakehouse.naming import CATALOG_DELIMITER
+from lakehouse.process.log_handler import said
 from lakehouse.records import base_registry, data_directories
 from lakehouse.records.table_rows import TableRow, claimed_path
+from lakehouse.table_paths import holds_a_version
 
 
 log = logging.getLogger(__name__)
@@ -102,9 +104,7 @@ async def tick(ctx: Tick, *, lease: timedelta) -> NameStepsTick:
                 continue
             settled = await _settle(settling, row)
         except Exception as exc:  # noqa: BLE001 — one table a tick cannot settle must not stop the others; the next tick tries it again
-            log.error(
-                "name_step_not_settled", extra={"uuid": read.uuid, "table": read.name, "step": read.owed_step, "error": f"{type(exc).__name__}: {exc}"[:300]}
-            )
+            log.error("name_step_not_settled", extra={"uuid": read.uuid, "table": read.name, "step": read.owed_step, "error": said(exc)})
             _failed.add(1, step)
             done.failed += 1
             if row is not None:

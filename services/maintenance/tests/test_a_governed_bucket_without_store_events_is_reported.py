@@ -5,7 +5,6 @@ One bucket is configured, one sends events for deletes alone and holds two wareh
 
 import logging
 from collections.abc import Iterable, Sequence
-from pathlib import Path
 from typing import Any, cast
 
 import boto3
@@ -22,7 +21,9 @@ from lakehouse.events.control_emit import NoopControlEmitter
 from maintenance.core import metrics
 from maintenance.core.config import MaintenanceSettings
 from maintenance.services import audit, bucket_events
-from maintenance.services.reconcile import GrantCensusReader, Reconciled, ReconcileReport, Sources
+from maintenance.services.drift_report import ReconcileReport
+from maintenance.services.drift_sources import GrantCensusReader, Sources
+from maintenance.services.reconcile import Reconciled
 from tests import seeding
 
 
@@ -31,7 +32,6 @@ async def _reconcile(
     grants: GrantCensusReader | None = None,
     *,
     database: Database,
-    control_root: str | None = None,
     namespace_root: str | None = None,
     platform_buckets: Iterable[str] | None = None,
     bucket_client: object = None,
@@ -66,7 +66,6 @@ class _RefusingStore:
     ],
 )
 def test_the_audit_counts_each_governed_bucket_by_what_the_store_says_of_its_events(  # noqa: PLR0913 — the fixtures and the case
-    tmp_path: Path,
     moto_url: str,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -96,7 +95,6 @@ def test_the_audit_counts_each_governed_bucket_by_what_the_store_says_of_its_eve
             "MAINTENANCE_S3_ENDPOINT": moto_url,
             "MAINTENANCE_S3_ACCESS_KEY_ID": "test",
             "MAINTENANCE_S3_SECRET_ACCESS_KEY": SecretStr("test"),
-            "MAINTENANCE_CONTROL_ROOT": str(tmp_path),
             "MAINTENANCE_STORE_EVENTS_EXPECTED": expected,
         }
     )

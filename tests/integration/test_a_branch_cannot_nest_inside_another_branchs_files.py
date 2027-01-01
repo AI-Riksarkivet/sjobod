@@ -88,7 +88,9 @@ def _sweep(client: TestClient, location: str) -> None:
     del client
     # Long enough that every planted version is older than the 1 ms threshold.
     time.sleep(0.05)
-    expire_versions(ExpiryTarget(uri=f"{location}/tree/a", storage_options={}), ExpiryPolicy(older_than=timedelta(milliseconds=1)))
+    # Without `write_options` the pass deletes nothing, whatever it finds.
+    target = ExpiryTarget(uri=f"{location}/tree/a", storage_options={}, write_options={})
+    expire_versions(target, ExpiryPolicy(older_than=timedelta(milliseconds=1)))
 
 
 def _gc_door(client: TestClient, location: str) -> None:

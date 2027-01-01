@@ -352,6 +352,11 @@ _CAT = ("--set", "services.catalog.appId=cat")
             id="a-client-row-naming-default",
         ),
         pytest.param(
+            ("--set-json", 'nats.auth.flagged={"catalog.controlEmitt":{"catalog":{"publish":["catalog.x"]}}}'),
+            "nats.auth.flagged: catalog.controlEmitt names no value of this chart",
+            id="a-grant-under-a-flag-the-chart-does-not-have",
+        ),
+        pytest.param(
             ("--set", "nats.auth.sessionSeconds=600"), "- at '/nats/auth/sessionSeconds': maximum: got 600, want 599\n", id="a-session-outliving-its-token"
         ),
         pytest.param(("--set", "nats.auth.sessionSeconds=30"), "- at '/nats/auth/sessionSeconds': minimum: got 30, want 60\n", id="a-session-under-a-minute"),

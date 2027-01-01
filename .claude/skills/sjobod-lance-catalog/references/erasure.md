@@ -48,6 +48,10 @@ ref deepest first and verifies every retained version. A store that does not ans
 was asked about stays, its surface `failed`, and where files outside the table are looked up the door answers 503 before
 anything is deleted, since the cleanup can delete the last version that names such a file.
 
+`erasure.py` holds the steps. What they lean on stands beside it: `erasure_probe` judges one version, `erasure_history`
+reads a table's refs and versions, `erasure_pins` says what keeps a version, `erasure_outside` looks past the table's own
+files, and `erasure_report` is what the door answers.
+
 Every predicate probe reads the data with `use_scalar_index=False`: measured on pylance 13.0.0, a BTREE rebuilt after
 the delete answers 0 rows behind the deletion vector where the data answers 1. A predicate that names one of
 Lance's own row columns (`lance_refusals.ROW_COLUMNS`) is refused 400 at both doors: a deleted row has a null `_rowid`.
@@ -62,6 +66,11 @@ one with a smaller id). Lance scans these columns itself: an in-memory manifest 
 nothing is copied and deleted rows are read. A fragment without deleted rows whose files hold only columns of the head
 opens no file, as long as the version calls the predicate's columns what the head does. A column that a version does
 not have counts as null there, so `consent IS NOT TRUE` finds every row from before `consent` was added.
+
+A version keeps the filter of the delete that made it, in its manifest and in its transaction file (pylance 15.0.0), so
+one whose filter shares a value with the predicate (`expression_bounds.share_a_value`) counts as holding the subject.
+Cleanup takes it like any old version, but a head stays: its delete surface is `failed` until the job has committed once
+more there. The job therefore deletes by row id (`_rowid IN (...)`), whose filter names nobody.
 
 A predicate Lance misreads is refused 400 when the erasure is requested (`doors-and-errors.md`). If a column was retyped
 since, so that Lance misreads the predicate now, the verification answers 400 and the obligation stays open until the column

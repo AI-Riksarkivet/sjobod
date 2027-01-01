@@ -111,6 +111,17 @@ test('what happened is one list of sentences by day, which a kind, an hour and a
 	const chip = main.getByRole('button', { name: 'Remove Tue 9 May, 09:00 to 10:00' });
 	await expect(chip).toBeVisible();
 	await expect(lines).toHaveCount(2);
+	const taken = (init: { key: string; altKey?: boolean }) =>
+		chart.evaluate(
+			(el, keys) =>
+				!el.dispatchEvent(
+					new KeyboardEvent('keydown', { ...keys, bubbles: true, cancelable: true }),
+				),
+			init,
+		);
+	expect(await taken({ key: 'ArrowRight' })).toBe(true);
+	// The browser's own way back.
+	expect(await taken({ key: 'ArrowLeft', altKey: true })).toBe(false);
 	await main.getByRole('searchbox', { name: 'Search a person or an object' }).fill('MAINTENANCE');
 	await expect(lines).toHaveCount(1);
 	await expect(page).toHaveURL(/q=MAINTENANCE/);

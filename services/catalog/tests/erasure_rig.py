@@ -13,7 +13,8 @@ from lance_namespace import LanceNamespace
 from catalog.api.dependencies import get_namespace, get_storage_options, request_settings
 from catalog.api.v1.endpoints import erasure as door
 from catalog.core.config import Settings
-from catalog.services.erasure import ErasureReport, ref_heads, verify
+from catalog.services.erasure import ref_heads, verify
+from catalog.services.erasure_report import ErasureReport
 from catalog.services.owed_control import NoControl
 from lakehouse.problems.ns_errors import install_problem_handlers
 from lakehouse.storage.options import StorageOptions

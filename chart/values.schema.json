@@ -156,37 +156,6 @@
     "resources": {
       "type": "object",
       "properties": {
-        "default": {
-          "description": "CPU/memory of a lakehouse app container that has no tier of its own below.",
-          "type": "object",
-          "properties": {
-            "requests": {
-              "type": "object",
-              "properties": {
-                "cpu": {
-                  "type": "string"
-                },
-                "memory": {
-                  "type": "string"
-                }
-              },
-              "additionalProperties": false
-            },
-            "limits": {
-              "type": "object",
-              "properties": {
-                "cpu": {
-                  "type": "string"
-                },
-                "memory": {
-                  "type": "string"
-                }
-              },
-              "additionalProperties": false
-            }
-          },
-          "additionalProperties": false
-        },
         "maintenanceWorker": {
           "description": "CPU/memory of maintenance's worker pods.",
           "type": "object",
@@ -412,11 +381,55 @@
             "clientMarker": {
               "description": "How the issuer marks a token issued to a client for itself, where `sub` is not the client's id (SJOBOD_OIDC_CLIENT_MARKER): `{claim: client_id}` for Keycloak, `{claim: idtyp, value: app}` for Entra, whose tenant must turn that claim on or its apps read as people. Never a claim every token carries. Empty: a token is a client's when its `sub` is its `client_id` (RFC 9068).",
               "type": "object",
-              "additionalProperties": true
+              "patternProperties": {
+                "^(claim|value)$": {
+                  "type": "string"
+                }
+              },
+              "additionalProperties": false
             },
             "providers": {
               "description": "Further issuers people and clients sign in at (SJOBOD_OIDC_PROVIDERS), each `{issuer, idpId, discoveryUrl, subjectClaims, connectors, clientMarker}` read as the keys above. Each issuer is https and named once, and no two share an idp id. `egress` must admit them under networkPolicy.enabled.",
-              "type": "array"
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "issuer": {
+                    "type": "string"
+                  },
+                  "idpId": {
+                    "type": "string"
+                  },
+                  "discoveryUrl": {
+                    "type": "string"
+                  },
+                  "subjectClaims": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "connectors": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  },
+                  "clientMarker": {
+                    "type": "object",
+                    "properties": {
+                      "claim": {
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "string"
+                      }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              }
             },
             "connectors": {
               "description": "For a Dex that brokers several providers, the idp id of each connector's people, keyed by connector id (SJOBOD_OIDC_CONNECTORS): `{ldap: corp}` makes user `u` of connector `ldap` the principal `corp~u`. Takes the same names as `idpId`, which then names the issuer's clients alone. The development Dex's `local` connector is `dex` unless named here.",
@@ -467,9 +480,17 @@
           "type": "string"
         },
         "encryption": {
-          "description": "Server-side encryption of direct writes: `algorithm` (AES256, aws:kms or aws:kms:dsse) and, with a kms value only, `kmsKeyId` (the key's ARN under `web_identity`). Empty: the bucket's default.",
+          "description": "Server-side encryption of direct writes: `algorithm` (AES256, aws:kms or aws:kms:dsse) and, with a kms value only, `kmsKeyId` (the key's ARN under `web_identity`) and `bucketKeyEnabled`. Empty: the bucket's default.",
           "type": "object",
-          "additionalProperties": true
+          "patternProperties": {
+            "^(algorithm|kmsKeyId)$": {
+              "type": "string"
+            },
+            "^bucketKeyEnabled$": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false
         },
         "externalBlobBases": {
           "description": "Base URIs a blob column's external pointers may lead to, each with the warehouse ids whose tables may register it (LANCE_EXTERNAL_BLOB_BASES). Empty approves none.",
@@ -1603,7 +1624,21 @@
         "externalReaders": {
           "description": "Clients that read the store, keyed by app id: `{<app>: {serviceAccount: <name>, secrets: [<name>]}}`, each under a role of its own bound to its ServiceAccount. A reader may hold `nats-user-<app>`, names of its own (`<app>-<name>`) and `signing-public-<name>`; the render refuses anything else, and an app id or ServiceAccount of the lakehouse's.",
           "type": "object",
-          "additionalProperties": true
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "serviceAccount": {
+                "type": "string"
+              },
+              "secrets": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
         },
         "identity": {
           "type": "object",

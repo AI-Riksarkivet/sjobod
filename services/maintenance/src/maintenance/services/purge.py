@@ -14,6 +14,7 @@ estate. The scan's purge also runs only when the drift report of the same scan i
 """
 
 import logging
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from functools import partial
@@ -32,6 +33,7 @@ from lakehouse.lancekit.filters import lance_filter
 from lakehouse.lancekit.lance_session import open_dataset
 from lakehouse.lancekit.manifest_ids import catalog_id, manifest_object_id
 from lakehouse.lancekit.table_layout import VERSIONS_DIR, are_the_tables_own
+from lakehouse.process.log_handler import said
 from lakehouse.records import trash, warehouse_records
 from lakehouse.records.base_registry import RecordedBase
 from lakehouse.records.control_prefixes import CONTROL_PREFIXES
@@ -51,9 +53,10 @@ from maintenance.services.credentials import (
     note_trash_refusal,
     reclaim_options_for,
 )
+from maintenance.services.drift_report import NON_GATING_CATEGORIES, WALK_CATEGORIES, OrphanedTrash, ReconcileReport
+from maintenance.services.drift_sources import MANIFEST_DIR
 from maintenance.services.naming import manifest_uuid
 from maintenance.services.outcomes import Refused
-from maintenance.services.reconcile import MANIFEST_DIR, NON_GATING_CATEGORIES, WALK_CATEGORIES, OrphanedTrash, ReconcileReport
 
 
 log = logging.getLogger(__name__)
@@ -470,7 +473,7 @@ async def _refuse(out: TrashPurgeReport, record: TrashRecord, *, reason: str, se
         _tell_already_ended(record, asked="refusal note")
         return
     except (MaintenanceDenied, VendUndecided) as exc:
-        log.warning("trash_refusal_not_recorded", extra={"kind": kind, "id": obj_id, "error": f"{type(exc).__name__}: {exc}"})
+        log.warning("trash_refusal_not_recorded", extra={"kind": kind, "id": obj_id, "error": said(exc)})
     out.refused.append(RefusedRecord(kind=kind, id=obj_id, uuid=uuid, reason=reason, attempts=attempts))
     log.warning("trash_purge_refused", extra={"kind": kind, "id": obj_id, "uuid": uuid, "reason": reason, "attempts": attempts})
 
@@ -755,20 +758,11 @@ async def purge_record(record: TrashRecord, settings: MaintenanceSettings, *, da
 
 def _record_metrics(out: TrashPurgeReport) -> None:
     """Count the run's records by kind, zeros included."""
-    purged: dict[str, int] = {}
-    refused: dict[str, int] = {}
-    planned: dict[str, int] = {}
-    for entry in out.purged:
-        purged[entry.kind] = purged.get(entry.kind, 0) + 1
-    for refusal in out.refused:
-        refused[refusal.kind] = refused.get(refusal.kind, 0) + 1
-    for plan in out.would_purge:
-        planned[plan.kind] = planned.get(plan.kind, 0) + 1
     record_trash_purge(
-        purged_by_kind=purged,
-        refused_by_kind=refused,
+        purged_by_kind=Counter(entry.kind for entry in out.purged),
+        refused_by_kind=Counter(refusal.kind for refusal in out.refused),
         bytes_reclaimed=sum(p.bytes_deleted for p in out.purged),
-        planned_by_kind=planned,
+        planned_by_kind=Counter(plan.kind for plan in out.would_purge),
         dry_run=out.dry_run,
     )
 

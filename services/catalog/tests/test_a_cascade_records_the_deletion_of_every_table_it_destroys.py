@@ -19,19 +19,17 @@ from lance_namespace_urllib3_client.models.create_namespace_request import Creat
 from catalog.api import announcing
 from catalog.api.dependencies import ControlEmitterDep, FgaClientDep, NamespaceDep, SettingsDep
 from catalog.api.security import CurrentToken
-from catalog.api.v1.endpoints import namespaces as door
+from catalog.api.v1.endpoints import namespace_drop
 from catalog.core.identifiers import with_minted_uuid
 from catalog.core.lineage_emit import NoopEmitter
 from catalog.services.owed_control import NoControl
 from catalog.services.tables.creation import create_table
 from lakehouse.database import Database
 from lakehouse.problems.ns_errors import install_problem_handlers
-from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
 from tests.callers import person
 from tests.catalog_database_lifespan import catalog_database_lifespan
 from tests.catalog_settings import catalog_settings
-from tests.door_tables import judged
 
 
 #: A person the dev Dex's password connector reports: `sub` is Dex's packing of its user id with the connector id,
@@ -50,7 +48,6 @@ def _table() -> pa.Table:
 def ns(tmp_path: Path, catalog_pool: Database):  # noqa: ANN201 — LanceNamespace, a runtime-only type
     namespace = connect("dir", {"root": str(tmp_path / "data")})
     namespace.create_namespace(CreateNamespaceRequest(id=[NS], properties=with_minted_uuid(None)))
-    registry = ControlRoot(control_root=str(tmp_path / "control"), storage_options={})
     for table_id in TABLES:
         create_table(
             namespace,
@@ -59,7 +56,7 @@ def ns(tmp_path: Path, catalog_pool: Database):  # noqa: ANN201 — LanceNamespa
             table=_table(),
             root=str(tmp_path / "data"),
             mode="create",
-            claims=judged(registry, catalog_pool),
+            database=catalog_pool,
             holder="$".join(table_id),
         )
     return namespace
@@ -74,11 +71,9 @@ def emitted() -> list[dict[str, Any]]:
 def app(ns, emitted: list[dict[str, Any]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[FastAPI]:  # noqa: ANN001
     application = FastAPI(lifespan=catalog_database_lifespan)
     install_problem_handlers(application, logging.getLogger(__name__))
-    application.include_router(door.spec_router)
+    application.include_router(namespace_drop.spec_router)
 
-    control = tmp_path / "control"
-    control.mkdir(exist_ok=True)
-    settings = catalog_settings(control_root=str(control), root=str(tmp_path / "data"), trash_grace_days=0)
+    settings = catalog_settings(root=str(tmp_path / "data"), trash_grace_days=0)
     application.dependency_overrides[SettingsDep.__metadata__[0].dependency] = lambda: settings
     application.dependency_overrides[NamespaceDep.__metadata__[0].dependency] = lambda: ns
     application.dependency_overrides[CurrentToken.__metadata__[0].dependency] = lambda: _CALLER

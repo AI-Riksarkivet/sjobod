@@ -1,12 +1,17 @@
-"""A body over the cap is refused before a handler buffers it, with the spec's problem body.
+"""A body over the cap is refused before a handler buffers it, and one that stops arriving is not waited for.
 
-The cap keeps a write of many gigabytes out of memory. The middleware answers before the problem handlers can, so it
-builds the body itself.
+Both are answered with the spec's problem body. The middleware answers before the problem handlers can, so it builds the
+body itself.
 """
 
+import asyncio
+import contextlib
+import socket
 from collections.abc import Iterator
 from typing import Annotated, Any
+from urllib.parse import urlsplit
 
+import httpx
 import pytest
 from fastapi import Body, FastAPI, Request
 from fastapi.testclient import TestClient
@@ -14,9 +19,11 @@ from lance_namespace import ErrorCode
 
 from lakehouse.process.correlation import FRAMEWORK_TELEMETRY_OFF
 from lakehouse.service_app.body_limit import BodySizeLimitMiddleware
+from tests.live_server import serve
 
 
 CAP = 1000
+SILENT_SECONDS = 0.5
 
 
 def _capped_app() -> FastAPI:
@@ -30,7 +37,16 @@ def _capped_app() -> FastAPI:
     async def _parsed(body: Annotated[dict[str, Any], Body()]) -> dict[str, int]:
         return {"len": len(body)}
 
-    app.add_middleware(BodySizeLimitMiddleware, max_bytes=CAP)
+    @app.post("/slow")
+    async def _slow(request: Request) -> dict[str, bool]:
+        """Read the body, then work for longer than a body may be silent, watching for its caller to leave."""
+        await request.body()
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(SILENT_SECONDS * 3):
+                await request.receive()
+        return {"left": False}
+
+    app.add_middleware(BodySizeLimitMiddleware, max_bytes=CAP, silent_seconds=SILENT_SECONDS)
     return app
 
 
@@ -69,3 +85,15 @@ def test_a_chunked_body_over_the_cap_is_refused_while_it_streams(path: str) -> N
         resp = client.post(path, content=stream())
 
     assert (resp.status_code, resp.json()["code"]) == (413, int(ErrorCode.INVALID_INPUT))
+
+
+def test_a_body_that_stops_arriving_is_refused_and_a_whole_one_is_not_hurried() -> None:
+    with serve(_capped_app()) as url:
+        at = urlsplit(url)
+        with socket.create_connection((at.hostname or "", at.port or 0), timeout=10) as stalled:
+            stalled.sendall(b"POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 100\r\n\r\nhalf")
+            answer = b"".join(iter(lambda: stalled.recv(65536), b""))
+        slow = httpx.post(f"{url}/slow", content=b"whole", timeout=10)
+
+    assert (answer.split(b"\r\n")[0], b"connection: close" in answer.lower()) == (b"HTTP/1.1 408 Request Timeout", True)
+    assert (slow.status_code, slow.json()) == (200, {"left": False})

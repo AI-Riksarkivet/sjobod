@@ -10,11 +10,11 @@ from collections.abc import Collection, Mapping, Sequence
 from typing import Literal
 
 from fastapi.concurrency import run_in_threadpool
-from lance_namespace import LanceNamespace, NamespaceNotFoundError
+from lance_namespace import LanceNamespace, NamespaceNotFoundError, TableNotFoundError
 
 from catalog.api.authz.rungs import TRASH_DOORS
 from catalog.api.dependencies import Resolver
-from catalog.core import write_judge
+from catalog.core import waves, write_judge
 from catalog.services import object_uuids, table_claims, table_rows
 from catalog.services.governed_object import Descendants, GovernedObject, UnidentifiedTable
 from lakehouse.database import Database
@@ -31,6 +31,7 @@ __all__ = [
     "listed_namespaces",
     "listed_object",
     "listed_tables",
+    "named_object",
     "namespace_parent",
     "owned_object",
     "parent_now",
@@ -112,6 +113,24 @@ async def trashed_at_or_above(resolver: Resolver, fga_type: str, segments: list[
     return objects
 
 
+async def named_object(resolver: Resolver, fga_type: str, segments: list[str]) -> tuple[str, str | None]:
+    """The OpenFGA object an endpoint's path names, and its name: `table:<uuid>` and the table's name, for one.
+
+    A classification label, a warehouse and a project are their own ids, and answer no name.
+
+    Raises:
+        TableNotFoundError: No table has the name.
+        NamespaceNotFoundError: No namespace has the name.
+    """
+    canonical = fga_ids.canonical_object_id(segments)
+    if fga_type not in ("table", "namespace"):
+        return f"{fga_type}:{canonical}", None
+    obj = await resolver.object(fga_type, segments)
+    if obj is None:
+        raise (TableNotFoundError if fga_type == "table" else NamespaceNotFoundError)(f"{fga_type} not found: {canonical}")
+    return obj, canonical
+
+
 async def listed_object(resolver: Resolver, kind: Literal["table", "namespace"], name: str, *, segments: list[str]) -> str | None:
     """The OpenFGA object a listed `name` resolves to, or `None` when it names nothing or has no uuid, which is logged."""
     try:
@@ -155,7 +174,7 @@ async def identify_namespace(resolver: Resolver, ns: LanceNamespace, segments: l
     """
     uuid = await resolver.namespace_uuid(segments, ns=ns)
     if uuid is None:
-        raise NamespaceNotFoundError(f"namespace not found: {segments}")
+        raise NamespaceNotFoundError(f"namespace not found: {fga_ids.canonical_object_id(segments)}")
     return GovernedObject(kind="namespace", segments=segments, uuid=uuid)
 
 
@@ -182,7 +201,7 @@ async def identify_descendants(ns: LanceNamespace, database: Database, descendan
     Raises:
         UnidentifiedNamespaceError: A namespace has no uuid.
     """
-    found = await asyncio.gather(*(_listed(ns, database, resource=resource, segments=child) for resource, child in descendants))
+    found = await waves.in_waves(descendants, lambda child: _listed(ns, database, resource=child[0], segments=child[1]))
     return Descendants(
         identified=[item for item in found if isinstance(item, GovernedObject)],
         unidentified=[item for item in found if isinstance(item, UnidentifiedTable)],
@@ -216,7 +235,7 @@ async def parent_object_of(resolver: Resolver, settings: FgaSettings, resource: 
     if len(segments) > 1:
         parent = await resolver.object("namespace", segments[:-1])
         if parent is None:
-            raise NamespaceNotFoundError(f"namespace not found: {segments[:-1]}")
+            raise NamespaceNotFoundError(f"namespace not found: {fga_ids.canonical_object_id(segments[:-1])}")
         return parent
     return settings.fga_default_warehouse_object if resource == "namespace" else None
 
@@ -239,7 +258,7 @@ async def namespace_parent(resolver: Resolver, settings: FgaSettings, segments: 
     """
     parent = await parent_object_of(resolver, settings, "namespace", segments=segments)
     if parent is None:
-        raise NamespaceNotFoundError(f"namespace not found: {segments[:-1]}")
+        raise NamespaceNotFoundError(f"namespace not found: {fga_ids.canonical_object_id(segments[:-1])}")
     return parent
 
 

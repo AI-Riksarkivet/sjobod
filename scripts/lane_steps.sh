@@ -1,6 +1,6 @@
 # shellcheck shell=bash
-# Sourced by scripts/upgrade_from_previous.sh and scripts/backup_restore.sh. Set WORK, a directory for its files, first. A
-# script that calls `forward` must call `stop_forwards` when it exits.
+# Sourced by scripts/upgrade_from_previous.sh and scripts/backup_restore.sh. Set WORK, a directory for its files, and
+# RELEASE first. A script that calls `forward` must call `stop_forwards` when it exits.
 
 # A log line that fails a lane: an error, in the services' format (`lakehouse.process.log_handler`) or uvicorn's, or at any
 # level a report that a change was made and the record it owed was not.
@@ -25,6 +25,14 @@ forward() {
   echo "!! kubectl port-forward to $2 never listened on localhost:$1:" >&2
   cat "$log" >&2
   return 1
+}
+
+# pods_warned: what the release's pods logged at WARNING or above, at most the last 80 lines. A service answers a client
+# only that something was unavailable, and logs what.
+pods_warned() {
+  echo "!! what the pods of $RELEASE warned of:" >&2
+  kubectl logs -l "app.kubernetes.io/instance=$RELEASE" --all-containers --prefix --tail=-1 --max-log-requests=40 --ignore-errors 2>/dev/null \
+    | grep -E ' (WARNING|ERROR|CRITICAL) ' | tail -n 80 >&2 || true
 }
 
 # since <seconds since the epoch>: seconds since then.

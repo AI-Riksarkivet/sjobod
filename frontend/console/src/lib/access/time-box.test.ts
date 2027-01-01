@@ -15,13 +15,27 @@ describe('durationMs', () => {
 		['1h', 3_600_000],
 		['1h30m', 5_400_000],
 		['1.5h', 5_400_000],
-	])('reads %s as %i ms', (text, ms) => {
+		['.5h', 1_800_000],
+		['1.h', 3_600_000],
+		['+1h', 3_600_000],
+		['-1h30m', -5_400_000],
+		['0', 0],
+		['250ms', 250],
+		['1500us', 1.5],
+		['1500\u00b5s', 1.5],
+		['1500\u03bcs', 1.5],
+		['2000000ns', 2],
+	])('reads %s as %d ms', (text, ms) => {
 		expect(durationMs(text)).toBe(ms);
 	});
 
 	it('refuses text that is not a whole duration', () => {
 		expect(durationMs('2026-11-11T19:30:26Z')).toBeNull();
 		expect(durationMs('1 hour')).toBeNull();
+		expect(durationMs('')).toBeNull();
+		expect(durationMs('-')).toBeNull();
+		expect(durationMs('.h')).toBeNull();
+		expect(durationMs('1')).toBeNull();
 	});
 });
 

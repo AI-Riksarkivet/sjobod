@@ -30,6 +30,7 @@ from lakehouse.governed.fga_model import hierarchy_edge_tuples  # noqa: TID251 â
 from lakehouse.governed.settings import FgaSettings
 from lakehouse.lancekit.lance_session import fresh_session
 from lakehouse.problems.ns_errors import TransactionRolledBackError
+from lakehouse.process.log_handler import said
 from lakehouse.records import namespace_index, table_rows, warehouse_records
 from lakehouse.records.table_rows import TableRow
 from lakehouse.records.warehouse_records import WarehouseRecord
@@ -152,7 +153,7 @@ async def withdraw_claims(database: Database, *, by: str) -> None:
         try:
             return await once()
         except (ServiceUnavailableError, InternalError, TransactionRolledBackError) as exc:
-            log.warning("namespace_judgement_withdrawal_retried", extra={"by": by, "error": f"{type(exc).__name__}: {exc}"[:300]})
+            log.warning("namespace_judgement_withdrawal_retried", extra={"by": by, "error": said(exc)})
             return await once()
 
     withdrawal = asyncio.create_task(withdraw())
@@ -169,7 +170,7 @@ def _said_if_failed(withdrawal: asyncio.Task[set[str]], *, by: str) -> None:
         return
     if (exc := withdrawal.exception()) is None:
         return
-    log.error("namespace_judgement_not_withdrawn", extra={"by": by, "error": f"{type(exc).__name__}: {exc}"[:300]})
+    log.error("namespace_judgement_not_withdrawn", extra={"by": by, "error": said(exc)})
 
 
 async def _ghost_refusal(database: Database, obj: str, *, platform: frozenset[str]) -> str | None:

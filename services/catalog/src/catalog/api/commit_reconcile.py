@@ -26,7 +26,7 @@ from catalog.core.config import Settings
 from catalog.core.lineage_emit import LineageEmitter, OriginatorBoundEmitter, UnsignedMarkerError, WrittenCommit, run_inputs, seal_write_event
 from catalog.services import commit_reconcile, commit_rows, erasure_derived, request_lease
 from catalog.services.events_owed import OwedEvent
-from catalog.services.owed_publisher import OwedPublisher, Reannounced, Reannouncement, said
+from catalog.services.owed_publisher import OwedPublisher, Reannounced, Reannouncement
 from catalog.services.tables import versions
 from lakehouse.database import Database
 from lakehouse.events.lineage_events import DatasetUuids
@@ -35,6 +35,7 @@ from lakehouse.governed import fga_ids
 from lakehouse.governed.audit import AuditAction, AuditOutcome, about_table, audit
 from lakehouse.lancekit.base_refs import decoded_path, key_uri, store_of
 from lakehouse.process.correlation import continuing
+from lakehouse.process.log_handler import said
 from lakehouse.records import table_rows
 from lakehouse.records.governed_objects import hold_standing
 from lakehouse.records.table_rows import TableRow, claimed_path
@@ -133,7 +134,7 @@ async def _live_tables(request: Request, settings: Settings, rows: list[TableRow
             # The warehouse is deactivated. It takes no commits, and its tables are read again once it is active.
             continue
         except Exception as exc:  # noqa: BLE001 — a table this tick cannot reach is reached by the next; the others go on
-            log.error("commit_reconcile_table_unreadable", extra={"table": row.name, "error": str(exc)[:300]})
+            log.error("commit_reconcile_table_unreadable", extra={"table": row.name, "error": said(exc)})
             _unreadable.add(1)
             live.unreadable.append(row)
             continue
@@ -394,9 +395,9 @@ async def _reconcile_table(table: _LiveTable, *, tick_pass: _Pass) -> _Reconcile
         )
     except Exception as exc:  # noqa: BLE001 — one table this tick cannot read must not stop the others
         if await _left(table, database=tick_pass.database):
-            log.info("commit_reconcile_table_left", extra={"table": table.segments, "error": str(exc)[:300]})
+            log.info("commit_reconcile_table_left", extra={"table": table.segments, "error": said(exc)})
             return _Reconciled()
-        log.error("commit_reconcile_table_failed", extra={"table": table.segments, "error": str(exc)[:300]})
+        log.error("commit_reconcile_table_failed", extra={"table": table.segments, "error": said(exc)})
         _unreadable.add(1)
         unreadable += 1
         return _Reconciled(reannounced=reannounced, unauthored=unauthored, unreadable=unreadable)
@@ -424,7 +425,7 @@ async def _reannounce(commit: commit_reconcile.Commit, *, table: _LiveTable, tic
     try:
         done = await _announce(tick_pass.emitter, request=tick_pass.request, settings=tick_pass.settings, so=tick_pass.so, table=table, commit=commit)
     except Exception as exc:  # one version this tick cannot announce must not stop the others
-        log.error("commit_reannounce_failed", extra={**where, "error": str(exc)[:300]}, exc_info=exc)
+        log.error("commit_reannounce_failed", extra={**where, "error": said(exc)}, exc_info=exc)
         _unreadable.add(1)
         return "unreadable"
     match done.outcome:

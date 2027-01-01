@@ -655,12 +655,44 @@ def _openfga_binary() -> str:
     return binary
 
 
+#: How many tests one server serves. In memory it keeps about 2.6 MB for each test's store, also once that is deleted
+#: (measured on OpenFGA 1.23.1), so one server for a worker's whole share of the suite grows past a gigabyte.
+_TESTS_PER_OPENFGA: Final = 150
+
+
+class _OpenFgaInTurn:
+    """The OpenFGA servers of one worker, one at a time."""
+
+    def __init__(self, tmp_path_factory: pytest.TempPathFactory) -> None:
+        self._tmp_path_factory = tmp_path_factory
+        self._server: OpenFgaServer | None = None
+        self._served = 0
+
+    def for_a_test(self) -> OpenFgaServer:
+        """The running server, or a new one in its place once it has served `_TESTS_PER_OPENFGA` tests."""
+        if self._server is None or self._served == _TESTS_PER_OPENFGA:
+            self.close()
+            self._server, self._served = OpenFgaServer(_openfga_binary(), self._tmp_path_factory.mktemp("openfga")), 0
+        self._served += 1
+        return self._server
+
+    def close(self) -> None:
+        if self._server is not None:
+            self._server.close()
+            self._server = None
+
+
 @pytest.fixture(scope="session")
-def openfga(tmp_path_factory: pytest.TempPathFactory) -> Iterator[OpenFgaServer]:
-    """One OpenFGA per worker; a test takes a store of its own on it with `openfga_store`."""
-    server = OpenFgaServer(_openfga_binary(), tmp_path_factory.mktemp("openfga"))
-    yield server
-    server.close()
+def _openfga_in_turn(tmp_path_factory: pytest.TempPathFactory) -> Iterator[_OpenFgaInTurn]:
+    servers = _OpenFgaInTurn(tmp_path_factory)
+    yield servers
+    servers.close()
+
+
+@pytest.fixture
+def openfga(_openfga_in_turn: _OpenFgaInTurn) -> OpenFgaServer:
+    """The worker's OpenFGA, which other tests share; a test takes a store of its own on it with `openfga_store`."""
+    return _openfga_in_turn.for_a_test()
 
 
 @pytest.fixture

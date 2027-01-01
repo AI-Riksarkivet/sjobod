@@ -33,6 +33,7 @@ from lance_namespace import (
 from pydantic import BaseModel, ConfigDict
 
 from lakehouse.lancekit.commit_verdict import CommitVerdict, classify_commit_failure, is_retryable_conflict
+from lakehouse.process.log_handler import said
 from lakehouse.storage.outage import reads_as_store_outage
 
 
@@ -595,5 +596,5 @@ def ref_errors(kind: str, name: str, *, invalid_name: str | None = None) -> Gene
         translated = _classify_ref_error(exc, kind=kind, name=name, invalid_name=invalid_name)
         if translated is exc:
             raise
-        log.info("ref_operation_refused", extra={"kind": kind, "ref": name, "error": str(exc)[:500]})
+        log.info("ref_operation_refused", extra={"kind": kind, "ref": name, "error": said(exc)})
         raise translated from exc

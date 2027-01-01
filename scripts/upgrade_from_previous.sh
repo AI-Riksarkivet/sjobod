@@ -38,10 +38,12 @@ on_exit() {
     kill "$HELM_PID" 2>/dev/null || true
     wait "$HELM_PID" 2>/dev/null || true
   fi
-  if [ "$rc" -ne 0 ] && [ -n "$HELM_LOG" ] && [ -s "$HELM_LOG" ]; then
+  [ "$rc" -ne 0 ] || return 0
+  if [ -n "$HELM_LOG" ] && [ -s "$HELM_LOG" ]; then
     echo "!! helm upgrade's output:" >&2
     cat "$HELM_LOG" >&2
   fi
+  pods_warned
 }
 trap on_exit EXIT
 

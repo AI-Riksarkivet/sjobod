@@ -27,7 +27,12 @@ export LANCE_E2E_CREDENTIALS="$WORK/credentials"
 
 # shellcheck source=scripts/lane_steps.sh
 . scripts/lane_steps.sh
-trap stop_forwards EXIT
+on_exit() {
+  local rc=$?
+  stop_forwards
+  [ "$rc" -eq 0 ] || pods_warned
+}
+trap on_exit EXIT
 
 # window true|false: upgrade the release with `readOnlyWindow` set, and return once every catalog and maintenance pod of
 # the old template is gone.

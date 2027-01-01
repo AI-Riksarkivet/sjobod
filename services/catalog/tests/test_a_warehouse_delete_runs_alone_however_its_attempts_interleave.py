@@ -120,13 +120,6 @@ def _marked(url: str, warehouse_id: str) -> _Mark:
 
 
 @pytest.fixture
-def two_connections(catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch) -> PostgresDatabase:
-    """The catalog's pool at two connections, for two deletes at once. The catalog reads the size as it starts."""
-    monkeypatch.setenv("SJOBOD_DATABASE_POOL_SIZE", "2")
-    return catalog_database
-
-
-@pytest.fixture
 def estate(two_connections: PostgresDatabase, governed_catalog: GovernedCatalog) -> GovernedCatalog:
     """The catalog with `root` its estate admin, and the project `acme`."""
     del two_connections

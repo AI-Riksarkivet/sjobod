@@ -119,7 +119,7 @@ Overwrite paths.
 A part-way failure answers 503 `PartiallyAppliedError` naming `namespaces_dropped` (nested ones included),
 `tables_removed`, `trash_ended`, `objects_purged` and `tuples_revoked`, which counts each revoke as it lands and a
 partly revoked object's removed tuples through `fga_writes.RevokeInterruptedError`; re-issuing the call finishes it. A
-guard's refusal (a spec error answered 4xx, `endpoints.warehouses._a_refusal`) raised before any step landed answers as
+guard's refusal (a spec error answered 4xx, `warehouse_delete._a_refusal`) raised before any step landed answers as
 itself and takes back the mark its delete set, since a guard refuses before its step writes; a store's or OpenFGA's
 failure is partial even with nothing counted, since the step it stopped may have landed. The end of a trashed table
 counts as landed from its beginning (`_Landed.ending_begun`): its files, its base record or a clone's tags go before
@@ -144,22 +144,23 @@ go with its own tables (`drift-and-orphans.md` § A table's data directories).
 The one delete left in a request is the warehouse door's `?purge_bucket=true`, which empties the bucket, deletes what
 its tables kept in other buckets and answers `objects_purged` for both; a warehouse delete that keeps its bucket refuses
 409 (`BytesAwaitingPurgeError`, `holds` naming them) while a destroyed table's bytes wait there, since it would end
-their rows and maintenance reads no deleted warehouse's bucket (`warehouses._require_no_bytes_awaiting_the_purge`).
+their rows and maintenance reads no deleted warehouse's bucket (`warehouse_delete._require_no_bytes_awaiting_the_purge`).
 
 ## A table its bucket lost
 
 A table its bucket lost is deleted with the warehouse from the catalog's own records. The delete asks the store with
 one listing whether the bucket exists (`warehouses.bucket_is_missing`: only `NoSuchBucket` counts, an outage or a
-refusal raises), and again right after its mark. One plan (`endpoints.warehouses._plan_the_delete`) serves a missing
+refusal raises), and again right after its mark. One plan (`warehouse_delete._plan_the_delete`) serves a missing
 bucket, a bucket made again empty and an ordinary one: it reads the index through a connection opened afresh, and
 `warehouse_removal.lost_tables` names each table row the index does not.
 
 A plain delete is refused 409 naming them, or only the namespaces the index lists when there are any; a cascade ends
 each under its own `deregister` step (`end_lost_table`), and `_require_no_table_left` asks the rows again in the
 transaction that ends the warehouse's row. A row that owes a step is neither named nor ended: the `catalog-owed-steps`
-timer (`api/name_steps.py`) ends it once the warehouse is deleted. The exception is a rename owed past the request lease
-whose table has neither its old name nor its new one: it counts as lost, since the timer cannot finish it once the
-namespaces are gone, and `end_lost_table` takes its step over. A clone outside refuses only a purge of a bucket that
+timer (`api/name_steps.py`) ends it once the warehouse is deleted. A rename is the exception. Within the request lease it
+refuses the delete (`drops-and-trash.md` § What arrives under a fence is refused). Past it, a table that has neither its
+old name nor its new one counts as lost, since the timer cannot finish it once the namespaces are gone, and
+`end_lost_table` takes its step over. A clone outside refuses only a purge of a bucket that
 exists. An empty lost namespace is known by its uuid only (`object_grants.namespaces_beneath`).
 
 ## What a stopped request left in a missing bucket

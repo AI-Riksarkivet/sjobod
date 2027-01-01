@@ -12,7 +12,8 @@ import uuid
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
-from typing import Any, LiteralString, cast, override
+from types import ModuleType
+from typing import Any, LiteralString, NoReturn, cast, override
 
 import psycopg
 import pytest
@@ -26,10 +27,12 @@ from lakehouse.governed.fga_ids import user_object
 from lakehouse.naming import UUID_PROPERTY
 from lakehouse.process.correlation import continuing
 from maintenance.core.config import get_settings as maintenance_settings
+from maintenance.services import purge, trash_release
 from maintenance.services.arrival import Arrivals
+from maintenance.services.credentials import MaintenanceDenied
 from maintenance.services.queue import TaskQueue
 from maintenance.services.queue_wire import Task
-from maintenance.services.trash_task import run_trash_task
+from maintenance.services.trash_task import TrashUnreadableError, run_trash_task
 from tests import seeding
 from tests.catalog_sessions import until_waiting_on_a_lock
 from tests.control_emitter_double import ControlEmitterDouble
@@ -441,7 +444,7 @@ def test_a_warehouse_whose_trash_an_undrop_would_restore_is_deleted_only_with_wh
 
 
 def test_a_destroying_drop_landed_inside_a_warehouses_delete_keeps_the_warehouse_until_its_bytes_are_purged(
-    two_connections: None, estate: _Estate, catalog_database: PostgresDatabase, maintenance_database: Database
+    two_connections: PostgresDatabase, estate: _Estate, catalog_database: PostgresDatabase, maintenance_database: Database
 ) -> None:
     """The delete has found no destroyed table, and waits for the warehouse's row, which the test holds. The drop lands
     then, so the delete must look again before it ends the row."""
@@ -470,7 +473,7 @@ def test_a_destroying_drop_landed_inside_a_warehouses_delete_keeps_the_warehouse
 
 
 def test_a_recoverable_drop_landed_inside_a_warehouses_delete_is_ended_by_the_deletes_reissue(
-    two_connections: None, estate: _Estate, catalog_database: PostgresDatabase
+    two_connections: PostgresDatabase, estate: _Estate, catalog_database: PostgresDatabase
 ) -> None:
     """The delete has read the trash, and waits for the warehouse's row, which the test holds. The drop lands then. Its
     record would outlive the warehouse, and maintenance refuses the records of a deleted one, so the delete must stop."""
@@ -555,10 +558,83 @@ def test_a_drops_trash_task_holds_itself_until_its_release_then_releases_its_rec
     assert (len(queue.held), queue.queued) == (1, []), "a released record held or queued anything more"
 
 
-@pytest.fixture
-def two_connections(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Gives the catalog two database connections. The tests' default of one cannot hold two requests at once."""
-    monkeypatch.setenv("SJOBOD_DATABASE_POOL_SIZE", "2")
+def _an_undrop_stopped(estate: _Estate, dropped: str, _patch: pytest.MonkeyPatch) -> None:
+    with psycopg.connect(estate.database_url) as owner:
+        owner.execute("UPDATE sjobod.governed_objects SET owed_step = 'undrop', owed_by = 'an-undrop', owed_since = now() WHERE object_uuid = %s", (dropped,))
+
+
+def _the_catalog_raises(refusal: Exception) -> Callable[[_Estate, str, pytest.MonkeyPatch], None]:
+    def refused(*_args: object) -> NoReturn:
+        raise refusal
+
+    def patched(_estate: _Estate, _dropped: str, patch: pytest.MonkeyPatch) -> None:
+        patch.setattr(trash_release, "release_trash", refused)
+
+    return patched
+
+
+@pytest.mark.parametrize(
+    "obstacle",
+    [
+        pytest.param(_an_undrop_stopped, id="a-request-still-owes-a-step"),
+        pytest.param(_the_catalog_raises(MaintenanceDenied("the catalog refuses this release")), id="the-catalog-refuses"),
+        pytest.param(_the_catalog_raises(ConnectionError("the catalog does not answer")), id="the-catalog-does-not-answer"),
+    ],
+)
+def test_a_trash_task_that_cannot_release_its_drop_yet_is_held_for_another_try(
+    estate: _Estate, maintenance_database: Database, monkeypatch: pytest.MonkeyPatch, obstacle: Callable[[_Estate, str, pytest.MonkeyPatch], None]
+) -> None:
+    raw = estate.warehouse(f"wh-{uuid.uuid4().hex[:6]}", "raw")
+    dropped = estate.create_table(f"{raw}$t")
+    location = estate.location(f"{raw}$t")
+    estate.post(f"/v1/table/{raw}$t/drop")
+    estate.age(dropped)
+    obstacle(estate, dropped, monkeypatch)
+    started = datetime.now(UTC)
+
+    queue = residue_task.run_once(estate.catalog, maintenance_database, dropped, maintenance_settings())
+
+    kept = estate.record(dropped)
+    assert kept is not None and kept["released_at"] is None
+    ((held, at),) = queue.held
+    assert (held.uuid, held.location) == (dropped, location)
+    assert at > started, "the next try is due before this one"
+
+
+@pytest.mark.parametrize("step", [pytest.param(trash_release, id="the-release"), pytest.param(purge, id="the-purge")])
+def test_a_trash_task_that_cannot_read_what_decides_fails_so_that_the_queue_hands_it_out_again(
+    estate: _Estate, maintenance_database: Database, monkeypatch: pytest.MonkeyPatch, step: ModuleType
+) -> None:
+    hot = estate.warehouse(f"wh-{uuid.uuid4().hex[:6]}", "raw", {"mode": "hard"})
+    destroyed = estate.create_table(f"{hot}$t")
+    location = estate.location(f"{hot}$t")
+    estate.post(f"/v1/table/{hot}$t/drop")
+
+    def _unreadable(*_args: object) -> NoReturn:
+        raise ConnectionError("the store does not answer")
+
+    monkeypatch.setattr(step, "liveness_across", _unreadable)
+
+    with pytest.raises(TrashUnreadableError, match="the store does not answer"):
+        residue_task.run_once(estate.catalog, maintenance_database, destroyed, maintenance_settings())
+
+    assert estate.record(destroyed) is not None and estate.objects_at(location)
+
+
+def test_the_trash_task_of_a_table_that_was_restored_queues_a_pass_for_it(estate: _Estate, maintenance_database: Database) -> None:
+    raw = estate.warehouse(f"wh-{uuid.uuid4().hex[:6]}", "raw")
+    restored = estate.create_table(f"{raw}$t")
+    location = estate.location(f"{raw}$t")
+    estate.post(f"/v1/table/{raw}$t/drop")
+    estate.post(f"/management/v1/table/{raw}$t/undrop")
+    queue = residue_task.RecordingQueue()
+    task = Task(kind="trash", uuid=restored, trashed="table", location=location)
+
+    asyncio.run(
+        run_trash_task(task, settings=maintenance_settings(), queue=cast(TaskQueue, queue), control=ControlEmitterDouble(), database=maintenance_database)
+    )
+
+    assert (queue.held, queue.queued) == ([], [Task(kind="table", uuid=restored, location=location)])
 
 
 def _until_expired(database: PostgresDatabase, object_uuid: str) -> None:
@@ -581,7 +657,7 @@ def _until_expired(database: PostgresDatabase, object_uuid: str) -> None:
     ],
 )
 def test_an_undrop_racing_the_trashs_expiry_has_exactly_one_winner(
-    two_connections: None, estate: _Estate, catalog_database: PostgresDatabase, held: LiteralString, winner: str
+    two_connections: PostgresDatabase, estate: _Estate, catalog_database: PostgresDatabase, held: LiteralString, winner: str
 ) -> None:
     """The undrop is asked in time, but the deadline passes while a lock holds it, and then the release is asked.
 
@@ -611,7 +687,7 @@ def test_an_undrop_racing_the_trashs_expiry_has_exactly_one_winner(
     assert (restored, row is not None and row["released_at"] is not None) == (winner == "undrop", winner == "release")
 
 
-def test_two_ends_of_one_record_at_once_owe_one_purge(two_connections: None, estate: _Estate, catalog_database: PostgresDatabase) -> None:
+def test_two_ends_of_one_record_at_once_owe_one_purge(two_connections: PostgresDatabase, estate: _Estate, catalog_database: PostgresDatabase) -> None:
     """Each request brings an event of its own id, and only the one that ended the record owes its event."""
     namespace = _released_namespace(estate)
     events = [_told("namespace_purged", namespace) for _ in range(2)]

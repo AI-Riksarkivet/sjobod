@@ -12,7 +12,7 @@ from urllib.parse import unquote
 from lance_namespace import InvalidInputError
 
 from lakehouse.governed.fga_model import model_types
-from lakehouse.governed.principal import Principal
+from lakehouse.governed.principal import FGA_USER_MAX_BYTES, Principal
 from lakehouse.naming import CATALOG_DELIMITER
 
 
@@ -101,16 +101,25 @@ def is_object_id(obj: str) -> bool:
     Write applies the same grammar as Check, so no tuple can name an object this refuses, and "not granted" is its true
     answer. Ask before a batch: OpenFGA refuses the whole request for one object with a space or over 256 characters.
     """
-    kind, _, identifier = obj.partition(":")
+    return 2 <= len(obj) <= 256 and _is_spelled_as_an_object(obj)
+
+
+def is_storable_user(user: str) -> bool:
+    """Whether OpenFGA (v1.18.3) can hold a tuple for `user`, a `user:<id>`. It may be longer than an object."""
+    return len(user.encode()) <= FGA_USER_MAX_BYTES and _is_spelled_as_an_object(user)
+
+
+def _is_spelled_as_an_object(name: str) -> bool:
+    """Whether `name` is `<type>:<id>` in the characters OpenFGA takes, however long it is."""
+    kind, _, identifier = name.partition(":")
     return (
-        2 <= len(obj) <= 256
-        and bool(kind)
+        bool(kind)
         and bool(identifier)
         and identifier != "*"
         and ":" not in identifier
-        and "#" not in obj
-        and " " not in obj
-        and not any(unicodedata.category(char) == "Cc" for char in obj)
+        and "#" not in name
+        and " " not in name
+        and not any(unicodedata.category(char) == "Cc" for char in name)
     )
 
 
@@ -202,6 +211,7 @@ __all__ = [
     "canonical_object_id",
     "grantee_object",
     "is_object_id",
+    "is_storable_user",
     "names_someone",
     "namespace_object",
     "object_of",

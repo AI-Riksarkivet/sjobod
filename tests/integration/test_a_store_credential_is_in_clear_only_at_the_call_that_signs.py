@@ -18,9 +18,7 @@ from pydantic import BaseModel, SecretStr
 
 from catalog.api import idempotency
 from catalog.core.config import Settings
-from catalog.services import table_claims
 from lakehouse.process.log_handler import DiagnosticFormatter
-from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage import store_session
 from lakehouse.storage.credential import S3KeyPair
 from maintenance.core.config import MaintenanceSettings
@@ -69,7 +67,6 @@ def catalog(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Settings:
         s3_secret_access_key="",
         s3_web_identity_token_file=str(token),
         s3_sts_endpoint="http://rustfs:9000",
-        LANCE_CONTROL_ROOT=str(tmp_path / "control"),
     )
     identity = settings.web_identity
     assert identity is not None, "the catalog holds no web identity, so it would sign with no session"
@@ -105,15 +102,6 @@ def rig(catalog: Settings, maintenance: MaintenanceSettings, respx_mock: respx.M
     return _Rig(catalog=catalog, maintenance=maintenance, door=respx_mock)
 
 
-def _control_root(rig: _Rig) -> BaseModel:
-    return table_claims.control_root(rig.catalog)
-
-
-def _base_registry(rig: _Rig) -> BaseModel:
-    """As the table doors build it."""
-    return ControlRoot(control_root=rig.catalog.registry_root, storage_options=rig.catalog.storage_options())
-
-
 def _keyed_door(rig: _Rig) -> BaseModel:
     """As a write door builds it for a request that carries no idempotency key."""
     door = idempotency.KeyedDoor(scope="caller", key=None)
@@ -133,8 +121,6 @@ def _expiry_target(rig: _Rig) -> BaseModel:
 @pytest.mark.parametrize(
     "holder",
     [
-        pytest.param(_control_root, id="catalog control root"),
-        pytest.param(_base_registry, id="catalog base registry"),
         pytest.param(_keyed_door, id="catalog keyed door"),
         pytest.param(_expiry_target, id="maintenance expiry target"),
     ],

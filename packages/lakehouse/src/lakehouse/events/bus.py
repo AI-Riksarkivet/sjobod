@@ -33,6 +33,7 @@ from lakehouse.governed.projected_token import read_token_file
 from lakehouse.process.correlation import continuing, current_trace_context
 from lakehouse.process.health import Dependency
 from lakehouse.process.lifecycle import closed_quietly
+from lakehouse.process.log_handler import said
 from lakehouse.process.spans import mark_failed
 
 
@@ -593,7 +594,7 @@ class Bus:
             if client.is_connected:
                 await client.flush(timeout=_CLOSE_SECONDS)
         except (NatsError, OSError) as exc:
-            log.warning("bus_closed_unflushed", extra={"user": self._settings.user, "error": f"{type(exc).__name__}: {exc}"[:300]})
+            log.warning("bus_closed_unflushed", extra={"user": self._settings.user, "error": said(exc)})
         finally:
             try:
                 async with asyncio.timeout(_CLOSE_SECONDS):

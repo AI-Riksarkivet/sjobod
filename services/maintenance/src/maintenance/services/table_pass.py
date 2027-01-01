@@ -26,16 +26,16 @@ from lakehouse.lancekit.base_refs import decoded_path, key_uri, store_of
 from lakehouse.lancekit.branch_layout import BRANCH_CONTAINER
 from lakehouse.lancekit.features import flags_from_open_error, manifest_base_path_refs, manifest_feature_flags, mixes_data_file_versions
 from lakehouse.lancekit.lance_session import affordable_cache_bytes, open_dataset
+from lakehouse.process.log_handler import said
 from lakehouse.process.supervision import is_fault
 from lakehouse.records import base_registry, data_directories, maintenance_policies, warehouse_records
 from lakehouse.records.history_holds import TableHistory
 from lakehouse.records.maintenance_due import delete_due
 from lakehouse.records.maintenance_outcomes import RAISED_STEP, READINGS_UNREAD, DeclinedBy, PassFailure, PassRemoval, record_outcome
 from lakehouse.records.table_rows import TableRow
-from lakehouse.storage import objectfs
 from lakehouse.storage.options import StorageOptions, on_s3
 from lakehouse.storage.uri import split_s3_uri
-from lakehouse.table_paths import store_place
+from lakehouse.table_paths import holds_a_version
 from maintenance.core.config import MaintenanceCatalogDoor, MaintenanceSettings, MaintenanceStore, get_settings, shared_lance_session
 from maintenance.core.lineage_emit import MaintenanceEmitter
 from maintenance.core.metrics import (
@@ -169,7 +169,7 @@ def _probe_before_vending(
             reclaimable_versions=counted,
         )
     except Exception as exc:
-        log.warning("maintenance_write_probe_unreadable", extra={"uri": uri, "error": f"{type(exc).__name__}: {exc}"}, exc_info=exc)
+        log.warning("maintenance_write_probe_unreadable", extra={"uri": uri, "error": said(exc)}, exc_info=exc)
         return WriteProbe(may_write=True, armed=True, mixed_data_file_versions=mixes_data_file_versions(flags_from_open_error(exc) or 0))
 
 
@@ -262,7 +262,7 @@ def _disarm(uri: str, table: str, *, readings: PassReadings, settings: Maintenan
     try:
         answered = credentials.disarm_cleanup(table, settings, branch=_branch_of(uri, table, readings=readings))
     except VEND_STOPS as exc:
-        log.warning("auto_cleanup_disarm_failed", extra={"uri": uri, "error": f"{type(exc).__name__}: {exc}"[:300]})
+        log.warning("auto_cleanup_disarm_failed", extra={"uri": uri, "error": said(exc)})
         return DisarmOutcome(failure=exc)
     if answered.disarmed:
         log.warning("auto_cleanup_disarmed", extra={"uri": uri, "keys": answered.disarmed, "version": answered.version})
@@ -309,7 +309,7 @@ def _data_directories(
     try:
         declared = manifest_base_path_refs(opened())
     except Exception as exc:  # noqa: BLE001 — the expiry's open reports the failure as its own
-        log.debug("maintenance_data_directories_unopened", extra={"uri": uri, "error": f"{type(exc).__name__}: {exc}"[:300]})
+        log.debug("maintenance_data_directories_unopened", extra={"uri": uri, "error": said(exc)})
         return [], []
     if not any(not ref.is_dataset_root and not base_refs.location_in_store(uri, ref.path) for ref in declared):
         return [], []
@@ -319,7 +319,7 @@ def _data_directories(
         held = [directory for directory in recorded if data_directories.claimed_by(readings.database, directory, uuid)]
         needed = [each for each in held if readings.database.read_blocking(partial(base_registry.needed_elsewhere, directory=each.path, location=uri))]
     except LanceNamespaceError as exc:
-        log.warning("maintenance_base_record_unreadable", extra={"uri": uri, "error": f"{type(exc).__name__}: {exc}"[:300]})
+        log.warning("maintenance_base_record_unreadable", extra={"uri": uri, "error": said(exc)})
         return [], []
     if unheld := [directory.path for directory in recorded if directory not in held]:
         log.warning("maintenance_data_directory_not_held", extra={"uri": uri, "uuid": uuid, "directories": unheld})
@@ -469,7 +469,7 @@ def _check_committed_files(result: DatasetResult, named: NamedDataset, *, settin
     try:
         found = committed_files.check(result.uri, named.owners.table_uuid, open_table=opened, data_options=settings.storage_options(), database=database)
     except (OSError, LanceNamespaceError) as exc:
-        log.warning("committed_files_unchecked", extra={"uri": result.uri, "table_id": result.table_id, "error": f"{type(exc).__name__}: {exc}"[:300]})
+        log.warning("committed_files_unchecked", extra={"uri": result.uri, "table_id": result.table_id, "error": said(exc)})
         if result.error is None:
             result.fail(FailedAt.COMMITTED_FILES, exc)
         return
@@ -490,7 +490,7 @@ def _report_unrecorded_bases(uri: str, *, settings: MaintenanceStore, database: 
             uri, declared, configured=settings.external_blob_base_list, load_record=partial(base_registry.read_base_record, database, uri)
         )
     except (OSError, ValueError, LanceNamespaceError) as exc:
-        log.warning("maintenance_bases_unjudged", extra={"uri": uri, "error": f"{type(exc).__name__}: {exc}"[:300]})
+        log.warning("maintenance_bases_unjudged", extra={"uri": uri, "error": said(exc)})
         return
     unrecorded = [decoded_path(judgement.ref.path) for judgement in judged if judgement.standing is base_registry.BaseStanding.UNRECORDED]
     record_unrecorded_bases(len(unrecorded))
@@ -503,7 +503,7 @@ def _forget_reclaimed(result: DatasetResult, *, table: str, table_uuid: str, rec
     try:
         committed_files.forget(database, table_uuid=table_uuid, reclaimed=reclaimed)
     except LanceNamespaceError as exc:
-        log.warning("committed_files_not_forgotten", extra={"uri": result.uri, "table_id": table, "error": f"{type(exc).__name__}: {exc}"[:300]})
+        log.warning("committed_files_not_forgotten", extra={"uri": result.uri, "table_id": table, "error": said(exc)})
 
 
 def _unnamed(uri: str, *, settings: MaintenanceCatalogDoor) -> DatasetResult:
@@ -558,7 +558,7 @@ def _stamp_cadence(result: DatasetResult, *, table_uuid: str, plan: DatasetPlan,
     try:
         database.write_blocking(partial(maintenance_policies.stamp, record=policy, table_uuid=table_uuid, uri=result.uri, at=now))
     except Exception as exc:  # noqa: BLE001 — a lost stamp re-paces one dataset; it must not fail the pass
-        log.warning("compaction_policy_stamp_failed", extra={"policy": policy.id, "uri": result.uri, "error": str(exc)})
+        log.warning("compaction_policy_stamp_failed", extra={"policy": policy.id, "uri": result.uri, "error": said(exc)})
 
 
 def _record_dataset_metrics(result: DatasetResult) -> None:
@@ -657,7 +657,7 @@ async def emit_pass_lineage(emitter: MaintenanceEmitter, results: list[DatasetRe
             else:
                 await emitter.emit_maintenance_failed(table_id=result.table_id, location=result.uri, error=result.error or "", uuids=result.uuids)
         except Exception as exc:  # noqa: BLE001 — the emitter is best-effort; a publish failure never fails the pass
-            log.warning("maintenance_%s_emit_error", lane, extra={"table": result.table_id, "error": str(exc)})
+            log.warning("maintenance_%s_emit_error", lane, extra={"table": result.table_id, "error": said(exc)})
 
 
 def governs(location: str, *, warehouse: str, settings: MaintenanceStore, database: Database) -> bool | None:
@@ -673,7 +673,7 @@ def governs(location: str, *, warehouse: str, settings: MaintenanceStore, databa
     try:
         record = database.read_blocking(partial(warehouse_records.get_warehouse, warehouse_id=warehouse))
     except LanceNamespaceError as exc:
-        log.warning("maintenance_warehouse_unreadable", extra={"location": location, "warehouse": warehouse, "error": f"{type(exc).__name__}: {exc}"[:300]})
+        log.warning("maintenance_warehouse_unreadable", extra={"location": location, "warehouse": warehouse, "error": said(exc)})
         return None
     return record is not None and not record.is_deactivated
 
@@ -685,7 +685,7 @@ def read_for(location: str, held: TableRow, settings: MaintenanceSettings, *, da
     policy is kept under are missing, the readings come back without `owners`, and `name_dataset` refuses each dataset.
     """
     options = settings.storage_options()
-    root = f"s3://{split_s3_uri(location)[0]}" if on_s3(location) else settings.resolved_control_root
+    root = f"s3://{split_s3_uri(location)[0]}" if on_s3(location) else settings.catalog_root
     ids = table_ids_of(root, options, segments=held.segments)
     if ids is None:
         return None
@@ -695,7 +695,7 @@ def read_for(location: str, held: TableRow, settings: MaintenanceSettings, *, da
         try:
             policy = _governing_policy(database, owners, location)
         except (OSError, LanceNamespaceError) as exc:
-            log.error("maintenance_policy_unreadable", extra={"uuid": held.uuid, "table": held.name, "error": str(exc)[:300]})
+            log.error("maintenance_policy_unreadable", extra={"uuid": held.uuid, "table": held.name, "error": said(exc)})
             return None
     context = PlanContext(policy=policy, now=now, older_than=timedelta(days=settings.older_than_days))
     return PassReadings(table_ids=ids, context=context, held=held, owners=owners, database=database)
@@ -718,14 +718,14 @@ def _datasets_of(location: str, settings: MaintenanceStore) -> list[str] | None:
     try:
         dataset = open_dataset(location, storage_options=options.in_clear(), session=shared_lance_session())
     except Exception as exc:  # noqa: BLE001 — the store's own answer below decides between an absent table and a fault
-        if not objectfs.is_lance_dataset_root(store_place(location), options):
+        if not holds_a_version(location, options):
             return None
-        log.warning("maintenance_table_unopened", extra={"uri": location, "error": f"{type(exc).__name__}: {exc}"[:300]})
+        log.warning("maintenance_table_unopened", extra={"uri": location, "error": said(exc)})
         return [location]
     try:
         branches = sorted(dataset.branches.list())
     except Exception as exc:  # noqa: BLE001 — the table's own pass opens it again and reports its own failure
-        log.warning("maintenance_branches_unread", extra={"uri": location, "error": f"{type(exc).__name__}: {exc}"[:300]})
+        log.warning("maintenance_branches_unread", extra={"uri": location, "error": said(exc)})
         return [location]
     return [location, *(f"{location.rstrip('/')}/{BRANCH_CONTAINER}/{name}" for name in branches)]
 
@@ -735,7 +735,7 @@ def _forget_due(database: Database, table_uuid: str) -> None:
     try:
         database.write_blocking(partial(delete_due, table_uuid=table_uuid))
     except LanceNamespaceError as exc:
-        log.warning("maintenance_due_not_cleared", extra={"uuid": table_uuid, "error": f"{type(exc).__name__}: {exc}"[:300]})
+        log.warning("maintenance_due_not_cleared", extra={"uuid": table_uuid, "error": said(exc)})
 
 
 def _failure_of(results: list[DatasetResult]) -> PassFailure | None:
@@ -766,7 +766,7 @@ def _record_outcome(
     try:
         database.write_blocking(partial(record_outcome, table_uuid=table_uuid, failure=failure, declined_by=recorded, removed=removed))
     except LanceNamespaceError as exc:
-        log.warning("maintenance_outcome_not_recorded", extra={"uuid": table_uuid, "error": f"{type(exc).__name__}: {exc}"[:300]})
+        log.warning("maintenance_outcome_not_recorded", extra={"uuid": table_uuid, "error": said(exc)})
 
 
 def record_failed_pass(database: Database, table_uuid: str, *, error_class: str) -> None:
@@ -784,7 +784,7 @@ def run_table_pass(task: TableTask, settings: MaintenanceSettings, *, database: 
     try:
         held = row_at(database, task.location)
     except LanceNamespaceError as exc:
-        log.warning("maintenance_table_row_unread", extra={"uuid": task.uuid, "error": f"{type(exc).__name__}: {exc}"[:300]})
+        log.warning("maintenance_table_row_unread", extra={"uuid": task.uuid, "error": said(exc)})
         return PassOutcome(next_due=now + timedelta(seconds=settings.retry_seconds))
     if held is None:
         # Its due record and cadence stamps went with its row.
@@ -885,7 +885,7 @@ def _dataset_due_at(result: DatasetResult, readings: PassReadings, *, settings: 
         due = [at for at in (versions_due_at(ds, policy, now=now), staged_due_at(ds, result.uri, policy=policy, options=options, now=now)) if at is not None]
     except (OSError, ValueError) as exc:
         # Any other error is a bug here and must fail the task: retried like this it would repeat for ever, unseen.
-        log.warning("maintenance_next_due_unread", extra={"uri": result.uri, "error": f"{type(exc).__name__}: {exc}"[:300]})
+        log.warning("maintenance_next_due_unread", extra={"uri": result.uri, "error": said(exc)})
         return now + timedelta(seconds=settings.retry_seconds)
     earliest = min(due, default=None)
     if earliest is None or plan.policy is None or (interval := plan.policy.settings.compact_interval_hours) is None:

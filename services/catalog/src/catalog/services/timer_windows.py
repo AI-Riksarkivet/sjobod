@@ -27,6 +27,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.core.rows import TimerWindowRow as Row
 from lakehouse.database import Database, SessionLock
+from lakehouse.process.log_handler import said
 from lakehouse.process.turns import turn_failed, turn_trace
 
 
@@ -200,7 +201,7 @@ class Timer:
             if outcome is None:
                 return self._unread(exc)
             # The work ran; the lock ended with its login, even one that did not close cleanly.
-            log.warning("timer_lock_release_failed", extra={"timer": self.name, "error": str(exc)[:300]})
+            log.warning("timer_lock_release_failed", extra={"timer": self.name, "error": said(exc)})
         return self._ended(outcome, window.began, window.until_next - (monotonic() - window.read_at))
 
     async def _run_work(self, lock: SessionLock) -> Outcome:
@@ -249,7 +250,7 @@ class Timer:
         return self._ended(Outcome.ELSEWHERE, window.began, window.until_next - (monotonic() - window.read_at))
 
     def _unread(self, exc: LanceNamespaceError | psycopg.Error) -> Turn:
-        log.warning("timer_claim_unread", extra={"timer": self.name, "error": str(exc)[:300]}, exc_info=exc)
+        log.warning("timer_claim_unread", extra={"timer": self.name, "error": said(exc)}, exc_info=exc)
         turn_failed(type(exc))
         return self._ended(Outcome.UNREAD, None, min(self._period, _RETRY_SECONDS))
 

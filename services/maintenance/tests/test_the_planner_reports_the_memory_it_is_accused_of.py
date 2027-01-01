@@ -29,9 +29,7 @@ _MEMORY_KEYS = frozenset({"lance_session_bytes", "lance_session_cap_bytes", "pyt
 def test_the_pass_line_reports_every_reading(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, maintenance_database: Database, catalog_database: PostgresDatabase
 ) -> None:
-    control = tmp_path / "control"
-    control.mkdir()
-    settings = MaintenanceSettings(MAINTENANCE_CONTROL_ROOT=str(control))
+    settings = MaintenanceSettings()
     uri = str(tmp_path / "t.lance")
     lance.write_dataset(pa.table({"n": pa.array([1, 2], pa.int64())}), uri)
     uuid = str(uuid4())

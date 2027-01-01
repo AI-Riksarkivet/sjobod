@@ -11,7 +11,7 @@ import os
 import uuid
 from collections.abc import Callable, Iterator
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import boto3
 import httpx
@@ -146,7 +146,6 @@ def estate(moto_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[_Estate]:
     for key, value in {
         "LANCE_REST_IMPL": "dir",
         "LANCE_REST_ROOT": f"s3://{bucket}",
-        "LANCE_CONTROL_ROOT": f"s3://{bucket}",
         "LANCE_S3_ENDPOINT": moto_url,
         "LANCE_S3_ACCESS_KEY_ID": "test",
         "LANCE_S3_SECRET_ACCESS_KEY": "test",
@@ -493,16 +492,18 @@ def test_a_blob_written_into_a_fragment_the_table_holds_is_judged_as_a_new_fragm
     assert (estate.open(staged.location).version, estate.ids(staged.location)) == (before, rows)
 
 
-def test_a_writers_own_blob_fragments_commit_through_every_check(estate: _Estate) -> None:
+@pytest.mark.parametrize("folder", ["pages", "old%20pages"])
+def test_a_writers_own_blob_fragments_commit_through_every_check(estate: _Estate, folder: str) -> None:
     """Blobs of every placement, and an external blob under the table's approved base, in fields inside a struct, a list and
-    an extension type."""
+    an extension type. Lance decodes the base's path once to reach the object."""
     table = f"lance_catalog$db$b{uuid.uuid4().hex[:8]}"
-    location = estate.create(table, _no_rows(nested=True), estate.external_base)
-    source = f"{estate.external_base}page-external.tif"
-    estate.put_uri(source, b"external-page")
+    base = f"s3://{estate.bucket}-corpus/media/{folder}/"
+    location = estate.create(table, _no_rows(nested=True), base)
+    source = f"{base}page-external.tif"
+    estate.put_uri(unquote(source), b"external-page")
     units = [(f"file:///page-{i}.tif", payload) for i, payload in enumerate(_PAYLOADS)]
     managed = _write(location, _blob_rows(units, nested=True), estate.key.in_clear())
-    external = _write(location, _blob_rows([(source, b"external-page")], external_base=estate.external_base, nested=True), estate.key.in_clear())
+    external = _write(location, _blob_rows([(source, b"external-page")], external_base=base, nested=True), estate.key.in_clear())
     before = estate.open(location).version
 
     refused = _commit(_Staged(estate, table, location, managed[0]), [*managed, *external], before)

@@ -19,10 +19,9 @@ from catalog.services.table_claims import DoorTable, ResolvedTable
 from lakehouse.database import Database
 from lakehouse.lancekit.features import TableFileFormat
 from lakehouse.naming import ANONYMOUS
-from lakehouse.records.control_root import ControlRoot
 from tests import seeding
 from tests.catalog_settings import catalog_settings
-from tests.door_tables import judged, record_judge
+from tests.door_tables import record_judge
 from tests.postgres_server import PostgresDatabase
 from tests.vendor_double import RecordingVendor
 
@@ -40,18 +39,16 @@ class _Namespace:
 def _settings() -> Settings:
     # With FGA off the branch lookup is the only thing that can refuse.
     # What the base check reads. These tables declare no base outside their own root, so neither is reached.
-    return catalog_settings(control_root="/nonexistent/control", root="")
+    return catalog_settings(root="")
 
 
 def _door(location: str, database: Database, database_url: str) -> DoorTable:
     """The table the door resolved `ns$t` to, at `location`."""
-    store = ControlRoot(control_root=str(Path(location).parent / "control"))
     if seeding.table_at(database_url, location) is None:
         seeding.put_table(database_url, "0b6f8a52-4c1e-4f7a-9d3e-2a1c5b7e9f01", name="ns$t", location=location)
     resolved = ResolvedTable(segments=["ns", "t"], location=location, claim=seeding.table_at(database_url, location))
     return DoorTable(
         cast("Any", _Namespace(location)),
-        judged(store, database),
         resolved,
         judge=record_judge(database),
         file_commit=None,

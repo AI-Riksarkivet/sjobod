@@ -7,10 +7,9 @@ from lance_namespace import LanceNamespace
 
 from catalog.core.base_judge import BaseJudge
 from catalog.core.config import Settings
-from catalog.services.table_claims import DoorTable, ResolvedTable, TableClaims, commit_filer, resolve
+from catalog.services.table_claims import DoorTable, ResolvedTable, commit_filer, resolve
 from lakehouse.database import Database
 from lakehouse.naming import CATALOG_DELIMITER
-from lakehouse.records.control_root import ControlRoot
 from tests import seeding
 
 
@@ -23,23 +22,16 @@ def record_judge(database: Database) -> BaseJudge:
     return BaseJudge(database=database, configured=[])
 
 
-def door_table(ns: LanceNamespace, store: ControlRoot, segments: list[str], *, database: Database) -> DoorTable:
+def door_table(ns: LanceNamespace, segments: list[str], *, database: Database) -> DoorTable:
     """The table `segments` names; its commits are judged by the data contract `database` holds for it."""
-    claims = judged(store, database)
     return DoorTable(
         ns,
-        claims,
         resolve(ns, database, segments),
         judge=record_judge(database),
         file_commit=commit_filer(database),
         database=database,
         originator=None,
     )
-
-
-def judged(store: ControlRoot, database: Database) -> TableClaims:
-    """The control root `store`, with the `database` a door reads its table's row from."""
-    return TableClaims(control_root=store.control_root, storage_options=store.storage_options, database=database)
 
 
 def held_and_resolved(ns: LanceNamespace, database: Database, database_url: str, segments: list[str]) -> ResolvedTable:

@@ -29,8 +29,9 @@ from lakehouse.maintenance_doors import GrantCensusResponse
 from lakehouse.naming import UUID_PROPERTY
 from maintenance.core.config import MaintenanceSettings
 from maintenance.services import reconcile as mod
+from maintenance.services.drift_report import CATEGORIES, ReconcileReport
+from maintenance.services.drift_sources import GrantCensusReader, Sources
 from maintenance.services.purge import report_is_clean
-from maintenance.services.reconcile import GrantCensusReader
 from tests import seeding
 from tests.postgres_fixtures import OpenedPool
 from tests.postgres_server import PostgresDatabase
@@ -138,7 +139,6 @@ class _Estate:
     def __init__(self, tmp_path: Path, stores: _Stores) -> None:
         self.stores = stores
         self.settings = _settings(stores.store_url)
-        self.control_root = f"file://{tmp_path / 'control'}"
         self.namespace_root = f"file://{tmp_path / 'data'}"
         self.data = tmp_path / "data"
         self.data.mkdir(parents=True, exist_ok=True)
@@ -190,14 +190,13 @@ class _Estate:
             return
         ns.create_table(CreateTableRequest(id=[name]), encode_arrow_stream(pa.table({"a": pa.array([1])})))
 
-    def run(self, grants: GrantCensusReader | None = None, *, omit_grants: bool = False) -> mod.ReconcileReport:
+    def run(self, grants: GrantCensusReader | None = None, *, omit_grants: bool = False) -> ReconcileReport:
         """Returns one drift report over the estate."""
         census = None if omit_grants else (grants or self.fga.census)
         return self.stores.maintenance.run(
             mod.reconcile,
             self.settings,
             census,
-            control_root=self.control_root,
             namespace_root=self.namespace_root,
             bucket_client=self.s3,
         ).report
@@ -212,7 +211,7 @@ def test_a_fully_consistent_estate_reports_no_drift(stores: _Stores, tmp_path: P
     # `total` leaves out the categories that do not hold up the purge.
     assert {category: count for category, count in report.counts.items() if count} == {}
     accounted = set(report.counts) | {u.category for u in report.unavailable} | {s.category for s in report.skipped}
-    assert accounted == set(mod.CATEGORIES), f"unaccounted categories: {set(mod.CATEGORIES) - accounted}"
+    assert accounted == set(CATEGORIES), f"unaccounted categories: {set(CATEGORIES) - accounted}"
     assert report.unavailable == []
     assert sorted(s.category for s in report.skipped) == ["absent_datasets", "unregistered_datasets"]
     assert report.incomplete == []
@@ -317,7 +316,7 @@ _TUPLES_AND_PROJECTS = {"ghost_projects", "unreferenced_projects"}
     ],
 )
 def test_categories_over_the_same_two_sources_report_the_same_reason(tuples_error: str | None, reason: str) -> None:
-    sources = mod.Sources()
+    sources = Sources()
     sources.tuples_error = tuples_error
     sources.project_records_error = "registry: PermissionError"
 
@@ -334,7 +333,7 @@ def test_a_dead_bucket_listing_degrades_only_orphan_buckets(stores: _Stores, tmp
     assert [u.category for u in report.unavailable] == ["orphan_buckets"]
     assert "PermissionError" in report.unavailable[0].reason
     assert "orphan_buckets" not in report.counts
-    assert set(report.counts) == set(mod.CATEGORIES) - {"orphan_buckets", "unregistered_datasets", "absent_datasets"}
+    assert set(report.counts) == set(CATEGORIES) - {"orphan_buckets", "unregistered_datasets", "absent_datasets"}
 
 
 def test_unreadable_table_rows_degrade_only_the_categories_that_read_them(stores: _Stores, tmp_path: Path) -> None:
@@ -361,7 +360,7 @@ def test_no_scan_is_capped_silently(tmp_path: Path, stores: _Stores) -> None:
 
     reasons = {scan.source: scan.reason for scan in report.incomplete}
     assert "storage:buckets" in reasons and "ONE PAGE" in reasons["storage:buckets"]
-    assert set(report.counts) == set(mod.CATEGORIES) - {"unregistered_datasets", "absent_datasets"}
+    assert set(report.counts) == set(CATEGORIES) - {"unregistered_datasets", "absent_datasets"}
 
 
 def test_a_root_with_nothing_on_it_yet_is_not_a_crash(stores: _Stores, tmp_path: Path) -> None:
@@ -370,7 +369,6 @@ def test_a_root_with_nothing_on_it_yet_is_not_a_crash(stores: _Stores, tmp_path:
         mod.reconcile,
         _settings(stores.store_url),
         _FakeGrants().census,
-        control_root=f"file://{tmp_path / 'nothing-here'}",
         namespace_root=f"file://{tmp_path / 'nothing-here'}",
         bucket_client=_FakeS3([]),
     ).report
@@ -417,22 +415,21 @@ def test_a_full_run_changes_nothing_but_its_own_counts(stores: _Stores, tmp_path
     assert after == before
 
 
-def _settings_for_scan(tmp_path: Path) -> MaintenanceSettings:
+def _settings_for_scan() -> MaintenanceSettings:
     return MaintenanceSettings.model_validate(
         {
             "s3_endpoint": "",
             "s3_access_key_id": "x",
             "s3_secret_access_key": "x",
             "s3_bucket": "configured-bucket",
-            "control_root": f"file://{tmp_path}",
         }
     )
 
 
-def test_a_registry_only_bucket_is_scanned(tmp_path: Path) -> None:
+def test_a_registry_only_bucket_is_scanned() -> None:
     """A warehouse made through the catalog is in no configured list of buckets."""
-    report = mod.ReconcileReport(checked_at=datetime.now(UTC).isoformat())
-    sources = mod.Sources()
+    report = ReconcileReport(checked_at=datetime.now(UTC).isoformat())
+    sources = Sources()
     sources.warehouse_records = [
         seeding.warehouse({"id": "acme-wh", "bucket": "acme-bucket", "project": "acme"}),
         seeding.warehouse({"id": "beta-wh", "bucket": "beta-bucket", "project": "beta"}),
@@ -440,34 +437,34 @@ def test_a_registry_only_bucket_is_scanned(tmp_path: Path) -> None:
         seeding.warehouse({"id": "gone-wh", "bucket": "gone-bucket", "project": "gone", "status": "deactivated"}),
     ]
 
-    buckets = mod._scannable_buckets(report, _settings_for_scan(tmp_path), sources)
+    buckets = mod._scannable_buckets(report, _settings_for_scan(), sources)
 
     assert buckets[0] == "configured-bucket"
     assert set(buckets) == {"configured-bucket", "acme-bucket", "beta-bucket", "gone-bucket"}
     assert report.incomplete == []
 
 
-def test_an_unreadable_registry_is_reported_not_silently_narrowed(tmp_path: Path) -> None:
+def test_an_unreadable_registry_is_reported_not_silently_narrowed() -> None:
     """Only the configured bucket can be read then, and a count of zero would seem to speak for all of them."""
-    report = mod.ReconcileReport(checked_at=datetime.now(UTC).isoformat())
-    sources = mod.Sources()
-    sources.warehouse_records_error = "control root unreachable"
+    report = ReconcileReport(checked_at=datetime.now(UTC).isoformat())
+    sources = Sources()
+    sources.warehouse_records_error = "the database did not answer"
 
-    buckets = mod._scannable_buckets(report, _settings_for_scan(tmp_path), sources)
+    buckets = mod._scannable_buckets(report, _settings_for_scan(), sources)
 
     assert buckets == ["configured-bucket"]
     assert [i.source for i in report.incomplete] == ["registry:warehouses"]
     assert "UNSCANNED" in report.incomplete[0].reason
-    assert "control root unreachable" in report.incomplete[0].reason
+    assert "the database did not answer" in report.incomplete[0].reason
 
 
-def test_a_registry_bucket_that_duplicates_the_configured_one_is_not_scanned_twice(tmp_path: Path) -> None:
+def test_a_registry_bucket_that_duplicates_the_configured_one_is_not_scanned_twice() -> None:
     """Every finding would be reported twice."""
-    report = mod.ReconcileReport(checked_at=datetime.now(UTC).isoformat())
-    sources = mod.Sources()
+    report = ReconcileReport(checked_at=datetime.now(UTC).isoformat())
+    sources = Sources()
     sources.warehouse_records = [seeding.warehouse({"id": "w", "bucket": "configured-bucket", "project": "p"})]
 
-    assert mod._scannable_buckets(report, _settings_for_scan(tmp_path), sources) == ["configured-bucket"]
+    assert mod._scannable_buckets(report, _settings_for_scan(), sources) == ["configured-bucket"]
 
 
 def test_a_row_on_a_warehouse_root_that_names_another_warehouse_is_found(stores: _Stores, tmp_path: Path) -> None:
@@ -686,7 +683,7 @@ def _the_platforms_own_buckets_just_made(sweep: _MidSweep) -> Callable[[], Grant
     return sweep.estate.fga.census
 
 
-def _named(report: mod.ReconcileReport) -> dict[str, list[str]]:
+def _named(report: ReconcileReport) -> dict[str, list[str]]:
     return {
         "ghost_projects": [g.id for g in report.ghost_projects],
         "unreferenced_projects": [p.id for p in report.unreferenced_projects],

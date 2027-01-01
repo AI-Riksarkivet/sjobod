@@ -51,11 +51,20 @@ def model_types() -> frozenset[str]:
     return frozenset(str(definition["type"]) for definition in load_model()["type_definitions"])
 
 
+def _definition(fga_type: str) -> dict[str, Any]:
+    """What the model says of `fga_type`; empty for a type it does not define."""
+    return next((each for each in load_model()["type_definitions"] if each["type"] == fga_type), {})
+
+
+def relations_of(fga_type: str) -> tuple[str, ...]:
+    """The relations the model defines on `fga_type`, in its order and computed ones included; none on a type it does not define."""
+    return tuple(str(relation) for relation in _definition(fga_type).get("relations") or ())
+
+
 @functools.cache
 def _type_restrictions(fga_type: str) -> dict[str, frozenset[str]]:
     """Each relation on `fga_type` and the subjects its tuples may name, as `type_restrictions` answers them."""
-    definition = next((d for d in load_model()["type_definitions"] if d["type"] == fga_type), {})
-    relations = (definition.get("metadata") or {}).get("relations") or {}
+    relations = (_definition(fga_type).get("metadata") or {}).get("relations") or {}
     return {relation: frozenset(map(_restriction, meta.get("directly_related_user_types") or ())) for relation, meta in relations.items()}
 
 
@@ -79,11 +88,9 @@ def type_restrictions(fga_type: str, relation: str) -> frozenset[str]:
     return _type_restrictions(fga_type).get(relation, frozenset())
 
 
-@functools.cache
 def defines(fga_type: str, relation: str) -> bool:
     """Whether the model defines `relation` on `fga_type`, a computed relation included."""
-    definition = next((d for d in load_model()["type_definitions"] if d["type"] == fga_type), {})
-    return relation in (definition.get("relations") or {})
+    return relation in relations_of(fga_type)
 
 
 def admits(fga_type: str, relation: str, user: str, *, condition: str | None = None) -> bool:
@@ -119,5 +126,6 @@ __all__ = [
     "load_model_dsl",
     "machine_relations",
     "model_types",
+    "relations_of",
     "type_restrictions",
 ]

@@ -18,7 +18,6 @@ from catalog.services.blob_serving import BlobStream, read_blob
 from catalog.services.table_claims import DoorTable
 from catalog.services.tables.creation import create_table
 from lakehouse.database import Database
-from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
 from tests.door_tables import door_table
 
@@ -57,14 +56,14 @@ def ns(tmp_path: Path):
     return namespace
 
 
-def _door(ns, tmp_path: Path, table_id: list[str], database: Database) -> DoorTable:  # noqa: ANN001
+def _door(ns, table_id: list[str], database: Database) -> DoorTable:  # noqa: ANN001
     """`table_id` as the blob door resolves it on `ns`."""
-    return door_table(ns, ControlRoot(control_root=str(tmp_path / "control")), table_id, database=database)
+    return door_table(ns, table_id, database=database)
 
 
 @pytest.fixture
-def clips(ns, tmp_path: Path, catalog_pool: Database) -> DoorTable:  # noqa: ANN001
-    return _door(ns, tmp_path, ["db", "clips"], catalog_pool)
+def clips(ns, catalog_pool: Database) -> DoorTable:  # noqa: ANN001
+    return _door(ns, ["db", "clips"], catalog_pool)
 
 
 def test_read_blob_streams_in_bounded_windows(clips: DoorTable, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -75,11 +74,13 @@ def test_read_blob_streams_in_bounded_windows(clips: DoorTable, monkeypatch: pyt
     assert pieces == [b"hell", b"o-wo", b"rld"]
 
 
-def test_read_blob_declared_only_table_is_404_not_500(ns, tmp_path: Path, catalog_pool: Database) -> None:  # noqa: ANN001
+def test_read_blob_declared_only_table_is_404_not_500(ns, catalog_pool: Database, caplog: pytest.LogCaptureFixture) -> None:  # noqa: ANN001
     # A declared table has a location and no dataset, for which Lance raises a bare ValueError.
     ns.declare_table(DeclareTableRequest(id=["db", "declared-only"]))
     with pytest.raises(TableNotFoundError, match="no readable dataset"):
-        read_blob(_door(ns, tmp_path, ["db", "declared-only"], catalog_pool), StorageOptions(), column="payload", row=0)
+        read_blob(_door(ns, ["db", "declared-only"], catalog_pool), StorageOptions(), column="payload", row=0)
+    [told] = [record for record in caplog.records if record.getMessage() == "table_has_no_readable_dataset"]
+    assert "was not found" in vars(told).get("error", ""), "the line does not say what Lance answered"
 
 
 def test_read_blob_rows_are_positional_after_delete(tmp_path: Path, catalog_pool: Database) -> None:
@@ -88,7 +89,7 @@ def test_read_blob_rows_are_positional_after_delete(tmp_path: Path, catalog_pool
     namespace.create_namespace(CreateNamespaceRequest(id=["db"]))
     create_table(namespace, StorageOptions(), ["db", "d"], table=_blob_table([b"first", b"second"]), root=str(tmp_path), mode="create")
 
-    table = _door(namespace, tmp_path, ["db", "d"], catalog_pool)
+    table = _door(namespace, ["db", "d"], catalog_pool)
     table.open(StorageOptions()).delete("id == 0")
     blob = read_blob(table, StorageOptions(), column="payload", row=0)
     assert _bytes(blob) == b"second"

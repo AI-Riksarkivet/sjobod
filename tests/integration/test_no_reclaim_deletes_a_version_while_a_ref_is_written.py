@@ -84,7 +84,6 @@ class _Estate:
                 "s3_access_key_id": "test",
                 "s3_secret_access_key": "test",
                 "s3_bucket": self.root.removeprefix("s3://"),
-                "control_root": self.root,
                 "min_versions_to_expire": 1,
                 "catalog_url": CATALOG_URL,
             }
@@ -113,7 +112,6 @@ def estate(moto_url: str, monkeypatch: pytest.MonkeyPatch, maintenance_database:
     for name, value in {
         "LANCE_REST_IMPL": "dir",
         "LANCE_REST_ROOT": f"s3://{bucket}",
-        "LANCE_CONTROL_ROOT": f"s3://{bucket}",
         "LANCE_S3_ENDPOINT": moto_url,
         "LANCE_S3_ACCESS_KEY_ID": "test",
         "LANCE_S3_SECRET_ACCESS_KEY": "test",

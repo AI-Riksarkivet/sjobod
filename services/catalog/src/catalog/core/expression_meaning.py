@@ -1,7 +1,8 @@
 """Refuses a caller's SQL that Lance runs as something else than it says, without an error (pylance 15.0.0).
 
 Such a filter deletes the wrong rows, or reports a person erased whose row is still there. The first Lance release that
-holds every fix is expected to be v17.0.0 (all are in v17.0.0-beta.6), and this module goes with the upgrade to it.
+holds the fixes is expected to be v17.0.0 (they are in v17.0.0-beta.6), and this module goes with the upgrade to it. Two
+refusals stay, since that beta too leaves the words out: `_TYPE_ALONE` and `_ARGUMENTS_ALONE`.
 
 Beside a decimal, a small float, a small integer or a time, Lance reads some literals wrong, in more spellings than can be
 listed. So the type of the column decides: there only the shapes measured to be right are let through, `column = literal`
@@ -10,9 +11,10 @@ What is still misread is listed in `docs/API.md`.
 """
 
 import functools
+import itertools
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from typing import Final
 
 import lance
@@ -22,13 +24,14 @@ from lance_namespace import InvalidInputError
 
 from catalog.core.arrow_fields import children, fields_within, storage_type
 from catalog.core.expression_bounds import LAMBDA_CALLS, QUOTED_PREDICATE_CALLS, Token, lone_literal_or_column, read_tokens
+from lakehouse.process.supervision import is_panic
 
 
 __all__ = ["merge_schema", "misses_cast_values", "refuse_misread_expressions"]
 
 
 _NOT_WHOLE: Final = (
-    "is not one whole expression: Lance runs the part it can read and ignores the rest. Join conditions with AND or OR, and close each bracket once"
+    "is not one whole expression: Lance runs the part it can read and ignores the rest. Join conditions with AND or OR, and close each bracket and quote once"
 )
 _DISTINCT: Final = "holds IS DISTINCT FROM before an AND or OR, which Lance reads as part of the value compared with: put `a IS DISTINCT FROM b` in brackets"
 _TWO_LISTS: Final = (
@@ -53,6 +56,15 @@ _ZONE: Final = (
 )
 _ARITHMETIC: Final = "puts arithmetic between numbers beside a small integer column, which overflows in the column's type: write its result"
 _JSON_OR: Final = "holds a JSON path filter with ||, which Lance gets wrong: write one call for each condition and join them with OR"
+_TYPE_ALONE: Final = (
+    "casts to a type with a length, a size or a FORMAT, which Lance leaves out: name the type without a length or a FORMAT (DOUBLE for FLOAT(53)), "
+    "and cut or format the value with a function, such as `left(..)` or `date_part(..)`"
+)
+_ARGUMENTS_ALONE: Final = (
+    "writes more in or after a call than Lance reads: give a function only its arguments, "
+    "without DISTINCT, ORDER BY, OVER, WITHIN GROUP, IGNORE NULLS or a second pair of brackets"
+)
+_UNPLANNED: Final = "is an expression that Lance fails to plan and gives no reason for: check the arguments of each function and the type of each cast"
 _JSON_LENGTH: Final = "takes the length of a JSON path that matches many values, which Lance does not count: name one array, such as `$.items`"
 
 
@@ -138,6 +150,10 @@ _TIME_OF_A_NUMBER: Final = {
     "to_timestamp_micros": "us",
     "to_timestamp_nanos": "ns",
 }
+#: Lance reads a number in brackets after these types alone.
+_PLAIN_TYPE: Final = re.compile(r"\w+(?:\s+unsigned)?|(?:decimal|timestamp|datetime)\s*\([-\d\s,]*\)", re.IGNORECASE)
+#: Words that begin a clause of a call, after it.
+_CALL_CLAUSES: Final = frozenset({"over", "within", "ignore", "respect"})
 _BINARY: Final = {pa.float16(): np.float16, pa.float32(): np.float32}
 #: Words that stand between the values of a comparison.
 _BETWEEN_VALUES: Final = frozenset({"is", "not", "distinct", "from", "between", "and", "or", "in", "like", "ilike", "escape"})
@@ -203,6 +219,8 @@ class _Reading:
             return self.condition(lone.items, strict=strict, plainly=plainly)
         if plainly:
             self._refuse_a_risk(items)
+        if any(isinstance(item, _Group) and item.call and _word(after) in _CALL_CLAUSES for item, after in itertools.pairwise(items)):
+            raise _MisreadError(_ARGUMENTS_ALONE)
         within = [tests for item in items if isinstance(item, _Group) for tests in self._arguments(item)]
         # A function can pass a test on or turn it round.
         turned = [{value: _Tests(found=each.found + each.missing, missing=each.found + each.missing) for value, each in tests.items()} for tests in within]
@@ -211,6 +229,9 @@ class _Reading:
     def _arguments(self, group: _Group) -> Iterator[_TestsOf]:
         if group.call in {"nvl", "ifnull"}:
             raise _MisreadError(f"calls {group.call}, which Lance computes in a type that loses digits: write `coalesce(..)` with the same arguments")
+        words = [_word(item) for item in group.items]
+        if group.call and (words[:1] == ["distinct"] or ("order", "by") in itertools.pairwise(words)):
+            raise _MisreadError(_ARGUMENTS_ALONE)
         arguments = _split(group.items, "comma")
         if group.call == "nullif" and len(arguments) == 2 and _may_be_zero(arguments[1]):
             tested, zero = (self._types_of(list(_tokens_within(argument))) for argument in arguments)
@@ -369,9 +390,13 @@ def _grouped(tokens: Sequence[Token]) -> list[_Item]:
     """The words of an expression as a tree of brackets, each column and literal one word of it however it is written."""
     whole = _Group("")
     open_groups = [whole]
+    before = ""
     for token in tokens:
         items = open_groups[-1].items
         last = items[-1] if items else None
+        if token.text == "(" and before == "close":
+            raise _MisreadError(_ARGUMENTS_ALONE)
+        before = token.kind
         if token.kind == "open":
             open_groups.append(_Group("[" if token.text == "[" else _call(last)))
             items.append(open_groups[-1])
@@ -534,9 +559,9 @@ def _casts_within(items: Sequence[_Item]) -> Iterator[tuple[bool, pa.DataType | 
     value: _Item | None = None
     for item in items:
         if isinstance(item, Token) and item.kind == "cast" and value is not None:
-            yield False, _type_named(f"CAST(_ AS {item.text[2:]})"), [value]
+            yield False, _type_cast_to(item.text[2:]), [value]
         elif isinstance(item, Token) and item.kind == "text" and isinstance(value, _Group) and value.call:  # `decimal(8, 3) '1.5'`
-            yield False, _type_named(f"CAST(_ AS {value.call}({_spelled(value.items)}))"), [item]
+            yield False, _type_cast_to(f"{value.call}({_spelled(value.items)})"), [item]
         else:
             value = item
         if not isinstance(item, _Group):
@@ -544,8 +569,16 @@ def _casts_within(items: Sequence[_Item]) -> Iterator[tuple[bool, pa.DataType | 
         given = _own(item)
         if item.call in _CASTS and given:
             named = _spelled(item.items[len(given) + 1 :])
-            yield item.call in _TRIES, _type_named(f"arrow_cast(_, {named})" if item.call.startswith("arrow") else f"CAST(_ AS {named})"), given
+            yield item.call in _TRIES, _type_named(f"arrow_cast(_, {named})") if item.call.startswith("arrow") else _type_cast_to(named), given
         yield from _casts_within(given)
+
+
+def _type_cast_to(named: str) -> pa.DataType | None:
+    """The type SQL names in a cast, or None where Lance knows no such type."""
+    kind = _type_named(f"CAST(_ AS {named})")
+    if kind is not None and _PLAIN_TYPE.fullmatch(named.strip()) is None:
+        raise _MisreadError(_TYPE_ALONE)
+    return kind
 
 
 def _spelled(items: Sequence[_Item]) -> str:
@@ -586,7 +619,9 @@ def _rounds(numbers: Iterable[str], kinds: Iterable[pa.DataType]) -> bool:
     """Whether a number, which Lance reads as a double, is another one than it says beside a decimal, or than a small float holds."""
     small = {_BINARY[kind] for kind in kinds if kind in _BINARY}
     decimal = any(pa.types.is_decimal(kind) for kind in kinds)
-    with np.errstate(over="ignore"):
+    # An exponent of twenty digits makes no Decimal, and is then not the number it says.
+    with np.errstate(over="ignore"), localcontext() as quiet:
+        quiet.clear_traps()
         return any((decimal and Decimal(number) != Decimal(float(number))) or any(float(read(number)) != float(number) for read in small) for number in numbers)
 
 
@@ -635,11 +670,21 @@ def _planner() -> lance.LanceDataset:
 
 
 def _ends_early(sql: str) -> bool:
-    """Whether Lance's parser stops before the end of the text: it reads the same text in brackets only when it is whole."""
+    """Whether the text is not one whole expression: it leaves a quote open, or Lance's parser stops before its end.
+
+    Lance reads the same text in brackets only when it is whole.
+
+    Raises:
+        _MisreadError: Lance panics on the text.
+    """
     try:
         _ = _planner().scanner(columns={"x": f"({sql})"}).projected_schema
     except (ValueError, OSError) as error:
-        return "Error parsing statement" in str(error)
+        return any(stopped in str(error) for stopped in ("Error parsing statement", "Error tokenizing statement"))
+    except BaseException as error:
+        if not is_panic(error):
+            raise
+        raise _MisreadError(_UNPLANNED) from None
     return False
 
 

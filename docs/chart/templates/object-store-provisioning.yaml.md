@@ -48,7 +48,7 @@ in the pod.
 
 ## `{{- range compact $buckets | uniq }}`
 
-The buckets the estate itself needs: the control root (`objectStore.bucket`), `lance.platformBuckets` and one for each
+The buckets the estate itself needs: the catalog's root (`objectStore.bucket`), `lance.platformBuckets` and one for each
 `catalog.multibase.dataBases` entry. Nothing else creates them. The catalog creates a warehouse's bucket when the
 warehouse is made. No bucket is ever deleted here.
 

@@ -76,9 +76,9 @@ trail, the problem handlers, `/livez` + `/readyz`, and every layer a request pas
 `traceparent` continued, ADR 0209), the panic catcher (a native panic is a 500 problem body), the store outage's answer
 (`StoreOutageMiddleware`), the service's `undeadlined_middleware`, the request deadline (503 code 17, or 500 code 18
 once a write's commit has begun, `lakehouse.process.request_commits`; the door left to run on, and a commit it would
-begin after a 503 refused), the service's `outer_middleware` (the catalog's write shed), the body cap (413, and 400 for
-a body given two lengths), then its `inner_middleware` (ADR 0203), where a layer that answers without reading the body
-belongs.
+begin after a 503 refused), the service's `outer_middleware` (the catalog's write shed), the body cap (413, 400 for a
+body given two lengths, and 408 for one that sends nothing for a minute), then its `inner_middleware` (ADR 0203), where a
+layer that answers without reading the body belongs.
 
 The **lifespan is injectable** and required: each service passes its own, which builds its resources through one
 `AsyncExitStack`, each pushed as it opens so they are torn down in reverse, runs every background loop under a

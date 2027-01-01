@@ -4,6 +4,8 @@ import logging
 
 from lance.otel import instrument_lance_metrics
 
+from lakehouse.process.log_handler import said
+
 
 log = logging.getLogger(__name__)
 
@@ -16,7 +18,7 @@ def register_lance_metrics() -> bool:
     try:
         instrument_lance_metrics()
     except Exception as exc:
-        log.warning("lance_metrics_instrument_failed", extra={"error": str(exc)}, exc_info=exc)
+        log.warning("lance_metrics_instrument_failed", extra={"error": said(exc)}, exc_info=exc)
         return False
     log.info("lance_metrics_instrumented")
     return True

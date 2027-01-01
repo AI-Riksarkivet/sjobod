@@ -8,19 +8,12 @@
 	import * as Alert from '@ui-kit/core/alert';
 	import PolicyBadges from './PolicyBadges.svelte';
 	import { Spinner } from '@ui-kit/core/spinner';
-	import type { ApiFailure } from '#lib/api/client.ts';
 	import { catalogPath } from '#lib/catalog-trail.ts';
-	import { formInPanel } from '#lib/settings/open-forms.ts';
-	import { MODIFIERS_ONLY, writeFailed } from '#lib/write-failed.ts';
+	import { PolicyForm } from '#lib/policy-form.svelte.ts';
+	import { MODIFIERS_ONLY } from '#lib/write-failed.ts';
 	import ConfirmWrite from '#lib/ConfirmWrite.svelte';
 	import NothingHere from '#lib/NothingHere.svelte';
-	import {
-		ALWAYS_KEPT,
-		policyDraftOf,
-		policyRequestFrom,
-		type Policy,
-		type PolicyDraft,
-	} from '#lib/policies.ts';
+	import { ALWAYS_KEPT } from '#lib/policies.ts';
 	import {
 		deleteNamespacePolicy,
 		fetchNamespacePolicy,
@@ -54,94 +47,48 @@
 			: 'You may not see this policy: that needs read access to the namespace.',
 	);
 
-	let editing = $state(false);
-	let busy = $state(false);
-	let writeError = $state<string | null>(null);
-	let opened = $state.raw<PolicyDraft>(policyDraftOf(null));
-	let draft = $state<PolicyDraft>(policyDraftOf(null));
-
-	formInPanel({
-		typed: () => editing && JSON.stringify(draft) !== JSON.stringify(opened),
-		busy: () => busy,
+	const form = new PolicyForm({
+		set: (body) => setNamespacePolicy({ namespace: ns, policy: body }),
+		remove: () => deleteNamespacePolicy({ namespace: ns }),
+		// The write itself started this read again.
+		settled: () => fetchNamespacePolicy({ namespace: ns }),
+		act: 'change this policy',
+		rule: MODIFIERS_ONLY,
 	});
-
-	function startEdit(): void {
-		opened = policyDraftOf(policy);
-		draft = policyDraftOf(policy);
-		writeError = null;
-		editing = true;
-	}
-
-	function fail(failure: ApiFailure): void {
-		writeError = writeFailed(failure, {
-			act: 'change this policy',
-			maybe: 'the policy may have changed',
-			rule: MODIFIERS_ONLY,
-		});
-	}
-
-	/** Waits for the read that the write started, so that the new policy is shown. */
-	async function settled(): Promise<void> {
-		await fetchNamespacePolicy({ namespace: ns });
-	}
-
-	async function save(): Promise<void> {
-		if (busy) return;
-		busy = true;
-		writeError = null;
-		try {
-			const res = await setNamespacePolicy({
-				namespace: ns,
-				policy: policyRequestFrom(draft, opened),
-			});
-			if (res.ok) {
-				editing = false;
-				await settled();
-			} else fail(res);
-		} finally {
-			busy = false;
-		}
-	}
-
-	/** The policy whose removal is asked about. */
-	let removing = $state.raw<Policy | null>(null);
-
-	async function remove(): Promise<void> {
-		if (busy) return;
-		busy = true;
-		writeError = null;
-		try {
-			const res = await deleteNamespacePolicy({ namespace: ns });
-			if (res.ok) await settled();
-			else fail(res);
-		} finally {
-			busy = false;
-		}
-	}
 </script>
 
 <section class="mb-6 flex flex-col gap-1.5 text-sm">
 	<div class="flex min-h-7 items-center gap-2">
 		<h2 class="m-0 text-base">Maintenance policy</h2>
-		{#if changeable && !editing && (part === 'none' || part === 'set')}
-			<Button variant="secondary" size="sm" class="ml-auto" onclick={startEdit}
+		{#if changeable && !form.editing && (part === 'none' || part === 'set')}
+			<Button variant="secondary" size="sm" class="ml-auto" onclick={() => form.edit(policy)}
 				>{part === 'none' ? 'Set policy' : 'Edit'}</Button
 			>
 			{#if policy}
-				<Button variant="destructive" size="sm" disabled={busy} onclick={() => (removing = policy)}>
+				<Button
+					variant="destructive"
+					size="sm"
+					disabled={form.busy}
+					onclick={() => (form.removing = policy)}
+				>
 					<Trash2 size={12} /> Remove
 				</Button>
 			{/if}
 		{/if}
 	</div>
-	{#if editing || policy}
+	{#if form.editing || policy}
 		<p class="text-muted-foreground max-w-[78ch]">
 			This policy governs every table in {catalogPath(ns)} that has none of its own and none on a namespace
 			nearer to it. {ALWAYS_KEPT}
 		</p>
 	{/if}
-	{#if editing}
-		<PolicyFields bind:draft {busy} onsave={save} oncancel={() => (editing = false)} />
+	{#if form.editing}
+		<PolicyFields
+			bind:draft={form.draft}
+			busy={form.busy}
+			onsave={form.save}
+			oncancel={form.cancel}
+		/>
 	{:else if part === 'loading'}
 		<Spinner label="Loading policy…" showLabel />
 	{:else if part === 'denied'}
@@ -162,19 +109,19 @@
 		</NothingHere>
 	{/if}
 
-	{#if writeError}
+	{#if form.error}
 		<Alert.Root live="assertive" variant="destructive" size="sm"
-			><Alert.Title>{writeError}</Alert.Title></Alert.Root
+			><Alert.Title>{form.error}</Alert.Title></Alert.Root
 		>
 	{/if}
 </section>
 
 <ConfirmWrite
-	bind:about={removing}
+	bind:about={form.removing}
 	title={() => `Remove the maintenance policy of namespace ${catalogPath(ns)}?`}
 	actionLabel={() => 'Remove'}
-	{busy}
-	onconfirm={remove}
+	busy={form.busy}
+	onconfirm={form.remove}
 >
 	The nearest namespace above it that has a policy then governs its tables, else the project’s, else
 	the estate’s defaults. They can delete old versions that this policy keeps.

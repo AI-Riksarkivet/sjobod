@@ -14,13 +14,14 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.services import events_owed
 from catalog.services.events_owed import OwedEvent
-from catalog.services.owed_publisher import Delivery, OwedPublisher, bounded, said
+from catalog.services.owed_publisher import Delivery, OwedPublisher
 from lakehouse.events.cloud_events import control_envelope
 from lakehouse.events.control_emit import ControlSign
 from lakehouse.events.control_events import CatalogControlEvent, ControlAction, ControlObjectType
 from lakehouse.events.owed_rows import owed_body
 from lakehouse.events.undelivered import Undelivered
 from lakehouse.governed.signing_key import SigningKeyUnavailableError
+from lakehouse.process.log_handler import bounded, said
 
 
 __all__ = [
@@ -122,7 +123,7 @@ class OwedControlEmitter:
             owed = self._signed(event)
         except Exception as exc:
             self._undelivered.withheld("unsigned")
-            log.warning("control_emit_withheld_unsigned", extra={"action": event.action, "event_id": event.event_id, "error": bounded(str(exc))}, exc_info=exc)
+            log.warning("control_emit_withheld_unsigned", extra={"action": event.action, "event_id": event.event_id, "error": said(exc)}, exc_info=exc)
             return
         self._count(owed, await self._publisher.owe(owed))
 

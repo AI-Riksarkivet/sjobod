@@ -84,13 +84,9 @@ async def _wired_client(client: FgaClientDep) -> OpenFgaClient:
 WiredFgaClient = Annotated[OpenFgaClient, Depends(_wired_client)]
 
 
-def _relations_of(obj: str) -> frozenset[str]:
-    """Every relation the model defines on the object's type, none for a type it does not define."""
-    obj_type = obj.partition(":")[0]
-    for td in fga_model.load_model()["type_definitions"]:
-        if td["type"] == obj_type:
-            return frozenset(td.get("relations") or {})
-    return frozenset()
+def _defined_on(obj: str, relation: str) -> bool:
+    """Whether the model defines `relation` on the object's type."""
+    return fga_model.defines(obj.partition(":")[0], relation)
 
 
 def _table_segments(name: str) -> list[str] | None:
@@ -138,7 +134,7 @@ async def _in_scope(client: OpenFgaClient, settings: FgaSettings, *, caller: Cal
         return frozenset()
     if await fga_reads.check(client, user=caller.subject, relation=_SCOPE, obj=settings.fga_root_object):
         return frozenset(objects)
-    scoped = [o for o in objects if fga_ids.is_object_id(o) and _SCOPE in _relations_of(o)]
+    scoped = [o for o in objects if fga_ids.is_object_id(o) and _defined_on(o, _SCOPE)]
     held = await fga_reads.batch_check(client, user=caller.subject, relation=_SCOPE, objects=scoped) if scoped else {}
     return frozenset(o for o in scoped if held.get(o))
 
@@ -147,9 +143,9 @@ def _why_not_asked(body: DecisionCheck) -> str | None:
     """Why the question is refused, or `None` when it may be asked."""
     if not _is_decidable(body.relation):
         return f"{body.relation!r} is not a relation a decision may ask about"
-    if undefined := sorted(o for o in body.objects if fga_ids.is_object_id(o) and body.relation not in _relations_of(o)):
+    if undefined := sorted(o for o in body.objects if fga_ids.is_object_id(o) and not _defined_on(o, body.relation)):
         return f"the model defines no {body.relation!r} on {', '.join(undefined[:5])}"
-    if body.tables and body.relation not in _relations_of("table:"):
+    if body.tables and not fga_model.defines("table", body.relation):
         return f"the model defines no {body.relation!r} on a table"
     try:
         fga_ids.user_object(body.user)

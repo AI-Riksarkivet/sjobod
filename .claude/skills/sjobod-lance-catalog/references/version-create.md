@@ -28,7 +28,7 @@ turn; a version beyond the next answers 400.
 A read the judgment needs that the store cannot serve answers 503 code 17, in Lance's dialect and pyarrow's alike
 (`lakehouse.storage.outage`), never the 400 code 13 a stock client drops as its own malformed commit, and an outage
 once the version may have been written answers 500 (`CommitOutcomeUnknownError`, `table_claims._written_final`), since
-a 503 says nothing was applied; only a ref `table_objects.holds_a_version` finds holding no committed version follows
+a 503 says nothing was applied; only a ref `table_paths.holds_a_version` finds holding no committed version follows
 version 0, and one whose latest committed version does not open answers 500 code 18
 (`lance_docs/ns_catalog/namespace/operations/errors.md`).
 
@@ -41,7 +41,8 @@ a write: ADR 0221), `Clone` and unknown operations refused).
 
 ## What the judge checks
 
-The judge checks:
+`managed_versions.judge` asks the rules in `catalog/services/commit_rules/`, one module per thing they protect
+(`table_settings`, `data_files`, `rows`, `operations`, `indices`), all of which read one `judged.Judged`. It checks:
 
 - a create at 2.2 with stable row ids and no later change to either;
 - reserved schema metadata, the provenance and key columns (the key read by Lance's own parser) and field-level
@@ -57,7 +58,7 @@ The judge checks:
   from a struct that no file holds packed. Lance cannot read a packed file without the key, so over one the key stays,
   whatever its value: Lance refuses to take it away at 2.1 and later, and `encoding.require_no_new_invalid_encoding` does
   for 2.0 files, which Lance would let through. A commit that also replaces every packed file may take it away at 2.0; at
-  2.1 and later `managed_versions._refuse_an_emptied_column` refuses that too, since a packed file names the struct's own
+  2.1 and later `data_files._refuse_an_emptied_column` refuses that too, since a packed file names the struct's own
   field id and an unpacked one does not. The catalog's own doors judge the same, a plain insert before Lance
   commits it (`tables.writes._append`). A branch create and a hidden branch's restore keep a version as it is and are not judged;
 - feature flags the commit adds;
@@ -68,10 +69,10 @@ The judge checks:
   (`client_fragments`; a struct may be held in part but never packed, and a JSON column is stored as `large_binary`
   marked `lance.json`);
 - each held file as the followed version describes it, a field id at most replaced by `-2`
-  (`managed_versions._refuse_changed_held_files`, never by its footer, which keeps the columns it was written under),
+  (`data_files.refuse_changed_held_files`, never by its footer, which keeps the columns it was written under),
   with its stable row ids and every column its files held;
 - the versions each row says it was created and last updated at (`row_versions`);
-- the id counters, which rise by no more than the commit adds (`managed_versions._refuse_false_counters`);
+- the id counters, which rise by no more than the commit adds (`rows.refuse_false_counters`);
 - an added file's columns under the names of the version its writer opened, among the 100 up to the one its transaction
   read (`_versions_a_late_writer_opened`). Lance gives a dropped column's field id to the next one added and rebases an
   append over both (pylance 15.0.0), so a file written under older names is refused 409 code 14 where one of its ids was
@@ -91,7 +92,7 @@ The judge checks:
   nullable field, a field of type null, a field beneath a column named `null` in any case; `alter_columns` judges the
   same);
 - an `UpdateConfig` planned on an older version: a replacement of config or metadata that has changed since, or a field's
-  metadata where the field's id names another field now, is refused (`managed_versions._refuse_a_stale_metadata_update`);
+  metadata where the field's id names another field now, is refused (`operations._refuse_a_stale_metadata_update`);
 - what a new index's files hold is not judged, so whoever may commit an index can hide rows from the queries that use
   it;
 - blob sidecars against the table's recorded external bases, every descriptor wherever its blob field lies beneath a
@@ -114,9 +115,10 @@ byte for byte (`test_a_commit_whose_answer_is_lost_lands_once_and_the_client_get
 A branch commit is served the same way (ADR 0164): pylance stages it under `tree/<branch>/` and names `branch`; the
 judge opens it at the branch's own location (`managed_versions.CommitRef`) against the branch version it follows,
 judges its bases against the table's root, and finalizes with `branch`. A branch is created through
-`CreateTableBranch` (`branches/create`), which writes its ref: Lance's own `create_branch` commits a `Clone` and then
-writes `_refs/branches/<name>.json` itself, which no writer is vended, so `version/create` answers it 404 (code 22)
-naming the door.
+`CreateTableBranch` (`branches/create`), which writes its ref: Lance's own `create_branch` writes
+`_refs/branches/<name>.json` itself before it commits a `Clone` (pylance 15.0.0), so it fails at the store, which no
+writer's credential lets it write there. With a credential that does, `version/create` refuses the `Clone` with 400
+(code 13).
 
 The compaction gate (`lakehouse.compaction_gate`, shared with maintenance's due list) weighs only bases outside the
 table, because a branch reads its parent through a dataset-root base on the table's own root. Pinned by

@@ -20,7 +20,7 @@ import psycopg
 import pytest
 from botocore.exceptions import ClientError
 from fastapi.testclient import TestClient
-from lance_namespace import ConcurrentModificationError, LanceNamespace, NamespaceNotEmptyError, TableNotFoundError
+from lance_namespace import ConcurrentModificationError, DeregisterTableRequest, LanceNamespace, NamespaceNotEmptyError, TableNotFoundError
 from openfga_sdk import OpenFgaClient
 from openfga_sdk.client.models import ClientWriteRequest
 
@@ -235,7 +235,6 @@ def tenant(moto_url: str, monkeypatch: pytest.MonkeyPatch, openfga_store: Any, d
     for key, value in {
         "LANCE_REST_IMPL": "dir",
         "LANCE_REST_ROOT": f"s3://{control}",
-        "LANCE_CONTROL_ROOT": f"s3://{control}",
         "LANCE_S3_ENDPOINT": moto_url,
         "LANCE_S3_ACCESS_KEY_ID": "test",
         "LANCE_S3_SECRET_ACCESS_KEY": "test",
@@ -500,14 +499,12 @@ def test_a_warehouse_whose_bucket_was_lost_is_deleted_from_the_catalogs_own_reco
     stops half way is finished by sending it again, also once the lease of what it filed has passed.
     """
     source, _clone, key = _registered_clone(tenant, moto_url)
-    for table in ("acme-wh$raw$a", "acme-wh$raw$leaving", "acme-wh$raw$trashed", "acme-wh$raw$destroyed", "acme-wh$raw$renaming"):
+    for table in ("acme-wh$raw$a", "acme-wh$raw$leaving", "acme-wh$raw$trashed", "acme-wh$raw$destroyed"):
         tenant.create_table(table)
     tenant.set_policy("acme-wh$raw$src")
     tenant.create_namespace("acme-wh$raw$empty")
     tenant.drop("table", "acme-wh$raw$trashed")
     assert tenant.client.post("/v1/table/acme-wh$raw$destroyed/drop?purge=true", json={}).status_code == 200
-    renaming = tenant.objects["table:acme-wh$raw$renaming"].partition(":")[2]
-    seeding.owe_table_step(tenant.database.url, renaming, step="rename", by="a-request-that-stopped")
     empty = tenant.objects["namespace:acme-wh$raw$empty"].partition(":")[2]
     seeding.put_protection(tenant.database.url, empty, kind="namespace", armed_by="dex~alice")
     other = {"id": "other-wh", "project": PROJECT, "bucket": f"{tenant.bucket}-other"}
@@ -516,7 +513,6 @@ def test_a_warehouse_whose_bucket_was_lost_is_deleted_from_the_catalogs_own_reco
     for clone in ("clone", "copy"):
         source.shallow_clone(f"s3://{other['bucket']}/{clone}", source.version, storage_options=key)
         assert tenant.client.post(f"/v1/table/other-wh$n${clone}/register", json={"location": clone}).status_code == 200
-    # The table being renamed is the catalog's timer's to end, so the delete neither names nor ends it.
     tables = ["acme-wh$raw$a", "acme-wh$raw$cleaned", "acme-wh$raw$src"]
     governed = tenant.fga([name for name in tenant.objects if "acme-wh" in name])
     _lose_the_bucket(tenant)
@@ -555,7 +551,7 @@ def test_a_warehouse_whose_bucket_was_lost_is_deleted_from_the_catalogs_own_reco
     with pytest.MonkeyPatch.context() as during:
         during.setattr(clone_sources, "delete_tag", _a_store_that_will_not_delete_a_tag)
         half, partial = _delete(cascade="true", force="true")
-    assert (half, partial.get("tables_removed"), _left()) == (503, tables[:1], ["acme-wh$raw$cleaned", "acme-wh$raw$renaming", "acme-wh$raw$src"]), partial
+    assert (half, partial.get("tables_removed"), _left()) == (503, tables[:1], tables[1:]), partial
     settled = _the_relay_settles_what_was_left(tenant)
     assert (settled, tenant.announced_drops()) == ((1, 0), tables[:1]), "the relay told of a table that was not ended, or left the filing"
 
@@ -566,10 +562,9 @@ def test_a_warehouse_whose_bucket_was_lost_is_deleted_from_the_catalogs_own_reco
     finished, body = _delete(cascade="true", force="true")
 
     assert (stopped, partial.get("tables_removed"), finished) == (503, tables[1:], 200), (partial, body)
-    assert (body["bucket_missing"], body["bucket_purged"], _left()) == (not made_again, made_again, ["acme-wh$raw$renaming"])
-    _the_catalogs_timer_settles(tenant, renaming)
+    assert (body["bucket_missing"], body["bucket_purged"], _left()) == (not made_again, made_again, [])
     assert tenant.store.naming(governed) == {}, "a grant outlived its object"
-    assert (_left(), tenant.has_policy("acme-wh$raw$src")) == ([], False), "a record outlived its table"
+    assert not tenant.has_policy("acme-wh$raw$src"), "a record outlived its table"
     assert [row["dropped_as"] for row in seeding.trashed(tenant.database.url)] == []
     assert sorted(tenant.announced_drops()) == tables
     ended = [tenant.client.post(f"/v1/table/other-wh$n${door}", json={}).status_code for door in ("clone/deregister", "copy/drop?purge=true")]
@@ -656,16 +651,39 @@ def test_a_cascade_refused_over_an_unfinished_rename_goes_through_once_the_catal
     assert (ended.status_code, seeding.read_table(tenant.database.url, table_uuid)) == (200, None), ended.text
 
 
-def test_a_table_left_without_a_name_ends_after_its_warehouse(tenant: _Tenant) -> None:
+def test_a_warehouse_is_not_deleted_while_a_table_in_it_is_between_its_names(tenant: _Tenant) -> None:
+    """A rename takes the old name out before it registers the new one, so for a moment no list of the delete has the table."""
+    tenant.create_namespace("acme-wh$raw")
+    tenant.create_table("acme-wh$raw$a")
+    register = rename._register_destination
+    deleted: list[httpx2.Response] = []
+
+    def _once_deleted(*args: Any, **kwargs: Any) -> None:  # noqa: ANN401 — the rename's own arguments, passed through
+        deleted.append(tenant.delete_warehouse())
+        register(*args, **kwargs)
+
+    tenant.monkeypatch.setattr(rename, "_register_destination", _once_deleted)
+
+    renamed = tenant.client.post("/v1/table/acme-wh$raw$a/rename", json={"new_table_name": "b"})
+
+    assert [(each.status_code, each.json().get("code")) for each in deleted] == [(409, ConcurrentModificationError.code)], deleted[0].text
+    held = ["namespace:acme-wh$raw", "table:acme-wh$raw$b"]
+    assert (renamed.status_code, tenant.present(held)) == (200, held), renamed.text
+    assert tenant.delete_warehouse().status_code == 200
+
+
+def test_a_table_left_without_a_name_ends_with_its_warehouse(tenant: _Tenant) -> None:
     """A rename into another namespace stops when the old name is gone and the new one is not registered yet. No namespace
-    lists the table then, so the delete of the warehouse does not find it and only the catalog's timer can end it."""
+    lists the table then. The delete is refused while the rename's request may still run, and ends the table after that."""
     table_uuid = _a_rename_that_stops_at(tenant, rename, "_register_destination", into="served")
 
+    refused = tenant.delete_warehouse()
+    seeding.age_table_step(tenant.database.url, table_uuid, by=2 * LEASE)
     ended = tenant.delete_warehouse()
-    settled = _the_catalogs_timer_settles(tenant, table_uuid)
 
     left = (seeding.read_table(tenant.database.url, table_uuid), tenant.store.naming([f"table:{table_uuid}"]))
-    assert (ended.status_code, settled.settled, *left) == (200, 1, None, {}), ended.text
+    assert (refused.status_code, refused.json().get("code")) == (409, ConcurrentModificationError.code), refused.text
+    assert (ended.status_code, ended.json()["tables_removed"], *left) == (200, ["acme-wh$raw$a"], None, {}), ended.text
 
 
 def _a_store_that_will_not_delete_a_tag(source_location: str, tag: str, *, storage_options: StorageOptions) -> bool:
@@ -795,8 +813,8 @@ def test_a_cascade_that_asked_the_backend_to_deregister_a_clone_keeps_its_ending
 def test_a_warehouse_delete_refuses_every_rename_beneath_it_and_ends_each_table_it_listed(tenant: _Tenant) -> None:
     """Two tables are renamed into another namespace while the first of them is being removed.
 
-    That one is held by its removal. The other would arrive in a namespace the delete may already have dropped, so it is
-    put back under its name, where the delete finds it.
+    That one is held by its removal. The other is refused before its name leaves the index: the delete would not find it
+    in between, and undone it would have to register its old name in a namespace that may be gone.
     """
     for namespace in ("acme-wh$raw", "acme-wh$served"):
         tenant.create_namespace(namespace)
@@ -805,7 +823,14 @@ def test_a_warehouse_delete_refuses_every_rename_beneath_it_and_ends_each_table_
     tables = {name: tenant.objects[f"table:acme-wh$raw${name}"] for name in ("a", "t")}
     real_call = native.call
     renamed: dict[str, tuple[int, int | None]] = {}
+    taken_out: list[list[str]] = []
     pending = [True]
+
+    def _taking_out(*, id: list[str]) -> DeregisterTableRequest:
+        taken_out.append(id)
+        return DeregisterTableRequest(id=id)
+
+    tenant.monkeypatch.setattr(rename, "DeregisterTableRequest", _taking_out)
 
     def _call(ns: LanceNamespace, operation: str, *args: object) -> object:
         # Disarmed first, because the rival's own request comes through here too.
@@ -820,7 +845,7 @@ def test_a_warehouse_delete_refuses_every_rename_beneath_it_and_ends_each_table_
 
     ended = tenant.client.delete(f"/management/v1/warehouses/{tenant.warehouse}", params={"cascade": "true"})
 
-    assert renamed == dict.fromkeys(tables, (409, ConcurrentModificationError.code))
+    assert (renamed, taken_out) == (dict.fromkeys(tables, (409, ConcurrentModificationError.code)), [])
     assert (
         ended.status_code,
         tenant.present([f"table:{namespace}${name}" for namespace in ("acme-wh$raw", "acme-wh$served") for name in tables]),

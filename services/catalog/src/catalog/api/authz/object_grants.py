@@ -34,6 +34,7 @@ from lakehouse.governed.machine_identity import ServicePrincipal
 from lakehouse.governed.settings import FgaSettings
 from lakehouse.governed.subjects import is_person_subject
 from lakehouse.problems.ns_errors import PartiallyAppliedError
+from lakehouse.process.log_handler import said
 from lakehouse.records.trash import TrashRecord
 
 
@@ -202,7 +203,7 @@ async def name_namespace_child(context: AuthzContext, *, resolver: Resolver, seg
         await complete_namespace_arrival(client, context.settings, resolver=resolver, segments=segments, uuid=uuid, actor=context.token.subject)
     except ServiceUnavailableError as exc:
         obj = fga_ids.namespace_object(uuid)
-        log.error("namespace_arrival_not_settled", extra={"object": obj, "object_name": fga_ids.canonical_object_id(segments), "error": str(exc)})
+        log.error("namespace_arrival_not_settled", extra={"object": obj, "object_name": fga_ids.canonical_object_id(segments), "error": said(exc)})
         return False
     return True
 
@@ -243,7 +244,7 @@ async def take_back_seed(
     try:
         await revoke_ownership(context, obj=owned_object(resource, uuid), origin="create")
     except Exception as exc:  # noqa: BLE001 — the caller is told the create's own failure
-        log.warning("seed_not_taken_back", extra={"object": fga_ids.canonical_object_id(segments), "uuid": uuid, "reason": reason, "error": str(exc)[:300]})
+        log.warning("seed_not_taken_back", extra={"object": fga_ids.canonical_object_id(segments), "uuid": uuid, "reason": reason, "error": said(exc)})
 
 
 async def take_back_unless_namespace_stands(ns: LanceNamespace, context: AuthzContext, *, segments: list[str], uuid: str, reason: str) -> None:
@@ -255,7 +256,7 @@ async def take_back_unless_namespace_stands(ns: LanceNamespace, context: AuthzCo
     try:
         standing = await run_in_threadpool(object_uuids.resolve_namespace_uuid, ns, segments)
     except Exception as exc:  # noqa: BLE001 — without an answer the namespace may exist
-        log.warning("namespace_standing_unread", extra={"namespace": fga_ids.canonical_object_id(segments), "uuid": uuid, "error": str(exc)[:300]})
+        log.warning("namespace_standing_unread", extra={"namespace": fga_ids.canonical_object_id(segments), "uuid": uuid, "error": said(exc)})
         return
     if standing != uuid:
         await take_back_seed(context, segments=segments, uuid=uuid, reason=reason, resource="namespace")
@@ -400,7 +401,7 @@ async def undo_then_take_back(
     try:
         await undo()
     except Exception as undo_exc:  # noqa: BLE001 — the caller is told the create's own failure
-        log.error("create_compensation_failed", extra={"object": name, "resource": resource, "reason": reason, "error": str(undo_exc)[:300]})
+        log.error("create_compensation_failed", extra={"object": name, "resource": resource, "reason": reason, "error": said(undo_exc)})
         return False
     log.warning("create_compensated", extra={"object": name, "resource": resource, "reason": reason})
     await take_back_seed(context, segments=segments, uuid=uuid, reason=reason, resource=resource)
@@ -531,7 +532,7 @@ async def _arrive_at_destination(authz: Authorization, *, obj: str, destination:
     try:
         await fga_writes.name_child(authz.client, obj=obj, parent=destination, actor=authz.subject, origin="rename")  # noqa: TID251
     except ServiceUnavailableError as exc:
-        log.error("rename_arrival_not_settled", extra={"object": obj, "parent": destination, "error": str(exc)})
+        log.error("rename_arrival_not_settled", extra={"object": obj, "parent": destination, "error": said(exc)})
 
 
 async def _return_to_source(authz: Authorization, *, obj: str, source: str, destination: str) -> None:

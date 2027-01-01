@@ -23,7 +23,7 @@ from tenacity import AsyncRetrying, retry_if_exception, stop_after_attempt, wait
 from lakehouse.governed.fga_provision import client_configuration, model_history, newest_store
 from lakehouse.governed.fga_resilience import ONE_ATTEMPT
 from lakehouse.governed.machine_identity import identity_bearer
-from lakehouse.process.log_handler import setup_logging
+from lakehouse.process.log_handler import said, setup_logging
 
 
 log = logging.getLogger(__name__)
@@ -115,7 +115,7 @@ async def _write(settings: ModelHookSettings) -> int:
         log.error("openfga_model_hook_token_refused", extra={"api": api, "token_file": token_file, "status": exc.status})
         return 1
     except _NOT_READY as exc:
-        log.warning("openfga_model_hook_openfga_unreachable", extra={"api": api, "error": str(exc)})
+        log.warning("openfga_model_hook_openfga_unreachable", extra={"api": api, "error": said(exc)})
         return 0
 
     named = newest_store(stores, STORE_NAME)

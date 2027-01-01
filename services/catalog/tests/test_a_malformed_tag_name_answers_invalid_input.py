@@ -15,18 +15,12 @@ from catalog.services.table_claims import DoorTable
 from catalog.services.tables.creation import create_table
 from catalog.services.tables.refs import create_tag
 from lakehouse.database import Database
-from lakehouse.records.control_root import ControlRoot
 from lakehouse.storage.options import StorageOptions
-from tests.door_tables import door_table, judged
+from tests.door_tables import door_table
 
 
 TABLE_ID = ["db", "rows"]
 SCHEMA = pa.schema([pa.field("id", pa.int64())])
-
-
-def _registry(tmp_path: Path) -> ControlRoot:
-    """The control root the doors read, so the table holds its location under a uuid as every table does."""
-    return ControlRoot(control_root=str(tmp_path / "control"), storage_options={})
 
 
 @pytest.fixture
@@ -41,16 +35,16 @@ def ns(tmp_path: Path, catalog_pool: Database):  # noqa: ANN201 — LanceNamespa
         table=pa.table({"id": pa.array([1], pa.int64())}, schema=SCHEMA),
         root=root,
         mode="create",
-        claims=judged(_registry(tmp_path), catalog_pool),
+        database=catalog_pool,
         holder="db$rows",
     )
     return namespace
 
 
 @pytest.fixture
-def table(ns, tmp_path: Path, catalog_pool: Database) -> DoorTable:  # noqa: ANN001
+def table(ns, catalog_pool: Database) -> DoorTable:  # noqa: ANN001
     """The table as a door acts on it, resolved on `ns`."""
-    return door_table(ns, ControlRoot(control_root=str(tmp_path / "control")), TABLE_ID, database=catalog_pool)
+    return door_table(ns, TABLE_ID, database=catalog_pool)
 
 
 def _create(table: DoorTable, tag: str) -> int | None:

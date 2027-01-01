@@ -112,13 +112,11 @@ def held(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, moto_url: str, catalog
     `held` is registered at a nested location, `twin` over the same data at a location of one segment, `decl` is declared,
     and `staged` is declared with a first commit staged and never finalized.
     """
-    default_root, registry = tmp_path / "default", tmp_path / "registry"
-    for directory in (default_root, registry):
-        directory.mkdir()
+    default_root = tmp_path / "default"
+    default_root.mkdir()
     for key, value in {
         "LANCE_REST_IMPL": "dir",
         "LANCE_REST_ROOT": str(default_root),
-        "LANCE_CONTROL_ROOT": f"file://{registry}",
         "LANCE_S3_ENDPOINT": moto_url,
         "LANCE_S3_ACCESS_KEY_ID": "test",
         "LANCE_S3_SECRET_ACCESS_KEY": "test",

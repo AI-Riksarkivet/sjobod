@@ -37,7 +37,13 @@ const DESCRIBE = {
 const DETAIL_ROUTES: Record<string, unknown> = {
 	[`POST /v1/table/${TABLE}/describe`]: DESCRIBE,
 	[`POST /v1/table/${TABLE}/stats`]: tableStats(100, 1),
-	[`POST /v1/table/${TABLE}/tags/list`]: { tags: { blessed: { version: 2, manifestSize: 512 } } },
+	[`POST /v1/table/${TABLE}/tags/list`]: {
+		tags: {
+			blessed: { version: 2, manifestSize: 512 },
+			'sjobod.clone.7c': { version: 1, manifestSize: 512 },
+			'sjobod.trash.1f': { version: 3, manifestSize: 512 },
+		},
+	},
 	[`POST /v1/table/${TABLE}/branches/list`]: {
 		branches: { dev: { createAt: 1_700_000_100, manifestSize: 1024, parentVersion: 1 } },
 	},
@@ -203,7 +209,15 @@ test('each tab names the panel it opens, and Versions holds the table’s branch
 	await openHistory(page);
 	const branches = page.getByRole('list', { name: 'Branches', exact: true });
 	await expect(branches.getByRole('listitem')).toHaveText(['main', 'dev 1 KiB']);
-	await expect(page.getByRole('list', { name: 'Tags' })).toContainText(/blessed\s*names v2/);
+	const tags = page.getByRole('list', { name: 'Tags' });
+	await expect(tags.getByRole('listitem')).toHaveText([
+		'blessed names v2',
+		'sjobod.clone.7c names v1, kept by the catalog for a table that reads it',
+		'sjobod.trash.1f names v3, kept by the catalog for a deleted branch',
+	]);
+	// The catalog refuses to move or delete a tag of its own.
+	await expect(tags.getByRole('button')).toHaveCount(2);
+	await expect(tags.getByRole('button', { name: 'Delete tag blessed' })).toBeVisible();
 });
 
 test('a person tags the version they chose', async ({ page }) => {

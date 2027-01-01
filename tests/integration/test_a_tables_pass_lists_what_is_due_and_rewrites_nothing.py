@@ -4,6 +4,7 @@ It never compacts: a job of the user's own does that, and finds its work on the 
 """
 
 import json
+import uuid
 from collections.abc import AsyncGenerator, Iterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
@@ -90,7 +91,9 @@ def estate(store_url: str, postgres_database: PostgresDatabase) -> Iterator[Stor
     seeding.put_table(postgres_database.url, LOCATION, name=TABLE, location=URI, laid_out=False)
     namespace.register_table(RegisterTableRequest(id=[WAREHOUSE, "db", "b"], location=BRANCHED_UUID))
     seeding.put_table(postgres_database.url, BRANCHED_UUID, name=f"{WAREHOUSE}$db$b", location=BRANCHED, laid_out=False)
-    policy = {"kind": "table", "id": TABLE, "uuid": LOCATION, "compact_enabled": True, "retain_versions": 2, "target_rows_per_fragment": 1000}
+    # A policy keeps the name its table had when it was set.
+    former = f"{WAREHOUSE}$db$former"
+    policy = {"kind": "table", "id": former, "uuid": LOCATION, "compact_enabled": True, "retain_versions": 2, "target_rows_per_fragment": 1000}
     seeding.put_policy(postgres_database.url, policy)
     seeding.put_policy(postgres_database.url, {"kind": "project", "id": "acme", "buckets": [BUCKET], "retain_versions": 1})
     yield options
@@ -231,12 +234,16 @@ def test_a_branch_is_passed_through_its_tables_row(estate: StorageOptions, maint
     ]
 
 
+@pytest.mark.parametrize("staged", [pytest.param(False, id="nothing-written"), pytest.param(True, id="a-first-commit-staged-that-never-landed")])
 def test_a_declared_table_waits_for_its_first_commit_and_asks_no_vend(
-    estate: StorageOptions, maintenance: TestClient, maintenance_database: Database, postgres_database: PostgresDatabase
+    estate: StorageOptions, maintenance: TestClient, maintenance_database: Database, postgres_database: PostgresDatabase, store_url: str, *, staged: bool
 ) -> None:
     """There is nothing to maintain yet. The first commit queues a pass, so this one only plans the regular recheck."""
     declared = f"{ROOT}/{DECLARED_UUID}"
     seeding.put_table(postgres_database.url, DECLARED_UUID, name=f"{WAREHOUSE}$db$declared", location=declared)
+    if staged:
+        s3 = boto3.client("s3", endpoint_url=store_url, aws_access_key_id="test", aws_secret_access_key="test", region_name="us-east-1")
+        s3.put_object(Bucket=BUCKET, Key=f"{DECLARED_UUID}/_versions/{(1 << 64) - 2}.manifest-{uuid.uuid4()}", Body=b"staged")
     asked: list[str] = []
     before = datetime.now(UTC)
 

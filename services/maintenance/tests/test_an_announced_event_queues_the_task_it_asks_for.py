@@ -8,7 +8,6 @@ import importlib.util
 import json
 from collections.abc import Callable, Iterator, Sequence
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from typing import Any, cast
 from uuid import uuid4
 
@@ -146,11 +145,11 @@ async def test_a_drop_queues_the_release_of_the_uuid_it_names(maintenance_databa
     ],
 )
 async def test_a_write_naming_no_uuid_is_passed_as_its_locations_claim_names_it(
-    tmp_path: Path, uri: str, answer: str, passed: bool, maintenance_database: Database, catalog_database: PostgresDatabase
+    uri: str, answer: str, passed: bool, maintenance_database: Database, catalog_database: PostgresDatabase
 ) -> None:
     """A producer outside the catalog may leave the uuid out. The catalog's row for the location then names the table."""
     queue = _RecordingQueue()
-    settings = MaintenanceSettings.model_validate({"s3_bucket": "b"}).model_copy(update={"control_root": str(tmp_path / "control")})
+    settings = MaintenanceSettings.model_validate({"s3_bucket": "b"})
     claimed = str(uuid4())
     seeding.put_table(catalog_database.url, claimed, name="db$t", location=URI)
 

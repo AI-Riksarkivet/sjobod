@@ -41,6 +41,7 @@ from catalog.services.tables import hidden_branches, refs, versions
 from lakehouse.database import Database
 from lakehouse.events.control_events import CatalogControlEvent, ControlAction
 from lakehouse.governed import fga_ids
+from lakehouse.process.log_handler import said
 from lakehouse.process.supervision import is_fault
 from lakehouse.storage.options import StorageOptions
 
@@ -104,7 +105,7 @@ def _recorded_parent(table: DoorTable, so: StorageOptions, body: CreateTableBran
         # The branch exists already, so it is announced without its parent, even after a panic in Lance.
         if not is_fault(exc):
             raise
-        log.warning("branch_parent_unreadable", extra={"branch": body.name, "error": str(exc)[:300], "error_type": type(exc).__name__})
+        log.warning("branch_parent_unreadable", extra={"branch": body.name, "error": said(exc), "error_type": type(exc).__name__})
         return {}
     if entry is None:
         return {}

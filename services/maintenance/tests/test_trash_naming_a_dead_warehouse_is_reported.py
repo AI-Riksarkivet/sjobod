@@ -9,7 +9,7 @@ from uuid import uuid4
 import pytest
 
 from lakehouse.records.trash import TrashRecord
-from maintenance.services.reconcile import _orphaned_trash
+from maintenance.services.drift_findings import orphaned_trash
 
 
 def _record(canonical_id: str, location: str) -> TrashRecord:
@@ -30,6 +30,6 @@ def _record(canonical_id: str, location: str) -> TrashRecord:
     ],
 )
 def test_trash_in_an_unclaimed_bucket_is_reported(records: list[tuple[str, str]], orphaned: list[tuple[str, str]]) -> None:
-    found = _orphaned_trash([_record(record_id, location) for record_id, location in records], claimed={"live-wh"})
+    found = orphaned_trash([_record(record_id, location) for record_id, location in records], claimed={"live-wh"})
 
     assert [(o.id, o.location) for o in found] == orphaned

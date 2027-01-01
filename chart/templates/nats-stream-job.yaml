@@ -27,8 +27,7 @@ spec:
         app.kubernetes.io/component: nats-stream
     spec:
       restartPolicy: OnFailure
-      securityContext:
-        seccompProfile: { type: RuntimeDefault }
+      {{- include "lance.podSecurityContext" $ | nindent 6 }}
       serviceAccountName: {{ include "lance.fullname" $ }}-sa-jobs
       {{- with $.Values.imagePullSecrets }}
       imagePullSecrets:
@@ -40,7 +39,8 @@ spec:
       containers:
         - name: nats
           image: {{ $.Values.nats.streamJobImage | quote }}
-          {{- include "lance.rootSecurityContext" $ | nindent 10 }}
+          workingDir: /tmp
+          {{- include "lance.rootlessSecurityContext" 10001 | nindent 10 }}
           env:
             - { name: HOME, value: /tmp }
             - { name: BUS_TOKEN_FILE, value: {{ include "lance.busTokenFile" $ | quote }} }

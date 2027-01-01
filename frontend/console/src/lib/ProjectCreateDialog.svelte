@@ -68,7 +68,7 @@
 		try {
 			// First, because the catalog refuses a warehouse whose project it does not know (404).
 			if (made !== project) {
-				const res = await createProject({ id: project, name: project });
+				const res = await createProject({ id: project });
 				if (!res.ok) {
 					const why = writeFailed(res, {
 						act: 'create a project',

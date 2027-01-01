@@ -36,7 +36,7 @@ export interface paths {
          *
          *     Requires `can_administer_authz` on the estate. A table or namespace may be given by its name or its uuid, and `checked`
          *     answers which object was asked about. A userset such as `role:<id>#assignee` is checked as a member who holds nothing
-         *     else. `context` gives the values a condition reads: set `current_time` to ask about another moment than now.
+         *     else. Set `current_time` in `context` to ask about another moment than now.
          *
          *     Refused with 400 for a type or relation the model does not define, and with 404 when a table or namespace given by
          *     its name does not exist.
@@ -267,8 +267,8 @@ export interface paths {
          *     be given by its name and is stored by its uuid.
          *
          *     Refused with 400 for a type or relation the model does not define, a `can_*` permission, which is derived and
-         *     cannot be stored, a subject the relation cannot name, or a condition the relation does not take or that lacks a
-         *     parameter. Refused with 400 too for a role of a project on anything that is not that project's, the estate included,
+         *     cannot be stored, a subject the relation cannot name, or a condition the relation does not take, that lacks a
+         *     parameter or whose value cannot be read. Refused with 400 too for a role of a project on anything that is not that project's, the estate included,
          *     because the project's own managers decide who is in the role, for a `project` or `child` relation that ties a role or
          *     a warehouse to a project it is not in, and for a role nested in itself or in a chain of more than 10 roles. Refused with 404 when
          *     the `object` does not exist, and with 400 when the `user` is a role that does not exist; with 409 when the project or
@@ -1996,8 +1996,9 @@ export interface paths {
          *     Requires `can_delete` on the role, and `can_grant_admin` on each project the role makes people admins of. A role git
          *     declares is deleted only by the identity that applies the declaration, with 403 for others who could otherwise delete
          *     it. Refused with 404 when the role does not exist or the caller may not delete it, and with 409 (code 14), before
-         *     anything is revoked, when a project would be left without an admin. A delete that fails part-way may have revoked some
-         *     of the grants; the role is still listed, and deleting it again finishes the work.
+         *     anything is revoked, when a project would be left without an admin or a grant that names the role is still being
+         *     written. A delete that fails part-way may have revoked some of the grants; the role is still listed, and deleting it
+         *     again finishes the work.
          */
         delete: operations["DeleteRole"];
         options?: never;
@@ -2027,7 +2028,7 @@ export interface paths {
          *     access, or when git declares the role and the caller is not the identity that applies the declaration; with 400 when the
          *     assignee is neither a person nor another role of the project, when git declares this role but not that one, and when the
          *     roles would contain each other or be nested too deep; and with 409 (code 14) when the project's admins changed during the
-         *     call: send it again.
+         *     call or one of the roles is being deleted: send it again.
          */
         put: operations["AssignRole"];
         post?: never;
@@ -2625,6 +2626,9 @@ export interface paths {
          *
          *     `report.complete` covers every version kept on every branch. A data file that no version names and that is younger
          *     than 7 days is not checked, because it may belong to a write still running.
+         *
+         *     The files are read as the object store serves them now. A store that keeps older versions of its objects, or a copy or
+         *     backup of it, holds the rows until the platform lets those expire, which this answer does not cover.
          */
         post: operations["VerifyErasure"];
         delete?: never;
@@ -3508,7 +3512,8 @@ export interface paths {
          *     in it is protected, which `protected` in the error names, or when it still holds something, which `holds` lists:
          *     namespaces, tables, objects in the trash, or, without `purge_bucket`, data of dropped tables that is still to be
          *     deleted. A purge of a bucket that exists is refused with 409 when a clone outside the warehouse reads one of its
-         *     tables. 409 with code 14 means that another request is creating, changing or deleting it.
+         *     tables. 409 with code 14 means that another request is creating, changing or deleting it, or renaming a table in it, or
+         *     that one which renamed a table stopped before it was done, less than about 15 minutes ago.
          *
          *     A refusal changes nothing, unless another delete took this one over half way (code 14): that one then finishes it. A
          *     delete that fails half way is answered with 503, and the error lists what was removed (`namespaces_dropped`,
@@ -3818,7 +3823,7 @@ export interface paths {
          *     when the parent does not exist or the caller cannot see it (403 where the caller sees nothing above it), and 409 when
          *     an `Overwrite` finds the namespace holding something, protected, or with dropped objects that could still be restored
          *     into it. Refused with 409 (code 14), to be sent again, while the parent, or the namespace an `Overwrite` replaces, is
-         *     being dropped.
+         *     being dropped, or a table in the one it replaces is being renamed.
          */
         post: operations["CreateNamespace"];
         delete?: never;
@@ -3886,8 +3891,9 @@ export interface paths {
          *     Also refused with 403 at the root, and with 409 (code 3) when a `Restrict` finds the namespace not empty, or when
          *     dropped objects could still be restored into a namespace this drop ends for good. `holds` names those objects.
          *     Restore them first, or hold `can_skip_recovery_window`. Refused with 409 (code 14), to be sent again, while another
-         *     request is dropping the namespace, and for about 15 minutes after one that stopped before it was done. A drop that
-         *     can be undone is refused the same way while a namespace above this one, or one inside it, is being dropped.
+         *     request is dropping the namespace or renaming a table in it, and for about 15 minutes after one that stopped before it
+         *     was done. A drop that can be undone is refused the same way while a namespace above this one, or one inside it, is being
+         *     dropped.
          */
         post: operations["DropNamespace"];
         delete?: never;
@@ -4696,10 +4702,11 @@ export interface paths {
          *     the rows found, and the offset would skip rows that no page has held.
          *
          *     Refused with 400 when `k` is 0 or its rows would exceed the limit, when the filter or an alias reads a column of values
-         *     too large for one request, when the query is not valid, and when it holds a field the operation does not define or two
-         *     options that exclude each other; with 404 when the table, the version or a column the query names does not exist; and
-         *     with 406 for what Lance does not run, and for a branch other than main, which queries do not support. The problem body
-         *     of a query refused for the size of its answer gives the largest `k` that fits as `rows_that_fit`.
+         *     too large for one request, when the text query searches for more texts or characters than one request may hold, when the
+         *     query is not valid, and when it holds a field the operation does not define or two options that exclude each other; with
+         *     404 when the table, the version or a column the query names does not exist; and with 406 for what Lance does not run,
+         *     and for a branch other than main, which queries do not support. The problem body of a query refused for the size of its
+         *     answer gives the largest `k` that fits as `rows_that_fit`.
          */
         post: operations["QueryTable"];
         delete?: never;
@@ -4770,8 +4777,8 @@ export interface paths {
          *
          *     Refused with 400 when the destination is in another warehouse, 404 when the table or the destination namespace does
          *     not exist or the caller cannot see it (403 where the caller sees nothing above it), and 409 when the new name is
-         *     taken, while the table is protected, unless `force=true`, or when another request is moving the table or dropping the
-         *     destination.
+         *     taken, while the table is protected, unless `force=true`, or when another request is moving the table, dropping the
+         *     destination or a namespace the table is in, or deleting the warehouse.
          */
         post: operations["RenameTable"];
         delete?: never;
@@ -4823,8 +4830,9 @@ export interface paths {
          * Update Table Schema Metadata
          * @description Merge a map of string values into the table's schema metadata, and answer the whole map as it stands afterwards.
          *
-         *     The body is the map itself, or `{"metadata": {...}}` with an optional `id` and `branch` beside it. A key left out is
-         *     kept, and a key set to null is deleted. The change is one new version of the table.
+         *     The body is the map itself, or `{"metadata": {...}}` with an optional `id` and `branch` beside it, and any other field
+         *     there is refused with 400. A key left out is kept, and a key set to null is deleted. The change is one new version of the
+         *     table.
          *
          *     A body branch that differs from the query's is refused with 400. So is a key under `lineage.*` or `sjobod.*`, set or
          *     null, and a key that turns on a Lance feature the catalog does not serve.
@@ -6443,13 +6451,11 @@ export interface components {
         ChangeKind: "inserted" | "updated" | "deleted";
         /**
          * CheckContext
-         * @description The values a check gives the model's conditions. One that no condition declares changes nothing.
+         * @description The values a check gives the model's conditions. The others are stored with each grant.
          */
         CheckContext: {
             /** Current Time */
             current_time?: string | null;
-        } & {
-            [key: string]: unknown;
         };
         /**
          * CleanupDisarmed
@@ -8347,7 +8353,7 @@ export interface components {
             release?: components["schemas"]["PinRelease"] | null;
             /**
              * Residual Versions
-             * @description The versions that still have the subject's data, in visible rows, in deleted rows, in a column that was retyped, renamed or dropped, or in an index, or that cannot be proved free of it, because they could not be read or have too many old columns to try. Each is `<ref>@<version>`, with `main` for main. The erasure is not complete while there are any.
+             * @description The versions that still have the subject's data, in visible rows, in deleted rows, in a column that was retyped, renamed or dropped, in an index, or in the filter of the delete that made the version, or that cannot be proved free of it, because they could not be read or have too many old columns to try. Each is `<ref>@<version>`, with `main` for main. The erasure is not complete while there are any.
              */
             residual_versions?: string[];
             /**
@@ -10874,7 +10880,8 @@ export interface components {
          * ScopedGrantPage
          * @description A page of grants in object order. An object's grants are never split over two pages.
          *
-         *     `page_token` continues the listing and is null on the last page.
+         *     A page can therefore hold more grants than `limit`. It can also hold fewer, or none, while more follow. `page_token`
+         *     continues the listing and is null on the last page.
          */
         ScopedGrantPage: {
             /** Grants */
@@ -21667,7 +21674,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": string;
                 };
             };
             /** @description Bad Request */
@@ -23369,7 +23376,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": string;
                 };
             };
             /** @description Bad Request */
@@ -24477,7 +24484,9 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": {
+                        [key: string]: string;
+                    };
                 };
             };
             /** @description Bad Request */

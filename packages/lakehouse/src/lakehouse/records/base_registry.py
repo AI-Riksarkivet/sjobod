@@ -122,7 +122,10 @@ class RecordedBase(BaseModel):
         if value is None:
             return None
         if not names_a_location(value):
-            raise ValueError(f"{value!r} does not name one location: a segment decodes to nothing, '.', '..', a control character, a '?' or a new separator")
+            raise ValueError(
+                f"{value!r} does not name one location: a segment decodes to nothing, '.', '..', a control character, a '?', a '#' or a "
+                "new separator, or a space ends it"
+            )
         return normalise(value)
 
     @property

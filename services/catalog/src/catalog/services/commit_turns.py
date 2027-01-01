@@ -37,6 +37,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.core.config import COMMIT_TURN_THREAD_WAITERS
 from lakehouse.database import SCHEMA, Database
+from lakehouse.process.log_handler import said
 from lakehouse.process.spans import mark_failed
 
 
@@ -357,7 +358,7 @@ class _Watch:
                 if not self._poked.is_set():
                     attempt = await self._pause(holder, attempt)
         except Exception as exc:  # noqa: BLE001 — its waiters read again on a watch started anew, so none waits out its hold
-            log.warning("commit_turn_watch_failed", extra={"table_uuid": str(self._turns.table_uuid), "reason": f"{type(exc).__name__}: {exc}"[:300]})
+            log.warning("commit_turn_watch_failed", extra={"table_uuid": str(self._turns.table_uuid), "reason": said(exc)})
             ended.__cause__ = exc
             return exc
         finally:
@@ -554,7 +555,7 @@ class TableTurns(BaseModel):
         try:
             released = self.database.run_blocking(partial(self._releasing, _ref_key(ref), token))
         except Exception as exc:  # noqa: BLE001 — a release runs in a `finally`, and must not replace the commit's own outcome
-            log.warning("commit_turn_not_released", extra={"table_uuid": str(self.table_uuid), "reason": f"{type(exc).__name__}: {exc}"[:300]})
+            log.warning("commit_turn_not_released", extra={"table_uuid": str(self.table_uuid), "reason": said(exc)})
             return
         if not released:
             # The turn lapsed and another commit took it, or the table ended.

@@ -156,7 +156,7 @@ class StoreEvents:
             held = (await table_rows.at_keys(session, [root])).get(root)
         if held is None:
             return None
-        return Task(kind="table", uuid=held.uuid, location=claimed_location(self._settings.resolved_control_root, held))
+        return Task(kind="table", uuid=held.uuid, location=claimed_location(self._settings.catalog_root, held))
 
     @staticmethod
     def _remember[V](memory: dict[str, V], key: str, value: V) -> None:

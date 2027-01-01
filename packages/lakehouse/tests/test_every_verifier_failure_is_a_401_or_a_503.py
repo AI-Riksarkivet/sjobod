@@ -701,7 +701,7 @@ def test_a_key_set_past_the_fetch_budget_is_ours(
     fault: _Fault, idp: _IdP, rsa_key: rsa.RSAPrivateKey, audit_trail: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An IdP holds the request's worker for the deployment's own fetch budget at most, in time and in bytes, then is the
-    provider's 503."""
+    provider's 503. A timeout has no text of its own, so the log names its type."""
     monkeypatch.setattr(oidc, "HTTP_FETCH_TIMEOUT_SECONDS", 0.3 if fault is not _Fault.OVERSIZED else HOLD_CEILING_SECONDS)
     idp.faults[JWKS_PATH] = fault
     if fault is _Fault.STALLED:
@@ -712,6 +712,8 @@ def test_a_key_set_past_the_fetch_budget_is_ours(
 
     assert (status, time.monotonic() - started < HOLD_CEILING_SECONDS / 2) == (503, True), body
     assert "could not be reached" in _logged_fault(audit_trail)
+    [unreachable] = [vars(record)["error"] for record in audit_trail.records if record.getMessage() == "oidc_jwks_unreachable"]
+    assert unreachable.startswith("ReadError: the document is over" if fault is _Fault.OVERSIZED else "TimeoutError")
 
 
 #: Key-set bodies the provider could serve, none of which the token has any part in: one per exception family that

@@ -713,7 +713,7 @@ def test_a_door_that_cannot_file_its_commit_makes_none_and_leaves_nothing(
         assert catalog.post("/v1/table/lance_catalog$db$t/create", content=_rows(0, 3), headers=_ARROW).status_code == 200
         _lapse_every_filing(catalog_database)
         catalog_tick(catalog_url, commit_reconcile.tick)
-        root = Path(get_settings().registry_root.removeprefix("file://"))
+        root = Path(get_settings().root)
         before = (_files_beside_the_index(root), _kept_for_commits(catalog_database))
 
         with _a_database_that_refuses_a_filing(catalog_database):

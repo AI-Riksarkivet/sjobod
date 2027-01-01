@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from lance_namespace import DescribeNamespaceResponse, DescribeTableResponse
 from pydantic import SecretStr
 
+from catalog.api import table_credentials
 from catalog.api.dependencies import get_namespace, request_settings
 from catalog.api.v1.endpoints import credentials, tables
 from catalog.core.vending import EncryptionAtRest, VendFacts, WebIdentityVendor
@@ -85,7 +86,7 @@ class _Namespace:
 
 
 @pytest.fixture
-def doors(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, catalog_database: PostgresDatabase) -> Iterator[TestClient]:
+def doors(monkeypatch: pytest.MonkeyPatch, catalog_database: PostgresDatabase) -> Iterator[TestClient]:
     """Both doors that answer a vend, over a catalog whose own connection is plaintext and holds the root key.
 
     A door that merged that connection into the vend would hand a reader the root secret, or permit plaintext to an https
@@ -98,11 +99,9 @@ def doors(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, catalog_database: Pos
     application.state.vendor = _vendor()
     # Authorization off, as the lifespan wires it for a catalog with FGA off.
     application.state.fga = None
-    monkeypatch.setattr(tables, "dataset_facts", lambda location, storage_options: VendFacts(read_version=1))
+    monkeypatch.setattr(table_credentials, "dataset_facts", lambda location, storage_options: VendFacts(read_version=1))
     monkeypatch.setattr(credentials, "dataset_facts", lambda location, storage_options, branch="": VendFacts(read_version=1))
-    settings = catalog_settings(
-        LANCE_S3_ENDPOINT="http://rustfs:9000", s3_access_key_id="ROOTKEY", s3_secret_access_key="ROOTSECRET", LANCE_CONTROL_ROOT=str(tmp_path)
-    )
+    settings = catalog_settings(LANCE_S3_ENDPOINT="http://rustfs:9000", s3_access_key_id="ROOTKEY", s3_secret_access_key="ROOTSECRET")
     seeding.put_table(catalog_database.url, "0b6f8a52-4c1e-4f7a-9d3e-2a1c5b7e9f01", name="ns$t", location=_LOCATION)
     application.dependency_overrides[request_settings] = lambda: settings
     application.dependency_overrides[get_namespace] = _Namespace
