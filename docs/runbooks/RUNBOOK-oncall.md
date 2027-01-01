@@ -584,8 +584,9 @@ stop. What was ended meanwhile is under [A delivery gave up](#a-delivery-gave-up
 
 ## No app reports HTTP metrics
 
-**Symptom.** `HttpServerMetricsMissing` (critical): no `http_server_request_duration_seconds_count` series has arrived for
-15 minutes, so `HttpServerErrorRatioHigh` and `HttpServerLatencyHigh` cannot fire.
+**Symptom.** `HttpServerMetricsMissing` (critical): no service of the lakehouse (`service_namespace="sjobod"`) has sent a
+`http_server_request_duration_seconds_count` series for 15 minutes, so `HttpServerErrorRatioHigh` and
+`HttpServerLatencyHigh` cannot fire. Another service that reports to the same store does not count.
 
 **Cause.** Usually the telemetry path rather than the apps: the platform's OTLP gateway at
 `observability.export.endpoint` is down, refuses the services' tokens, or cannot write its store (ADR 0215). Every app

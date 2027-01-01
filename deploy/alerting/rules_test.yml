@@ -168,17 +168,17 @@ tests:
   # 31m, so the rule fires at 36m and not at 35m. Maintenance's pool is renewed: quiet.
   - interval: 1m
     input_series:
-      - series: 'database_credential_issued_seconds{service_name="catalog", db_client_connection_pool_name="sjobod-catalog@sjobod-postgres:5432/catalog", k8s_pod_name="sjobod-catalog-a"}'
+      - series: 'database_credential_issued_seconds{service_namespace="sjobod", service_name="catalog", db_client_connection_pool_name="sjobod-catalog@sjobod-postgres:5432/catalog", k8s_pod_name="sjobod-catalog-a"}'
         values: "0x40"
-      - series: 'database_credential_issued_seconds{service_name="catalog", db_client_connection_pool_name="sjobod-catalog@sjobod-postgres:5432/catalog", k8s_pod_name="sjobod-catalog-b"}'
+      - series: 'database_credential_issued_seconds{service_namespace="sjobod", service_name="catalog", db_client_connection_pool_name="sjobod-catalog@sjobod-postgres:5432/catalog", k8s_pod_name="sjobod-catalog-b"}'
         values: "0x14 900x14 1800x10"
-      - series: 'database_credential_refresh_seconds{service_name="catalog", db_client_connection_pool_name="sjobod-catalog@sjobod-postgres:5432/catalog", k8s_pod_name="sjobod-catalog-a"}'
+      - series: 'database_credential_refresh_seconds{service_namespace="sjobod", service_name="catalog", db_client_connection_pool_name="sjobod-catalog@sjobod-postgres:5432/catalog", k8s_pod_name="sjobod-catalog-a"}'
         values: "900x40"
-      - series: 'database_credential_refresh_seconds{service_name="catalog", db_client_connection_pool_name="sjobod-catalog@sjobod-postgres:5432/catalog", k8s_pod_name="sjobod-catalog-b"}'
+      - series: 'database_credential_refresh_seconds{service_namespace="sjobod", service_name="catalog", db_client_connection_pool_name="sjobod-catalog@sjobod-postgres:5432/catalog", k8s_pod_name="sjobod-catalog-b"}'
         values: "900x40"
-      - series: 'database_credential_issued_seconds{service_name="maintenance", db_client_connection_pool_name="sjobod-maintenance@sjobod-postgres:5432/catalog"}'
+      - series: 'database_credential_issued_seconds{service_namespace="sjobod", service_name="maintenance", db_client_connection_pool_name="sjobod-maintenance@sjobod-postgres:5432/catalog"}'
         values: "0x14 900x14 1800x10"
-      - series: 'database_credential_refresh_seconds{service_name="maintenance", db_client_connection_pool_name="sjobod-maintenance@sjobod-postgres:5432/catalog"}'
+      - series: 'database_credential_refresh_seconds{service_namespace="sjobod", service_name="maintenance", db_client_connection_pool_name="sjobod-maintenance@sjobod-postgres:5432/catalog"}'
         values: "900x40"
     alert_rule_test:
       - eval_time: 35m
@@ -200,11 +200,11 @@ tests:
   # holds one with it: quiet.
   - interval: 1m
     input_series:
-      - series: 'database_credential_dated{service_name="catalog", db_client_connection_pool_name="sjobod-catalog@sjobod-postgres:5432/catalog", k8s_pod_name="sjobod-catalog-a"}'
+      - series: 'database_credential_dated{service_namespace="sjobod", service_name="catalog", db_client_connection_pool_name="sjobod-catalog@sjobod-postgres:5432/catalog", k8s_pod_name="sjobod-catalog-a"}'
         values: "0x30"
-      - series: 'database_credential_dated{service_name="catalog", db_client_connection_pool_name="sjobod-catalog@sjobod-postgres:5432/catalog", k8s_pod_name="sjobod-catalog-b"}'
+      - series: 'database_credential_dated{service_namespace="sjobod", service_name="catalog", db_client_connection_pool_name="sjobod-catalog@sjobod-postgres:5432/catalog", k8s_pod_name="sjobod-catalog-b"}'
         values: "1x30"
-      - series: 'database_credential_dated{service_name="maintenance", db_client_connection_pool_name="sjobod-maintenance@sjobod-postgres:5432/catalog"}'
+      - series: 'database_credential_dated{service_namespace="sjobod", service_name="maintenance", db_client_connection_pool_name="sjobod-maintenance@sjobod-postgres:5432/catalog"}'
         values: "1x30"
     alert_rule_test:
       - eval_time: 14m
@@ -240,9 +240,9 @@ tests:
   # The store throttles for over 15m: fires. One that throttled for a minute, or never: quiet.
   - interval: 1m
     input_series:
-      - series: 'lance_object_store_throttle_total{service_name="catalog",operation="put"}'
+      - series: 'lance_object_store_throttle_total{service_namespace="sjobod", service_name="catalog",operation="put"}'
         values: "0+2x20"
-      - series: 'lance_object_store_throttle_total{service_name="maintenance",operation="list"}'
+      - series: 'lance_object_store_throttle_total{service_namespace="sjobod", service_name="maintenance",operation="list"}'
         values: "0 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3 3" # a minute's burst, then none
     alert_rule_test:
       - eval_time: 16m
@@ -259,15 +259,15 @@ tests:
   # One request in ten draws a retryable answer for over 15m: fires. One in a hundred, or no such series: quiet.
   - interval: 1m
     input_series:
-      - series: 'lance_object_store_requests_total{service_name="catalog",operation="get"}'
+      - series: 'lance_object_store_requests_total{service_namespace="sjobod", service_name="catalog",operation="get"}'
         values: "0+10x30"
-      - series: 'lance_object_store_retryable_responses_total{service_name="catalog",operation="get"}'
+      - series: 'lance_object_store_retryable_responses_total{service_namespace="sjobod", service_name="catalog",operation="get"}'
         values: "0+1x30" # 10% of requests
-      - series: 'lance_object_store_requests_total{service_name="maintenance",operation="list"}'
+      - series: 'lance_object_store_requests_total{service_namespace="sjobod", service_name="maintenance",operation="list"}'
         values: "0+100x30"
-      - series: 'lance_object_store_retryable_responses_total{service_name="maintenance",operation="list"}'
+      - series: 'lance_object_store_retryable_responses_total{service_namespace="sjobod", service_name="maintenance",operation="list"}'
         values: "0+1x30" # 1% of requests
-      - series: 'lance_object_store_requests_total{service_name="maintenance",operation="get"}'
+      - series: 'lance_object_store_requests_total{service_namespace="sjobod", service_name="maintenance",operation="get"}'
         values: "0+10x30" # no retryable answer, so no retryable series
     alert_rule_test:
       - eval_time: 26m
@@ -284,9 +284,9 @@ tests:
   # One event given up on either lane: fires. Events taken, or handed back for a few minutes: quiet.
   - interval: 1m
     input_series:
-      - series: 'bus_deliveries_total{lance_bus_outcome="failed",lance_bus_consumer="catalog.control.v1",service_name="catalog"}'
+      - series: 'bus_deliveries_total{service_namespace="sjobod", lance_bus_outcome="failed",lance_bus_consumer="catalog.control.v1",service_name="catalog"}'
         values: "0x3 1x16"
-      - series: 'bus_deliveries_total{lance_bus_outcome="taken",lance_bus_consumer="catalog.control.v1",service_name="catalog"}'
+      - series: 'bus_deliveries_total{service_namespace="sjobod", lance_bus_outcome="taken",lance_bus_consumer="catalog.control.v1",service_name="catalog"}'
         values: "0+1x20" # events buffered: not given up
       - series: 'maintenance_arrivals_settled_total{lance_maintenance_outcome="ended"}'
         values: "0x19 1x10" # an announcement ended at 20m
@@ -913,9 +913,9 @@ tests:
   # One service fails 20% of its requests: fires after 10m.
   - interval: 1m
     input_series:
-      - series: 'http_server_request_duration_seconds_count{service_name="catalog",http_response_status_code="500"}'
+      - series: 'http_server_request_duration_seconds_count{service_namespace="sjobod", service_name="catalog",http_response_status_code="500"}'
         values: "0+2x20"
-      - series: 'http_server_request_duration_seconds_count{service_name="catalog",http_response_status_code="200"}'
+      - series: 'http_server_request_duration_seconds_count{service_namespace="sjobod", service_name="catalog",http_response_status_code="200"}'
         values: "0+8x20"
     alert_rule_test:
       - eval_time: 14m
@@ -932,9 +932,9 @@ tests:
   # 1%: quiet.
   - interval: 1m
     input_series:
-      - series: 'http_server_request_duration_seconds_count{service_name="catalog",http_response_status_code="500"}'
+      - series: 'http_server_request_duration_seconds_count{service_namespace="sjobod", service_name="catalog",http_response_status_code="500"}'
         values: "0+1x20"
-      - series: 'http_server_request_duration_seconds_count{service_name="catalog",http_response_status_code="200"}'
+      - series: 'http_server_request_duration_seconds_count{service_namespace="sjobod", service_name="catalog",http_response_status_code="200"}'
         values: "0+99x20"
     alert_rule_test:
       - eval_time: 14m
@@ -953,9 +953,10 @@ tests:
           - exp_labels:
               severity: critical
               service: fleet
+              service_namespace: sjobod
             exp_annotations:
               summary: "No app is reporting HTTP metrics at all"
-              description: "`http_server_request_duration_seconds_count` does not exist, so HttpServerErrorRatioHigh and HttpServerLatencyHigh are both dead and their silence means nothing. Either `opentelemetry-instrument` stopped wiring the FastAPI instrumentor, or the OTLP path to GreptimeDB is broken. Runbook: docs/runbooks/RUNBOOK-oncall.md#no-app-reports-http-metrics"
+              description: "No service of the lakehouse reports `http_server_request_duration_seconds_count`, so HttpServerErrorRatioHigh and HttpServerLatencyHigh are both dead and their silence means nothing. Either `opentelemetry-instrument` stopped wiring the FastAPI instrumentor, or the OTLP path to GreptimeDB is broken. Runbook: docs/runbooks/RUNBOOK-oncall.md#no-app-reports-http-metrics"
       - eval_time: 17m
         alertname: HttpServerErrorRatioHigh
         exp_alerts: []
@@ -963,13 +964,13 @@ tests:
   # Every request takes between 5 and 10 s: fires. The buckets are cumulative and must include `+Inf`.
   - interval: 1m
     input_series:
-      - series: 'http_server_request_duration_seconds_bucket{service_name="catalog",le="1"}'
+      - series: 'http_server_request_duration_seconds_bucket{service_namespace="sjobod", service_name="catalog",le="1"}'
         values: "0+0x25"
-      - series: 'http_server_request_duration_seconds_bucket{service_name="catalog",le="5"}'
+      - series: 'http_server_request_duration_seconds_bucket{service_namespace="sjobod", service_name="catalog",le="5"}'
         values: "0+0x25"
-      - series: 'http_server_request_duration_seconds_bucket{service_name="catalog",le="10"}'
+      - series: 'http_server_request_duration_seconds_bucket{service_namespace="sjobod", service_name="catalog",le="10"}'
         values: "0+10x25"
-      - series: 'http_server_request_duration_seconds_bucket{service_name="catalog",le="+Inf"}'
+      - series: 'http_server_request_duration_seconds_bucket{service_namespace="sjobod", service_name="catalog",le="+Inf"}'
         values: "0+10x25"
     alert_rule_test:
       - eval_time: 20m
@@ -986,13 +987,13 @@ tests:
   # Every request under 1 s: quiet.
   - interval: 1m
     input_series:
-      - series: 'http_server_request_duration_seconds_bucket{service_name="catalog",le="1"}'
+      - series: 'http_server_request_duration_seconds_bucket{service_namespace="sjobod", service_name="catalog",le="1"}'
         values: "0+10x25"
-      - series: 'http_server_request_duration_seconds_bucket{service_name="catalog",le="5"}'
+      - series: 'http_server_request_duration_seconds_bucket{service_namespace="sjobod", service_name="catalog",le="5"}'
         values: "0+10x25"
-      - series: 'http_server_request_duration_seconds_bucket{service_name="catalog",le="10"}'
+      - series: 'http_server_request_duration_seconds_bucket{service_namespace="sjobod", service_name="catalog",le="10"}'
         values: "0+10x25"
-      - series: 'http_server_request_duration_seconds_bucket{service_name="catalog",le="+Inf"}'
+      - series: 'http_server_request_duration_seconds_bucket{service_namespace="sjobod", service_name="catalog",le="+Inf"}'
         values: "0+10x25"
     alert_rule_test:
       - eval_time: 20m
@@ -1262,13 +1263,13 @@ tests:
   # Every request over 10 s, past the instrument's last finite bucket, where the p95 reads exactly 10: fires.
   - interval: 1m
     input_series:
-      - series: 'http_server_request_duration_seconds_bucket{service_name="catalog", le="5"}'
+      - series: 'http_server_request_duration_seconds_bucket{service_namespace="sjobod", service_name="catalog", le="5"}'
         values: "0+0x40"
-      - series: 'http_server_request_duration_seconds_bucket{service_name="catalog", le="7.5"}'
+      - series: 'http_server_request_duration_seconds_bucket{service_namespace="sjobod", service_name="catalog", le="7.5"}'
         values: "0+0x40"
-      - series: 'http_server_request_duration_seconds_bucket{service_name="catalog", le="10"}'
+      - series: 'http_server_request_duration_seconds_bucket{service_namespace="sjobod", service_name="catalog", le="10"}'
         values: "0+0x40"
-      - series: 'http_server_request_duration_seconds_bucket{service_name="catalog", le="+Inf"}'
+      - series: 'http_server_request_duration_seconds_bucket{service_namespace="sjobod", service_name="catalog", le="+Inf"}'
         values: "0+10x40"
     alert_rule_test:
       - eval_time: 30m
@@ -1285,11 +1286,11 @@ tests:
   # The same for maintenance: fires.
   - interval: 1m
     input_series:
-      - series: 'http_server_request_duration_seconds_bucket{service_name="maintenance", le="5"}'
+      - series: 'http_server_request_duration_seconds_bucket{service_namespace="sjobod", service_name="maintenance", le="5"}'
         values: "0+0x40"
-      - series: 'http_server_request_duration_seconds_bucket{service_name="maintenance", le="10"}'
+      - series: 'http_server_request_duration_seconds_bucket{service_namespace="sjobod", service_name="maintenance", le="10"}'
         values: "0+10x40"
-      - series: 'http_server_request_duration_seconds_bucket{service_name="maintenance", le="+Inf"}'
+      - series: 'http_server_request_duration_seconds_bucket{service_namespace="sjobod", service_name="maintenance", le="+Inf"}'
         values: "0+10x40"
     alert_rule_test:
       - eval_time: 30m
@@ -1307,9 +1308,9 @@ tests:
   # route's template.
   - interval: 1m
     input_series:
-      - series: 'http_server_request_duration_seconds_count{service_name="catalog", http_route="/v1/namespace/{id}/list"}'
+      - series: 'http_server_request_duration_seconds_count{service_namespace="sjobod", service_name="catalog", http_route="/v1/namespace/{id}/list"}'
         values: "0+60x90"
-      - series: 'http_server_request_duration_seconds_count{service_name="catalog", http_route="/v1/namespace/{id}/table/list"}'
+      - series: 'http_server_request_duration_seconds_count{service_namespace="sjobod", service_name="catalog", http_route="/v1/namespace/{id}/table/list"}'
         values: "0+60x90"
     alert_rule_test:
       - eval_time: 70m
@@ -1328,9 +1329,9 @@ tests:
   # Half a listing a second, beside maintenance polling the tags route at two: quiet.
   - interval: 1m
     input_series:
-      - series: 'http_server_request_duration_seconds_count{service_name="catalog", http_route="/v1/namespace/{id}/list"}'
+      - series: 'http_server_request_duration_seconds_count{service_namespace="sjobod", service_name="catalog", http_route="/v1/namespace/{id}/list"}'
         values: "0+30x90"
-      - series: 'http_server_request_duration_seconds_count{service_name="catalog", http_route="/v1/table/{id}/tags/list"}'
+      - series: 'http_server_request_duration_seconds_count{service_namespace="sjobod", service_name="catalog", http_route="/v1/table/{id}/tags/list"}'
         values: "0+120x90"
     alert_rule_test:
       - eval_time: 70m
@@ -1412,25 +1413,25 @@ tests:
   # A timer that claimed no window for three periods: fires. One that keeps claiming, or a read-only window holds: quiet.
   - interval: 1m
     input_series:
-      - series: 'timer_last_claimed_seconds{timer="catalog-events-relay"}'
+      - series: 'timer_last_claimed_seconds{service_namespace="sjobod", timer="catalog-events-relay"}'
         values: "0+0x30"
-      - series: 'timer_period_seconds{timer="catalog-events-relay"}'
+      - series: 'timer_period_seconds{service_namespace="sjobod", timer="catalog-events-relay"}'
         values: "60+0x30"
-      - series: 'timer_last_claimed_seconds{timer="catalog-branch-trash"}'
+      - series: 'timer_last_claimed_seconds{service_namespace="sjobod", timer="catalog-branch-trash"}'
         values: "0+60x30"
-      - series: 'timer_period_seconds{timer="catalog-branch-trash"}'
+      - series: 'timer_period_seconds{service_namespace="sjobod", timer="catalog-branch-trash"}'
         values: "60+0x30"
-      - series: 'timer_last_claimed_seconds{timer="catalog-erasure-release"}'
+      - series: 'timer_last_claimed_seconds{service_namespace="sjobod", timer="catalog-erasure-release"}'
         values: "0+0x30"
-      - series: 'timer_period_seconds{timer="catalog-erasure-release"}'
+      - series: 'timer_period_seconds{service_namespace="sjobod", timer="catalog-erasure-release"}'
         values: "60+0x30"
-      - series: 'timer_turns_total{timer="catalog-erasure-release",outcome="held"}'
+      - series: 'timer_turns_total{service_namespace="sjobod", timer="catalog-erasure-release",outcome="held"}'
         values: "0+1x30"
-      - series: 'timer_turns_total{timer="catalog-branch-trash",outcome="ran"}'
+      - series: 'timer_turns_total{service_namespace="sjobod", timer="catalog-branch-trash",outcome="ran"}'
         values: "0+1x30"
-      - series: 'timer_turns_total{timer="catalog-branch-trash",outcome="unread"}'
+      - series: 'timer_turns_total{service_namespace="sjobod", timer="catalog-branch-trash",outcome="unread"}'
         values: "0+0x10 1+0x20"
-      - series: 'timer_turns_total{timer="catalog-commit-reconcile",outcome="unread"}'
+      - series: 'timer_turns_total{service_namespace="sjobod", timer="catalog-commit-reconcile",outcome="unread"}'
         values: "0+1x30"
     alert_rule_test:
       - eval_time: 1m
@@ -1457,11 +1458,11 @@ tests:
   # An hourly timer in a read-only window of five hours takes one held turn an hour: quiet, also late in the hour.
   - interval: 5m
     input_series:
-      - series: 'timer_last_claimed_seconds{timer="catalog-commit-walk"}'
+      - series: 'timer_last_claimed_seconds{service_namespace="sjobod", timer="catalog-commit-walk"}'
         values: "0+0x60"
-      - series: 'timer_period_seconds{timer="catalog-commit-walk"}'
+      - series: 'timer_period_seconds{service_namespace="sjobod", timer="catalog-commit-walk"}'
         values: "3600+0x60"
-      - series: 'timer_turns_total{timer="catalog-commit-walk",outcome="held"}'
+      - series: 'timer_turns_total{service_namespace="sjobod", timer="catalog-commit-walk",outcome="held"}'
         values: "0+0x11 1+0x11 2+0x11 3+0x11 4+0x12"
     alert_rule_test:
       - eval_time: 4h50m
@@ -1472,13 +1473,13 @@ tests:
   # begins at one, which an increase does not see.
   - interval: 1m
     input_series:
-      - series: 'timer_last_claimed_seconds{timer="catalog-manifest-reclaim"}'
+      - series: 'timer_last_claimed_seconds{service_namespace="sjobod", timer="catalog-manifest-reclaim"}'
         values: "0+60x30"
-      - series: 'timer_period_seconds{timer="catalog-manifest-reclaim"}'
+      - series: 'timer_period_seconds{service_namespace="sjobod", timer="catalog-manifest-reclaim"}'
         values: "600+0x30"
-      - series: 'timer_turns_total{timer="catalog-manifest-reclaim",outcome="unread"}'
+      - series: 'timer_turns_total{service_namespace="sjobod", timer="catalog-manifest-reclaim",outcome="unread"}'
         values: "1 2 2+0x28"
-      - series: 'timer_turns_total{timer="catalog-manifest-reclaim",outcome="elsewhere"}'
+      - series: 'timer_turns_total{service_namespace="sjobod", timer="catalog-manifest-reclaim",outcome="elsewhere"}'
         values: "_ _ 1+0x28"
     alert_rule_test:
       - eval_time: 6m
@@ -1507,17 +1508,17 @@ tests:
   # The reconcile runs for 400 s of its 600 s period: fires. The relay, 5 s of 60 s: quiet.
   - interval: 1m
     input_series:
-      - series: 'timer_work_duration_seconds_sum{timer="catalog-commit-reconcile",outcome="ran"}'
+      - series: 'timer_work_duration_seconds_sum{service_namespace="sjobod", timer="catalog-commit-reconcile",outcome="ran"}'
         values: "0+40x120"
-      - series: 'timer_work_duration_seconds_count{timer="catalog-commit-reconcile",outcome="ran"}'
+      - series: 'timer_work_duration_seconds_count{service_namespace="sjobod", timer="catalog-commit-reconcile",outcome="ran"}'
         values: "0+0.1x120"
-      - series: 'timer_period_seconds{timer="catalog-commit-reconcile"}'
+      - series: 'timer_period_seconds{service_namespace="sjobod", timer="catalog-commit-reconcile"}'
         values: "600x120"
-      - series: 'timer_work_duration_seconds_sum{timer="catalog-events-relay",outcome="ran"}'
+      - series: 'timer_work_duration_seconds_sum{service_namespace="sjobod", timer="catalog-events-relay",outcome="ran"}'
         values: "0+5x120"
-      - series: 'timer_work_duration_seconds_count{timer="catalog-events-relay",outcome="ran"}'
+      - series: 'timer_work_duration_seconds_count{service_namespace="sjobod", timer="catalog-events-relay",outcome="ran"}'
         values: "0+1x120"
-      - series: 'timer_period_seconds{timer="catalog-events-relay"}'
+      - series: 'timer_period_seconds{service_namespace="sjobod", timer="catalog-events-relay"}'
         values: "60x120"
     alert_rule_test:
       - eval_time: 20m
@@ -1735,11 +1736,11 @@ tests:
   # turns that ran: quiet.
   - interval: 1m
     input_series:
-      - series: 'timer_period_seconds{timer="catalog-commit-walk"}'
+      - series: 'timer_period_seconds{service_namespace="sjobod", timer="catalog-commit-walk"}'
         values: "3600x400"
-      - series: 'timer_turns_total{timer="catalog-commit-walk",outcome="failed"}'
+      - series: 'timer_turns_total{service_namespace="sjobod", timer="catalog-commit-walk",outcome="failed"}'
         values: "0x69 1x330"
-      - series: 'timer_turns_total{timer="catalog-commit-walk",outcome="ran"}'
+      - series: 'timer_turns_total{service_namespace="sjobod", timer="catalog-commit-walk",outcome="ran"}'
         values: "0x9 1x119 2x270"
     alert_rule_test:
       - eval_time: 100m
@@ -1750,11 +1751,11 @@ tests:
         exp_alerts: []
   - interval: 1m
     input_series:
-      - series: 'timer_period_seconds{timer="catalog-commit-walk"}'
+      - series: 'timer_period_seconds{service_namespace="sjobod", timer="catalog-commit-walk"}'
         values: "3600x400"
-      - series: 'timer_turns_total{timer="catalog-commit-walk",outcome="failed"}'
+      - series: 'timer_turns_total{service_namespace="sjobod", timer="catalog-commit-walk",outcome="failed"}'
         values: "0x59 1x59 2x59 3x59 4x160"
-      - series: 'timer_turns_total{timer="catalog-commit-walk",outcome="ran"}'
+      - series: 'timer_turns_total{service_namespace="sjobod", timer="catalog-commit-walk",outcome="ran"}'
         values: "5x400"
     alert_rule_test:
       - eval_time: 70m
@@ -1772,19 +1773,19 @@ tests:
               description: "The work of the timer catalog-commit-walk has raised on each window a replica claimed, with none that returned, for 20 minutes and three of its turns before, so what it does on a tick has not happened since. Read the service's `timer_work_failed` log for the error. Runbook: docs/runbooks/RUNBOOK-oncall.md#a-timer-has-stopped"
   - interval: 1m
     input_series:
-      - series: 'timer_turns_total{timer="catalog-branch-trash",outcome="failed"}'
+      - series: 'timer_turns_total{service_namespace="sjobod", timer="catalog-branch-trash",outcome="failed"}'
         values: "0+1x60"
-      - series: 'timer_turns_total{timer="catalog-branch-trash",outcome="ran"}'
+      - series: 'timer_turns_total{service_namespace="sjobod", timer="catalog-branch-trash",outcome="ran"}'
         values: "0x60"
-      - series: 'timer_turns_total{timer="catalog-manifest-reclaim",outcome="failed"}'
+      - series: 'timer_turns_total{service_namespace="sjobod", timer="catalog-manifest-reclaim",outcome="failed"}'
         values: "0x9 1x9 2x9 3x9 4x9 5x9"
-      - series: 'timer_turns_total{timer="catalog-manifest-reclaim",outcome="ran"}'
+      - series: 'timer_turns_total{service_namespace="sjobod", timer="catalog-manifest-reclaim",outcome="ran"}'
         values: "0x60"
-      - series: 'timer_turns_total{timer="catalog-commit-reconcile",outcome="failed"}'
+      - series: 'timer_turns_total{service_namespace="sjobod", timer="catalog-commit-reconcile",outcome="failed"}'
         values: "0x9 1x50"
-      - series: 'timer_turns_total{timer="catalog-commit-reconcile",outcome="ran"}'
+      - series: 'timer_turns_total{service_namespace="sjobod", timer="catalog-commit-reconcile",outcome="ran"}'
         values: "0x19 1+0x9 2+0x9 3+0x9 4+0x9"
-      - series: 'timer_turns_total{timer="catalog-events-relay",outcome="ran"}'
+      - series: 'timer_turns_total{service_namespace="sjobod", timer="catalog-events-relay",outcome="ran"}'
         values: "0+1x60"
     alert_rule_test:
       - eval_time: 15m
@@ -1843,7 +1844,7 @@ tests:
   # A follower whose stream was never declared: fires after 10m.
   - interval: 1m
     input_series:
-      - series: 'bus_pulls_failed_total{lance_bus_consumer="catalog.control.v1",service_name="catalog"}'
+      - series: 'bus_pulls_failed_total{service_namespace="sjobod", lance_bus_consumer="catalog.control.v1",service_name="catalog"}'
         values: "0+12x20"
     alert_rule_test:
       - eval_time: 5m
@@ -1863,7 +1864,7 @@ tests:
   # Two events too large to publish: the first, which creates the series, fires, and so does the later one.
   - interval: 1m
     input_series:
-      - series: 'bus_publish_refused_total{lance_bus_topic="lineage.events.v1",lance_bus_reason="oversize"}'
+      - series: 'bus_publish_refused_total{service_namespace="sjobod", lance_bus_topic="lineage.events.v1",lance_bus_reason="oversize"}'
         values: "_ _ _ 1+0x80 2+0x20"
     alert_rule_test:
       - eval_time: 2m
@@ -1896,9 +1897,9 @@ tests:
   # Calls wait for a thread for five minutes: fires. A pool with threads to spare: quiet.
   - interval: 1m
     input_series:
-      - series: 'threadpool_waiting{service_name="catalog"}'
+      - series: 'threadpool_waiting{service_namespace="sjobod", service_name="catalog"}'
         values: "0 0 3+0x15"
-      - series: 'threadpool_waiting{service_name="maintenance"}'
+      - series: 'threadpool_waiting{service_namespace="sjobod", service_name="maintenance"}'
         values: "0+0x17"
     alert_rule_test:
       - eval_time: 4m
@@ -2079,21 +2080,21 @@ tests:
   # A loss of long ago, exports that were taken and failed exports of metric points: quiet.
   - interval: 1m
     input_series:
-      - series: 'otel_sdk_exporter_span_exported_total{service_name="catalog", error_type="ReadTimeout"}'
+      - series: 'otel_sdk_exporter_span_exported_total{service_namespace="sjobod", service_name="catalog", error_type="ReadTimeout"}'
         values: "_x20 512+0x20"
-      - series: 'otel_sdk_exporter_span_exported_total{service_name="catalog"}'
+      - series: 'otel_sdk_exporter_span_exported_total{service_namespace="sjobod", service_name="catalog"}'
         values: "0+100x40"
-      - series: 'otel_sdk_processor_log_processed_total{service_name="maintenance", error_type="queue_full"}'
+      - series: 'otel_sdk_processor_log_processed_total{service_namespace="sjobod", service_name="maintenance", error_type="queue_full"}'
         values: "3+0x24 4+0x16"
-      - series: 'otel_sdk_exporter_log_exported_total{service_name="sjobod-operator", error_type="ConnectionError"}'
+      - series: 'otel_sdk_exporter_log_exported_total{service_namespace="sjobod", service_name="sjobod-operator", error_type="ConnectionError"}'
         values: "7+0x40"
-      - series: 'otel_sdk_exporter_metric_data_point_exported_total{service_name="sjobod-operator", error_type="ConnectionError"}'
+      - series: 'otel_sdk_exporter_metric_data_point_exported_total{service_namespace="sjobod", service_name="sjobod-operator", error_type="ConnectionError"}'
         values: "0+50x40"
-      - series: 'otel_sdk_exporter_operation_duration_seconds_count{service_name="sjobod-operator", otel_component_type="otlp_http_metric_exporter", http_response_status_code="503"}'
+      - series: 'otel_sdk_exporter_operation_duration_seconds_count{service_namespace="sjobod", service_name="sjobod-operator", otel_component_type="otlp_http_metric_exporter", http_response_status_code="503"}'
         values: "0+1x40"
-      - series: 'otel_sdk_exporter_operation_duration_seconds_count{service_name="sjobod-operator", otel_component_type="otlp_http_span_exporter", http_response_status_code="200"}'
+      - series: 'otel_sdk_exporter_operation_duration_seconds_count{service_namespace="sjobod", service_name="sjobod-operator", otel_component_type="otlp_http_span_exporter", http_response_status_code="200"}'
         values: "0+4x40"
-      - series: 'otel_sdk_exporter_operation_duration_seconds_count{service_name="sjobod-operator", otel_component_type="otlp_http_span_exporter", http_response_status_code="401"}'
+      - series: 'otel_sdk_exporter_operation_duration_seconds_count{service_namespace="sjobod", service_name="sjobod-operator", otel_component_type="otlp_http_span_exporter", http_response_status_code="401"}'
         values: "_x20 1+0x20"
     alert_rule_test:
       - eval_time: 18m
@@ -2234,3 +2235,101 @@ tests:
       - eval_time: 30m
         alertname: LakehouseResourcesNotReady
         exp_alerts: []
+
+  # Another namespace's service reports to the same store: it is slow, fails, waits for threads and loses spans, and none of
+  # it raises an alert here. Nor do its series hide that no service of the lakehouse reports.
+  - interval: 1m
+    input_series:
+      - series: 'http_server_request_duration_seconds_bucket{service_namespace="other", service_name="their-app", le="5"}'
+        values: "0+0x40"
+      - series: 'http_server_request_duration_seconds_bucket{service_namespace="other", service_name="their-app", le="10"}'
+        values: "0+10x40"
+      - series: 'http_server_request_duration_seconds_bucket{service_namespace="other", service_name="their-app", le="+Inf"}'
+        values: "0+10x40"
+      - series: 'http_server_request_duration_seconds_count{service_namespace="other", service_name="their-app", http_response_status_code="500"}'
+        values: "0+10x40"
+      - series: 'threadpool_waiting{service_namespace="other", service_name="their-app"}'
+        values: "3x40"
+      - series: 'lance_object_store_throttle_total{service_namespace="other", service_name="their-app", operation="put"}'
+        values: "0+3x40"
+      - series: 'lance_object_store_requests_total{service_namespace="other", service_name="their-app", operation="put"}'
+        values: "0+10x40"
+      - series: 'lance_object_store_retryable_responses_total{service_namespace="other", service_name="their-app", operation="put"}'
+        values: "0+3x40"
+      - series: 'otel_sdk_processor_span_processed_total{service_namespace="other", service_name="their-app", error_type="queue_full"}'
+        values: "0+10x40"
+      - series: 'bus_pulls_failed_total{service_namespace="other", service_name="their-app", lance_bus_consumer="their-follower"}'
+        values: "0+1x40"
+      - series: 'bus_publish_refused_total{service_namespace="other", service_name="their-app", lance_bus_topic="their.topic"}'
+        values: "0+1x40"
+      - series: 'bus_deliveries_total{service_namespace="other", service_name="their-app", lance_bus_consumer="their-follower", lance_bus_outcome="failed"}'
+        values: "0+1x40"
+      - series: 'database_credential_dated{service_namespace="other", service_name="their-app", db_client_connection_pool_name="theirs"}'
+        values: "0x40"
+      - series: 'timer_turns_total{service_namespace="other", service_name="their-app", timer="their-timer", outcome="failed"}'
+        values: "0+1x40"
+      - series: 'timer_period_seconds{service_namespace="other", service_name="their-app", timer="their-timer"}'
+        values: "60x40"
+      - series: 'timer_last_claimed_seconds{service_namespace="other", service_name="their-app", timer="their-timer"}'
+        values: "0x40"
+      - series: 'timer_work_duration_seconds_sum{service_namespace="other", service_name="their-app", timer="their-timer", outcome="failed"}'
+        values: "0+50x40"
+      - series: 'timer_work_duration_seconds_count{service_namespace="other", service_name="their-app", timer="their-timer", outcome="failed"}'
+        values: "0+1x40"
+      - series: 'database_credential_issued_seconds{service_namespace="other", service_name="their-app", db_client_connection_pool_name="theirs"}'
+        values: "0x40"
+      - series: 'database_credential_refresh_seconds{service_namespace="other", service_name="their-app", db_client_connection_pool_name="theirs"}'
+        values: "60x40"
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: HttpServerErrorRatioHigh
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: HttpServerLatencyHigh
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: RequestThreadPoolExhausted
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: LanceObjectStoreThrottled
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: LanceObjectStoreRetriesHigh
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: TelemetryLost
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: BusConsumerUnreachable
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: BusPublishRefused
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: CatalogControlLaneDroppingEvents
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: DatabaseCredentialUndated
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: DatabaseCredentialNotRenewed
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: LakehouseTimerStopped
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: LakehouseTimerFailing
+        exp_alerts: []
+      - eval_time: 40m
+        alertname: LakehouseTimerSlow
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: HttpServerMetricsMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              service: fleet
+              service_namespace: sjobod
+            exp_annotations:
+              summary: "No app is reporting HTTP metrics at all"
+              description: "No service of the lakehouse reports `http_server_request_duration_seconds_count`, so HttpServerErrorRatioHigh and HttpServerLatencyHigh are both dead and their silence means nothing. Either `opentelemetry-instrument` stopped wiring the FastAPI instrumentor, or the OTLP path to GreptimeDB is broken. Runbook: docs/runbooks/RUNBOOK-oncall.md#no-app-reports-http-metrics"

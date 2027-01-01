@@ -1,6 +1,9 @@
 # The lakehouse's alert rules, for the platform's evaluator to load. `make alert-rules-check` tests them on synthetic series
 # (rules_test.yml), and `make alert-rules-drill` runs them on GreptimeDB, which refuses some PromQL promtool accepts.
 #
+# The store also holds the series of other services. A rule over a metric that one of them could report too selects ours by
+# `service_namespace="sjobod"`, which the chart sets on each service (`sjobod.otelResourceAttrs`).
+#
 # A counter whose series exists at 0 from the process's start reads its first event as an increase. One labelled by an open
 # set is born at 1, which `increase()` reads as nothing: such a rule has a second arm, `unless … offset`, for a new series.
 #
@@ -274,19 +277,19 @@ groups:
       - alert: LakehouseTimerStopped
         expr: >-
           (
-            (time() - max by (timer) (timer_last_claimed_seconds))
+            (time() - max by (timer) (timer_last_claimed_seconds{service_namespace="sjobod"}))
             > 3 * (
-              max by (timer) (timer_period_seconds)
-              unless on (timer) (sum by (timer) (increase(timer_turns_total{outcome="held"}[70m])) > 0)
+              max by (timer) (timer_period_seconds{service_namespace="sjobod"})
+              unless on (timer) (sum by (timer) (increase(timer_turns_total{service_namespace="sjobod", outcome="held"}[70m])) > 0)
             )
           )
           or
           (
-            (sum by (timer) (increase(timer_turns_total{outcome="unread"}[15m])) > 0)
+            (sum by (timer) (increase(timer_turns_total{service_namespace="sjobod", outcome="unread"}[15m])) > 0)
             unless on (timer) (
-              (sum by (timer) (increase(timer_turns_total{outcome=~"ran|failed|elsewhere"}[15m])) > 0)
+              (sum by (timer) (increase(timer_turns_total{service_namespace="sjobod", outcome=~"ran|failed|elsewhere"}[15m])) > 0)
               or
-              (sum by (timer) (timer_turns_total{outcome=~"ran|failed|elsewhere"} unless timer_turns_total{outcome=~"ran|failed|elsewhere"} offset 15m) > 0)
+              (sum by (timer) (timer_turns_total{service_namespace="sjobod", outcome=~"ran|failed|elsewhere"} unless timer_turns_total{service_namespace="sjobod", outcome=~"ran|failed|elsewhere"} offset 15m) > 0)
             )
           )
         for: 2m
@@ -304,15 +307,15 @@ groups:
       - alert: LakehouseTimerFailing
         expr: >-
           (
-            (sum by (timer) (increase(timer_turns_total{outcome="failed"}[30m])) > 0)
-            unless on (timer) (sum by (timer) (increase(timer_turns_total{outcome="ran"}[30m])) > 0)
-            unless on (timer) (max by (timer) (timer_period_seconds) > 600)
+            (sum by (timer) (increase(timer_turns_total{service_namespace="sjobod", outcome="failed"}[30m])) > 0)
+            unless on (timer) (sum by (timer) (increase(timer_turns_total{service_namespace="sjobod", outcome="ran"}[30m])) > 0)
+            unless on (timer) (max by (timer) (timer_period_seconds{service_namespace="sjobod"}) > 600)
           )
           or
           (
-            (sum by (timer) (increase(timer_turns_total{outcome="failed"}[3h])) > 0)
-            unless on (timer) (sum by (timer) (increase(timer_turns_total{outcome="ran"}[3h])) > 0)
-            and on (timer) (max by (timer) (timer_period_seconds) > 600)
+            (sum by (timer) (increase(timer_turns_total{service_namespace="sjobod", outcome="failed"}[3h])) > 0)
+            unless on (timer) (sum by (timer) (increase(timer_turns_total{service_namespace="sjobod", outcome="ran"}[3h])) > 0)
+            and on (timer) (max by (timer) (timer_period_seconds{service_namespace="sjobod"}) > 600)
           )
         for: 20m
         labels:
@@ -328,9 +331,9 @@ groups:
       - alert: LakehouseTimerSlow
         expr: >-
           (
-            sum by (timer) (increase(timer_work_duration_seconds_sum[1h]))
-            / sum by (timer) (increase(timer_work_duration_seconds_count[1h]))
-          ) > 0.5 * max by (timer) (timer_period_seconds)
+            sum by (timer) (increase(timer_work_duration_seconds_sum{service_namespace="sjobod"}[1h]))
+            / sum by (timer) (increase(timer_work_duration_seconds_count{service_namespace="sjobod"}[1h]))
+          ) > 0.5 * max by (timer) (timer_period_seconds{service_namespace="sjobod"})
         for: 30m
         labels:
           severity: warning
@@ -423,7 +426,7 @@ groups:
   - name: lance-catalog
     rules:
       - alert: CatalogControlLaneDroppingEvents
-        expr: sum by (lance_bus_consumer) (increase(bus_deliveries_total{lance_bus_outcome="failed"}[10m])) > 0
+        expr: sum by (lance_bus_consumer) (increase(bus_deliveries_total{service_namespace="sjobod", lance_bus_outcome="failed"}[10m])) > 0
         labels:
           severity: warning
           service: catalog
@@ -497,8 +500,8 @@ groups:
       # fires about twenty-five minutes before the lease ends.
       - alert: DatabaseCredentialNotRenewed
         expr: >-
-          (time() - min by (service_name, db_client_connection_pool_name) (database_credential_issued_seconds))
-          > 2 * max by (service_name, db_client_connection_pool_name) (database_credential_refresh_seconds)
+          (time() - min by (service_name, db_client_connection_pool_name) (database_credential_issued_seconds{service_namespace="sjobod"}))
+          > 2 * max by (service_name, db_client_connection_pool_name) (database_credential_refresh_seconds{service_namespace="sjobod"})
         for: 5m
         labels:
           severity: critical
@@ -515,7 +518,7 @@ groups:
 
       # `min`: one replica without an issue time is enough. The rule above reads only the replicas that have one.
       - alert: DatabaseCredentialUndated
-        expr: min by (service_name, db_client_connection_pool_name) (database_credential_dated) == 0
+        expr: min by (service_name, db_client_connection_pool_name) (database_credential_dated{service_namespace="sjobod"}) == 0
         for: 15m
         labels:
           severity: warning
@@ -603,16 +606,16 @@ groups:
       # points are left out: a failed export of cumulative figures loses nothing the next one does not carry.
       - alert: TelemetryLost
         expr: >-
-          (sum by (service_name) (increase(otel_sdk_exporter_span_exported_total{error_type!=""}[15m])) > 0)
-          or (sum by (service_name) (otel_sdk_exporter_span_exported_total{error_type!=""} unless otel_sdk_exporter_span_exported_total{error_type!=""} offset 15m) > 0)
-          or (sum by (service_name) (increase(otel_sdk_exporter_log_exported_total{error_type!=""}[15m])) > 0)
-          or (sum by (service_name) (otel_sdk_exporter_log_exported_total{error_type!=""} unless otel_sdk_exporter_log_exported_total{error_type!=""} offset 15m) > 0)
-          or (sum by (service_name) (increase(otel_sdk_processor_span_processed_total{error_type!=""}[15m])) > 0)
-          or (sum by (service_name) (otel_sdk_processor_span_processed_total{error_type!=""} unless otel_sdk_processor_span_processed_total{error_type!=""} offset 15m) > 0)
-          or (sum by (service_name) (increase(otel_sdk_processor_log_processed_total{error_type!=""}[15m])) > 0)
-          or (sum by (service_name) (otel_sdk_processor_log_processed_total{error_type!=""} unless otel_sdk_processor_log_processed_total{error_type!=""} offset 15m) > 0)
-          or (sum by (service_name) (increase(otel_sdk_exporter_operation_duration_seconds_count{otel_component_type=~"otlp_http_(span|log)_exporter", http_response_status_code=~"[345].."}[15m])) > 0)
-          or (sum by (service_name) (otel_sdk_exporter_operation_duration_seconds_count{otel_component_type=~"otlp_http_(span|log)_exporter", http_response_status_code=~"[345].."} unless otel_sdk_exporter_operation_duration_seconds_count{otel_component_type=~"otlp_http_(span|log)_exporter", http_response_status_code=~"[345].."} offset 15m) > 0)
+          (sum by (service_name) (increase(otel_sdk_exporter_span_exported_total{service_namespace="sjobod", error_type!=""}[15m])) > 0)
+          or (sum by (service_name) (otel_sdk_exporter_span_exported_total{service_namespace="sjobod", error_type!=""} unless otel_sdk_exporter_span_exported_total{service_namespace="sjobod", error_type!=""} offset 15m) > 0)
+          or (sum by (service_name) (increase(otel_sdk_exporter_log_exported_total{service_namespace="sjobod", error_type!=""}[15m])) > 0)
+          or (sum by (service_name) (otel_sdk_exporter_log_exported_total{service_namespace="sjobod", error_type!=""} unless otel_sdk_exporter_log_exported_total{service_namespace="sjobod", error_type!=""} offset 15m) > 0)
+          or (sum by (service_name) (increase(otel_sdk_processor_span_processed_total{service_namespace="sjobod", error_type!=""}[15m])) > 0)
+          or (sum by (service_name) (otel_sdk_processor_span_processed_total{service_namespace="sjobod", error_type!=""} unless otel_sdk_processor_span_processed_total{service_namespace="sjobod", error_type!=""} offset 15m) > 0)
+          or (sum by (service_name) (increase(otel_sdk_processor_log_processed_total{service_namespace="sjobod", error_type!=""}[15m])) > 0)
+          or (sum by (service_name) (otel_sdk_processor_log_processed_total{service_namespace="sjobod", error_type!=""} unless otel_sdk_processor_log_processed_total{service_namespace="sjobod", error_type!=""} offset 15m) > 0)
+          or (sum by (service_name) (increase(otel_sdk_exporter_operation_duration_seconds_count{service_namespace="sjobod", otel_component_type=~"otlp_http_(span|log)_exporter", http_response_status_code=~"[345].."}[15m])) > 0)
+          or (sum by (service_name) (otel_sdk_exporter_operation_duration_seconds_count{service_namespace="sjobod", otel_component_type=~"otlp_http_(span|log)_exporter", http_response_status_code=~"[345].."} unless otel_sdk_exporter_operation_duration_seconds_count{service_namespace="sjobod", otel_component_type=~"otlp_http_(span|log)_exporter", http_response_status_code=~"[345].."} offset 15m) > 0)
         labels:
           severity: warning
           service: fleet
@@ -646,7 +649,7 @@ groups:
     rules:
       # Maintenance's own pulls are read by MaintenanceQueueUnsampled and MaintenanceQueueStalled.
       - alert: BusConsumerUnreachable
-        expr: sum by (lance_bus_consumer) (rate(bus_pulls_failed_total[5m])) > 0
+        expr: sum by (lance_bus_consumer) (rate(bus_pulls_failed_total{service_namespace="sjobod"}[5m])) > 0
         for: 10m
         labels:
           severity: critical
@@ -663,7 +666,7 @@ groups:
 
       # The counter is labelled by topic, so a series is born at its first refusal.
       - alert: BusPublishRefused
-        expr: (sum by (lance_bus_topic) (increase(bus_publish_refused_total[1h])) > 0) or (sum by (lance_bus_topic) (bus_publish_refused_total unless bus_publish_refused_total offset 1h) > 0)
+        expr: (sum by (lance_bus_topic) (increase(bus_publish_refused_total{service_namespace="sjobod"}[1h])) > 0) or (sum by (lance_bus_topic) (bus_publish_refused_total{service_namespace="sjobod"} unless bus_publish_refused_total{service_namespace="sjobod"} offset 1h) > 0)
         labels:
           severity: warning
           service: fleet
@@ -675,7 +678,7 @@ groups:
             `lineage_publish_failed` or `control_publish_failed` log, whose error gives the event's size.
 
       - alert: RequestThreadPoolExhausted
-        expr: max by (service_name) (threadpool_waiting) > 0
+        expr: max by (service_name) (threadpool_waiting{service_namespace="sjobod"}) > 0
         for: 5m
         labels:
           severity: warning
@@ -691,7 +694,7 @@ groups:
       # Exported by pylance's `lance.otel`. The throttle and retryable series appear at the first such answer, so a healthy
       # estate holds neither.
       - alert: LanceObjectStoreThrottled
-        expr: sum by (service_name) (rate(lance_object_store_throttle_total[5m])) > 0
+        expr: sum by (service_name) (rate(lance_object_store_throttle_total{service_namespace="sjobod"}[5m])) > 0
         for: 15m
         labels:
           severity: warning
@@ -705,8 +708,8 @@ groups:
 
       - alert: LanceObjectStoreRetriesHigh
         expr: >-
-          sum by (service_name) (rate(lance_object_store_retryable_responses_total[10m]))
-          / sum by (service_name) (rate(lance_object_store_requests_total[10m])) > 0.05
+          sum by (service_name) (rate(lance_object_store_retryable_responses_total{service_namespace="sjobod"}[10m]))
+          / sum by (service_name) (rate(lance_object_store_requests_total{service_namespace="sjobod"}[10m])) > 0.05
         for: 15m
         labels:
           severity: warning
@@ -1142,7 +1145,7 @@ groups:
     rules:
 
       - alert: HttpServerErrorRatioHigh
-        expr: sum by (service_name) (rate(http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[5m])) / sum by (service_name) (rate(http_server_request_duration_seconds_count[5m])) > 0.05
+        expr: sum by (service_name) (rate(http_server_request_duration_seconds_count{service_namespace="sjobod", http_response_status_code=~"5.."}[5m])) / sum by (service_name) (rate(http_server_request_duration_seconds_count{service_namespace="sjobod"}[5m])) > 0.05
         for: 10m
         labels:
           severity: critical
@@ -1156,7 +1159,7 @@ groups:
       # Keep the threshold below 10: the instrument's last finite bucket is 10 s, and `histogram_quantile` never answers more
       # than that.
       - alert: HttpServerLatencyHigh
-        expr: histogram_quantile(0.95, sum by (service_name, le) (rate(http_server_request_duration_seconds_bucket[10m]))) > 5
+        expr: histogram_quantile(0.95, sum by (service_name, le) (rate(http_server_request_duration_seconds_bucket{service_namespace="sjobod"}[10m]))) > 5
         for: 15m
         labels:
           severity: warning
@@ -1169,7 +1172,7 @@ groups:
             docs/runbooks/RUNBOOK-oncall.md#a-service-answers-5xx-or-slowly
 
       - alert: HttpServerMetricsMissing
-        expr: absent(http_server_request_duration_seconds_count)
+        expr: absent(http_server_request_duration_seconds_count{service_namespace="sjobod"})
         for: 15m
         labels:
           severity: critical
@@ -1177,7 +1180,7 @@ groups:
         annotations:
           summary: "No app is reporting HTTP metrics at all"
           description: >-
-            `http_server_request_duration_seconds_count` does not exist, so HttpServerErrorRatioHigh and
-            HttpServerLatencyHigh are both dead and their silence means nothing. Either
+            No service of the lakehouse reports `http_server_request_duration_seconds_count`, so HttpServerErrorRatioHigh
+            and HttpServerLatencyHigh are both dead and their silence means nothing. Either
             `opentelemetry-instrument` stopped wiring the FastAPI instrumentor, or the OTLP path to
             GreptimeDB is broken. Runbook: docs/runbooks/RUNBOOK-oncall.md#no-app-reports-http-metrics
