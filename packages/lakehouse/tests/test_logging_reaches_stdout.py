@@ -7,15 +7,21 @@ even if the setup had installed none.
 import io
 import logging
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 
+import pyarrow as pa
 import pytest
+from opentelemetry.instrumentation.logging.handler import LoggingHandler
+from opentelemetry.sdk.logs import LoggerProvider
+from opentelemetry.sdk.logs.export import InMemoryLogRecordExporter, SimpleLogRecordProcessor
 
+from lakehouse.governed.audit import AUDIT_LOGGER, configure_audit
+from lakehouse.process.log_handler import said as told
 from lakehouse.process.log_handler import setup_logging
 
 
-#: The loggers these tests move: the root, the lakehouse's own packages and a third-party library's.
-_TOUCHED = ("", "catalog", "maintenance", "lakehouse", "botocore")
+#: The loggers these tests move: the root, the lakehouse's own packages, the audit trail's and a third-party library's.
+_TOUCHED = ("", "catalog", "maintenance", "lakehouse", AUDIT_LOGGER, "botocore")
 _TIMESTAMP = re.compile(r"^\d\S+ \S+ ")
 
 
@@ -29,12 +35,20 @@ def _restore_logging() -> Iterator[None]:
 
 
 def _stdout_after(
-    record: tuple[str, int], *, monkeypatch: pytest.MonkeyPatch, error: Exception | None = None, fields: dict[str, object] | None = None
+    record: tuple[str, int],
+    *,
+    monkeypatch: pytest.MonkeyPatch,
+    error: Exception | None = None,
+    fields: dict[str, object] | None = None,
+    beside: Sequence[logging.Handler] = (),
 ) -> list[str]:
-    """The lines `record` (logger name, level) writes after the setup, without timestamps and padding."""
+    """The lines `record` (logger name, level) writes after the setup, without timestamps and padding.
+
+    `beside` are the handlers the root logger has before it.
+    """
     stream = io.StringIO()
     monkeypatch.setattr("sys.stdout", stream)
-    logging.getLogger().handlers = []
+    logging.getLogger().handlers = list(beside)
 
     setup_logging()
 
@@ -45,14 +59,81 @@ def _stdout_after(
     return [" ".join(_TIMESTAMP.sub("", line).split()) for line in stream.getvalue().splitlines()]
 
 
-def test_a_service_module_record_reaches_stdout_at_the_default_level_with_its_fields_before_its_exception(monkeypatch: pytest.MonkeyPatch) -> None:
+def _caused_by(error: Exception, cause: Exception) -> Exception:
+    error.__cause__ = cause
+    return error
+
+
+#: The line that stands between an error and its cause in a traceback.
+_CAUSED = "The above exception was the direct cause of the following exception:"
+_LANCE = "LanceError(IO): Cannot cast string 'O'Hara' to value of Int64, /rust/lance/src/scanner.rs:10:5"
+_LANCE_SAID = "LanceError(IO): Cannot cast string 'REDACTED' to value of Int64, /rust/lance/src/scanner.rs:10:5"
+_ASKED = "no answer, url='http://rows:8000/v1/t/query?filter=name+=+'O'Hara'"
+
+
+#: A logger and the fields of its record.
+type _Record = tuple[str, dict[str, object]]
+_RELAYED: _Record = ("catalog.api.events_relay", {"source": "fga:tuples", "tries": 2})
+#: Names that read as a path with a query and as a Lance error with a quote.
+_AUDITED: _Record = (AUDIT_LOGGER, {"audit.resource": "table:a/b?c", "audit.table": "x.rs:1 'y'"})
+
+
+@pytest.mark.parametrize(
+    ("record", "error", "said"),
+    [
+        pytest.param(_AUDITED, None, [], id="an-audit-record-goes-out-as-written"),
+        pytest.param(_RELAYED, ValueError("no route to 'host'"), ["ValueError: no route to 'host'"], id="an-error-of-ours-is-written-whole"),
+        pytest.param(_RELAYED, OSError(_LANCE), [f"OSError: {_LANCE_SAID}"], id="a-lance-error-loses-what-it-quotes"),
+        pytest.param(
+            _RELAYED,
+            OSError(r'Execution { message: "got \"O\'Hara\"", status: 429, location: Location { file: "/rust/io.rs", line: 9 } }'),
+            ["OSError: Execution { message: REDACTED, status: 429, location: Location { file: REDACTED, line: 9 } }"],
+            id="a-lance-error-written-as-its-structure",
+        ),
+        pytest.param(
+            _RELAYED, pa.ArrowInvalid("Failed to parse string: 'O'Hara'"), ["pyarrow.lib.ArrowInvalid: Failed to parse string: 'REDACTED'"], id="an-arrow-error"
+        ),
+        pytest.param(
+            _RELAYED,
+            _caused_by(RuntimeError(f"the read failed: {_LANCE}"), OSError(_LANCE)),
+            [f"OSError: {_LANCE_SAID}", "", _CAUSED, "", f"RuntimeError: the read failed: {_LANCE_SAID}"],
+            id="an-error-and-its-cause",
+        ),
+        pytest.param(_RELAYED, ConnectionError(_ASKED), ["ConnectionError: no answer, url='http://rows:8000/v1/t/query?REDACTED"], id="a-url-loses-its-query"),
+        pytest.param(
+            _RELAYED,
+            ExceptionGroup("two", [OSError(f"{_LANCE}\nmore"), ValueError("x")]),
+            ["ExceptionGroup: two (2 sub-exceptions)", "ValueError: x", f"OSError: {_LANCE_SAID}", "more"],
+            id="a-group-whose-member-has-two-lines",
+        ),
+    ],
+)
+def test_a_service_module_record_reaches_stdout_and_the_export_with_its_fields_before_its_exception_and_no_value_a_request_sent(
+    record: _Record, error: Exception | None, said: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.delenv("SJOBOD_LOG_LEVEL", raising=False)
+    configure_audit(enabled=True)
+    exported, provider = InMemoryLogRecordExporter(), LoggerProvider()
+    provider.add_log_record_processor(SimpleLogRecordProcessor(exported))
+    logger, fields = record
 
     lines = _stdout_after(
-        ("catalog.api.events_relay", logging.INFO), monkeypatch=monkeypatch, error=ValueError("no route to host"), fields={"source": "fga:tuples", "tries": 2}
+        (logger, logging.INFO),
+        monkeypatch=monkeypatch,
+        error=error,
+        fields={**fields, "reason": error and told(error)},
+        beside=[LoggingHandler(logger_provider=provider)],
     )
 
-    assert lines == ["INFO catalog.api.events_relay [-] — canary source='fga:tuples' tries=2", "ValueError: no route to host"]
+    written = " ".join(f"{name}={value!r}" for name, value in fields.items())
+    assert lines[0].startswith(f"INFO {logger} [-] — canary {written} reason=")
+    assert lines[1:] == said
+    (sent,) = exported.get_finished_logs()
+    attributes = dict(sent.log_record.attributes or {})
+    assert fields.items() <= attributes.items()
+    assert attributes.get("exception.type") == (error and type(error).__name__)
+    assert [line.strip() for line in str(attributes.get("exception.stacktrace", "")).splitlines()] == said
+    assert "Hara" not in f"{lines} {attributes}"
 
 
 @pytest.mark.parametrize(

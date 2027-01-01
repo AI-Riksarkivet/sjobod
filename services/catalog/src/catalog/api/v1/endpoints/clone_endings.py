@@ -20,6 +20,7 @@ from catalog.services import clone_endings
 from lakehouse.governed.audit import AuditAction, AuditOutcome, about_table, audit
 from lakehouse.governed.door_caller import caller_subject
 from lakehouse.maintenance_doors import CloneEndingEntry, CloneEndingFinishResponse, CloneEndingsResponse
+from lakehouse.process.log_handler import said
 
 
 management_router = APIRouter(prefix="/management/v1/clone-endings", tags=["trash-reclaim"], dependencies=[Depends(require_can_reclaim_trash)])
@@ -58,7 +59,7 @@ async def finish_clone_ending(
     try:
         outcome = await run_in_threadpool(partial(clone_endings.finish, settings, database, digest=digest, filing=filing, token=uuid4().hex))
     except LanceNamespaceError as refused:
-        audit(AuditAction.CLONE_ENDING_FINISH, AuditOutcome.FAILURE, subject=subject, resource=f"clone_ending:{digest}/{filing}", reason=str(refused)[:300])
+        audit(AuditAction.CLONE_ENDING_FINISH, AuditOutcome.FAILURE, subject=subject, resource=f"clone_ending:{digest}/{filing}", reason=said(refused))
         raise
     audit(
         AuditAction.CLONE_ENDING_FINISH,

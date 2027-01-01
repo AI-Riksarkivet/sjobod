@@ -1,8 +1,8 @@
-"""The audit trail has one writer: fail when lakehouse code names the `lance.audit` logger outside it.
+"""The audit trail has one writer: fail when lakehouse code spells the name of the `lance.audit` logger outside its definition.
 
 Every record on that logger reaches the trail, so one that `audit()` did not write would lack its vocabulary, format
-version and request id. Ruff bans importing the logger (TID251 in `pyproject.toml`); this refuses its name written as a
-string. A name put together at run time is not seen.
+version and request id. Ruff bans importing the name, but in `audit()`'s own module (TID251 in `pyproject.toml`); this
+refuses it written as a string. A name put together at run time is not seen.
 """
 
 import argparse
@@ -16,8 +16,9 @@ from _files_under import files_under
 
 ROOT = Path(__file__).resolve().parent.parent
 
-WRITER = "packages/lakehouse/src/lakehouse/governed/audit.py"
-#: The same name as `audit.AUDIT_LOGGER`.
+#: Where the name is defined: the handlers pass its records unchanged.
+DEFINITION = "packages/lakehouse/src/lakehouse/process/log_handler.py"
+#: The same name as `log_handler.AUDIT_LOGGER`.
 LOGGER = "lance.audit"
 LEAF = LOGGER.rpartition(".")[2]
 SOURCE_TREES = ("packages/lakehouse/src", "services/catalog/src", "services/maintenance/src")
@@ -45,11 +46,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     hits = [
         f"{name}:{line}: {what}"
         for name in files_under(args.root, SOURCE_TREES)
-        if name.endswith(".py") and name != WRITER
+        if name.endswith(".py") and name != DEFINITION
         for line, what in names_the_logger(ast.parse((args.root / name).read_text(encoding="utf-8"), filename=name))
     ]
     if hits:
-        print(f"!! only {WRITER} names the `{LOGGER}` logger; these modules name it too:", *hits, sep="\n  ", file=sys.stderr)
+        print(f"!! only {DEFINITION} names the `{LOGGER}` logger; these modules name it too:", *hits, sep="\n  ", file=sys.stderr)
         return 1
     return 0
 

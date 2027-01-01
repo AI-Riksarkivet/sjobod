@@ -27,6 +27,7 @@ from lakehouse.process.lifecycle import mark_started
 from lakehouse.process.probe_bodies import Readiness, ReadinessStatus
 from lakehouse.process.request_commits import commit_begins
 from lakehouse.service_app.factory import build_service_app
+from tests.ended_traces import ended_spans
 
 
 #: How long the door below runs past the deadline: long enough that an answer it gave would come after it.
@@ -201,7 +202,11 @@ def test_every_answer_tells_a_cache_to_keep_none_of_it_unless_its_door_says_othe
     async def _fails() -> None:
         raise RuntimeError("nothing names this failure")
 
-    with TestClient(app, raise_server_exceptions=False) as client:
+    with TestClient(app, raise_server_exceptions=False) as client, ended_spans() as spans:
         answered = ask(client)
 
     assert (answered.status_code, answered.headers.get("cache-control"), answered.headers.get("vary")) == (status, cache_control, vary), answered.text
+    # An error's text may quote a value, so the request's span names its class alone.
+    told = [(span.status.description, [dict(event.attributes or {}).get("exception.type") for event in span.events]) for span in spans.get_finished_spans()]
+    assert told == ([("RuntimeError", ["RuntimeError"])] if status == 500 else [(None, [])])
+    assert "nothing names" not in "".join(span.to_json() for span in spans.get_finished_spans())

@@ -16,15 +16,14 @@ from pydantic import ValidationError
 from lakehouse.governed import fga_ids
 from lakehouse.governed.audit_records import AUDIT_FORMAT, RECORDS, AuditAction, AuditOutcome
 from lakehouse.process.correlation import NO_TRACE, current_trace_id
+from lakehouse.process.log_handler import AUDIT_LOGGER  # noqa: TID251 — the trail's one writer
 
 
-#: One fixed name, so the platform can route and keep the audit stream apart from the operational logs.
-AUDIT_LOGGER = "lance.audit"
 _log = logging.getLogger(AUDIT_LOGGER)
 _operational = logging.getLogger(__name__)
 
 #: A store that holds fewer records over a window than this counts for it has lost some.
-_records = metrics.get_meter("lance.audit").create_counter(
+_records = metrics.get_meter(AUDIT_LOGGER).create_counter(
     "audit.records",
     unit="{record}",
     description="Audit records this process emitted, by action and outcome: compare with the records the store holds.",
@@ -89,7 +88,7 @@ def audit_read(
         subject=subject,
         resource=resource,
         version=version,
-        columns=",".join(columns) if columns else ALL_COLUMNS,
+        columns=",".join(columns) if columns is not None else ALL_COLUMNS,
         **fields,
     )
 
@@ -113,6 +112,7 @@ def audit(
         fields: The fields of the action's model in `audit_records`, each recorded as `audit.<name>`; one that is `None` is
             left out. A field the model does not hold is recorded and logged as an error. One named like a field every record
             carries (`format`, `trace_id`, `route`) is dropped, so a record always says which door it came through.
+            A record goes out as written: pass an error through `log_handler.said`, and never a caller's expression.
     """
     if not _log.isEnabledFor(logging.INFO):
         return

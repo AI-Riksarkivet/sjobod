@@ -28,6 +28,7 @@ from lakehouse.process.draining import arm_drain_on_sigterm
 from lakehouse.process.log_handler import setup_logging
 from lakehouse.process.probe_server import serving_beside
 from lakehouse.process.probes import LiveCheck, ReadyCheck, make_probes_router
+from lakehouse.process.spans import keep_values_out
 from lakehouse.process.supervision import FLUSH_SECONDS, flush_telemetry
 from lakehouse.service_app import thread_pool
 from lakehouse.service_app.body_limit import BodySizeLimitMiddleware, BulkBodies
@@ -87,10 +88,12 @@ def _trace_every_request(app: FastAPI) -> None:
     """Run every request of `app` but a probe's in a trace, whose id joins its records (ADR 0209).
 
     A process not launched by `opentelemetry-instrument` gets a tracer provider with no exporter, which makes ids and sends
-    nothing.
+    nothing. Whichever provider it is, its spans hold no value of a query string, a client's span among them.
     """
     if not isinstance(trace.get_tracer_provider(), TracerProvider):
         trace.set_tracer_provider(TracerProvider())
+    if isinstance(provider := trace.get_tracer_provider(), TracerProvider):
+        keep_values_out(provider)
     # The mark the instrumentation (0.67b2) sets on an app it has instrumented; it offers no public answer for one app.
     if not getattr(app, "_is_instrumented_by_opentelemetry", False):
         FastAPIInstrumentor.instrument_app(app, excluded_urls=_PROBE_URL, exclude_spans=["receive", "send"])

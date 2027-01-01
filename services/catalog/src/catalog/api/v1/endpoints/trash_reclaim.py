@@ -32,6 +32,7 @@ from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
 from lakehouse.governed.door_caller import caller_subject
 from lakehouse.lancekit.base_refs import decoded_path
 from lakehouse.maintenance_doors import TrashEndRequest, TrashEndResponse, TrashRefusalRequest, TrashRefusalResponse, TrashReleaseResponse
+from lakehouse.process.log_handler import said
 from lakehouse.records.table_rows import TableRow
 from lakehouse.records.trash import TrashKind, TrashRecord
 
@@ -67,7 +68,7 @@ async def release_trash(
     try:
         removed, stamped = await _release(kind, uuid, resolver=resolver, context=context, announcer=announcer, database=database)
     except Exception as failed:
-        _audited(AuditAction.TRASH_RELEASE, AuditOutcome.FAILURE, context.token, kind=kind, uuid=uuid, reason=f"{type(failed).__name__}: {failed}"[:300])
+        _audited(AuditAction.TRASH_RELEASE, AuditOutcome.FAILURE, context.token, kind=kind, uuid=uuid, reason=said(failed))
         raise
     _audited(AuditAction.TRASH_RELEASE, AuditOutcome.SUCCESS, context.token, kind=kind, uuid=uuid, tuples_revoked=removed, stamped=stamped)
     return TrashReleaseResponse(tuples_revoked=removed, stamped=stamped)
@@ -214,7 +215,7 @@ async def end_trash(
         owed = announced if context.settings.control_emit_enabled else None
         await object_endings.end_trashed(context.settings, database, record, kind=kind, uuid=uuid, announced=owed)
     except Exception as failed:
-        _audited(AuditAction.TRASH_END, AuditOutcome.FAILURE, context.token, kind=kind, uuid=uuid, reason=f"{type(failed).__name__}: {failed}"[:300])
+        _audited(AuditAction.TRASH_END, AuditOutcome.FAILURE, context.token, kind=kind, uuid=uuid, reason=said(failed))
         raise
     _audited(AuditAction.TRASH_END, AuditOutcome.SUCCESS, context.token, kind=kind, uuid=uuid, tuples_revoked=revoked)
     return TrashEndResponse(tuples_revoked=revoked)

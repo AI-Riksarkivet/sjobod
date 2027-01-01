@@ -433,6 +433,14 @@ itself. Each turn of a background loop is a trace of its own, and a health read 
 guide](../OPERATORS.md#which-figure-answers-which-question). A pod names the gateway in `OTEL_EXPORTER_OTLP_ENDPOINT`.
 With `observability.enabled` off the variables are absent and instrumentation is a no-op.
 
+A span keeps the names of a query string's parameters and none of their values (`on=REDACTED&user=REDACTED`), on the
+requests a service answers and on the ones it sends: the Lance Namespace spec puts a merge's filters in the query string,
+and a filter holds a row's values. Of a failure a span keeps the error's class. The traceback is in the log record of the
+same trace. A log line, the access line included, drops a URL's query, and where an error of Lance's or Arrow's quotes
+what it was given, it drops what stands between the quotes. A number or an unquoted word in such an error stays.
+An audit record goes out as it was written, its names unaltered; an error's text in one is cleaned before it is written,
+and a query's alias is recorded as the columns it names.
+
 Every value the chart takes, with its default: `chart/README.md`.
 
 ## CI

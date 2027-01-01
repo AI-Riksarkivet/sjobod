@@ -8,17 +8,21 @@ import logging
 import os
 import re
 import socket
-from collections.abc import Generator
+import sys
+from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from http.client import HTTPResponse
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlencode
 
 import httpx
 import pyarrow as pa
 import pytest
+from opentelemetry.instrumentation.aiohttp_client import AioHttpClientInstrumentor
 
 from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE, encode_arrow_stream
+from tests.ended_traces import ended_spans
 from tests.governed_catalog import governed_app
 from tests.integration.live_catalog import live_catalog
 from tests.live_process import catalog_process
@@ -30,10 +34,22 @@ _ARROW = {"Content-Type": ARROW_STREAM_MEDIA_TYPE}
 _ROWS = encode_arrow_stream(pa.table({"id": pa.array([1, 2], pa.int64())}))
 
 
+#: The launcher and settings the chart starts a service with (`lance.otelEnv`), but every signal written to the process's
+#: output and the attributes of both semantic conventions on each span.
+_LAUNCHER = (str(Path(sys.executable).with_name("opentelemetry-instrument")),)
+_TELEMETRY_TO_OUTPUT = {
+    "OTEL_TRACES_EXPORTER": "console",
+    "OTEL_METRICS_EXPORTER": "console",
+    "OTEL_LOGS_EXPORTER": "console",
+    "OTEL_PYTHON_DISABLED_INSTRUMENTATIONS": "fastapi,sqlalchemy,system_metrics",
+    "OTEL_SEMCONV_STABILITY_OPT_IN": "http/dup",
+}
+
+
 @contextmanager
-def _rows_process(log: Path, **env: str) -> Generator[str]:
+def _rows_process(log: Path, *, launcher: Sequence[str] = (), **env: str) -> Generator[str]:
     """A catalog process as the chart runs the rows pods, on the environment the test has set; yields its `host:port`."""
-    with catalog_process(log, {**os.environ, "LANCE_BACKGROUND_WORK": "false", **env}) as (address, _):
+    with catalog_process(log, {**os.environ, "LANCE_BACKGROUND_WORK": "false", **env}, launcher=launcher) as (address, _):
         yield address
 
 
@@ -93,6 +109,50 @@ def test_a_request_passed_on_is_answered_and_audited_as_by_the_rows_process(  # 
     assert len(audited) == 1, before[-3000:]
     assert "dex~alice" in audited[0]
     assert [record.getMessage() for record in caplog.records if record.name == "lance.audit"] == []
+
+
+def test_no_value_of_a_query_is_in_what_either_process_says_of_a_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The names stay, so that an operator sees which filter was sent."""
+    root = {"LANCE_REST_IMPL": "dir", "LANCE_REST_ROOT": str(tmp_path / "root"), "LANCE_S3_ACCESS_KEY_ID": "test", "LANCE_S3_SECRET_ACCESS_KEY": "test"}
+    open_doors = {"SJOBOD_OIDC_ENABLED": "false", "SJOBOD_FGA_ENABLED": "false"}
+    log = tmp_path / "rows.log"
+    people = encode_arrow_stream(pa.table({"id": pa.array([1, 2], pa.int64()), "name": ["Ada", "Bo"]}))
+    merge = {"on": "id", "when_matched_update_all": "true"}
+    filters = ["target.name = 'Margit Ek'", "target.id = CAST('Margit Ek' AS BIGINT)"]
+    queries = [
+        *(urlencode({**merge, "when_matched_update_all_filt": sql}) for sql in filters),
+        urlencode({**merge, "unknown": "Margit&Ek=Margit"}) + "&Margit",
+    ]
+    AioHttpClientInstrumentor().instrument()
+    try:
+        with (
+            _rows_process(log, launcher=_LAUNCHER, **root, **open_doors, **_TELEMETRY_TO_OUTPUT) as rows,
+            live_catalog(tmp_path / "root", monkeypatch, LANCE_ROWS_ADDRESS=rows) as url,
+            httpx.Client(base_url=url, timeout=60) as client,
+            ended_spans() as front,
+            caplog.at_level(logging.INFO),
+        ):
+            client.post("/v1/namespace/lance_catalog$db/create", json={}).raise_for_status()
+            client.post(f"/v1/table/{_TABLE}/create", headers=_ARROW, content=people).raise_for_status()
+            answers = [client.post(f"/v1/table/{_TABLE}/merge_insert?{query}", headers=_ARROW, content=people) for query in queries]
+    finally:
+        AioHttpClientInstrumentor().uninstrument()
+
+    assert [answer.status_code for answer in answers] == [200, 400, 400], [answer.text for answer in answers]
+    spans = [json.loads(span.to_json()) for span in front.get_finished_spans()]
+    assert [span for span in spans if "Margit" in json.dumps(span)] == []
+    assert [line for line in log.read_text().splitlines() if "Margit" in line] == []
+    assert "Margit" not in str([vars(record) for record in caplog.records])
+    relayed = [span["attributes"] for span in spans if span["kind"] == "SpanKind.CLIENT" and "merge_insert" in json.dumps(span)]
+    kept = ["on=REDACTED&when_matched_update_all=REDACTED&" + end for end in ("when_matched_update_all_filt=REDACTED", "unknown=REDACTED&REDACTED")]
+    assert ["".join(str(value).partition("?")[2] for value in attributes.values()) for attributes in relayed] == [kept[0], kept[0], kept[1]]
+    assert [log.read_text().count(f'"url.query": "{query}"') for query in kept] == [2, 1]
+    served = [
+        (span["attributes"]["http.route"], span["attributes"]["http.status_code"]) for span in spans if span["name"] == "POST /v1/table/{id}/merge_insert"
+    ]
+    assert served == [("/v1/table/{id}/merge_insert", status) for status in (200, 400, 400)]
 
 
 @pytest.mark.parametrize(

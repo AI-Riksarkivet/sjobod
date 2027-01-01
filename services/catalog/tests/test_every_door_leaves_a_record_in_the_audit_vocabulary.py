@@ -36,6 +36,8 @@ _ROWS = encode_arrow_stream(
     )
 )
 _QUERY = {"k": 10, "vector": {"single_vector": []}, "columns": {"column_names": ["id"]}}
+#: An alias is an expression, which may hold a row's value: a record names the column behind it alone.
+_ALIASED = {**_QUERY, "columns": {"column_aliases": {"n": "id + 41"}}}
 _NAME = "lance_catalog$db$t"
 _TABLE = f"/v1/table/{_NAME}"
 _MANAGED = f"/management/v1/table/{_NAME}"
@@ -119,7 +121,7 @@ _CORPUS = [
         caller="alice",
         method="POST",
         path=f"{_TABLE}/explain_plan",
-        keywords={"json": {"query": _QUERY}},
+        keywords={"json": {"query": _ALIASED}},
         status=200,
         expected=[_Expected(action=AuditAction.READ_DATA, fields={"audit.columns": "id", "audit.version": 1})],
     ),
@@ -128,7 +130,7 @@ _CORPUS = [
         caller="alice",
         method="POST",
         path=f"{_TABLE}/analyze_plan",
-        keywords={"json": _QUERY},
+        keywords={"json": _ALIASED},
         status=200,
         expected=[_Expected(action=AuditAction.READ_DATA, fields={"audit.columns": "id", "audit.version": 1})],
     ),

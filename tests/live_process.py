@@ -5,7 +5,7 @@ import socket
 import subprocess
 import sys
 import time
-from collections.abc import Generator, Mapping
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -17,14 +17,16 @@ _START_SECONDS = 150
 
 
 @contextmanager
-def catalog_process(log: Path, env: Mapping[str, str], *, cpus: set[int] | None = None) -> Generator[tuple[str, int]]:
+def catalog_process(log: Path, env: Mapping[str, str], *, cpus: set[int] | None = None, launcher: Sequence[str] = ()) -> Generator[tuple[str, int]]:
     """Run the catalog on `env` alone, writing its output to `log`; yields its `host:port` and its process id once it listens.
 
     The parser and header limit are the ones the chart starts it with (`sjobod.headerLimitArgs`). With `cpus` given it is
-    held to them before it imports Lance, so that every thread Lance starts is held to them too.
+    held to them before it imports Lance, so that every thread Lance starts is held to them too. `launcher` is the command
+    it is started through, if any.
     """
     (port,) = free_ports(1)
-    command = [sys.executable, "-m", "uvicorn", "catalog.main:app", "--port", str(port), "--http=h11", "--h11-max-incomplete-event-size=65536"]
+    served = [sys.executable, "-m", "uvicorn", "catalog.main:app", "--port", str(port), "--http=h11", "--h11-max-incomplete-event-size=65536"]
+    command = [*launcher, *served]
     with log.open("w") as out:
         process = subprocess.Popen(command, env=dict(env), stdout=out, stderr=out)
         try:

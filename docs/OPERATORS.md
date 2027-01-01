@@ -52,7 +52,9 @@ no object store and, in production, no OpenFGA:
   `POST /management/v1/decisions/check` under the catalog's public prefix: one question names up to 1,000 objects and
   costs about 40 OpenFGA batch requests, and any signed-in caller may ask. A per-client limit of a few requests a
   second there, and a looser one on the rest of `/api/*`, is the platform's to set and tune; Sjöbod has measured none. No
-  lakehouse service compresses an answer either, so compression, where it is wanted, is this Gateway's as well.
+  lakehouse service compresses an answer either, so compression, where it is wanted, is this Gateway's as well. The Lance
+  Namespace spec puts a merge's filters, which hold rows' values, in the query string, so the Gateway's access log should
+  leave the query out.
 - **A count of the audit records the OTLP gateway admits**, as the metric `audit.records.admitted`
   ([architecture/deployment.md](architecture/deployment.md), "The trail's records are counted"). The rules in
   `deploy/alerting/rules.yml` compare it with what the services count, so a trail that loses records pages somebody.

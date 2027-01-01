@@ -3,18 +3,25 @@
 Call `setup_logging` before anything else in a process.
 """
 
+import copy
 import logging
 import sys
 from typing import Final, Literal, override
 
+from opentelemetry.instrumentation.logging.handler import LoggingHandler
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from lakehouse.process.correlation import CorrelationFilter
+from lakehouse.process.query_values import message_without_values, traceback_without_values, without_values
 
 
+#: The audit trail's logger: one fixed name, so the platform can route and keep the trail apart from the operational logs.
+AUDIT_LOGGER: Final = "lance.audit"
 #: The packages whose loggers follow the level. Never add a client's.
 _LAKEHOUSE_LOGGERS: Final = ("catalog", "maintenance", "lakehouse")
+#: The loggers uvicorn (0.58.0) writes through handlers of its own: a line for each request, and a failure no handler took.
+_LOGGERS_OF_UVICORN: Final = ("uvicorn.access", "uvicorn.error")
 _HANDLER_NAME: Final = "sjobod-stdout"
 #: The most characters of an id or an error one log line carries.
 _MAX_LOGGED_CHARS: Final = 300
@@ -31,7 +38,54 @@ _AMBIENT_RECORD_FIELDS: Final = frozenset(vars(logging.LogRecord("", 0, "", 0, "
     "otelServiceName",
     "otelTraceSampled",
     "color_message",
+    "exception.type",
+    "exception.message",
+    "exception.stacktrace",
 }
+
+
+class _ValuesLeftOut(logging.Filter):
+    """Hands on a copy of a record with no value of a query string and no text a Lance or Arrow error quotes.
+
+    The failure a record carries becomes text here, because OpenTelemetry's handler reads the exception itself and not what
+    a formatter makes of it. Only the handlers that write a record out have this filter; another reader keeps the failure.
+
+    An audit record passes unchanged: it is evidence, and two names cleaned could read as one. Who writes one cleans the
+    text of an error or an expression it holds.
+    """
+
+    @override
+    def filter(self, record: logging.LogRecord) -> logging.LogRecord:
+        if record.name == AUDIT_LOGGER:
+            return record
+        written = copy.copy(record)
+        for name, value in vars(record).items():
+            if isinstance(value, str) and name not in _AMBIENT_RECORD_FIELDS:
+                setattr(written, name, without_values(value))
+        written.msg = without_values(record.msg) if isinstance(record.msg, str) else record.msg
+        if isinstance(record.args, tuple):  # in their places, since uvicorn's access line is made of them one by one
+            written.args = tuple(_argument(each) for each in record.args)
+        failure = record.exc_info[1] if record.exc_info else None
+        if failure is not None:
+            written.exc_info = None
+            written.exc_text = traceback_without_values(failure)
+            vars(written).update(
+                {
+                    "exception.type": type(failure).__name__,
+                    "exception.message": message_without_values(failure),
+                    "exception.stacktrace": written.exc_text,
+                }
+            )
+        return written
+
+
+def _argument(value: object) -> object:
+    if isinstance(value, BaseException):
+        return message_without_values(value)
+    return without_values(value) if isinstance(value, str) else value
+
+
+_VALUES_LEFT_OUT: Final = _ValuesLeftOut()
 
 
 def bounded(text: str) -> str:
@@ -40,8 +94,8 @@ def bounded(text: str) -> str:
 
 
 def said(failure: BaseException) -> str:
-    """`failure` for a log line, led by its type because a bare `TimeoutError()` has no text."""
-    return bounded(f"{type(failure).__name__}: {failure}")
+    """`failure` for a log line, led by its type because a bare `TimeoutError()` has no text, and with no value it quotes."""
+    return bounded(f"{type(failure).__name__}: {message_without_values(failure)}")
 
 
 class LogSettings(BaseSettings):
@@ -72,7 +126,9 @@ class DiagnosticFormatter(logging.Formatter):
 
 
 def setup_logging() -> None:
-    """Set the process's log level and attach the stdout handler to the root logger; safe to call again.
+    """Set the process's log level, attach the stdout handler to the root logger and clean what every handler writes out.
+
+    Safe to call again.
 
     The root's own level never goes below INFO, so `DEBUG` opens only the lakehouse's loggers: a library's DEBUG may write a
     credential, as botocore's writes request headers. httpx writes a line per call at INFO, which each health read would
@@ -89,14 +145,20 @@ def setup_logging() -> None:
     root.setLevel(max(level, logging.INFO))
     if not any(h.get_name() == _HANDLER_NAME for h in root.handlers):
         root.addHandler(_stdout_handler())
+    for name in _LOGGERS_OF_UVICORN:
+        logging.getLogger(name).addFilter(_VALUES_LEFT_OUT)
+    for handler in root.handlers:
+        if isinstance(handler, LoggingHandler):
+            handler.addFilter(_VALUES_LEFT_OUT)
 
 
 def _stdout_handler() -> logging.Handler:
     handler = logging.StreamHandler(sys.stdout)
     handler.set_name(_HANDLER_NAME)
     handler.addFilter(CorrelationFilter())
+    handler.addFilter(_VALUES_LEFT_OUT)
     handler.setFormatter(DiagnosticFormatter(_FORMAT))
     return handler
 
 
-__all__ = ["DiagnosticFormatter", "LogSettings", "bounded", "said", "setup_logging"]
+__all__ = ["AUDIT_LOGGER", "DiagnosticFormatter", "LogSettings", "bounded", "said", "setup_logging"]

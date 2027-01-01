@@ -642,14 +642,19 @@ async def read_table_blob(
     )
 
 
-def _column_names(columns: QueryTableRequestColumns | None) -> list[str] | None:
-    """The columns a request reads, an alias by the column behind it, or `None` for every column."""
+def _column_names(columns: QueryTableRequestColumns | None, built: list[expression_bounds.Built]) -> list[str] | None:
+    """The columns a request answers, an alias by the columns it names, or `None` for every column.
+
+    `built` is what `_refuse_unbounded_expressions` answered. An alias's own text may hold a row's value, which the audit
+    trail would keep past an erasure.
+    """
     if columns is None:
         return None
     if columns.column_names:
         return columns.column_names
     if columns.column_aliases:
-        return list(columns.column_aliases.values())
+        _, *aliases = built
+        return list(dict.fromkeys(path for alias in aliases for path in alias.copies))
     return None
 
 
@@ -695,10 +700,10 @@ def _run_within_the_limits(
     via: LanceNamespace,
     so: StorageOptions,
     settings: Settings,
-) -> object:
+) -> tuple[object, list[expression_bounds.Built]]:
     """Run `query` natively, refusing first one whose answer or expressions one request may not hold.
 
-    It leaves the version it read on `query`.
+    It leaves the version it read on `query`, and answers what the query's expressions build beside the result.
     """
     built = _refuse_unbounded_expressions(query)
     # Opening the table checks the storage locations its version names. The native query opens it again unchecked, so it is
@@ -710,7 +715,7 @@ def _run_within_the_limits(
     query_bounds.find_the_skipped_rows_too(query)
     query.version = int(judged.version)
     with lance_refusals.caller_query("invalid query", judged, columns=columns_named(query)):
-        return table.read_natively(operation, query, via=via)
+        return table.read_natively(operation, query, via=via), built
 
 
 def _refuse_a_text_query_no_plan_shows(query: QueryTableRequest | AnalyzeTableQueryPlanRequest) -> None:
@@ -761,14 +766,14 @@ def query_table(
     """
     body.id = reconcile_body_id(parse_identifier(id), body.id)
     reads.refuse_a_branch_this_door_cannot_honour(body.branch, door="query_table")
-    response = _run_within_the_limits(table, body, "query_table", via=data_ns, so=so, settings=settings)
+    response, built = _run_within_the_limits(table, body, "query_table", via=data_ns, so=so, settings=settings)
     if not isinstance(response, QueryTableResponse) or not isinstance(response.data, bytes):
         raise TypeError(f"query_table must answer a QueryTableResponse carrying Arrow bytes, got {type(response).__name__}: {response!r:.200}")
     audit_read(
         subject=_reader(token),
         **about_table(fga_ids.canonical_object_id(table.segments), table.resolved.uuid),
         version=body.version,
-        columns=_column_names(body.columns),
+        columns=_column_names(body.columns, built),
     )
     return Response(content=response.data, media_type=ARROW_FILE)
 
@@ -852,7 +857,7 @@ def explain_table_query_plan(*, id: str, body: ExplainBody, table: DoorTableDep,
         subject=_reader(token),
         **about_table(fga_ids.canonical_object_id(table.segments), table.resolved.uuid),
         version=body.query.version,
-        columns=_column_names(body.query.columns),
+        columns=_column_names(body.query.columns, built),
     )
     return plan
 
@@ -879,12 +884,12 @@ def analyze_table_query_plan(
     body.id = reconcile_body_id(parse_identifier(id), body.id)
     reads.refuse_a_branch_this_door_cannot_honour(body.branch, door="analyze_table_query_plan")
     _refuse_a_text_query_no_plan_shows(body)
-    result = _run_within_the_limits(table, body, "analyze_table_query_plan", via=data_ns, so=so, settings=settings)
+    result, built = _run_within_the_limits(table, body, "analyze_table_query_plan", via=data_ns, so=so, settings=settings)
     plan = result if isinstance(result, str) else json.dumps(dump(result))
     audit_read(
         subject=_reader(token),
         **about_table(fga_ids.canonical_object_id(table.segments), table.resolved.uuid),
         version=body.version,
-        columns=_column_names(body.columns),
+        columns=_column_names(body.columns, built),
     )
     return plan

@@ -162,10 +162,11 @@ forbidden_modules =
 # error mapping and the handlers every service app installs, and the committed set of spec routes. The service app
 # installs them and the services answer through them, so they import nothing else in the library, directly or through
 # another module, beyond the request's trace id the body names as its `instance`
-# (`process.correlation`) and the store's rule for which of its clients' failures is an outage (`storage.outage`, which
-# imports nothing in the library but the store's own errors).
+# (`process.correlation`), what a log line keeps of an error's text (`process.query_values`, which imports nothing in the
+# library) and the store's rule for which of its clients' failures is an outage (`storage.outage`, which imports nothing
+# in the library but the store's own errors).
 [importlinter:contract:the-problems-import-nothing-else-in-the-library]
-name = ADR 0224: lakehouse.problems imports nothing else in the library beyond the request's trace id and the store's outage rule
+name = ADR 0224: lakehouse.problems imports nothing else in the library beyond the request's trace id, what a log line keeps of an error and the store's outage rule
 type = forbidden
 source_modules =
     lakehouse.problems
@@ -173,6 +174,7 @@ forbidden_modules =
     lakehouse.*
 ignore_imports =
     lakehouse.problems.envelope -> lakehouse.process.correlation
+    lakehouse.problems.ns_errors -> lakehouse.process.query_values
     lakehouse.problems.ns_errors -> lakehouse.storage.outage
 
 # The Lance table plane is the floor of the library (ADR 0224): how every service reads and judges a Lance table, from a

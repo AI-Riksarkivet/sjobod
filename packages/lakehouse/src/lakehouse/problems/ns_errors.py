@@ -20,6 +20,7 @@ from lance_namespace import (
 
 from lakehouse.problems.envelope import problem_response
 from lakehouse.problems.spec_routes import SPEC_ERROR_STATUSES, UNSUPPORTED_STATUS, is_spec_route, structural
+from lakehouse.process.query_values import message_without_values
 from lakehouse.storage.outage import reads_as_store_full, reads_as_store_outage
 
 
@@ -199,7 +200,7 @@ _STATUS_CODE_FALLBACK: Final[frozendict[int, ErrorCode]] = frozendict(
 
 def _said(failure: BaseException) -> str:
     """`failure` for a log line, led by its type: a timeout has no text. The import contracts keep `log_handler.said` out."""
-    return f"{type(failure).__name__}: {failure}"[:300]
+    return f"{type(failure).__name__}: {message_without_values(failure)}"[:300]
 
 
 def store_unavailable(exc: BaseException, scope: Scope, *, log: logging.Logger) -> JSONResponse:
