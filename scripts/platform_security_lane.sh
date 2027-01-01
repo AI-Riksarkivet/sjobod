@@ -84,6 +84,7 @@ tests/e2e-py/test_a_bring_your_own_pipeline_runs_end_to_end.py
 tests/e2e-py/test_events_are_correct.py
 tests/e2e-py/test_observability_e2e.py
 tests/e2e-py/test_the_estate_is_what_git_declares.py
+tests/e2e-py/test_an_agent_acts_only_as_far_as_its_permit_reaches.py
 "
 lane() {
   local node status=0 values="$RUNNER_TEMP/sjobod-network.yaml"

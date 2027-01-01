@@ -203,6 +203,10 @@ else
   NOT_SERVED=(--deselect tests/e2e-py/test_multibase_e2e.py::test_multibase_redirects_data_and_reads_fan_out)
   printf '   the catalog admits %s data base(s), so the multibase fan-out leg is left out of the default selection\n' "${#DATA_BASES[@]}"
 fi
+# The declared account's test needs a service account that `auth.permitOnly` names, which e2e_stack.sh makes on its own
+# cluster alone.
+NOT_SERVED+=(--deselect tests/e2e-py/test_an_agent_acts_only_as_far_as_its_permit_reaches.py::test_an_account_declared_to_act_only_under_a_permit_is_refused_without_one_and_admitted_with_one)
+printf '   the test of an account held to a permit (auth.permitOnly) is left out of the default selection\n'
 
 # `--require-live` fails the run on a skip. Three markers are left out: `nats_auth` and `rustfs_provisioning` each run in a
 # Dagger lane of their own, and `cleanup` waits fifteen minutes for a superseded version to stop being readable (`-m cleanup`).

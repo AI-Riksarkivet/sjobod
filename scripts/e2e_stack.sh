@@ -138,6 +138,10 @@ HELM_SET+=(
 HELM_SET+=(--set-string openbao.identity.tokenTtl=2m)
 # Each test that waits for the pass after a table's commits waits this hold out, five minutes at the chart's default.
 HELM_SET+=(--set maintenance.queue.commitPassDelaySeconds=20)
+# A service account the catalog admits only under a permit. Nothing but the permit tests uses it.
+PERMIT_ONLY=sjobod-e2e-permit-only
+PERMIT_ONLY_ACCOUNT="kubernetes~system:serviceaccount:default:$PERMIT_ONLY"
+HELM_SET+=(--set-json "auth.permitOnly=[\"$PERMIT_ONLY_ACCOUNT\"]")
 
 for values in ${E2E_EXTRA_VALUES:-}; do HELM_SET+=(-f "$values"); done
 
@@ -401,6 +405,10 @@ mint_service_token() {
   keep service-token "$SERVICE_TOKEN"
 }
 mint_service_token
+kubectl create serviceaccount "$PERMIT_ONLY" --dry-run=client -o yaml | kubectl apply -f -
+PERMIT_ONLY_TOKEN="$(kubectl create token "$PERMIT_ONLY" --audience "$SA_AUDIENCE" --duration 1h)" || { echo "!! could not mint a $SA_AUDIENCE token for $PERMIT_ONLY"; exit 1; }
+keep permit-only-token "$PERMIT_ONLY_TOKEN"
+export LANCE_E2E_PERMIT_ONLY_ACCOUNT="$PERMIT_ONLY_ACCOUNT"
 
 # `--require-live` fails a session on a skip: the stack is up, so a skip means a missing variable. `--durations` names the
 # slowest tests, so one that waits a timer out is seen.

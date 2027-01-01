@@ -21,7 +21,7 @@ import tenants
 from botocore.config import Config
 from commit_feed import follow, head, lance_facet, page
 from credentials import Credential, credential
-from principals import DEX_CLIENT, DEX_SCOPE, principal_of
+from principals import DEX_AUDIENCE, DEX_CLIENT, DEX_SCOPE, principal_of
 from pydantic import BaseModel, Field
 
 from lakehouse.arrow_ipc import encode_arrow_stream
@@ -35,6 +35,9 @@ ADMIN_USER = os.environ.get("LANCE_E2E_USER", "alice@example.com")
 PIPELINE_USER = os.environ.get("LANCE_E2E_PIPELINE_USER", "publisher@sjobod.internal")
 #: Not bob, whom `test_the_catalog_is_correct.py` makes another tenant's admin and who must hold nothing in this one.
 CONSUMER_USER = os.environ.get("LANCE_E2E_CONSUMER_USER", "dave@example.com")
+#: The machine client the Dex fixture declares, and its secret (`deploy/fixtures/dex/chart/values.yaml` `machineClients`).
+MACHINE_CLIENT = os.environ.get("LANCE_E2E_MACHINE_CLIENT_ID", "sjobod-pipeline")
+_MACHINE_CLIENT_SECRET = os.environ.get("LANCE_E2E_MACHINE_CLIENT_SECRET", "sjobod-pipeline-dev-secret")
 #: The tag the pipeline marks its vetted version with. The name means nothing to the catalog.
 READY_TAG = "stable"
 #: How long a committed write may take to reach the commit feed.
@@ -74,6 +77,18 @@ def id_token(email: str) -> str:
         timeout=20,
     )
     answer.raise_for_status()
+    return str(answer.json()["id_token"])
+
+
+def machine_id_token() -> str:
+    """The bearer Dex issues the machine client `MACHINE_CLIENT` for itself, for the lakehouse's audience."""
+    answer = requests.post(
+        f"{DEX}/token",
+        auth=(MACHINE_CLIENT, _MACHINE_CLIENT_SECRET),
+        data={"grant_type": "client_credentials", "scope": f"openid audience:server:client_id:{DEX_AUDIENCE}"},
+        timeout=20,
+    )
+    assert answer.status_code == 200, f"Dex refused the client-credentials grant: {answer.status_code} {answer.text[:300]}"
     return str(answer.json()["id_token"])
 
 

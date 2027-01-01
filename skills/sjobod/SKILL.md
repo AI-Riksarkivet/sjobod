@@ -79,16 +79,34 @@ A permit is a person's leave for your account to work for them, on tables and na
 
 - **Ask what it covers before you start**: `catalog.list_all_tables(ListTablesRequest())`, its
   request from `lance_namespace`, lists the tables, and
-  `POST /management/v1/table/{id}/access/my-permissions` says what you may do with one.
-- **You can look, read, insert and merge rows, and nothing else.** Write with `catalog.insert_into_table` and
+  `POST /management/v1/table/{id}/access/my-permissions` says what you may do with one. There `can_write_data` stands for
+  inserting and merging alone.
+- **You can look, read, insert and merge rows, and nothing else**: no update, no delete, no new table. Reading as in "Read it"
+  works. Write with `catalog.insert_into_table` and
   `catalog.merge_insert_into_table`. They take the run in the request's `context`, as `header.x-sjobod-run-id`,
-  `header.x-sjobod-job-namespace`, `header.x-sjobod-job` and `header.x-sjobod-inputs`, the last one JSON. pylance's own writes,
-  creating a table, and the doors `ask` and `find_tables` call are refused.
+  `header.x-sjobod-job-namespace`, `header.x-sjobod-job` and `header.x-sjobod-inputs`, the last one JSON:
+  `[{"table": ["sales", "orders", "daily"], "version": 3}]`. pylance's own writes, and the doors `ask` and `find_tables` call,
+  are refused.
 - **A table you are refused, or that "does not exist", may lie outside the permit.** Name it to the person, and let them decide
   whether to give another.
 - **When `permit_state` says `ended` or `expired`, stop.** Say what you finished and what is left. Do not go on without the
   header, and do not look for another permit.
 - **Never ask for the person's own token**, and never use one. A new permit is all you need.
+
+Without Python, these are the requests a permit opens. Each carries `Authorization` and `x-lance-permit`. A table's id is its
+path joined with `$` and percent-encoded, as in `sales%24orders%24daily`.
+
+| To | Send |
+| --- | --- |
+| list the tables | `GET /v1/table`, or `GET /v1/namespace/{id}/table/list` for one namespace |
+| see columns and version | `POST /v1/table/{id}/describe` with `{}` |
+| count rows | `POST /v1/table/{id}/count_rows` with `{"predicate": "amount > 10"}`, or `{}` for all |
+| read rows | `POST /v1/table/{id}/query` with `{"k": 20, "vector": {}, "filter": "amount > 10", "columns": {"column_names": ["id", "amount"]}}`. `k` is the most rows, and the answer is an Arrow file |
+| add rows | `POST /v1/table/{id}/insert?mode=append` |
+| change rows, or add those that are new | `POST /v1/table/{id}/merge_insert?on=id&when_matched_update_all=true&when_not_matched_insert_all=true` |
+
+The last two take the rows as an Arrow stream, with `Content-Type: application/vnd.apache.arrow.stream`, and name the run in the
+headers `x-sjobod-run-id`, `x-sjobod-job-namespace`, `x-sjobod-job` and `x-sjobod-inputs`.
 
 ## Find a table
 
@@ -227,6 +245,7 @@ or more lie beyond: say so with the answer.
 | --- | --- | --- |
 | 401 | the token has expired, or is not for this catalog | ask the person for a new one |
 | 403 | the caller lacks the grant that `detail` names, or gave a wrong name in a warehouse they may not see | check the name, then say so; whoever manages access to the object can give it |
+| 403, "this door takes no request that presents a permit" | a permit never opens this, whatever your account was granted | leave it to the person, and say so |
 | 403 with `permit_state` | the permit has ended | stop, and ask the person for a new one |
 | 404 | it does not exist, or the caller may not see it | say both; look again with `find_tables` |
 | 400, 406 | the request is wrong, or Lance does not do this | correct it |

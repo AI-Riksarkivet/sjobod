@@ -26,6 +26,8 @@ class Credential(StrEnum):
     FGA_TOKEN = "fga-token"
     #: The console's ServiceAccount token for the catalog's audience. That account is granted nothing.
     SERVICE_TOKEN = "service-token"
+    #: A token, for the catalog's audience, of a ServiceAccount the release's `auth.permitOnly` names.
+    PERMIT_ONLY_TOKEN = "permit-only-token"
 
 
 def credential_path(name: Credential) -> str | None:

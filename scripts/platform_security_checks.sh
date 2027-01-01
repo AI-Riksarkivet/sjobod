@@ -51,6 +51,8 @@ worked "a trace crosses the bus and reaches the telemetry store" test_observabil
 worked "a metric reaches the telemetry store" test_observability_e2e.py test_custom_metric_incremented
 worked "the operator reaches the API server" test_the_estate_is_what_git_declares.py \
   test_every_declared_tenant_is_ready_and_stands_managed_by_git_with_its_grants
+worked "a machine account reads and writes under a person's permit" test_an_agent_acts_only_as_far_as_its_permit_reaches.py \
+  test_an_agent_reads_and_writes_under_a_permit_and_the_record_names_it_the_person_and_the_permit
 
 echo "== what the network must catch (Cilium)"
 
