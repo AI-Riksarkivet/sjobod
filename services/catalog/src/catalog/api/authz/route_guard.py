@@ -37,7 +37,7 @@ from catalog.api.authz.rungs import (
     REVOKE_SUFFIX,
     ROOT_READ_SUFFIXES,
     TRANSACTION_SUFFIXES,
-    VEND_TIER_RUNGS,
+    VEND_FILES_RELATIONS,
     action_relation,
     create_parent_rung,
     resource_for,
@@ -278,9 +278,12 @@ async def _decide_on_object(request: Request, context: AuthzContext, resolver: R
         raise
     rung = rung_on(relation, fga_type, segments, suffix=suffix)
     skips = fga_type == "namespace" and suffix == "drop" and await skips_what_is_absent(request)
-    # A describe that offers a credential asks this next (`write_doors.spec_vend_tier`), so both are asked in one call.
-    offers = fga_type == "table" and suffix == "describe" and context.settings.vending_mode != "mode_b" and not await declines_credentials(request)
-    beside = VEND_TIER_RUNGS["write"] if offers else None
+    # A door that gives a credential asks this next (`write_doors.spec_vend_tier` for a describe), so both are asked in one call.
+    beside = None
+    if fga_type == "table" and suffix == "credentials":
+        beside = VEND_FILES_RELATIONS["read"]
+    elif fga_type == "table" and suffix == "describe" and context.settings.vending_mode != "mode_b" and not await declines_credentials(request):
+        beside = VEND_FILES_RELATIONS["write"]
     try:
         await require_rung(client, resolver, user=token.asker, rung=rung, absent_succeeds=skips, beside=beside)
     except NamespaceNotFoundError:

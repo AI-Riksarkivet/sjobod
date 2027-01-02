@@ -72,17 +72,17 @@ relations are the one place they all share.
 
 ### The doors that must ask another relation
 
-Until they do, the second column holds.
+A row marked done asks the third column's relation. For the others, the second column holds until they do.
 
 | Door | Asks now, and so | Must ask |
 | --- | --- | --- |
-| Create with `mode=Overwrite`, and a staged `Overwrite` | `can_drop`: an uncleared modifier replaces the rows of a table that carries a lock itself, in a namespace without one | `can_overwrite` |
-| `erasure` | `can_drop`: answers a condition on locked rows | `can_request_erasure` |
-| `credentials`, and a describe or declare that gives one | `can_read_data`, `can_write_data`, `can_maintain`: a cleared caller gets the files | `can_vend_read`, `can_vend_write`, `can_vend_upkeep` |
-| Deleting a version or a branch, and a table's retention policy | `can_drop`: an uncleared modifier takes rows away for good | `can_discard_history` |
-| Deleting a tag | `can_drop`: an uncleared modifier frees the version the tag kept, and the retention policy deletes it | `can_discard_history` |
-| `maintenance/run` | `can_drop`: it deletes old versions, which nothing undoes | `can_discard_history`. The platform's own timed pass asks no door and goes on |
-| A namespace's retention policy | `can_delete`: the same, for every table beneath | `can_discard_history` on the namespace |
+| Create with `mode=Overwrite`, and a staged `Overwrite` | Done | `can_overwrite` |
+| `erasure` | Done | `can_request_erasure` |
+| `credentials`, and a describe or declare that gives one | Done | `can_vend_read`, `can_vend_write`, `can_vend_upkeep`. A cleared caller is answered without a key, as for a classified column, and is refused nothing. The maintain tier that `can_vend_upkeep` opens reads and deletes files and puts none |
+| Deleting a version or a branch, and a table's retention policy | Done | `can_discard_history` |
+| Deleting a tag | Done | `can_discard_history` |
+| `maintenance/run` | Done | `can_discard_history`. The platform's own timed pass asks no door and goes on |
+| A namespace's retention policy | Done | `can_discard_history` on the namespace |
 | A rename within its namespace | `can_create_table` on the namespace: refused to an uncleared owner, though no row moves | `can_rename_within` |
 | A rename into another namespace | `can_move`: refused also where no lock is left behind | `can_move_under_same_locks` where the places show it |
 | The listings of tables | `can_get_metadata`: a lock manager finds no table in them | `can_see_name` for the names, and `can_get_metadata` for all else |

@@ -378,7 +378,7 @@ export const previewMaintenance = query(
 		),
 );
 
-/** Changes the fields `policy` carries and keeps the others. Needs `can_drop`. */
+/** Changes the fields `policy` carries and keeps the others. Needs `can_discard_history`. */
 export const setTablePolicy = command(
 	({ table }) => `Set the maintenance policy of table ${catalogPath(table)}`,
 	v.object({ table: v.string(), policy: PolicySetSchema }),
@@ -389,7 +389,7 @@ export const setTablePolicy = command(
 		),
 );
 
-/** Succeeds where no policy is set too. Needs `can_drop`. */
+/** Succeeds where no policy is set too. Needs `can_discard_history`. */
 export const deleteTablePolicy = command(
 	({ table }) => `Remove the maintenance policy of table ${catalogPath(table)}`,
 	TableArg,
@@ -401,7 +401,7 @@ export const deleteTablePolicy = command(
 
 /** Deletes exactly these versions of main for good, with the files that only they use, and answers how many went. The
  *  catalog refuses all of them where a tag or a branch holds one by now (409), or where one is the newest (400). Needs
- *  `can_drop`. */
+ *  `can_discard_history`. */
 export const deleteTableVersions = command(
 	({ table }) => `Remove old versions of table ${catalogPath(table)}`,
 	v.object({ table: v.string(), versions: v.pipe(v.array(v.number()), v.minLength(1)) }),

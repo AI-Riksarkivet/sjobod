@@ -141,8 +141,8 @@ async def delete_table_tag(
 ) -> DeleteTableTagResponse:
     """Delete a tag from the table, and announce it as a `table_tag_deleted` event.
 
-    Requires `can_drop` on the table, because a cleanup may then remove the version the tag kept. The table's deletion
-    protection does not prevent it. A name under `sjobod.clone.` or `sjobod.trash.` is the catalog's own and is refused with
+    Requires `can_discard_history` on the table, because a cleanup may then remove the version the tag kept. The table's
+    deletion protection does not prevent it. A name under `sjobod.clone.` or `sjobod.trash.` is the catalog's own and is refused with
     400.
     """
     segments = parse_identifier(id)

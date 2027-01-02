@@ -106,8 +106,8 @@ _RIVALS: Final = frozendict(
 #: Where the estate registers `lance_catalog$db$t` for the re-register rival, beneath the namespace root.
 _HELD = "held"
 
-#: The create door authorizes the parent namespace, and an Overwrite resolves the table it overwrites and asks `can_drop`
-#: on it inside the door, so the rival lands after that question; alice sends it, holding the parent's rung.
+#: The create door authorizes the parent namespace, and an Overwrite resolves the table it overwrites and asks
+#: `can_overwrite` on it inside the door, so the rival lands after that question; alice sends it, holding the parent's rung.
 _GATED_INSIDE_THE_DOOR = {"create-overwrite"}
 
 
@@ -200,13 +200,13 @@ def test_a_door_raced_by_a_drop_and_a_re_create_acts_on_no_other_table(
 
         monkeypatch.setattr(table_claims.DoorTable, "finalize_version", _race_then_finalize)
     elif door in _GATED_INSIDE_THE_DOOR:
-        asked = door_gates.require_can_drop_table
+        asked = door_gates.require_can_overwrite_table
 
         async def _asked_then_race(*args: Any, **kwargs: Any) -> None:  # noqa: ANN401 — forwards the gate's own arguments
             await asked(*args, **kwargs)
             await run_in_threadpool(_drop_and_create_again)
 
-        monkeypatch.setattr(door_gates, "require_can_drop_table", _asked_then_race)
+        monkeypatch.setattr(door_gates, "require_can_overwrite_table", _asked_then_race)
     else:
 
         async def _authorize_then_race(request: Request, settings: SettingsDep, token: CurrentToken, injected: FgaClientDep, resolver: ResolverDep) -> None:

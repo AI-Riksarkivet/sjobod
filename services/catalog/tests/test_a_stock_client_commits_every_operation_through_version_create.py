@@ -92,15 +92,19 @@ def _governed(openfga_store: Any, dex_issuer: Any) -> dict[str, str]:  # noqa: A
     }
 
 
-def _holding(served: Served, stock: lance_namespace.LanceNamespace, *, table: Iterable[str] = (), namespace: Iterable[str] = ()) -> None:
+def _holding(
+    served: Served, stock: lance_namespace.LanceNamespace, *, table: Iterable[str] = (), namespace: Iterable[str] = (), lock: tuple[str, ...] = ()
+) -> None:
     """Leave alice exactly the rungs `table` on `_TABLE` and `namespace` on `lance_catalog$db`, withdrawing what her creates
-    gave her. Grants are held by uuid, which the describes answer."""
+    gave her. Grants are held by uuid, which the describes answer. With `lock`, a lock lies on `_TABLE` that names her so."""
     on_namespace = (stock.describe_namespace(lance_namespace.DescribeNamespaceRequest(id=_TABLE[:2])).properties or {})[UUID_PROPERTY]
     on_table = (stock.describe_table(lance_namespace.DescribeTableRequest(id=_TABLE)).properties or {})[UUID_PROPERTY]
     served.fga.delete(*(held for held in served.fga.tuples() if held[0] == "user:dex~alice"))
     served.fga.write(
         *(("user:dex~alice", relation, f"table:{on_table}") for relation in table),
         *(("user:dex~alice", relation, f"namespace:{on_namespace}") for relation in namespace),
+        *((("user:*", "everyone", "lock:pii"), ("lock:pii", "lock", f"table:{on_table}")) if lock else ()),
+        *(("user:dex~alice", relation, "lock:pii") for relation in lock),
     )
 
 
@@ -1153,6 +1157,14 @@ _RUNGED: list[Any] = [
     pytest.param(_compact, None, {"table": ("writer",)}, {"table": ("reader", "maintainer")}, "lance_catalog$db$t", id="a-compaction-is-a-maintainers"),
     pytest.param(_append_a_new_key, None, {"table": ("reader", "maintainer")}, {"table": ("writer",)}, "lance_catalog$db$t", id="an-append-is-a-writers"),
     pytest.param(
+        _overwrite,
+        None,
+        {"table": ("modifier",), "lock": ("upkeep",)},
+        {"table": ("modifier",), "lock": ("cleared",)},
+        "lance_catalog$db$t",
+        id="an-overwrite-of-a-locked-table-is-a-cleared-modifiers",
+    ),
+    pytest.param(
         _add_a_struct_in_an_extension_type,
         None,
         {"table": ("reader", "maintainer")},
@@ -1230,7 +1242,7 @@ def test_a_commit_is_admitted_on_the_rungs_its_operation_takes_and_refused_on_th
     before = _opened(stock)
     rows = _rows(before)
     held = rungs if admitted else below
-    _holding(served, stock, table=held.get("table", ()), namespace=held.get("namespace", ()))
+    _holding(served, stock, table=held.get("table", ()), namespace=held.get("namespace", ()), lock=held.get("lock", ()))
     served.fga.write(*(("user:dex~alice", "apply", f"classification:{value}") for value in held.get("apply", ())))
     creates = staged_on != "$".join(_TABLE)
     refused_at_the_declare: lance_namespace.PermissionDeniedError | None = None

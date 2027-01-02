@@ -18,6 +18,7 @@ from openfga_sdk import OpenFgaClient
 
 from catalog.api.authz.context import AuthzContext
 from catalog.api.authz.decisions import (
+    Authorization,
     Beside,
     authorization,
     check_both_recording_outage,
@@ -25,7 +26,7 @@ from catalog.api.authz.decisions import (
     lack_recording_outage,
     require_rung,
 )
-from catalog.api.authz.objects import rung_label, rung_on, standing_ancestors
+from catalog.api.authz.objects import resolve_rung, rung_label, rung_on, standing_ancestors
 from catalog.api.authz.request_reads import json_body_or_none, rename_landing
 from catalog.api.authz.rungs import (
     CLASSIFY_RELATION,
@@ -37,7 +38,9 @@ from catalog.api.authz.rungs import (
     READ_RELATIONS,
     UNIDENTIFIED_TABLE_ESTATE_VERB,
     UNIDENTIFIED_TABLE_RUNG,
+    VEND_FILES_RELATIONS,
     VEND_TIER_RUNGS,
+    VEND_UPKEEP_RELATION,
     action_relation,
     create_parent_rung,
     register_warehouse_rung,
@@ -55,7 +58,6 @@ from lakehouse.governed import fga_ids
 from lakehouse.governed.asker import Asker, PresentedPermit
 from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
 from lakehouse.governed.door_caller import caller_subject
-from lakehouse.governed.fga_reads import Lack
 from lakehouse.naming import PLATFORM_PREFIX
 
 
@@ -196,8 +198,26 @@ def _unreadable_input(entry: run_context.RunInput) -> InvalidInputError:
     )
 
 
-def _rung_check(context: AuthzContext, *, resolver: Resolver) -> write_judge.RungCheck | None:
+async def _opens_the_maintain_tier(authz: Authorization, resolver: Resolver, *, rung: write_judge.Rung) -> bool:
+    """Whether the caller is the platform's own maintenance, or an account that every lock on the table names for upkeep.
+
+    What opened the tier is audited, and left on `resolver` where it was a lock. A refusal is the caller's to ask and tell.
+    """
+    obj = await resolve_rung(resolver, rung, user=authz.asker)
+    if obj is None or authz.asker.permit is not None:
+        return False
+    for relation in (rung.relation, VEND_UPKEEP_RELATION):
+        if await check_recording_outage(authz.client, user=authz.asker, relation=relation, obj=obj):
+            audit(AuditAction.AUTHZ, AuditOutcome.ALLOW, relation=relation, subject=authz.subject, resource=obj, table=rung_label(rung).removeprefix("table:"))
+            resolver.keep_answer(VEND_UPKEEP_RELATION, obj, relation == VEND_UPKEEP_RELATION)
+            return True
+    return False
+
+
+def _rung_check(context: AuthzContext, *, resolver: Resolver, beside: str | None = None) -> write_judge.RungCheck | None:
     """How the write judge asks a rung, or `None` with FGA off, when every rung allows.
+
+    `beside` is `require_rung`'s.
 
     Raises:
         ServiceUnavailableError: FGA is on and unwired.
@@ -208,7 +228,9 @@ def _rung_check(context: AuthzContext, *, resolver: Resolver) -> write_judge.Run
 
     async def check(rung: write_judge.Rung) -> None:
         try:
-            await require_rung(authz.client, resolver, user=authz.asker, rung=rung)
+            if rung.relation == VEND_TIER_RUNGS["maintain"] and await _opens_the_maintain_tier(authz, resolver, rung=rung):
+                return
+            await require_rung(authz.client, resolver, user=authz.asker, rung=rung, beside=beside)
         except object_uuids.UnidentifiedObjectError:
             # Only a deregister may act on a table no uuid identifies.
             if rung.relation != UNIDENTIFIED_TABLE_RUNG:
@@ -256,7 +278,7 @@ async def judge_write(context: AuthzContext, *, resolver: Resolver, write: write
     await write_judge.judge(
         write,
         caller=caller_subject(context.token),
-        check=_rung_check(context, resolver=resolver),
+        check=_rung_check(context, resolver=resolver, beside=VEND_FILES_RELATIONS["write"] if write.op == "credentials" else None),
         inputs=partial(require_declared_inputs, context=context, resolver=resolver),
         properties=resolver.namespace_properties,
         admits=partial(resolver.require_active_warehouse, write.table[0]),
@@ -313,17 +335,17 @@ async def _granted_vend_tier(client: OpenFgaClient, resolver: Resolver, *, user:
         PermissionDeniedError: `user` acts under a permit, which no credential is held to.
     """
     subject = user.alone
-    writing = VEND_TIER_RUNGS["write"]
+    reading, writing = VEND_FILES_RELATIONS["read"], VEND_FILES_RELATIONS["write"]
     writes = resolver.answered(writing, obj)
     if writes is None:
         writes = await check_recording_outage(client, user=user, relation=writing, obj=obj)
     if writes:
         audit(AuditAction.AUTHZ, AuditOutcome.ALLOW, relation=writing, subject=subject, resource=obj)
         return "write"
-    reads, maintains = await check_both_recording_outage(client, user=user, relation="can_read_data", beside=Beside(relation="can_maintain"), obj=obj)
+    reads, maintains = await check_both_recording_outage(client, user=user, relation=reading, beside=Beside(relation="can_maintain"), obj=obj)
     if not reads:
         return None
-    audit(AuditAction.AUTHZ, AuditOutcome.ALLOW, relation="can_read_data", subject=subject, resource=obj)
+    audit(AuditAction.AUTHZ, AuditOutcome.ALLOW, relation=reading, subject=subject, resource=obj)
     if not maintains:
         return "read"
     audit(AuditAction.AUTHZ, AuditOutcome.ALLOW, relation="can_maintain", subject=subject, resource=obj)
@@ -332,31 +354,29 @@ async def _granted_vend_tier(client: OpenFgaClient, resolver: Resolver, *, user:
 
 async def _vend_tier_under_a_permit(
     client: OpenFgaClient, resolver: Resolver, *, user: Asker, permit: PresentedPermit, segments: Sequence[str], obj: str
-) -> Literal["read"] | Lack:
-    """The read tier, where the permit, the account and the person all reach the table's rows, or which of them does not.
-
-    No permit opens the write tier.
-    """
+) -> Literal["read"] | None:
+    """The read tier, where the permit, the account and the person all reach the table's files. No permit opens the write tier."""
+    relation = VEND_FILES_RELATIONS["read"]
     reaching = permit.reaching([*await standing_ancestors(resolver, list(segments), user=user), obj])
-    lack = await lack_recording_outage(client, user=user, permit=reaching, relation="can_read_data", obj=obj)
-    if lack is not None:
-        return lack
-    audit(AuditAction.AUTHZ, AuditOutcome.ALLOW, relation="can_read_data", subject=user.subject, resource=obj)
+    if await lack_recording_outage(client, user=user, permit=reaching, relation=relation, obj=obj) is not None:
+        return None
+    audit(AuditAction.AUTHZ, AuditOutcome.ALLOW, relation=relation, subject=user.subject, resource=obj)
     return "read"
 
 
 async def spec_vend_tier(
     context: AuthzContext, *, resolver: Resolver, ns: LanceNamespace, segments: Sequence[str], table_uuid: str, door: str
-) -> Literal["read", "write"] | Lack | None:
-    """The highest credential tier `describe` and `declare` give the caller on a table, or `None` or a `Lack` for no credential.
+) -> Literal["read", "write"] | None:
+    """The highest credential tier `describe` and `declare` give the caller on a table, or `None` for no credential.
 
-    `can_write_data` opens the write tier. So does `can_read_data` with `can_maintain`, since a compaction job writes the
-    files it then commits; such a credential can overwrite a committed data file, as a writer's can. `can_read_data` alone
-    opens the read tier. Under a permit that tier is the highest, whatever the permit covers. So it is while the catalog is
-    read-only, because a write credential would write to storage past the catalog. With FGA off the caller gets the write tier.
+    `can_vend_write` opens the write tier. So does `can_vend_read` with `can_maintain`, since a compaction job writes the
+    files it then commits; such a credential can overwrite a committed data file, as a writer's can. `can_vend_read` alone
+    opens the read tier. Nobody holds either on a locked table. Under a permit the read tier is the highest, whatever the permit
+    covers. So it is while the catalog is read-only, because a write credential would write to storage past the catalog. With FGA
+    off the caller gets the write tier.
 
-    A relation the caller lacks is not audited here: it only lowers the tier. Where the answer refuses the request, the caller of
-    this function audits the denial, under a permit with the `Lack` it is given. An OpenFGA outage is recorded.
+    A relation the caller lacks is not audited here: it only lowers the tier. Where that refuses the request, the caller of this
+    function audits the denial. An OpenFGA outage is recorded.
 
     Args:
         context: The request's authorization context.

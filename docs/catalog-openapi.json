@@ -20499,7 +20499,7 @@
     },
     "/management/v1/namespace/{id}/policy/delete": {
       "post": {
-        "description": "Remove the namespace's maintenance policy; one with none answers the same. Asks `can_delete` on the namespace.",
+        "description": "Remove the namespace's maintenance policy; one with none answers the same. Asks `can_discard_history` on the namespace.",
         "operationId": "DeleteNamespacePolicy",
         "parameters": [
           {
@@ -20695,7 +20695,7 @@
     },
     "/management/v1/namespace/{id}/policy/set": {
       "post": {
-        "description": "Set the namespace's maintenance policy, for every table under it at any depth.\n\nA field the body omits keeps the value it has. A table's own policy, or a nearer namespace's, applies instead of\nthis one. Asks `can_delete` on the namespace; one that ends meanwhile answers 409 (code 14), and the root is\nrefused 403.",
+        "description": "Set the namespace's maintenance policy, for every table under it at any depth.\n\nA field the body omits keeps the value it has. A table's own policy, or a nearer namespace's, applies instead of\nthis one. Asks `can_discard_history` on the namespace; one that ends meanwhile answers 409 (code 14), and the root\nis refused 403.",
         "operationId": "SetNamespacePolicy",
         "parameters": [
           {
@@ -28066,7 +28066,7 @@
     },
     "/management/v1/table/{id}/credentials": {
       "post": {
-        "description": "Vend a short-lived storage credential for one table.\n\nRequires the permission of the tier asked for. With `mode` `direct`, the answer holds storage options limited to\nthe table's files, the table's `location`, and the version a writer's commit follows. With `mode` `server_mediated`\nit holds no credential: read and write the table through its data endpoints. That is the answer in an estate that\nvends none, and in the `read` and `write` tiers for a table with a classified column, for one that reads another\ntable's files, as a clone does, and for one that keeps files where no credential can be given.\n\nRefused with 404 when the branch does not exist, and when the table does not or the caller cannot see it (403 where\nthe caller sees nothing above it); with 409 when the table was replaced while the call ran, when it refers\nto a storage location the catalog has not approved for it, and for the `maintain` tier when its maintenance policy\nkeeps the whole history (code 19); and with 503 when the store does not issue the credential.",
+        "description": "Vend a short-lived storage credential for one table.\n\nRequires the permission of the tier asked for. With `mode` `direct`, the answer holds storage options limited to\nthe table's files, the table's `location`, and the version a writer's commit follows. With `mode` `server_mediated`\nit holds no credential: read and write the table through its data endpoints. That is the answer in an estate that\nvends none, to whoever a lock has cleared for a locked table, and to anyone but the platform's own maintenance for a table\nwith a classified column, for one that reads another table's files, as a clone does, and for one that keeps files where no\ncredential can be given.\n\nRefused with 404 when the branch does not exist, and when the table does not or the caller cannot see it (403 where\nthe caller sees nothing above it); with 409 when the table was replaced while the call ran, when it refers\nto a storage location the catalog has not approved for it, and for the `maintain` tier when its maintenance policy\nkeeps the whole history (code 19); and with 503 when the store does not issue the credential.",
         "operationId": "VendCredentials",
         "parameters": [
           {
@@ -28079,13 +28079,13 @@
             }
           },
           {
-            "description": "What the credential may do. `read` reads the table and needs `can_read_data`. `write` also puts data, transaction, deletion and index files and a staged manifest, which the `CreateTableVersion` operation then commits, and needs `can_write_data`. `maintain` reads every file of the table and deletes any of them, the branches' files included, but not the entries under `_refs/` that define its tags and branches. It puts nothing, and needs `can_vend_maintain`.",
+            "description": "What the credential may do. `read` reads the table and needs `can_read_data`. `write` also puts data, transaction, deletion and index files and a staged manifest, which the `CreateTableVersion` operation then commits, and needs `can_write_data`. `maintain` reads every file of the table and deletes any of them, the branches' files included, but not the entries under `_refs/` that define its tags and branches. It puts nothing, and needs `can_vend_maintain`, which the platform's own maintenance holds, or on a locked table `can_vend_upkeep`, which a maintainer holds that every lock on it names for upkeep.",
             "in": "query",
             "name": "tier",
             "required": false,
             "schema": {
               "default": "read",
-              "description": "What the credential may do. `read` reads the table and needs `can_read_data`. `write` also puts data, transaction, deletion and index files and a staged manifest, which the `CreateTableVersion` operation then commits, and needs `can_write_data`. `maintain` reads every file of the table and deletes any of them, the branches' files included, but not the entries under `_refs/` that define its tags and branches. It puts nothing, and needs `can_vend_maintain`.",
+              "description": "What the credential may do. `read` reads the table and needs `can_read_data`. `write` also puts data, transaction, deletion and index files and a staged manifest, which the `CreateTableVersion` operation then commits, and needs `can_write_data`. `maintain` reads every file of the table and deletes any of them, the branches' files included, but not the entries under `_refs/` that define its tags and branches. It puts nothing, and needs `can_vend_maintain`, which the platform's own maintenance holds, or on a locked table `can_vend_upkeep`, which a maintainer holds that every lock on it names for upkeep.",
               "enum": [
                 "read",
                 "write",
@@ -28297,7 +28297,7 @@
     },
     "/management/v1/table/{id}/erasure": {
       "post": {
-        "description": "Record the obligation to erase every row that matches a predicate, on main and every branch.\n\nRequires `can_drop`. No row is deleted here: run your own job, which deletes the rows by their row ids, because the\ntable's history keeps the filter of a delete, compacts the fragments that held them and drops the table's indexes. Where\na column was retyped or dropped, the old values stay in the table's files, so the job also updates the rows of those\nfragments, which writes them anew. Then call `POST /management/v1/table/{id}/erasure/{obligation_id}/verify`, which\nnames whatever the job still has to do, and rebuild the indexes once the obligation is released. The obligation keeps a\ndigest of the predicate and never the predicate itself, so keep it: the verification needs the same text. Open\nobligations are listed with their deadline at `GET /management/v1/erasures`.\n\nTwo things change at once. Every `lance.auto_cleanup.*` config key is removed from every branch, because the job's\ncommits would be refused with one set. Every deleted branch that could still be restored is deleted for good, because\nits files may hold the rows.\n\nIn the predicate, name every column that holds the person by the name it has now, and allow for null where a column was\nadded later: an older version without the column counts as having null there, so write\n`name = 'alice' AND (city = 'Y1' OR city IS NULL)`.\n\n`follows` names an obligation on a table this one was derived from, which stays open until every derived table has an\nobligation following it.\n\nA predicate Lance cannot parse, one that names a column Lance adds to every read (such as `_rowid`), and a `follows`\nthat names no obligation, are refused with 400. If the store cannot be read the answer is 503. Either way no obligation\nis recorded.",
+        "description": "Record the obligation to erase every row that matches a predicate, on main and every branch.\n\nRequires `can_request_erasure`. No row is deleted here: run your own job, which deletes the rows by their row ids, because the\ntable's history keeps the filter of a delete, compacts the fragments that held them and drops the table's indexes. Where\na column was retyped or dropped, the old values stay in the table's files, so the job also updates the rows of those\nfragments, which writes them anew. Then call `POST /management/v1/table/{id}/erasure/{obligation_id}/verify`, which\nnames whatever the job still has to do, and rebuild the indexes once the obligation is released. The obligation keeps a\ndigest of the predicate and never the predicate itself, so keep it: the verification needs the same text. Open\nobligations are listed with their deadline at `GET /management/v1/erasures`.\n\nTwo things change at once. Every `lance.auto_cleanup.*` config key is removed from every branch, because the job's\ncommits would be refused with one set. Every deleted branch that could still be restored is deleted for good, because\nits files may hold the rows.\n\nIn the predicate, name every column that holds the person by the name it has now, and allow for null where a column was\nadded later: an older version without the column counts as having null there, so write\n`name = 'alice' AND (city = 'Y1' OR city IS NULL)`.\n\n`follows` names an obligation on a table this one was derived from, which stays open until every derived table has an\nobligation following it.\n\nA predicate Lance cannot parse, one that names a column Lance adds to every read (such as `_rowid`), and a `follows`\nthat names no obligation, are refused with 400. If the store cannot be read the answer is 503. Either way no obligation\nis recorded.",
         "operationId": "EraseSubject",
         "parameters": [
           {
@@ -29192,7 +29192,7 @@
     },
     "/management/v1/table/{id}/maintenance/run": {
       "post": {
-        "description": "Delete the table's old versions and the files only they use. This cannot be undone.\n\nRequires `can_drop`. A tagged version is kept, and so is one that a credential the catalog issued may still be\nreading. Refused with 409 (code 14) while a tag or branch of the table is being written.",
+        "description": "Delete the table's old versions and the files only they use. This cannot be undone.\n\nRequires `can_discard_history`. A tagged version is kept, and so is one that a credential the catalog issued may still\nbe reading. Refused with 409 (code 14) while a tag or branch of the table is being written.",
         "operationId": "RunMaintenance",
         "parameters": [
           {
@@ -29314,7 +29314,7 @@
     },
     "/management/v1/table/{id}/policy/delete": {
       "post": {
-        "description": "Remove the table's maintenance policy; a table with none answers the same. Asks `can_drop` on the table.",
+        "description": "Remove the table's maintenance policy; a table with none answers the same. Asks `can_discard_history` on the table.",
         "operationId": "DeleteTablePolicy",
         "parameters": [
           {
@@ -29510,7 +29510,7 @@
     },
     "/management/v1/table/{id}/policy/set": {
       "post": {
-        "description": "Set the table's maintenance policy; a field the body omits keeps the value it has.\n\nAsks `can_drop` on the table, since a policy decides which versions are deleted. A table that ends meanwhile answers\n409 (code 14).",
+        "description": "Set the table's maintenance policy; a field the body omits keeps the value it has.\n\nAsks `can_discard_history` on the table, since a policy decides which versions are deleted. A table that ends meanwhile\nanswers 409 (code 14).",
         "operationId": "SetTablePolicy",
         "parameters": [
           {
@@ -36220,7 +36220,7 @@
     },
     "/v1/table/{id}/branches/delete": {
       "post": {
-        "description": "Delete a branch, with the branches nested inside it.\n\nRequires `can_drop`; the table's deletion protection does not prevent it. When the table's warehouse keeps deleted\nobjects for a time, the branch can be brought back until then with `POST\n/management/v1/table/{id}/branches/restore`. Otherwise, or while an erasure of the table is open, it is gone at\nonce, and the files only it held can be cleaned up.\n\n`purge=true` deletes for good at once. Where the warehouse would have kept the branch, that also requires\n`can_skip_recovery_window`.\n\nEach branch removed is announced as a `table_branch_deleted` event, also when the delete stops part-way. Refused\nwith 409 (code 19) while a tag names a version on the branch or another branch was created from it: delete that\nfirst. Refused with 409 (code 14) when the branches change or an erasure of the table starts meanwhile: retry it.",
+        "description": "Delete a branch, with the branches nested inside it.\n\nRequires `can_discard_history`; the table's deletion protection does not prevent it. When the table's warehouse keeps deleted\nobjects for a time, the branch can be brought back until then with `POST\n/management/v1/table/{id}/branches/restore`. Otherwise, or while an erasure of the table is open, it is gone at\nonce, and the files only it held can be cleaned up.\n\n`purge=true` deletes for good at once. Where the warehouse would have kept the branch, that also requires\n`can_skip_recovery_window`.\n\nEach branch removed is announced as a `table_branch_deleted` event, also when the delete stops part-way. Refused\nwith 409 (code 19) while a tag names a version on the branch or another branch was created from it: delete that\nfirst. Refused with 409 (code 14) when the branches change or an erasure of the table starts meanwhile: retry it.",
         "operationId": "DeleteTableBranch",
         "parameters": [
           {
@@ -36733,7 +36733,7 @@
     },
     "/v1/table/{id}/create": {
       "post": {
-        "description": "Create a table from the rows of an Arrow IPC stream.\n\nRequires `can_create_table` on the namespace. A person who holds that without a time limit becomes the table's owner;\notherwise the namespace's owners own it. `mode` says what happens when the table exists: `Create`, the default, is\nrefused with 409, `ExistOk` keeps it unchanged, and `Overwrite`, which needs `can_drop` on the table, replaces its rows\nand schema in a new version, keeping its grants and earlier versions. A protected table can be overwritten, since\nprotection only stops a drop. `properties` is a JSON object of strings.\n\n`data_base`, which may be repeated, spreads the table's files over other buckets, and `external_blob_base` names one\nlocation its blob columns may point into. The catalog must have approved each.\n\nThe `x-sjobod-*` headers name the run that writes the table and the tables it read. A namespace may require them.\n\nSend an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with\nthe first response. The key is refused with 400 for any other request, and with 409 (code 14) when it is not known\nwhether an `Overwrite` sent under it was written: read the table, then use a new key.\n\nRefused with 400 when the body is not an Arrow IPC stream, when `storage_options` are sent, when the properties ask\nfor a format other than Lance, and when a field has the key `lance-encoding:packed` or `packed`, or a property the\nfirst of them, since Lance can answer a read of one field of a packed struct with another field's values. Refused with\n404 when the namespace does not exist or the caller cannot see it (403 where the caller sees nothing above it).",
+        "description": "Create a table from the rows of an Arrow IPC stream.\n\nRequires `can_create_table` on the namespace. A person who holds that without a time limit becomes the table's owner;\notherwise the namespace's owners own it. `mode` says what happens when the table exists: `Create`, the default, is\nrefused with 409, `ExistOk` keeps it unchanged, and `Overwrite`, which needs `can_overwrite` on the table, replaces its\nrows and schema in a new version, keeping its grants and earlier versions. A protected table can be overwritten, since\nprotection only stops a drop. `properties` is a JSON object of strings.\n\n`data_base`, which may be repeated, spreads the table's files over other buckets, and `external_blob_base` names one\nlocation its blob columns may point into. The catalog must have approved each.\n\nThe `x-sjobod-*` headers name the run that writes the table and the tables it read. A namespace may require them.\n\nSend an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with\nthe first response. The key is refused with 400 for any other request, and with 409 (code 14) when it is not known\nwhether an `Overwrite` sent under it was written: read the table, then use a new key.\n\nRefused with 400 when the body is not an Arrow IPC stream, when `storage_options` are sent, when the properties ask\nfor a format other than Lance, and when a field has the key `lance-encoding:packed` or `packed`, or a property the\nfirst of them, since Lance can answer a read of one field of a packed struct with another field's values. Refused with\n404 when the namespace does not exist or the caller cannot see it (403 where the caller sees nothing above it).",
         "operationId": "CreateTable",
         "parameters": [
           {
@@ -41368,7 +41368,7 @@
     },
     "/v1/table/{id}/tags/delete": {
       "post": {
-        "description": "Delete a tag from the table, and announce it as a `table_tag_deleted` event.\n\nRequires `can_drop` on the table, because a cleanup may then remove the version the tag kept. The table's deletion\nprotection does not prevent it. A name under `sjobod.clone.` or `sjobod.trash.` is the catalog's own and is refused with\n400.",
+        "description": "Delete a tag from the table, and announce it as a `table_tag_deleted` event.\n\nRequires `can_discard_history` on the table, because a cleanup may then remove the version the tag kept. The table's\ndeletion protection does not prevent it. A name under `sjobod.clone.` or `sjobod.trash.` is the catalog's own and is refused with\n400.",
         "operationId": "DeleteTableTag",
         "parameters": [
           {
@@ -42554,7 +42554,7 @@
     },
     "/v1/table/{id}/version/delete": {
       "post": {
-        "description": "Delete old versions of the table, or of the branch the body names. This cannot be undone.\n\nRequires `can_drop`; deletion protection does not prevent it. Each range starts at `start_version` and ends before\n`end_version`, where `-1` means through the latest.\n\nA range that reaches the current version is refused with 400, so `{0, -1}` always is. A version a tag or a branch\nholds is refused with 409, which names the holder; tag a version to keep it. Also refused with 409 while a tag or\nbranch of the table is being written. Every range is checked before anything is deleted.",
+        "description": "Delete old versions of the table, or of the branch the body names. This cannot be undone.\n\nRequires `can_discard_history`; deletion protection does not prevent it. Each range starts at `start_version` and ends before\n`end_version`, where `-1` means through the latest.\n\nA range that reaches the current version is refused with 400, so `{0, -1}` always is. A version a tag or a branch\nholds is refused with 409, which names the holder; tag a version to keep it. Also refused with 409 while a tag or\nbranch of the table is being written. Every range is checked before anything is deleted.",
         "operationId": "BatchDeleteTableVersions",
         "parameters": [
           {

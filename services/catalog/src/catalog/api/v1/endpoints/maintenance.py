@@ -69,8 +69,8 @@ async def run_maintenance(
 ) -> GcRunResult:
     """Delete the table's old versions and the files only they use. This cannot be undone.
 
-    Requires `can_drop`. A tagged version is kept, and so is one that a credential the catalog issued may still be
-    reading. Refused with 409 (code 14) while a tag or branch of the table is being written.
+    Requires `can_discard_history`. A tagged version is kept, and so is one that a credential the catalog issued may still
+    be reading. Refused with 409 (code 14) while a tag or branch of the table is being written.
     """
     ds = await run_in_threadpool(partial(table.open, so, branch=branch))
 

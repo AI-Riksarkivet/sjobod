@@ -40,9 +40,9 @@ matches `<n>.manifest-<uuid>.manifest`, which pylance reads as a final manifest,
 
 The spec doors vend the highest tier FGA grants the caller (ADR 0156 C3, `write_doors.spec_vend_tier`):
 `DescribeTable` and `DeclareTable` vend unless the request sets `vend_credentials` false (unset, the spec lets the
-server decide), write on `can_write_data` (judged by the write judge) or on `can_read_data` with `can_maintain` (a
+server decide), write on `can_vend_write` or on `can_vend_read` with `can_maintain` (a
 compaction job's rungs, whose commits `version/create` admits for a compaction alone, ADR 0162, and whose puts can
-overwrite a committed data file as a writer's can), read on `can_read_data`, otherwise none. Under a permit read is the
+overwrite a committed data file as a writer's can), read on `can_vend_read`, otherwise none. Under a permit read is the
 highest tier and 900 seconds the lifetime, and none is vended that would outlive the permit (ADR 0244).
 
 No client is vended a credential for a table that reads another table's files, as a clone reads its source's
@@ -71,13 +71,14 @@ the table's own data directories, those of its declared bases its base record ho
 (`vending.VendableBases`); a base of another table is in the policy of no tier.
 
 The warehouse scope probe signs with `probe` (`vending.SessionTier`): get, put and delete in its probe prefix, which
-no door vends, since a door's `tier` query takes only `vending.Tier`. The management vend door checks the one rung its
-tier names, never either.
+no door vends, since a door's `tier` query takes only `vending.Tier`. The management vend door admits by the one rung its
+tier names, never either, and asks the tier's `rungs.VEND_FILES_RELATIONS` in the same call, which decides whether it answers a
+key.
 
 ## Who holds the maintain tier
 
-The maintain tier opens to `can_vend_maintain` alone (ADR 0156 C4): the model's `maintenance` relation, which the
-catalog writes for `LANCE_FGA_MAINTAINERS` on every warehouse (`cascade_tuples`, backfilled at startup; on the
+The maintain tier of a table without a lock opens to `can_vend_maintain` alone (ADR 0156 C4): the model's `maintenance`
+relation, which the catalog writes for `LANCE_FGA_MAINTAINERS` on every warehouse (`cascade_tuples`, backfilled at startup; on the
 estate's own warehouse, which has no record, the declaration converge) and no grant door hands out. The list holds
 principals, maintenance's service-account principal (`kubernetes~system:serviceaccount:<ns>:<release>-sa-maintenance`,
 `lance.saSubject`), each written as the user it is (`fga_ids.user_object`); a bare name in it is refused when the
@@ -93,6 +94,20 @@ The management door refuses the tier 409 code 19 for a table whose maintenance p
 `require_reclaimable_history` in `api/v1/endpoints/credentials.py`) or is there and cannot be read as a policy (it may
 be the hold, and no retry reads it otherwise), and 503 code 17 when the store did not answer the policy read; and
 maintenance's probe asks no vend for such a table.
+
+## A locked table
+
+`can_vend_read` and `can_vend_write` are the reader's and the writer's rung on a table no lock lies on or above, so under a
+lock nobody holds them (ADR 0245). Whom the locks have cleared still passes the door and is answered as for a classified
+column: the spec doors name the store and give no key, also to one who asks, and the management door answers
+`mode: server_mediated`. It reads and writes through the catalog's own doors. Whom a lock has not cleared is refused as
+before, `can_read_data` or `can_write_data` named. A spec door asks `can_read_data` only after a request with
+`vend_credentials` true that found no tier, to tell the two apart (`table_credentials._require_rows`).
+
+The maintain tier also opens on `can_vend_upkeep`: a maintainer that every lock on the table names for upkeep, and nobody on
+a table without a lock. It is asked only once `can_vend_maintain` is refused. Such an account is a client like any other, so
+a classified column, a clone or an unreachable base answers it `server_mediated`, and the `vend_credentials` record carries
+the locks (`audit.lock`). The tier puts nothing, so it does not let the account write a compaction's files.
 
 ## External blob bases
 

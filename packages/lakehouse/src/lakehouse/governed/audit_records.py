@@ -210,6 +210,13 @@ class VendCredentials(AuditRecord):
     action: Literal[AuditAction.VEND_CREDENTIALS]
     tier: Annotated[Literal["read", "write", "maintain", "reclaim"], Field(description="What the credential may do.")]
     door: Annotated[str, Field(description="The operation that gave it out.")]
+    lock: (
+        Annotated[
+            str,
+            Field(description="Every lock the table lies under, comma-separated, where the credential went to an account that they name for upkeep."),
+        ]
+        | None
+    ) = None
 
 
 class CommitVersion(AuditRecord):

@@ -10,7 +10,7 @@ from lance_namespace import InternalError, LanceNamespace, LanceNamespaceError, 
 
 from catalog.api.authz import write_doors
 from catalog.api.authz.context import AuthzContext
-from catalog.api.authz.decisions import audit_denied, authorization
+from catalog.api.authz.decisions import authorization, require_audited
 from catalog.api.authz.objects import within
 from catalog.api.dependencies import Resolver
 from catalog.api.permit_standing import read_standing
@@ -32,7 +32,6 @@ from lakehouse.governed import fga_ids
 from lakehouse.governed.asker import PresentedPermit
 from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
 from lakehouse.governed.door_caller import caller_subject
-from lakehouse.governed.fga_reads import Lack
 from lakehouse.storage.options import StorageOptions
 from lakehouse.storage.store_session import SHORTEST_SESSION_SECONDS
 
@@ -69,6 +68,9 @@ async def vend_on_spec_door(
     for (`asked` is false), a refusal or a failure is logged and `None` returned, so that a metadata read does not fail
     with the object store.
 
+    `None` is also the answer, asked or not, to somebody a lock on the table has cleared, and for a table that only the catalog
+    may read (`_vendable_bases`).
+
     The store knows nothing of a permit, and a credential it gave cannot be taken back. So one given under a permit only
     reads, lasts the shortest time a store gives one for, and is withheld where it would outlive the permit and where the
     permit ended while the table was opened.
@@ -84,9 +86,9 @@ async def vend_on_spec_door(
             return None
         tier = await write_doors.spec_vend_tier(context, resolver=resolver, ns=ns, segments=segments, table_uuid=table_uuid, door=door)
         subject, resource = caller_subject(context.token), fga_ids.table_object(table_uuid)
-        if tier is None or isinstance(tier, Lack):
+        if tier is None:
             if asked:
-                raise await _refusal(context, resolver, segments=segments, obj=resource, lack=tier)
+                await _require_rows(context, resolver, segments=segments, obj=resource)
             return None
         mint = partial(_mint, location, tier=tier, bases=bases, vendor=vendor, session_name=role_session_name(subject))
         if permit is None:
@@ -110,19 +112,23 @@ async def vend_on_spec_door(
     return {**vended.as_storage_options().in_clear(), "expires_at_millis": str(vended.expires_at_millis)}
 
 
-async def _refusal(context: AuthzContext, resolver: Resolver, *, segments: list[str], obj: str, lack: Lack | None) -> PermissionDeniedError:
-    """The refusal of a credential to a caller who may not read the table's data, audited.
+async def _require_rows(context: AuthzContext, resolver: Resolver, *, segments: list[str], obj: str) -> None:
+    """Refuse a caller who asked for a credential and may not read the table's rows either, audited.
+
+    One who may read them is under a lock that has cleared it: it gets no files, and reads through the catalog's own doors.
 
     Raises:
+        PermissionDeniedError: The caller may not read the table's rows.
         InternalError: Authorization is off, so nobody can have been refused.
     """
     if (authorized := authorization(context)) is None:
         raise InternalError("a credential was refused for want of a permission while authorization is off")
-    name = fga_ids.canonical_object_id(segments)
+    relation, label = "can_read_data", f"table:{fga_ids.canonical_object_id(segments)}"
     user = await within(resolver, authorized.asker, segments, obj=obj)
-    fields = {"table": name} | ({} if lack is None else {"reason": lack.value})
-    await audit_denied(authorized.client, user=user, relation="can_read_data", refused={obj: fields})
-    return PermissionDeniedError(f"can_read_data required on table:{name} to vend credentials")
+    try:
+        await require_audited(authorized.client, user=user, relation=relation, obj=obj, label=label)
+    except PermissionDeniedError as exc:
+        raise PermissionDeniedError(f"{relation} required on {label} to vend credentials") from exc
 
 
 async def _mint_within(permit: PresentedPermit, mint: Callable[..., VendedSession | None]) -> VendedSession | None:

@@ -31,7 +31,7 @@ __all__ = [
     "refuse_unnameable_labels",
     "require_any_relation",
     "require_can_create_warehouse",
-    "require_can_drop_table",
+    "require_can_overwrite_table",
     "require_classifier_to_set_labels",
     "require_may_grant_somewhere",
     "require_relation",
@@ -58,21 +58,21 @@ _MAX_LABEL_VALUE_LENGTH = 256 - len(fga_ids.addressed_object("classification", "
 _ECHOED = 64
 
 
-async def require_can_drop_table(
+async def require_can_overwrite_table(
     context: AuthzContext,
     *,
     table: ResolvedTable,
 ) -> None:
-    """Refuse a create with `mode=Overwrite` over an existing table to a caller who may not drop that table.
+    """Refuse a create with `mode=Overwrite` over an existing table to a caller who may not overwrite that table.
 
     The guard asked only `can_create_table` on the namespace, and an overwrite replaces the table's schema and rows.
 
     Raises:
-        PermissionDeniedError: The caller does not hold `can_drop` on the table.
+        PermissionDeniedError: The caller does not hold `can_overwrite` on the table.
     """
     if (authz := authorization(context)) is None:
         return
-    await authz.require("can_drop", fga_ids.table_object(table.require_uuid()), label=fga_ids.addressed_object("table", table.segments))
+    await authz.require("can_overwrite", fga_ids.table_object(table.require_uuid()), label=fga_ids.addressed_object("table", table.segments))
 
 
 async def require_staged_operation(

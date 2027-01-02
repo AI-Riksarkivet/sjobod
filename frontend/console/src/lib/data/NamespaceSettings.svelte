@@ -25,9 +25,10 @@
 
 	const gates = gatesFor(
 		() => ({ kind: 'namespace', id: ns }),
-		['can_delete', 'can_label', 'can_set_protection'],
+		['can_delete', 'can_discard_history', 'can_label', 'can_set_protection'],
 	);
 	const mayDrop = $derived(gates.may('can_delete'));
+	const maySetPolicy = $derived(gates.may('can_discard_history'));
 	const mayProtect = $derived(gates.may('can_set_protection'));
 
 	type Section = 'labels' | 'maintenance' | 'danger';
@@ -40,7 +41,7 @@
 				title: 'Labels',
 				description: 'The labels it carries, of those its project defines.',
 			});
-		if (mayDrop)
+		if (maySetPolicy)
 			offered.push({
 				key: 'maintenance',
 				title: 'Maintenance',
@@ -56,7 +57,7 @@
 		return offered;
 	});
 
-	const policyRead = $derived(mayDrop ? fetchNamespacePolicy({ namespace: ns }) : null);
+	const policyRead = $derived(maySetPolicy ? fetchNamespacePolicy({ namespace: ns }) : null);
 	const protectionRead = $derived(mayDrop || mayProtect ? fetchNamespaceProtection(ns) : null);
 	const protection = new ProtectionOf(
 		() => protectionRead,

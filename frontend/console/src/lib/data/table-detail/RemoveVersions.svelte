@@ -1,6 +1,6 @@
 <script lang="ts">
 	// Removes old versions of a table now, by a bound of the reader's own: it names the versions first, and removes them once
-	// the table's name is typed. Needs `can_drop`.
+	// the table's name is typed. Needs `can_discard_history`.
 	import * as Alert from '@ui-kit/core/alert';
 	import { Button } from '@ui-kit/core/button';
 	import * as Field from '@ui-kit/core/field';

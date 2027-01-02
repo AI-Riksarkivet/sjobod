@@ -139,6 +139,10 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
   table has ended (403) or the clone owes a step (409), since a registration writes its record under that step. Ids are compared
   as OpenFGA holds them, as text: an end that `minted_uuid` refuses was never a table of ours, so the repair keeps that edge
   with an alarm and the door deletes it, on an object spelled as it is stored.
+- **What an uncleared owner loses.** A door that takes rows away for good asks a verb of its own beside the lifecycle's:
+  `can_overwrite` (a create with `mode=Overwrite`, a staged `Overwrite`), `can_request_erasure`, and `can_discard_history` (a
+  version, branch or tag deleted, `maintenance/run`, a table's or a namespace's policy). Drop, undrop, `branches/restore` and
+  `maintenance/preview` keep `can_drop`. Nobody is given a locked table's files: `vending.md` § A locked table.
 - **Alarms** (`catalog.api.lock_alarms`, `catalog.locks.alarms`): a relation changed past the doors, and `manager_appointed`, a
   lock manager whom a person appointed at the door. `settle_holder` raises that one, so the timer does
   too, and a row with `managed_by` git raises none. It and the `lock_change` audit record are made inside the step's transaction,

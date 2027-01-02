@@ -13,7 +13,7 @@ import pyarrow as pa
 import pytest
 from lance_namespace import DescribeTableResponse, TableBranchNotFoundError
 
-from catalog.api.v1.endpoints.credentials import vend_credentials
+from catalog.api.v1.endpoints.credentials import UnderLock, vend_credentials
 from catalog.core.config import Settings
 from catalog.services.table_claims import DoorTable, ResolvedTable
 from lakehouse.database import Database
@@ -77,6 +77,7 @@ def _vend(location: str, branch: str, database: Database, database_url: str) -> 
             settings=cast("Any", _settings()),
             token=None,
             vendor=vendor,
+            lock=UnderLock(),
             subject=ANONYMOUS,
             tier="write",
             branch=branch,
@@ -96,6 +97,7 @@ def test_the_refusal_happens_before_a_credential_is_minted(table: str, catalog_p
                 settings=cast("Any", _settings()),
                 token=None,
                 vendor=vendor,
+                lock=UnderLock(),
                 subject=ANONYMOUS,
                 tier="write",
                 branch="nobody-made-this",

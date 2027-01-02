@@ -169,8 +169,8 @@ async def set_table_policy(
 ) -> PolicyResponse:
     """Set the table's maintenance policy; a field the body omits keeps the value it has.
 
-    Asks `can_drop` on the table, since a policy decides which versions are deleted. A table that ends meanwhile answers
-    409 (code 14).
+    Asks `can_discard_history` on the table, since a policy decides which versions are deleted. A table that ends meanwhile
+    answers 409 (code 14).
     """
     canonical = fga_ids.canonical_object_id(table.segments)
     table_uuid = table.require_uuid()
@@ -238,7 +238,7 @@ async def delete_table_policy(
     token: CurrentToken,
     control: ControlEmitterDep,
 ) -> PolicyDeleteResponse:
-    """Remove the table's maintenance policy; a table with none answers the same. Asks `can_drop` on the table."""
+    """Remove the table's maintenance policy; a table with none answers the same. Asks `can_discard_history` on the table."""
     return await _delete(database, control, token, on=objects.GovernedObject(kind="table", segments=table.segments, uuid=table.require_uuid()))
 
 
@@ -249,8 +249,8 @@ async def set_namespace_policy(
     """Set the namespace's maintenance policy, for every table under it at any depth.
 
     A field the body omits keeps the value it has. A table's own policy, or a nearer namespace's, applies instead of
-    this one. Asks `can_delete` on the namespace; one that ends meanwhile answers 409 (code 14), and the root is
-    refused 403.
+    this one. Asks `can_discard_history` on the namespace; one that ends meanwhile answers 409 (code 14), and the root
+    is refused 403.
     """
     namespace = await _namespace(id, resolver, ns)
     await hierarchy.hold_a_namespace_row(ns, namespace, database=database)
@@ -287,7 +287,7 @@ async def describe_namespace_policy(*, id: str, ns: NamespaceDep, database: Data
 async def delete_namespace_policy(
     *, id: str, ns: NamespaceDep, database: DatabaseDep, token: CurrentToken, control: ControlEmitterDep, resolver: ResolverDep
 ) -> PolicyDeleteResponse:
-    """Remove the namespace's maintenance policy; one with none answers the same. Asks `can_delete` on the namespace."""
+    """Remove the namespace's maintenance policy; one with none answers the same. Asks `can_discard_history` on the namespace."""
     namespace = await _namespace(id, resolver, ns)
     await hierarchy.require_namespace_as_identified(ns, namespace)
     return await _delete(database, control, token, on=namespace)

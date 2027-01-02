@@ -3882,6 +3882,10 @@
         "audit.door": {
           "description": "The operation that gave it out.",
           "type": "string"
+        },
+        "audit.lock": {
+          "description": "Every lock the table lies under, comma-separated, where the credential went to an account that they name for upkeep.",
+          "type": "string"
         }
       },
       "required": [

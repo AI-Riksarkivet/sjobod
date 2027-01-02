@@ -38,10 +38,10 @@
 		versionOptions: { value: string; label: string }[];
 	} = $props();
 
-	// Deleting a branch or a tag, and restoring a branch, ask what dropping the table asks.
+	// Restoring a deleted branch asks what dropping the table asks; deleting a branch or a tag takes rows away for good.
 	const gates = gatesFor(
 		() => ({ kind: 'table', id: table }),
-		['can_create_branch', 'can_create_tag', 'can_update_tag', 'can_drop'],
+		['can_create_branch', 'can_create_tag', 'can_update_tag', 'can_discard_history', 'can_drop'],
 	);
 
 	// The catalog's own tags, by how their names start, and what each keeps its version for. The catalog refuses to move or
@@ -164,7 +164,7 @@
 				<li class="bg-muted inline-flex items-center gap-1.5 rounded-md py-0.5 pr-0.5 pl-2 text-sm">
 					<span>{name}</span>
 					<span class="text-muted-foreground">{formatBytes(b.manifestSize)}</span>
-					{#if gates.may('can_drop')}
+					{#if gates.may('can_discard_history')}
 						<Button
 							variant="ghost"
 							size="icon-xs"
@@ -250,7 +250,7 @@
 								><MoveRight aria-hidden="true" /></Button
 							>
 						{/if}
-						{#if !kept && gates.may('can_drop')}
+						{#if !kept && gates.may('can_discard_history')}
 							<Button
 								variant="ghost"
 								size="icon-xs"

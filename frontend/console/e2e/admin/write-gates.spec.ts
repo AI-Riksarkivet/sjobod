@@ -161,7 +161,10 @@ const PLACES: {
 		},
 		refusals: [
 			{ deny: ['can_create_table'], gone: buttons('Declare table') },
-			{ deny: ['can_delete', 'can_label', 'can_set_protection'], gone: buttons('Settings') },
+			{
+				deny: ['can_delete', 'can_discard_history', 'can_label', 'can_set_protection'],
+				gone: buttons('Settings'),
+			},
 		],
 	},
 	{
@@ -169,11 +172,11 @@ const PLACES: {
 		path: '/projects/acme/namespaces/acme%24raw',
 		open: openMenu,
 		refusals: [
-			{ deny: ['can_delete'], gone: items('Maintenance…') },
+			{ deny: ['can_discard_history'], gone: items('Maintenance…') },
 			{ deny: ['can_label'], gone: items('Labels…') },
 			{
 				deny: ['can_delete', 'can_set_protection'],
-				gone: items('Maintenance…', 'Protect or drop…'),
+				gone: items('Protect or drop…'),
 			},
 		],
 	},
@@ -203,6 +206,7 @@ const PLACES: {
 				deny: [
 					'can_write_data',
 					'can_classify',
+					'can_discard_history',
 					'can_drop',
 					'can_deregister',
 					'can_set_protection',
@@ -219,10 +223,10 @@ const PLACES: {
 		refusals: [
 			{ deny: ['can_write_data'], gone: ROW_WRITES },
 			{ deny: ['can_write_data', 'can_classify'], gone: [...ROW_WRITES, ...items('Properties…')] },
-			{ deny: ['can_drop'], gone: items('Old versions…') },
+			{ deny: ['can_discard_history'], gone: items('Old versions…') },
 			{
 				deny: ['can_drop', 'can_deregister', 'can_set_protection'],
-				gone: items('Old versions…', 'Rename, protect or drop…'),
+				gone: items('Rename, protect or drop…'),
 			},
 		],
 	},
@@ -247,9 +251,10 @@ const PLACES: {
 			{ deny: ['can_create_tag'], gone: buttons('Create tag', 'Tag') },
 			{ deny: ['can_update_tag'], gone: buttons('Move tag blessed') },
 			{
-				deny: ['can_drop'],
-				gone: buttons('Delete branch dev', 'Restore branch work', 'Delete tag blessed'),
+				deny: ['can_discard_history'],
+				gone: buttons('Delete branch dev', 'Delete tag blessed'),
 			},
+			{ deny: ['can_drop'], gone: buttons('Restore branch work') },
 			{ deny: ['can_restore'], gone: buttons('Restore') },
 		],
 	},

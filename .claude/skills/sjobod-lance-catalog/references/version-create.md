@@ -36,7 +36,7 @@ version 0, and one whose latest committed version does not open answers 500 code
 
 The door admits a writer or a maintainer (`can_create_version`), and the judge asks the operation's own rung
 (`door_gates.require_staged_operation`: the writer operations and a table's first version `can_write_data`, restore
-`can_restore`, rewrite `can_maintain`, an Overwrite after the first version `can_drop` (protection guards a drop, not
+`can_restore`, rewrite `can_maintain`, an Overwrite after the first version `can_overwrite` (protection guards a drop, not
 a write: ADR 0221), `Clone` and unknown operations refused).
 
 ## What the judge checks

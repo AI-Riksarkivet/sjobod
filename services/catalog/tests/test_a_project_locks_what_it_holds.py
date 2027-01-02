@@ -31,19 +31,23 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.api import lock_repair, lock_steps, owed_steps
 from catalog.api.dependencies import Resolver, get_vendor
+from catalog.api.security import authenticate
 from catalog.api.ticks import Tick
 from catalog.api.timers import LOCK_REPAIR_TIMER, catalog_timers
 from catalog.api.v1.endpoints import access_admin, labels, projects
 from catalog.core.config import get_settings
 from catalog.services import locks, row_locks, source_edges, trashing
+from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE
 from lakehouse.governed.audit import AUDIT_LOGGER
+from lakehouse.governed.machine_identity import ServicePrincipal
+from lakehouse.governed.principal import Principal
 from lakehouse.storage.credential import StoreCredentialUnavailableError
 from tests import seeding
 from tests.app_state import app_of
 from tests.catalog_sessions import end_open_transactions
 from tests.control_emitter_double import ControlEmitterDouble
 from tests.exported_points import Exported
-from tests.governed_catalog import GovernedCatalog
+from tests.governed_catalog import ROWS, GovernedCatalog
 from tests.postgres_server import PostgresDatabase
 from tests.vendor_double import RecordingVendor
 
@@ -52,6 +56,7 @@ PROJECT = "project:acme"
 LOCKS = "/management/v1/projects/acme"
 MANAGERS = f"{LOCKS}/lock-managers"
 SALES, ORDERS = "wh-acme$sales", "wh-acme$sales$orders"
+_ARROW = {"Content-Type": ARROW_STREAM_MEDIA_TYPE}
 
 type Administered = tuple[GovernedCatalog, ControlEmitterDouble]
 
@@ -448,12 +453,12 @@ def test_a_deleted_project_leaves_nobody_a_hold_on_the_locks_of_the_next_one(
     assert [tup for tup in catalog.store.tuples() if tup[2] in (PROJECT, lock)] == []
 
 
-def _locked(catalog: GovernedCatalog) -> str:
-    """Let the lock `pii` lie on the namespace, and answer its door."""
+def _locked(catalog: GovernedCatalog, kind: str = "namespace", name: str = SALES) -> str:
+    """Let the lock `pii` lie on the namespace, or on what is named, and answer its door."""
     _locked_by_maud(catalog)
     door = f"{LOCKS}/locks/pii"
-    placed = _send(catalog, "maud", "PUT", f"{door}/places", {"kind": "namespace", "id": SALES})
-    assert [(p["kind"], p["id"], p["state"]) for p in placed.json()["places"]] == [("namespace", SALES, "locked")]
+    placed = _send(catalog, "maud", "PUT", f"{door}/places", {"kind": kind, "id": name})
+    assert [(p["kind"], p["id"], p["state"]) for p in placed.json()["places"]] == [(kind, name, "locked")]
     return door
 
 
@@ -1024,6 +1029,142 @@ def test_a_refusal_by_a_lock_is_told_in_the_audit_record_and_not_to_the_caller( 
 
     assert (_refused(answer), answer.json()["detail"]) == ((403, 15), detail)
     assert _denials(caplog) == [denied]
+
+
+_ON_ORDERS, _MANAGED = f"/v1/table/{ORDERS}", f"/management/v1/table/{ORDERS}"
+
+
+@pytest.mark.parametrize(
+    ("door", "sent", "relation"),
+    [
+        pytest.param(f"{_ON_ORDERS}/create?mode=Overwrite", None, "can_overwrite", id="an-overwrite"),
+        pytest.param(f"{_MANAGED}/erasure", {"predicate": "id = 1"}, "can_request_erasure", id="an-erasure"),
+        pytest.param(f"{_ON_ORDERS}/version/delete", {"ranges": [{"start_version": 1, "end_version": 2}]}, "can_discard_history", id="a-version"),
+        pytest.param(f"{_ON_ORDERS}/branches/delete", {"name": "trial"}, "can_discard_history", id="a-branch"),
+        pytest.param(f"{_ON_ORDERS}/tags/delete", {"tag": "kept"}, "can_discard_history", id="a-tag"),
+        pytest.param(f"{_MANAGED}/maintenance/run", {"retain_versions": 1}, "can_discard_history", id="a-cleanup"),
+        pytest.param(f"{_MANAGED}/policy/set", {"retain_versions": 3}, "can_discard_history", id="a-policy"),
+        pytest.param(f"{_MANAGED}/policy/delete", {}, "can_discard_history", id="a-policys-end"),
+        pytest.param(f"/management/v1/namespace/{SALES}/policy/set", {"retain_versions": 3}, "can_discard_history", id="a-namespaces-policy"),
+        pytest.param(f"/management/v1/namespace/{SALES}/policy/delete", {}, "can_discard_history", id="a-namespaces-policys-end"),
+    ],
+)
+def test_an_owner_takes_no_row_away_until_the_lock_has_cleared_them(
+    estate: Administered, caplog: pytest.LogCaptureFixture, door: str, sent: dict[str, Any] | None, relation: str
+) -> None:
+    catalog, _ = estate
+    catalog.ok(f"/management/v1/namespace/{SALES}/access/grant", "root", json={"user": "dex~owen", "relation": "owner"})
+    catalog.ok(f"{_ON_ORDERS}/insert", "owen", content=ROWS, headers=_ARROW)
+    catalog.ok(f"{_ON_ORDERS}/branches/create", "owen", json={"name": "trial"})
+    catalog.ok(f"{_ON_ORDERS}/tags/create", "owen", json={"tag": "kept", "version": 2})
+    # On the table alone, for a door whose question to the namespace another lock there would refuse first.
+    kind, name = ("namespace", SALES) if "/namespace/" in door else ("table", ORDERS)
+    holders = f"{_locked(catalog, kind, name)}/holders"
+    headers = catalog.bearer("owen") | (_ARROW if sent is None else {})
+
+    def asked() -> Any:  # noqa: ANN401 — an httpx Response
+        return catalog.client.post(door, headers=headers, content=ROWS if sent is None else None, json=sent)
+
+    caplog.clear()
+    refused = asked()
+    assert _refused(refused) == (403, 15), refused.text
+    assert refused.json()["detail"] == f"{relation} required on {kind}:{name}"
+    assert _denials(caplog) == [(relation, kind, "refused")]
+
+    assert _send(catalog, "maud", "PUT", holders, {"role": "cleared", "principal": "dex~owen"}).status_code == 200
+    let_past = asked()
+    assert let_past.status_code in (200, 202), let_past.text
+
+
+def test_an_erasure_is_verified_by_nobody_the_lock_has_not_cleared(estate: Administered) -> None:
+    catalog, _ = estate
+    subject = {"predicate": "id = 1"}
+    recorded = _send(catalog, "owen", "POST", f"{_MANAGED}/erasure", subject).json()
+    verify = f"{_MANAGED}/erasure/{recorded['obligation_id']}/verify"
+    holders = f"{_locked(catalog)}/holders"
+
+    refused = _send(catalog, "owen", "POST", verify, subject)
+    assert _refused(refused) == (403, 15), refused.text
+    assert refused.json()["detail"] == f"can_maintain required on table:{ORDERS}"
+
+    assert _send(catalog, "maud", "PUT", holders, {"role": "cleared", "principal": "dex~owen"}).status_code == 200
+    assert _send(catalog, "owen", "POST", verify, subject).status_code == 200
+
+
+def test_what_keeps_every_row_stays_open_to_an_owner_no_lock_has_cleared(estate: Administered) -> None:
+    catalog, _ = estate
+    catalog.ok(f"{_ON_ORDERS}/branches/create", "owen", json={"name": "trial"})
+    catalog.ok(f"{_ON_ORDERS}/branches/delete", "owen", json={"name": "trial"})
+    _locked(catalog)
+
+    for door, sent in (
+        (f"{_MANAGED}/maintenance/preview", {"retain_versions": 1}),
+        (f"{_MANAGED}/branches/restore", {"name": "trial"}),
+        (f"{_ON_ORDERS}/drop", {}),
+        (f"{_MANAGED}/undrop", {}),
+    ):
+        answer = _send(catalog, "owen", "POST", door, sent)
+        assert answer.status_code == 200, f"{door}: {answer.text}"
+
+
+def test_a_cleared_person_reads_through_the_doors_and_is_given_no_credential(estate: Administered) -> None:
+    catalog, _ = estate
+    catalog.ok(f"/management/v1/namespace/{SALES}/access/grant", "root", json={"user": "dex~owen", "relation": "owner"})
+    vendor = RecordingVendor()
+    app_of(catalog.client).dependency_overrides[get_vendor] = lambda: vendor
+
+    def answers(table: str) -> list[object]:
+        """What `owen` is told of a key at each door that gives one."""
+        described = [catalog.ok(f"/v1/table/{table}/describe", "owen", json=body) for body in ({}, {"vend_credentials": True})]
+        credentials = [_send(catalog, "owen", "POST", f"/management/v1/table/{table}/credentials?tier={tier}").json() for tier in ("read", "write")]
+        return ["aws_access_key_id" in one["storage_options"] for one in described] + [one.get("mode", one) for one in credentials]
+
+    assert answers(ORDERS) == [True, True, "direct", "direct"]
+    holders = f"{_locked(catalog)}/holders"
+    assert _send(catalog, "maud", "PUT", holders, {"role": "cleared", "principal": "dex~owen"}).status_code == 200
+    vendor.calls.clear()
+
+    assert answers(ORDERS) == [False, False, "server_mediated", "server_mediated"]
+    declared = catalog.ok(f"/v1/table/{SALES}$fresh/declare", "owen", json={"vend_credentials": True})
+    assert "aws_access_key_id" not in declared["storage_options"]
+    assert vendor.calls == []
+    assert catalog.ok(f"{_ON_ORDERS}/count_rows", "owen", json={}) == 2
+    for tier in ("read", "write"):
+        assert _refused(_send(catalog, "rita", "POST", f"{_MANAGED}/credentials?tier={tier}")) == (403, 15), "nobody the lock has not cleared is told more"
+
+
+def test_an_account_named_for_upkeep_alone_is_given_a_credential_and_the_trail_names_the_lock(estate: Administered, caplog: pytest.LogCaptureFixture) -> None:
+    catalog, _ = estate
+    tidy = ServicePrincipal(principal=Principal.parse("dex-client~tidy"))
+    for principal in (tidy.subject, "dex~owen"):
+        catalog.ok(f"{_MANAGED}/access/grant", "root", json={"user": principal, "relation": "maintainer"})
+    vendor = RecordingVendor()
+    overrides = app_of(catalog.client).dependency_overrides
+    overrides[get_vendor] = lambda: vendor
+    holders = f"{_locked(catalog)}/holders"
+    assert _send(catalog, "maud", "PUT", holders, {"role": "cleared", "principal": "dex~owen"}).status_code == 200
+    resource = f"table:{catalog.uuid('table', ORDERS, 'root')}"
+
+    def asked_by_tidy(tier: str) -> Any:  # noqa: ANN401 — an httpx Response
+        overrides[authenticate] = lambda: tidy
+        try:
+            return catalog.client.post(f"{_MANAGED}/credentials?tier={tier}")
+        finally:
+            del overrides[authenticate]
+
+    assert _refused(asked_by_tidy("maintain")) == (403, 15), "the lock does not name it yet"
+    assert _refused(_send(catalog, "owen", "POST", f"{_MANAGED}/credentials?tier=maintain")) == (403, 15), "a cleared maintainer is no upkeep account"
+    assert _send(catalog, "maud", "PUT", holders, {"role": "upkeep", "principal": tidy.subject}).status_code == 200
+    caplog.clear()
+
+    given = asked_by_tidy("maintain")
+
+    assert (given.status_code, given.json().get("mode")) == (200, "direct"), given.text
+    assert [call["tier"] for call in vendor.calls] == ["maintain"]
+    assert _denials(caplog) == []
+    issued = [r.__dict__ for r in caplog.records if r.__dict__.get("audit.action") == "vend_credentials"]
+    assert [(r["audit.subject"], r["audit.resource"], r["audit.tier"], r["audit.lock"]) for r in issued] == [(tidy.subject, resource, "maintain", "pii")]
+    assert _refused(asked_by_tidy("read")) == (403, 15), "it is named for upkeep and not for the rows"
 
 
 def test_a_refusal_alone_asks_about_a_lock_and_stands_where_that_goes_unanswered(

@@ -5,7 +5,7 @@ table here names is refused for every caller.
 """
 
 from collections.abc import Mapping, Sequence
-from typing import Final
+from typing import Final, Literal
 
 from lance_namespace import InternalError
 
@@ -41,7 +41,9 @@ __all__ = [
     "UNIDENTIFIED_TABLE_ESTATE_VERB",
     "UNIDENTIFIED_TABLE_RUNG",
     "UUID_KEYED",
+    "VEND_FILES_RELATIONS",
     "VEND_TIER_RUNGS",
+    "VEND_UPKEEP_RELATION",
     "WAREHOUSE_NAME_SUFFIXES",
     "WRITER_SUFFIX_RELATION",
     "action_relation",
@@ -107,27 +109,27 @@ OWNER_SUFFIX_RELATION: Final[frozendict[str, frozendict[str, str]]] = frozendict
                 "restore": "can_restore",
                 "branches/create": "can_create_branch",
                 # Deletion protection does not cover a branch, so this relation is the only guard of its history.
-                "branches/delete": "can_drop",
+                "branches/delete": "can_discard_history",
                 "branches/restore": "can_drop",
                 "tags/create": "can_create_tag",
                 "tags/update": "can_update_tag",
                 # A tag keeps its version from cleanup, so removing one can end that version as `version/delete` does.
-                "tags/delete": "can_drop",
-                "version/delete": "can_drop",
+                "tags/delete": "can_discard_history",
+                "version/delete": "can_discard_history",
                 # A retention policy deletes versions over time.
-                "policy/set": "can_drop",
-                "policy/delete": "can_drop",
+                "policy/set": "can_discard_history",
+                "policy/delete": "can_discard_history",
                 # `list`, `check` and `graph` disclose who holds access; `my-permissions` tells the caller only about itself.
                 "access/list": "can_review_access",
                 "access/check": "can_review_access",
                 "access/my-permissions": "can_get_metadata",
                 "access/graph": "can_review_access",
                 "maintenance/preview": "can_drop",
-                "maintenance/run": "can_drop",
+                "maintenance/run": "can_discard_history",
                 # Removes Lance's automatic cleanup keys, and changes no row and no version.
                 "maintenance/disarm": "can_maintain",
-                # Destroys the history of every branch, and the tags that kept it.
-                "erasure": "can_drop",
+                # Destroys the history of every branch, and the tags that kept it. Its condition is a question about the rows.
+                "erasure": "can_request_erasure",
                 # The step of the job that does the erasure. The catalog reads storage itself, so nothing rests on the
                 # caller's word.
                 "erasure/{obligation_id}/verify": "can_maintain",
@@ -146,8 +148,8 @@ OWNER_SUFFIX_RELATION: Final[frozendict[str, frozendict[str, str]]] = frozendict
                 "protection": "can_set_protection",
                 "labels/set": "can_label",
                 "labels/remove": "can_label",
-                "policy/set": "can_delete",
-                "policy/delete": "can_delete",
+                "policy/set": "can_discard_history",
+                "policy/delete": "can_discard_history",
                 "access/list": "can_review_access",
                 "access/check": "can_review_access",
                 # Managed access takes the right to grant from owners, so a writer must not be able to switch it off.
@@ -366,6 +368,13 @@ TRANSACTION_SUFFIXES: Final = frozenset({"describe", "alter"})
 #: platform's own maintenance identity holds its relation.
 VEND_TIER_RUNGS: Final[frozendict[str, str]] = frozendict({"write": "can_write_data", "maintain": "can_vend_maintain"})
 
+#: What a caller who may read or write the rows also needs to be given the files they lie in. A lock takes it from everyone,
+#: whom it has cleared included, who then goes through the catalog's own doors.
+VEND_FILES_RELATIONS: Final[frozendict[Literal["read", "write"], str]] = frozendict({"read": "can_vend_read", "write": "can_vend_write"})
+
+#: What opens the maintain tier of a locked table, beside the relation of `VEND_TIER_RUNGS`, to an account its locks name.
+VEND_UPKEEP_RELATION: Final = "can_vend_upkeep"
+
 
 #: The resources whose writes the write judge decides.
 JUDGED_RESOURCES: Final = frozenset({"table", "materialized_view"})
@@ -410,7 +419,7 @@ STAGED_OPERATION_RELATION: Final[frozendict[str, str]] = frozendict(
         "Restore": "can_restore",
         "Rewrite": "can_maintain",
         "ReserveFragments": "can_maintain",
-        "Overwrite": "can_drop",
+        "Overwrite": "can_overwrite",
     }
 )
 

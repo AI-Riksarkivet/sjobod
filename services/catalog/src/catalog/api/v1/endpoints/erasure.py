@@ -95,7 +95,7 @@ async def erase_subject(
 ) -> ErasureObligationView:
     """Record the obligation to erase every row that matches a predicate, on main and every branch.
 
-    Requires `can_drop`. No row is deleted here: run your own job, which deletes the rows by their row ids, because the
+    Requires `can_request_erasure`. No row is deleted here: run your own job, which deletes the rows by their row ids, because the
     table's history keeps the filter of a delete, compacts the fragments that held them and drops the table's indexes. Where
     a column was retyped or dropped, the old values stay in the table's files, so the job also updates the rows of those
     fragments, which writes them anew. Then call `POST /management/v1/table/{id}/erasure/{obligation_id}/verify`, which

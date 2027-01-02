@@ -185,9 +185,9 @@ retry commit twice.
 
 ## Overwrite and merge flags
 
-An `Overwrite` create writes at the table it asked `can_drop` on, and one whose door found no table creates in Create
+An `Overwrite` create writes at the table it asked `can_overwrite` on, and one whose door found no table creates in Create
 mode, so a table created under the name meanwhile answers TableAlreadyExists rather than being overwritten without
-`can_drop`. The catalog has no by-name open; a test arranging a table by its name opens through
+`can_overwrite`. The catalog has no by-name open; a test arranging a table by its name opens through
 `services/catalog/tests/tables_by_name.py`. The merge reads each `*_filt` as its clause's own condition and
 `when_not_matched_insert_all` as false when absent (`spec.yaml`), on main as on a branch; the `dir` backend's native
 merge reads an absent insert flag as an insert.

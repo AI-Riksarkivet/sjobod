@@ -472,7 +472,7 @@ async def batch_delete_table_versions(
 ) -> BatchDeleteTableVersionsResponse:
     """Delete old versions of the table, or of the branch the body names. This cannot be undone.
 
-    Requires `can_drop`; deletion protection does not prevent it. Each range starts at `start_version` and ends before
+    Requires `can_discard_history`; deletion protection does not prevent it. Each range starts at `start_version` and ends before
     `end_version`, where `-1` means through the latest.
 
     A range that reaches the current version is refused with 400, so `{0, -1}` always is. A version a tag or a branch

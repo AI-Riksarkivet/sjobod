@@ -583,9 +583,9 @@ def test_an_account_is_told_what_its_permit_lets_it_do(estate: Estate) -> None:
         assert (answer["object"], answer["name"]) == (obj, ORDERS)
         return {relation for relation, held in answer["permissions"].items() if held}
 
-    assert told() == {"can_get_metadata", "can_read_data"}
+    assert told() == {"can_get_metadata", "can_read_data", "can_vend_read"}
     estate.catalog.store.write(*((user, "owner", obj) for user, _, _ in (estate.reads["carol"], estate.reads[UNDECLARED])))
-    assert told() == {"can_get_metadata", "can_read_data"}
+    assert told() == {"can_get_metadata", "can_read_data", "can_vend_read"}
     user, rung, namespace = estate.reads["carol"]
     estate.catalog.store.delete((user, "owner", obj), (user, rung, namespace))
     estate.catalog.store.write((user, "describer", obj))
@@ -833,7 +833,7 @@ def test_a_permit_that_ends_while_the_table_is_opened_gives_no_credential(
             f"/management{_ORDERS_DOOR}/access/my-permissions",
             {},
             (1, ["batch_check", "check"]),
-            (2, ["batch_check", "batch_check"]),
+            (2, ["batch_check", "batch_check", "batch_check"]),
             id="what-may-be-done",
         ),
         pytest.param("GET", _WAREHOUSES, {}, (1, ["list_objects"]), (2, ["batch_check"]), id="the-warehouses"),

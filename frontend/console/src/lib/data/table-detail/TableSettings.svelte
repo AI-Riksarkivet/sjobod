@@ -90,7 +90,7 @@
 		insert: ['can_write_data'],
 		rows: ['can_write_data'],
 		indexes: ['can_write_data'],
-		maintenance: ['can_drop'],
+		maintenance: ['can_discard_history'],
 		danger: ['can_drop', 'can_deregister', 'can_set_protection'],
 	};
 	const gates = gatesFor(

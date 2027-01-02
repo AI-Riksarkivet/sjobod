@@ -5,7 +5,7 @@ Erasing a subject from a table, its verification, and the release of what pins t
 ## An erasure is an obligation a job fulfils and the catalog verifies
 
 An erasure is an obligation a bring-your-own job fulfils and the catalog verifies (ADR 0163).
-`POST /management/v1/table/{id}/erasure` (`can_drop`) plans the predicate (400 with nothing recorded when Lance
+`POST /management/v1/table/{id}/erasure` (`can_request_erasure`) plans the predicate (400 with nothing recorded when Lance
 refuses it), disarms every ref and records the obligation (`catalog.services.erasure_obligations`, a row of
 `sjobod.erasure_obligations`: the predicate's SHA-256, never the predicate, `retain_days`, each ref with its head
 version then, the requester and a deadline, chart `catalog.erasure.deadlineDays`), answering 202; it commits no data.

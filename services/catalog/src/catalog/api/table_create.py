@@ -1,7 +1,7 @@
 """The steps of `POST /v1/table/{id}/create` after routing.
 
 An Overwrite of an existing table commits a new version of the same table. It keeps its uuid, its grants and its history,
-since revoking the grants would leave the overwriter alone with the earlier versions. It needs `can_drop`, because it
+since revoking the grants would leave the overwriter alone with the earlier versions. It needs `can_overwrite`, because it
 replaces the current schema and rows, and it ignores deletion protection, which guards only the drop (ADR 0221).
 """
 
@@ -169,7 +169,7 @@ async def create_governed_table(
     overwriting: table_claims.DoorTable | None = None
     if overwrote_existing:
         overwritten = await resolver.table(segments, ns=ns)
-        await door_gates.require_can_drop_table(context, table=overwritten)
+        await door_gates.require_can_overwrite_table(context, table=overwritten)
         # The write is held to the table just authorized, whatever the name resolves to by then.
         overwriting = table_claims.DoorTable(
             ns,
@@ -193,7 +193,7 @@ async def create_governed_table(
         table=table,
         root=root,
         # An Overwrite that found no table becomes a Create. A table made under the name since then is a conflict, because
-        # overwriting it would skip the `can_drop` check above.
+        # overwriting it would skip the `can_overwrite` check above.
         mode=mode if overwrote_existing or mode is not CreateMode.OVERWRITE else CreateMode.CREATE,
         properties=shape.properties,
         external_blob_bases=[external_base] if external_base else [],

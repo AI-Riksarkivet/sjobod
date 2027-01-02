@@ -20,7 +20,9 @@ type PermitRung = Literal["describer", "reader", "writer"]
 
 _HEIGHT: Final[frozendict[PermitRung, int]] = frozendict({"describer": 1, "reader": 2, "writer": 3})
 #: The least rung that covers each relation. A relation that is not here is covered by no permit.
-_LEAST: Final[frozendict[str, PermitRung]] = frozendict({"can_get_metadata": "describer", "can_read_data": "reader", "can_write_data": "writer"})
+_LEAST: Final[frozendict[str, PermitRung]] = frozendict(
+    {"can_get_metadata": "describer", "can_read_data": "reader", "can_vend_read": "reader", "can_write_data": "writer"}
+)
 
 
 class PresentedPermit(BaseModel):

@@ -1136,7 +1136,7 @@ export interface paths {
         put?: never;
         /**
          * Delete Namespace Policy
-         * @description Remove the namespace's maintenance policy; one with none answers the same. Asks `can_delete` on the namespace.
+         * @description Remove the namespace's maintenance policy; one with none answers the same. Asks `can_discard_history` on the namespace.
          */
         post: operations["DeleteNamespacePolicy"];
         delete?: never;
@@ -1179,8 +1179,8 @@ export interface paths {
          * @description Set the namespace's maintenance policy, for every table under it at any depth.
          *
          *     A field the body omits keeps the value it has. A table's own policy, or a nearer namespace's, applies instead of
-         *     this one. Asks `can_delete` on the namespace; one that ends meanwhile answers 409 (code 14), and the root is
-         *     refused 403.
+         *     this one. Asks `can_discard_history` on the namespace; one that ends meanwhile answers 409 (code 14), and the root
+         *     is refused 403.
          */
         post: operations["SetNamespacePolicy"];
         delete?: never;
@@ -2737,8 +2737,9 @@ export interface paths {
          *     Requires the permission of the tier asked for. With `mode` `direct`, the answer holds storage options limited to
          *     the table's files, the table's `location`, and the version a writer's commit follows. With `mode` `server_mediated`
          *     it holds no credential: read and write the table through its data endpoints. That is the answer in an estate that
-         *     vends none, and in the `read` and `write` tiers for a table with a classified column, for one that reads another
-         *     table's files, as a clone does, and for one that keeps files where no credential can be given.
+         *     vends none, to whoever a lock has cleared for a locked table, and to anyone but the platform's own maintenance for a table
+         *     with a classified column, for one that reads another table's files, as a clone does, and for one that keeps files where no
+         *     credential can be given.
          *
          *     Refused with 404 when the branch does not exist, and when the table does not or the caller cannot see it (403 where
          *     the caller sees nothing above it); with 409 when the table was replaced while the call ran, when it refers
@@ -2792,7 +2793,7 @@ export interface paths {
          * Erase Subject
          * @description Record the obligation to erase every row that matches a predicate, on main and every branch.
          *
-         *     Requires `can_drop`. No row is deleted here: run your own job, which deletes the rows by their row ids, because the
+         *     Requires `can_request_erasure`. No row is deleted here: run your own job, which deletes the rows by their row ids, because the
          *     table's history keeps the filter of a delete, compacts the fragments that held them and drops the table's indexes. Where
          *     a column was retyped or dropped, the old values stay in the table's files, so the job also updates the rows of those
          *     fragments, which writes them anew. Then call `POST /management/v1/table/{id}/erasure/{obligation_id}/verify`, which
@@ -3037,8 +3038,8 @@ export interface paths {
          * Run Maintenance
          * @description Delete the table's old versions and the files only they use. This cannot be undone.
          *
-         *     Requires `can_drop`. A tagged version is kept, and so is one that a credential the catalog issued may still be
-         *     reading. Refused with 409 (code 14) while a tag or branch of the table is being written.
+         *     Requires `can_discard_history`. A tagged version is kept, and so is one that a credential the catalog issued may still
+         *     be reading. Refused with 409 (code 14) while a tag or branch of the table is being written.
          */
         post: operations["RunMaintenance"];
         delete?: never;
@@ -3058,7 +3059,7 @@ export interface paths {
         put?: never;
         /**
          * Delete Table Policy
-         * @description Remove the table's maintenance policy; a table with none answers the same. Asks `can_drop` on the table.
+         * @description Remove the table's maintenance policy; a table with none answers the same. Asks `can_discard_history` on the table.
          */
         post: operations["DeleteTablePolicy"];
         delete?: never;
@@ -3103,8 +3104,8 @@ export interface paths {
          * Set Table Policy
          * @description Set the table's maintenance policy; a field the body omits keeps the value it has.
          *
-         *     Asks `can_drop` on the table, since a policy decides which versions are deleted. A table that ends meanwhile answers
-         *     409 (code 14).
+         *     Asks `can_discard_history` on the table, since a policy decides which versions are deleted. A table that ends meanwhile
+         *     answers 409 (code 14).
          */
         post: operations["SetTablePolicy"];
         delete?: never;
@@ -4421,7 +4422,7 @@ export interface paths {
          * Delete Table Branch
          * @description Delete a branch, with the branches nested inside it.
          *
-         *     Requires `can_drop`; the table's deletion protection does not prevent it. When the table's warehouse keeps deleted
+         *     Requires `can_discard_history`; the table's deletion protection does not prevent it. When the table's warehouse keeps deleted
          *     objects for a time, the branch can be brought back until then with `POST
          *     /management/v1/table/{id}/branches/restore`. Otherwise, or while an erasure of the table is open, it is gone at
          *     once, and the files only it held can be cleaned up.
@@ -4500,8 +4501,8 @@ export interface paths {
          *
          *     Requires `can_create_table` on the namespace. A person who holds that without a time limit becomes the table's owner;
          *     otherwise the namespace's owners own it. `mode` says what happens when the table exists: `Create`, the default, is
-         *     refused with 409, `ExistOk` keeps it unchanged, and `Overwrite`, which needs `can_drop` on the table, replaces its rows
-         *     and schema in a new version, keeping its grants and earlier versions. A protected table can be overwritten, since
+         *     refused with 409, `ExistOk` keeps it unchanged, and `Overwrite`, which needs `can_overwrite` on the table, replaces its
+         *     rows and schema in a new version, keeping its grants and earlier versions. A protected table can be overwritten, since
          *     protection only stops a drop. `properties` is a JSON object of strings.
          *
          *     `data_base`, which may be repeated, spreads the table's files over other buckets, and `external_blob_base` names one
@@ -5165,8 +5166,8 @@ export interface paths {
          * Delete Table Tag
          * @description Delete a tag from the table, and announce it as a `table_tag_deleted` event.
          *
-         *     Requires `can_drop` on the table, because a cleanup may then remove the version the tag kept. The table's deletion
-         *     protection does not prevent it. A name under `sjobod.clone.` or `sjobod.trash.` is the catalog's own and is refused with
+         *     Requires `can_discard_history` on the table, because a cleanup may then remove the version the tag kept. The table's
+         *     deletion protection does not prevent it. A name under `sjobod.clone.` or `sjobod.trash.` is the catalog's own and is refused with
          *     400.
          */
         post: operations["DeleteTableTag"];
@@ -5342,7 +5343,7 @@ export interface paths {
          * Batch Delete Table Versions
          * @description Delete old versions of the table, or of the branch the body names. This cannot be undone.
          *
-         *     Requires `can_drop`; deletion protection does not prevent it. Each range starts at `start_version` and ends before
+         *     Requires `can_discard_history`; deletion protection does not prevent it. Each range starts at `start_version` and ends before
          *     `end_version`, where `-1` means through the latest.
          *
          *     A range that reaches the current version is refused with 400, so `{0, -1}` always is. A version a tag or a branch
@@ -18814,7 +18815,7 @@ export interface operations {
     VendCredentials: {
         parameters: {
             query?: {
-                /** @description What the credential may do. `read` reads the table and needs `can_read_data`. `write` also puts data, transaction, deletion and index files and a staged manifest, which the `CreateTableVersion` operation then commits, and needs `can_write_data`. `maintain` reads every file of the table and deletes any of them, the branches' files included, but not the entries under `_refs/` that define its tags and branches. It puts nothing, and needs `can_vend_maintain`. */
+                /** @description What the credential may do. `read` reads the table and needs `can_read_data`. `write` also puts data, transaction, deletion and index files and a staged manifest, which the `CreateTableVersion` operation then commits, and needs `can_write_data`. `maintain` reads every file of the table and deletes any of them, the branches' files included, but not the entries under `_refs/` that define its tags and branches. It puts nothing, and needs `can_vend_maintain`, which the platform's own maintenance holds, or on a locked table `can_vend_upkeep`, which a maintainer holds that every lock on it names for upkeep. */
                 tier?: "read" | "write" | "maintain";
                 /** @description The branch the credential is for. Writes and deletes are then limited to that branch's own files under `<table>/tree/<branch>/`, and the rest of the table is read-only. Omit for main. */
                 branch?: string;

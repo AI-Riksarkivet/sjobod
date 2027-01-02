@@ -10,7 +10,7 @@ old versions, and alone decides that the erasure is done.
 
 | | Who | What |
 |---|---|---|
-| 1 | You (`can_drop`) | Record it: `POST /management/v1/table/{id}/erasure` with a `predicate` that finds the person's rows. The answer holds an `obligation_id` and the deadline. Nothing is deleted yet. **Keep the predicate**: the catalog keeps only a digest of it, and step 4 needs the same text. |
+| 1 | You (`can_request_erasure`) | Record it: `POST /management/v1/table/{id}/erasure` with a `predicate` that finds the person's rows. The answer holds an `obligation_id` and the deadline. Nothing is deleted yet. **Keep the predicate**: the catalog keeps only a digest of it, and step 4 needs the same text. |
 | 2 | Your job (`writer` and `maintainer`) | On main and on every branch: find the row ids of the rows and delete by them, `_rowid IN (...)`. |
 | 3 | Your job | On each of those, drop the table's indexes, then compact with the deleted rows materialised, so that the files no longer hold them. |
 | 4 | You (`can_maintain`) | Ask for the proof: `POST /management/v1/table/{id}/erasure/{obligation_id}/verify` with the same predicate. It removes the old versions that held the person, and the tags on them, and names whatever is left. |

@@ -22,7 +22,8 @@ import {
 import { catalogJSON, parsed } from '#lib/doors.ts';
 import { namespaceTables } from '#lib/remote/warehouses.api.ts';
 
-// A namespace's drop, trash and maintenance policy. The writes need `can_delete` on the namespace.
+// A namespace's drop, trash and maintenance policy. The writes need `can_delete` on the namespace, and the policy's
+// `can_discard_history`.
 
 const enc = encodeURIComponent;
 

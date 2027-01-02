@@ -108,7 +108,7 @@ HTTP request
   │
   ├─ 2b. Overwrite gate  (create mode=Overwrite of an EXISTING table, in the create handler)
   │      Overwrite is spec-defined as drop+recreate, so it ADDITIONALLY requires modifier-tier
-  │      can_drop on the existing table — BEFORE the destructive write. Without it a mere
+  │      can_overwrite on the existing table — BEFORE the destructive write. Without it a mere
   │      namespace writer could overwrite (destroy) another user's table's rows.
   │
   ├─ 3. Handler  (catalog/api/v1/endpoints/*)

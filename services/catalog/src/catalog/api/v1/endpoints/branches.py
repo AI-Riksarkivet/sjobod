@@ -134,7 +134,7 @@ async def delete_table_branch(
 ) -> DeleteTableBranchResponse:
     """Delete a branch, with the branches nested inside it.
 
-    Requires `can_drop`; the table's deletion protection does not prevent it. When the table's warehouse keeps deleted
+    Requires `can_discard_history`; the table's deletion protection does not prevent it. When the table's warehouse keeps deleted
     objects for a time, the branch can be brought back until then with `POST
     /management/v1/table/{id}/branches/restore`. Otherwise, or while an erasure of the table is open, it is gone at
     once, and the files only it held can be cleaned up.

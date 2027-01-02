@@ -79,8 +79,7 @@ def _grants(monkeypatch: pytest.MonkeyPatch, relations: set[str]) -> None:
     monkeypatch.setattr(fga_writes, "revoke_object_tuples", AsyncMock(return_value=[]))
 
 
-_READER = {"can_get_metadata", "can_read_data"}
-_WRITER = _READER | {"can_write_data"}
+_WRITER = {"can_get_metadata", "can_vend_write"}
 _HEADERS = {"Authorization": "Bearer t"}
 
 
@@ -135,7 +134,9 @@ def asked_of_tables(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     return calls
 
 
-_SEES, _WRITES, _READS, _MAINTAINS = "can_get_metadata", "can_write_data", "can_read_data", "can_maintain"
+_SEES, _WRITES, _READS, _MAINTAINS = "can_get_metadata", "can_vend_write", "can_vend_read", "can_maintain"
+#: The right to the rows, which decides nothing but the refusal of one who asks for a credential and gets none.
+_HAS_ROWS = "can_read_data"
 #: What a describe that offers a credential asks: first both of these, and then, for a caller who may not write, both of those.
 _ONCE, _TWICE = [[_SEES, _WRITES]], [[_SEES, _WRITES], [_READS, _MAINTAINS]]
 _ASK, _DECLINE = {"vend_credentials": True}, {"vend_credentials": False}
@@ -166,10 +167,10 @@ _ASK, _DECLINE = {"vend_credentials": True}, {"vend_credentials": False}
             ("describer",),
             _ASK,
             None,
-            _READS,
+            _HAS_ROWS,
             False,
             # The refused right is one a lock takes away, so the audit record says whether a lock did.
-            [*_TWICE, ["blocked"]],
+            [*_TWICE, [_HAS_ROWS], ["blocked"]],
             [_SEES],
             id="one-who-may-not-read-is-refused-its-ask",
         ),
