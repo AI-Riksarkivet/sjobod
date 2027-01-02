@@ -28,7 +28,7 @@ const LockFinalizer = "sjobod.dev/lock"
 // LockCatalog is the part of the catalog a lock's reconcile calls.
 type LockCatalog interface {
 	ReadLock(ctx context.Context, ref catalog.LockRef) (*catalog.Lock, error)
-	DefineLock(ctx context.Context, ref catalog.LockRef, description *string) error
+	DefineLock(ctx context.Context, ref catalog.LockRef, description *string, places []string) error
 	LockManagers(ctx context.Context, project string) ([]catalog.LockHolder, error)
 	AppointLockManager(ctx context.Context, project, principal string) error
 	RemoveLockManager(ctx context.Context, project, principal string) error
@@ -63,6 +63,11 @@ func (r *LakehouseLockReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 
+	// Check this before anything else: the catalog cannot tell one namespace's request from another's.
+	if !r.Scope.allows(lock.Namespace, lock.Spec.ProjectRef.ID) {
+		return r.declarations().outside(ctx, &lock, lockObject(lock.Spec), LockFinalizer)
+	}
+
 	ofProject, err := r.ofProject(ctx, &lock)
 	if err != nil {
 		return ctrl.Result{}, err
@@ -76,11 +81,6 @@ func (r *LakehouseLockReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 		if err := r.bequeath(ctx, &lock, others); err != nil {
 			return ctrl.Result{}, err
 		}
-	}
-
-	// Check this before any door is called: the catalog cannot tell one namespace's request from another's.
-	if !r.Scope.allows(lock.Namespace, lock.Spec.ProjectRef.ID) {
-		return r.declarations().outside(ctx, &lock, others, r.ending(&lock, ofProject))
 	}
 
 	if holder := holderOf(&lock, others, LockFinalizer); holder != nil {
@@ -115,13 +115,22 @@ func lockRef(spec sjobodv1alpha1.LakehouseLockSpec) catalog.LockRef {
 	return catalog.LockRef{Project: spec.ProjectRef.ID, Name: spec.Name}
 }
 
+// placesOf are the declared places by their names in the catalog.
+func placesOf(spec sjobodv1alpha1.LakehouseLockSpec) []string {
+	places := make([]string, 0, len(spec.Places))
+	for _, place := range spec.Places {
+		places = append(places, placeOf(place))
+	}
+
+	return places
+}
+
 // placeOf is the place's name in the catalog.
 func placeOf(place sjobodv1alpha1.LockedPlace) string {
 	return strings.Join(append([]string{place.Warehouse}, place.Path...), "$")
 }
 
-// ofProject are the resources of every namespace read that declare a lock of lock's project: lock itself, and those
-// whose namespace may declare one.
+// ofProject are the resources that declare a lock of lock's project in a namespace that may declare one.
 func (r *LakehouseLockReconciler) ofProject(ctx context.Context, lock *sjobodv1alpha1.LakehouseLock) ([]sjobodv1alpha1.LakehouseLock, error) {
 	project := lock.Spec.ProjectRef.ID
 
@@ -131,7 +140,7 @@ func (r *LakehouseLockReconciler) ofProject(ctx context.Context, lock *sjobodv1a
 	}
 
 	return slices.DeleteFunc(listed.Items, func(other sjobodv1alpha1.LakehouseLock) bool {
-		return other.UID != lock.UID && !r.Scope.allows(other.Namespace, project)
+		return !r.Scope.allows(other.Namespace, project)
 	}), nil
 }
 
@@ -275,10 +284,11 @@ func (e *warehousesMissingError) Error() string {
 
 // correct makes the catalog hold what differs as declared. A refusal of somebody the lock names, or of one place, is kept
 // and told once the rest is made, so a mistyped account leaves no place open; any other error stops it. Whoever git no
-// longer lets in goes first, and the places come last: the lock refuses everybody nobody let in.
+// longer lets in goes first, and the places come last: the lock refuses everybody nobody let in. The definition names all
+// of them before any is laid, since a project that waits for the lock opens once every place it names is locked.
 func (r *LakehouseLockReconciler) correct(ctx context.Context, ref catalog.LockRef, spec sjobodv1alpha1.LakehouseLockSpec, differs lockDifference) error {
 	if differs.definition {
-		if err := r.Catalog.DefineLock(ctx, ref, spec.Description); err != nil {
+		if err := r.Catalog.DefineLock(ctx, ref, spec.Description, placesOf(spec)); err != nil {
 			return err
 		}
 	}
@@ -497,6 +507,7 @@ func placesShown(spec sjobodv1alpha1.LakehouseLockSpec, held *catalog.Lock) []sj
 	return shown
 }
 
-func sameDescription(held *catalog.Lock, spec sjobodv1alpha1.LakehouseLockSpec) bool {
-	return ptr.Deref(held.Description, "") == ptr.Deref(spec.Description, "")
+func sameDefinition(held *catalog.Lock, spec sjobodv1alpha1.LakehouseLockSpec) bool {
+	return ptr.Deref(held.Description, "") == ptr.Deref(spec.Description, "") &&
+		slices.Equal(union(held.Declared, nil), union(placesOf(spec), nil))
 }

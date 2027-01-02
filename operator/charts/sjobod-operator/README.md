@@ -11,6 +11,9 @@ declares as resources (`sjobod.dev/v1alpha1`). Install `sjobod-operator-crds` fi
 | `watchNamespaces` | The projects and warehouses each namespace may declare. The release's own may declare any, unless it is listed |
 | `lockNamespaces` | The projects each namespace may declare locks of (`LakehouseLock`). Empty by default, and no namespace is exempt |
 
+Delete a resource before its id or its namespace leaves a list. Afterwards its deletion ends nothing in the catalog: what it declared
+stays, and stays git's, until a listed namespace declares it again.
+
 ## Locks in git
 
 ```yaml

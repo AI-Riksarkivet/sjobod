@@ -433,6 +433,10 @@ func (r *LakehouseGrantReconciler) declaredHere(ctx context.Context, namespace s
 		return "", fmt.Errorf("reading the project resource %s: %w", key, err)
 	}
 
+	if !r.Scope.project(namespace, project.Spec.ID) {
+		return "", errNotHeld
+	}
+
 	return project.Spec.ID, nil
 }
 

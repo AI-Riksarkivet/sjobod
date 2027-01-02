@@ -79,7 +79,8 @@ func (h holding) String() string { return fmt.Sprintf("%s (%s)", h.principal, h.
 
 // lockDifference is what the catalog holds of a lock otherwise than the resource declares.
 type lockDifference struct {
-	// definition says that no lock stands, or one that git does not declare, or one with another description.
+	// definition says that no lock stands, or one that git does not declare, or one with another description or other
+	// places named in its definition.
 	definition bool
 	// appointed are the declared managers the catalog does not hold as git's, and dismissed those this resource appointed
 	// that no resource of the project names any more.
@@ -107,7 +108,7 @@ func lockDifferences(
 		held = &catalog.Lock{}
 	}
 
-	differs.definition = !held.Git || !sameDescription(held, lock.Spec)
+	differs.definition = !held.Git || !sameDefinition(held, lock.Spec)
 
 	for _, principal := range lock.Spec.Managers {
 		if !holds(managers, principal, nil) {

@@ -26,9 +26,11 @@ const unknownRita = "nowhere~rita"
 // refuses names with its error. Any other door panics.
 type movingCatalog struct {
 	LockCatalog
-	held      *catalog.Lock
-	placed    string
-	refuses   map[string]error
+	held    *catalog.Lock
+	placed  string
+	refuses map[string]error
+	// order is what was defined and placed, in the order it was asked for.
+	order     []string
 	lifted    []string
 	dismissed []string
 }
@@ -51,7 +53,15 @@ func (m *movingCatalog) ReadLock(context.Context, catalog.LockRef) (*catalog.Loc
 	return m.held, nil
 }
 
+func (m *movingCatalog) DefineLock(_ context.Context, _ catalog.LockRef, _ *string, places []string) error {
+	m.order = append(m.order, "define "+strings.Join(places, ","))
+
+	return nil
+}
+
 func (m *movingCatalog) PlaceLock(_ context.Context, _ catalog.LockRef, namespace string) (*catalog.Lock, error) {
+	m.order = append(m.order, "place "+namespace)
+
 	if m.placed == "" {
 		return nil, catalog.ErrNotFound
 	}
@@ -75,7 +85,7 @@ func TestAnOldPlaceIsLiftedOnlyOnceEveryNewOneIsLocked(t *testing.T) {
 		want         []string
 		reason       string
 	}{
-		{name: "locked", placed: string(doors.Locked), want: []string{"sales$raw"}, reason: ReasonDeclared},
+		{name: "locked", placed: string(doors.Locked), want: []string{salesRaw}, reason: ReasonDeclared},
 		{name: "still locking", placed: string(doors.Locking), reason: ReasonCatalogUnreachable},
 		{name: "no such warehouse yet", reason: ReasonWarehouseMissing},
 	}
@@ -85,7 +95,7 @@ func TestAnOldPlaceIsLiftedOnlyOnceEveryNewOneIsLocked(t *testing.T) {
 			t.Parallel()
 
 			lock, held := declaredLock(), &movingCatalog{held: heldLock(), placed: tt.placed}
-			lock.Spec.Places = []sjobodv1alpha1.LockedPlace{{Warehouse: "archive", Path: []string{raw}}}
+			lock.Spec.Places = []sjobodv1alpha1.LockedPlace{{Warehouse: "archive", Path: []string{raw}}, {Warehouse: "lab", Path: []string{raw}}}
 
 			differs := lockDifferences(lock, held.held, []catalog.LockHolder{gitHolder("dex~mina")}, func(string) bool { return false }, lockClock)
 			reconciler := &LakehouseLockReconciler{Catalog: held}
@@ -93,6 +103,10 @@ func TestAnOldPlaceIsLiftedOnlyOnceEveryNewOneIsLocked(t *testing.T) {
 			err := reconciler.correct(t.Context(), lockRef(lock.Spec), lock.Spec, differs)
 			if got := reasonOf(err); got != tt.reason {
 				t.Errorf("reports %s (%v), want %s", got, err, tt.reason)
+			}
+
+			if want := []string{"define archive$raw,lab$raw", "place archive$raw", "place lab$raw"}; !slices.Equal(held.order, want) {
+				t.Errorf("asked for %v, want every place defined before any is laid: %v", held.order, want)
 			}
 
 			if !slices.Equal(held.lifted, tt.want) {

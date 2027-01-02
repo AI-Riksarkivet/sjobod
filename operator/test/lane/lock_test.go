@@ -16,6 +16,12 @@ import (
 	"sjobod.dev/operator/internal/controller"
 )
 
+const (
+	// rawPath is the namespace the tests lock, and lockedState what the catalog answers of one where a lock refuses.
+	rawPath     = "raw"
+	lockedState = "locked"
+)
+
 // holder is somebody a lock names, or a lock manager, as the catalog answers them.
 type holder struct {
 	Principal string `json:"principal"`
@@ -60,7 +66,7 @@ func lockOn(project, name, warehouse string) sjobodv1alpha1.LakehouseLockSpec {
 		ProjectRef: sjobodv1alpha1.CatalogProjectReference{ID: project},
 		Name:       name,
 		Managers:   []string{alice},
-		Places:     []sjobodv1alpha1.LockedPlace{{Warehouse: warehouse, Path: []string{"raw"}}},
+		Places:     []sjobodv1alpha1.LockedPlace{{Warehouse: warehouse, Path: []string{rawPath}}},
 		Cleared:    []sjobodv1alpha1.Clearance{{Principal: alice}},
 	}
 }
@@ -112,14 +118,14 @@ func TestAProjectInstalledFromGitInTheWorstOrderIsShutUntilItsLocksStand(t *test
 	conditionOf[sjobodv1alpha1.LakehouseLock](t, pii, controller.ConditionWaiting, metav1.ConditionTrue, controller.ReasonWarehouseMissing)
 	warehouseReady(t, applyWarehouse(t, namespace, "lock-worst-wh", ofProject("lock-worst", warehouse)))
 
-	if places := lockReady(t, pii).Status.Places; len(places) != 1 || places[0].State != "locked" || places[0].Exists == nil || *places[0].Exists {
+	if places := lockReady(t, pii).Status.Places; len(places) != 1 || places[0].State != lockedState || places[0].Exists == nil || *places[0].Exists {
 		t.Errorf("the resource shows places %+v, want raw locked and not there yet", places)
 	}
 
 	changeNamespace(t, warehouse+"$raw", "create")
 	changeNamespace(t, warehouse+"$open", "create")
 
-	for path, token := range map[string]string{"raw": auditorToken, "open": memberToken} {
+	for path, token := range map[string]string{rawPath: auditorToken, "open": memberToken} {
 		if status := declaresATable(t, token, warehouse+"$"+path+"$early"); status != http.StatusForbidden {
 			t.Errorf("a table in %s answered %d while one of the project's locks is missing, want 403", path, status)
 		}
@@ -135,14 +141,14 @@ func TestAProjectInstalledFromGitInTheWorstOrderIsShutUntilItsLocksStand(t *test
 		t.Errorf("the resource says %q, want the clearance that was refused", ready.Message)
 	}
 
-	if places := lockOf(t, project, "secret").Places; len(places) != 1 || places[0].State != "locked" {
+	if places := lockOf(t, project, "secret").Places; len(places) != 1 || places[0].State != lockedState {
 		t.Errorf("the lock lies on %+v after the catalog refused a clearance, want sealed locked", places)
 	}
 
 	changed(t, sealed, func(lock *sjobodv1alpha1.LakehouseLock) { lock.Spec.Cleared = lock.Spec.Cleared[:1] })
 	lockReady(t, sealed)
 
-	for path, want := range map[string]int{"raw": http.StatusForbidden, "open": http.StatusOK} {
+	for path, want := range map[string]int{rawPath: http.StatusForbidden, "open": http.StatusOK} {
 		if status := declaresATable(t, memberToken, warehouse+"$"+path+"$t"); status != want {
 			t.Errorf("an administrator whom no lock lets in was answered %d for a table in %s, want %d", status, path, want)
 		}
@@ -193,7 +199,7 @@ func TestDeletingALockResourceUnlocksNothingAndHandsItToItsManagers(t *testing.T
 	gone[sjobodv1alpha1.LakehouseLock](t, key)
 
 	held := lockOf(t, project, "pii")
-	if len(held.Places) != 1 || held.Places[0].State != "locked" || held.Places[0].ManagedBy != "" || held.Definition.ManagedBy != "" {
+	if len(held.Places) != 1 || held.Places[0].State != lockedState || held.Places[0].ManagedBy != "" || held.Definition.ManagedBy != "" {
 		t.Errorf("the catalog holds %+v, want the lock on raw, no longer git's", held)
 	}
 
@@ -282,4 +288,36 @@ func TestAProjectsResourceTakesNoNameOffTheLocksItWaitsFor(t *testing.T) {
 
 	edit(t, key, func(spec *sjobodv1alpha1.LakehouseProjectSpec) { spec.ExpectsLocks = []string{"kept", "added"} })
 	conditionOf[sjobodv1alpha1.LakehouseProject](t, key, controller.ConditionReady, metav1.ConditionTrue, controller.ReasonDeclared)
+}
+
+func TestAProjectOpensOnlyOnceItsLockLiesOnEveryPlaceGitNames(t *testing.T) {
+	t.Parallel()
+
+	const project, first, second = "lane-lock-places", "lane-lock-places-first", "lane-lock-places-second"
+
+	apply(t, namespace, "lock-places", sjobodv1alpha1.LakehouseProjectSpec{
+		ID: project, Admins: []string{alice, bob}, ExpectsLocks: []string{"pii"},
+	})
+	warehouseReady(t, applyWarehouse(t, namespace, "lock-places-first", ofProject("lock-places", first)))
+	changeNamespace(t, first+"$open", "create")
+
+	spec := lockOn(project, "pii", first)
+	spec.Places = append(spec.Places, sjobodv1alpha1.LockedPlace{Warehouse: second, Path: []string{rawPath}})
+	key := applyLock(t, locksHome, "places", spec)
+	conditionOf[sjobodv1alpha1.LakehouseLock](t, key, controller.ConditionWaiting, metav1.ConditionTrue, controller.ReasonWarehouseMissing)
+
+	if places := lockOf(t, project, "pii").Places; len(places) != 1 || places[0].ID != first+"$raw" || places[0].State != lockedState {
+		t.Errorf("the lock lies on %+v, want the place whose warehouse stands", places)
+	}
+
+	if status := declaresATable(t, memberToken, first+"$open$early"); status != http.StatusForbidden {
+		t.Errorf("a table answered %d while the lock lies on one of its two places, want 403", status)
+	}
+
+	warehouseReady(t, applyWarehouse(t, namespace, "lock-places-second", ofProject("lock-places", second)))
+	lockReady(t, key)
+
+	if status := declaresATable(t, memberToken, first+"$open$t"); status != http.StatusOK {
+		t.Errorf("a table answered %d once the lock lies on both places, want 200", status)
+	}
 }

@@ -29,7 +29,9 @@ cannot declare a grant on a namespace or to a person.
    - A resource naming an id outside its namespace's list, or an id another resource holds, reports `Conflict`, and no catalog door is
      called for it.
    - A role or a grant is confined through the project or warehouse it references, and the list is read again at each reconcile.
-   - A resource whose id left its namespace's list changes nothing more, and releases the object when it is deleted.
+   - A resource whose id left its namespace's list changes nothing more, and a deleted one goes without releasing, deleting or
+     revoking anything: its finalizer and its status are no evidence, since whoever writes in that namespace may have set them by
+     hand. What it declared stays as it is and stays git's, until a namespace that is listed for it declares it again.
 6. **An object that already exists is adopted only on request** (`adopt: true`). Otherwise the resource reports `Conflict` and changes
    nothing.
 7. **A declared object is `managed_by: git`**, and its doors refuse a change to what git declares of it.
@@ -68,6 +70,11 @@ cannot declare a grant on a namespace or to a person.
     that may not go stays, the rest of the project is made, and the resource is not `Ready`.
 19. **A refused account leaves no place of a lock open.** The catalog's refusal of a manager, a clearance or an upkeep account is
     reported once the places are laid, and no old place is lifted while one stands.
+20. **A lock resource outside `lockNamespaces` changes nothing**, and a deleted one goes without releasing its lock. Its finalizer and
+    its status are no evidence, since whoever writes in that namespace may have set them by hand. The lock stays git's until a listed
+    namespace declares it, or `operator.declaresLocks` is turned off.
+21. **The definition of a lock names all its places**, and is sent before any is laid. A project that expects the lock opens only once
+    it lies on each of them, also where the warehouse of one lands later.
 
 ## Consequences
 

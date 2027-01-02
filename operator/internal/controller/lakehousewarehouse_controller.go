@@ -64,16 +64,19 @@ func (r *LakehouseWarehouseReconciler) Reconcile(ctx context.Context, req ctrl.R
 
 	id := warehouse.Spec.ID
 
+	// Check this before anything else: the catalog cannot tell one namespace's request from another's.
+	if !r.Scope.warehouse(warehouse.Namespace, id) {
+		return r.declarations().outside(ctx, &warehouse, warehouseObject(id), WarehouseFinalizer)
+	}
+
 	others, err := r.declaring(ctx, id)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
 
-	// Check this before any door is called: the catalog cannot tell one namespace's request from another's.
-	allowed := r.Scope.warehouse(warehouse.Namespace, id)
 	others = inScope(&warehouse, others, func(namespace string) bool { return r.Scope.warehouse(namespace, id) })
 
-	if holder := holderOf(&warehouse, others, WarehouseFinalizer); allowed && holder != nil {
+	if holder := holderOf(&warehouse, others, WarehouseFinalizer); holder != nil {
 		return r.declarations().yield(ctx, &warehouse, holder, warehouseObject(id), WarehouseFinalizer)
 	}
 
@@ -83,13 +86,7 @@ func (r *LakehouseWarehouseReconciler) Reconcile(ctx context.Context, req ctrl.R
 		if waiting, err := r.declarations().dependentsRemain(ctx, &warehouse); err != nil || waiting {
 			return ctrl.Result{RequeueAfter: r.declarations().next()}, err
 		}
-	}
 
-	if !allowed {
-		return r.declarations().outside(ctx, &warehouse, others, r.ending(&warehouse))
-	}
-
-	if !warehouse.DeletionTimestamp.IsZero() {
 		return r.declarations().finish(ctx, &warehouse, others, successorOf(&warehouse), r.ending(&warehouse))
 	}
 

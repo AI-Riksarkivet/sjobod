@@ -11,7 +11,7 @@ import (
 func TestANameIsTakenOffTheExpectedLocksOnlyFromANamespaceThatMayDeclareThem(t *testing.T) {
 	t.Parallel()
 
-	locks := LockScope{"locks": {acme}}
+	locks := LockScope{listedForLocks: {acme}}
 
 	tests := []struct {
 		name, namespace string
@@ -19,10 +19,10 @@ func TestANameIsTakenOffTheExpectedLocksOnlyFromANamespaceThatMayDeclareThem(t *
 		wantSent        []string
 		wantKept        []string
 	}{
-		{name: "a namespace that may", namespace: "locks", declared: []string{pii}, wantSent: []string{pii}},
-		{name: "one that may not", namespace: "others", declared: []string{pii}, wantKept: []string{secret}},
-		{name: "one that may not, adding too", namespace: "others", declared: []string{raw}, wantSent: []string{pii, raw, secret}, wantKept: []string{pii, secret}},
-		{name: "one that may not, adding alone", namespace: "others", declared: []string{pii, raw, secret}, wantSent: []string{pii, raw, secret}},
+		{name: "a namespace that may", namespace: listedForLocks, declared: []string{pii}, wantSent: []string{pii}},
+		{name: "one that may not", namespace: unlisted, declared: []string{pii}, wantKept: []string{secret}},
+		{name: "one that may not, adding too", namespace: unlisted, declared: []string{raw}, wantSent: []string{pii, raw, secret}, wantKept: []string{pii, secret}},
+		{name: "one that may not, adding alone", namespace: unlisted, declared: []string{pii, raw, secret}, wantSent: []string{pii, raw, secret}},
 	}
 
 	for _, tt := range tests {

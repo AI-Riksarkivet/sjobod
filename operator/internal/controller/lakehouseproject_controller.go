@@ -73,16 +73,19 @@ func (r *LakehouseProjectReconciler) Reconcile(ctx context.Context, req ctrl.Req
 
 	id := project.Spec.ID
 
+	// Check this before anything else: the catalog cannot tell one namespace's request from another's.
+	if !r.Scope.project(project.Namespace, id) {
+		return r.declarations().outside(ctx, &project, projectObject(id), ProjectFinalizer)
+	}
+
 	others, err := r.declaring(ctx, id)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
 
-	// Check this before any door is called: the catalog cannot tell one namespace's request from another's.
-	allowed := r.Scope.project(project.Namespace, id)
 	others = inScope(&project, others, func(namespace string) bool { return r.Scope.project(namespace, id) })
 
-	if holder := holderOf(&project, others, ProjectFinalizer); allowed && holder != nil {
+	if holder := holderOf(&project, others, ProjectFinalizer); holder != nil {
 		return r.declarations().yield(ctx, &project, holder, projectObject(id), ProjectFinalizer)
 	}
 
@@ -91,15 +94,7 @@ func (r *LakehouseProjectReconciler) Reconcile(ctx context.Context, req ctrl.Req
 			return ctrl.Result{RequeueAfter: r.declarations().next()}, err
 		}
 
-		if !allowed {
-			return r.declarations().outside(ctx, &project, others, r.ending(&project))
-		}
-
 		return r.declarations().finish(ctx, &project, others, inItsNamespace(&project), r.ending(&project))
-	}
-
-	if !allowed {
-		return r.declarations().outside(ctx, &project, others, r.ending(&project))
 	}
 
 	if err := r.declarations().hold(ctx, &project, ProjectFinalizer); err != nil {

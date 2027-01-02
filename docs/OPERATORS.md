@@ -265,6 +265,14 @@ stood. A grant to a pipeline's ServiceAccount is a `LakehouseGrant` (`target: {w
 `relation: writer`, `principal: kubernetes~system:serviceaccount:<namespace>:<name>`). `make k3s-tenants` applies the
 development estate's own files under `deploy/tenants/`.
 
+**Before an id leaves `watchNamespaces`, delete its resources.** Deleting one whose id is no longer listed releases, deletes and
+revokes nothing, whatever its `deletionPolicy`: the project, warehouse or role stays as it is and stays git's, so its doors go on
+refusing everybody else, and a grant goes on holding. A role goes by its project, and a grant by its project and its warehouse. So
+delete the resources first and wait until they are gone, then take the id or the namespace off the list. Where it is too late, declare
+the same again from a namespace that is listed for it, which takes it over without `adopt`, and delete that resource if it is to end.
+A namespace that is taken off whole is not read any more, so a resource deleted there stays on its `sjobod.dev/...` finalizer
+until the namespace is listed again, with empty lists if it may declare nothing.
+
 **`managed_by: git` and the lock.** Each declared project, warehouse and role carries `managed_by: git` on its record. A
 door asked to change what git declares of it answers 403 code 15 naming the declaration, audited as a denial with reason
 `managed_by_git`:
@@ -1329,15 +1337,17 @@ the operator, not the author. So:
 - `managers` is as strong as `cleared`: a lock manager lets in whom they like, at the lock's doors.
 
 **The order of installing does not matter.** A new project with `expectsLocks` refuses everybody its rows until each of
-those locks lies on every namespace its resource names, whichever resource lands first. A project without it is open until its lock is placed.
+those locks lies on every one of its `places`, whichever resource lands first and also where a place's warehouse lands last.
+A project without it is open until its lock is placed.
 For a project that is in use, apply the lock first and name it in `expectsLocks` once it is `Ready`, or its pipelines stop until then.
 
 **What the operator does with a change.** It judges the whole resource before it calls the catalog, and one that is wrong
-changes nothing. Then it goes in this order: the lock, whoever is no longer let in, the managers, whoever is let in now, the new
-places, and last the old places, once the lock refuses at every new one. An account the catalog refuses, one of an unknown issuer
-for example, does not stop it: the others are named and the places are laid, and the resource then reports every refusal. Until
-that is corrected no old place is lifted, and after a refused manager none is dismissed. A project without any lock manager gets no
-lock placed, so there a refused manager leaves the places open, unless the project names the lock in `expectsLocks`.
+changes nothing. Then it goes in this order: the lock with the names of all its places, whoever is no longer let in, the managers,
+whoever is let in now, the new places, and last the old places, once the lock refuses at every new one. An account the catalog
+refuses, one of an unknown issuer for example, does not stop it: the others are named and the places are laid, and the resource
+then reports every refusal. Until that is corrected no old place is lifted, and after a refused manager none is dismissed. A project
+without any lock manager gets no lock placed, so there a refused manager leaves the places open, unless the project names the lock
+in `expectsLocks`.
 
 - Managers belong to the project. The project has those of all its `LakehouseLock` resources together, and the operator removes one
   only when none of them names it.
@@ -1347,6 +1357,13 @@ lock placed, so there a refused manager leaves the places open, unless the proje
 - **Deleting the resource unlocks nothing**, and neither does removing the operator. The lock, its managers and its clearances
   stay, and the lock managers change them at the doors from then on. To unlock a place, take it out of `places` while another one
   remains, or delete the resource and let a lock manager lift it.
+- **Taking a namespace off `lockNamespaces` releases nothing.** For a resource in a namespace that is not listed the operator
+  changes nothing, in the catalog or on another resource. If it is deleted, its lock stays git's: no lock manager can lift it
+  or change what git gave. The resource itself goes, or waits on its finalizer where `watchNamespaces` does not list the
+  namespace either. So delete the resource first, wait until it is gone, and take the namespace off the list after that. Where
+  it is too late, declare the lock again from a listed namespace, which takes it over without `adopt`, and delete that
+  resource if the lock is to go to its managers. Setting `operator.declaresLocks` to `false` releases it too, with every other
+  lock of git's.
 
 | Status | Meaning |
 |---|---|

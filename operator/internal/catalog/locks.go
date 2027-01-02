@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"time"
 
+	"k8s.io/utils/ptr"
+
 	"sjobod.dev/operator/internal/catalog/doors"
 )
 
@@ -25,6 +27,8 @@ type Lock struct {
 	// Git says that git declares the lock. Each holder and place says so for itself.
 	Git             bool
 	Cleared, Upkeep []LockHolder
+	// Declared are the places git's definition names, whether the lock lies there yet or not.
+	Declared []string
 	// Places are the namespaces the lock lies on. The tables and files it also covers are left out, since git declares none.
 	Places []LockPlace
 }
@@ -73,14 +77,15 @@ func (c *Client) ReadLock(ctx context.Context, ref LockRef) (*Lock, error) {
 		read.ApplicationproblemJSONDefault)
 }
 
-// DefineLock defines the lock as git's, or makes the one that stands git's with description. It is ErrNotFound where
-// there is no such project. The catalog refuses a name that an ordinary label has.
-func (c *Client) DefineLock(ctx context.Context, ref LockRef, description *string) error {
+// DefineLock defines the lock as git's, or makes the one that stands git's, with description and every namespace it is to
+// lie on. It lays none of them, and replaces those named before. It is ErrNotFound where there is no such project. The
+// catalog refuses a name that an ordinary label has.
+func (c *Client) DefineLock(ctx context.Context, ref LockRef, description *string, places []string) error {
 	defined, err := c.api.DefineLabelWithResponse(ctx, ref.Project,
 		&doors.DefineLabelParams{},
 		doors.LabelDefinitionRequest{
 			Name: ref.Name, Description: description, Locked: new(true), Kind: doors.Marker,
-			Scope: []doors.LabelScope{doors.LabelScopeNamespace, doors.LabelScopeTable},
+			Scope: []doors.LabelScope{doors.LabelScopeNamespace, doors.LabelScopeTable}, Places: &places,
 		})
 	if err != nil {
 		return fmt.Errorf("defining lock %q of project %q: %w", ref.Name, ref.Project, err)
@@ -229,6 +234,7 @@ func lockAnswered(answered *doors.Lock, answer *http.Response, problems ...*door
 	lock := &Lock{
 		Description: answered.Definition.Description,
 		Git:         answered.Definition.ManagedBy != nil,
+		Declared:    ptr.Deref(answered.Definition.Places, nil),
 		Upkeep:      holders(answered.Upkeep),
 		Cleared:     make([]LockHolder, 0, len(answered.Cleared)),
 		Places:      make([]LockPlace, 0, len(answered.Places)),

@@ -19,6 +19,13 @@ const (
 	pii    = "pii"
 	raw    = "raw"
 	secret = "secret"
+	sales  = "sales"
+
+	salesRaw = "sales$raw"
+
+	// listedForLocks is a namespace the tests list in lockNamespaces, and unlisted one they do not.
+	listedForLocks = "locks"
+	unlisted       = "others"
 )
 
 // declaredLock is a lock as its resource declares it; the cases change one thing each.
@@ -43,10 +50,11 @@ func gitHolder(principal string) catalog.LockHolder {
 // heldLock is what the catalog holds of declaredLock once it is made.
 func heldLock() *catalog.Lock {
 	return &catalog.Lock{
-		Git:     true,
-		Cleared: []catalog.LockHolder{gitHolder("dex~rita")},
-		Upkeep:  []catalog.LockHolder{gitHolder("kubernetes~system:serviceaccount:jobs:tender")},
-		Places:  []catalog.LockPlace{{Namespace: "sales$raw", Git: true, State: string(doors.Locked)}},
+		Git:      true,
+		Declared: []string{salesRaw},
+		Cleared:  []catalog.LockHolder{gitHolder("dex~rita")},
+		Upkeep:   []catalog.LockHolder{gitHolder("kubernetes~system:serviceaccount:jobs:tender")},
+		Places:   []catalog.LockPlace{{Namespace: salesRaw, Git: true, State: string(doors.Locked)}},
 	}
 }
 
@@ -105,6 +113,13 @@ func TestLockDifferences(t *testing.T) {
 				held.Places = append(held.Places, catalog.LockPlace{Namespace: "sales$old", Git: true, State: string(doors.Locked)})
 			},
 			want: "places not locked: sales$raw; places git does not declare: sales$old",
+		},
+		{
+			name: "a definition that names other places",
+			change: func(_ *sjobodv1alpha1.LakehouseLock, held *catalog.Lock) {
+				held.Declared = []string{salesRaw, "sales$old"}
+			},
+			want: "the lock was not defined as declared",
 		},
 		{
 			name: "a manager this resource appointed and no longer names",
@@ -179,7 +194,7 @@ func TestMisdeclared(t *testing.T) {
 			change: func(spec *sjobodv1alpha1.LakehouseLockSpec) {
 				spec.Places = append(spec.Places, spec.Places[0])
 			},
-			want: `"sales$raw" is named twice`,
+			want: salesRaw + `" is named twice`,
 		},
 		{
 			name:   "a name no namespace can have",

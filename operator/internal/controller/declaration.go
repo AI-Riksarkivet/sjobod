@@ -154,17 +154,14 @@ func inScope(resource client.Object, others []client.Object, allowed func(namesp
 	})
 }
 
-// outside handles a resource whose namespace may not declare its object: it reports Conflict and calls no door. One
-// that held the object before its namespace's list was narrowed releases it once deleted, whatever its deletion policy,
-// unless a resource inside the list declares it.
-func (d declarations) outside(ctx context.Context, resource declaring, others []client.Object, e ending) (ctrl.Result, error) {
+// outside handles a resource whose namespace may not declare object: it calls no door, reports Conflict, and lets a
+// deleted one go. Its finalizer and its status prove nothing, since whoever writes in that namespace can set both by hand.
+func (d declarations) outside(ctx context.Context, resource declaring, object, finalizer string) (ctrl.Result, error) {
 	if !resource.GetDeletionTimestamp().IsZero() {
-		e.deleting = false
-
-		return d.finish(ctx, resource, others, func(client.Object) bool { return true }, e)
+		return ctrl.Result{}, d.letGo(ctx, resource, finalizer)
 	}
 
-	message := outOfScope(resource.GetNamespace(), e.object, d.scopedBy)
+	message := outOfScope(resource.GetNamespace(), object, d.scopedBy)
 
 	return ctrl.Result{RequeueAfter: d.next()}, d.writeStatus(ctx, resource, func(status *sjobodv1alpha1.DeclarationStatus) {
 		conflict(status, resource.GetGeneration(), ReasonNotAllowed, message)
@@ -375,7 +372,7 @@ func (d declarations) finish(
 	switch err := e.end(ctx); {
 	case errors.Is(err, errNotHeld):
 		d.events.Eventf(resource, nil, corev1.EventTypeNormal, "LeftAsItStands", "Release",
-			"%s is not the one this resource declares, so its deletion leaves it as it stands", e.object)
+			"%s is not one this resource holds, so its deletion leaves it as it stands", e.object)
 	case errors.Is(err, errNothingToEnd):
 	case errors.Is(err, errCannotExist):
 		d.events.Eventf(resource, nil, corev1.EventTypeNormal, "LeftAsItStands", "Release",
@@ -796,8 +793,8 @@ func setWaiting(status *sjobodv1alpha1.DeclarationStatus, generation int64, reas
 }
 
 // heldProject is the id of the project the project resource ref of namespace declares, or errNotHeld where that resource
-// is missing or does not hold its id. A project resource outlives the resources naming it and its id is fixed, so this
-// is the project their objects were made in.
+// is missing, does not hold its id or may not declare it. A project resource its namespace may declare outlives the
+// resources naming it, and its id is fixed, so this is the project their objects were made in.
 func (d declarations) heldProject(ctx context.Context, namespace string, ref sjobodv1alpha1.ProjectReference) (string, error) {
 	var project sjobodv1alpha1.LakehouseProject
 
@@ -810,12 +807,17 @@ func (d declarations) heldProject(ctx context.Context, namespace string, ref sjo
 		return "", fmt.Errorf("reading the project resource %s: %w", key, err)
 	}
 
+	if !d.allowed(&project) {
+		return "", errNotHeld
+	}
+
 	var declaring sjobodv1alpha1.LakehouseProjectList
 	if err := d.client.List(ctx, &declaring, client.MatchingFields{idField: project.Spec.ID}); err != nil {
 		return "", fmt.Errorf("listing the resources that declare project %q: %w", project.Spec.ID, err)
 	}
 
-	if holderOf(&project, objects(declaring.Items), ProjectFinalizer) != nil {
+	others := inScope(&project, objects(declaring.Items), func(other string) bool { return d.scope.project(other, project.Spec.ID) })
+	if holderOf(&project, others, ProjectFinalizer) != nil {
 		return "", errNotHeld
 	}
 

@@ -855,6 +855,7 @@ type LabelDefinition struct {
 	Locked        bool                      `json:"locked"`
 	ManagedBy     *LabelDefinitionManagedBy `json:"managed_by"`
 	Name          string                    `json:"name"`
+	Places        *[]string                 `json:"places"`
 	Project       string                    `json:"project"`
 	Scope         []LabelScope              `json:"scope"`
 	Uuid          string                    `json:"uuid"`
@@ -873,6 +874,7 @@ type LabelDefinitionRequest struct {
 	Kind          LabelKind    `json:"kind"`
 	Locked        *bool        `json:"locked,omitempty"`
 	Name          string       `json:"name"`
+	Places        *[]string    `json:"places"`
 	RenamedFrom   *string      `json:"renamed_from"`
 	Scope         []LabelScope `json:"scope"`
 }
@@ -2423,6 +2425,11 @@ type ClientInterface interface {
 	// With `locked`, define or change a lock instead, which requires `can_define_lock` on the project, or `can_update` on the
 	// lock that stands. The project's admin holds neither. It lies nowhere until it is placed.
 	//
+	// `places` is for the identity that applies git's declaration (`can_declare_locks` on the estate): every namespace the lock is
+	// to lie on, in place of those it named before. It places nothing. A project that expects the lock waits until it lies on each
+	// of them. Neither the namespace nor its warehouse need be there yet. Refused with 400 from anybody else, for a label and
+	// for a whole warehouse, and with 404 for a namespace in another project's warehouse.
+	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with POST /management/v1/projects/{id}/labels/define (the `DefineLabel` operationId).
@@ -2442,6 +2449,11 @@ type ClientInterface interface {
 	//
 	// With `locked`, define or change a lock instead, which requires `can_define_lock` on the project, or `can_update` on the
 	// lock that stands. The project's admin holds neither. It lies nowhere until it is placed.
+	//
+	// `places` is for the identity that applies git's declaration (`can_declare_locks` on the estate): every namespace the lock is
+	// to lie on, in place of those it named before. It places nothing. A project that expects the lock waits until it lies on each
+	// of them. Neither the namespace nor its warehouse need be there yet. Refused with 400 from anybody else, for a label and
+	// for a whole warehouse, and with 404 for a namespace in another project's warehouse.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -2494,8 +2506,10 @@ type ClientInterface interface {
 	//
 	// A name that is added and whose lock does not stand yet stops the project until it does: nobody reads or writes a row,
 	// gets a credential for files or makes a table, the cleared and the estate's admin included, and no table ends. So in a
-	// project that is in use, place the lock first. A lock stands when it is defined, lies settled on a namespace or a table,
-	// and the project has a lock manager. Names, settings, grants and the locks themselves can be changed meanwhile.
+	// project that is in use, place the lock first. A lock stands when it is defined, the project has a lock manager, and it
+	// lies settled on a namespace or a table, and on every namespace that git's definition names. A lock made by hand names
+	// none, so its first place counts: place it everywhere before you name it here. Names, settings, grants and the locks
+	// themselves can be changed meanwhile.
 	//
 	// The project stops waiting as soon as all of them stand, or the missing names are taken off. It does not wait again when
 	// a lock stops standing later.
@@ -2506,8 +2520,8 @@ type ClientInterface interface {
 	//
 	// Refused with 400 for more than 20 names, a name given twice or one that cannot name a label; with 404 when the project
 	// does not exist; and with 409 (code 14) when the project would wait while a table of it is in a chain of more than 8
-	// shallow clones, or in one that leads back to itself. A request that stops before its answer is finished within a minute,
-	// and until then rows may still be read.
+	// shallow clones, or in one that leads back to itself, or while the catalog finishes the end of a table of it, which takes a
+	// minute at most. A request that stops before its answer is finished within a minute, and until then rows may still be read.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -2520,8 +2534,10 @@ type ClientInterface interface {
 	//
 	// A name that is added and whose lock does not stand yet stops the project until it does: nobody reads or writes a row,
 	// gets a credential for files or makes a table, the cleared and the estate's admin included, and no table ends. So in a
-	// project that is in use, place the lock first. A lock stands when it is defined, lies settled on a namespace or a table,
-	// and the project has a lock manager. Names, settings, grants and the locks themselves can be changed meanwhile.
+	// project that is in use, place the lock first. A lock stands when it is defined, the project has a lock manager, and it
+	// lies settled on a namespace or a table, and on every namespace that git's definition names. A lock made by hand names
+	// none, so its first place counts: place it everywhere before you name it here. Names, settings, grants and the locks
+	// themselves can be changed meanwhile.
 	//
 	// The project stops waiting as soon as all of them stand, or the missing names are taken off. It does not wait again when
 	// a lock stops standing later.
@@ -2532,8 +2548,8 @@ type ClientInterface interface {
 	//
 	// Refused with 400 for more than 20 names, a name given twice or one that cannot name a label; with 404 when the project
 	// does not exist; and with 409 (code 14) when the project would wait while a table of it is in a chain of more than 8
-	// shallow clones, or in one that leads back to itself. A request that stops before its answer is finished within a minute,
-	// and until then rows may still be read.
+	// shallow clones, or in one that leads back to itself, or while the catalog finishes the end of a table of it, which takes a
+	// minute at most. A request that stops before its answer is finished within a minute, and until then rows may still be read.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -2725,10 +2741,11 @@ type ClientInterface interface {
 	// is under the lock once it is made, and `exists` says of each namespace whether it is there.
 	//
 	// Refused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)
-	// while the lock is being lifted from there, while the table's registration is unfinished, when the project has no lock
-	// manager, who alone could lift it, or when a table of the project is in a chain of more than 8 shallow clones, or in one
-	// that leads back to itself, where a lock could miss a clone. Refused with 409 too while the table, or a table into or out of
-	// the namespace, is being moved. The lock then holds all the same, and the catalog finishes the request after the move.
+	// while the lock is being lifted from there, while the table's registration is unfinished, while the catalog finishes the
+	// end of a table of the project, when the project has no lock manager, who alone could lift it, or when a table of the
+	// project is in a chain of more than 8 shallow clones, or in one that leads back to itself, where a lock could miss a clone.
+	// Refused with 409 too while the table, or a table into or out of the namespace, is being moved. The lock then
+	// holds all the same, and the catalog finishes the request after the move.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -2747,10 +2764,11 @@ type ClientInterface interface {
 	// is under the lock once it is made, and `exists` says of each namespace whether it is there.
 	//
 	// Refused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)
-	// while the lock is being lifted from there, while the table's registration is unfinished, when the project has no lock
-	// manager, who alone could lift it, or when a table of the project is in a chain of more than 8 shallow clones, or in one
-	// that leads back to itself, where a lock could miss a clone. Refused with 409 too while the table, or a table into or out of
-	// the namespace, is being moved. The lock then holds all the same, and the catalog finishes the request after the move.
+	// while the lock is being lifted from there, while the table's registration is unfinished, while the catalog finishes the
+	// end of a table of the project, when the project has no lock manager, who alone could lift it, or when a table of the
+	// project is in a chain of more than 8 shallow clones, or in one that leads back to itself, where a lock could miss a clone.
+	// Refused with 409 too while the table, or a table into or out of the namespace, is being moved. The lock then
+	// holds all the same, and the catalog finishes the request after the move.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -2763,7 +2781,8 @@ type ClientInterface interface {
 	//
 	// The lock, its places, whom it lets in and its upkeep accounts can then be changed at the lock endpoints, and so can the
 	// named managers of the project. Any other manager stays git's. What is not finished is finished as it was asked for.
-	// Whatever git does not declare stays as it is, so a request can be repeated.
+	// Whatever git does not declare stays as it is, so a request can be repeated. The namespaces that git's definition named in
+	// `places` are forgotten, so a project that waited for one of them alone stops waiting.
 	//
 	// Requires `can_declare_locks` on the estate. Refused with 404 when the project has no such lock, and with 409 (code 14)
 	// while a named manager is still being appointed, which takes a minute at most.
@@ -2779,7 +2798,8 @@ type ClientInterface interface {
 	//
 	// The lock, its places, whom it lets in and its upkeep accounts can then be changed at the lock endpoints, and so can the
 	// named managers of the project. Any other manager stays git's. What is not finished is finished as it was asked for.
-	// Whatever git does not declare stays as it is, so a request can be repeated.
+	// Whatever git does not declare stays as it is, so a request can be repeated. The namespaces that git's definition named in
+	// `places` are forgotten, so a project that waited for one of them alone stops waiting.
 	//
 	// Requires `can_declare_locks` on the estate. Refused with 404 when the project has no such lock, and with 409 (code 14)
 	// while a named manager is still being appointed, which takes a minute at most.
@@ -3810,6 +3830,11 @@ func (c *Client) RevokeProjectAccess(ctx context.Context, id string, params *Rev
 // With `locked`, define or change a lock instead, which requires `can_define_lock` on the project, or `can_update` on the
 // lock that stands. The project's admin holds neither. It lies nowhere until it is placed.
 //
+// `places` is for the identity that applies git's declaration (`can_declare_locks` on the estate): every namespace the lock is
+// to lie on, in place of those it named before. It places nothing. A project that expects the lock waits until it lies on each
+// of them. Neither the namespace nor its warehouse need be there yet. Refused with 400 from anybody else, for a label and
+// for a whole warehouse, and with 404 for a namespace in another project's warehouse.
+//
 // Takes any type of body and a specified content type.
 //
 // Corresponds with POST /management/v1/projects/{id}/labels/define (the `DefineLabel` operationId).
@@ -3839,6 +3864,11 @@ func (c *Client) DefineLabelWithBody(ctx context.Context, id string, params *Def
 //
 // With `locked`, define or change a lock instead, which requires `can_define_lock` on the project, or `can_update` on the
 // lock that stands. The project's admin holds neither. It lies nowhere until it is placed.
+//
+// `places` is for the identity that applies git's declaration (`can_declare_locks` on the estate): every namespace the lock is
+// to lie on, in place of those it named before. It places nothing. A project that expects the lock waits until it lies on each
+// of them. Neither the namespace nor its warehouse need be there yet. Refused with 400 from anybody else, for a label and
+// for a whole warehouse, and with 404 for a namespace in another project's warehouse.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -3921,8 +3951,10 @@ func (c *Client) GetProject(ctx context.Context, projectId string, params *GetPr
 //
 // A name that is added and whose lock does not stand yet stops the project until it does: nobody reads or writes a row,
 // gets a credential for files or makes a table, the cleared and the estate's admin included, and no table ends. So in a
-// project that is in use, place the lock first. A lock stands when it is defined, lies settled on a namespace or a table,
-// and the project has a lock manager. Names, settings, grants and the locks themselves can be changed meanwhile.
+// project that is in use, place the lock first. A lock stands when it is defined, the project has a lock manager, and it
+// lies settled on a namespace or a table, and on every namespace that git's definition names. A lock made by hand names
+// none, so its first place counts: place it everywhere before you name it here. Names, settings, grants and the locks
+// themselves can be changed meanwhile.
 //
 // The project stops waiting as soon as all of them stand, or the missing names are taken off. It does not wait again when
 // a lock stops standing later.
@@ -3933,8 +3965,8 @@ func (c *Client) GetProject(ctx context.Context, projectId string, params *GetPr
 //
 // Refused with 400 for more than 20 names, a name given twice or one that cannot name a label; with 404 when the project
 // does not exist; and with 409 (code 14) when the project would wait while a table of it is in a chain of more than 8
-// shallow clones, or in one that leads back to itself. A request that stops before its answer is finished within a minute,
-// and until then rows may still be read.
+// shallow clones, or in one that leads back to itself, or while the catalog finishes the end of a table of it, which takes a
+// minute at most. A request that stops before its answer is finished within a minute, and until then rows may still be read.
 //
 // Takes any type of body and a specified content type.
 //
@@ -3957,8 +3989,10 @@ func (c *Client) ExpectLocksWithBody(ctx context.Context, projectId string, para
 //
 // A name that is added and whose lock does not stand yet stops the project until it does: nobody reads or writes a row,
 // gets a credential for files or makes a table, the cleared and the estate's admin included, and no table ends. So in a
-// project that is in use, place the lock first. A lock stands when it is defined, lies settled on a namespace or a table,
-// and the project has a lock manager. Names, settings, grants and the locks themselves can be changed meanwhile.
+// project that is in use, place the lock first. A lock stands when it is defined, the project has a lock manager, and it
+// lies settled on a namespace or a table, and on every namespace that git's definition names. A lock made by hand names
+// none, so its first place counts: place it everywhere before you name it here. Names, settings, grants and the locks
+// themselves can be changed meanwhile.
 //
 // The project stops waiting as soon as all of them stand, or the missing names are taken off. It does not wait again when
 // a lock stops standing later.
@@ -3969,8 +4003,8 @@ func (c *Client) ExpectLocksWithBody(ctx context.Context, projectId string, para
 //
 // Refused with 400 for more than 20 names, a name given twice or one that cannot name a label; with 404 when the project
 // does not exist; and with 409 (code 14) when the project would wait while a table of it is in a chain of more than 8
-// shallow clones, or in one that leads back to itself. A request that stops before its answer is finished within a minute,
-// and until then rows may still be read.
+// shallow clones, or in one that leads back to itself, or while the catalog finishes the end of a table of it, which takes a
+// minute at most. A request that stops before its answer is finished within a minute, and until then rows may still be read.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -4292,10 +4326,11 @@ func (c *Client) LiftLock(ctx context.Context, projectId string, name string, pa
 // is under the lock once it is made, and `exists` says of each namespace whether it is there.
 //
 // Refused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)
-// while the lock is being lifted from there, while the table's registration is unfinished, when the project has no lock
-// manager, who alone could lift it, or when a table of the project is in a chain of more than 8 shallow clones, or in one
-// that leads back to itself, where a lock could miss a clone. Refused with 409 too while the table, or a table into or out of
-// the namespace, is being moved. The lock then holds all the same, and the catalog finishes the request after the move.
+// while the lock is being lifted from there, while the table's registration is unfinished, while the catalog finishes the
+// end of a table of the project, when the project has no lock manager, who alone could lift it, or when a table of the
+// project is in a chain of more than 8 shallow clones, or in one that leads back to itself, where a lock could miss a clone.
+// Refused with 409 too while the table, or a table into or out of the namespace, is being moved. The lock then
+// holds all the same, and the catalog finishes the request after the move.
 //
 // Takes any type of body and a specified content type.
 //
@@ -4324,10 +4359,11 @@ func (c *Client) PlaceLockWithBody(ctx context.Context, projectId string, name s
 // is under the lock once it is made, and `exists` says of each namespace whether it is there.
 //
 // Refused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)
-// while the lock is being lifted from there, while the table's registration is unfinished, when the project has no lock
-// manager, who alone could lift it, or when a table of the project is in a chain of more than 8 shallow clones, or in one
-// that leads back to itself, where a lock could miss a clone. Refused with 409 too while the table, or a table into or out of
-// the namespace, is being moved. The lock then holds all the same, and the catalog finishes the request after the move.
+// while the lock is being lifted from there, while the table's registration is unfinished, while the catalog finishes the
+// end of a table of the project, when the project has no lock manager, who alone could lift it, or when a table of the
+// project is in a chain of more than 8 shallow clones, or in one that leads back to itself, where a lock could miss a clone.
+// Refused with 409 too while the table, or a table into or out of the namespace, is being moved. The lock then
+// holds all the same, and the catalog finishes the request after the move.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -4350,7 +4386,8 @@ func (c *Client) PlaceLock(ctx context.Context, projectId string, name string, p
 //
 // The lock, its places, whom it lets in and its upkeep accounts can then be changed at the lock endpoints, and so can the
 // named managers of the project. Any other manager stays git's. What is not finished is finished as it was asked for.
-// Whatever git does not declare stays as it is, so a request can be repeated.
+// Whatever git does not declare stays as it is, so a request can be repeated. The namespaces that git's definition named in
+// `places` are forgotten, so a project that waited for one of them alone stops waiting.
 //
 // Requires `can_declare_locks` on the estate. Refused with 404 when the project has no such lock, and with 409 (code 14)
 // while a named manager is still being appointed, which takes a minute at most.
@@ -4376,7 +4413,8 @@ func (c *Client) ReleaseLockWithBody(ctx context.Context, projectId string, name
 //
 // The lock, its places, whom it lets in and its upkeep accounts can then be changed at the lock endpoints, and so can the
 // named managers of the project. Any other manager stays git's. What is not finished is finished as it was asked for.
-// Whatever git does not declare stays as it is, so a request can be repeated.
+// Whatever git does not declare stays as it is, so a request can be repeated. The namespaces that git's definition named in
+// `places` are forgotten, so a project that waited for one of them alone stops waiting.
 //
 // Requires `can_declare_locks` on the estate. Refused with 404 when the project has no such lock, and with 409 (code 14)
 // while a named manager is still being appointed, which takes a minute at most.
@@ -8945,6 +8983,11 @@ type ClientWithResponsesInterface interface {
 	// With `locked`, define or change a lock instead, which requires `can_define_lock` on the project, or `can_update` on the
 	// lock that stands. The project's admin holds neither. It lies nowhere until it is placed.
 	//
+	// `places` is for the identity that applies git's declaration (`can_declare_locks` on the estate): every namespace the lock is
+	// to lie on, in place of those it named before. It places nothing. A project that expects the lock waits until it lies on each
+	// of them. Neither the namespace nor its warehouse need be there yet. Refused with 400 from anybody else, for a label and
+	// for a whole warehouse, and with 404 for a namespace in another project's warehouse.
+	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /management/v1/projects/{id}/labels/define (the `DefineLabel` operationId).
@@ -8964,6 +9007,11 @@ type ClientWithResponsesInterface interface {
 	//
 	// With `locked`, define or change a lock instead, which requires `can_define_lock` on the project, or `can_update` on the
 	// lock that stands. The project's admin holds neither. It lies nowhere until it is placed.
+	//
+	// `places` is for the identity that applies git's declaration (`can_declare_locks` on the estate): every namespace the lock is
+	// to lie on, in place of those it named before. It places nothing. A project that expects the lock waits until it lies on each
+	// of them. Neither the namespace nor its warehouse need be there yet. Refused with 400 from anybody else, for a label and
+	// for a whole warehouse, and with 404 for a namespace in another project's warehouse.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -9020,8 +9068,10 @@ type ClientWithResponsesInterface interface {
 	//
 	// A name that is added and whose lock does not stand yet stops the project until it does: nobody reads or writes a row,
 	// gets a credential for files or makes a table, the cleared and the estate's admin included, and no table ends. So in a
-	// project that is in use, place the lock first. A lock stands when it is defined, lies settled on a namespace or a table,
-	// and the project has a lock manager. Names, settings, grants and the locks themselves can be changed meanwhile.
+	// project that is in use, place the lock first. A lock stands when it is defined, the project has a lock manager, and it
+	// lies settled on a namespace or a table, and on every namespace that git's definition names. A lock made by hand names
+	// none, so its first place counts: place it everywhere before you name it here. Names, settings, grants and the locks
+	// themselves can be changed meanwhile.
 	//
 	// The project stops waiting as soon as all of them stand, or the missing names are taken off. It does not wait again when
 	// a lock stops standing later.
@@ -9032,8 +9082,8 @@ type ClientWithResponsesInterface interface {
 	//
 	// Refused with 400 for more than 20 names, a name given twice or one that cannot name a label; with 404 when the project
 	// does not exist; and with 409 (code 14) when the project would wait while a table of it is in a chain of more than 8
-	// shallow clones, or in one that leads back to itself. A request that stops before its answer is finished within a minute,
-	// and until then rows may still be read.
+	// shallow clones, or in one that leads back to itself, or while the catalog finishes the end of a table of it, which takes a
+	// minute at most. A request that stops before its answer is finished within a minute, and until then rows may still be read.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -9046,8 +9096,10 @@ type ClientWithResponsesInterface interface {
 	//
 	// A name that is added and whose lock does not stand yet stops the project until it does: nobody reads or writes a row,
 	// gets a credential for files or makes a table, the cleared and the estate's admin included, and no table ends. So in a
-	// project that is in use, place the lock first. A lock stands when it is defined, lies settled on a namespace or a table,
-	// and the project has a lock manager. Names, settings, grants and the locks themselves can be changed meanwhile.
+	// project that is in use, place the lock first. A lock stands when it is defined, the project has a lock manager, and it
+	// lies settled on a namespace or a table, and on every namespace that git's definition names. A lock made by hand names
+	// none, so its first place counts: place it everywhere before you name it here. Names, settings, grants and the locks
+	// themselves can be changed meanwhile.
 	//
 	// The project stops waiting as soon as all of them stand, or the missing names are taken off. It does not wait again when
 	// a lock stops standing later.
@@ -9058,8 +9110,8 @@ type ClientWithResponsesInterface interface {
 	//
 	// Refused with 400 for more than 20 names, a name given twice or one that cannot name a label; with 404 when the project
 	// does not exist; and with 409 (code 14) when the project would wait while a table of it is in a chain of more than 8
-	// shallow clones, or in one that leads back to itself. A request that stops before its answer is finished within a minute,
-	// and until then rows may still be read.
+	// shallow clones, or in one that leads back to itself, or while the catalog finishes the end of a table of it, which takes a
+	// minute at most. A request that stops before its answer is finished within a minute, and until then rows may still be read.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -9255,10 +9307,11 @@ type ClientWithResponsesInterface interface {
 	// is under the lock once it is made, and `exists` says of each namespace whether it is there.
 	//
 	// Refused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)
-	// while the lock is being lifted from there, while the table's registration is unfinished, when the project has no lock
-	// manager, who alone could lift it, or when a table of the project is in a chain of more than 8 shallow clones, or in one
-	// that leads back to itself, where a lock could miss a clone. Refused with 409 too while the table, or a table into or out of
-	// the namespace, is being moved. The lock then holds all the same, and the catalog finishes the request after the move.
+	// while the lock is being lifted from there, while the table's registration is unfinished, while the catalog finishes the
+	// end of a table of the project, when the project has no lock manager, who alone could lift it, or when a table of the
+	// project is in a chain of more than 8 shallow clones, or in one that leads back to itself, where a lock could miss a clone.
+	// Refused with 409 too while the table, or a table into or out of the namespace, is being moved. The lock then
+	// holds all the same, and the catalog finishes the request after the move.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -9277,10 +9330,11 @@ type ClientWithResponsesInterface interface {
 	// is under the lock once it is made, and `exists` says of each namespace whether it is there.
 	//
 	// Refused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)
-	// while the lock is being lifted from there, while the table's registration is unfinished, when the project has no lock
-	// manager, who alone could lift it, or when a table of the project is in a chain of more than 8 shallow clones, or in one
-	// that leads back to itself, where a lock could miss a clone. Refused with 409 too while the table, or a table into or out of
-	// the namespace, is being moved. The lock then holds all the same, and the catalog finishes the request after the move.
+	// while the lock is being lifted from there, while the table's registration is unfinished, while the catalog finishes the
+	// end of a table of the project, when the project has no lock manager, who alone could lift it, or when a table of the
+	// project is in a chain of more than 8 shallow clones, or in one that leads back to itself, where a lock could miss a clone.
+	// Refused with 409 too while the table, or a table into or out of the namespace, is being moved. The lock then
+	// holds all the same, and the catalog finishes the request after the move.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -9293,7 +9347,8 @@ type ClientWithResponsesInterface interface {
 	//
 	// The lock, its places, whom it lets in and its upkeep accounts can then be changed at the lock endpoints, and so can the
 	// named managers of the project. Any other manager stays git's. What is not finished is finished as it was asked for.
-	// Whatever git does not declare stays as it is, so a request can be repeated.
+	// Whatever git does not declare stays as it is, so a request can be repeated. The namespaces that git's definition named in
+	// `places` are forgotten, so a project that waited for one of them alone stops waiting.
 	//
 	// Requires `can_declare_locks` on the estate. Refused with 404 when the project has no such lock, and with 409 (code 14)
 	// while a named manager is still being appointed, which takes a minute at most.
@@ -9309,7 +9364,8 @@ type ClientWithResponsesInterface interface {
 	//
 	// The lock, its places, whom it lets in and its upkeep accounts can then be changed at the lock endpoints, and so can the
 	// named managers of the project. Any other manager stays git's. What is not finished is finished as it was asked for.
-	// Whatever git does not declare stays as it is, so a request can be repeated.
+	// Whatever git does not declare stays as it is, so a request can be repeated. The namespaces that git's definition named in
+	// `places` are forgotten, so a project that waited for one of them alone stops waiting.
 	//
 	// Requires `can_declare_locks` on the estate. Refused with 404 when the project has no such lock, and with 409 (code 14)
 	// while a named manager is still being appointed, which takes a minute at most.
@@ -13489,6 +13545,11 @@ func (c *ClientWithResponses) RevokeProjectAccessWithResponse(ctx context.Contex
 // With `locked`, define or change a lock instead, which requires `can_define_lock` on the project, or `can_update` on the
 // lock that stands. The project's admin holds neither. It lies nowhere until it is placed.
 //
+// `places` is for the identity that applies git's declaration (`can_declare_locks` on the estate): every namespace the lock is
+// to lie on, in place of those it named before. It places nothing. A project that expects the lock waits until it lies on each
+// of them. Neither the namespace nor its warehouse need be there yet. Refused with 400 from anybody else, for a label and
+// for a whole warehouse, and with 404 for a namespace in another project's warehouse.
+//
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /management/v1/projects/{id}/labels/define (the `DefineLabel` operationId).
@@ -13514,6 +13575,11 @@ func (c *ClientWithResponses) DefineLabelWithBodyWithResponse(ctx context.Contex
 //
 // With `locked`, define or change a lock instead, which requires `can_define_lock` on the project, or `can_update` on the
 // lock that stands. The project's admin holds neither. It lies nowhere until it is placed.
+//
+// `places` is for the identity that applies git's declaration (`can_declare_locks` on the estate): every namespace the lock is
+// to lie on, in place of those it named before. It places nothing. A project that expects the lock waits until it lies on each
+// of them. Neither the namespace nor its warehouse need be there yet. Refused with 400 from anybody else, for a label and
+// for a whole warehouse, and with 404 for a namespace in another project's warehouse.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -13588,8 +13654,10 @@ func (c *ClientWithResponses) GetProjectWithResponse(ctx context.Context, projec
 //
 // A name that is added and whose lock does not stand yet stops the project until it does: nobody reads or writes a row,
 // gets a credential for files or makes a table, the cleared and the estate's admin included, and no table ends. So in a
-// project that is in use, place the lock first. A lock stands when it is defined, lies settled on a namespace or a table,
-// and the project has a lock manager. Names, settings, grants and the locks themselves can be changed meanwhile.
+// project that is in use, place the lock first. A lock stands when it is defined, the project has a lock manager, and it
+// lies settled on a namespace or a table, and on every namespace that git's definition names. A lock made by hand names
+// none, so its first place counts: place it everywhere before you name it here. Names, settings, grants and the locks
+// themselves can be changed meanwhile.
 //
 // The project stops waiting as soon as all of them stand, or the missing names are taken off. It does not wait again when
 // a lock stops standing later.
@@ -13600,8 +13668,8 @@ func (c *ClientWithResponses) GetProjectWithResponse(ctx context.Context, projec
 //
 // Refused with 400 for more than 20 names, a name given twice or one that cannot name a label; with 404 when the project
 // does not exist; and with 409 (code 14) when the project would wait while a table of it is in a chain of more than 8
-// shallow clones, or in one that leads back to itself. A request that stops before its answer is finished within a minute,
-// and until then rows may still be read.
+// shallow clones, or in one that leads back to itself, or while the catalog finishes the end of a table of it, which takes a
+// minute at most. A request that stops before its answer is finished within a minute, and until then rows may still be read.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -13620,8 +13688,10 @@ func (c *ClientWithResponses) ExpectLocksWithBodyWithResponse(ctx context.Contex
 //
 // A name that is added and whose lock does not stand yet stops the project until it does: nobody reads or writes a row,
 // gets a credential for files or makes a table, the cleared and the estate's admin included, and no table ends. So in a
-// project that is in use, place the lock first. A lock stands when it is defined, lies settled on a namespace or a table,
-// and the project has a lock manager. Names, settings, grants and the locks themselves can be changed meanwhile.
+// project that is in use, place the lock first. A lock stands when it is defined, the project has a lock manager, and it
+// lies settled on a namespace or a table, and on every namespace that git's definition names. A lock made by hand names
+// none, so its first place counts: place it everywhere before you name it here. Names, settings, grants and the locks
+// themselves can be changed meanwhile.
 //
 // The project stops waiting as soon as all of them stand, or the missing names are taken off. It does not wait again when
 // a lock stops standing later.
@@ -13632,8 +13702,8 @@ func (c *ClientWithResponses) ExpectLocksWithBodyWithResponse(ctx context.Contex
 //
 // Refused with 400 for more than 20 names, a name given twice or one that cannot name a label; with 404 when the project
 // does not exist; and with 409 (code 14) when the project would wait while a table of it is in a chain of more than 8
-// shallow clones, or in one that leads back to itself. A request that stops before its answer is finished within a minute,
-// and until then rows may still be read.
+// shallow clones, or in one that leads back to itself, or while the catalog finishes the end of a table of it, which takes a
+// minute at most. A request that stops before its answer is finished within a minute, and until then rows may still be read.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -13907,10 +13977,11 @@ func (c *ClientWithResponses) LiftLockWithResponse(ctx context.Context, projectI
 // is under the lock once it is made, and `exists` says of each namespace whether it is there.
 //
 // Refused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)
-// while the lock is being lifted from there, while the table's registration is unfinished, when the project has no lock
-// manager, who alone could lift it, or when a table of the project is in a chain of more than 8 shallow clones, or in one
-// that leads back to itself, where a lock could miss a clone. Refused with 409 too while the table, or a table into or out of
-// the namespace, is being moved. The lock then holds all the same, and the catalog finishes the request after the move.
+// while the lock is being lifted from there, while the table's registration is unfinished, while the catalog finishes the
+// end of a table of the project, when the project has no lock manager, who alone could lift it, or when a table of the
+// project is in a chain of more than 8 shallow clones, or in one that leads back to itself, where a lock could miss a clone.
+// Refused with 409 too while the table, or a table into or out of the namespace, is being moved. The lock then
+// holds all the same, and the catalog finishes the request after the move.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -13935,10 +14006,11 @@ func (c *ClientWithResponses) PlaceLockWithBodyWithResponse(ctx context.Context,
 // is under the lock once it is made, and `exists` says of each namespace whether it is there.
 //
 // Refused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)
-// while the lock is being lifted from there, while the table's registration is unfinished, when the project has no lock
-// manager, who alone could lift it, or when a table of the project is in a chain of more than 8 shallow clones, or in one
-// that leads back to itself, where a lock could miss a clone. Refused with 409 too while the table, or a table into or out of
-// the namespace, is being moved. The lock then holds all the same, and the catalog finishes the request after the move.
+// while the lock is being lifted from there, while the table's registration is unfinished, while the catalog finishes the
+// end of a table of the project, when the project has no lock manager, who alone could lift it, or when a table of the
+// project is in a chain of more than 8 shallow clones, or in one that leads back to itself, where a lock could miss a clone.
+// Refused with 409 too while the table, or a table into or out of the namespace, is being moved. The lock then
+// holds all the same, and the catalog finishes the request after the move.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -13957,7 +14029,8 @@ func (c *ClientWithResponses) PlaceLockWithResponse(ctx context.Context, project
 //
 // The lock, its places, whom it lets in and its upkeep accounts can then be changed at the lock endpoints, and so can the
 // named managers of the project. Any other manager stays git's. What is not finished is finished as it was asked for.
-// Whatever git does not declare stays as it is, so a request can be repeated.
+// Whatever git does not declare stays as it is, so a request can be repeated. The namespaces that git's definition named in
+// `places` are forgotten, so a project that waited for one of them alone stops waiting.
 //
 // Requires `can_declare_locks` on the estate. Refused with 404 when the project has no such lock, and with 409 (code 14)
 // while a named manager is still being appointed, which takes a minute at most.
@@ -13979,7 +14052,8 @@ func (c *ClientWithResponses) ReleaseLockWithBodyWithResponse(ctx context.Contex
 //
 // The lock, its places, whom it lets in and its upkeep accounts can then be changed at the lock endpoints, and so can the
 // named managers of the project. Any other manager stays git's. What is not finished is finished as it was asked for.
-// Whatever git does not declare stays as it is, so a request can be repeated.
+// Whatever git does not declare stays as it is, so a request can be repeated. The namespaces that git's definition named in
+// `places` are forgotten, so a project that waited for one of them alone stops waiting.
 //
 // Requires `can_declare_locks` on the estate. Refused with 404 when the project has no such lock, and with 409 (code 14)
 // while a named manager is still being appointed, which takes a minute at most.
