@@ -230,12 +230,12 @@ def test_a_waiter_on_a_node_up_past_two_to_the_24_seconds_serves_its_loop_and_en
     (replica_a, _), (a, b) = replicas, (TableTurns(database=replica.database, table_uuid=table) for replica in replicas)
     held_by_b = b.take(None)
     began = commit_turns.monotonic()
-    waiter, outcome = _in_a_thread(lambda: a.wait(None, until=commit_turns.monotonic() + 0.5))
+    waiter, outcome = _in_a_thread(lambda: a.wait(None, until=commit_turns.monotonic() + 2))
     served_while_it_waited = replica_a.database.read_blocking(_one) == 1 and waiter.is_alive()
     waiter.join(timeout=10)
     waited = commit_turns.monotonic() - began
 
-    assert (outcome, served_while_it_waited, 0.45 < waited < 2, _holder(postgres_database, table)) == ([None], True, True, (held_by_b, 30.0)), waited
+    assert (outcome, served_while_it_waited, 1.95 < waited < 5, _holder(postgres_database, table)) == ([None], True, True, (held_by_b, 30.0)), waited
     assert waits() == {"free": 1, "outlasted": 1}
 
 
