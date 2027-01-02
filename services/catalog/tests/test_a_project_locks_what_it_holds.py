@@ -1530,6 +1530,7 @@ _WAITS = f"can_read_data required on table:{ORDERS}: project 'acme' waits for th
         pytest.param("nora", "count_rows", f"can_read_data required on table:{ORDERS}", id="a-stranger-learns-nothing"),
         pytest.param("owen", "describe", _WAITS.replace(f"{ORDERS}:", f"{ORDERS} to vend credentials:"), id="a-credential"),
         pytest.param("owen", "batch-commit", _WAITS.replace("can_read_data required", "permission denied"), id="a-batch"),
+        pytest.param("owen", "delete", _WAITS.replace("can_read_data", "can_write_data"), id="a-write-of-rows"),
     ],
 )
 def test_a_refusal_says_that_the_project_waits_and_names_its_locks_to_who_sees_its_labels(
@@ -1550,10 +1551,17 @@ def test_a_refusal_says_that_the_project_waits_and_names_its_locks_to_who_sees_i
     _locked_by_maud(catalog)
     _expects(catalog, "maud", "pii")
     path = f"/v1/table/{door}" if door == "batch-commit" else f"/v1/table/{ORDERS}/{door}"
-    bodies = {"describe": {"vend_credentials": True}, "batch-commit": {"operations": [{"deregister_table": {"id": ORDERS.split("$")}}]}}
+    bodies = {
+        "describe": {"vend_credentials": True},
+        "batch-commit": {"operations": [{"deregister_table": {"id": ORDERS.split("$")}}]},
+        "delete": {"predicate": "true"},
+    }
     signed_in = under_it if user == "an agent for root" else catalog.bearer(user)
     answer = catalog.client.post(path, json=bodies.get(door, {}), headers=signed_in)
-    assert (answer.status_code, answer.json().get("title"), answer.json().get("detail", answer.text)) == (403, "PermissionDeniedError", detail)
+    problem = answer.json()
+    told = "permissiondeniederror" if user == "nora" else "projectwaitsforlockserror"
+    assert (answer.status_code, problem.get("code"), problem.get("detail", answer.text)) == (403, 15, detail)
+    assert problem["type"] == f"https://lance.org/problems/{told}"
 
 
 @pytest.mark.parametrize(

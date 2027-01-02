@@ -54,6 +54,7 @@ from catalog.api.route_path import route_path
 from catalog.api.security import Caller
 from catalog.core import write_judge
 from catalog.core.identifiers import parse_identifier, transaction_table
+from catalog.services.project_gates import ProjectWaitsForLocksError
 from lakehouse.governed import fga_ids, fga_reads
 from lakehouse.governed.asker import Asker
 from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
@@ -127,6 +128,7 @@ async def authorize_batch(request: Request, client: OpenFgaClient, resolver: Res
     Raises:
         InvalidInputError: The body is not JSON, or not a batch. Refused before any permission is asked.
         PermissionDeniedError: The caller lacks a relation on one of the tables, or a name holds none.
+        ProjectWaitsForLocksError: The same, and `said_of_the_wait` tells the caller of the wait of one of the projects.
     """
     rungs = _batch_rungs(await _batch_body(request))
     denied: list[str] = []
@@ -152,7 +154,8 @@ async def authorize_batch(request: Request, client: OpenFgaClient, resolver: Res
         }
         reasons = [await said_of_the_wait(client, resolver, user=user, named=named, relation=relation) for named, relation in by_warehouse.values()]
         waits = "; ".join(sorted({reason for reason in reasons if reason is not None}))
-        raise PermissionDeniedError(f"permission denied on {', '.join(sorted(denied))}{f': {waits}' if waits else ''}")
+        refusal = f"permission denied on {', '.join(sorted(denied))}"
+        raise ProjectWaitsForLocksError(f"{refusal}: {waits}") if waits else PermissionDeniedError(refusal)
 
 
 async def authorize(request: Request, context: AuthzContextDep, *, resolver: ResolverDep) -> None:

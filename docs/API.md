@@ -276,7 +276,7 @@ alone, as `{"lies": "source"}`, stands for all such locks that lie there. No ent
 
 **What a refusal says.** A read or a write that a lock refuses is a 403 in the words of a missing grant, and the audit record
 says that a lock refused it (`audit.lock`). Two answers say more: one to a write that names a locked input, and one in a project
-that waits for its locks.
+that waits for its locks (`type` `…/projectwaitsforlockserror`, for who sees the project).
 
 **A write that names a locked input.** A write whose run names an input (`x-sjobod-inputs`, or `sjobod.inputs` in a staged commit)
 is refused (403) unless the table it writes to is under every lock that the input is under, or the writer manages each lock it
@@ -321,8 +321,10 @@ stands: defined, the project with a lock manager, and settled on a namespace or 
 definition names in `places`.
 
 - **While it waits** nobody reads or writes a row, makes a table or gets a storage credential, the cleared and the estate's admin
-  included, and no table ends for good (409 code 14, a deregister 403). Names, columns, settings, namespaces, roles, grants, the
-  lock endpoints and the trash stay open. So in a project in use, place the lock first.
+  included (403 code 15). Who sees the project is told of the wait, in `detail` and by the `type`
+  `https://lance.org/problems/projectwaitsforlockserror`; anybody else gets the refusal of a missing grant. A program reads the
+  `type`, never the sentence. No table ends for good (409 code 14, a deregister 403). Names, columns, settings, namespaces,
+  roles, grants, the lock endpoints and the trash stay open. So in a project in use, place the lock first.
 - **Naming a lock that is missing** is refused 409 code 14 while the catalog finishes the end of a table of the project, which
   takes a minute, and up to 15 where a catalog pod was stopped meanwhile.
 - **What it waits for**: `GET /management/v1/projects/{id}` answers `expected_locks` (`names`, `missing`, `waits`).

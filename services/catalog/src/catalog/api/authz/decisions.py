@@ -324,6 +324,7 @@ async def require_rung(
 
     Raises:
         PermissionDeniedError: The caller holds neither the rung nor what admits it in its place, or the name holds no object.
+        ProjectWaitsForLocksError: The same, and `said_of_the_wait` tells the caller of the project's wait.
         TableNotFoundError: As in `refuse_as_absent`.
         NamespaceNotFoundError: As in `refuse_as_absent`.
         ServiceUnavailableError: OpenFGA did not answer.
@@ -365,7 +366,7 @@ async def require_rung(
         await refuse_as_absent(client, resolver, user=user, named=rung.on, relation=rung.relation, asked=[] if obj is None else [obj])
         if (waits := await said_of_the_wait(client, resolver, user=user, named=rung.on, relation=rung.relation)) is None:
             raise
-        raise PermissionDeniedError(f"{exc}: {waits}") from exc
+        raise project_gates.ProjectWaitsForLocksError(f"{exc}: {waits}") from exc
     return obj
 
 

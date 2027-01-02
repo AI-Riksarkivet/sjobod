@@ -32,6 +32,7 @@ from catalog.core.vending import (
     vend_or_refuse,
 )
 from catalog.services import locks
+from catalog.services.project_gates import ProjectWaitsForLocksError
 from catalog.services.table_claims import DoorTable
 from lakehouse.governed import fga_ids
 from lakehouse.governed.asker import PresentedPermit
@@ -144,6 +145,7 @@ async def _require_rows(context: AuthzContext, resolver: Resolver, *, segments: 
 
     Raises:
         PermissionDeniedError: The caller may not read the table's rows.
+        ProjectWaitsForLocksError: The same, and `said_of_the_wait` tells the caller of the project's wait.
         InternalError: Authorization is off, so nobody can have been refused.
     """
     if (authorized := authorization(context)) is None:
@@ -155,7 +157,8 @@ async def _require_rows(context: AuthzContext, resolver: Resolver, *, segments: 
     except PermissionDeniedError as exc:
         named = write_judge.Named(kind="table", segments=tuple(segments))
         waits = await said_of_the_wait(authorized.client, resolver, user=user, named=named, relation=relation)
-        raise PermissionDeniedError(f"{relation} required on {label} to vend credentials{f': {waits}' if waits else ''}") from exc
+        refusal = f"{relation} required on {label} to vend credentials"
+        raise (ProjectWaitsForLocksError(f"{refusal}: {waits}") if waits else PermissionDeniedError(refusal)) from exc
 
 
 async def _mint_within(permit: PresentedPermit, mint: Callable[..., VendedSession | None]) -> VendedSession | None:

@@ -11,7 +11,7 @@ import uuid
 from collections.abc import Mapping, Sequence
 from typing import Final
 
-from lance_namespace import ConcurrentModificationError, InvalidInputError
+from lance_namespace import ConcurrentModificationError, InvalidInputError, PermissionDeniedError
 from openfga_sdk.client.models import ClientTuple
 from sqlalchemy import Text, cast, exists, false, func, tuple_
 from sqlalchemy.dialects.postgresql import ARRAY
@@ -44,6 +44,13 @@ class ProjectWaitsError(ConcurrentModificationError):
             "stand open. GET /management/v1/projects/{id} shows which are missing to whoever may see the project's labels"
         )
         self.project = project
+
+
+class ProjectWaitsForLocksError(PermissionDeniedError):
+    """A read or a write of rows is refused while the project waits for the locks it expects.
+
+    Only for a caller who may be told of the wait; anybody else gets the plain refusal.
+    """
 
 
 def require_names(names: Sequence[str]) -> list[str]:
