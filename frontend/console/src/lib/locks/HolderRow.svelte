@@ -15,13 +15,13 @@
 		actions = undefined,
 	}: {
 		holder: LockHolder;
-		/** Says until when, or that there is no end. */
+		/** Whether it is somebody let in: says until when, or that there is no end. */
 		ends?: boolean;
 		/** What the reader can do about it. */
 		actions?: Snippet;
 	} = $props();
 
-	const said = $derived(holderSays(holder));
+	const said = $derived(holderSays(holder, ends));
 	const over = $derived(Boolean(holder.ends_at) && Date.parse(holder.ends_at ?? '') <= Date.now());
 </script>
 

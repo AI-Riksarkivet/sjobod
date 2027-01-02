@@ -11,7 +11,7 @@
 	import { principalLabel } from '#lib/remote/principal-names.svelte.ts';
 	import FormDialog from './FormDialog.svelte';
 	import { letIn, type HolderRole } from './locks.api.ts';
-	import { endAfter, endOfDay } from './words.ts';
+	import { endAfter, endOfDay, today } from './words.ts';
 
 	let {
 		project,
@@ -44,10 +44,14 @@
 	const called = $derived(principalLabel(key).text);
 	const ends = $derived.by((): string | null => {
 		if (role === 'upkeep' || length === NO_END) return null;
-		if (length === A_DAY) return day === '' ? null : endOfDay(day);
+		if (length === A_DAY) return endOfDay(day);
 		return endAfter(Number(length));
 	});
-	const ready = $derived(key !== '' && !(role === 'cleared' && length === A_DAY && day === ''));
+	// The catalog takes an end that has passed, because git can declare one.
+	const badDay = $derived(
+		role === 'cleared' && length === A_DAY && (ends === null || Date.parse(ends) <= Date.now()),
+	);
+	const ready = $derived(key !== '' && !badDay);
 
 	const TEXTS = {
 		cleared: {
@@ -126,13 +130,16 @@
 			{/snippet}
 		</Field.Root>
 		{#if length === A_DAY}
-			<Field.Root label="Last day">
+			<Field.Root
+				label="Last day"
+				error={badDay && day !== '' ? 'Choose today or a later day.' : null}
+			>
 				{#snippet children(control)}
-					<Input {...control} type="date" bind:value={day} />
+					<Input {...control} type="date" min={today()} max="9999-12-31" bind:value={day} />
 				{/snippet}
 			</Field.Root>
 		{/if}
-		{#if ends !== null}
+		{#if ends !== null && !badDay}
 			<p class="text-muted-foreground m-0 text-sm">Ends <Deadline at={ends} />.</p>
 		{/if}
 	{/if}

@@ -64,8 +64,9 @@ Then ask a **lock manager** of that project to clear you. If you do not know who
 lakehouse. The table's owner and the project's administrators cannot help, and asking the lakehouse again changes nothing.
 
 If the message says that the project waits for the locks it expects, nobody gets rows there until those locks are in place.
-That is for a lock manager or whoever runs the lakehouse ([more](OPERATORS.md#a-project-that-waits-for-its-locks)). A program
-knows this answer by its `type`, `https://lance.org/problems/projectwaitsforlockserror`.
+That is for a lock manager or whoever runs the lakehouse ([more](OPERATORS.md#a-project-that-waits-for-its-locks)). The console
+shows that message in place of the rows, and a program knows this answer by its `type`,
+`https://lance.org/problems/projectwaitsforlockserror`.
 
 ![A locked table in the console, whose rows are refused to somebody who is not let in](assets/console/refused.webp)
 

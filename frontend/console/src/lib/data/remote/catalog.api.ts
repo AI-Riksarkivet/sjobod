@@ -618,7 +618,7 @@ export const deregisterTable = command(
 	},
 );
 
-/** Renames the table within its namespace. Needs `can_drop` on it and `can_create_table` on the namespace. */
+/** Renames the table within its namespace. Needs `can_drop` on it and `can_rename_within` on the namespace. */
 export const renameTable = command(
 	({ table, newName }) => `Rename table ${catalogPath(table)} to ${newName}`,
 	v.object({ table: v.string(), newName: v.string() }),

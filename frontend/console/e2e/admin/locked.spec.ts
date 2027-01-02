@@ -29,14 +29,18 @@ const json = (route: Route, body: unknown, status: number) =>
 	route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
 
 /** Whether the door that reads rows admits the reader. */
-const rows = (page: Page, admitted: boolean) =>
+const rows = (
+	page: Page,
+	admitted: boolean,
+	refusal: object = { detail: `dex~e2e lacks can_read_data on ${ID}`, code: 15 },
+) =>
 	page.route('**/api/catalog/v1/table/*/query', (route) =>
 		admitted
 			? route.fulfill({
 					contentType: 'application/vnd.apache.arrow.file',
 					body: Buffer.from(tableToIPC(tableFromArrays({ name: ['Ada'] }), 'file')),
 				})
-			: json(route, { detail: `dex~e2e lacks can_read_data on ${ID}`, code: 15 }, 403),
+			: json(route, refusal, 403),
 	);
 
 test.beforeEach(async ({ context, page }, testInfo) => {
@@ -101,8 +105,12 @@ test('the head of a table and of a namespace says it is locked, by which locks, 
 		/Lock patient-data lies on this namespace\.\s*Being locked/,
 	);
 	await expect(main.getByTestId('lock-standing')).toHaveText(
-		'A lock refuses you: you can neither make tables here nor reach the rows of its tables. Ask a lock manager of project acme to let you in.',
+		/^A lock refuses you: you can neither make tables here nor reach the rows of its tables\. Ask a lock manager of project acme to let you in\./,
 	);
+	await page.goto(PAGE);
+	const panel = await openSettings(page, 'Rename, protect or drop');
+	await expect(panel.getByRole('button', { name: 'Drop table' })).toBeVisible();
+	await expect(panel.getByLabel('Rename table to')).toBeVisible();
 });
 
 test('refused rows are laid to a lock only where the catalog tells it from a missing grant', async ({
@@ -152,6 +160,51 @@ test('refused rows are laid to a lock only where the catalog tells it from a mis
 	await page.reload();
 	await expect(preview.getByRole('cell', { name: 'Ada' })).toBeVisible();
 	await expect(page.getByTestId('locked')).toBeVisible();
+});
+
+test('a reader whom the project does not tell that it waits for its locks is told what the catalog says', async ({
+	page,
+}) => {
+	const preview = page.getByRole('region', { name: 'Preview' });
+	const standing = page.getByTestId('lock-standing');
+	const waits = {
+		type: 'https://lance.org/problems/projectwaitsforlockserror',
+		code: 15,
+		detail:
+			"project 'acme' waits for the locks it expects, and until they stand nobody reads or writes rows in it",
+	};
+	await takeRights(page, token, { deny: [`table ${ID} can_read_data`] });
+	await underLocks(page, [PATIENTS]);
+	await rows(page, false, waits);
+	await page.goto(PAGE);
+	await page.getByRole('tab', { name: 'preview' }).click();
+	await expect(preview).toContainText(waits.detail.slice(1));
+	await expect(preview).not.toContainText('let you in');
+	await expect(standing).toContainText(waits.detail.slice(1));
+	await expect(standing).not.toContainText('refuses you');
+
+	await seeded(page, {
+		[`POST /v1/table/${TABLE}/update`]: { status: 403, body: waits },
+	});
+	await page.goto(PAGE);
+	// Nothing tells it yet, so the page does not promise that being let in is enough.
+	await expect(standing).toContainText('the project may still be waiting for its locks');
+	const settings = await openSettings(page, 'Update or delete rows');
+	await settings.getByLabel('Row filter').fill('id > 3');
+	await settings.getByLabel('Column 1', { exact: true }).fill('name');
+	await settings.getByLabel('New value 1').fill("'x'");
+	await settings.getByRole('button', { name: 'Update rows' }).click();
+	await expect(settings).toContainText(`Nothing was changed: ${waits.detail}.`);
+	await expect(standing).toContainText(waits.detail.slice(1));
+
+	// The project of the table a clone reads waits: no lock is listed, and the catalog names no reason.
+	await underLocks(page, []);
+	await page.unroute('**/api/catalog/v1/table/*/query');
+	await rows(page, false);
+	await page.goto(`${PAGE}?tab=preview`);
+	await expect(preview).toContainText('You have access to this table');
+	await expect(preview).toContainText('Whoever administers the lakehouse can tell');
+	await expect(preview).not.toContainText("don't have read access");
 });
 
 test('what a lock leaves out or holds up is said where it would look like a fault', async ({

@@ -17,6 +17,7 @@
 	import { missingFieldsHint } from '#lib/form-hint.ts';
 	import { plural } from '#lib/plural.ts';
 	import { unlessBusy } from '#lib/unless-busy.ts';
+	import { hearWrite } from '#lib/locks/waiting.svelte.ts';
 	import { writeFailed } from '#lib/write-failed.ts';
 	import { createTableWithRows } from './catalog';
 	import { parseJsonRows, rowsToArrow } from './json-rows';
@@ -64,6 +65,7 @@
 	);
 
 	function fail(ns: string, failure: ApiFailure, repeatable: boolean): void {
+		hearWrite(ns, failure);
 		message = {
 			ok: false,
 			text: writeFailed(failure, {

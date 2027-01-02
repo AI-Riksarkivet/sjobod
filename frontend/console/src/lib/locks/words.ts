@@ -54,12 +54,12 @@ export function placeSays({ kind, trashed, state, exists }: LockPlace): Said[] {
 const DAY_MS = 86_400_000;
 const SOON_MS = 3 * DAY_MS;
 
-/** What needs to be noticed of somebody a lock names. */
-export function holderSays({ state, ends_at }: LockHolder, now: number = Date.now()): Said | null {
-	if (state === 'adding') return warning('Being let in');
+/** What needs to be noticed of somebody a lock names, or of a lock manager. Only the `cleared` are let in. */
+export function holderSays({ state, ends_at }: LockHolder, cleared: boolean): Said | null {
+	if (state === 'adding') return warning(cleared ? 'Being let in' : 'Being added');
 	if (state === 'removing') return warning('Being removed');
 	if (!ends_at) return null;
-	const left = Date.parse(ends_at) - now;
+	const left = Date.parse(ends_at) - Date.now();
 	if (left <= 0) return quiet('Ended');
 	return left < SOON_MS ? warning('Ends soon') : null;
 }
@@ -114,6 +114,10 @@ export function whomToAsk(locks: readonly LockOnObject[]): string {
 		: `${named}, and whoever administers the lakehouse about the lock whose name you may not see.`;
 }
 
+/** Said after whom to ask, where the reader is not told whether the project waits. */
+export const MAY_WAIT =
+	'If you are let in already, the project may still be waiting for its locks, and until they are in place nobody reaches its rows.';
+
 /** The same time of day, `days` from now. */
 export function endAfter(days: number, now: Date = new Date()): string {
 	const end = new Date(now);
@@ -121,5 +125,15 @@ export function endAfter(days: number, now: Date = new Date()): string {
 	return end.toISOString();
 }
 
-/** The last moment of a day that a date field names (`2027-02-01`), in the reader's time zone. */
-export const endOfDay = (day: string): string => new Date(`${day}T23:59:59`).toISOString();
+/** The last moment of a day that a date field names (`2027-02-01`), in the reader's time zone; `null` for what is no date,
+ *  such as a year of five digits. */
+export function endOfDay(day: string): string | null {
+	const end = new Date(`${day}T23:59:59`);
+	return Number.isNaN(end.getTime()) ? null : end.toISOString();
+}
+
+/** Today as a date field names it, in the reader's time zone. */
+export function today(now: Date = new Date()): string {
+	const two = (n: number): string => String(n).padStart(2, '0');
+	return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}`;
+}

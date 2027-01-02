@@ -1,13 +1,15 @@
 <script lang="ts">
-	// In place of a table's rows that the catalog refused. Its answer does not say whether a lock is the reason, so that is
-	// said only where the reader's rights tell it.
+	// In place of a table's rows that the catalog refused. Its answer names a project that waits for its locks, and never a
+	// lock, which is said to be the reason only where the reader's rights tell it.
 	import { LockKeyhole, ShieldAlert } from '@lucide/svelte';
 	import * as Empty from '@ui-kit/core/empty';
 	import { Spinner } from '@ui-kit/core/spinner';
 	import { onMount } from 'svelte';
+	import { capitalised } from '#lib/capitalised.ts';
 	import { readRightsAgain } from '#lib/remote/my-permissions.svelte.ts';
+	import { asSentence } from '#lib/sentence.ts';
 	import { locksOver } from './object-locks.svelte.ts';
-	import { lockSays, whomToAsk } from './words.ts';
+	import { lockSays, MAY_WAIT, whomToAsk } from './words.ts';
 
 	let {
 		table,
@@ -21,7 +23,7 @@
 		narrowed?: boolean;
 	} = $props();
 
-	const over = locksOver(() => ({ kind: 'table', id: table }));
+	const over = locksOver(() => ({ kind: 'table', id: table }), { always: true });
 	// The reader may have been let in, or have had access, when the page was opened.
 	onMount(() => readRightsAgain({ kind: 'table', id: table }));
 	const ask = $derived(whomToAsk(over.locks));
@@ -33,7 +35,17 @@
 			return {
 				title: 'Nobody can read rows here yet',
 				why: [
-					'The project waits for its locks. Once they are in place, whoever has access to the table and is let in can read them.',
+					over.waitingSays === null
+						? 'The project waits for its locks.'
+						: asSentence(capitalised(over.waitingSays)),
+					'Once they are in place, whoever has access to the table and is let in can read its rows.',
+				],
+			};
+		if (over.locks.length === 0 && over.standing === 'refused')
+			return {
+				title: 'Something other than access keeps these rows from you',
+				why: [
+					'You have access to this table. A lock, or a project that waits for its locks, keeps its rows from you. Whoever administers the lakehouse can tell which.',
 				],
 			};
 		if (over.locks.length === 0 || (narrowed && over.standing !== 'refused')) return null;
@@ -43,7 +55,7 @@
 					title: 'A lock keeps these rows from you',
 					why: [
 						lies,
-						`You have access to the table, and the lock asks for more. Being an owner of the table or an administrator does not help. ${ask}`,
+						`You have access to the table, and the lock asks for more. Being an owner of the table or an administrator does not help. ${ask}${over.mayWait ? ` ${MAY_WAIT}` : ''}`,
 					],
 				};
 			case 'no access':
@@ -61,7 +73,7 @@
 				};
 		}
 	});
-	const pending = $derived(!over.settled || (over.locks.length > 0 && over.standing === 'pending'));
+	const pending = $derived(!over.settled || over.standing === 'pending');
 </script>
 
 {#if pending}

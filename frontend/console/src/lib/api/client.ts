@@ -62,6 +62,12 @@ const PROTECTED_PROBLEMS: ReadonlySet<string> = new Set([
 export const unfinished = ({ type }: { type?: string }): boolean =>
 	type === 'https://lance.org/problems/tablechangederror';
 
+/** Whether the catalog refused because the project waits for the locks it expects: until they stand nobody reads or writes
+ *  rows there, whatever access they have. `detail` says so. It is told of the object's own project alone, and not of that of
+ *  a table a clone reads. */
+export const projectWaits = ({ type }: { type?: string }): boolean =>
+	type === 'https://lance.org/problems/projectwaitsforlockserror';
+
 /** Whether a delete was refused because its object is protected against deletion. */
 export function refusedAsProtected(failure: ApiFailure): boolean {
 	return failure.type !== undefined && PROTECTED_PROBLEMS.has(failure.type);

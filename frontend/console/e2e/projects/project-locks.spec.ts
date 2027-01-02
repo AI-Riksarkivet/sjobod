@@ -58,6 +58,7 @@ const open = async (
 		},
 		'POST /management/v1/principals/names': { names: NAMES, complete: true },
 		'GET /v1/namespace/acme-wh/list': { namespaces: ['care', 'raw'] },
+		'POST /v1/namespace/acme-wh%24care/describe': { properties: {} },
 		'GET /v1/namespace/acme-wh%24raw/list': { namespaces: [] },
 		'GET /v1/namespace/acme-wh%24raw/table/list': { tables: ['visits'] },
 	});
@@ -99,10 +100,12 @@ test('a lock manager reads where each lock lies, whom it lets in and until when'
 							{ principal: 'dex~eve', ends_at: daysFromNow(1) },
 							{ principal: 'dex~fay', ends_at: daysFromNow(-1) },
 							{ principal: 'dex~gus' },
+							{ principal: 'dex~hana', state: 'adding' },
 						],
-						upkeep: [{ principal: REPORTER }],
+						upkeep: [{ principal: REPORTER, state: 'adding' }],
 					},
 				],
+				managers: [...MANAGERS, { principal: 'dex~ines', state: 'adding' }],
 			},
 		},
 	);
@@ -130,8 +133,10 @@ test('a lock manager reads where each lock lies, whom it lets in and until when'
 	await expect(row(it, people, 'Eve')).toContainText('Ends soon');
 	await expect(row(it, people, 'Fay')).toContainText('Ended');
 	await expect(row(it, people, 'Gus')).toContainText('with no end');
-	await expect(list(it, 'Upkeep accounts of patient-data')).toContainText('reporter');
+	await expect(row(it, people, 'Hana')).toContainText('Being let in');
+	await expect(row(it, 'Upkeep accounts of patient-data', 'reporter')).toContainText('Being added');
 	await expect(list(page, 'Lock managers')).toContainText('Carol');
+	await expect(row(page, 'Lock managers', 'Ines')).toContainText('Being added');
 	await expect(page.getByRole('button', { name: /lock manager/i })).toHaveCount(0);
 });
 
@@ -216,20 +221,26 @@ test('a lock is lifted once the name of the place is typed, and a lift without a
 	const places = [
 		{ kind: 'namespace' as const, id: 'acme-wh$care' },
 		{ kind: 'table' as const, id: 'acme-wh$raw$visits' },
+		{ kind: 'table' as const, id: 'acme-wh$raw$beds', trashed: true },
 	];
 	await open({ context, page }, { locks: { locks: [{ ...PATIENTS, places }] } });
 	const lies = list(page, 'Locked by patient-data').getByRole('listitem');
 	const lift = (place: string): Locator =>
 		page.getByRole('button', { name: `Lift patient-data from ${place}` });
 
-	await lift('acme-wh › raw › visits').click();
 	const asked = page.getByRole('alertdialog');
+	await lift('acme-wh › raw › beds').click();
+	await expect(asked).toContainText('Nobody reads a table in the trash');
+	await expect(asked).not.toContainText('can read and write rows there again');
+	await asked.getByRole('button', { name: 'Cancel' }).click();
+
+	await lift('acme-wh › raw › visits').click();
 	const confirm = asked.getByRole('button', { name: 'Lift the lock' });
 	await asked.getByRole('textbox').fill('visit');
 	await expect(confirm).toBeDisabled();
 	await asked.getByRole('textbox').fill('visits');
 	await confirm.click();
-	await expect(lies).toHaveCount(1);
+	await expect(lies).toHaveCount(2);
 
 	const door = 'DELETE /management/v1/projects/acme/locks/patient-data/places';
 	await seed(page, token, { [door]: { status: 503, body: { detail: 'down' } } });
@@ -238,7 +249,7 @@ test('a lock is lifted once the name of the place is typed, and a lift without a
 	await confirm.click();
 	await expect(asked.getByRole('alert')).toContainText('Not confirmed: ');
 	await asked.getByRole('button', { name: 'Cancel' }).click();
-	await expect(lies).toHaveText([/care/]);
+	await expect(lies).toHaveText([/care/, /beds/]);
 });
 
 test('a lock manager lets somebody in for a time, moves the end, and takes the clearance away', async ({
@@ -260,7 +271,12 @@ test('a lock manager lets somebody in for a time, moves the end, and takes the c
 	await move.click();
 	await form.getByLabel('For how long').click();
 	await page.getByRole('option', { name: 'Until a day you choose' }).click();
-	await expect(form.getByRole('button', { name: 'Change the end' })).toBeDisabled();
+	const save = form.getByRole('button', { name: 'Change the end' });
+	await expect(save).toBeDisabled();
+	for (const day of ['2020-01-01', '202700-01-01']) {
+		await form.getByLabel('Last day').fill(day);
+		await expect(save).toBeDisabled();
+	}
 	await form.getByLabel('Last day').fill(daysFromNow(40).slice(0, 10));
 	await form.getByRole('button', { name: 'Change the end' }).click();
 	await expect(row(it, people, 'Hana')).toContainText(/in 4[01] days/);
@@ -277,6 +293,85 @@ test('a lock manager lets somebody in for a time, moves the end, and takes the c
 	await asked.getByRole('button', { name: 'Take away' }).click();
 	await expect(row(it, people, 'Hana')).toHaveCount(0);
 	await expect(row(it, people, 'Dora')).toBeVisible();
+});
+
+test('what the reader may do is asked again after each change of a lock', async ({
+	context,
+	page,
+}) => {
+	const standing = page.getByTestId('lock-standing');
+	const mayReach = (yes: boolean) =>
+		seed(page, token, {
+			'POST /management/v1/access/my-permissions': {
+				results: [
+					{ kind: 'project', id: 'acme', permissions: { can_define_lock: true } },
+					{
+						kind: 'namespace',
+						id: 'acme-wh$care',
+						permissions: { can_rename_within: true, can_create_table: yes },
+					},
+				],
+			},
+		});
+	await open(
+		{ context, page },
+		{ me: ME_ADMIN, locks: { appoints: true, locks: [PATIENTS, { name: 'staff' }] } },
+	);
+	await page.request.post(`${MOCK_CATALOG}/__mock/labels`, {
+		data: {
+			bearer: token,
+			objects: [
+				{
+					kind: 'namespace',
+					id: 'acme-wh$care',
+					project: 'acme',
+					locks: [{ name: 'patient-data', project: 'acme', uuid: 'u-1', lies: 'own' }],
+				},
+			],
+		},
+	});
+	await mayReach(false);
+	await page.goto('/projects/acme/namespaces/acme-wh%24care');
+	await expect(standing).toContainText('A lock refuses you');
+
+	const form = page.getByRole('dialog');
+	const sure = page.getByRole('alertdialog');
+	const changes = [
+		async () => {
+			await page.getByRole('button', { name: 'Let somebody in past patient-data' }).click();
+			await pasteSubject(page, form, 'Who', 'dex~hana', 'Hana');
+			await form.getByRole('button', { name: 'Let in' }).click();
+			await expect(row(page, 'Let in by patient-data', 'Hana')).toBeVisible();
+		},
+		async () => {
+			await page.getByRole('button', { name: 'Take Hana’s clearance away' }).click();
+			await sure.getByRole('button', { name: 'Take away' }).click();
+			await expect(row(page, 'Let in by patient-data', 'Hana')).toHaveCount(0);
+		},
+		async () => {
+			await page.getByRole('button', { name: 'Appoint a lock manager' }).click();
+			await pasteSubject(page, form, 'Who', 'dex~ines', 'Ines');
+			await form.getByRole('button', { name: 'Appoint' }).click();
+			await expect(row(page, 'Lock managers', 'Ines')).toBeVisible();
+		},
+		async () => {
+			await page.getByRole('button', { name: 'More for staff' }).click();
+			await page.getByRole('menuitem', { name: 'Delete lock…' }).click();
+			await sure.getByRole('textbox').fill('staff');
+			await sure.getByRole('button', { name: 'Delete lock' }).click();
+			await expect(lock(page, 'staff')).toHaveCount(0);
+		},
+	];
+	let reaches = false;
+	for (const change of changes) {
+		reaches = !reaches;
+		await page.getByRole('main').getByRole('link', { name: 'patient-data' }).click();
+		await expect(lock(page)).toBeVisible();
+		await mayReach(reaches);
+		await change();
+		await page.goBack();
+		await expect(standing).toContainText(reaches ? 'You are let in.' : 'A lock refuses you');
+	}
 });
 
 test('an estate admin appoints a lock manager, and the last one stays while a lock lies somewhere', async ({

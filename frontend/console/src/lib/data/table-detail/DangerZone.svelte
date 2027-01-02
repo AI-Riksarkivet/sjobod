@@ -40,10 +40,10 @@
 	const above = gatesFor(() => {
 		const namespace = parentNamespaceOrNull(table);
 		return namespace === null ? null : { kind: 'namespace', id: namespace };
-	}, ['can_create_table']);
-	// A rename needs `can_drop` on the table and `can_create_table` on its namespace.
+	}, ['can_rename_within']);
+	// A rename needs `can_drop` on the table and `can_rename_within` on its namespace, which a lock leaves.
 	const renameGate = $derived(
-		gates.may('can_drop') ? above.of('can_create_table') : gates.of('can_drop'),
+		gates.may('can_drop') ? above.of('can_rename_within') : gates.of('can_drop'),
 	);
 	const deregisterGate = $derived(gates.of('can_deregister'));
 	const dropGate = $derived(gates.of('can_drop'));

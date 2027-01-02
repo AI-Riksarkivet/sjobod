@@ -11,7 +11,9 @@ import { LabelDefinitionSchema, type LabelDefinition } from '#lib/data/labels.ts
 import { fetchLabelDefinitions, fetchObjectLabels } from '#lib/data/remote/labels.api.ts';
 import { catalogJSON, parsed } from '#lib/doors.ts';
 import { command, query } from '#lib/reads.svelte.ts';
+import { readEveryRightAgain } from '#lib/remote/my-permissions.svelte.ts';
 import { fetchProject } from '#lib/remote/warehouses.api.ts';
+import { forgetWaiting } from './waiting.svelte.ts';
 
 type Wire = components['schemas'];
 
@@ -92,11 +94,17 @@ export const fetchLockManagers = query(
 	},
 );
 
-/** The project's record says whether it waits for a lock, which each of these writes can change. */
+/** Each of these writes can change what the reader may do, and whether the project waits for a lock, which its record says. */
+function reachChanged(project: string): void {
+	readEveryRightAgain();
+	forgetWaiting();
+	fetchProject.refreshIfRead(project);
+}
+
 function locksChanged(project: string, name?: string): void {
 	if (name === undefined) fetchLockManagers.refreshIfRead(project);
 	else fetchLock.refreshIfRead({ project, name });
-	fetchProject.refreshIfRead(project);
+	reachChanged(project);
 }
 
 /** Defines a lock, or changes the description of the one that stands; with `renamed_from`, renames that one. */
@@ -137,7 +145,7 @@ export const deleteLock = command(
 			LabelDefinitionSchema,
 		);
 		fetchLabelDefinitions.refreshIfRead(project);
-		fetchProject.refreshIfRead(project);
+		reachChanged(project);
 		return result;
 	},
 );

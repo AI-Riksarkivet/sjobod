@@ -30,6 +30,7 @@
 	import { rowsThatFit, unconfirmed, unfinished, type ApiFailure } from '#lib/api/client.ts';
 	import { leafSegment } from '#lib/api/identifiers.ts';
 	import RowsRefused from '#lib/locks/RowsRefused.svelte';
+	import { hearRows } from '#lib/locks/waiting.svelte.ts';
 	import ReadFailed from '#lib/ReadFailed.svelte';
 	import { queryTableRows, type TableTag } from './catalog';
 	import FileCell from './cells/FileCell.svelte';
@@ -179,6 +180,7 @@
 		const fit = res.ok ? null : rowsThatFit(res);
 		if (fit !== null && mine === newest) res = await queryTableRows(requested, fit, asked);
 		if (mine !== newest) return;
+		hearRows(requested, res);
 		fitted = res.ok ? fit : null;
 		if (res.ok) {
 			try {

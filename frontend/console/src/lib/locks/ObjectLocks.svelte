@@ -4,10 +4,12 @@
 	import { LockKeyhole } from '@lucide/svelte';
 	import { Badge } from '@ui-kit/core/badge';
 	import type { LabelScope } from '#lib/data/labels.ts';
+	import { capitalised } from '#lib/capitalised.ts';
 	import Link, { TEXT_LINK } from '#lib/Link.svelte';
 	import { projectHref, type Scope } from '#lib/scope.ts';
+	import { asSentence } from '#lib/sentence.ts';
 	import { locksOver } from './object-locks.svelte.ts';
-	import { changeSays, liesWhere, whomToAsk } from './words.ts';
+	import { changeSays, liesWhere, MAY_WAIT, whomToAsk } from './words.ts';
 
 	let { kind, id, scope }: { kind: LabelScope; id: string; scope: Scope } = $props();
 
@@ -21,13 +23,15 @@
 	const said = $derived.by((): string | null => {
 		switch (over.standing) {
 			case 'pending':
-			// A banner on every page of the project says it.
-			case 'waits':
 				return null;
+			case 'waits':
+				return over.onRecord || over.waitingSays === null
+					? null
+					: asSentence(capitalised(over.waitingSays));
 			case 'let in':
 				return 'You are let in.';
 			case 'refused':
-				return `A lock refuses you: ${REFUSED[kind]}. ${ask}`;
+				return `A lock refuses you: ${REFUSED[kind]}. ${ask}${over.mayWait ? ` ${MAY_WAIT}` : ''}`;
 			case 'no access':
 			case 'unknown':
 				return kind === 'table'

@@ -72,8 +72,13 @@ a name lies in a project whose labels the reader may not see. `locksOver` (`obje
 the reader stands to them. The door's 403 never says that a lock is the reason, so it compares two actions that ask the same
 grant, of which a lock takes one away: `can_be_notified` and `can_read_data` on a table, `can_rename_within` and `can_create_table`
 on a namespace. Both refused means no grant, and then nothing tells whether the lock would let them in. A project that waits
-for its locks (`expected_locks.waits`) refuses everybody, which comes first. In place of refused rows stands
-`RowsRefused.svelte`; a refused write of rows adds the lock to its rule (`refused-write.ts`).
+for its locks refuses everybody, which comes first. Its record says so (`expected_locks.waits`) only to who reads the project
+whole or manages its locks. Anybody else learns it from a refusal, by the problem type that `projectWaits` (`#lib/api/client.ts`)
+names, never by its sentence: `waiting.svelte.ts` keeps the sentence for the page's head, and the preview and a refused write
+show it. The catalog says it of the object's own project alone, so a clone whose source's project waits is refused with no reason
+and no lock listed; the page then says that the reader has access and something else keeps the rows. In place of refused rows
+stands `RowsRefused.svelte`; a refused write of rows adds the lock to its rule (`refused-write.ts`). Every change of a lock has
+all rights on tables and namespaces asked again (`readEveryRightAgain`).
 
 **The Preview tab's choice is the address's** (`#lib/data/TablePreview.svelte`, `preview-choice.ts`): `?version=` and
 `?branch=`, shared with the Versions tab, and one `?column=` per chosen column, absent for the latest version and for every

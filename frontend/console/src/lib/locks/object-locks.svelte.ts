@@ -5,6 +5,7 @@ import { fetchObjectLabels } from '#lib/data/remote/labels.api.ts';
 import { fetchWarehouse } from '#lib/data/remote/warehouses.api.ts';
 import { gatesFor, type Gate } from '#lib/remote/my-permissions.svelte.ts';
 import { fetchProject } from '#lib/remote/warehouses.api.ts';
+import { waitingSays } from './waiting.svelte.ts';
 
 /**
  * `refused`: a lock refuses the reader, who has the access that the rows take otherwise. `no access`: they lack that access,
@@ -21,8 +22,12 @@ function standing(granted: Gate, locked: Gate): Standing {
 	return granted === 'allowed' ? 'refused' : 'no access';
 }
 
-/** Call it while a component is set up. `object` answers null while there is nothing to ask. */
-export function locksOver(object: () => { kind: LabelScope; id: string } | null) {
+/** Call it while a component is set up. `object` answers null while there is nothing to ask. The reader's standing is asked
+ *  where a lock is listed, and with `always` where none is, since a project that waits for its locks is no listed lock. */
+export function locksOver(
+	object: () => { kind: LabelScope; id: string } | null,
+	{ always = false }: { always?: boolean } = {},
+) {
 	const read = $derived.by(() => {
 		const named = object();
 		return named === null ? null : fetchObjectLabels({ kind: named.kind, id: named.id });
@@ -32,7 +37,7 @@ export function locksOver(object: () => { kind: LabelScope; id: string } | null)
 
 	const asked = (kind: LabelScope) => () => {
 		const named = object();
-		return named?.kind === kind && locks.length > 0 ? named : null;
+		return named?.kind === kind && (always || locks.length > 0) ? named : null;
 	};
 	const table = gatesFor(asked('table'), ['can_be_notified', 'can_read_data']);
 	const namespace = gatesFor(asked('namespace'), ['can_rename_within', 'can_create_table']);
@@ -42,17 +47,31 @@ export function locksOver(object: () => { kind: LabelScope; id: string } | null)
 		return named === null ? null : fetchWarehouse(warehouseOf(named.id));
 	});
 	const warehouse = $derived(warehouseRead?.current);
+	const own = $derived(warehouse?.ok ? (warehouse.data.project ?? null) : null);
 	// A clone is kept from its readers too while the project of the table it reads waits.
-	const projectReads = $derived(
+	const projects = $derived(
 		[
 			...new Set([
-				...(warehouse?.ok && warehouse.data.project ? [warehouse.data.project] : []),
+				...(own === null ? [] : [own]),
 				...locks.flatMap(({ project }) => project ?? []),
 			]),
-		].map((project) => fetchProject(project)),
+		].map((project) => ({ project, read: fetchProject(project) })),
 	);
 	const waits = $derived(
-		projectReads.some(({ current }) => current?.ok && current.data.expected_locks?.waits),
+		projects.some(({ read: { current } }) => current?.ok && current.data.expected_locks?.waits),
+	);
+	const said = $derived.by(() => {
+		const named = object();
+		return named === null ? undefined : waitingSays(named.id);
+	});
+	const mayWait = $derived(
+		locks.some(({ project }) => !project) ||
+			projects.some(
+				({ project, read: { current } }) =>
+					current !== undefined &&
+					!(current.ok && current.data.expected_locks) &&
+					!(project === own && said === null),
+			),
 	);
 
 	return {
@@ -67,8 +86,21 @@ export function locksOver(object: () => { kind: LabelScope; id: string } | null)
 		get locks(): readonly LockOnObject[] {
 			return locks;
 		},
+		/** The catalog's own sentence, where a refusal told the reader that the project waits. */
+		get waitingSays(): string | null {
+			return said ?? null;
+		},
+		/** Whether a project's record told the reader that it waits, which a banner then says on its pages. */
+		get onRecord(): boolean {
+			return waits;
+		},
+		/** Whether a project in question may be waiting without the reader being told, so that being let in may not be
+		 *  enough. */
+		get mayWait(): boolean {
+			return mayWait;
+		},
 		get standing(): Standing {
-			if (waits) return 'waits';
+			if (waits || said) return 'waits';
 			return object()?.kind === 'namespace'
 				? standing(namespace.of('can_rename_within'), namespace.of('can_create_table'))
 				: standing(table.of('can_be_notified'), table.of('can_read_data'));

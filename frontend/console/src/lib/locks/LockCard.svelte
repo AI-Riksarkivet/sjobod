@@ -354,6 +354,11 @@
 		{:else if shown.kind === 'location'}
 			These are the files of a table that is gone. Without the lock, whoever may register a table
 			there can read them again.
+		{:else if shown.trashed}
+			Nobody reads a table in the trash. This lifts the lock from every dropped table that was
+			called
+			<strong>{placePath(shown)}</strong>. Once one is restored, everybody who has been given access
+			to it can read and write its rows, unless another lock covers it.
 		{:else}
 			Everybody who has been given access to <strong>{placePath(
 				shown,

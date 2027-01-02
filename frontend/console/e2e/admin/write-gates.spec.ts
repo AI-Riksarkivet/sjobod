@@ -272,7 +272,7 @@ const PLACES: {
 		open: openPanel('Rename, protect or drop'),
 		refusals: [
 			{ deny: ['can_drop'], gone: buttons('Rename', 'Drop table') },
-			{ deny: ['namespace acme$raw can_create_table'], gone: buttons('Rename') },
+			{ deny: ['namespace acme$raw can_rename_within'], gone: buttons('Rename') },
 			{ deny: ['can_deregister'], gone: buttons('Deregister') },
 			{ deny: ['can_set_protection'], gone: [['switch', 'Protected']] },
 		],
