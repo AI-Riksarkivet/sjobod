@@ -967,13 +967,18 @@ class LabelAttachment(BaseModel):
 
 
 class LockOnObject(BaseModel):
-    """A lock that lies on an object, or on a namespace above it. `project` is the lock's, which may not be the object's."""
+    """A lock that holds for an object. `project` is the lock's, which may not be the object's.
 
-    name: str
-    project: str
-    uuid: str
-    lies: Literal["own", "above"]
-    state: Literal["locking", "locked", "unlocking"]
+    `lies` is `own` on the object itself, `above` on a namespace above it, and `source` where the object is a shallow clone and
+    the lock reaches it through a table whose files it reads, at any distance. One with `source` is named to who may see the
+    labels of the lock's project. To anybody else a single entry with `lies` alone stands for all the others.
+    """
+
+    name: str | None = None
+    project: str | None = None
+    uuid: str | None = None
+    lies: Literal["own", "above", "source"]
+    state: Literal["locking", "locked", "unlocking"] | None = None
 
 
 class ObjectLabelsResponse(BaseModel):
@@ -987,7 +992,7 @@ class ObjectLabelsResponse(BaseModel):
     attachments: dict[str, LabelAttachment]
     #: The labels that may be attached to this kind of object, answered when one object is described.
     available: list[LabelDefinition] | None = None
-    #: The locks on the object and above it, answered when one object is described.
+    #: The locks on the object, above it and on what it reads, answered when one object is described.
     locks: list[LockOnObject] | None = None
 
 

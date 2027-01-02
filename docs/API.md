@@ -269,8 +269,10 @@ every table of that name in the trash, and without it none of those is reached, 
 every operation on the table itself answers them as for one that does not exist.
 
 **Which locks lie on an object.** `labels/describe` on a table or namespace lists under `locks` each lock on it or above it, with
-the lock's `project`, to whoever may see the object. A lock that reaches a shallow clone through the table it reads is not
-listed there.
+the lock's `project`, to whoever may see the object. `lies` says where: `own` on the object, `above` on a namespace above it,
+and `source` on or above a table whose files a shallow clone reads, however many clones lie between them. A lock with `source` is
+named to whoever may see the labels of its project. For anybody else, one entry `{"lies": "source"}` stands for all the others.
+No entry names the table that the clone reads.
 
 **What a refusal says.** A read or a write that a lock refuses is a 403 in the words of a missing grant, and the audit record
 says that a lock refused it (`audit.lock`). Two answers say more: one to a write that names a locked input, and one in a project

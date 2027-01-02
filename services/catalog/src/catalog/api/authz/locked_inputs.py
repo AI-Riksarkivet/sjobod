@@ -9,7 +9,7 @@ from uuid import UUID
 
 from lance_namespace import PermissionDeniedError
 
-from catalog.api.authz.decisions import SEES_LABELS, Authorization, recording_outage
+from catalog.api.authz.decisions import Authorization, recording_outage, showing_labels
 from catalog.api.dependencies import Resolver
 from catalog.services import input_locks, locks
 from catalog.services.input_locks import LockedInput, NamedLock
@@ -88,8 +88,7 @@ async def _require_their_manager(authz: Authorization, resolver: Resolver, lacki
     def seeing(lock: NamedLock) -> set[tuple[str, str, str]]:
         if permit is not None:
             return set()
-        on_project = {(asker.subject, right, fga_ids.project_object(lock.project)) for right in SEES_LABELS}
-        return on_project | {(asker.subject, "can_list_all_projects", resolver.settings.fga_root_object)}
+        return {(asker.subject, right.relation, right.obj) for right in showing_labels(lock.project, root=resolver.settings.fga_root_object)}
 
     asked = {" ".join(right): right for lock in lacking for right in lifting(lock) | seeing(lock)}
     questions = {key: fga_reads.CheckQuestion(fga_user=fga_ids.user_object(subject), relation=right, obj=obj) for key, (subject, right, obj) in asked.items()}

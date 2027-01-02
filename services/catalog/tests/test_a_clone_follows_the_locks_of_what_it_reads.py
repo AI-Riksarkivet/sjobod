@@ -1986,3 +1986,46 @@ def test_only_a_write_that_names_a_locked_input_pays_for_it(lab: _Lab, monkeypat
         return len(ran), len(asked)
 
     assert [_cost(), _cost(f"{LAB}$plain"), _cost(f"{LAB}$plain", f"{LAB}$orders")] == [(0, 0), (1, 0), (1, 1)]
+
+
+def _described(lab: _Lab, name: str, who: str = "root") -> Any:  # noqa: ANN401 — an httpx Response
+    described = lab.send(who, "POST", f"/management/v1/table/{lab.path(name)}/labels/describe", {})
+    assert described.status_code == 200, described.text
+    return described
+
+
+def test_a_clone_shows_each_lock_that_reaches_it_through_what_it_reads(lab: _Lab) -> None:
+    _raw_orders_cloned(lab, LAB, {"kind": "namespace", "id": RAW})
+    lab.lock("two")
+
+    def _shown(answer: Any) -> list[tuple[str, str, str, str]]:  # noqa: ANN401 — an httpx Response
+        return [(lock["name"], lock["project"], lock["lies"], lock["state"]) for lock in answer.json()["locks"]]
+
+    through = ("pii", "acme", "source", "locked")
+    assert [_shown(_described(lab, name)) for name in ("one", "two")] == [[through], [("pii", "acme", "own", "locked"), through]]
+    removed = lab.send("root", "POST", f"/management/v1/table/{LAB}$one/labels/remove", {"name": "team"})
+    assert _shown(removed) == [through], "the doors that change a label answer the same"
+
+
+def test_a_lock_on_what_a_clone_reads_is_named_only_to_who_sees_the_labels_of_its_project(lab: _Lab) -> None:
+    _raw_orders_cloned(lab, OTHER, {"kind": "table", "id": f"{RAW}$orders"})
+    lab.catalog.ok(f"/management/v1/namespace/{OTHER}/access/grant", "root", json={"user": "dex~maud", "relation": "reader"})
+    source = lab.catalog.uuid("table", f"{RAW}$orders", "root")
+
+    named = _described(lab, "two", "maud").json()["locks"]
+    assert [(lock.get("name"), lock.get("project"), lock["lies"]) for lock in named] == [("pii", "acme", "source")]
+    unnamed = _described(lab, "two", "rita")
+    assert unnamed.json()["locks"] == [{"lies": "source"}]
+    assert [told for told in ("pii", "acme", "raw", "orders", named[0]["uuid"], source) if told in unnamed.text] == []
+
+
+def test_only_a_clone_pays_for_the_locks_of_what_it_reads(lab: _Lab) -> None:
+    _raw_orders_cloned(lab, LAB, {"kind": "table", "id": f"{RAW}$orders"})
+    lab.create("plain")
+
+    def _cost(name: str) -> int:
+        with statements_naming("sjobod.") as ran:
+            _described(lab, name)
+        return len(ran)
+
+    assert [_cost(name) for name in ("plain", "one", "two")] == [5, 9, 9], "however long the chain is"

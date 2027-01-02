@@ -6,7 +6,7 @@ caller itself.
 """
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Annotated, Final, Literal
 from uuid import UUID
 
@@ -15,12 +15,13 @@ from lance_namespace import InvalidInputError, LanceNamespace, PermissionDeniedE
 
 from catalog.api import declared, lock_steps
 from catalog.api.authz import decisions, door_gates, hierarchy, objects, visible_pages
-from catalog.api.authz.context import AuthzContextDep
+from catalog.api.authz.context import AuthzContext, AuthzContextDep
 from catalog.api.dependencies import ControlEmitterDep, DatabaseDep, NamespaceDep, ResolvedTableDep, Resolver, ResolverDep
-from catalog.api.security import Caller, CurrentToken, actor_of
+from catalog.api.security import actor_of
 from catalog.api.v1.endpoints import locks as lock_doors
 from catalog.core.identifiers import parse_identifier
 from catalog.core.not_found import ProjectNotFoundError
+from catalog.core.rows import PlaceState
 from catalog.schemas import (
     LabelDefinition,
     LabelDefinitionRequest,
@@ -31,9 +32,11 @@ from catalog.schemas import (
     RemoveLabelRequest,
     SetLabelRequest,
 )
-from catalog.services import locks, object_labels
+from catalog.services import input_locks, locks, object_labels
 from catalog.services import projects as project_registry
+from catalog.services.input_locks import NamedLock
 from catalog.services.owed_control import CatalogControl, owe_control
+from catalog.services.table_claims import ResolvedTable
 from lakehouse.database import Database
 from lakehouse.events.control_events import CatalogControlEvent, ControlAction
 from lakehouse.governed import fga_ids
@@ -76,14 +79,39 @@ async def _project_of(resolver: Resolver, segments: Sequence[str]) -> str:
     return project
 
 
-async def _describe(database: Database, resolver: Resolver, *, kind: LabelScope, segments: Sequence[str], uuid: str) -> ObjectLabelsResponse:
-    """The object's labels, the labels its project defines for its kind, and the locks on it and above it."""
+def _is_clone(table: ResolvedTable) -> bool:
+    """Whether the table may read another's files. One being registered may, and its record does not say so yet."""
+    return table.reads_another or table.require_row().owed_step == "register"
+
+
+async def _locks_read(context: AuthzContext, read: Collection[tuple[NamedLock, PlaceState]]) -> list[LockOnObject]:
+    """What the caller is told of the locks that reach a clone through what it reads.
+
+    The source may lie in a project the caller knows nothing of. So a lock whose project's labels the caller may not see is told
+    without its name, and several such as one, since their number would tell of that project too.
+    """
+    projects = {lock.project for lock, _ in read}
+    authz = decisions.authorization(context)
+    shown = projects if authz is None else await decisions.shown_labels_of(authz, projects, root=context.settings.fga_root_object)
+    told = [
+        LockOnObject(name=lock.name, project=lock.project, uuid=str(lock.definition), lies="source", state=state)
+        for lock, state in sorted(read, key=lambda one: (one[0].name, one[0].project, one[1]))
+        if lock.project in shown
+    ]
+    return told if projects <= shown else [*told, LockOnObject(lies="source")]
+
+
+async def _describe(
+    context: AuthzContext, database: Database, resolver: Resolver, *, kind: LabelScope, segments: Sequence[str], uuid: str, is_clone: bool
+) -> ObjectLabelsResponse:
+    """The object's labels, the labels its project defines for its kind, and the locks on it, above it and on what it reads."""
     project = await _project_of(resolver, segments)
     canonical = fga_ids.canonical_object_id(list(segments))
     async with database.reading() as session:
         carried = (await object_labels.labels_of(session, project, [UUID(uuid)])).get(UUID(uuid), object_labels.Carried())
         defined = await object_labels.definitions(session, project)
         lying = await locks.lying_on(session, segments, table_uuid=UUID(uuid) if kind == "table" else None)
+        read = await input_locks.on_sources(session, UUID(uuid), name=canonical) if is_clone else set()
     return carried.answer(
         kind,
         id=canonical,
@@ -98,20 +126,22 @@ async def _describe(database: Database, resolver: Resolver, *, kind: LabelScope,
                 state=one.row.state,
             )
             for one in lying
-        ],
+        ]
+        + await _locks_read(context, read),
     )
 
 
 async def _set(
+    context: AuthzContext,
     database: Database,
     control: CatalogControl,
     *,
     resolver: Resolver,
-    token: Caller | None,
     body: SetLabelRequest,
     kind: LabelScope,
     segments: Sequence[str],
     uuid: str,
+    is_clone: bool = False,
 ) -> ObjectLabelsResponse:
     """Attach a label to the object, and announce a change in the same transaction.
 
@@ -121,10 +151,9 @@ async def _set(
     project = await _project_of(resolver, segments)
     canonical = fga_ids.canonical_object_id(list(segments))
     labelled, _ = _LABELLED[kind]
+    actor = actor_of(context.token)
     # Named before the transaction opens, since naming reads the store.
-    announced = await control.named(
-        CatalogControlEvent(action=labelled, object_type=kind, object_id=_object(kind, uuid), object_name=canonical, actor=actor_of(token))
-    )
+    announced = await control.named(CatalogControlEvent(action=labelled, object_type=kind, object_id=_object(kind, uuid), object_name=canonical, actor=actor))
     async with database.writing() as session:
         attached = await object_labels.set_label(
             session,
@@ -134,47 +163,61 @@ async def _set(
             object_uuid=uuid,
             object_name=canonical,
             value=body.value,
-            actor=actor_of(token),
+            actor=actor,
         )
         extra = {"label": attached.defined.name} | ({"value": attached.value} if attached.value is not None else {})
         owed = await control.owe(session, announced.model_copy(update={"extra": extra})) if attached.changed else None
     await control.send(owed)
-    return await _describe(database, resolver, kind=kind, segments=segments, uuid=uuid)
+    return await _describe(context, database, resolver, kind=kind, segments=segments, uuid=uuid, is_clone=is_clone)
 
 
 async def _remove(
+    context: AuthzContext,
     database: Database,
     control: CatalogControl,
     *,
     resolver: Resolver,
-    token: Caller | None,
     body: RemoveLabelRequest,
     kind: LabelScope,
     segments: Sequence[str],
     uuid: str,
+    is_clone: bool = False,
 ) -> ObjectLabelsResponse:
     """Remove a label from the object. Only a removal that took one off is announced, in the same transaction."""
     canonical = fga_ids.canonical_object_id(list(segments))
     project = await _project_of(resolver, segments)
     announced = await control.named(
         CatalogControlEvent(
-            action=_LABELLED[kind][1], object_type=kind, object_id=_object(kind, uuid), object_name=canonical, actor=actor_of(token), extra={"label": body.name}
+            action=_LABELLED[kind][1],
+            object_type=kind,
+            object_id=_object(kind, uuid),
+            object_name=canonical,
+            actor=actor_of(context.token),
+            extra={"label": body.name},
         )
     )
     async with database.writing() as session:
         removed = await object_labels.detach(session, project=project, kind=kind, object_uuid=uuid, object_name=canonical, name=body.name)
         owed = await control.owe(session, announced) if removed else None
     await control.send(owed)
-    return await _describe(database, resolver, kind=kind, segments=segments, uuid=uuid)
+    return await _describe(context, database, resolver, kind=kind, segments=segments, uuid=uuid, is_clone=is_clone)
 
 
 @table_router.post("/{id}/labels/describe", response_model_exclude_none=True)
-async def describe_table_labels(*, id: str, table: ResolvedTableDep, database: DatabaseDep, resolver: ResolverDep) -> ObjectLabelsResponse:  # noqa: ARG001
+async def describe_table_labels(
+    *,
+    id: str,  # noqa: ARG001
+    table: ResolvedTableDep,
+    context: AuthzContextDep,
+    database: DatabaseDep,
+    resolver: ResolverDep,
+) -> ObjectLabelsResponse:
     """The labels the table carries, who set each and when, and the labels of its project it could carry.
 
-    Requires `can_get_metadata`. A label that is only a marker has no value.
+    Requires `can_get_metadata`. A label that is only a marker has no value. `locks` lists each lock on the table and above it.
+    For a shallow clone it also lists those on and above every table whose files it reads.
     """
-    return await _describe(database, resolver, kind="table", segments=table.segments, uuid=table.require_uuid())
+    return await _describe(context, database, resolver, kind="table", segments=table.segments, uuid=table.require_uuid(), is_clone=_is_clone(table))
 
 
 @table_router.post("/{id}/labels/set", response_model_exclude_none=True)
@@ -183,8 +226,8 @@ async def set_table_label(
     id: str,  # noqa: ARG001
     body: SetLabelRequest,
     table: ResolvedTableDep,
+    context: AuthzContextDep,
     database: DatabaseDep,
-    token: CurrentToken,
     control: ControlEmitterDep,
     resolver: ResolverDep,
 ) -> ObjectLabelsResponse:
@@ -195,14 +238,15 @@ async def set_table_label(
     changes nothing and is not announced.
     """
     return await _set(
+        context,
         database,
         control,
         resolver=resolver,
-        token=token,
         body=body,
         kind="table",
         segments=table.segments,
         uuid=table.require_uuid(),
+        is_clone=_is_clone(table),
     )
 
 
@@ -212,8 +256,8 @@ async def remove_table_label(
     id: str,  # noqa: ARG001
     body: RemoveLabelRequest,
     table: ResolvedTableDep,
+    context: AuthzContextDep,
     database: DatabaseDep,
-    token: CurrentToken,
     control: ControlEmitterDep,
     resolver: ResolverDep,
 ) -> ObjectLabelsResponse:
@@ -221,7 +265,17 @@ async def remove_table_label(
 
     Requires `can_label`. A label the table does not carry is answered the same way.
     """
-    return await _remove(database, control, resolver=resolver, token=token, body=body, kind="table", segments=table.segments, uuid=table.require_uuid())
+    return await _remove(
+        context,
+        database,
+        control,
+        resolver=resolver,
+        body=body,
+        kind="table",
+        segments=table.segments,
+        uuid=table.require_uuid(),
+        is_clone=_is_clone(table),
+    )
 
 
 async def _namespace(id: str, resolver: Resolver, ns: LanceNamespace) -> objects.GovernedObject:
@@ -232,19 +286,21 @@ async def _namespace(id: str, resolver: Resolver, ns: LanceNamespace) -> objects
 
 
 @namespace_router.post("/{id}/labels/describe", response_model_exclude_none=True)
-async def describe_namespace_labels(*, id: str, ns: NamespaceDep, database: DatabaseDep, resolver: ResolverDep) -> ObjectLabelsResponse:
+async def describe_namespace_labels(
+    *, id: str, ns: NamespaceDep, context: AuthzContextDep, database: DatabaseDep, resolver: ResolverDep
+) -> ObjectLabelsResponse:
     """The labels the namespace carries, who set each and when, and the labels of its project it could carry.
 
     Requires `can_get_metadata`. The root and a warehouse carry no labels: the root is refused with 403, a warehouse
     with 400.
     """
     namespace = await _namespace(id, resolver, ns)
-    return await _describe(database, resolver, kind="namespace", segments=namespace.segments, uuid=namespace.uuid)
+    return await _describe(context, database, resolver, kind="namespace", segments=namespace.segments, uuid=namespace.uuid, is_clone=False)
 
 
 @namespace_router.post("/{id}/labels/set", response_model_exclude_none=True)
 async def set_namespace_label(
-    *, id: str, body: SetLabelRequest, ns: NamespaceDep, database: DatabaseDep, token: CurrentToken, control: ControlEmitterDep, resolver: ResolverDep
+    *, id: str, body: SetLabelRequest, ns: NamespaceDep, context: AuthzContextDep, database: DatabaseDep, control: ControlEmitterDep, resolver: ResolverDep
 ) -> ObjectLabelsResponse:
     """Attach a label to the namespace, or change the value it carries, and answer the namespace's labels.
 
@@ -253,12 +309,12 @@ async def set_namespace_label(
     """
     namespace = await _namespace(id, resolver, ns)
     await hierarchy.hold_a_namespace_row(ns, namespace, database=database)
-    return await _set(database, control, resolver=resolver, token=token, body=body, kind="namespace", segments=namespace.segments, uuid=namespace.uuid)
+    return await _set(context, database, control, resolver=resolver, body=body, kind="namespace", segments=namespace.segments, uuid=namespace.uuid)
 
 
 @namespace_router.post("/{id}/labels/remove", response_model_exclude_none=True)
 async def remove_namespace_label(
-    *, id: str, body: RemoveLabelRequest, ns: NamespaceDep, database: DatabaseDep, token: CurrentToken, control: ControlEmitterDep, resolver: ResolverDep
+    *, id: str, body: RemoveLabelRequest, ns: NamespaceDep, context: AuthzContextDep, database: DatabaseDep, control: ControlEmitterDep, resolver: ResolverDep
 ) -> ObjectLabelsResponse:
     """Remove a label from the namespace, and answer the labels it still carries.
 
@@ -266,7 +322,7 @@ async def remove_namespace_label(
     """
     namespace = await _namespace(id, resolver, ns)
     await hierarchy.require_namespace_as_identified(ns, namespace)
-    return await _remove(database, control, resolver=resolver, token=token, body=body, kind="namespace", segments=namespace.segments, uuid=namespace.uuid)
+    return await _remove(context, database, control, resolver=resolver, body=body, kind="namespace", segments=namespace.segments, uuid=namespace.uuid)
 
 
 def _project(id: str) -> str:

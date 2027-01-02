@@ -1,4 +1,4 @@
-"""The locks that the inputs of a write lie under and its target does not, by the rows.
+"""The locks that reach a table from another: from an input of a write to its target, and from what a clone reads to the clone.
 
 The rows say where a lock lies. A lock reaches a table from its own place, from a namespace above it, and from each table whose
 files it reads.
@@ -14,14 +14,14 @@ from sqlalchemy import select as core_select
 from sqlmodel import col
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from catalog.core.rows import LabelDefinitionRow, LockPlaceRow
+from catalog.core.rows import LabelDefinitionRow, LockPlaceRow, PlaceState
 from catalog.services import source_edges
 from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.records.base_registry import BaseEntryRow, BaseRole
 from lakehouse.records.governed_objects import GovernedObjectRow
 
 
-__all__ = ["LockedInput", "NamedLock", "on_inputs"]
+__all__ = ["LockedInput", "NamedLock", "on_inputs", "on_sources"]
 
 
 class NamedLock(BaseModel):
@@ -50,7 +50,7 @@ class _Place(BaseModel):
 
     id: uuid.UUID
     lock: NamedLock
-    stands: bool
+    state: PlaceState
 
 
 class _Reached(BaseModel):
@@ -84,13 +84,23 @@ async def on_inputs(session: AsyncSession, inputs: Collection[uuid.UUID], *, nam
         return over
 
     over_target = lying_over(table for table, one in reached.items() if one.is_target)
-    standing = {place.lock.definition for place in over_target if place.stands}
+    standing = {place.lock.definition for place in over_target if place.state == "locked"}
     found: dict[uuid.UUID, LockedInput] = {}
     for table in set(inputs) & reached.keys():
         over = lying_over([table])
         lacking = frozenset(place.lock for place in over - over_target if place.lock.definition not in standing)
         found[table] = LockedInput(recorded=bool(over), lacking=lacking)
     return found
+
+
+async def on_sources(session: AsyncSession, clone: uuid.UUID, *, name: str) -> set[tuple[NamedLock, PlaceState]]:
+    """Each lock on or above a table that `clone`, found at `name`, reads at any distance. Four statements, however many it reads.
+
+    The locks that a table handed on when it ended lie on the clone itself and are not among them.
+    """
+    sources = await source_edges.recorded_sources(session, str(clone))
+    reached = await _reached(session, sources, name_of_target=name, target=None)
+    return {(place.lock, place.state) for table, one in reached.items() if table is not None for place in one.places}
 
 
 async def _reached(session: AsyncSession, tables: Collection[uuid.UUID], *, name_of_target: str, target: uuid.UUID | None) -> dict[uuid.UUID | None, _Reached]:
@@ -123,5 +133,5 @@ async def _reached(session: AsyncSession, tables: Collection[uuid.UUID], *, name
         one = found.setdefault(table, _Reached(is_target=targeted, is_clone=clone))
         # The outer join answers no place where none lies, which the column's own type does not say.
         if cast("uuid.UUID | None", place_id) is not None:
-            one.places.add(_Place(id=place_id, lock=NamedLock(definition=definition, name=name, project=project), stands=state == "locked"))
+            one.places.add(_Place(id=place_id, lock=NamedLock(definition=definition, name=name, project=project), state=state))
     return found

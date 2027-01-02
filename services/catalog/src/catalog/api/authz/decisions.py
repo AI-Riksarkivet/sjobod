@@ -4,7 +4,7 @@ An unwired client and an OpenFGA outage both raise 503, so neither is ever read 
 """
 
 import logging
-from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from functools import partial
 from typing import Any, Final
 from uuid import uuid4
@@ -37,7 +37,6 @@ from lakehouse.records.trash import TrashRecord
 
 
 __all__ = [
-    "SEES_LABELS",
     "Authorization",
     "Beside",
     "Right",
@@ -59,6 +58,8 @@ __all__ = [
     "require_trashed",
     "require_wired",
     "said_of_the_wait",
+    "showing_labels",
+    "shown_labels_of",
     "wired",
 ]
 
@@ -68,7 +69,7 @@ log = logging.getLogger(__name__)
 #: The relation that shows an object.
 _SIGHT: Final = "can_get_metadata"
 #: The relations on a project that show its labels.
-SEES_LABELS: Final = ("member", "can_define_lock")
+_SEES_LABELS: Final = ("member", "can_define_lock")
 #: Said of a lock where OpenFGA did not answer whether one refused.
 _LOCK_UNKNOWN: Final = "unknown"
 
@@ -377,7 +378,7 @@ async def said_of_the_wait(client: OpenFgaClient, resolver: Resolver, *, user: A
     if fga_model.lock_subtracted(named.kind, relation) is None or (project := await resolver.waiting_project(named.segments[0])) is None:
         return None
     on = fga_ids.project_object(project)
-    asked = dict.fromkeys((*SEES_LABELS, _SIGHT), on) | {"can_list_all_projects": resolver.settings.fga_root_object}
+    asked = dict.fromkeys((*_SEES_LABELS, _SIGHT), on) | {"can_list_all_projects": resolver.settings.fga_root_object}
     subject = fga_ids.user_object(user.subject)
     questions = {right: fga_reads.CheckQuestion(fga_user=subject, relation=right, obj=obj) for right, obj in asked.items()}
     try:
@@ -388,7 +389,7 @@ async def said_of_the_wait(client: OpenFgaClient, resolver: Resolver, *, user: A
         return None
     said = f"project {project!r} waits for the locks it expects, and until they stand nobody reads or writes rows in it"
     # An agent that a person lets act for them is told no more than that.
-    if user.permit is not None or not any(held[right] for right in (*SEES_LABELS, "can_list_all_projects")):
+    if user.permit is not None or not any(held[right] for right in (*_SEES_LABELS, "can_list_all_projects")):
         return said
     database = await resolver.database()
     async with database.reading() as session:
@@ -511,6 +512,29 @@ class Right(BaseModel):
 
     relation: str
     obj: str
+
+
+def showing_labels(project: str, *, root: str) -> tuple[Right, ...]:
+    """The rights of which each one shows the project's labels and the names of its locks. `root` is the estate's object."""
+    on_project = (Right(relation=relation, obj=fga_ids.project_object(project)) for relation in _SEES_LABELS)
+    return (*on_project, Right(relation="can_list_all_projects", obj=root))
+
+
+async def shown_labels_of(authz: Authorization, projects: Collection[str], *, root: str) -> set[str]:
+    """Those of `projects` whose labels the caller may see, asked in one batch. Under a permit there are none.
+
+    Raises:
+        ServiceUnavailableError: OpenFGA did not answer.
+    """
+    if not projects or authz.asker.permit is not None:
+        return set()
+    showing = {project: showing_labels(project, root=root) for project in projects}
+    user = fga_ids.user_object(authz.subject)
+    asked = {f"{right.relation} {right.obj}": right for rights in showing.values() for right in rights}
+    questions = {key: fga_reads.CheckQuestion(fga_user=user, relation=right.relation, obj=right.obj) for key, right in asked.items()}
+    answers = await recording_outage(fga_reads.check_each(authz.client, questions), user=authz.asker, relation="can_list_all_projects", obj=root)
+    held = {right for key, right in asked.items() if answers[key]}
+    return {project for project, rights in showing.items() if held.intersection(rights)}
 
 
 async def holds_any(client: OpenFgaClient, *, user: Asker, doors: Sequence[Right]) -> bool:

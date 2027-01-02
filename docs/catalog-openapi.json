@@ -10236,44 +10236,69 @@
         "type": "object"
       },
       "LockOnObject": {
-        "description": "A lock that lies on an object, or on a namespace above it. `project` is the lock's, which may not be the object's.",
+        "description": "A lock that holds for an object. `project` is the lock's, which may not be the object's.\n\n`lies` is `own` on the object itself, `above` on a namespace above it, and `source` where the object is a shallow clone and\nthe lock reaches it through a table whose files it reads, at any distance. One with `source` is named to who may see the\nlabels of the lock's project. To anybody else a single entry with `lies` alone stands for all the others.",
         "properties": {
           "lies": {
             "enum": [
               "own",
-              "above"
+              "above",
+              "source"
             ],
             "title": "Lies",
             "type": "string"
           },
           "name": {
-            "title": "Name",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
           },
           "project": {
-            "title": "Project",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project"
           },
           "state": {
-            "enum": [
-              "locking",
-              "locked",
-              "unlocking"
+            "anyOf": [
+              {
+                "enum": [
+                  "locking",
+                  "locked",
+                  "unlocking"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
             ],
-            "title": "State",
-            "type": "string"
+            "title": "State"
           },
           "uuid": {
-            "title": "Uuid",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uuid"
           }
         },
         "required": [
-          "name",
-          "project",
-          "uuid",
-          "lies",
-          "state"
+          "lies"
         ],
         "title": "LockOnObject",
         "type": "object"
@@ -29050,7 +29075,7 @@
     },
     "/management/v1/table/{id}/labels/describe": {
       "post": {
-        "description": "The labels the table carries, who set each and when, and the labels of its project it could carry.\n\nRequires `can_get_metadata`. A label that is only a marker has no value.",
+        "description": "The labels the table carries, who set each and when, and the labels of its project it could carry.\n\nRequires `can_get_metadata`. A label that is only a marker has no value. `locks` lists each lock on the table and above it.\nFor a shallow clone it also lists those on and above every table whose files it reads.",
         "operationId": "DescribeTableLabels",
         "parameters": [
           {

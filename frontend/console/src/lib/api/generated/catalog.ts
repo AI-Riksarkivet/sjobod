@@ -3013,7 +3013,8 @@ export interface paths {
          * Describe Table Labels
          * @description The labels the table carries, who set each and when, and the labels of its project it could carry.
          *
-         *     Requires `can_get_metadata`. A label that is only a marker has no value.
+         *     Requires `can_get_metadata`. A label that is only a marker has no value. `locks` lists each lock on the table and above it.
+         *     For a shallow clone it also lists those on and above every table whose files it reads.
          */
         post: operations["DescribeTableLabels"];
         delete?: never;
@@ -9930,25 +9931,26 @@ export interface components {
         };
         /**
          * LockOnObject
-         * @description A lock that lies on an object, or on a namespace above it. `project` is the lock's, which may not be the object's.
+         * @description A lock that holds for an object. `project` is the lock's, which may not be the object's.
+         *
+         *     `lies` is `own` on the object itself, `above` on a namespace above it, and `source` where the object is a shallow clone and
+         *     the lock reaches it through a table whose files it reads, at any distance. One with `source` is named to who may see the
+         *     labels of the lock's project. To anybody else a single entry with `lies` alone stands for all the others.
          */
         LockOnObject: {
             /**
              * Lies
              * @enum {string}
              */
-            lies: "own" | "above";
+            lies: "own" | "above" | "source";
             /** Name */
-            name: string;
+            name?: string | null;
             /** Project */
-            project: string;
-            /**
-             * State
-             * @enum {string}
-             */
-            state: "locking" | "locked" | "unlocking";
+            project?: string | null;
+            /** State */
+            state?: ("locking" | "locked" | "unlocking") | null;
             /** Uuid */
-            uuid: string;
+            uuid?: string | null;
         };
         /**
          * LockPlace
