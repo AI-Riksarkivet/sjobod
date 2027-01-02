@@ -307,7 +307,7 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
   - **No table ends for good while it is shut** (409, code 14; a deregister 403). A clone in another project reaches the gate only
     through the table it reads, so the end of that table would open the clone. The timers keep such an end owed. Dropping into
     the trash and undrop stay open. A table that ended before the name was added is out of the gate's reach, as it is out of a
-    lock's. A deregister runs 40 statements, 43 for a clone, and two of them
+    lock's. A deregister runs 38 statements, 42 for a clone, and two of them
     ask about the gate: one before the name goes, and one in the transaction that ends the row, since the gate may shut in
     between. It asks OpenFGA nothing more.
   - **Neither a gate shuts nor a lock is placed while the catalog ends a table of the project** (409, code 14, for a minute, and up

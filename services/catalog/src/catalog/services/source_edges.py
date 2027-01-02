@@ -15,13 +15,13 @@ from collections.abc import Set as AbstractSet
 from contextlib import asynccontextmanager
 from functools import partial
 from itertools import batched, pairwise
-from typing import Final, Literal
+from typing import Final, Literal, cast
 
 from lance_namespace import ConcurrentModificationError
 from openfga_sdk import OpenFgaClient
 from openfga_sdk.client.models import ClientTuple
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import Text, Uuid, and_, any_, exists, false, func, literal, not_, or_, text, update
+from sqlalchemy import ColumnElement, Text, Uuid, and_, any_, exists, false, func, literal, not_, or_, text, update
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -85,6 +85,9 @@ _WHAT_IS_HELD: Final = "the edges of the shallow clones"
 
 #: Tables by their objects. They are compared as OpenFGA does, as text: another spelling of a uuid is another object there.
 type _Reads = Mapping[str, set[str]]
+#: Where a clone lies, and the paths at one of which a table lies that it reads.
+type _Base = tuple[str, list[str]]
+type _AtPlaces = Mapping[str | None, GovernedObjectRow]
 type _Changed = Callable[[ClientTuple, Literal["written", "kept"]], None]
 #: The query for those of some tables on which an edge may be written.
 type _Judge = Callable[[Collection[str]], SelectOfScalar[uuid.UUID]]
@@ -126,21 +129,24 @@ def _reached(starts: Collection[str], reads: _Reads) -> set[str]:
     return found
 
 
-async def _clones(session: AsyncSession, *, arriving: str | None = None, reads: Collection[str] = ()) -> _Clones:
-    """The clones of every base record, and the table `arriving`, whose record may not yet name the tables it `reads`."""
-    derived = select(BaseEntryRow.location, BaseEntryRow.path, BaseEntryRow.source_table).where(col(BaseEntryRow.role) == BaseRole.DERIVED_FROM)
-    bases = [(location, table_rows.prefixes(decoded_path(source or path))) for location, path, source in (await session.exec(derived)).all()]
-    places = {location for location, _ in bases}.union(*(at_or_above for _, at_or_above in bases))
+def _at_one_of(places: Collection[str]) -> ColumnElement[bool]:
+    """A table lies at exactly one of `places`."""
     # One array, since a statement carries at most 65,535 parameters.
-    wanted = col(GovernedObjectRow.claimed_path) == any_(literal(list(places), ARRAY(Text)))
-    sources_of_arriving = {uuid.UUID(each) for each in reads}
-    if arriving is not None:
-        wanted = or_(wanted, col(GovernedObjectRow.object_uuid).in_([uuid.UUID(arriving), *sources_of_arriving]))
-    tables = {row.claimed_path: row for row in (await session.exec(select(GovernedObjectRow).where(wanted))).all()}
+    return col(GovernedObjectRow.claimed_path) == any_(literal(list(places), ARRAY(Text)))
 
+
+def _is_one_of(tables: Collection[uuid.UUID]) -> ColumnElement[bool]:
+    return col(GovernedObjectRow.object_uuid) == any_(literal(list(tables), ARRAY(Uuid)))
+
+
+def _at_or_above_source(path: str, source_table: str | None) -> list[str]:
+    """The paths at one of which the table lies that a clone's base entry names."""
+    return table_rows.prefixes(decoded_path(source_table or path))
+
+
+def _named_by(bases: Collection[_Base], tables: _AtPlaces) -> tuple[dict[str, set[str]], int]:
+    """What each clone among `tables` reads by its `bases`, and the number of bases at which no table is."""
     recorded: dict[str, set[str]] = {}
-    if named := {_object(row) for row in tables.values() if row.object_uuid in sources_of_arriving}:
-        recorded[fga_ids.table_object(str(arriving))] = named
     without_a_table = 0
     for location, at_or_above in bases:
         clone = tables.get(location)
@@ -153,6 +159,25 @@ async def _clones(session: AsyncSession, *, arriving: str | None = None, reads: 
             without_a_table += 1
         elif source is not clone:
             recorded.setdefault(_object(clone), set()).add(_object(source))
+    return recorded, without_a_table
+
+
+async def _clones(session: AsyncSession, *, arriving: str | None = None, reads: Collection[str] = ()) -> _Clones:
+    """The clones of every base record, and the table `arriving`, whose record may not yet name the tables it `reads`.
+
+    It costs by the clones of the estate, and the event loop waits for it. `recorded_sources` answers for a few tables.
+    """
+    derived = select(BaseEntryRow.location, BaseEntryRow.path, BaseEntryRow.source_table).where(col(BaseEntryRow.role) == BaseRole.DERIVED_FROM)
+    bases = [(location, _at_or_above_source(path, source)) for location, path, source in (await session.exec(derived)).all()]
+    wanted = _at_one_of({location for location, _ in bases}.union(*(at_or_above for _, at_or_above in bases)))
+    sources_of_arriving = {uuid.UUID(each) for each in reads}
+    if arriving is not None:
+        wanted = or_(wanted, _is_one_of({uuid.UUID(arriving), *sources_of_arriving}))
+    tables = {row.claimed_path: row for row in (await session.exec(select(GovernedObjectRow).where(wanted))).all()}
+
+    recorded, without_a_table = _named_by(bases, tables)
+    if named := {_object(row) for row in tables.values() if row.object_uuid in sources_of_arriving}:
+        recorded.setdefault(fga_ids.table_object(str(arriving)), set()).update(named)
 
     levels = [set(recorded)]
     for _ in range(LONGEST_CHAIN):
@@ -285,13 +310,42 @@ async def name_what_it_reads(session: AsyncSession, table_uuid: str, *, reads: C
     await session.exec(update(GovernedObjectRow).where(*registering).values(owed_detail={READS: sorted(reads)}))
 
 
-async def recorded_sources(session: AsyncSession, table_uuid: str) -> list[uuid.UUID]:
-    """Every table whose files the table reads, at any distance, by the records and by what its registration named."""
-    of_the_table = col(GovernedObjectRow.object_uuid) == uuid.UUID(table_uuid)
-    detail = (await session.exec(select(GovernedObjectRow.owed_detail).where(of_the_table))).first() or {}
-    clones = await _clones(session, arriving=table_uuid, reads=detail.get(READS, ()))
-    table = fga_ids.table_object(table_uuid)
-    return [uuid.UUID(source.partition(":")[2]) for source in _reached([table], clones.recorded) - {table}]
+async def recorded_sources(session: AsyncSession, tables: Collection[uuid.UUID]) -> dict[uuid.UUID, set[uuid.UUID]]:
+    """Every table whose files each of `tables` reads, at any distance, by the records and by what its registration named.
+
+    One statement for the tables and one for each link of the longest chain, however many tables are asked about.
+    """
+    with_bases = select(GovernedObjectRow, GovernedObjectRow.owed_detail, BaseEntryRow.path, BaseEntryRow.source_table).outerjoin(
+        BaseEntryRow, and_(col(BaseEntryRow.location) == col(GovernedObjectRow.claimed_path), col(BaseEntryRow.role) == BaseRole.DERIVED_FROM)
+    )
+    at_places: dict[str | None, GovernedObjectRow] = {}
+    bases: list[_Base] = []
+    named: dict[uuid.UUID, set[uuid.UUID]] = {}
+    uuids, places, looked_at = set(tables), set[str](), set[str]()
+    while uuids or places:
+        rows = (await session.exec(with_bases.where(or_(_is_one_of(uuids), _at_one_of(places))))).all()
+        looked_at |= places
+        uuids, places = set(), set()
+        for row, detail, path, source in rows:
+            at_places[row.claimed_path] = row
+            # Only what was asked about is followed by what it named. The sources of the others are those of their records.
+            if row.object_uuid in tables and row.object_uuid not in named:
+                named[row.object_uuid] = {uuid.UUID(each) for each in (detail or {}).get(READS, ())}
+                uuids |= named[row.object_uuid]
+            # The outer join answers no base where the table reads none, which the columns' own types do not say.
+            if row.claimed_path is not None and cast("str | None", path) is not None:
+                at_or_above = _at_or_above_source(path, source)
+                bases.append((row.claimed_path, at_or_above))
+                places |= set(at_or_above) - looked_at
+
+    recorded, _ = _named_by(bases, at_places)
+    standing = {row.object_uuid: _object(row) for row in at_places.values()}
+    found: dict[uuid.UUID, set[uuid.UUID]] = {}
+    for asked in tables:
+        table = fga_ids.table_object(str(asked))
+        own = recorded.get(table, set()) | {standing[each] for each in named.get(asked, ()) if each in standing}
+        found[asked] = {uuid.UUID(source.partition(":")[2]) for source in _reached([table], {**recorded, table: own}) - {table}}
+    return found
 
 
 async def table_at(session: AsyncSession, location: str) -> tuple[TableRow | None, bool]:

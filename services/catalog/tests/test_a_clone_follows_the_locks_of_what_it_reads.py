@@ -28,7 +28,7 @@ from lance_namespace import ConcurrentModificationError, LanceNamespace, LanceNa
 from openfga_sdk import OpenFgaClient
 from sqlalchemy import text
 
-from catalog.api import events_relay, lock_repair, lock_steps, name_steps, owed_steps, warehouse_delete
+from catalog.api import events_relay, idempotency, lock_repair, lock_steps, name_steps, owed_steps, warehouse_delete
 from catalog.api.authz import object_grants, write_doors
 from catalog.api.dependencies import app_wire, get_vendor
 from catalog.api.ticks import Tick
@@ -605,6 +605,22 @@ def test_an_end_that_stopped_waits_for_the_timer_while_its_project_waits(lab: _L
     assert (lab.left_owed(catalog_database), lab.reads("one", "carl")) == ([orders], False)
 
     _expects(lab)
+    begins = name_steps.project_gates.begin_an_end
+
+    async def _begins_late(*args: Any, **kwargs: Any) -> None:  # noqa: ANN401 — the real one's arguments
+        with psycopg.connect(catalog_database.url) as another:
+            another.execute("UPDATE sjobod.governed_objects SET owed_by = 'another-request' WHERE object_uuid = %s", [orders])
+        await begins(*args, **kwargs)
+
+    def _relations() -> set[tuple[str, str, str]]:
+        return {tup for tup in lab.catalog.store.tuples() if tup[2] == f"table:{orders}"}
+
+    stood = _relations()
+    with pytest.MonkeyPatch.context() as taking_over:
+        taking_over.setattr(name_steps.project_gates, "begin_an_end", _begins_late)
+        assert lab.left_owed(catalog_database) == [orders]
+    assert _relations() == stood != set(), "the step is another request's now"
+
     lab.finish_what_was_stopped(catalog_database)
     assert lab.reads("one", "carl")
 
@@ -695,19 +711,41 @@ def test_nothing_shuts_over_a_trashed_table_until_what_deleted_its_relations_is_
     assert lab.send("maud", "PUT", f"{LOCKS}/{path}", body).status_code == 200
 
 
-def test_a_dropped_table_whose_end_began_is_not_brought_back(lab: _Lab, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("meanwhile", [pytest.param(False, id="before-the-undrop"), pytest.param(True, id="after-the-undrop-read-it")])
+def test_a_dropped_table_whose_end_began_is_not_brought_back(lab: _Lab, monkeypatch: pytest.MonkeyPatch, meanwhile: bool) -> None:
     """Some of its relations may be gone. `root` still holds all of them here, and its recovery has days left."""
     lab.catalog.ok(f"/v1/namespace/{RAW}/create", "root", json={})
     lab.create("orders", at=RAW)
     lab.catalog.ok(f"/v1/table/{RAW}$orders/drop", "root", json={})
-    with monkeypatch.context() as killing:
-        killing.setattr(object_grants, "revoke_removed_object", AsyncMock(side_effect=_Killed))
-        assert lab.send("root", "DELETE", "/management/v1/warehouses/wh-acme?cascade=true", {}).status_code == 500
+    stopped: list[Any] = []
+
+    def _stops_the_delete() -> None:
+        with pytest.MonkeyPatch.context() as refusing:
+            refusing.setattr(object_grants, "revoke_removed_object", AsyncMock(side_effect=ConcurrentModificationError("another request holds the edges")))
+            stopped.append(lab.send("root", "DELETE", "/management/v1/warehouses/wh-acme?cascade=true", {}))
+
+    intends = idempotency.Converge.intend
+
+    async def _claims_late(*args: Any) -> None:  # noqa: ANN401 — the real one's arguments
+        """The last step before the undrop claims the table."""
+        if not stopped:
+            await run_in_threadpool(Context().run, _stops_the_delete)
+        await intends(*args)
+
+    if meanwhile:
+        monkeypatch.setattr(idempotency.Converge, "intend", _claims_late)
+    else:
+        _stops_the_delete()
 
     undrop = lab.send("root", "POST", f"/management/v1/table/{RAW}$orders/undrop", {})
 
     assert (undrop.status_code, undrop.json().get("code")) == (409, 19), undrop.text
     assert lab.send("root", "POST", f"/v1/table/{RAW}$orders/describe", {}).status_code == 404
+    assert [answer.status_code for answer in stopped] == [503], "a refusal would say that the delete changed nothing"
+    for namespace in (RAW, LAB):
+        lab.catalog.ok(f"/v1/namespace/{namespace}/drop", "root", json={})
+    finished = lab.send("root", "DELETE", "/management/v1/warehouses/wh-acme", {})
+    assert finished.status_code == 200, "no undrop is left to wait for: " + finished.text
 
 
 def test_an_admitted_registration_is_not_undone_while_its_project_waits(lab: _Lab, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1909,26 +1947,45 @@ def test_a_lock_counts_wherever_it_reaches_the_input_or_the_target(lab: _Lab, pl
 def test_a_lock_that_does_not_stand_yet_counts_on_the_input_and_not_on_the_target(lab: _Lab, catalog_database: PostgresDatabase) -> None:
     for name in ("orders", "copy"):
         lab.create(name)
-        lab.lock(name)
     _clears(lab, "dex~root")
-    with psycopg.connect(catalog_database.url) as owner:
-        owner.execute("UPDATE sjobod.lock_places SET state = 'locking', changed_at = clock_timestamp()")
-    assert _derived(lab, lab.catalog.bearer("root"), f"{LAB}$orders") == _refused("the lock 'pii'")
+
+    def _written_while_they_are_laid() -> tuple[int, str]:
+        with psycopg.connect(catalog_database.url) as owner:
+            owner.execute("UPDATE sjobod.lock_places SET state = 'locking', changed_at = clock_timestamp()")
+        return _derived(lab, lab.catalog.bearer("root"), f"{LAB}$orders")
+
+    assert lab.send("maud", "PUT", f"{LOCKS}/locks/pii/places", {"kind": "namespace", "id": LAB}).status_code == 200
+    assert _written_while_they_are_laid() == (200, ""), "one place covers both"
+    for name in ("orders", "copy"):
+        lab.lock(name)
+    assert _written_while_they_are_laid() == _refused("the lock 'pii'")
 
 
-def test_the_refusal_names_a_lock_only_to_who_sees_the_projects_labels(lab: _Lab, dex_issuer: Any, caplog: pytest.LogCaptureFixture) -> None:  # noqa: ANN401 — the root conftest's DexIssuer
+def _under_a_permit(lab: _Lab, dex_issuer: Any) -> dict[str, str]:  # noqa: ANN401 — the root conftest's DexIssuer
+    """The headers of an account, cleared itself, that writes in the namespace for `root`."""
+    agent = "dex-client~agent"
+    lab.catalog.ok(f"/management/v1/namespace/{LAB}/access/grant", "root", json={"user": agent, "relation": "writer"})
+    _clears(lab, agent)
+    covered = {"account": agent, "objects": [{"kind": "namespace", "id": LAB, "rung": "writer"}]}
+    permit = lab.catalog.ok("/management/v1/permits", "root", json=covered | {"ends_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat()})
+    return {"Authorization": f"Bearer {dex_issuer.mint_client('agent', audience='lance-catalog')}", "x-lance-permit": permit["id"]}
+
+
+def test_the_refusal_names_a_lock_only_to_who_sees_the_projects_labels(
+    lab: _Lab,
+    dex_issuer: Any,  # noqa: ANN401 — the root conftest's DexIssuer
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     caplog.set_level(logging.INFO, logger=AUDIT_LOGGER)
     lab.create("orders")
     lab.create("copy")
-    agent = {"Authorization": f"Bearer {dex_issuer.mint_client('agent', audience='lance-catalog')}"}
-    for writer in ("dex~wes", "dex~rita", "dex-client~agent"):
+    for writer in ("dex~wes", "dex~rita"):
         lab.catalog.ok(f"/management/v1/namespace/{LAB}/access/grant", "root", json={"user": writer, "relation": "writer"})
-    for principal in ("dex~wes", "dex~root", "dex-client~agent"):
+    for principal in ("dex~wes", "dex~root"):
         _clears(lab, principal)
     lab.lock("orders")
-    covered = {"account": "dex-client~agent", "objects": [{"kind": "namespace", "id": LAB, "rung": "writer"}]}
-    permit = lab.catalog.ok("/management/v1/permits", "root", json=covered | {"ends_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat()})
-    under_it = agent | {"x-lance-permit": permit["id"]}
+    under_it = _under_a_permit(lab, dex_issuer)
 
     absent, uncleared = (_derived(lab, lab.catalog.bearer("rita"), f"{LAB}${name}") for name in ("nothing", "orders"))
     assert (uncleared[0], uncleared[1].replace("orders", "nothing")) == absent == (400, absent[1]), "she is not told that it is there, or locked"
@@ -1949,18 +2006,31 @@ def test_the_refusal_names_a_lock_only_to_who_sees_the_projects_labels(lab: _Lab
     _manages(lab, "root", let=False)
     assert _derived(lab, under_it, f"{LAB}$orders") == _refused("a lock"), "the account manages it and the person does not"
 
+    _manages(lab, "root", let=True)
+    judges = write_doors.refuse_to_leave_locks
 
-def test_an_input_locked_past_the_doors_is_copied_by_nobody(lab: _Lab) -> None:
+    async def _judges_late(*args: Any, **kwargs: Any) -> set[str]:  # noqa: ANN401 — the real one's arguments
+        await run_in_threadpool(Context().run, lab.deregister, "orders")
+        return await judges(*args, **kwargs)
+
+    monkeypatch.setattr(write_doors, "refuse_to_leave_locks", _judges_late)
+    status, said = _derived(lab, lab.catalog.bearer("root"), f"{LAB}$orders")
+    assert (status, said.replace("orders", "nothing")) == absent, "it ended after the right to read it was asked"
+
+
+def test_an_input_locked_past_the_doors_is_copied_by_nobody(lab: _Lab, dex_issuer: Any) -> None:  # noqa: ANN401 — the root conftest's DexIssuer
     """No row says which lock it is, so nobody can be found to manage it."""
     lab.create("orders")
     lab.create("other")
     lab.create("copy")
     _clears(lab, "dex~root")
     _manages(lab, "root", let=True)
+    under_it = _under_a_permit(lab, dex_issuer)
     lab.lock("other")
     lab.catalog.store.write(lab.edge("orders", "other"))
-    status, said = _derived(lab, lab.catalog.bearer("root"), f"{LAB}$orders")
-    assert (status, "a lock that was not placed at the catalog's doors" in said) == (403, True), said
+    for writer in (lab.catalog.bearer("root"), under_it):
+        status, said = _derived(lab, writer, f"{LAB}$orders")
+        assert (status, "a lock that was not placed at the catalog's doors" in said) == (403, True), said
 
 
 def test_only_a_write_that_names_a_locked_input_pays_for_it(lab: _Lab, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1986,6 +2056,18 @@ def test_only_a_write_that_names_a_locked_input_pays_for_it(lab: _Lab, monkeypat
         return len(ran), len(asked)
 
     assert [_cost(), _cost(f"{LAB}$plain"), _cost(f"{LAB}$plain", f"{LAB}$orders")] == [(0, 0), (1, 0), (1, 1)]
+
+    lab.create("other")
+    for clone in ("one", "two"):
+        lab.clone("plain", clone)
+
+    def _statements(*inputs: str) -> int:
+        with statements_naming("sjobod.") as ran:
+            assert _derived(lab, root, *(lab.path(name) for name in inputs)) == (200, "")
+        return len(ran)
+
+    for_one, for_two = _statements("one") - _statements("plain"), _statements("one", "two") - _statements("plain", "other")
+    assert (for_one, for_two) == (3, 3), "however many of them are clones"
 
 
 def _described(lab: _Lab, name: str, who: str = "root") -> Any:  # noqa: ANN401 — an httpx Response
@@ -2056,4 +2138,12 @@ def test_only_a_clone_pays_for_the_locks_of_what_it_reads(lab: _Lab) -> None:
             _described(lab, name)
         return len(ran)
 
-    assert [_cost(name) for name in ("plain", "one", "two")] == [5, 9, 9], "however long the chain is"
+    assert [_cost(name) for name in ("plain", "one", "two")] == [5, 8, 8], "a clone of a clone names both in its own record"
+
+    lab.write("middle")
+    lab.clone("middle", "three")
+    lab.deregister("middle")
+    lab.clone("plain", "middle")
+    lab.lock("plain")
+    assert _cost("three") == 9, "one more, since what lies there now reads a table that its record does not name"
+    assert [lock["lies"] for lock in _described(lab, "three").json()["locks"]] == ["source"]

@@ -152,9 +152,9 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
 - **A named input hands its locks on.** `write_doors.require_declared_inputs` is the one place every write that names inputs
   passes, the staged commit too. Once each input may be read, `api/authz/locked_inputs.py` refuses, 403, unless the target is under
   every lock the input is under, or the writer holds `can_lift` on each it lacks (under a permit both subjects).
-  `services/input_locks.py` reads that from the rows in one statement; a clone among the tables costs three more, and one for all
-  that clones read. On the target only a place that is `locked` counts. `locked` is asked beside `can_read_data`, and a yes that no
-  row accounts for refuses everybody. A new door that takes inputs passes them through the same function. It leaves the target it
+  `services/input_locks.py` reads that from the rows in one statement. Where there are clones among the tables, however many, it
+  costs one more, one for each link of the longest chain, and one for all that they read. On the target only a
+  place that is `locked` counts. `locked` is asked beside `can_read_data`, and a yes that no row accounts for refuses everybody. A new door that takes inputs passes them through the same function. It leaves the target it
   judged in `resolver.judged`, and the write lands in that table or in none, 409: `DoorTable` holds the other doors to uuid and
   revision, and a create of any mode passes `judged` to `table_claims.require_judged` and `take_declared`.
 - **Alarms** (`catalog.api.lock_alarms`, `catalog.locks.alarms`): a relation changed past the doors, and `manager_appointed`, a

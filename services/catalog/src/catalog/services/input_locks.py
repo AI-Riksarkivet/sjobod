@@ -67,13 +67,13 @@ async def on_inputs(session: AsyncSession, inputs: Collection[uuid.UUID], *, nam
     Where `target` is `None` no table was found there, and only what lies above the name counts.
 
     A lock that is being laid or lifted counts on an input and not on the target, unless one place covers both. An input that has
-    ended is left out of the answer. One statement, and where the target or an input is a clone three more for each and one for
-    all they read.
+    ended is left out of the answer. One statement, and where the target or an input is a clone those of `recorded_sources` and
+    one more, however many of them are clones.
     """
     reached = await _reached(session, inputs, name_of_target=name, target=target)
-    read = {table: await source_edges.recorded_sources(session, str(table)) for table, one in reached.items() if table is not None and one.is_clone}
-    sources_read = {source for sources in read.values() for source in sources}
-    behind = await _reached(session, sources_read, name_of_target=name, target=target) if read else {}
+    clones = [table for table, one in reached.items() if table is not None and one.is_clone]
+    read = await source_edges.recorded_sources(session, clones) if clones else {}
+    behind = await _reached(session, set().union(*read.values()), name_of_target=name, target=target) if read else {}
 
     def lying_over(tables: Iterable[uuid.UUID | None]) -> set[_Place]:
         over: set[_Place] = set()
@@ -94,12 +94,13 @@ async def on_inputs(session: AsyncSession, inputs: Collection[uuid.UUID], *, nam
 
 
 async def on_sources(session: AsyncSession, clone: uuid.UUID, *, name: str) -> set[tuple[NamedLock, PlaceState]]:
-    """Each lock on or above a table that `clone`, found at `name`, reads at any distance. Four statements, however many it reads.
+    """Each lock on or above a table that `clone`, found at `name`, reads at any distance.
 
-    The locks that a table handed on when it ended lie on the clone itself and are not among them.
+    It runs the statements of `recorded_sources` and one more. The locks that a table handed on when it ended lie on the clone
+    itself and are not among them.
     """
-    sources = await source_edges.recorded_sources(session, str(clone))
-    reached = await _reached(session, sources, name_of_target=name, target=None)
+    sources = await source_edges.recorded_sources(session, [clone])
+    reached = await _reached(session, sources[clone], name_of_target=name, target=None)
     return {(place.lock, place.state) for table, one in reached.items() if table is not None for place in one.places}
 
 

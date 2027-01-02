@@ -78,8 +78,9 @@ async def _keep(session: AsyncSession, table_uuid: str, *, left: Subquery) -> No
     A table whose registration was never admitted leaves none. What covered the files before it still lies there, and it took no
     rows that would need more.
     """
-    table = col(GovernedObjectRow.object_uuid) == uuid.UUID(table_uuid)
-    read = col(GovernedObjectRow.object_uuid).in_(await source_edges.recorded_sources(session, table_uuid))
+    ending = uuid.UUID(table_uuid)
+    table = col(GovernedObjectRow.object_uuid) == ending
+    read = col(GovernedObjectRow.object_uuid).in_((await source_edges.recorded_sources(session, [ending]))[ending])
     lying = locks.holding_on(or_(table, and_(read, col(GovernedObjectRow.released_at).is_(None)))).subquery()
     name = func.coalesce(col(GovernedObjectRow.name), col(GovernedObjectRow.dropped_as))
     admitted = or_(col(GovernedObjectRow.owed_step).is_distinct_from("register"), col(GovernedObjectRow.owed_detail).contains({ADMITTED: True}))
