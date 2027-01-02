@@ -106,9 +106,22 @@ the answer. Reading goes on. A commit that was authorized before the move began 
 write credential given before the move works until its end, but what it writes still needs a commit. A rename within the namespace
 changes no lock and refuses nothing.
 
-Not closed: a clone follows its source into the destination's locks and back out of them, and takes rows meanwhile. A row that a
-cleared caller writes into a clone under no other lock, while its source moves into a locked namespace, can be read by the
-clone's readers once that move is undone. Closing it takes a look at the rows of a clone's sources at each commit to the clone.
+**A clone takes no rows while a table that it reads moves to another namespace**, at any distance. It follows that table under the
+destination's locks, and back out of them when the move is undone. So it answers as a moving table does, and the message does
+not name the table that moves, which the caller may not see. A table that reads no other is asked nothing more, and a clone one
+statement. The orders of events, for a write to the clone:
+
+- The move is recorded before the last look at it: the write is refused, whether the move began before the request named the
+  clone, before its rights were asked or after.
+- The move is recorded after that look: the write lands. Its rights were asked before the destination's locks reached the clone,
+  so no row was written under them.
+- The move is undone before that look: a request that came earlier is refused, since the undo changes the revision of each clone
+  in the transaction that clears the move. So a request on a clone can be refused once although nothing moves any more. One that
+  came later was judged without the destination's locks.
+- The move is finished: the clone stays under the destination's locks, with every row in it.
+
+A clone that is registered during the move takes no rows either. One that is deregistered during it leaves its files without the
+destination's locks if the move then finishes, and they hold only rows that were written before those locks reached it.
 
 No rename leaves its warehouse, and a warehouse belongs to one project, so a lock never meets a table of another project by a
 move. A table gets there by a copy, which takes a clearance to read it and is under the locks of the place it is written to

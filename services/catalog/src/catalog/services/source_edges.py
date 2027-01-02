@@ -21,7 +21,7 @@ from lance_namespace import ConcurrentModificationError
 from openfga_sdk import OpenFgaClient
 from openfga_sdk.client.models import ClientTuple
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import Text, Uuid, and_, any_, false, func, literal, not_, or_, text, update
+from sqlalchemy import Text, Uuid, and_, any_, exists, false, func, literal, not_, or_, text, update
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -39,6 +39,7 @@ from lakehouse.lancekit.base_refs import decoded_path
 from lakehouse.records import table_rows
 from lakehouse.records.base_registry import BaseEntryRow, BaseRole
 from lakehouse.records.governed_objects import GovernedObjectRow, hold_standing
+from lakehouse.records.table_rows import TableRow
 from lakehouse.records.warehouse_records import WarehouseRow
 
 
@@ -48,6 +49,7 @@ __all__ = [
     "LONGEST_CHAIN",
     "READS",
     "delete_unaccounted",
+    "every_reader",
     "go_around",
     "has_to_stay",
     "hold_direct_readers",
@@ -56,9 +58,11 @@ __all__ = [
     "name_what_it_reads",
     "on_no_clone",
     "projects_with_a_lock",
+    "reads_a_moving_table",
     "recorded_readers",
     "recorded_sources",
     "stand",
+    "table_at",
     "tables_out_of_reach",
 ]
 
@@ -257,6 +261,35 @@ async def recorded_sources(session: AsyncSession, table_uuid: str) -> list[uuid.
     clones = await _clones(session, arriving=table_uuid, reads=detail.get(READS, ()))
     table = fga_ids.table_object(table_uuid)
     return [uuid.UUID(source.partition(":")[2]) for source in _reached([table], clones.recorded) - {table}]
+
+
+async def table_at(session: AsyncSession, location: str) -> tuple[TableRow | None, bool]:
+    """The table at exactly `location`, dropped or not, and whether its record names another that it reads. One statement."""
+    path = table_rows.claimed_path(location)
+    reads = exists().where(col(BaseEntryRow.location) == path, col(BaseEntryRow.role) == BaseRole.DERIVED_FROM)
+    found = (await session.exec(select(GovernedObjectRow, reads).where(col(GovernedObjectRow.claimed_path) == path))).first()
+    return (None, False) if found is None else (table_rows.table_row(found[0]), found[1])
+
+
+async def reads_a_moving_table(session: AsyncSession, location: str) -> bool:
+    """Whether a table that the one at `location` reads, at any distance, is moving to another namespace. One statement.
+
+    It answers no row while nothing in the catalog moves. It follows the records through a table that has ended too.
+    """
+    moving = and_(col(GovernedObjectRow.owed_step) == "rename", col(GovernedObjectRow.owed_detail)[table_rows.ENTERED].astext.is_not(None))
+    named = select(BaseEntryRow.location, BaseEntryRow.path, BaseEntryRow.source_table, GovernedObjectRow.claimed_path).join(GovernedObjectRow, moving)
+    reads: dict[str, set[str]] = {}
+    moved: set[str | None] = set()
+    for clone, path, source, moves in (await session.exec(named.where(col(BaseEntryRow.role) == BaseRole.DERIVED_FROM))).all():
+        reads.setdefault(clone, set()).update(table_rows.prefixes(decoded_path(source or path)))
+        moved.add(moves)
+    return not moved.isdisjoint(_reached([table_rows.claimed_path(location)], reads))
+
+
+async def every_reader(session: AsyncSession, table_uuid: str) -> list[uuid.UUID]:
+    """The clones that read the table at any distance, by the records."""
+    table, recorded = fga_ids.table_object(table_uuid), (await _clones(session)).recorded
+    return [uuid.UUID(clone.partition(":")[2]) for clone in recorded if table in _reached([clone], recorded)]
 
 
 async def recorded_readers(session: AsyncSession, table_uuid: str) -> list[uuid.UUID]:

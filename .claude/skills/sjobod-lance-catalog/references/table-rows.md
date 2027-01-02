@@ -150,12 +150,20 @@ does, and `locks._spot` refuses a lock placed on it. A door that takes `Resolved
 file. An admitted table never goes back, so the row as the request resolved it is enough and costs no further read.
 
 A table whose row owes a `rename` into another namespace (`TableRow.moving`: the rename's detail names what it `entered`) can be
-read and takes no rows, since an undo takes it back out from under the destination's locks. `ResolvedTable.require_staying`
+read and takes no rows, since an undo takes it back out from under the destination's locks. `DoorTable.require_staying`
 refuses, 409 code 14, in `DoorTable.file_pending_commit`, which every commit passes, `version/create` included; in
 `refs.create_branch`; and where a credential that writes is asked for (`credentials?tier=write`, and `vend_on_spec_door`, which
 leaves out one nobody asked for). This state can begin after a request read the row, but the mark moves the row's revision and an
 undo does not move it back, so the revision that a commit asks for anyway refuses a request resolved before it. A new door that
-commits files its pending commit there; one that writes files without a commit asks `require_staying` itself.
+commits files its pending commit there; one that writes files without a commit asks `require_staying` itself, before its last
+`require_held`.
+
+The same holds for a clone while a table it reads, at any distance, is moving. Resolving a name reads in the row's own statement
+whether the table's base record names another (`source_edges.table_at`, `ResolvedTable.reads_another`), so a table that reads none
+pays nothing. For a clone `require_staying` runs one statement (`source_edges.reads_a_moving_table`), and its message names no
+table, since the caller may not see it. The move marks the source's row and not the clone's, so the transaction that undoes it
+moves the revision of every clone (`table_rows.settle` without a name, and `table_rows.end`): a request authorized under the
+destination's locks is then refused by the revision.
 
 ## A stopped rename is settled by the timer
 

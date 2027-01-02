@@ -297,10 +297,10 @@ def create_branch(table: table_claims.DoorTable, so: StorageOptions, req: Create
         InvalidTableStateError: A deleted branch of that name is still kept, or the name nests with another branch's.
         TableBranchNotFoundError: The table does not have the source branch.
         TableVersionNotFoundError: The source has no such version.
-        ConcurrentModificationError: Another branch is being created or deleted, or versions are being reclaimed. Or the table is
-            moving to another namespace.
+        ConcurrentModificationError: Another branch is being created or deleted, or versions are being reclaimed. Or the table,
+            or one that it reads, is moving to another namespace.
     """
-    table.resolved.require_staying()
+    table.require_staying()
     # Every table has `main`, and its branch list does not name it. pylance would refuse the name as malformed.
     if req.name == MAIN_BRANCH:
         raise TableBranchAlreadyExistsError(f"branch {req.name!r} always exists and cannot be created")

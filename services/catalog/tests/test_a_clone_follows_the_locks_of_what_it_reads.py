@@ -1345,6 +1345,73 @@ def test_a_table_takes_no_rows_while_it_moves_to_another_namespace(
     assert within.status_code == 200, f"a rename that stays in its namespace changes no lock: {within.text}"
 
 
+@pytest.mark.parametrize("ends", ["undone", "undone-while-a-write-is-served"])
+def test_a_clone_takes_no_rows_while_a_table_it_reads_moves_to_another_namespace(lab: _Lab, monkeypatch: pytest.MonkeyPatch, ends: str) -> None:
+    """The clone is under the destination's lock only until the move is undone, and then `rita` reads it."""
+    lab.catalog.ok(f"/v1/namespace/{RAW}/create", "root", json={})
+    lab.catalog.ok(f"/management/v1/namespace/{RAW}/access/grant", "root", json={"user": "dex~rita", "relation": "reader"})
+    lab.write("orders", at=RAW)
+    lab.write("plain", at=RAW)
+    lab.clone("orders", "one", at=RAW)
+    lab.clone("one", "two", at=RAW)
+    lab.copy("one", "late", at=RAW)
+    assert lab.send("maud", "PUT", f"{LOCKS}/locks/pii/places", {"kind": "namespace", "id": LAB}).status_code == 200
+    assert lab.send("maud", "PUT", f"{LOCKS}/locks/pii/holders", {"role": "cleared", "principal": "dex~root"}).status_code == 200
+    _manages(lab, "root", let=True)
+    two, late = f"{RAW}$two", f"{RAW}$late"
+    staged = lab.staged_append("two", 4711)
+    answers: dict[str, Any] = {}
+    authorized, moved_back = threading.Event(), threading.Event()
+    files = table_claims.DoorTable.file_pending_commit
+
+    def _files_once_it_is_undone(table: table_claims.DoorTable) -> None:
+        authorized.set()
+        assert moved_back.wait(30)
+        files(table)
+
+    def _meanwhile() -> None:
+        assert not lab.reads("two"), "the clone is under the lock of the destination"
+        answers["append"] = lab.insert(two, 4711)
+        answers["overwrite"] = lab.insert(two, 4711, mode="overwrite")
+        answers["staged"] = lab.send("root", "POST", f"/v1/table/{two}/version/create", staged)
+        answers["branch"] = lab.send("root", "POST", f"/v1/table/{two}/branches/create", {"name": "aside"})
+        answers["credential"] = lab.send("root", "POST", f"/management/v1/table/{two}/credentials?tier=write", {})
+        lab.register("late")
+        answers["registered meanwhile"] = lab.insert(late, 4711)
+        lab.deregister("late")
+        assert lab.send("root", "POST", f"/v1/table/{two}/count_rows", {}).json() == 1, "reading goes on"
+        assert lab.insert(f"{RAW}$plain", 8).status_code == 200, "a table that reads no other is written to"
+
+    with ThreadPoolExecutor(1) as beside, monkeypatch.context() as stopping:
+
+        def _begun() -> None:
+            stopping.setattr(table_claims.DoorTable, "file_pending_commit", _files_once_it_is_undone)
+            answers["begun"] = beside.submit(lab.insert, two, 4711)
+            assert authorized.wait(30)
+
+        async def _refused(*_: Any, **__: Any) -> None:  # noqa: ANN401 — the step's own arguments
+            await run_in_threadpool(_meanwhile if ends == "undone" else _begun)
+            raise ServiceUnavailableError("the database did not answer")
+
+        stopping.setattr(tables, "_require_destination_admits", _refused)
+        moving = {"new_table_name": "orders", "new_namespace_id": LAB.split("$")}
+        assert lab.send("root", "POST", f"/v1/table/{RAW}$orders/rename", moving).status_code == 503
+        moved_back.set()
+        answers = {name: answer.result() if isinstance(answer, Future) else answer for name, answer in answers.items()}
+
+    if ends == "undone":
+        lab.register("late")
+        assert lab.send("rita", "POST", f"/v1/table/{late}/count_rows", {"predicate": "id = 4711"}).json() == 0
+    shown = lab.send("rita", "POST", f"/v1/table/{two}/count_rows", {"predicate": "id = 4711"})
+    assert shown.json() == 0, "a row written under the lock is shown"
+    for door, refused in answers.items():
+        assert (refused.status_code, refused.json().get("code")) == (409, 14), f"{door}: {refused.text}"
+        why = "reads is moving to another namespace" if ends == "undone" else "changed while"
+        assert why in refused.json()["detail"], f"{door}: {refused.text}"
+        assert "orders" not in refused.json()["detail"], "its caller may not see the table that moves"
+    assert lab.insert(two, 8).status_code == 200, "the clone takes rows again"
+
+
 @pytest.mark.parametrize(
     ("place", "undone"),
     [

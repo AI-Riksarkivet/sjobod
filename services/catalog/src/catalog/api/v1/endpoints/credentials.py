@@ -131,9 +131,9 @@ async def vend_credentials(
 
     Refused with 404 when the branch does not exist, and when the table does not or the caller cannot see it (403 where
     the caller sees nothing above it); with 409 when the table was replaced while the call ran, when it refers
-    to a storage location the catalog has not approved for it, for the `write` tier while the table moves to another
-    namespace (code 14), and for the `maintain` tier when its maintenance policy keeps the whole history (code 19); and
-    with 503 when the store does not issue the credential.
+    to a storage location the catalog has not approved for it, for the `write` tier while the table, or one that it
+    reads as a clone, moves to another namespace (code 14), and for the `maintain` tier when its maintenance policy
+    keeps the whole history (code 19); and with 503 when the store does not issue the credential.
     """
     location = table.location
     # `main` is the table itself, which no branch list names.
@@ -148,11 +148,11 @@ async def vend_credentials(
     except Exception:
         await run_in_threadpool(table.require_held)
         raise
+    if tier == "write":
+        await run_in_threadpool(table.require_staying)
     await run_in_threadpool(table.require_held)
     # Refuses a table without a uuid before anything is issued.
     table_uuid = table.resolved.require_uuid()
-    if tier == "write":
-        table.resolved.require_staying()
     if under.files_withheld:
         log.info("vend_server_mediated_locked", extra={"location": location})
         return CredentialResponse(mode="server_mediated", file_format=facts.file_format)

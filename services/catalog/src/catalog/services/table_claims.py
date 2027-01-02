@@ -33,7 +33,18 @@ from catalog.core.base_judge import BaseJudge
 from catalog.core.namespace import open_resolved_dataset, open_resolved_dataset_unchecked
 from catalog.core.run_context import Originator
 from catalog.core.version_retention import recorded_branch
-from catalog.services import commit_rows, commit_turns, contracts, hidden_branch_rows, locked_locations, locks, namespace_fences, provenance, table_rows
+from catalog.services import (
+    commit_rows,
+    commit_turns,
+    contracts,
+    hidden_branch_rows,
+    locked_locations,
+    locks,
+    namespace_fences,
+    provenance,
+    source_edges,
+    table_rows,
+)
 from catalog.services.hidden_branch_rows import HiddenBranch
 from catalog.services.object_uuids import UnidentifiedTableError
 from catalog.services.protections import require_not_protected
@@ -62,6 +73,8 @@ class ResolvedTable(BaseModel):
     location: str | None = None
     #: The row that holds the location, as it was read. `None` when no row holds it.
     claim: TableRow | None = None
+    #: Whether the table's record names another table that it reads. `True` where nobody looked.
+    reads_another: bool = True
     #: The name names no table because its namespace does not exist.
     namespace_absent: bool = False
     #: The backend's answer to a plain describe of the name. `None` when the name names no table, or was resolved from its row
@@ -108,19 +121,6 @@ class ResolvedTable(BaseModel):
         if self.claim is not None and not self.claim.admitted:
             raise _unfinished(fga_ids.canonical_object_id(self.segments), "register")
 
-    def require_staying(self) -> None:
-        """Refuse to write to a table that is moving to another namespace, or to give a credential that could.
-
-        The move may be undone, which takes out from under the destination's locks the rows written under them. The row as it was
-        read is enough: the mark of a move changes its revision and an undo does not change it back, so a request that read the
-        row before the move is refused by `DoorTable.require_held` if it was authorized after.
-
-        Raises:
-            TableChangedError: The move is not settled.
-        """
-        if self.claim is not None and self.claim.moving:
-            raise _unfinished(fga_ids.canonical_object_id(self.segments), "rename")
-
 
 def resolve(ns: LanceNamespace, database: Database, segments: list[str]) -> ResolvedTable:
     """Resolve a table's name to its location and the row that holds it. Blocking.
@@ -142,8 +142,8 @@ def resolve(ns: LanceNamespace, database: Database, segments: list[str]) -> Reso
     location = described.location or None
     if location is None:
         return ResolvedTable(segments=segments)
-    held = database.read_blocking(partial(rows.at_path, location=location))
-    return ResolvedTable(segments=segments, location=location, claim=held, described=described)
+    held, reads_another = database.read_blocking(partial(source_edges.table_at, location=location))
+    return ResolvedTable(segments=segments, location=location, claim=held, reads_another=reads_another, described=described)
 
 
 type _Open = Callable[..., lance.LanceDataset]
@@ -218,6 +218,28 @@ class DoorTable:
             missing = NamespaceNotFoundError if self._resolved.namespace_absent else TableNotFoundError
             raise missing(f"table not found: {fga_ids.canonical_object_id(self.segments)}")
         return self._resolved.location
+
+    def require_staying(self) -> None:
+        """Refuse to write while this table, or one that it reads, moves to another namespace, or to give a credential that could.
+
+        Blocking, and one statement, where the table reads another. Otherwise it asks the database nothing.
+
+        The move may be undone, which takes the rows written meanwhile out from under the destination's locks. Call this before
+        the last `require_held`, which refuses a request that a move overtook: the mark of a move changes the revision of the
+        table's row, and the end of one without the new name changes those of the clones that read it (`table_rows.settle`).
+
+        Raises:
+            TableChangedError: The move is not settled.
+            ServiceUnavailableError: The catalog's database did not answer.
+        """
+        holder = fga_ids.canonical_object_id(self.segments)
+        if self._resolved.claim is not None and self._resolved.claim.moving:
+            raise _unfinished(holder, "rename")
+        if self._resolved.reads_another and self._database.read_blocking(partial(source_edges.reads_a_moving_table, location=self.location)):
+            # The caller may not see the table that moves, so the message does not name it.
+            raise TableChangedError(
+                f"a table that {holder} reads is moving to another namespace; the catalog settles it within about 15 minutes, so retry then"
+            )
 
     def require_held(self) -> None:
         """Refuse unless the location's row is unchanged and not in the trash. Blocking.
@@ -607,10 +629,11 @@ class DoorTable:
 
         Raises:
             UnidentifiedTableError: No row holds the table's location.
-            TableChangedError: The table ended while the request was served, or is moving to another namespace.
+            TableChangedError: The table ended while the request was served, or it or a table it reads is moving to another
+                namespace.
             ServiceUnavailableError: The database or the store did not answer.
         """
-        self._resolved.require_staying()
+        self.require_staying()
         if self._declaration is not None and self._declaration.inputs:
             output = provenance.SeenTable(
                 uuid=UUID(self._resolved.require_uuid()), name=fga_ids.canonical_object_id(self._resolved.segments), location=self.location

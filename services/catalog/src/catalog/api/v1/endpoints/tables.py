@@ -224,7 +224,7 @@ async def describe_table(
             vendor=vendor,
             judge=table.judge,
             asked=vend_credentials is True,
-            resolved=table.resolved,
+            table=table,
         )
         response.storage_options = vended or response.storage_options
     return response
@@ -650,7 +650,7 @@ async def rename_table(
 
     A lock on the table goes with it. Where a lock on a namespace holds for the table now and would no longer, a move also
     requires `can_move`, which takes the right to manage every lock on a namespace above the table. Until a move has finished
-    or is undone, the table can be read, and a write to it is refused with 409 (code 14).
+    or is undone, the table can be read, and a write to it or to a clone that reads it is refused with 409 (code 14).
 
     Send an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with
     the first response. The key is refused with 400 for any other request, another destination included.

@@ -18,11 +18,11 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB, insert
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from catalog.services import ended_sources
+from catalog.services import ended_sources, source_edges
 from catalog.services.row_locks import waiting_at_most
 from lakehouse.records.governed_objects import GovernedObjectRow as Row
 from lakehouse.records.governed_objects import hold_standing
-from lakehouse.records.table_rows import DataDirectoryRow, TableRow, claimed_path, overlapping, prefixes, table_row
+from lakehouse.records.table_rows import ENTERED, DataDirectoryRow, TableRow, claimed_path, overlapping, prefixes, table_row
 
 
 __all__ = [
@@ -357,12 +357,38 @@ def _owed(table_uuid: str, *, step: str, by: str) -> ColumnElement[bool]:
 
 
 async def settle(session: AsyncSession, *, table_uuid: str, step: str, by: str, name: str | None = None) -> bool:
-    """Clear the `step` the request `by` owes, giving the table `name` when one is passed; whether `by` still owed it."""
+    """Clear the `step` the request `by` owes, giving the table `name` when one is passed; whether `by` still owed it.
+
+    A move to another namespace that is undone refuses each request that a clone of the table is still serving.
+    """
+    readers = await _readers_of_a_move(session, table_uuid, step=step, by=by) if name is None else []
     values: dict[str, Any] = {"owed_step": None, "owed_by": None, "owed_since": None, "owed_detail": None}
     if name is not None:
         values |= {"name": name, "revision": col(Row.revision) + 1}
     done = await session.exec(update(Row).where(_owed(table_uuid, step=step, by=by)).values(**values).returning(col(Row.object_uuid)))
-    return done.scalars().first() is not None
+    settled = done.scalars().first() is not None
+    if settled:
+        await _overtake(session, readers)
+    return settled
+
+
+async def _readers_of_a_move(session: AsyncSession, table_uuid: str, *, step: str, by: str) -> list[uuids.UUID]:
+    """The clones that read the table, where the `step` the request `by` owes moves it to another namespace."""
+    if step != "rename" or not (await owed_detail(session, table_uuid=table_uuid, step=step, by=by) or {}).get(ENTERED):
+        return []
+    return await source_edges.every_reader(session, table_uuid)
+
+
+async def _overtake(session: AsyncSession, tables: Collection[uuids.UUID]) -> None:
+    """Change the revision of each row, so that a request that read it before is refused.
+
+    One that was authorized under the locks of a move could otherwise write once the move is no longer recorded.
+    """
+    if not tables:
+        return
+    rows = col(Row.object_uuid) == any_(literal(list(tables), ARRAY(Uuid)))
+    await session.exec(select(Row.object_uuid).where(rows).order_by(col(Row.object_uuid)).with_for_update())
+    await session.exec(update(Row).where(rows).values(revision=col(Row.revision) + 1))
 
 
 async def record(session: AsyncSession, *, table_uuid: str, step: str, by: str, detail: dict[str, Any]) -> bool:
@@ -466,4 +492,8 @@ async def end(session: AsyncSession, *, table_uuid: str, step: str, by: str) -> 
     The locks that hold on the table get places on the clones that read it first, and on the files it leaves. A `create` that is
     undone leaves none.
     """
-    return await ended_sources.end_table_row(session, table_uuid, files_stay=step != "create", owed=_owed(table_uuid, step=step, by=by))
+    readers = await _readers_of_a_move(session, table_uuid, step=step, by=by)
+    ended = await ended_sources.end_table_row(session, table_uuid, files_stay=step != "create", owed=_owed(table_uuid, step=step, by=by))
+    if ended:
+        await _overtake(session, readers)
+    return ended
