@@ -26,6 +26,7 @@ from lance_namespace import (
     ServiceUnavailableError,
     UnsupportedOperationError,
 )
+from openfga_sdk import OpenFgaClient
 from pydantic import BaseModel, ConfigDict, Field, SkipValidation
 
 from catalog.core import blobs, encoding, formats, native, vending
@@ -35,7 +36,7 @@ from catalog.core.identifiers import MAX_S3_KEY_BYTES, is_spelled_as_a_uuid
 from catalog.core.namespace import RegisteredDataset, registered_dataset_facts
 from catalog.core.store_refusal import store_refusal
 from catalog.core.vending import IAM_POLICY_SYNTAX, CredentialVendor
-from catalog.services import clone_ending_records, provenance
+from catalog.services import clone_ending_records, provenance, source_edges
 from catalog.services import table_rows as catalog_rows
 from lakehouse.database import Database
 from lakehouse.governed import fga_ids
@@ -496,6 +497,10 @@ class RegistrationContext(BaseModel):
     holder: str
     database: SkipValidation[Database]
     vendor: SkipValidation[CredentialVendor]
+    #: `None` with OpenFGA off.
+    client: SkipValidation[OpenFgaClient] | None
+    #: Who registers the table, as the audit log names them.
+    actor: str
 
 
 class RegistrationVerdict(BaseModel):
@@ -648,8 +653,9 @@ def admit_registered_table(so: StorageOptions, *, verdict: RegistrationVerdict, 
     Raises:
         InvalidInputError: A source no longer holds the version the clone reads, or another table holds one of the data
             directories.
-        ConcurrentModificationError: A reclaim holds a source's history.
-        ServiceUnavailableError: The store or the catalog's database did not answer.
+        ConcurrentModificationError: A reclaim holds a source's history, or a chain of clones would be too long for a lock to
+            follow.
+        ServiceUnavailableError: The store, the catalog's database or OpenFGA did not answer.
     """
     admitted = Admitted(uuid=clone_uuid)
     if verdict.sources:
@@ -659,7 +665,11 @@ def admit_registered_table(so: StorageOptions, *, verdict: RegistrationVerdict, 
             _tag(source, clone_location=verdict.location, so=so, context=context)
             admitted.tagged.append(source.location)
         admitted.directories = claim_registered_directories(context, verdict.entries, table_uuid=clone_uuid)
-        admitted.claim = base_registry.claim_bases(context.database, verdict.location, verdict.entries) if verdict.holds_dataset else None
+        if verdict.holds_dataset:
+            # A source may have ended since the edges were written, and then what it read has to be reached without it.
+            reads = {source.table_uuid for source in verdict.sources}
+            stand = partial(source_edges.stand, client=context.client, table_uuid=clone_uuid, reads=reads, actor=context.actor) if reads else None
+            admitted.claim = base_registry.claim_bases(context.database, verdict.location, verdict.entries, then=stand)
         if verdict.sources:
             clone = provenance.SeenTable(uuid=UUID(clone_uuid), name=context.holder, location=verdict.location)
             sources = [provenance.SeenTable(uuid=UUID(source.table_uuid), name=source.table, location=source.location) for source in verdict.sources]

@@ -408,7 +408,7 @@ async def drop_table(
         # A table in the trash keeps its grants, or its owner could not restore it. One whose data is still to be deleted
         # keeps them so that its caller can follow the transaction.
         if not trashed and response.transaction_id is None:
-            await object_grants.revoke_ownership(context, obj=fga_ids.table_object(table_uuid), origin="lifecycle_delete")
+            await object_grants.revoke_ownership(context, database, obj=fga_ids.table_object(table_uuid))
         await filing.sent(owed)
     await converge.remember(200, response)
     return response
@@ -489,7 +489,7 @@ async def deregister_table(
         await object_endings.end_what_it_keeps(database, "table", uuid=table_uuid)
         # Sent before the revoke, so that a revoke that fails leaves the detach announced.
         await filing.send(detached)
-        await object_grants.revoke_ownership(context, obj=fga_ids.table_object(table_uuid), origin="lifecycle_delete")
+        await object_grants.revoke_ownership(context, database, obj=fga_ids.table_object(table_uuid))
         await filing.send(detached_event)
     await converge.remember(200, response)
     return response

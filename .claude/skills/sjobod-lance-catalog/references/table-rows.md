@@ -74,7 +74,8 @@ the table held as a clone released, and the row ended.
 A table's grants are written before the table: create and declare write them (owner, `parent` and `child`, under the
 uuid the door minted) once the table's row holds the location under that uuid and before the backend records the table
 (`object_grants.GrantsBeforeWrite`, the `before_register` of `tables.creation.declare_table`); register writes them
-once its row holds the location and before its native register (`object_grants.seed_before_write`). Every refusal and
+once its row holds the location and before its native register (`object_grants.seed_before_write`), a clone's `source`
+edges before them, in the transaction that writes the row (`registering.claim_the_location`). Every refusal and
 failed write takes them back (`object_grants.take_back_seed`), unless a table stands under the uuid.
 
 A door killed between its grants and its backend write leaves grants alone, which the drift repair revokes where it is

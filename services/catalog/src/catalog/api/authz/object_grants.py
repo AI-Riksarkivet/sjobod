@@ -24,7 +24,7 @@ from catalog.api.dependencies import Resolver, app_wire
 from catalog.api.security import Caller
 from catalog.core.config import Settings
 from catalog.core.identifiers import parse_identifier
-from catalog.services import namespace_fences, namespace_judgements, object_endings, object_uuids
+from catalog.services import namespace_fences, namespace_judgements, object_endings, object_uuids, source_edges
 from catalog.services.grant_reconcile import Judgement
 from catalog.services.tables import creation, rename
 from lakehouse.database import Database
@@ -234,7 +234,7 @@ async def complete_namespace_arrival(client: OpenFgaClient, settings: FgaSetting
 
 
 async def take_back_created(settings: Settings, client: OpenFgaClient | None, *, obj: str, actor: str) -> None:
-    """Revoke every tuple a create left on a project or warehouse that no row holds.
+    """Revoke every tuple a create left on an object that did not come to stand.
 
     Raises:
         ServiceUnavailableError: OpenFGA is on but not connected, or did not answer. Tuples may be left.
@@ -257,7 +257,7 @@ async def take_back_seed(
     it is switched on.
     """
     try:
-        await revoke_ownership(context, obj=owned_object(resource, uuid), origin="create")
+        await take_back_created(context.settings, context.client, obj=owned_object(resource, uuid), actor=caller_subject(context.token))
     except Exception as exc:  # noqa: BLE001 — the caller is told the create's own failure
         log.warning("seed_not_taken_back", extra={"object": fga_ids.canonical_object_id(segments), "uuid": uuid, "reason": reason, "error": said(exc)})
 
@@ -593,25 +593,25 @@ async def parent_edge_mover(context: AuthzContext, *, resolver: Resolver, obj: s
     )
 
 
-async def revoke_ownership(context: AuthzContext, *, obj: str, origin: fga_writes.TupleOrigin) -> None:
+async def revoke_ownership(context: AuthzContext, database: Database, *, obj: str) -> None:
     """Delete every tuple on `obj`, whoever it was granted to. Does nothing when OpenFGA is off.
 
     Call it after the object is gone. Tuples that an outage leaves behind reach nothing, because no later object gets the
-    same uuid, and the drift repair revokes them where it is switched on. `origin` is the reason the audit log gives:
-    `lifecycle_delete` for a removed object, `create` for a failed create.
+    same uuid, and the drift repair revokes them where it is switched on.
 
     Raises:
-        ServiceUnavailableError: OpenFGA is on but not connected, or did not answer.
+        ConcurrentModificationError: Another request held what the clones of the table need first, and nothing was deleted.
+        ServiceUnavailableError: OpenFGA is on but not connected, or it or the database did not answer.
     """
     if (client := wired(context.settings, context.client)) is None:
         return
     actor = caller_subject(context.token)
-    removed = await fga_writes.revoke_object_tuples(client, obj, actor=actor, origin=origin)  # noqa: TID251
+    removed = await source_edges.revoke_relations(client, database, obj, actor=actor, origin="lifecycle_delete")
     if removed:
         log.info("fga_tuples_revoked", extra={"object": obj, "removed": len(removed)})
 
 
-async def revoke_removed_object(context: AuthzContext, obj: str, *, ending: Collection[str] = ()) -> int:
+async def revoke_removed_object(context: AuthzContext, database: Database, obj: str, *, ending: Collection[str] = ()) -> int:
     """Delete every tuple on `obj`, which a cascade removed, and return how many. 0 when OpenFGA is off.
 
     `ending` names the containers that the same cascade is removing.
@@ -623,7 +623,7 @@ async def revoke_removed_object(context: AuthzContext, obj: str, *, ending: Coll
     if (client := wired(context.settings, context.client)) is None:
         return 0
     actor = caller_subject(context.token)
-    removed = await fga_writes.revoke_object_tuples(client, obj, actor=actor, origin="lifecycle_delete", ending=ending)  # noqa: TID251
+    removed = await source_edges.revoke_relations(client, database, obj, actor=actor, origin="lifecycle_delete", ending=ending)
     if removed:
         log.info("fga_tuples_revoked", extra={"object": obj, "removed": len(removed)})
     return len(removed)
@@ -793,7 +793,8 @@ class GhostEnding:
                 return
             if kind == "table":
                 await object_endings.end_what_it_keeps(self._database, "table", uuid=uuid)
-            removed = await fga_writes.revoke_object_tuples(client, node, actor=caller_subject(self._context.token), origin="drift_repair", ending=above)  # noqa: TID251
+            actor = caller_subject(self._context.token)
+            removed = await source_edges.revoke_relations(client, self._database, node, actor=actor, origin="drift_repair", ending=above)
             self.revoked[node] = len(removed) + ((cut or 0) if node == obj else 0)
 
     async def _cut_reach(self, client: OpenFgaClient, obj: str) -> int | None:
@@ -835,10 +836,7 @@ async def write_registry_edges(
     await fga_writes.write_in_turn(client, edges, actor=caller_subject(context.token), origin="registry_rebuild")  # noqa: TID251
 
 
-async def revoke_expired_object(
-    context: AuthzContext,
-    obj: str,
-) -> list[fga_writes.ClientTuple]:
+async def revoke_expired_object(context: AuthzContext, database: Database, obj: str) -> list[fga_writes.ClientTuple]:
     """Delete every tuple on a trashed object whose deadline has passed, and return them. Empty when OpenFGA is off.
 
     Raises:
@@ -848,7 +846,7 @@ async def revoke_expired_object(
     if (client := wired(context.settings, context.client)) is None:
         return []
     actor = caller_subject(context.token)
-    removed = await fga_writes.revoke_object_tuples(client, obj, actor=actor, origin="trash_expired")  # noqa: TID251
+    removed = await source_edges.revoke_relations(client, database, obj, actor=actor, origin="trash_expired")
     if removed:
         log.info("fga_tuples_revoked", extra={"object": obj, "removed": len(removed)})
     return removed
@@ -909,7 +907,7 @@ async def end_removed_subtree(
             case _:
                 # The model also admits a view, for which the catalog keeps no records.
                 pass
-        yield await revoke_removed_object(context, obj, ending=ending)
+        yield await revoke_removed_object(context, database, obj, ending=ending)
 
     children_first = sorted(removed, key=lambda item: (item.kind == "namespace", -len(item.segments)))
     for obj in [*(item.fga_object() for item in children_first), *roots]:

@@ -3,6 +3,7 @@
 import asyncio
 import logging
 from typing import Any, cast
+from unittest.mock import create_autospec
 
 import pytest
 from lance_namespace import ServiceUnavailableError
@@ -13,6 +14,7 @@ from openfga_sdk.models import ReadResponse
 
 from catalog.api.authz import object_grants
 from catalog.api.authz.context import AuthzContext
+from lakehouse.database import Database
 from lakehouse.governed import fga_ids, fga_writes
 from lakehouse.governed.audit import AUDIT_LOGGER
 from tests.catalog_settings import governed_settings
@@ -63,8 +65,9 @@ _TABLE = fga_ids.table_object("0b6f8a52-4c1e-4f7a-9d3e-2a1c5b7e9f01")
 
 def test_a_revoke_with_authorization_on_and_no_client_fails_closed() -> None:
     """Read as "authorization is off", a missing client would let the dropped object keep its grants in silence."""
+    context = AuthzContext(client=None, settings=governed_settings(), token=None)
     with pytest.raises(ServiceUnavailableError, match="authorization service is not available"):
-        asyncio.run(object_grants.revoke_ownership(AuthzContext(client=None, settings=governed_settings(), token=None), obj=_TABLE, origin="lifecycle_delete"))
+        asyncio.run(object_grants.revoke_ownership(context, create_autospec(Database, instance=True), obj=_TABLE))
 
 
 def _absent_delete_400() -> ApiException:

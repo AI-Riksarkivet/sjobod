@@ -5,7 +5,7 @@ transaction that marks the clone's row. It then releases the tags and removes th
 failed leaves its ending, because it cannot tell whether the clone's row went. `finish` completes or removes that ending
 later, asked by maintenance every hour, and decides on its own reads.
 
-Every function but `listing` blocks, so call it from a worker thread.
+Every function that is not `async` blocks, so call it from a worker thread.
 """
 
 import logging
@@ -110,17 +110,16 @@ def clear_ending(database: Database, ending: FiledEnding) -> None:
         log.warning("clone_ending_left_standing", extra={"location": ending.location, "error": said(exc)})
 
 
-def refuse_registration_while_ending(database: Database, location: str) -> None:
+async def refuse_registration_while_ending(session: AsyncSession, location: str) -> None:
     """Refuse to register a table where an earlier clone's ending is not finished.
 
     Tags are named after the clone's location, so finishing the old ending would release the tags of a new clone there.
-    Call this once the registration has claimed the location. An ending filed later is then the new table's own.
+    Call this in the transaction of the registration's claim, after it. An ending filed later is then the new table's own.
 
     Raises:
         ConcurrentModificationError: There is an ending at the location (409, code 14).
-        ServiceUnavailableError: The catalog's database did not answer.
     """
-    if database.read_blocking(partial(clone_ending_records.stands_at, location=location)):
+    if await clone_ending_records.stands_at(session, location):
         log.warning("register_refused_clone_ending", extra={"location": location})
         raise ConcurrentModificationError(_STILL_ENDING)
 

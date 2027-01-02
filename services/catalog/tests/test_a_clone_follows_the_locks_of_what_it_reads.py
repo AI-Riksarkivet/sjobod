@@ -3,9 +3,12 @@
 `root` administers the estate, `maud` manages the project's locks, and `rita` reads every table and is cleared for nothing.
 """
 
+import logging
 from collections.abc import Callable
 from datetime import UTC, datetime
+from types import ModuleType
 from typing import Any
+from unittest.mock import AsyncMock
 
 import boto3
 import lance
@@ -16,13 +19,18 @@ from fastapi.concurrency import run_in_threadpool
 from lance_namespace import ConcurrentModificationError, LanceNamespaceError
 from sqlalchemy import text
 
-from catalog.api import lock_repair
+from catalog.api import lock_repair, owed_steps
+from catalog.api.authz import object_grants
 from catalog.api.dependencies import app_wire
 from catalog.api.ticks import Tick
 from catalog.core.config import get_settings
 from catalog.services import row_locks, source_edges
+from catalog.services.request_lease import LEASE
+from catalog.services.tables import registering, retirement
 from lakehouse.database import Database
+from lakehouse.records import base_registry
 from lakehouse.records.warehouse_records import WarehouseRecord
+from tests import seeding
 from tests.app_state import app_of
 from tests.catalog_sessions import end_open_transactions
 from tests.control_emitter_double import ControlEmitterDouble
@@ -62,11 +70,15 @@ class _Lab:
 
     def clone(self, source: str, name: str) -> None:
         """Clone `source` to the location `name` and register it there. What lay there before is deleted."""
+        self.copy(source, name)
+        self.register(name)
+
+    def copy(self, source: str, name: str) -> None:
+        """Write the files of a clone of `source` at the location `name`, and register nothing."""
         location = self.catalog.ok(f"/v1/table/{LAB}${source}/describe", "root", json={})["location"]
         self._clear(name)
         original = lance.dataset(location, storage_options=self._store)
         original.shallow_clone(f"{self._warehouse.root_uri}/{name}", original.version, storage_options=self._store)
-        self.register(name)
 
     def write(self, name: str) -> None:
         """Write a table that reads no other at the location `name`, and register it there."""
@@ -93,6 +105,19 @@ class _Lab:
         assert self.catalog.client.portal is not None
         self.catalog.client.portal.call(lock_repair.tick, Tick(app_of(self.catalog.client), get_settings(), control=self._told))
         return self.alarms()
+
+    def chains_warned_of(self) -> list[str]:
+        """The names in the warnings of the last repair about a chain that is too long."""
+        told = [record for record in self._caplog.records if record.message == "clone_chain_too_long_for_locks" and record.levelno == logging.WARNING]
+        return [record.__dict__["table"] for record in told]
+
+    def finish_what_was_stopped(self, database: PostgresDatabase) -> None:
+        """Let the lease of each stopped request pass, and run the timer that settles what it left."""
+        for owed in seeding.owed_tables(database.url):
+            seeding.age_table_step(database.url, owed, by=2 * LEASE)
+        assert self.catalog.client.portal is not None
+        self.catalog.client.portal.call(owed_steps.tick, Tick(app_of(self.catalog.client), get_settings(), control=self._told))
+        assert seeding.owed_tables(database.url) == []
 
     def delete_edge(self, clone: str, source: str) -> tuple[int, Changed]:
         """Delete the edge at the tuple door, and answer its status and what it told as changed past the doors."""
@@ -130,9 +155,10 @@ class _Lab:
         return {self._named(user, obj) for user, relation, obj in self.catalog.store.tuples() if relation == "source"}
 
     def reads(self, name: str) -> bool:
+        """Whether `rita` is let in to read the table. A table that is not admitted yet refuses whom it lets in with a 409."""
         answer = self.send("rita", "POST", f"/v1/table/{LAB}${name}/count_rows", {})
-        assert answer.status_code in (200, 403), answer.text
-        return answer.status_code == 200
+        assert answer.status_code in (200, 403, 404, 409), answer.text
+        return answer.status_code in (200, 409)
 
     def place(self, name: str) -> Any:  # noqa: ANN401 — an httpx Response
         return self.send("maud", "PUT", f"{LOCKS}/locks/pii/places", {"kind": "table", "id": f"{LAB}${name}"})
@@ -157,18 +183,43 @@ def lab(administered: tuple[GovernedCatalog, ControlEmitterDouble], moto_url: st
     return lab
 
 
+class _Killed(BaseException):
+    """The process ended here. No `except Exception` of a door runs."""
+
+
+def _killed_after(module: ModuleType, step: str, request: Callable[[], Any]) -> None:
+    """Send a request whose process ends once `step` of `module` is done."""
+    done = getattr(module, step)
+
+    async def _dies(*args: Any, **kwargs: Any) -> None:  # noqa: ANN401 — the step's own arguments
+        await done(*args, **kwargs)
+        raise _Killed
+
+    with pytest.MonkeyPatch.context() as killing:
+        killing.setattr(module, step, _dies)
+        stopped = request()
+    assert stopped.status_code == 500, stopped.text
+
+
+async def _no_edges(*_args: object, **_kwargs: object) -> None:
+    """Stands in for `source_edges.stand`, so that a clone gets no edges, as before any registration wrote them."""
+
+
 def test_a_lock_on_the_original_refuses_the_uncleared_reader_of_a_clone_two_links_away(
     lab: _Lab, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     lab.create("orders")
-    lab.clone("orders", "one")
+    with monkeypatch.context() as before:
+        before.setattr(source_edges, "stand", _no_edges)
+        lab.clone("orders", "one")
+    assert lab.mend() == [], "the edges of a clone that stood before are written without an alarm"
     lab.clone("one", "two")
     lab.create("other")
 
-    assert lab.mend() == [], "the edges of clones that stood before are written without an alarm"
     assert lab.edges() == {("one", "orders"), ("two", "one")}, "`two` reaches `orders` through `one`"
     lab.lock("orders")
     assert [lab.reads(name) for name in ("orders", "one", "two", "other")] == [False, False, False, True]
+    assert lab.mend() == []
 
     lab.catalog.store.delete(lab.edge("one", "orders"))
     assert lab.reads("two"), "nothing else carries the lock"
@@ -203,18 +254,91 @@ def test_a_lock_on_the_original_refuses_the_uncleared_reader_of_a_clone_two_link
         owner.execute(owes, ("register", "a-registration", datetime.now(UTC)))
         owner.commit()
         assert lab.delete_edge("one", "other") == (409, []), "its record may not be complete yet"
+        assert lab.mend() == [], "and its registration may have written the edge before the record"
+        owner.execute(owes, ("deregister", "a-deregistration", datetime.now(UTC)))
+        owner.commit()
+        lab.catalog.store.delete(lab.edge("one", "orders"))
+        assert lab.mend() == [(("one", "other"), "kept")], "its end took the edge"
+        assert ("one", "orders") not in lab.edges()
+        lab.catalog.store.write(lab.edge("one", "orders"))
         owner.execute(owes, (None, None, None))
     assert lab.delete_edge("one", "orders") == (403, []), "`one` reads `orders`, and a lock there would no longer hold for it"
+    with monkeypatch.context() as meanwhile:
+        meanwhile.setattr(source_edges, "has_to_stay", AsyncMock(return_value=False))
+        assert lab.delete_edge("one", "orders") == (409, []), "the record came after the first look"
     assert lab.delete_edge("one", "other") == (200, [(("one", "other"), "deleted at the tuple door")])
     assert lab.delete_edge("one", "other") == (200, []), "nothing was left to delete"
-    assert lab.edges() == {("one", "orders"), ("two", "one")}
+    assert lab.edges() == {("one", "orders"), ("two", "one"), ("two", "orders")}, "`two` was led around `one` while that owed a step"
     assert lab.mend() == [], "nothing alarms any more"
 
     assert lab.send("root", "PUT", f"{LOCKS}/lock-managers", {"principal": "dex~root"}).status_code == 200, "who alone may deregister it"
     lab.deregister("one")
-    assert lab.mend() == [(("two", "orders"), "written")], "nobody is told of the edge that leads to the ended `one`"
-    assert lab.delete_edge("two", "one") == (403, []), "no record can say any more whether `two` reads the files of `one`"
     assert not lab.reads("two")
+    assert lab.edges() == {("two", "orders"), ("two", "one")}
+    assert lab.mend() == []
+    assert lab.delete_edge("two", "one") == (403, []), "no record can say any more whether `two` reads the files of `one`"
+
+
+@pytest.mark.parametrize(
+    ("module", "step"),
+    [
+        pytest.param(registering, "claim_the_location", id="its-row-is-written"),
+        pytest.param(object_grants, "seed_before_write", id="its-grants-are-written"),
+        pytest.param(registering, "require_registered_where_claimed", id="its-name-is-there"),
+        pytest.param(registering, "admit_the_registration", id="its-record-is-written"),
+        pytest.param(registering, "record_the_admission", id="it-is-admitted"),
+    ],
+)
+def test_a_clone_is_never_open_while_it_is_registered(lab: _Lab, catalog_database: PostgresDatabase, module: ModuleType, step: str) -> None:
+    """A clone of `one` was at the location before, and its record stays. So the data doors take the new one at once."""
+    lab.create("orders")
+    lab.clone("orders", "one")
+    lab.clone("one", "two")
+    lab.deregister("two")
+    lab.lock("orders")
+    assert lab.send("maud", "PUT", f"{LOCKS}/locks/pii/holders", {"role": "cleared", "principal": "dex~root"}).status_code == 200, "who may then clone it"
+
+    _killed_after(module, step, lambda: lab.send("root", "POST", f"/v1/table/{LAB}$two/register", {"location": "two"}))
+    assert not lab.reads("two")
+    assert lab.mend() == []
+
+    lab.finish_what_was_stopped(catalog_database)
+    assert not lab.reads("two")
+    assert lab.mend() == []
+
+
+@pytest.mark.parametrize("step", [pytest.param("_deregister", id="its-name-is-gone"), pytest.param("detach", id="its-row-is-gone")])
+def test_a_clone_is_never_open_while_the_one_it_was_made_from_ends(lab: _Lab, catalog_database: PostgresDatabase, step: str) -> None:
+    lab.create("orders")
+    lab.clone("orders", "one")
+    lab.clone("one", "two")
+    lab.lock("orders")
+    assert lab.send("root", "PUT", f"{LOCKS}/lock-managers", {"principal": "dex~root"}).status_code == 200, "who alone may deregister it"
+
+    _killed_after(retirement, step, lambda: lab.send("root", "POST", f"/v1/table/{LAB}$one/deregister", {}))
+    assert not lab.reads("two")
+
+    lab.finish_what_was_stopped(catalog_database)
+    assert lab.mend() == []
+    assert ("two", "orders") in lab.edges()
+    assert not lab.reads("two")
+
+
+def test_a_clone_goes_around_the_one_it_was_made_from_when_that_ends_before_its_record_is_written(lab: _Lab, monkeypatch: pytest.MonkeyPatch) -> None:
+    lab.create("orders")
+    lab.clone("orders", "one")
+    lab.copy("one", "two")
+    claim = base_registry.claim_bases
+
+    def _after_the_end(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — the claim's own arguments
+        lab.deregister("one")
+        return claim(*args, **kwargs)
+
+    monkeypatch.setattr(base_registry, "claim_bases", _after_the_end)
+    lab.register("two")
+    lab.lock("orders")
+    assert not lab.reads("two")
+    assert lab.mend() == []
 
 
 @pytest.mark.parametrize("spelled", [pytest.param(lambda _: "no-uuid", id="no-uuid"), pytest.param(lambda uuid: uuid.replace("-", ""), id="without-hyphens")])
@@ -254,10 +378,11 @@ def test_a_clone_in_the_place_of_another_keeps_its_original_when_the_one_it_repl
 
 
 def _nine_links(lab: _Lab) -> tuple[str, str]:
-    """The clone that makes the chain too long, and the last one that a lock on `t1` reaches without it."""
+    """The clone that would make the chain too long, and the last one that a lock on `t1` reaches without it."""
     lab.create("t0")
-    for link in range(1, 10):
+    for link in range(1, 9):
         lab.clone(f"t{link - 1}", f"t{link}")
+    lab.copy("t8", "t9")
     return "t9", "t8"
 
 
@@ -268,18 +393,29 @@ def _a_ring(lab: _Lab) -> tuple[str, str]:
     for name in ("t1", "t0"):
         lab.deregister(name)
     lab.write("t1")
-    lab.clone("t1", "t0")
+    lab.copy("t1", "t0")
     return "t0", "t1"
 
 
 @pytest.mark.parametrize("chained", [pytest.param(_nine_links, id="nine-links"), pytest.param(_a_ring, id="a-ring")])
-def test_no_lock_is_placed_in_a_project_whose_chain_of_clones_it_could_not_follow(lab: _Lab, chained: Callable[[_Lab], tuple[str, str]]) -> None:
+def test_a_chain_of_clones_that_a_lock_could_not_follow_is_neither_made_nor_locked(
+    lab: _Lab, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch, chained: Callable[[_Lab], tuple[str, str]]
+) -> None:
     exported = Exported()
     lock_repair._create_gauges(exported.meter)
     last, far = chained(lab)
+    before = lab.catalog.store.tuples()
+    refused = lab.send("root", "POST", f"/v1/table/{LAB}${last}/register", {"location": last})
+    assert (refused.status_code, refused.json().get("code")) == (409, 14), refused.text
+    assert (lab.catalog.store.tuples(), seeding.owed_tables(catalog_database.url)) == (before, [])
+
+    # Such a chain can stand from before, when a registration did not look for one.
+    monkeypatch.setattr(source_edges, "stand", _no_edges)
+    lab.register(last)
     lab.create("other")
     lab.mend()
     assert last not in {clone for clone, _ in lab.edges()}
+    assert lab.chains_warned_of() == []
     assert exported.points("catalog.locks.steps_owed") == [({}, 0)], "no lock lies there, so nobody passes one"
 
     refused = lab.place("other")
@@ -292,6 +428,7 @@ def test_no_lock_is_placed_in_a_project_whose_chain_of_clones_it_could_not_follo
     lab.register(last)
     lab.mend()
     assert exported.points("catalog.locks.steps_owed") == [({}, 1)], "a clone stands beside a lock that could miss it"
+    assert f"{LAB}${last}" in lab.chains_warned_of()
 
     lab.deregister(last)
     lab.lock("t1")

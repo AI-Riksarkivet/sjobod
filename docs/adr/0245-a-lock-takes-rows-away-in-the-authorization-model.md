@@ -104,15 +104,18 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
 
 - **A lock fails open where its tuples are missing**, and the model cannot close that:
   - Without `lock#everyone@user:*` a lock refuses nobody. It is written before the lock's first edge and deleted after the last.
-  - A clone follows its source's tuples. The release of a source deletes every tuple on it. So before that, each lock that holds
-    on the source is written on the source itself, and its `lock` and its `source` edges stay until the last clone ends. Without
-    the `source` edges a lock placed later on the source's own source does not reach the clone.
+  - A clone follows its source's tuples, and the end of a source deletes every tuple on it. So first each clone that reads it gets
+    an edge to what lies behind it. A lock placed later on the source's own source then reaches the clone too.
+  - **A duty of the step that lets everybody lock:** the locks on the ended source itself, its own and those above it, go with its
+    tuples, and a clone that still reads its files is then open. Before the tuples go, each lock that holds on the source must be
+    written on the source itself, and its `lock` edges must stay until the last clone ends. That is not built yet, and nothing of
+    this is released before.
+  - A registration writes the clone's `source` edges in the transaction that writes its row, before anybody holds anything on the
+    table, and again in the one that writes its base record, since a source can end between the two. So a lacking edge is one that
+    somebody took away, and the repair that writes it raises `relation_changed`.
   - A clone registered before this release has no `source` edge. `catalog.services.source_edges` writes them from the recorded
-    bases, before the catalog serves and again with every repair. The repair deletes none, since an edge can only refuse.
-  - **A duty of the step that lets everybody lock:** a registration must write the clone's `source` edges before anybody can read
-    the clone. Until it does, a clone can be read without the locks of its source for the time between the two, and the repair
-    that finds the edge missing meanwhile writes it and raises `relation_changed`, though nobody changed anything. Writing the
-    edges first ends both, and nothing of this is released before.
+    bases, before the catalog serves and again with every repair, and raises no alarm while no lock lies anywhere. The repair
+    deletes none, since an edge can only refuse.
   - The repair reports a `lock` edge that no record explains only where it can name the namespace: in the warehouses of the
     lock's own project whose bucket it read. An edge to a namespace of another project refuses readers there unreported.
   - A starting pod judges the locks for at most 120 seconds, and then serves past what it could not judge: a bucket it cannot
@@ -126,8 +129,8 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
   before it read, so a clone can have two edges, and a lock can refuse more than it must. A table in the trash, or with an
   unfinished step, leads to nothing: its end would take the way along.
 - **A chain of clones is at most 8 links long**, and a ring, which takes locations that were used again, has no end. Such a clone
-  gets no edges, and no lock is placed in a project that has a table of the chain (409, code 14). The registration of a longer
-  one is refused. OpenFGA answers an error, not a no, for a question of more than 25 steps, and each link, each namespace and the lock
+  gets no edges, and no lock is placed in a project that has a table of the chain (409, code 14). A registration that
+  would make a longer one, or a ring, is refused the same way before it writes anything. OpenFGA answers an error, not a no, for a question of more than 25 steps, and each link, each namespace and the lock
   take one. That holds with no lock anywhere. Measured on OpenFGA 1.23.1 at its default limits, for all 13 `can_*` of a table
   that follow `source`, with each link under namespaces of its own:
 

@@ -167,9 +167,15 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
   projects where a lock could miss a clone (`catalog.locks.steps_owed`), and the projects where a lock lies and
   nobody manages it (`catalog.locks.unmanaged_projects`). Only the replica that ran the last window reports them.
 - **A clone follows the locks of what it reads** over `source` edges, which `catalog.services.source_edges` derives from the base
-  records (`mend`, at two queries and one OpenFGA read a clone; a clone whose row is held past the wait is left, and the others are mended). `locks.place` refuses (409, code 14) in a project with a table in
-  a chain of more than 8 clones or in a ring. `mend` reads the edges of tables with a record alone, so the grant census finds a
-  `source` edge on any other table (`source_edges.on_no_clone`, one snapshot for all of them), within the hour that maintenance's audit asks it. Pinned by
+  records. A registration writes them (`stand`) with its row and again with its base record, and every door or timer that deletes
+  an ended table's relations does it through `revoke_relations`, which first leads each clone around that table (`go_around`). All
+  of them hold one advisory lock while they judge and write. So `mend`, the repair's pass, finds nothing to write but for clones
+  older than the edges, and tells of an edge it wrote only while a lock lies somewhere. A clone whose row
+  is held past the wait is left, and the others are mended. It reads the edges of tables with a record alone, so the grant census
+  finds a `source` edge on any other table (`source_edges.on_no_clone`, one snapshot for all of them), within the hour that
+  maintenance's audit asks it. A registration and `locks.place` refuse (409, code 14) a chain of more than 8 clones or a ring;
+  `clone_chain_too_long_for_locks` is a warning only where a project of the chain has a lock. The locks on an ended table itself do
+  not stay for its clones yet. Pinned by
   `services/catalog/tests/test_a_clone_follows_the_locks_of_what_it_reads.py`.
 - **Offboarding is never refused** for a lock: it marks the principal's rows before it revokes, and answers
   `projects_without_lock_manager`, every project of the estate where a lock lies and nobody manages it, on a repeat too.

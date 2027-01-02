@@ -22,7 +22,7 @@ from openfga_sdk import OpenFgaClient
 from openfga_sdk.client.models import ClientTuple
 from opentelemetry import metrics
 from pydantic import BaseModel, ConfigDict, Field, SkipValidation
-from sqlalchemy import Text, and_, cast, func, not_, or_
+from sqlalchemy import Text, cast
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, stop_after_delay, wait_fixed
@@ -47,7 +47,6 @@ from lakehouse.process.log_handler import said
 from lakehouse.process.own_threads import ThreadSet
 from lakehouse.process.supervision import Work
 from lakehouse.records import namespace_index, project_records, warehouse_records
-from lakehouse.records.governed_objects import GovernedObjectRow
 from lakehouse.storage.credential import StoreCredentialUnavailableError
 
 
@@ -332,7 +331,7 @@ class _Repair(BaseModel):
             wanted = locks.edges(row, namespaces=trashed)
             accounted |= {_key(edge) for edge in wanted}
             for edge in wanted:
-                if row.state == "locked" and _key(edge) not in held and await _keeps_its_relations(session, edge.object):
+                if row.state == "locked" and _key(edge) not in held and await source_edges.hold_relations(session, edge.object):
                     await self._write(edge)
             if row.namespace is not None and (standing := self.recorded.get(row.warehouse, {}).get(row.namespace)) is not None:
                 [by_index] = locks.edges(row, namespaces=[standing])
@@ -433,21 +432,6 @@ async def _hold(session: AsyncSession, project: str) -> bool:
     except ProjectNotFoundError:
         return False
     return True
-
-
-async def _keeps_its_relations(session: AsyncSession, obj: str) -> bool:
-    """Whether the object's relations stay for now, which holds until the transaction ends.
-
-    What ends an object marks its row first, deletes its relations next, and nobody deletes one that is written after that.
-    """
-    ending = or_(
-        col(GovernedObjectRow.released_at).is_not(None),
-        func.coalesce(col(GovernedObjectRow.owed_step), "").in_(("release", "deregister")),
-        and_(col(GovernedObjectRow.residue), func.coalesce(col(GovernedObjectRow.owed_step), "") == "drop"),
-    )
-    row = select(GovernedObjectRow.object_uuid).where(col(GovernedObjectRow.object_uuid) == uuid.UUID(obj.partition(":")[2]), not_(ending))
-    # `FOR SHARE`, for which the mark waits, as it would not for a key share.
-    return (await session.exec(row.with_for_update(read=True))).first() is not None
 
 
 async def _edges_of(client: OpenFgaClient, lock: str) -> list[fga_reads.StoredTuple]:

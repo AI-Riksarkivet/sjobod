@@ -12,7 +12,7 @@ Every function that takes a `Database` blocks. Call it from a thread.
 """
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from enum import StrEnum
 from functools import partial
 from typing import Final
@@ -288,17 +288,27 @@ async def _claim(session: AsyncSession, location: str, entries: Sequence[Recorde
     return BaseClaim(location=location, created=created, added=[entry for entry in entries if entry.identity in changed])
 
 
-def claim_bases(database: Database, location: str, entries: Sequence[RecordedBase]) -> BaseClaim:
+def claim_bases(
+    database: Database, location: str, entries: Sequence[RecordedBase], *, then: Callable[[AsyncSession], Awaitable[object]] | None = None
+) -> BaseClaim:
     """Make sure the record of the table at `location` holds every entry, and return what this call changed.
 
-    Call it with no entries too, so that a table without a foreign base has a record.
+    Call it with no entries too, so that a table without a foreign base has a record. `then` runs after that in the same
+    transaction, and nothing is claimed when it raises.
 
     Raises:
         ServiceUnavailableError: The catalog's database did not answer; nothing was claimed.
         ConcurrentModificationError: Another request deleted the record meanwhile; nothing was claimed.
         CommitOutcomeUnknownError: The commit may have applied.
     """
-    return database.write_blocking(partial(_claim, location=table_rows.claimed_path(location), entries=_distinct(entries)))
+
+    async def claiming(session: AsyncSession) -> BaseClaim:
+        claim = await _claim(session, table_rows.claimed_path(location), _distinct(entries))
+        if then is not None:
+            await then(session)
+        return claim
+
+    return database.write_blocking(claiming)
 
 
 async def _release(session: AsyncSession, claim: BaseClaim) -> None:

@@ -18,7 +18,7 @@ from lance_namespace import (
 
 from catalog.api import idempotency as idem
 from catalog.api.announcing import Announcer, AnnouncerDep
-from catalog.api.authz import door_gates, hierarchy, object_grants
+from catalog.api.authz import decisions, door_gates, hierarchy, object_grants
 from catalog.api.authz.context import AuthzContext, AuthzContextDep
 from catalog.api.dependencies import (
     DatabaseDep,
@@ -41,6 +41,7 @@ from catalog.services import locks, table_bases, table_claims
 from catalog.services.announcement_intents import Announcement, NameResolves
 from catalog.services.tables import registering
 from lakehouse.governed import fga_ids
+from lakehouse.governed.door_caller import caller_subject
 from lakehouse.problems.ns_errors import PartiallyAppliedError
 from lakehouse.process.log_handler import said
 from lakehouse.records import table_rows as lakehouse_table_rows
@@ -87,8 +88,10 @@ async def register_table(
     caller may not read or tag, or when a lock covers the files there, 404 when the namespace does not exist or the caller
     cannot see it (403 where the caller sees nothing above it), 406 when the table uses a Lance feature the catalog does
     not support or the request sends `properties` or the mode `Overwrite`, and 409 when the name is taken, or (code 14)
-    while another request is changing the table or the namespace; retry that one. A refused registration leaves nothing
-    behind. When undoing it fails, the error says so and the catalog finishes later.
+    while another request is changing the table or the namespace; retry that one. It is also refused with 409 (code 14)
+    when a chain of more than 8 shallow clones, or a ring of them, would come to stand, which a lock could not follow: end
+    a clone of the chain first. A refused registration leaves nothing behind. When undoing it fails, the error says so and
+    the catalog finishes later.
     """
     registering.refuse_an_unservable_registration(body)
     registration_context = table_bases.RegistrationContext(
@@ -99,6 +102,8 @@ async def register_table(
         holder=fga_ids.canonical_object_id(parse_identifier(id)),
         database=database,
         vendor=vendor,
+        client=decisions.wired(context.settings, context.client),
+        actor=caller_subject(context.token),
     )
     body.location = table_bases.require_registrable_location(
         body.location,
@@ -133,7 +138,7 @@ async def register_table(
     await _refuse_files_beneath_a_lock(registration)
     asked = await _require_clone_sources(context, location=registration.location, so=so, registration_context=registration_context)
     await converge.intend([NameResolves(segments=segments, uuid=registration.table_uuid)], RegisterTableResponse(location=body.location))
-    owed = await registering.claim_the_location(registration)
+    owed = await registering.claim_the_location(registration, reads=asked)
     response = await _register_or_take_back(registration, body, owed, context=context, resolver=resolver)
     location = await _registered_or_detached(registration, owed, context=context)
     await _require_parent_or_deregister(registration, owed, context, resolver=resolver)

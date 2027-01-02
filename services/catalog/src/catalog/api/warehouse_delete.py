@@ -579,7 +579,7 @@ async def _cascade_the_delete(
             await _require_nothing_dropped_since_the_plan(session, delete)
             await _require_no_table_left(session, delete)
             await delete.run.require_running_in(session)
-            revoked = await object_grants.revoke_removed_object(context, fga_ids.warehouse_object(delete.warehouse_id))
+            revoked = await object_grants.revoke_removed_object(context, delete.database, fga_ids.warehouse_object(delete.warehouse_id))
             await (warehouses.remove if delete.purge_bucket else warehouses.mark_deleted)(session, delete.warehouse_id, delete.run.attempt)
             await declaration.forget_grants_on(session, fga_ids.warehouse_object(delete.warehouse_id))
             owed = await owe(session, so_far)
@@ -722,7 +722,7 @@ async def _remove_every_subtree(delete: _WarehouseDelete, ns_conn: LanceNamespac
 async def _end_trashed(entry: TrashRecord, delete: _WarehouseDelete, *, context: AuthzContext) -> AsyncGenerator[_Step]:
     """End one object in the trash, its grants first, yielding each step as it lands."""
     await delete.run.require_running()
-    yield _Step(landed=_Landed(revoked=await object_grants.revoke_removed_object(context, fga_ids.object_of(entry.kind, entry.uuid))))
+    yield _Step(landed=_Landed(revoked=await object_grants.revoke_removed_object(context, delete.database, fga_ids.object_of(entry.kind, entry.uuid))))
     await delete.run.require_running()
     if entry.location:
         # Its files, its base record or a clone's tags go before its row does. If the delete fails in between, the answer

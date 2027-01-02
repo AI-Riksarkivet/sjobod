@@ -23,13 +23,14 @@ from lance_namespace import (
     UnsupportedOperationError,
 )
 from pydantic import BaseModel, ConfigDict, SkipValidation
+from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.core import native, provenance_guard
 from catalog.core.config import Settings
 from catalog.core.formats import refuse_properties_kept_nowhere, reject_unsupported_properties
 from catalog.core.modes import RegisterMode
 from catalog.core.namespace import RegisteredDataset, registered_dataset_facts
-from catalog.services import clone_endings, commit_reconcile, commit_rows, object_endings, table_bases, table_claims
+from catalog.services import clone_endings, commit_reconcile, commit_rows, object_endings, source_edges, table_bases, table_claims
 from catalog.services import table_rows as table_rows_catalog
 from lakehouse.database import Database
 from lakehouse.lancekit.base_refs import key_uri, store_of
@@ -230,20 +231,33 @@ async def require_registered_where_claimed(registration: Registration, owed: tab
     return described
 
 
-async def claim_the_location(registration: Registration) -> table_claims.Marked:
-    """Claim the table's location with a new row.
+async def claim_the_location(registration: Registration, *, reads: set[str]) -> table_claims.Marked:
+    """Claim the table's location with a new row, and lead every lock on the tables it `reads` to it.
+
+    `reads` holds the uuids of the tables it was cloned from. A refusal leaves no row.
 
     Raises:
         InvalidInputError: Another table, a dropped one included, has the location, one that contains it or one inside it.
-        ConcurrentModificationError: Another claim held an overlapping location for too long, or a clone that was at the
-            location is still being ended.
-        ServiceUnavailableError: The store or the catalog's database did not answer.
+        ConcurrentModificationError: Another claim held an overlapping location for too long, a clone that was at the
+            location is still being ended, or a chain of clones would be too long for a lock to follow.
+        ServiceUnavailableError: The store, the catalog's database or OpenFGA did not answer.
     """
     # The dataset's versions up to now were not committed through the catalog. The commit reconciler reads a table as soon
     # as it has a row, so the marks that tell it where to start are written in the row's own transaction.
     heads = await run_in_threadpool(commit_reconcile.registered_heads, registration.location, registration.so)
+    context = registration.context
+
+    async def once_it_has_a_row(session: AsyncSession) -> None:
+        await commit_rows.raise_marks(session, table_uuid=registration.table_uuid, refs=heads)
+        # Ask only once the row is there, so that this registration and the end of a clone at the location cannot miss each
+        # other. That clone may still have tags with the names this one would take.
+        await clone_endings.refuse_registration_while_ending(session, registration.location)
+        # Nobody holds anything on the table yet, and a record that an earlier clone left here lets its rows be read as soon as
+        # somebody does.
+        await source_edges.stand(session, context.client, registration.table_uuid, reads=reads, actor=context.actor)
+
     try:
-        owed = await run_in_threadpool(
+        return await run_in_threadpool(
             partial(
                 table_claims.claim,
                 registration.database,
@@ -252,20 +266,12 @@ async def claim_the_location(registration: Registration) -> table_claims.Marked:
                 table=registration.canonical,
                 laid_out=False,
                 step="register",
-                then=partial(commit_rows.raise_marks, table_uuid=registration.table_uuid, refs=heads),
+                then=once_it_has_a_row,
             )
         )
     except table_rows_catalog.LocationHeldError as held:
         log.warning("register_refused_held_location", extra={"table": registration.id, "location": held.path, "holder": held.holder})
         raise table_bases.occupied_location_refusal(registration.relative) from None
-    # Ask only once the row is there, so that this registration and the end of a clone at the location cannot miss each
-    # other. That clone may still have tags with the names this one would take.
-    try:
-        await run_in_threadpool(clone_endings.refuse_registration_while_ending, registration.database, registration.location)
-    except Exception:
-        await run_in_threadpool(table_claims.end, registration.database, owed)
-        raise
-    return owed
 
 
 async def admit_the_registration(registration: Registration, owed: table_claims.Marked, asked: set[str]) -> Admission:

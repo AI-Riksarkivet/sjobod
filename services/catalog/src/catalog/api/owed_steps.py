@@ -41,14 +41,14 @@ from catalog.api.ticks import Tick
 from catalog.core import native
 from catalog.core.config import Settings
 from catalog.core.identifiers import parse_identifier
-from catalog.services import namespace_judgements, request_lease, trashing, warehouses
+from catalog.services import namespace_judgements, request_lease, source_edges, trashing, warehouses
 from catalog.services.announcement_intents import unidentified_table_deregistered
 from catalog.services.namespace_subtrees import collect_descendants, detach_unidentified_table
 from catalog.services.object_uuids import UnidentifiedObjectError
 from catalog.services.tables import destroy, retirement
 from lakehouse.database import Database
 from lakehouse.events.control_events import CatalogControlEvent
-from lakehouse.governed import fga_ids, fga_writes
+from lakehouse.governed import fga_ids
 from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.process.log_handler import said
 from lakehouse.records import table_rows
@@ -192,7 +192,7 @@ async def _settle_on_the_row(ctx: Tick, database: Database, record: TrashRecord,
     destroyed = record.owed_step == "drop" and record.kind == "table" and record.is_residue
     if destroyed and record.location and await run_in_threadpool(destroy.holds_only_its_marker, record.location, so):
         if (client := await get_fga_client(ctx.request)) is not None:
-            await fga_writes.revoke_object_tuples(client, fga_ids.table_object(record.uuid), actor=name_steps.ACTOR, origin="lifecycle_delete")  # noqa: TID251
+            await source_edges.revoke_relations(client, database, fga_ids.table_object(record.uuid), actor=name_steps.ACTOR, origin="lifecycle_delete")
         await run_in_threadpool(partial(destroy.empty_the_place, record.location, so, database=database, table_uuid=record.uuid))
         await retirement.end_destroyed(ctx.settings, database, location=record.location, table_uuid=record.uuid)
         return True

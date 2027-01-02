@@ -5009,8 +5009,10 @@ export interface paths {
          *     caller may not read or tag, or when a lock covers the files there, 404 when the namespace does not exist or the caller
          *     cannot see it (403 where the caller sees nothing above it), 406 when the table uses a Lance feature the catalog does
          *     not support or the request sends `properties` or the mode `Overwrite`, and 409 when the name is taken, or (code 14)
-         *     while another request is changing the table or the namespace; retry that one. A refused registration leaves nothing
-         *     behind. When undoing it fails, the error says so and the catalog finishes later.
+         *     while another request is changing the table or the namespace; retry that one. It is also refused with 409 (code 14)
+         *     when a chain of more than 8 shallow clones, or a ring of them, would come to stand, which a lock could not follow: end
+         *     a clone of the chain first. A refused registration leaves nothing behind. When undoing it fails, the error says so and
+         *     the catalog finishes later.
          */
         post: operations["RegisterTable"];
         delete?: never;

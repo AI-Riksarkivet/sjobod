@@ -564,7 +564,8 @@ def test_a_warehouse_whose_bucket_was_lost_is_deleted_from_the_catalogs_own_reco
 
     assert (stopped, partial.get("tables_removed"), finished) == (503, tables[1:], 200), (partial, body)
     assert (body["bucket_missing"], body["bucket_purged"], _left()) == (not made_again, made_again, [])
-    assert tenant.store.naming(governed) == {}, "a grant outlived its object"
+    kept = {obj: {relation for _, relation, _ in tuples} for obj, tuples in tenant.store.naming(governed).items()}
+    assert kept == {tenant.objects["table:acme-wh$raw$src"]: {"source"}}, "a grant outlived its object, or a standing clone forgot what it reads"
     assert not tenant.has_policy("acme-wh$raw$src"), "a record outlived its table"
     assert [row["dropped_as"] for row in seeding.trashed(tenant.database.url)] == []
     assert sorted(tenant.announced_drops()) == tables

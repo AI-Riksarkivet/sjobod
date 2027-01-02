@@ -122,7 +122,11 @@ rows, and the model's `tagger`, who may tag, is no reader; with the read rung al
 table), BEFORE the native register (`table_register._require_clone_sources`), so a refused caller leaves no row, mark or
 claim: 403 code 15, and for a caller holding nothing on a source one sentence
 (`can_read_data required on <source root>`) whether a governed table is at the source's root or not, naming only that
-root; 400 when the source no longer keeps that version, 409 code 14 while a reclaim holds its history.
+root; 400 when the source no longer keeps that version, 409 code 14 while a reclaim holds its history, or where a chain of
+clones would be longer than 8 or a ring.
+
+The clone's `source` edges in OpenFGA, over which the locks of its sources reach it, are written with its row, before its
+grants, and again with its base record (`source_edges.stand`; `run-rule-labels-contracts.md`).
 
 ## Ending a clone releases its tag
 
@@ -166,8 +170,8 @@ as it reads it (`table_rows.at_path`):
 - no row, it releases each source's tag and the base record where the bytes went, and deletes the ending last while it
   still holds it.
 
-A registration at a location where an ending stands is refused 409 code 14 once its row holds the location
-(`clone_endings.refuse_registration_while_ending`), so no finish can release a new clone's tags.
+A registration at a location where an ending stands is refused 409 code 14 in the transaction that writes its row
+(`clone_endings.refuse_registration_while_ending`), so no finish can release a new clone's tags and no row is left.
 
 ## A door ends only the row it marked
 

@@ -96,14 +96,14 @@ async def _release(kind: TrashKind, uuid: str, *, resolver: Resolver, context: A
         raise await _noted(database, kind=kind, uuid=uuid, reason=reason)
     # Released already: its grants are revoked again, which takes what a failed release left.
     if record.is_released:
-        return await _revoke_and_tell(record, uuid=uuid, kind=kind, context=context, announcer=announcer), True
+        return await _revoke_and_tell(record, uuid=uuid, kind=kind, context=context, announcer=announcer, database=database), True
     release = uuid4().hex
     async with database.writing() as session:
         claimed = await trashing.claim_release(session, uuid, kind=kind, by=release)
     if claimed is None:
         raise await _noted(database, kind=kind, uuid=uuid, reason="the record changed while its release was judged: an undrop or another release holds it")
     try:
-        removed = await _revoke_and_tell(record, uuid=uuid, kind=kind, context=context, announcer=announcer)
+        removed = await _revoke_and_tell(record, uuid=uuid, kind=kind, context=context, announcer=announcer, database=database)
         async with database.writing() as session:
             stamped = await trashing.confirm_release(session, uuid, by=release)
             if stamped and record.location:
@@ -117,7 +117,7 @@ async def _release(kind: TrashKind, uuid: str, *, resolver: Resolver, context: A
     return removed, stamped
 
 
-async def _revoke_and_tell(record: TrashRecord, *, uuid: str, kind: TrashKind, context: AuthzContext, announcer: Announcer) -> int:
+async def _revoke_and_tell(record: TrashRecord, *, uuid: str, kind: TrashKind, context: AuthzContext, announcer: Announcer, database: Database) -> int:
     """Revoke every grant on the released object and announce each person's loss, answering how many grants went.
 
     The announcements are filed before the revoke, so a release that fails after it still sends them.
@@ -126,7 +126,7 @@ async def _revoke_and_tell(record: TrashRecord, *, uuid: str, kind: TrashKind, c
     held = await fga_reads.read_object_tuples(wired, obj) if (wired := decisions.wired(context.settings, context.client)) is not None else []
     told = {(t.object, t.relation, t.user): _revoked(t, record, uuid=uuid, actor=actor_of(context.token)) for t in held if fga_ids.names_someone(str(t.user))}
     async with announcer.announcing(door="trash_release", target=obj, announcements=list(told.values())) as filing:
-        removed = await object_grants.revoke_expired_object(context, obj)
+        removed = await object_grants.revoke_expired_object(context, database, obj)
         await _tell_who_lost_a_grant(filing, removed, told, record=record, uuid=uuid, token=context.token)
     return len(removed)
 
@@ -210,7 +210,7 @@ async def end_trash(
         judged = partial(trash_reclaim.end_refusal, context.settings, database, record, holder=holder, kind=kind, uuid=uuid)
         if (reason := await run_in_threadpool(judged) or await _standing_refusal(resolver, record, holder, kind=kind, uuid=uuid)) is not None:
             raise await _noted(database, kind=kind, uuid=uuid, reason=reason)
-        revoked = await object_grants.revoke_removed_object(context, fga_ids.object_of(kind, uuid))
+        revoked = await object_grants.revoke_removed_object(context, database, fga_ids.object_of(kind, uuid))
         # With control events off no stream takes one, so the event would stay owed for good.
         owed = announced if context.settings.control_emit_enabled else None
         await object_endings.end_trashed(context.settings, database, record, kind=kind, uuid=uuid, announced=owed)
