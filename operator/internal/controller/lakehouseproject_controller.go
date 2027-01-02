@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -30,7 +31,8 @@ const ProjectFinalizer = "sjobod.dev/project"
 // ProjectCatalog is the part of the catalog a project's reconcile calls.
 type ProjectCatalog interface {
 	ReadProject(ctx context.Context, id string) (*doors.ProjectResponse, error)
-	CreateProject(ctx context.Context, id string, adopt bool) error
+	CreateProject(ctx context.Context, id string, adopt bool, expectsLocks []string) error
+	ExpectLocks(ctx context.Context, project string, names []string) error
 	SetProtection(ctx context.Context, id string, protected bool) error
 	ReadPolicy(ctx context.Context, id string) (*doors.PolicyRequest, error)
 	SetPolicy(ctx context.Context, id string, wanted doors.PolicyRequest) error
@@ -53,6 +55,8 @@ type LakehouseProjectReconciler struct {
 	Recheck time.Duration
 	// Scope is what each watched namespace may declare.
 	Scope Scope
+	// Locks is which namespaces may declare locks, and so take a name off those a project waits for.
+	Locks LockScope
 }
 
 // +kubebuilder:rbac:groups=sjobod.dev,resources=lakehouseprojects,verbs=get;list;watch;update;patch
@@ -106,7 +110,7 @@ func (r *LakehouseProjectReconciler) Reconcile(ctx context.Context, req ctrl.Req
 }
 
 func (r *LakehouseProjectReconciler) declarations() declarations {
-	return declarations{client: r.Client, events: r.Events, recheck: r.Recheck, scope: r.Scope}
+	return declarations{client: r.Client, events: r.Events, recheck: r.Recheck, scope: r.Scope, scopedBy: watchList}
 }
 
 // dependentsRemain says whether warehouse, role or grant resources still name a deleted project resource. They are ended
@@ -159,7 +163,7 @@ func (r *LakehouseProjectReconciler) converge(ctx context.Context, project *sjob
 	made := false
 
 	if errors.Is(err, catalog.ErrNotFound) {
-		if err = r.Catalog.CreateProject(ctx, id, project.Spec.Adopt); err == nil {
+		if err = r.Catalog.CreateProject(ctx, id, project.Spec.Adopt, project.Spec.ExpectsLocks); err == nil {
 			made = true
 			record, err = r.Catalog.ReadProject(ctx, id)
 		}
@@ -183,9 +187,9 @@ func (r *LakehouseProjectReconciler) converge(ctx context.Context, project *sjob
 		return r.declarations().answered(ctx, project, projectObject(id), err)
 	}
 
-	differs := differences(project.Spec, record, admins, policy)
+	differs := differences(project.Spec, record, admins, policy, r.Locks.allows(project.Namespace, id))
 	if differs.none() {
-		return r.declarations().answered(ctx, project, projectObject(id), nil)
+		return r.declarations().answered(ctx, project, projectObject(id), keptLocks(project, differs.kept))
 	}
 
 	if !made && wasReady(project) {
@@ -194,12 +198,26 @@ func (r *LakehouseProjectReconciler) converge(ctx context.Context, project *sjob
 		}
 	}
 
-	return r.declarations().answered(ctx, project, projectObject(id), r.correct(ctx, id, differs))
+	err = r.correct(ctx, id, differs)
+	if kept := keptLocks(project, differs.kept); kept != nil {
+		refused := refusals{kept}
+		if err = refused.keep("the rest of the project", err); err == nil {
+			err = errors.Join(refused...)
+		}
+	}
+
+	return r.declarations().answered(ctx, project, projectObject(id), err)
 }
 
 // correct makes the catalog hold what differs as declared. It grants before it revokes, since the catalog refuses to
-// leave a project with no administrator.
+// leave a project with no administrator. The locks the project waits for come first, so nobody is let in before them.
 func (r *LakehouseProjectReconciler) correct(ctx context.Context, id string, differs difference) error {
+	if differs.expects != nil {
+		if err := r.Catalog.ExpectLocks(ctx, id, differs.expects.declared); err != nil {
+			return err
+		}
+	}
+
 	for _, principal := range differs.missing {
 		if err := r.Catalog.GrantMember(ctx, id, principal, catalog.AdminRung); err != nil {
 			return err
@@ -253,6 +271,11 @@ func (r *LakehouseProjectReconciler) ending(project *sjobodv1alpha1.LakehousePro
 
 // difference is what the catalog holds otherwise than the resource declares.
 type difference struct {
+	// expects is set where the project waits for other locks than declared.
+	expects *locksDiffer
+	// kept are the locks it waits for that the resource no longer declares and may not take off. They are no part of
+	// what is corrected.
+	kept []string
 	// missing are declared admins the catalog does not hold, by principal.
 	missing []string
 	// undeclared are admins git granted that the resource no longer declares, as the catalog names them.
@@ -261,6 +284,40 @@ type difference struct {
 	protected *bool
 	// policy is set where the catalog holds another maintenance policy than the declared one.
 	policy *policyDiffers
+}
+
+// locksDiffer is the locks a project waits for in the catalog, otherwise than declared.
+type locksDiffer struct {
+	declared, held []string
+}
+
+// expectedDifference compares the locks a project waits for with the declared ones, or is nil where they agree. Without
+// mayTakeOff the held names that are not declared are kept, and sent along with any added: to take one off opens rows.
+func expectedDifference(declared, held []string, mayTakeOff bool) (*locksDiffer, []string) {
+	differ := locksDiffer{declared: union(declared, nil), held: held}
+
+	var kept []string
+	if !mayTakeOff {
+		kept = slices.DeleteFunc(union(held, nil), func(name string) bool { return slices.Contains(declared, name) })
+		differ.declared = union(declared, kept)
+	}
+
+	if slices.Equal(differ.declared, union(held, nil)) {
+		return nil, kept
+	}
+
+	return &differ, kept
+}
+
+// keptLocks refuses to take names off the locks project waits for, or is nil where there is none to take off.
+func keptLocks(project *sjobodv1alpha1.LakehouseProject, names []string) error {
+	if len(names) == 0 {
+		return nil
+	}
+
+	return &stepRefusedError{fmt.Sprintf("the project still expects the locks %s, which this resource does not name: to take one off opens rows, and "+
+		"namespace %s is not allowed to declare locks of %s (the operator's %s list)",
+		strings.Join(names, ", "), project.Namespace, projectObject(project.Spec.ID), lockList)}
 }
 
 // policyDiffers is a maintenance policy the catalog holds otherwise than declared; nil is no policy, on either side.
@@ -331,8 +388,10 @@ func differences(
 	record *doors.ProjectResponse,
 	admins []catalog.Member,
 	policy *doors.PolicyRequest,
+	mayTakeOff bool,
 ) difference {
 	differs := difference{policy: policyDifference(spec.MaintenancePolicy, policy)}
+	differs.expects, differs.kept = expectedDifference(spec.ExpectsLocks, record.ExpectedLocks.Names, mayTakeOff)
 
 	held := make(map[string]bool, len(admins))
 	for _, admin := range admins {
@@ -362,11 +421,15 @@ func differences(
 }
 
 func (d difference) none() bool {
-	return len(d.missing) == 0 && len(d.undeclared) == 0 && d.protected == nil && d.policy == nil
+	return d.expects == nil && len(d.missing) == 0 && len(d.undeclared) == 0 && d.protected == nil && d.policy == nil
 }
 
 func (d difference) String() string {
 	var parts []string
+	if d.expects != nil {
+		parts = append(parts, fmt.Sprintf("waiting for locks: [%s]", strings.Join(d.expects.held, ", ")))
+	}
+
 	if len(d.missing) > 0 {
 		parts = append(parts, "admins missing: "+strings.Join(d.missing, ", "))
 	}

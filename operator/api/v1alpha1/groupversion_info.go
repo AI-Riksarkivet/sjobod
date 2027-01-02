@@ -1,4 +1,4 @@
-// Package v1alpha1 defines the resources a team declares its projects, warehouses, roles and grants with.
+// Package v1alpha1 defines the resources a team declares its projects, warehouses, roles, grants and locks with.
 //
 // +kubebuilder:object:generate=true
 // +groupName=sjobod.dev
@@ -21,7 +21,7 @@ var (
 
 func addKnownTypes(scheme *runtime.Scheme) error {
 	scheme.AddKnownTypes(GroupVersion, &LakehouseProject{}, &LakehouseProjectList{}, &LakehouseWarehouse{}, &LakehouseWarehouseList{},
-		&LakehouseRole{}, &LakehouseRoleList{}, &LakehouseGrant{}, &LakehouseGrantList{})
+		&LakehouseRole{}, &LakehouseRoleList{}, &LakehouseGrant{}, &LakehouseGrantList{}, &LakehouseLock{}, &LakehouseLockList{})
 	metav1.AddToGroupVersion(scheme, GroupVersion)
 
 	return nil

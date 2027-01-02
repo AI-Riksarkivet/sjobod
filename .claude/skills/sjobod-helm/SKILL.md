@@ -60,10 +60,10 @@ chart does not mint into, is provisioned by its operator and attested by `signin
   unless the tag is pinned on the command: `--set image.tags.lance-rest-catalog=<tag>`.
 - Every helm call goes through `scripts/helm.sh`. Its upgrade sets every field the chart renders again, also one changed
   by hand; a field the chart does not render, such as a variable added with `kubectl set env`, stays.
-- **The estate's tenants are NOT chart values** (ADR 0235). Projects, warehouses, roles and their grants are lakehouse
+- **The estate's tenants are NOT chart values** (ADR 0235). Projects, warehouses, roles, their grants and a project's locks are lakehouse
   resources (`sjobod.dev/v1alpha1`) the Sjöbod operator reconciles, its own two releases (`operator/charts/sjobod-operator-crds`,
   `operator/charts/sjobod-operator`; `make k3s-operator`; its `watchNamespaces` maps each watched namespace to the project
-  and warehouse ids it may declare, and refuses `true`), and the development estate's are `deploy/tenants/*.yaml`
+  and warehouse ids it may declare, and refuses `true`; its `lockNamespaces`, empty by default, says which namespace may declare locks of which projects), and the development estate's are `deploy/tenants/*.yaml`
   (`make k3s-tenants`, which waits each Ready). The chart declares only the estate itself: `auth.bootstrapAdmin` and
   `lance.fgaEstateRoles` (the operator's `operator` where `operator.enabled` names its ServiceAccount), built by
   `lance.declaration` in `_helpers.tpl` into the ConfigMap `<release>-catalog-declaration` (key `declaration.json`),

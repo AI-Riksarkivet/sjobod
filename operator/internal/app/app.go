@@ -23,6 +23,7 @@ import (
 	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/config"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
@@ -58,6 +59,9 @@ type Config struct {
 	// Watch maps each watched namespace to what it may declare. Namespace is always watched, and may declare any id
 	// unless Watch names it with lists of its own.
 	Watch controller.Scope
+	// Locks maps each namespace that may declare locks to the projects it may declare them of. Watch stands in for none of it,
+	// and Namespace is not exempt.
+	Locks controller.LockScope
 	// Recheck is how long after a reconcile a resource is read against the catalog again.
 	Recheck        time.Duration
 	LeaderElection bool
@@ -86,6 +90,12 @@ func ConfigFromEnv() (Config, error) {
 	if raw := os.Getenv("SJOBOD_WATCH"); raw != "" {
 		if err := json.Unmarshal([]byte(raw), &cfg.Watch); err != nil {
 			return Config{}, fmt.Errorf("SJOBOD_WATCH must map each watched namespace to its projects and warehouses: %w", err)
+		}
+	}
+
+	if raw := os.Getenv("SJOBOD_LOCKS"); raw != "" {
+		if err := json.Unmarshal([]byte(raw), &cfg.Locks); err != nil {
+			return Config{}, fmt.Errorf("SJOBOD_LOCKS must map each namespace to the projects it may declare locks of: %w", err)
 		}
 	}
 
@@ -131,23 +141,15 @@ func Run(ctx context.Context, restConfig *rest.Config, cfg Config, log *slog.Log
 	}
 
 	scope := scopeOf(cfg)
-	if err := scope.Validate(); err != nil {
+	if err := errors.Join(scope.Validate(), cfg.Locks.Validate()); err != nil {
 		return err
 	}
 
-	namespaces := make(map[string]cache.Config, len(scope))
-	watched := make([]string, 0, len(scope))
-
-	for name := range scope {
-		namespaces[name] = cache.Config{}
-		watched = append(watched, name)
-	}
-
-	slices.Sort(watched)
+	watched := slices.Sorted(maps.Keys(scope))
 
 	mgr, err := ctrl.NewManager(restConfig, ctrl.Options{
 		Scheme: scheme,
-		Cache:  cache.Options{DefaultNamespaces: namespaces},
+		Cache:  readFrom(scope, cfg.Locks),
 		// No scrape port: package telemetry pushes the controller's metrics.
 		Metrics:                       metricsserver.Options{BindAddress: "0"},
 		HealthProbeBindAddress:        cfg.HealthAddr,
@@ -172,7 +174,7 @@ func Run(ctx context.Context, restConfig *rest.Config, cfg Config, log *slog.Log
 		return err
 	}
 
-	if err := register(mgr, doors, cfg.Recheck, scope); err != nil {
+	if err := register(mgr, doors, cfg, scope); err != nil {
 		return err
 	}
 
@@ -188,13 +190,31 @@ func Run(ctx context.Context, restConfig *rest.Config, cfg Config, log *slog.Log
 		return fmt.Errorf("adding the readiness check: %w", err)
 	}
 
-	log.InfoContext(ctx, "operator starting", "namespace", cfg.Namespace, "watching", watched)
+	log.InfoContext(ctx, "operator starting", "namespace", cfg.Namespace, "watching", watched, "locksFrom", slices.Sorted(maps.Keys(cfg.Locks)))
 
 	if err := mgr.Start(ctx); err != nil {
 		return fmt.Errorf("running the manager: %w", err)
 	}
 
 	return nil
+}
+
+// readFrom is the namespaces each kind is read from: the watched ones, and for a lock those it may be declared in too. One
+// applied in a watched namespace that may declare none is read so that it can say so.
+func readFrom(scope controller.Scope, locks controller.LockScope) cache.Options {
+	watched, locking := map[string]cache.Config{}, map[string]cache.Config{}
+	for name := range scope {
+		watched[name], locking[name] = cache.Config{}, cache.Config{}
+	}
+
+	for name := range locks {
+		locking[name] = cache.Config{}
+	}
+
+	return cache.Options{
+		DefaultNamespaces: watched,
+		ByObject:          map[client.Object]cache.ByObject{&sjobodv1alpha1.LakehouseLock{}: {Namespaces: locking}},
+	}
 }
 
 // scopeOf is cfg.Watch, with the operator's own namespace allowed every id where Watch gives it no lists.
@@ -210,13 +230,15 @@ func scopeOf(cfg Config) controller.Scope {
 }
 
 // register adds a reconciler of each lakehouse kind to the manager.
-func register(mgr ctrl.Manager, doors *catalog.Client, recheck time.Duration, scope controller.Scope) error {
+func register(mgr ctrl.Manager, doors *catalog.Client, cfg Config, scope controller.Scope) error {
+	recheck := cfg.Recheck
 	events := mgr.GetEventRecorder("sjobod-operator")
 	reconcilers := []interface{ SetupWithManager(ctrl.Manager) error }{
-		&controller.LakehouseProjectReconciler{Client: mgr.GetClient(), Catalog: doors, Events: events, Recheck: recheck, Scope: scope},
+		&controller.LakehouseProjectReconciler{Client: mgr.GetClient(), Catalog: doors, Events: events, Recheck: recheck, Scope: scope, Locks: cfg.Locks},
 		&controller.LakehouseWarehouseReconciler{Client: mgr.GetClient(), Catalog: doors, Events: events, Recheck: recheck, Scope: scope},
 		&controller.LakehouseRoleReconciler{Client: mgr.GetClient(), Catalog: doors, Events: events, Recheck: recheck, Scope: scope},
 		&controller.LakehouseGrantReconciler{Client: mgr.GetClient(), Catalog: doors, Events: events, Recheck: recheck, Scope: scope},
+		&controller.LakehouseLockReconciler{Client: mgr.GetClient(), Catalog: doors, Events: events, Recheck: recheck, Scope: cfg.Locks},
 	}
 
 	for _, r := range reconcilers {

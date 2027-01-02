@@ -1,3 +1,16 @@
+{{- /* SJOBOD_LOCKS: the projects each namespace may declare locks of. */ -}}
+{{- define "sjobod-operator.locks" -}}
+{{- $locks := dict -}}
+{{- range $namespace, $projects := .Values.lockNamespaces -}}
+{{- if kindIs "slice" $projects -}}
+{{- $_ := set $locks $namespace $projects -}}
+{{- else if $projects -}}
+{{- fail (printf "lockNamespaces.%s must map to a list of project ids, or be false" $namespace) -}}
+{{- end -}}
+{{- end -}}
+{{- toJson $locks -}}
+{{- end -}}
+
 {{- /* SJOBOD_WATCH: the ids each watched namespace may declare. `true` is refused, so naming a namespace never admits it to
 every id. */ -}}
 {{- define "sjobod-operator.watch" -}}
@@ -19,6 +32,16 @@ every id. */ -}}
 {{- toJson ($watched | uniq | sortAlpha) -}}
 {{- end -}}
 
+{{- /* The namespaces that locks alone are declared in. */ -}}
+{{- define "sjobod-operator.lockedOnly" -}}
+{{- $watched := include "sjobod-operator.watched" . | fromJsonArray -}}
+{{- $only := list -}}
+{{- range $namespace := keys (include "sjobod-operator.locks" . | fromJson) | sortAlpha -}}
+{{- if not (has $namespace $watched) -}}{{- $only = append $only $namespace -}}{{- end -}}
+{{- end -}}
+{{- toJson $only -}}
+{{- end -}}
+
 {{- /* The generated files/role.yaml, split in two: the election's rules for the release's namespace, and the rest for every
 watched one. */ -}}
 {{- define "sjobod-operator.rules" -}}
@@ -28,6 +51,20 @@ watched one. */ -}}
 {{- /* Events go to both: the election and each reconcile record them in their own namespaces. */ -}}
 {{- $events := has "events" .resources -}}
 {{- if or $events (eq (has "coordination.k8s.io" .apiGroups) $election) -}}{{- $rules = append $rules . -}}{{- end -}}
+{{- end -}}
+{{- toYaml $rules -}}
+{{- end -}}
+
+{{- /* The rules for a watched namespace, of which a namespace that locks alone are declared in gets those for locks and
+events. */ -}}
+{{- define "sjobod-operator.lockRules" -}}
+{{- $rules := list -}}
+{{- range include "sjobod-operator.rules" (list . false) | fromYamlArray -}}
+{{- $resources := list -}}
+{{- range .resources -}}
+{{- if or (eq . "events") (hasPrefix "lakehouselocks" .) -}}{{- $resources = append $resources . -}}{{- end -}}
+{{- end -}}
+{{- if $resources -}}{{- $rules = append $rules (merge (dict "resources" $resources) (omit . "resources")) -}}{{- end -}}
 {{- end -}}
 {{- toYaml $rules -}}
 {{- end -}}

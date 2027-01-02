@@ -1,0 +1,296 @@
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+    helm.sh/resource-policy: keep
+  name: lakehouselocks.sjobod.dev
+spec:
+  group: sjobod.dev
+  names:
+    categories:
+    - lakehouse
+    kind: LakehouseLock
+    listKind: LakehouseLockList
+    plural: lakehouselocks
+    singular: lakehouselock
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.name
+      name: Lock
+      type: string
+    - jsonPath: .spec.projectRef.id
+      name: Project
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Ready")].status
+      name: Ready
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: |-
+          LakehouseLock declares a lock of a project in the lakehouse's catalog: where it lies, who manages it and whom it lets
+          in. While the resource exists, the catalog refuses a change to what it declares from anyone but the operator. Deleting
+          it unlocks nothing: the lock, its managers and its clearances stay, editable through the catalog's API.
+
+          Whoever may edit one can let themselves in, so the operator takes it only from the namespaces its `lockNamespaces`
+          value lists.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: LakehouseLockSpec is the desired state of a lock.
+            properties:
+              adopt:
+                description: |-
+                  Adopt takes over a lock of the name that already exists in the project. Without it such a lock is a conflict, and
+                  nothing about it changes.
+                type: boolean
+              cleared:
+                description: Cleared are the principals the lock lets in. A clearance
+                  a lock manager gave stays.
+                items:
+                  description: 'Clearance is a principal the lock lets in. It gives
+                    no right of its own: whoever holds one still needs a grant.'
+                  properties:
+                    principal:
+                      description: |-
+                        Principal is who is let in, as the catalog names them (dex~alice, or a machine identity such as
+                        kubernetes~system:serviceaccount:<namespace>:<name>). Never a role.
+                      pattern: ^[a-z0-9-]+~.+$
+                      type: string
+                    until:
+                      description: |-
+                        Until is when the clearance ends. Without it the clearance has no end. One that has ended may stay in the resource,
+                        and lets nobody in.
+                      format: date-time
+                      type: string
+                  required:
+                  - principal
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - principal
+                x-kubernetes-list-type: map
+              description:
+                description: Description says what the lock is for.
+                maxLength: 1024
+                type: string
+              managers:
+                description: |-
+                  Managers are the principals who may place the project's locks and decide whom they let in, never a role. They manage
+                  every lock of the project. One removed here stays as long as another LakehouseLock of the project names them, and one
+                  the estate's administrator appointed stays.
+                items:
+                  pattern: ^[a-z0-9-]+~.+$
+                  type: string
+                minItems: 1
+                type: array
+                x-kubernetes-list-type: set
+              name:
+                description: |-
+                  Name is the lock's name, unique among the project's labels and fixed once the resource exists. Names under `sjobod`
+                  are the platform's.
+                maxLength: 255
+                pattern: ^[a-z0-9][a-z0-9_-]{0,62}(\.[a-z0-9][a-z0-9_-]{0,62}){0,3}$
+                type: string
+                x-kubernetes-validations:
+                - message: names under sjobod are the platform's
+                  rule: self != 'sjobod' && !self.startsWith('sjobod.')
+                - message: name is fixed after creation
+                  rule: self == oldSelf
+              places:
+                description: Places are the namespaces the lock lies on. One removed
+                  here is unlocked only once every other one is locked.
+                items:
+                  description: LockedPlace is a namespace a lock lies on, with everything
+                    beneath it.
+                  properties:
+                    path:
+                      description: |-
+                        Path is the namespace's name beneath its warehouse, one segment per level (["raw", "audio"]). The namespace need not
+                        exist yet: it is locked once it is made.
+                      items:
+                        minLength: 1
+                        pattern: ^[^$]+$
+                        type: string
+                      minItems: 1
+                      type: array
+                    warehouse:
+                      description: Warehouse is the id of a warehouse of the project.
+                      maxLength: 63
+                      minLength: 3
+                      pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$
+                      type: string
+                  required:
+                  - path
+                  - warehouse
+                  type: object
+                minItems: 1
+                type: array
+                x-kubernetes-list-type: atomic
+              projectRef:
+                description: ProjectRef names the project the lock belongs to, by
+                  its id in the catalog. Fixed once the resource exists.
+                properties:
+                  id:
+                    description: ID is the project's id in the catalog.
+                    maxLength: 63
+                    minLength: 3
+                    pattern: ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$
+                    type: string
+                required:
+                - id
+                type: object
+                x-kubernetes-validations:
+                - message: projectRef is fixed after creation
+                  rule: self == oldSelf
+              upkeep:
+                description: |-
+                  Upkeep are the machine accounts that may get credentials for the locked files, to tend them. One a lock manager named
+                  stays.
+                items:
+                  pattern: ^(kubernetes|[a-z0-9-]*-client)~.+$
+                  type: string
+                type: array
+                x-kubernetes-list-type: set
+            required:
+            - managers
+            - name
+            - places
+            - projectRef
+            type: object
+          status:
+            description: LakehouseLockStatus is the observed state of the lock.
+            properties:
+              conditions:
+                description: |-
+                  Conditions are keyed by type: `Ready` says whether the catalog holds the object as declared, `Conflict` why the
+                  resource changes nothing, `Drifted` the last difference the operator found and corrected, `Waiting` that something
+                  the resource names is missing or not Ready, and `CatalogAnswered` whether the catalog answered when it was last
+                  asked. While `CatalogAnswered` is False, a True `Ready` says what the catalog last answered.
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              managers:
+                description: |-
+                  Managers are the lock managers this resource has appointed, or is about to. One git no longer names is removed only
+                  where it is among them.
+                items:
+                  type: string
+                type: array
+                x-kubernetes-list-type: set
+              observedGeneration:
+                description: ObservedGeneration is the generation of the spec the
+                  conditions describe.
+                format: int64
+                type: integer
+              places:
+                description: Places are the declared places the lock lies on.
+                items:
+                  description: PlaceStatus is one declared place as the catalog holds
+                    it.
+                  properties:
+                    exists:
+                      description: |-
+                        Exists says whether the catalog holds a namespace of that name. False is either one not made yet or a misspelled
+                        name. Absent where the catalog could not tell.
+                      type: boolean
+                    namespace:
+                      description: Namespace is the place's name in the catalog, its
+                        warehouse and path joined by $.
+                      type: string
+                    state:
+                      description: State is locking, locked or unlocking.
+                      type: string
+                  required:
+                  - namespace
+                  - state
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - namespace
+                x-kubernetes-list-type: map
+            type: object
+        required:
+        - spec
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}

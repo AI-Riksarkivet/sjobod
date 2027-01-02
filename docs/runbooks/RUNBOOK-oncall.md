@@ -810,7 +810,7 @@ it answered (`status`, `code`). Then its readiness (`kubectl get pods`) and the 
 true, for its current generation, for 15 minutes. Argo CD, where the platform loaded `deploy/argocd/lakehouse-health.yaml`,
 shows the resource Degraded or Progressing.
 
-**Diagnose.** `kubectl get lakehouseprojects,lakehousewarehouses,lakehouseroles,lakehousegrants -A` finds it, and
+**Diagnose.** `kubectl get lakehouseprojects,lakehousewarehouses,lakehouseroles,lakehousegrants,lakehouselocks -A` finds it, and
 `kubectl describe` shows its conditions. The reason on `Ready` says what to do:
 
 - `Refused`: a door refused the change; the message is the catalog's own problem type and detail.
@@ -820,7 +820,8 @@ shows the resource Degraded or Progressing.
   among them, which keep what the catalog last answered.
 - `Waiting`: something the resource names is missing or not Ready; the `Waiting` condition names it.
 - `DependentsRemain`, `OperatorRoleMissing`: a deleted resource is kept, until the resources that name it are deleted, or
-  until the operator holds its role on the estate again (docs/OPERATORS.md § 2).
+  until the operator holds its role on the estate again (docs/OPERATORS.md § 2). On a `LakehouseLock`, or a project that
+  expects locks, the second says that the lakehouse chart lacks `operator.declaresLocks: true`.
 
 **Act.** Correct the resource in git, or restore what did not answer. The operator tries a failed resource again within
 its `recheckSeconds` (300 by default), so nothing needs a restart.

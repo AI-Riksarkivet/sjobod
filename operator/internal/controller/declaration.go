@@ -53,7 +53,8 @@ const (
 const (
 	// ReasonDeclared: the catalog holds the object as declared.
 	ReasonDeclared = "Declared"
-	// ReasonRefused: a door refused the change; the message is the catalog's problem type and detail.
+	// ReasonRefused: a door refused the change; the message is the catalog's problem type and detail, or what the
+	// operator refuses by itself.
 	ReasonRefused = "Refused"
 	// ReasonCatalogUnreachable: the catalog gave no answer about the request (catalog.ErrUnavailable among others).
 	ReasonCatalogUnreachable = "CatalogUnreachable"
@@ -69,8 +70,8 @@ const (
 	ReasonNotDeclaredByGit = "NotDeclaredByGit"
 	// ReasonNotAllowed: the resource's namespace may not declare the id (Scope).
 	ReasonNotAllowed = "NotAllowed"
-	// ReasonOperatorRoleMissing: the operator has lost its catalog role, so an absence it was answered proves nothing and
-	// the deleted resource is kept.
+	// ReasonOperatorRoleMissing: the operator lacks a catalog role. Without `operator` an absence it was answered proves
+	// nothing and the deleted resource is kept; without `lock_operator` it declares no lock.
 	ReasonOperatorRoleMissing = "OperatorRoleMissing"
 	// ReasonNone: no conflict.
 	ReasonNone = "None"
@@ -136,6 +137,8 @@ type declarations struct {
 	events  events.EventRecorder
 	recheck time.Duration
 	scope   Scope
+	// scopedBy is the chart value that lists which namespaces may declare the kind.
+	scopedBy string
 }
 
 // next is the recheck, spread by up to a fifth, so resources reconciled together at start are not always read together.
@@ -161,7 +164,7 @@ func (d declarations) outside(ctx context.Context, resource declaring, others []
 		return d.finish(ctx, resource, others, func(client.Object) bool { return true }, e)
 	}
 
-	message := outOfScope(resource.GetNamespace(), e.object)
+	message := outOfScope(resource.GetNamespace(), e.object, d.scopedBy)
 
 	return ctrl.Result{RequeueAfter: d.next()}, d.writeStatus(ctx, resource, func(status *sjobodv1alpha1.DeclarationStatus) {
 		conflict(status, resource.GetGeneration(), ReasonNotAllowed, message)
@@ -222,6 +225,16 @@ func (d declarations) notAdopted(ctx context.Context, resource declaring, object
 	return ctrl.Result{RequeueAfter: d.next()}, d.writeStatus(ctx, resource, func(status *sjobodv1alpha1.DeclarationStatus) {
 		conflict(status, resource.GetGeneration(), ReasonNotDeclaredByGit, message)
 		setAnswered(status, resource.GetGeneration())
+	})
+}
+
+// refused reports a declaration the operator refuses by itself: no door is called, and the catalog keeps what it holds.
+func (d declarations) refused(ctx context.Context, resource declaring, wrong string) (ctrl.Result, error) {
+	return ctrl.Result{}, d.writeStatus(ctx, resource, func(status *sjobodv1alpha1.DeclarationStatus) {
+		meta.SetStatusCondition(&status.Conditions, metav1.Condition{
+			Type: ConditionReady, Status: metav1.ConditionFalse, ObservedGeneration: resource.GetGeneration(),
+			Reason: ReasonRefused, Message: wrong + "; this resource changes nothing until it is corrected",
+		})
 	})
 }
 
@@ -535,9 +548,26 @@ func readyCondition(object string, generation int64, answer error) metav1.Condit
 	}
 
 	ready.Status = metav1.ConditionFalse
+
+	if errors.Is(answer, catalog.ErrMayNotDeclareLocks) {
+		ready.Reason = ReasonOperatorRoleMissing
+		ready.Message = "the catalog lets the operator declare no locks: set operator.declaresLocks: true in the lakehouse chart, " +
+			"which grants its account the estate role lock_operator"
+
+		return ready
+	}
+
+	if partRefused(answer) {
+		ready.Reason = ReasonRefused
+		// errors.Join puts each on a line of its own.
+		ready.Message = strings.ReplaceAll(answer.Error(), "\n", "; ")
+
+		return ready
+	}
+
 	if problem, ok := errors.AsType[*catalog.ProblemError](answer); ok {
 		ready.Reason = ReasonRefused
-		ready.Message = problem.Type + ": " + problem.Detail
+		ready.Message = refusalOf(problem)
 
 		return ready
 	}
@@ -554,6 +584,35 @@ func readyCondition(object string, generation int64, answer error) metav1.Condit
 
 	return ready
 }
+
+// stepRefusedError is a refusal of one step of a declaration, the rest of which is made.
+type stepRefusedError struct{ message string }
+
+func (e *stepRefusedError) Error() string { return e.message }
+
+func partRefused(err error) bool {
+	_, ok := errors.AsType[*stepRefusedError](err)
+
+	return ok
+}
+
+// refusals are the steps of a declaration refused so far.
+type refusals []error
+
+// keep adds err where the catalog refused step alone, and otherwise returns it. An outage or a role the operator lacks
+// would meet every other step too.
+func (r *refusals) keep(step string, err error) error {
+	problem, ok := errors.AsType[*catalog.ProblemError](err)
+	if !ok || errors.Is(err, catalog.ErrMayNotDeclareLocks) {
+		return err
+	}
+
+	*r = append(*r, &stepRefusedError{step + ": " + refusalOf(problem)})
+
+	return nil
+}
+
+func refusalOf(problem *catalog.ProblemError) string { return problem.Type + ": " + problem.Detail }
 
 // deletionStarted admits the update that marks a resource for deletion.
 func deletionStarted() predicate.Funcs {
@@ -773,6 +832,8 @@ const (
 	roleField = ".spec.role"
 	// grantField indexes a grant resource by grantKey, unique in the resource's namespace only.
 	grantField = ".spec.grant"
+	// lockProjectField indexes a lock resource by its project's id in the catalog.
+	lockProjectField = ".spec.projectRef.id"
 )
 
 func roleKey(spec sjobodv1alpha1.LakehouseRoleSpec) string {
@@ -847,6 +908,21 @@ func IndexFields(ctx context.Context, mgr ctrl.Manager) error {
 		return []string{grantKey(grant.Spec)}
 	}); err != nil {
 		return fmt.Errorf("indexing grants by the grant they declare: %w", err)
+	}
+
+	return indexLocks(ctx, indexer)
+}
+
+func indexLocks(ctx context.Context, indexer client.FieldIndexer) error {
+	if err := indexer.IndexField(ctx, &sjobodv1alpha1.LakehouseLock{}, lockProjectField, func(o client.Object) []string {
+		lock, ok := o.(*sjobodv1alpha1.LakehouseLock)
+		if !ok {
+			return nil
+		}
+
+		return []string{lock.Spec.ProjectRef.ID}
+	}); err != nil {
+		return fmt.Errorf("indexing locks by project: %w", err)
 	}
 
 	return nil

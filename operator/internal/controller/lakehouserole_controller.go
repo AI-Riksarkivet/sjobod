@@ -98,7 +98,7 @@ func (r *LakehouseRoleReconciler) Reconcile(ctx context.Context, req ctrl.Reques
 }
 
 func (r *LakehouseRoleReconciler) declarations() declarations {
-	return declarations{client: r.Client, events: r.Events, recheck: r.Recheck, scope: r.Scope}
+	return declarations{client: r.Client, events: r.Events, recheck: r.Recheck, scope: r.Scope, scopedBy: watchList}
 }
 
 // roleObject names the role a resource declares in a status message.

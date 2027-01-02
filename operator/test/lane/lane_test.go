@@ -51,6 +51,9 @@ const elsewhere = "elsewhere"
 // neighbour is a second namespace the operator watches, another team's.
 const neighbour = "neighbour"
 
+// locksHome is a namespace the operator does not watch and takes locks from.
+const locksHome = "locks"
+
 // neighbours is what neighbour may declare.
 var neighbours = controller.Declarable{
 	Projects:   []string{"lane-wh-*", "lane-retained"},
@@ -153,6 +156,7 @@ func start(ctx context.Context) (<-chan error, error) {
 			CatalogTokenFile: catalogTokenFile,
 			Namespace:        namespace,
 			Watch:            controller.Scope{neighbour: neighbours},
+			Locks:            controller.LockScope{locksHome: {"lane-lock-*"}},
 			Recheck:          recheck,
 			LeaderElection:   true,
 			HealthAddr:       "0",
@@ -197,7 +201,7 @@ func layOut(ctx context.Context) (*kubernetes.Clientset, error) {
 		return nil, err
 	}
 
-	for _, name := range []string{namespace, neighbour, elsewhere} {
+	for _, name := range []string{namespace, neighbour, locksHome, elsewhere} {
 		if err := admin.Create(ctx, &corev1.Namespace{Name: name}); err != nil {
 			return nil, fmt.Errorf("creating namespace %s: %w", name, err)
 		}
@@ -238,7 +242,7 @@ func takeTokens(ctx context.Context, core *kubernetes.Clientset) (string, string
 	return apiToken, tokenFile, nil
 }
 
-// grantChartRole binds the operator's account, in each namespace it watches, to the generated rules its chart renders a
+// grantChartRole binds the operator's account, in each namespace it watches or takes locks from, to the generated rules its chart renders a
 // Role from, so a missing kubebuilder marker fails here.
 func grantChartRole(ctx context.Context) error {
 	raw, err := os.ReadFile("../../charts/sjobod-operator/files/role.yaml")
@@ -259,12 +263,32 @@ func grantChartRole(ctx context.Context) error {
 		}
 	}
 
-	return nil
+	return bindRole(ctx, locksHome, lockRules(chartRules))
+}
+
+// lockRules are the rules the chart renders into a namespace that only locks are taken from.
+func lockRules(rules []rbacv1.PolicyRule) []rbacv1.PolicyRule {
+	kept := []rbacv1.PolicyRule{}
+
+	for _, rule := range rules {
+		rule.Resources = slices.DeleteFunc(slices.Clone(rule.Resources), func(resource string) bool {
+			return resource != "events" && !strings.HasPrefix(resource, "lakehouselocks")
+		})
+		if len(rule.Resources) > 0 {
+			kept = append(kept, rule)
+		}
+	}
+
+	return kept
 }
 
 // bindChartRole makes the Role and its binding the chart renders into a namespace the operator watches.
 func bindChartRole(ctx context.Context, watched string) error {
-	role := &rbacv1.Role{Name: operatorAccount, Namespace: watched, Rules: chartRules}
+	return bindRole(ctx, watched, chartRules)
+}
+
+func bindRole(ctx context.Context, watched string, rules []rbacv1.PolicyRule) error {
+	role := &rbacv1.Role{Name: operatorAccount, Namespace: watched, Rules: rules}
 	if err := admin.Create(ctx, role); err != nil {
 		return err
 	}
@@ -534,7 +558,7 @@ func reportedReadiness(t *testing.T) map[string]int64 {
 	return count
 }
 
-// standingReadiness counts the resources of the namespaces the lane's operator watches as reportedReadiness does.
+// standingReadiness counts the resources of the namespaces the lane's operator reads as reportedReadiness does.
 func standingReadiness(t *testing.T) map[string]int64 {
 	t.Helper()
 
@@ -543,16 +567,18 @@ func standingReadiness(t *testing.T) map[string]int64 {
 		warehouses sjobodv1alpha1.LakehouseWarehouseList
 		roles      sjobodv1alpha1.LakehouseRoleList
 		grants     sjobodv1alpha1.LakehouseGrantList
+		locks      sjobodv1alpha1.LakehouseLockList
 	)
 
 	count := map[string]int64{}
 
 	for kind, listed := range map[string]client.ObjectList{
 		"LakehouseProject": &projects, "LakehouseWarehouse": &warehouses, "LakehouseRole": &roles, "LakehouseGrant": &grants,
+		"LakehouseLock": &locks,
 	} {
 		count[kind+" true"], count[kind+" false"] = 0, 0
 
-		for _, watched := range []string{namespace, neighbour} {
+		for _, watched := range []string{namespace, neighbour, locksHome} {
 			if err := admin.List(t.Context(), listed, client.InNamespace(watched)); err != nil {
 				t.Fatal(err)
 			}

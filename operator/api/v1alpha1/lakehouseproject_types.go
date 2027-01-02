@@ -83,6 +83,16 @@ type LakehouseProjectSpec struct {
 	// +optional
 	MaintenancePolicy *MaintenancePolicy `json:"maintenancePolicy,omitempty"`
 
+	// ExpectsLocks are the locks the project waits for, by name. Until each lies somewhere in the project, the catalog
+	// refuses everybody its rows. A name taken off stops the wait for it, which opens rows, so it stays and the
+	// resource is not Ready unless its namespace may declare locks of the project (the operator's lockNamespaces).
+	// +optional
+	// +listType=set
+	// +kubebuilder:validation:MaxItems=20
+	// +kubebuilder:validation:items:MaxLength=255
+	// +kubebuilder:validation:items:Pattern=`^[a-z0-9][a-z0-9_-]{0,62}(\.[a-z0-9][a-z0-9_-]{0,62}){0,3}$`
+	ExpectsLocks []string `json:"expectsLocks,omitempty"`
+
 	// Adopt takes over a project that already exists in the catalog. Without it such a project is a conflict, and
 	// nothing about it changes.
 	// +optional

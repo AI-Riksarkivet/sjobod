@@ -214,9 +214,9 @@ check_nats_stream_job_reran() {
   return "$ok"
 }
 
-# The four kinds, each with one resource named after its plural in the namespace TENANTS.
+# The five kinds, each with one resource named after its plural in the namespace TENANTS.
 TENANTS=tenants
-TENANT_KINDS=(lakehouseprojects lakehousewarehouses lakehouseroles lakehousegrants)
+TENANT_KINDS=(lakehouseprojects lakehousewarehouses lakehouseroles lakehousegrants lakehouselocks)
 # report_ready <plural> <status> <reason> [<generations behind>]: writes the Ready condition the operator would.
 report_ready() {
   local generation
@@ -298,6 +298,11 @@ apiVersion: sjobod.dev/v1alpha1
 kind: LakehouseGrant
 metadata: { name: lakehousegrants }
 spec: { target: { warehouseRef: { name: lakehousewarehouses } }, relation: reader, principal: "dex~somebody" }
+---
+apiVersion: sjobod.dev/v1alpha1
+kind: LakehouseLock
+metadata: { name: lakehouselocks }
+spec: { projectRef: { id: health }, name: sealed, managers: ["dex~somebody"], places: [{ warehouse: health, path: [sealed] }] }
 EOF
 helm package "$TENANT_CHART" -d "$PKG" >/dev/null
 CHART_VERSION="$(helm show chart ./chart | awk '/^version:/ {print $2}')"

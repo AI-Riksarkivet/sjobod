@@ -157,7 +157,10 @@ test -s /out/token`}).
 
 	declaration, err := json.Marshal(map[string]any{
 		"admins": []any{laneAuditorPrincipal},
-		"roles":  []any{map[string]string{"relation": "operator", "principal": laneOperatorPrincipal}},
+		"roles": []any{
+			map[string]string{"relation": "operator", "principal": laneOperatorPrincipal},
+			map[string]string{"relation": "lock_operator", "principal": laneOperatorPrincipal},
+		},
 	})
 	if err != nil {
 		return "", err

@@ -216,7 +216,8 @@ operator's among them, and the catalog logs `declaration_unreadable`; people are
 
 **The tenants, as resources.** Projects, warehouses, a project's roles and grants on a project, warehouse or namespace
 are lakehouse resources (`sjobod.dev/v1alpha1`: `LakehouseProject`, `LakehouseWarehouse`, `LakehouseRole`,
-`LakehouseGrant`), applied to the namespaces the Sjöbod operator watches. The operator is its own release
+`LakehouseGrant`), applied to the namespaces the Sjöbod operator watches. A project's locks are resources too
+(`LakehouseLock`, § 12). The operator is its own release
 (`operator/charts/sjobod-operator-crds`, then `operator/charts/sjobod-operator`, ADR 0235) and reaches the catalog only
 through its doors, as the declaring identity (below); each resource reads `Ready` once the catalog holds what it
 declares. A lakehouse installed with no operator holds no tenant until a door makes one. Namespaces, tables and
@@ -346,7 +347,7 @@ manager and let themselves past a lock. With `operator` alone:
 `POST /management/v1/projects/{id}/locks/{name}/release` does the same for one lock, for the operator alone.
 
 **Taking an estate down.** Delete the tenant resources first and wait until none is left (`kubectl delete -f <tenant
-files>` returns then), next `helm uninstall sjobod-operator`, then the lakehouse (`helm uninstall sjobod`), and last the four
+files>` returns then), next `helm uninstall sjobod-operator`, then the lakehouse (`helm uninstall sjobod`), and last the five
 `sjobod.dev` resource definitions, which `helm uninstall sjobod-operator-crds` keeps: `kubectl delete crd` removes them with
 any resource of theirs still standing. With the operator gone first, a deleted resource and its namespace stay
 `Terminating` on a `sjobod.dev/...` finalizer and nothing reports why. With the lakehouse gone first they stay so too,
@@ -362,9 +363,9 @@ everything else, in no set order, so a tenant resource may be left on its `sjobo
 may no longer read it. Take the tenant down in this order:
 
 1. Delete the resources and wait until none is left:
-   `kubectl -n <namespace> delete lakehousegrants,lakehouseroles,lakehousewarehouses,lakehouseprojects --all`. The command
+   `kubectl -n <namespace> delete lakehouselocks,lakehousegrants,lakehouseroles,lakehousewarehouses,lakehouseprojects --all`. The command
    returns once each is released; the order among them is the operator's to keep.
-2. Take the namespace out of the operator's `watchNamespaces` and upgrade its release. An operator that starts while it
+2. Take the namespace out of the operator's `watchNamespaces` and `lockNamespaces` and upgrade its release. An operator that starts while it
    still watches a namespace without its Role cannot read it, and never becomes ready.
 3. Delete the namespace.
 
@@ -491,7 +492,7 @@ claim is committed by itself, since a delete that finds no row waits for nobody:
   A create that is undone raises the fence, takes the namespace out of its index, and then revokes.
 
 **Reading whether it converged.** A tenant resource says so itself: its `Ready` condition is true once the catalog holds
-what it declares, and otherwise names the reason and the catalog's own refusal (`kubectl get lakehouseprojects,lakehousewarehouses,lakehouseroles,lakehousegrants -A`,
+what it declares, and otherwise names the reason and the catalog's own refusal (`kubectl get lakehouseprojects,lakehousewarehouses,lakehouseroles,lakehousegrants,lakehouselocks -A`,
 then `kubectl describe` the one that is not Ready). Its `CatalogAnswered` condition says whether the catalog answered when
 the operator last asked: while it is `False`, `Ready` is what the catalog said before. A resource that failed is tried
 again after a wait that grows to `recheckSeconds` (300 by default) and no further. From outside:
@@ -502,7 +503,7 @@ again after a wait that grows to `recheckSeconds` (300 by default) and no furthe
 - each reconcile is one trace of the operator's: the span `reconcile <Kind>`, with the resource in `k8s.namespace.name` and
   `sjobod.operator.resource.name`, and beneath it the catalog calls it made. One that failed has the status `ERROR` and names
   what failed in `error.type` (`CatalogUnavailable`, `Conflict`, …);
-- Argo CD calls a resource of a kind it does not know Healthy. `deploy/argocd/lakehouse-health.yaml` teaches it the four
+- Argo CD calls a resource of a kind it does not know Healthy. `deploy/argocd/lakehouse-health.yaml` teaches it the five
   kinds, and the platform merges it into its `argocd-cm`
   (`kubectl -n argocd patch configmap argocd-cm --type merge --patch-file deploy/argocd/lakehouse-health.yaml`, or the same
   file as a Kustomize patch). `Healthy` is `Ready` for the current generation; `Degraded` a refusal, a conflict or an
@@ -1280,6 +1281,86 @@ which program ran in which pod. Neither replaces the other: keep both, and match
 A lock takes rights away from whoever it does not let in. What it refuses is decided in OpenFGA, and the catalog's database
 holds the record of it: where each lock lies, who manages it and whom it lets in. The catalog compares the two before a pod
 serves and every five minutes, and puts OpenFGA back to the record. The rules are in `deploy/alerting/rules.yml`.
+
+### Locks in git
+
+A `LakehouseLock` declares one lock of a project: where it lies, who manages it, whom it lets in, and which machine accounts
+may tend the files.
+
+```yaml
+apiVersion: sjobod.dev/v1alpha1
+kind: LakehouseLock
+metadata: {name: research-confidential, namespace: lakehouse-locks}
+spec:
+  projectRef: {id: research}
+  name: confidential
+  managers: ["<idp-id>~<user id>"]
+  places:
+    - {warehouse: research, path: [raw, interviews]}
+  cleared:
+    - {principal: "<idp-id>~<user id>", until: "2027-06-30T00:00:00Z"}
+  upkeep: ["kubernetes~system:serviceaccount:jobs:compaction"]
+---
+# Beside the tenant's other resources.
+apiVersion: sjobod.dev/v1alpha1
+kind: LakehouseProject
+metadata: {name: research, namespace: <a namespace the operator watches>}
+spec:
+  id: research
+  admins: ["<idp-id>~<user id>"]
+  expectsLocks: [confidential]
+```
+
+It takes two values. `operator.declaresLocks: true` in the lakehouse chart gives the operator's account the estate role
+`lock_operator`. `lockNamespaces: {lakehouse-locks: ["research"]}` in the operator's chart says which namespace may declare
+locks of which projects. It is empty by default, and neither `watchNamespaces` nor the release's own namespace stands in for it.
+
+**Whoever can change such a file can let themselves in.** The operator applies what the namespace holds, and the catalog sees
+the operator, not the author. So:
+
+- Keep the locks in a namespace of their own, and in a directory or a repository of their own. Only Argo CD (or whatever applies
+  it) and the cluster's administrators should be able to write to that namespace.
+- Require the review of somebody who decides over the locked data, a lock manager or the security owner, for each change there,
+  and not of its author alone. A `CODEOWNERS` entry with a protected branch does that.
+- Taking a name off `expectsLocks` ends the wait for that lock and can open rows. So the operator does it only for a
+  `LakehouseProject` in a namespace that `lockNamespaces` lists for that project. From any other, also one that adopts the project,
+  names are only added: the name stays, the rest of the project is made, and the resource is not `Ready` and says so. To take one
+  off, list the project's namespace there for the change, which lets it declare locks too, so review that change as one of a lock.
+- `managers` is as strong as `cleared`: a lock manager lets in whom they like, at the lock's doors.
+
+**The order of installing does not matter.** A new project with `expectsLocks` refuses everybody its rows until each of
+those locks lies somewhere in it, whichever resource lands first. A project without it is open until its lock is placed.
+For a project that is in use, apply the lock first and name it in `expectsLocks` once it is `Ready`, or its pipelines stop until then.
+
+**What the operator does with a change.** It judges the whole resource before it calls the catalog, and one that is wrong
+changes nothing. Then it goes in this order: the lock, whoever is no longer let in, the managers, whoever is let in now, the new
+places, and last the old places, once the lock refuses at every new one. An account the catalog refuses, one of an unknown issuer
+for example, does not stop it: the others are named and the places are laid, and the resource then reports every refusal. Until
+that is corrected no old place is lifted, and after a refused manager none is dismissed. A project without any lock manager gets no
+lock placed, so there a refused manager leaves the places open, unless the project names the lock in `expectsLocks`.
+
+- Managers belong to the project. The project has those of all its `LakehouseLock` resources together, and the operator removes one
+  only when none of them names it.
+- What a lock manager gave at the doors stays. What git declares can only be changed in git, and comes back if somebody takes it
+  off past the doors.
+- A clearance whose `until` has passed lets nobody in and is no error. Take it out of the file when it suits.
+- **Deleting the resource unlocks nothing**, and neither does removing the operator. The lock, its managers and its clearances
+  stay, and the lock managers change them at the doors from then on. To unlock a place, take it out of `places` while another one
+  remains, or delete the resource and let a lock manager lift it.
+
+| Status | Meaning |
+|---|---|
+| `Ready=True` | The lock stands as declared. `status.places` shows each place, and `exists: false` there is a namespace that is not made yet, or a misspelled name |
+| `Waiting`, `ProjectMissing` | The catalog has no such project yet |
+| `Waiting`, `WarehouseMissing` | The project has no warehouse for a place yet. The lock lies on the others, and nothing is lifted meanwhile |
+| `Conflict`, `NotAllowed` | The namespace may not declare locks of this project: see `lockNamespaces` |
+| `Conflict`, `DeclaredElsewhere` | An older resource declares this lock |
+| `Conflict`, `NotDeclaredByGit` | The lock stands and was made at the doors. `adopt: true` takes it over |
+| `Refused` | The declaration is wrong and nothing was changed, or the catalog refused what the message names and the rest was made. On a `LakehouseProject` also: a name taken off `expectsLocks` stays |
+| `OperatorRoleMissing` | The lakehouse chart lacks `operator.declaresLocks: true` |
+
+Setting `operator.declaresLocks` back to `false` hands every lock that git declares to its lock managers. Turned on again, each
+resource needs `adopt: true` to take its lock back.
 
 ### What each lock alert means
 

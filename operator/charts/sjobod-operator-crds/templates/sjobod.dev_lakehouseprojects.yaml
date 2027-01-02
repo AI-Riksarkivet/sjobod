@@ -78,6 +78,18 @@ spec:
                 - Retain
                 - Delete
                 type: string
+              expectsLocks:
+                description: |-
+                  ExpectsLocks are the locks the project waits for, by name. Until each lies somewhere in the project, the catalog
+                  refuses everybody its rows. A name taken off stops the wait for it, which opens rows, so it stays and the
+                  resource is not Ready unless its namespace may declare locks of the project (the operator's lockNamespaces).
+                items:
+                  maxLength: 255
+                  pattern: ^[a-z0-9][a-z0-9_-]{0,62}(\.[a-z0-9][a-z0-9_-]{0,62}){0,3}$
+                  type: string
+                maxItems: 20
+                type: array
+                x-kubernetes-list-type: set
               id:
                 description: |-
                   ID is the project's id in the catalog, fixed once the resource exists. Where the catalog refuses the id, the

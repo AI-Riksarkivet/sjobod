@@ -32,3 +32,4 @@ data:
   resource.customizations.health.sjobod.dev_LakehouseWarehouse: *health
   resource.customizations.health.sjobod.dev_LakehouseRole: *health
   resource.customizations.health.sjobod.dev_LakehouseGrant: *health
+  resource.customizations.health.sjobod.dev_LakehouseLock: *health

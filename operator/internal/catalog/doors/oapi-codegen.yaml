@@ -45,3 +45,14 @@ output-options:
     - ListProjectDeclaredGrants
     - ListWarehouseDeclaredGrants
     - ListNamespaceDeclaredGrants
+    - ExpectLocks
+    - DefineLabel
+    - DescribeLock
+    - ReleaseLock
+    - ListLockManagers
+    - AppointLockManager
+    - RemoveLockManager
+    - AddLockHolder
+    - RemoveLockHolder
+    - PlaceLock
+    - LiftLock

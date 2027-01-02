@@ -16,7 +16,10 @@ FORBIDDEN = {"secrets", "deployments", "services", "jobs", "configmaps"}
 def test_the_operators_roles_name_none_of_the_kinds_it_has_no_use_for_and_reach_only_the_namespaces_it_watches() -> None:
     # Two settings that must merge, as an install's values and a client's own file do.
     docs = render_operator(
-        "--set", "watchNamespaces.team-a.projects={team-a-*,shared},watchNamespaces.team-c=false", "--set", "watchNamespaces.team-b.warehouses={b}"
+        "--set",
+        "watchNamespaces.team-a.projects={team-a-*,shared},watchNamespaces.team-c=false",
+        "--set",
+        "watchNamespaces.team-b.warehouses={b},lockNamespaces.team-b={shared},lockNamespaces.vault={shared}",
     )
 
     cluster_wide = [d["kind"] for d in docs if d["kind"] in {"ClusterRole", "ClusterRoleBinding"}]
@@ -29,7 +32,10 @@ def test_the_operators_roles_name_none_of_the_kinds_it_has_no_use_for_and_reach_
     assert cluster_wide == []
     assert {resource for resource, _ in everywhere} & (FORBIDDEN | {"*"}) == set()
     assert {verb for _, verb in everywhere} & {"*"} == set()
-    assert sorted(roles) == ["election", "sjobod-operator", "team-a", "team-b"]
+    assert sorted(roles) == ["election", "sjobod-operator", "team-a", "team-b", "vault"]
+    # Listed for locks alone, so a resource of another kind made there is never read.
+    locks_and_events = {pair for pair in granted["team-b"] if pair[0].startswith(("lakehouselocks", "events"))}
+    assert granted["vault"] == locks_and_events != granted["team-b"]
     # The release's own namespace is absent because it may declare any id.
     (deployment,) = (d for d in docs if d["kind"] == "Deployment")
     env = {e["name"]: e.get("value") for e in deployment["spec"]["template"]["spec"]["containers"][0]["env"]}
@@ -49,7 +55,7 @@ def test_the_operators_roles_name_none_of_the_kinds_it_has_no_use_for_and_reach_
         == {
             *{
                 pair
-                for kind in ("lakehouseprojects", "lakehousewarehouses", "lakehouseroles", "lakehousegrants")
+                for kind in ("lakehouseprojects", "lakehousewarehouses", "lakehouseroles", "lakehousegrants", "lakehouselocks")
                 for pair in (
                     (kind, "get"),
                     (kind, "list"),

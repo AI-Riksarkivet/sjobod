@@ -134,6 +134,7 @@ two replicas and PDBs, the memory of the catalog's pods, and `observability.enab
 |---|---|
 | `nats.ca.configMap`, `openbao.ca.configMap`, `postgres.tls.ca.configMap` | ConfigMaps in `<ns>` holding a private CA, when the bus, the store or the Postgres uses one |
 | `operator.enabled`, `operator.serviceAccount.name`, `operator.serviceAccount.namespace` | `true`, `sjobod-operator`, `sjobod-operator`: the account step 6 installs the operator as, which the catalog then grants the estate role `operator` |
+| `operator.declaresLocks` | `true` only where locks are kept in git (OPERATORS.md § 12), which lets the operator declare locks and lock managers |
 | `vending.endpoint` | The store's address as clients outside the cluster reach it, https, when it differs from `objectStore.externalEndpoint` |
 | `forwardedAllowIps` | The Gateway data plane's pod CIDR (`*` is refused) |
 | `auth.serviceAccountIssuer` | The cluster's issuer from step 0, when not the default; with it, `auth.serviceAccountIssuerPublic` |
@@ -222,6 +223,8 @@ catalog: {url: http://sjobod-catalog.<ns>.svc:2333}
 # The namespaces tenant resources are applied to, each with the ids it may declare.
 watchNamespaces:
   <tenant namespace>: {projects: ["research"], warehouses: ["research"]}
+# Only where locks are kept in git (OPERATORS.md § 12): the namespace that holds them, which few may write to.
+lockNamespaces: {}
 # The gateway step 4 names for the services, and the environment they report.
 observability: {endpoint: <observability.export.endpoint>, environment: prod}
 ```

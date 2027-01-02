@@ -52,6 +52,23 @@ cannot declare a grant on a namespace or to a person.
 14. **The operator holds no right across the cluster**, so a namespace deleted before its tenant resources takes the operator's Role
     with it and waits for an administrator. `docs/OPERATORS.md` § 2 holds the order that avoids it and the way out.
 
+**Extended by ADR 0245: a fifth resource, `LakehouseLock`, and `expectsLocks` on `LakehouseProject`.**
+
+15. **A lock is declared from a namespace listed for it.** Whoever may write a `LakehouseLock` can let themselves in, so the operator
+    chart's `lockNamespaces` lists those namespaces apart from `watchNamespaces`, is empty by default, and holds for the release's own
+    namespace too. The operator declares a lock under an estate role of its own, `lock_operator`, which the lakehouse chart gives it
+    only with `operator.declaresLocks: true`.
+16. **A lock names its project by id**, because its resource stands in another namespace than the project's. It has no `deletionPolicy`:
+    deleting the resource hands the lock to its managers and unlocks nothing.
+17. **Each lock resource records the managers it appointed.** Managers belong to the project, which has those of all its lock resources
+    together. One is removed by a resource that appointed them, once no resource names them, so a resource that the operator cannot
+    read costs nobody their place.
+18. **A name leaves `expectsLocks` only from a namespace that `lockNamespaces` lists for the project.** It opens rows, and the right to
+    do it is the operator's and not the author's. Adding one only shuts, so every namespace that may declare the project can. A name
+    that may not go stays, the rest of the project is made, and the resource is not `Ready`.
+19. **A refused account leaves no place of a lock open.** The catalog's refusal of a manager, a clearance or an upkeep account is
+    reported once the places are laid, and no old place is lifted while one stands.
+
 ## Consequences
 
 - Go is a third product plane, with its own gates in `make check` and the Dagger lanes.

@@ -20,7 +20,8 @@ metadata:
 roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: sjobod-operator-election }
 subjects:
   - { kind: ServiceAccount, name: {{ .Values.serviceAccount.name }}, namespace: {{ .Release.Namespace }} }
-{{- range (include "sjobod-operator.watched" . | fromJsonArray) }}
+{{- $lockedOnly := include "sjobod-operator.lockedOnly" . | fromJsonArray }}
+{{- range concat (include "sjobod-operator.watched" . | fromJsonArray) $lockedOnly }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -28,7 +29,12 @@ metadata:
   name: sjobod-operator
   namespace: {{ . }}
   labels: {{- include "sjobod-operator.labels" $ | nindent 4 }}
-rules: {{- include "sjobod-operator.rules" (list $ false) | nindent 2 }}
+rules:
+  {{- if has . $lockedOnly }}
+  {{- include "sjobod-operator.lockRules" $ | nindent 2 }}
+  {{- else }}
+  {{- include "sjobod-operator.rules" (list $ false) | nindent 2 }}
+  {{- end }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding

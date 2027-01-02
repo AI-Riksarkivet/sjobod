@@ -110,7 +110,7 @@ func (r *LakehouseWarehouseReconciler) Reconcile(ctx context.Context, req ctrl.R
 }
 
 func (r *LakehouseWarehouseReconciler) declarations() declarations {
-	return declarations{client: r.Client, events: r.Events, recheck: r.Recheck, scope: r.Scope}
+	return declarations{client: r.Client, events: r.Events, recheck: r.Recheck, scope: r.Scope, scopedBy: watchList}
 }
 
 // warehouseObject names warehouse id in a status message.

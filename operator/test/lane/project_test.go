@@ -69,17 +69,22 @@ func apply(t *testing.T, ns, name string, spec sjobodv1alpha1.LakehouseProjectSp
 
 func edit(t *testing.T, key client.ObjectKey, change func(*sjobodv1alpha1.LakehouseProjectSpec)) {
 	t.Helper()
+	changed(t, key, func(project *sjobodv1alpha1.LakehouseProject) { change(&project.Spec) })
+}
+
+func changed[T any, P declaring[T]](t *testing.T, key client.ObjectKey, change func(P)) {
+	t.Helper()
 
 	// The operator writes the resource's status meanwhile, which refuses an edit of the copy read before.
 	if err := retry.RetryOnConflict(retry.DefaultBackoff, func() error {
-		var resource sjobodv1alpha1.LakehouseProject
-		if err := admin.Get(t.Context(), key, &resource); err != nil {
+		resource := P(new(T))
+		if err := admin.Get(t.Context(), key, resource); err != nil {
 			return err
 		}
 
-		change(&resource.Spec)
+		change(resource)
 
-		return admin.Update(t.Context(), &resource)
+		return admin.Update(t.Context(), resource)
 	}); err != nil {
 		t.Fatalf("editing %s: %v", key, err)
 	}

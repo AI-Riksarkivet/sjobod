@@ -93,7 +93,7 @@ func (r *LakehouseGrantReconciler) Reconcile(ctx context.Context, req ctrl.Reque
 }
 
 func (r *LakehouseGrantReconciler) declarations() declarations {
-	return declarations{client: r.Client, events: r.Events, recheck: r.Recheck, scope: r.Scope}
+	return declarations{client: r.Client, events: r.Events, recheck: r.Recheck, scope: r.Scope, scopedBy: watchList}
 }
 
 // grantObject names the grant a resource declares in a status message.

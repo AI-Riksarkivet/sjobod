@@ -117,6 +117,11 @@ func (c *Client) ReadProject(ctx context.Context, id string) (*doors.ProjectResp
 	}
 
 	if read.JSON200 != nil {
+		// Left out for a caller who may not see them, and read as none would take every name off.
+		if read.JSON200.ExpectedLocks == nil {
+			return nil, fmt.Errorf("%w: project %q without the locks it expects", ErrUnexpectedAnswer, id)
+		}
+
 		return read.JSON200, nil
 	}
 
@@ -125,13 +130,20 @@ func (c *Client) ReadProject(ctx context.Context, id string) (*doors.ProjectResp
 }
 
 // CreateProject makes project id, marked as git's. With adopt it takes over one that stands; without it, one that
-// stands is refused with the problem NotDeclaredByGit names.
-func (c *Client) CreateProject(ctx context.Context, id string, adopt bool) error {
+// stands is refused with the problem NotDeclaredByGit names. A new one waits for expectsLocks; one taken over keeps what it
+// waited for.
+func (c *Client) CreateProject(ctx context.Context, id string, adopt bool, expectsLocks []string) error {
 	managed := doors.CreateProjectRequestManagedByGit
+
+	wanted := doors.CreateProjectRequest{Id: id, ManagedBy: &managed, Adopt: &adopt}
+	// A nil list would be sent as null, which the door refuses.
+	if len(expectsLocks) > 0 {
+		wanted.ExpectsLocks = &expectsLocks
+	}
 
 	created, err := c.api.CreateProjectWithResponse(ctx,
 		&doors.CreateProjectParams{},
-		doors.CreateProjectRequest{Id: id, ManagedBy: &managed, Adopt: &adopt})
+		wanted)
 	if err != nil {
 		return fmt.Errorf("declaring project %q: %w", id, err)
 	}

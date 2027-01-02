@@ -18,6 +18,42 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
+// Defines values for ClearedHolderManagedBy.
+const (
+	ClearedHolderManagedByGit ClearedHolderManagedBy = "git"
+)
+
+// Valid indicates whether the value is a known member of the ClearedHolderManagedBy enum.
+func (e ClearedHolderManagedBy) Valid() bool {
+	switch e {
+	case ClearedHolderManagedByGit:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ClearedHolderState.
+const (
+	ClearedHolderStateAdding   ClearedHolderState = "adding"
+	ClearedHolderStateHeld     ClearedHolderState = "held"
+	ClearedHolderStateRemoving ClearedHolderState = "removing"
+)
+
+// Valid indicates whether the value is a known member of the ClearedHolderState enum.
+func (e ClearedHolderState) Valid() bool {
+	switch e {
+	case ClearedHolderStateAdding:
+		return true
+	case ClearedHolderStateHeld:
+		return true
+	case ClearedHolderStateRemoving:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CreateProjectRequestManagedBy.
 const (
 	CreateProjectRequestManagedByGit CreateProjectRequestManagedBy = "git"
@@ -69,6 +105,198 @@ func (e DeleteMode) Valid() bool {
 	}
 }
 
+// Defines values for LabelDefinitionManagedBy.
+const (
+	LabelDefinitionManagedByGit LabelDefinitionManagedBy = "git"
+)
+
+// Valid indicates whether the value is a known member of the LabelDefinitionManagedBy enum.
+func (e LabelDefinitionManagedBy) Valid() bool {
+	switch e {
+	case LabelDefinitionManagedByGit:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LabelKind.
+const (
+	Enumerated LabelKind = "enumerated"
+	FreeText   LabelKind = "free_text"
+	Marker     LabelKind = "marker"
+)
+
+// Valid indicates whether the value is a known member of the LabelKind enum.
+func (e LabelKind) Valid() bool {
+	switch e {
+	case Enumerated:
+		return true
+	case FreeText:
+		return true
+	case Marker:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LabelScope.
+const (
+	LabelScopeNamespace LabelScope = "namespace"
+	LabelScopeTable     LabelScope = "table"
+)
+
+// Valid indicates whether the value is a known member of the LabelScope enum.
+func (e LabelScope) Valid() bool {
+	switch e {
+	case LabelScopeNamespace:
+		return true
+	case LabelScopeTable:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LockHolderManagedBy.
+const (
+	LockHolderManagedByGit LockHolderManagedBy = "git"
+)
+
+// Valid indicates whether the value is a known member of the LockHolderManagedBy enum.
+func (e LockHolderManagedBy) Valid() bool {
+	switch e {
+	case LockHolderManagedByGit:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LockHolderState.
+const (
+	LockHolderStateAdding   LockHolderState = "adding"
+	LockHolderStateHeld     LockHolderState = "held"
+	LockHolderStateRemoving LockHolderState = "removing"
+)
+
+// Valid indicates whether the value is a known member of the LockHolderState enum.
+func (e LockHolderState) Valid() bool {
+	switch e {
+	case LockHolderStateAdding:
+		return true
+	case LockHolderStateHeld:
+		return true
+	case LockHolderStateRemoving:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LockHolderNameRole.
+const (
+	LockHolderNameRoleCleared LockHolderNameRole = "cleared"
+	LockHolderNameRoleUpkeep  LockHolderNameRole = "upkeep"
+)
+
+// Valid indicates whether the value is a known member of the LockHolderNameRole enum.
+func (e LockHolderNameRole) Valid() bool {
+	switch e {
+	case LockHolderNameRoleCleared:
+		return true
+	case LockHolderNameRoleUpkeep:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LockHolderRequestRole.
+const (
+	LockHolderRequestRoleCleared LockHolderRequestRole = "cleared"
+	LockHolderRequestRoleUpkeep  LockHolderRequestRole = "upkeep"
+)
+
+// Valid indicates whether the value is a known member of the LockHolderRequestRole enum.
+func (e LockHolderRequestRole) Valid() bool {
+	switch e {
+	case LockHolderRequestRoleCleared:
+		return true
+	case LockHolderRequestRoleUpkeep:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LockLiftRequestKind1.
+const (
+	LockLiftRequestKind1Location LockLiftRequestKind1 = "location"
+)
+
+// Valid indicates whether the value is a known member of the LockLiftRequestKind1 enum.
+func (e LockLiftRequestKind1) Valid() bool {
+	switch e {
+	case LockLiftRequestKind1Location:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LockPlaceKind1.
+const (
+	LockPlaceKind1Location LockPlaceKind1 = "location"
+)
+
+// Valid indicates whether the value is a known member of the LockPlaceKind1 enum.
+func (e LockPlaceKind1) Valid() bool {
+	switch e {
+	case LockPlaceKind1Location:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LockPlaceManagedBy.
+const (
+	LockPlaceManagedByGit LockPlaceManagedBy = "git"
+)
+
+// Valid indicates whether the value is a known member of the LockPlaceManagedBy enum.
+func (e LockPlaceManagedBy) Valid() bool {
+	switch e {
+	case LockPlaceManagedByGit:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for LockPlaceState.
+const (
+	Locked    LockPlaceState = "locked"
+	Locking   LockPlaceState = "locking"
+	Unlocking LockPlaceState = "unlocking"
+)
+
+// Valid indicates whether the value is a known member of the LockPlaceState enum.
+func (e LockPlaceState) Valid() bool {
+	switch e {
+	case Locked:
+		return true
+	case Locking:
+		return true
+	case Unlocking:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MemberManagedBy.
 const (
 	MemberManagedByGit  MemberManagedBy = "git"
@@ -104,19 +332,19 @@ func (e PolicyDeleteResponseStatus) Valid() bool {
 
 // Defines values for PolicyKind.
 const (
-	Namespace PolicyKind = "namespace"
-	Project   PolicyKind = "project"
-	Table     PolicyKind = "table"
+	PolicyKindNamespace PolicyKind = "namespace"
+	PolicyKindProject   PolicyKind = "project"
+	PolicyKindTable     PolicyKind = "table"
 )
 
 // Valid indicates whether the value is a known member of the PolicyKind enum.
 func (e PolicyKind) Valid() bool {
 	switch e {
-	case Namespace:
+	case PolicyKindNamespace:
 		return true
-	case Project:
+	case PolicyKindProject:
 		return true
-	case Table:
+	case PolicyKindTable:
 		return true
 	default:
 		return false
@@ -462,6 +690,22 @@ type BoostQuery_NegativeBoost struct {
 	union json.RawMessage
 }
 
+// ClearedHolder A principal that a lock lets in.
+type ClearedHolder struct {
+	ChangedAt time.Time               `json:"changed_at"`
+	ChangedBy string                  `json:"changed_by"`
+	EndsAt    *time.Time              `json:"ends_at"`
+	ManagedBy *ClearedHolderManagedBy `json:"managed_by"`
+	Principal string                  `json:"principal"`
+	State     ClearedHolderState      `json:"state"`
+}
+
+// ClearedHolderManagedBy defines model for ClearedHolder.ManagedBy.
+type ClearedHolderManagedBy string
+
+// ClearedHolderState defines model for ClearedHolder.State.
+type ClearedHolderState string
+
 // CreateProjectRequest A project to create.
 type CreateProjectRequest struct {
 	Admin        *string                        `json:"admin"`
@@ -559,6 +803,11 @@ type ExpectedLocks struct {
 	Waits   bool     `json:"waits"`
 }
 
+// ExpectedLocksRequest The locks a project is to expect, in place of those it expected.
+type ExpectedLocksRequest struct {
+	Names []string `json:"names"`
+}
+
 // FtsQuery Full-text search query. Exactly one query type field must be provided. This structure follows the same pattern as AlterTransactionAction to minimize differences and compatibility issues across codegen in different languages.
 type FtsQuery struct {
 	Boolean    *BooleanQuery    `json:"boolean"`
@@ -594,6 +843,154 @@ type JsonArrowField struct {
 
 	// Type JSON representation of an Apache Arrow DataType
 	Type JsonArrowDataType `json:"type"`
+}
+
+// LabelDefinition One label a project defines.
+type LabelDefinition struct {
+	AllowedValues *[]string                 `json:"allowed_values"`
+	DefinedAt     time.Time                 `json:"defined_at"`
+	DefinedBy     *string                   `json:"defined_by"`
+	Description   *string                   `json:"description"`
+	Kind          LabelKind                 `json:"kind"`
+	Locked        bool                      `json:"locked"`
+	ManagedBy     *LabelDefinitionManagedBy `json:"managed_by"`
+	Name          string                    `json:"name"`
+	Project       string                    `json:"project"`
+	Scope         []LabelScope              `json:"scope"`
+	Uuid          string                    `json:"uuid"`
+}
+
+// LabelDefinitionManagedBy defines model for LabelDefinition.ManagedBy.
+type LabelDefinitionManagedBy string
+
+// LabelDefinitionRequest A label to define, or a change to one that is defined.
+//
+// A label's scope and allowed values can only grow and its kind cannot change, so every label already attached stays
+// valid. A label never becomes a lock, nor a lock a label.
+type LabelDefinitionRequest struct {
+	AllowedValues *[]string    `json:"allowed_values"`
+	Description   *string      `json:"description"`
+	Kind          LabelKind    `json:"kind"`
+	Locked        *bool        `json:"locked,omitempty"`
+	Name          string       `json:"name"`
+	RenamedFrom   *string      `json:"renamed_from"`
+	Scope         []LabelScope `json:"scope"`
+}
+
+// LabelKind defines model for LabelKind.
+type LabelKind string
+
+// LabelScope defines model for LabelScope.
+type LabelScope string
+
+// Lock One lock of a project: where it lies, and whom it lets in.
+type Lock struct {
+	Cleared []ClearedHolder `json:"cleared"`
+
+	// Definition One label a project defines.
+	Definition LabelDefinition `json:"definition"`
+	Places     []LockPlace     `json:"places"`
+	Upkeep     []LockHolder    `json:"upkeep"`
+}
+
+// LockHolder A principal that manages a project's locks, that one lock lets in, or that it names for upkeep.
+type LockHolder struct {
+	ChangedAt time.Time            `json:"changed_at"`
+	ChangedBy string               `json:"changed_by"`
+	ManagedBy *LockHolderManagedBy `json:"managed_by"`
+	Principal string               `json:"principal"`
+	State     LockHolderState      `json:"state"`
+}
+
+// LockHolderManagedBy defines model for LockHolder.ManagedBy.
+type LockHolderManagedBy string
+
+// LockHolderState defines model for LockHolder.State.
+type LockHolderState string
+
+// LockHolderName Somebody one lock names.
+type LockHolderName struct {
+	Principal PrincipalKey       `json:"principal"`
+	Role      LockHolderNameRole `json:"role"`
+}
+
+// LockHolderNameRole defines model for LockHolderName.Role.
+type LockHolderNameRole string
+
+// LockHolderRequest Somebody a lock is to let in, or to name for upkeep.
+type LockHolderRequest struct {
+	EndsAt    *time.Time            `json:"ends_at"`
+	Principal PrincipalKey          `json:"principal"`
+	Role      LockHolderRequestRole `json:"role"`
+}
+
+// LockHolderRequestRole defines model for LockHolderRequest.Role.
+type LockHolderRequestRole string
+
+// LockLiftRequest A place to lift the lock from, as the lock shows it.
+type LockLiftRequest struct {
+	Id      string               `json:"id"`
+	Kind    LockLiftRequest_Kind `json:"kind"`
+	Trashed *bool                `json:"trashed,omitempty"`
+}
+
+// LockLiftRequestKind1 defines model for LockLiftRequest.Kind.1.
+type LockLiftRequestKind1 string
+
+// LockLiftRequest_Kind defines model for LockLiftRequest.Kind.
+type LockLiftRequest_Kind struct {
+	union json.RawMessage
+}
+
+// LockManager Somebody to appoint as a manager of the project's locks, or to take away.
+type LockManager struct {
+	Principal PrincipalKey `json:"principal"`
+}
+
+// LockManagers Who places and lifts a project's locks and decides whom they let in.
+type LockManagers struct {
+	Managers []LockHolder `json:"managers"`
+	Project  string       `json:"project"`
+}
+
+// LockPlace A namespace or table a lock lies on, or files that a locked table left. On a namespace it covers everything beneath.
+//
+// Files are a `location`. Nobody reads them through the catalog. Who registers them again must be a lock manager of the
+// lock's project, and the lock then lies on the new table in their place.
+type LockPlace struct {
+	ChangedAt time.Time           `json:"changed_at"`
+	ChangedBy string              `json:"changed_by"`
+	Exists    *bool               `json:"exists"`
+	Id        string              `json:"id"`
+	Kind      LockPlace_Kind      `json:"kind"`
+	ManagedBy *LockPlaceManagedBy `json:"managed_by"`
+	State     LockPlaceState      `json:"state"`
+	Trashed   bool                `json:"trashed"`
+}
+
+// LockPlaceKind1 defines model for LockPlace.Kind.1.
+type LockPlaceKind1 string
+
+// LockPlace_Kind defines model for LockPlace.Kind.
+type LockPlace_Kind struct {
+	union json.RawMessage
+}
+
+// LockPlaceManagedBy defines model for LockPlace.ManagedBy.
+type LockPlaceManagedBy string
+
+// LockPlaceState defines model for LockPlace.State.
+type LockPlaceState string
+
+// LockPlaceRequest A namespace or table to lock.
+type LockPlaceRequest struct {
+	Id   string     `json:"id"`
+	Kind LabelScope `json:"kind"`
+}
+
+// LockReleaseRequest The lock managers that git hands to the lock doors together with a lock.
+type LockReleaseRequest struct {
+	Managers []PrincipalKey `json:"managers"`
 }
 
 // ManagedAccessRequest Turn managed access on or off for one container.
@@ -735,6 +1132,9 @@ type PolicyUnset struct {
 
 // PolicyUnsetSet defines model for PolicyUnset.Set.
 type PolicyUnsetSet bool
+
+// PrincipalKey defines model for PrincipalKey.
+type PrincipalKey = string
 
 // ProblemDetails defines model for ProblemDetails.
 type ProblemDetails struct {
@@ -974,6 +1374,12 @@ type RevokeProjectAccessParams struct {
 	Delimiter *string `form:"delimiter,omitempty" json:"delimiter,omitempty"`
 }
 
+// DefineLabelParams defines parameters for DefineLabel.
+type DefineLabelParams struct {
+	// Delimiter The separator used in the identifier. Must be `$`, the default; any other is refused with 400.
+	Delimiter *string `form:"delimiter,omitempty" json:"delimiter,omitempty"`
+}
+
 // DeleteProjectParams defines parameters for DeleteProject.
 type DeleteProjectParams struct {
 	Force *bool `form:"force,omitempty" json:"force,omitempty"`
@@ -987,6 +1393,66 @@ type DeleteProjectParams struct {
 
 // GetProjectParams defines parameters for GetProject.
 type GetProjectParams struct {
+	// Delimiter The separator used in the identifier. Must be `$`, the default; any other is refused with 400.
+	Delimiter *string `form:"delimiter,omitempty" json:"delimiter,omitempty"`
+}
+
+// ExpectLocksParams defines parameters for ExpectLocks.
+type ExpectLocksParams struct {
+	// Delimiter The separator used in the identifier. Must be `$`, the default; any other is refused with 400.
+	Delimiter *string `form:"delimiter,omitempty" json:"delimiter,omitempty"`
+}
+
+// RemoveLockManagerParams defines parameters for RemoveLockManager.
+type RemoveLockManagerParams struct {
+	// Delimiter The separator used in the identifier. Must be `$`, the default; any other is refused with 400.
+	Delimiter *string `form:"delimiter,omitempty" json:"delimiter,omitempty"`
+}
+
+// ListLockManagersParams defines parameters for ListLockManagers.
+type ListLockManagersParams struct {
+	// Delimiter The separator used in the identifier. Must be `$`, the default; any other is refused with 400.
+	Delimiter *string `form:"delimiter,omitempty" json:"delimiter,omitempty"`
+}
+
+// AppointLockManagerParams defines parameters for AppointLockManager.
+type AppointLockManagerParams struct {
+	// Delimiter The separator used in the identifier. Must be `$`, the default; any other is refused with 400.
+	Delimiter *string `form:"delimiter,omitempty" json:"delimiter,omitempty"`
+}
+
+// DescribeLockParams defines parameters for DescribeLock.
+type DescribeLockParams struct {
+	// Delimiter The separator used in the identifier. Must be `$`, the default; any other is refused with 400.
+	Delimiter *string `form:"delimiter,omitempty" json:"delimiter,omitempty"`
+}
+
+// RemoveLockHolderParams defines parameters for RemoveLockHolder.
+type RemoveLockHolderParams struct {
+	// Delimiter The separator used in the identifier. Must be `$`, the default; any other is refused with 400.
+	Delimiter *string `form:"delimiter,omitempty" json:"delimiter,omitempty"`
+}
+
+// AddLockHolderParams defines parameters for AddLockHolder.
+type AddLockHolderParams struct {
+	// Delimiter The separator used in the identifier. Must be `$`, the default; any other is refused with 400.
+	Delimiter *string `form:"delimiter,omitempty" json:"delimiter,omitempty"`
+}
+
+// LiftLockParams defines parameters for LiftLock.
+type LiftLockParams struct {
+	// Delimiter The separator used in the identifier. Must be `$`, the default; any other is refused with 400.
+	Delimiter *string `form:"delimiter,omitempty" json:"delimiter,omitempty"`
+}
+
+// PlaceLockParams defines parameters for PlaceLock.
+type PlaceLockParams struct {
+	// Delimiter The separator used in the identifier. Must be `$`, the default; any other is refused with 400.
+	Delimiter *string `form:"delimiter,omitempty" json:"delimiter,omitempty"`
+}
+
+// ReleaseLockParams defines parameters for ReleaseLock.
+type ReleaseLockParams struct {
 	// Delimiter The separator used in the identifier. Must be `$`, the default; any other is refused with 400.
 	Delimiter *string `form:"delimiter,omitempty" json:"delimiter,omitempty"`
 }
@@ -1154,6 +1620,33 @@ type GrantProjectAccessJSONRequestBody = AccessGrantRequest
 // RevokeProjectAccessJSONRequestBody defines body for RevokeProjectAccess for application/json ContentType.
 type RevokeProjectAccessJSONRequestBody = AccessGrantRequest
 
+// DefineLabelJSONRequestBody defines body for DefineLabel for application/json ContentType.
+type DefineLabelJSONRequestBody = LabelDefinitionRequest
+
+// ExpectLocksJSONRequestBody defines body for ExpectLocks for application/json ContentType.
+type ExpectLocksJSONRequestBody = ExpectedLocksRequest
+
+// RemoveLockManagerJSONRequestBody defines body for RemoveLockManager for application/json ContentType.
+type RemoveLockManagerJSONRequestBody = LockManager
+
+// AppointLockManagerJSONRequestBody defines body for AppointLockManager for application/json ContentType.
+type AppointLockManagerJSONRequestBody = LockManager
+
+// RemoveLockHolderJSONRequestBody defines body for RemoveLockHolder for application/json ContentType.
+type RemoveLockHolderJSONRequestBody = LockHolderName
+
+// AddLockHolderJSONRequestBody defines body for AddLockHolder for application/json ContentType.
+type AddLockHolderJSONRequestBody = LockHolderRequest
+
+// LiftLockJSONRequestBody defines body for LiftLock for application/json ContentType.
+type LiftLockJSONRequestBody = LockLiftRequest
+
+// PlaceLockJSONRequestBody defines body for PlaceLock for application/json ContentType.
+type PlaceLockJSONRequestBody = LockPlaceRequest
+
+// ReleaseLockJSONRequestBody defines body for ReleaseLock for application/json ContentType.
+type ReleaseLockJSONRequestBody = LockReleaseRequest
+
 // RevokeMemberJSONRequestBody defines body for RevokeMember for application/json ContentType.
 type RevokeMemberJSONRequestBody = GrantRequest
 
@@ -1266,6 +1759,164 @@ func (t BoostQuery_NegativeBoost) MarshalJSON() ([]byte, error) {
 }
 
 func (t *BoostQuery_NegativeBoost) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsLabelScope returns the union data inside the LockLiftRequest_Kind as a LabelScope
+func (t LockLiftRequest_Kind) AsLabelScope() (LabelScope, error) {
+	var body LabelScope
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromLabelScope overwrites any union data inside the LockLiftRequest_Kind as the provided LabelScope
+func (t *LockLiftRequest_Kind) FromLabelScope(v LabelScope) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeLabelScope performs a merge with any union data inside the LockLiftRequest_Kind, using the provided LabelScope
+func (t *LockLiftRequest_Kind) MergeLabelScope(v LabelScope) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsLockLiftRequestKind1 returns the union data inside the LockLiftRequest_Kind as a LockLiftRequestKind1
+func (t LockLiftRequest_Kind) AsLockLiftRequestKind1() (LockLiftRequestKind1, error) {
+	var body LockLiftRequestKind1
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromLockLiftRequestKind1 overwrites any union data inside the LockLiftRequest_Kind as the provided LockLiftRequestKind1
+func (t *LockLiftRequest_Kind) FromLockLiftRequestKind1(v LockLiftRequestKind1) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeLockLiftRequestKind1 performs a merge with any union data inside the LockLiftRequest_Kind, using the provided LockLiftRequestKind1
+func (t *LockLiftRequest_Kind) MergeLockLiftRequestKind1(v LockLiftRequestKind1) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// UnmarshalText sets the union from the text of a path, query, header or cookie
+// parameter, which carries no JSON type.
+// The text is taken as a string.
+func (t *LockLiftRequest_Kind) UnmarshalText(text []byte) error {
+	b, err := runtime.JSONMarshal(string(text))
+	if err != nil {
+		return err
+	}
+	t.union = b
+	return nil
+}
+
+// Bind implements runtime.Binder, which binds exploded query parameters; see UnmarshalText.
+func (t *LockLiftRequest_Kind) Bind(src string) error {
+	return t.UnmarshalText([]byte(src))
+}
+
+func (t LockLiftRequest_Kind) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *LockLiftRequest_Kind) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsLabelScope returns the union data inside the LockPlace_Kind as a LabelScope
+func (t LockPlace_Kind) AsLabelScope() (LabelScope, error) {
+	var body LabelScope
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromLabelScope overwrites any union data inside the LockPlace_Kind as the provided LabelScope
+func (t *LockPlace_Kind) FromLabelScope(v LabelScope) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeLabelScope performs a merge with any union data inside the LockPlace_Kind, using the provided LabelScope
+func (t *LockPlace_Kind) MergeLabelScope(v LabelScope) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsLockPlaceKind1 returns the union data inside the LockPlace_Kind as a LockPlaceKind1
+func (t LockPlace_Kind) AsLockPlaceKind1() (LockPlaceKind1, error) {
+	var body LockPlaceKind1
+	err := runtime.JSONUnmarshal(t.union, &body)
+	return body, err
+}
+
+// FromLockPlaceKind1 overwrites any union data inside the LockPlace_Kind as the provided LockPlaceKind1
+func (t *LockPlace_Kind) FromLockPlaceKind1(v LockPlaceKind1) error {
+	b, err := runtime.JSONMarshal(v)
+	t.union = b
+	return err
+}
+
+// MergeLockPlaceKind1 performs a merge with any union data inside the LockPlace_Kind, using the provided LockPlaceKind1
+func (t *LockPlace_Kind) MergeLockPlaceKind1(v LockPlaceKind1) error {
+	b, err := runtime.JSONMarshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// UnmarshalText sets the union from the text of a path, query, header or cookie
+// parameter, which carries no JSON type.
+// The text is taken as a string.
+func (t *LockPlace_Kind) UnmarshalText(text []byte) error {
+	b, err := runtime.JSONMarshal(string(text))
+	if err != nil {
+		return err
+	}
+	t.union = b
+	return nil
+}
+
+// Bind implements runtime.Binder, which binds exploded query parameters; see UnmarshalText.
+func (t *LockPlace_Kind) Bind(src string) error {
+	return t.UnmarshalText([]byte(src))
+}
+
+func (t LockPlace_Kind) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *LockPlace_Kind) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
@@ -1757,6 +2408,46 @@ type ClientInterface interface {
 	// Corresponds with POST /management/v1/projects/{id}/access/revoke (the `RevokeProjectAccess` operationId).
 	RevokeProjectAccess(ctx context.Context, id string, params *RevokeProjectAccessParams, body RevokeProjectAccessJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// DefineLabelWithBody Define Label
+	//
+	// Define a label in the project, extend the definition of that name, or rename one.
+	//
+	// Requires `can_administer` on the project. Labels already attached must stay valid, so a change of the label's kind, or
+	// a smaller scope or set of allowed values, is refused with 400. Sending the definition again as it stands changes
+	// nothing.
+	//
+	// `renamed_from` names the label to rename to `name`, and the rest of the body is its definition from then on, under the
+	// same rules. The objects that carry the label keep it. Refused with 404 when the project defines no label of that name,
+	// and with 409 (code 2) when it defines another one named `name`.
+	//
+	// With `locked`, define or change a lock instead, which requires `can_define_lock` on the project, or `can_update` on the
+	// lock that stands. The project's admin holds neither. It lies nowhere until it is placed.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /management/v1/projects/{id}/labels/define (the `DefineLabel` operationId).
+	DefineLabelWithBody(ctx context.Context, id string, params *DefineLabelParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DefineLabel Define Label
+	//
+	// Define a label in the project, extend the definition of that name, or rename one.
+	//
+	// Requires `can_administer` on the project. Labels already attached must stay valid, so a change of the label's kind, or
+	// a smaller scope or set of allowed values, is refused with 400. Sending the definition again as it stands changes
+	// nothing.
+	//
+	// `renamed_from` names the label to rename to `name`, and the rest of the body is its definition from then on, under the
+	// same rules. The objects that carry the label keep it. Refused with 404 when the project defines no label of that name,
+	// and with 409 (code 2) when it defines another one named `name`.
+	//
+	// With `locked`, define or change a lock instead, which requires `can_define_lock` on the project, or `can_update` on the
+	// lock that stands. The project's admin holds neither. It lies nowhere until it is placed.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /management/v1/projects/{id}/labels/define (the `DefineLabel` operationId).
+	DefineLabel(ctx context.Context, id string, params *DefineLabelParams, body DefineLabelJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// DeleteProject Delete Project
 	//
 	// Delete an empty project, with its grants, its roles, its label definitions and its maintenance policy.
@@ -1796,6 +2487,307 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /management/v1/projects/{project_id} (the `GetProject` operationId).
 	GetProject(ctx context.Context, projectId string, params *GetProjectParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ExpectLocksWithBody Expect Locks
+	//
+	// Name the locks the project expects, in place of those it expected, and answer which are missing.
+	//
+	// A name that is added and whose lock does not stand yet stops the project until it does: nobody reads or writes a row,
+	// gets a credential for files or makes a table, the cleared and the estate's admin included, and no table ends. So in a
+	// project that is in use, place the lock first. A lock stands when it is defined, lies settled on a namespace or a table,
+	// and the project has a lock manager. Names, settings, grants and the locks themselves can be changed meanwhile.
+	//
+	// The project stops waiting as soon as all of them stand, or the missing names are taken off. It does not wait again when
+	// a lock stops standing later.
+	//
+	// Requires `can_define_lock` on the project, which its lock managers hold and its admin does not, or `can_declare_locks`
+	// on the estate. In a project that git declares it takes git's identity (`can_declare_projects` and `can_declare_locks`),
+	// and everybody else is refused with 403.
+	//
+	// Refused with 400 for more than 20 names, a name given twice or one that cannot name a label; with 404 when the project
+	// does not exist; and with 409 (code 14) when the project would wait while a table of it is in a chain of more than 8
+	// shallow clones, or in one that leads back to itself. A request that stops before its answer is finished within a minute,
+	// and until then rows may still be read.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PUT /management/v1/projects/{project_id}/expected-locks (the `ExpectLocks` operationId).
+	ExpectLocksWithBody(ctx context.Context, projectId string, params *ExpectLocksParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ExpectLocks Expect Locks
+	//
+	// Name the locks the project expects, in place of those it expected, and answer which are missing.
+	//
+	// A name that is added and whose lock does not stand yet stops the project until it does: nobody reads or writes a row,
+	// gets a credential for files or makes a table, the cleared and the estate's admin included, and no table ends. So in a
+	// project that is in use, place the lock first. A lock stands when it is defined, lies settled on a namespace or a table,
+	// and the project has a lock manager. Names, settings, grants and the locks themselves can be changed meanwhile.
+	//
+	// The project stops waiting as soon as all of them stand, or the missing names are taken off. It does not wait again when
+	// a lock stops standing later.
+	//
+	// Requires `can_define_lock` on the project, which its lock managers hold and its admin does not, or `can_declare_locks`
+	// on the estate. In a project that git declares it takes git's identity (`can_declare_projects` and `can_declare_locks`),
+	// and everybody else is refused with 403.
+	//
+	// Refused with 400 for more than 20 names, a name given twice or one that cannot name a label; with 404 when the project
+	// does not exist; and with 409 (code 14) when the project would wait while a table of it is in a chain of more than 8
+	// shallow clones, or in one that leads back to itself. A request that stops before its answer is finished within a minute,
+	// and until then rows may still be read.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PUT /management/v1/projects/{project_id}/expected-locks (the `ExpectLocks` operationId).
+	ExpectLocks(ctx context.Context, projectId string, params *ExpectLocksParams, body ExpectLocksJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RemoveLockManagerWithBody Remove Lock Manager
+	//
+	// Take a manager of the project's locks away, and answer those left.
+	//
+	// Requires `can_appoint_lock_manager` on the estate. Removing one who is not a manager changes nothing.
+	//
+	// Refused with 409 (code 14) for the last manager while a lock lies somewhere in the project: nobody could lift it then.
+	// Git's identity is refused the same, and removes only whom git appointed. Offboarding a person is never refused for it.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with DELETE /management/v1/projects/{project_id}/lock-managers (the `RemoveLockManager` operationId).
+	RemoveLockManagerWithBody(ctx context.Context, projectId string, params *RemoveLockManagerParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RemoveLockManager Remove Lock Manager
+	//
+	// Take a manager of the project's locks away, and answer those left.
+	//
+	// Requires `can_appoint_lock_manager` on the estate. Removing one who is not a manager changes nothing.
+	//
+	// Refused with 409 (code 14) for the last manager while a lock lies somewhere in the project: nobody could lift it then.
+	// Git's identity is refused the same, and removes only whom git appointed. Offboarding a person is never refused for it.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with DELETE /management/v1/projects/{project_id}/lock-managers (the `RemoveLockManager` operationId).
+	RemoveLockManager(ctx context.Context, projectId string, params *RemoveLockManagerParams, body RemoveLockManagerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListLockManagers List Lock Managers
+	//
+	// Who places and lifts the project's locks and decides whom they let in.
+	//
+	// Open to the project's lock managers (`can_define_lock`), to whoever may appoint them (`can_appoint_lock_manager` on the
+	// estate) and to the identity that applies git's declaration. An empty list beside a lock that lies somewhere means that
+	// nobody can change that lock until the estate's admin appoints a manager.
+	//
+	// Corresponds with GET /management/v1/projects/{project_id}/lock-managers (the `ListLockManagers` operationId).
+	ListLockManagers(ctx context.Context, projectId string, params *ListLockManagersParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AppointLockManagerWithBody Appoint Lock Manager
+	//
+	// Appoint a manager of the project's locks, and answer all of them.
+	//
+	// Requires `can_appoint_lock_manager` on the estate, which the estate's admin holds and a project's admin does not. A
+	// manager is a person or an account, never a role. Appointing one again changes nothing. Each appointment that git does not
+	// declare raises an alarm, since whoever appoints can appoint themselves.
+	//
+	// Refused with 404 when the project does not exist, and with 409 (code 14) for a principal that was offboarded or is being
+	// removed.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PUT /management/v1/projects/{project_id}/lock-managers (the `AppointLockManager` operationId).
+	AppointLockManagerWithBody(ctx context.Context, projectId string, params *AppointLockManagerParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AppointLockManager Appoint Lock Manager
+	//
+	// Appoint a manager of the project's locks, and answer all of them.
+	//
+	// Requires `can_appoint_lock_manager` on the estate, which the estate's admin holds and a project's admin does not. A
+	// manager is a person or an account, never a role. Appointing one again changes nothing. Each appointment that git does not
+	// declare raises an alarm, since whoever appoints can appoint themselves.
+	//
+	// Refused with 404 when the project does not exist, and with 409 (code 14) for a principal that was offboarded or is being
+	// removed.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PUT /management/v1/projects/{project_id}/lock-managers (the `AppointLockManager` operationId).
+	AppointLockManager(ctx context.Context, projectId string, params *AppointLockManagerParams, body AppointLockManagerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DescribeLock Describe Lock
+	//
+	// Where the lock lies, whom it lets in, and the accounts it names for upkeep.
+	//
+	// Requires `can_read_clearances` on the lock, which the project's lock managers hold; open to the identity that applies
+	// git's declaration too. A lock manager who finds no such lock is answered 404, and anyone else 403 either way.
+	//
+	// Corresponds with GET /management/v1/projects/{project_id}/locks/{name} (the `DescribeLock` operationId).
+	DescribeLock(ctx context.Context, projectId string, name string, params *DescribeLockParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RemoveLockHolderWithBody Remove Lock Holder
+	//
+	// Take a clearance back, or name an account for upkeep no longer, and answer the lock.
+	//
+	// Requires `can_clear` or `can_name_upkeep` on the lock. The lock refuses the principal's next request. A credential for
+	// the files that an upkeep account already holds works until it expires. Removing somebody the lock does not name changes
+	// nothing.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with DELETE /management/v1/projects/{project_id}/locks/{name}/holders (the `RemoveLockHolder` operationId).
+	RemoveLockHolderWithBody(ctx context.Context, projectId string, name string, params *RemoveLockHolderParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RemoveLockHolder Remove Lock Holder
+	//
+	// Take a clearance back, or name an account for upkeep no longer, and answer the lock.
+	//
+	// Requires `can_clear` or `can_name_upkeep` on the lock. The lock refuses the principal's next request. A credential for
+	// the files that an upkeep account already holds works until it expires. Removing somebody the lock does not name changes
+	// nothing.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with DELETE /management/v1/projects/{project_id}/locks/{name}/holders (the `RemoveLockHolder` operationId).
+	RemoveLockHolder(ctx context.Context, projectId string, name string, params *RemoveLockHolderParams, body RemoveLockHolderJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AddLockHolderWithBody Add Lock Holder
+	//
+	// Let a principal past the lock, or name a machine account for the upkeep of the files, and answer the lock.
+	//
+	// Requires `can_clear` or `can_name_upkeep` on the lock. A clearance gives no right of its own: whoever holds one still
+	// needs a grant. Naming somebody again with another `ends_at` moves the end.
+	//
+	// Refused with 400 for a role, for an `ends_at` gone by or more than 270 years off, and for a person or an `ends_at` under
+	// `upkeep`; and with 409 (code 14) for a principal that was offboarded or is being removed.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PUT /management/v1/projects/{project_id}/locks/{name}/holders (the `AddLockHolder` operationId).
+	AddLockHolderWithBody(ctx context.Context, projectId string, name string, params *AddLockHolderParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// AddLockHolder Add Lock Holder
+	//
+	// Let a principal past the lock, or name a machine account for the upkeep of the files, and answer the lock.
+	//
+	// Requires `can_clear` or `can_name_upkeep` on the lock. A clearance gives no right of its own: whoever holds one still
+	// needs a grant. Naming somebody again with another `ends_at` moves the end.
+	//
+	// Refused with 400 for a role, for an `ends_at` gone by or more than 270 years off, and for a person or an `ends_at` under
+	// `upkeep`; and with 409 (code 14) for a principal that was offboarded or is being removed.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PUT /management/v1/projects/{project_id}/locks/{name}/holders (the `AddLockHolder` operationId).
+	AddLockHolder(ctx context.Context, projectId string, name string, params *AddLockHolderParams, body AddLockHolderJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// LiftLockWithBody Lift Lock
+	//
+	// Lift the lock from a namespace, a table or files that a locked table left, and answer the lock.
+	//
+	// Requires `can_lift` on the lock. Name the place by its `kind`, `id` and `trashed` as `GET` shows them. Its bucket may be
+	// gone. `trashed` lifts the lock from every table of that name in the trash, and without it none of them is reached.
+	// Lifting the lock from where it does not lie changes nothing, so a request can be repeated. Files it is lifted from may be
+	// registered again by whoever may register a table there, and the new table is then not under the lock.
+	//
+	// Refused with 400 for a namespace or files with `trashed`, with 403 for a place that git declares, which its identity alone lifts,
+	// and with 409 (code 14) while the table, or a table into or out of the namespace, is being moved. The lock then holds until
+	// the move is over, and the catalog lifts it.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with DELETE /management/v1/projects/{project_id}/locks/{name}/places (the `LiftLock` operationId).
+	LiftLockWithBody(ctx context.Context, projectId string, name string, params *LiftLockParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// LiftLock Lift Lock
+	//
+	// Lift the lock from a namespace, a table or files that a locked table left, and answer the lock.
+	//
+	// Requires `can_lift` on the lock. Name the place by its `kind`, `id` and `trashed` as `GET` shows them. Its bucket may be
+	// gone. `trashed` lifts the lock from every table of that name in the trash, and without it none of them is reached.
+	// Lifting the lock from where it does not lie changes nothing, so a request can be repeated. Files it is lifted from may be
+	// registered again by whoever may register a table there, and the new table is then not under the lock.
+	//
+	// Refused with 400 for a namespace or files with `trashed`, with 403 for a place that git declares, which its identity alone lifts,
+	// and with 409 (code 14) while the table, or a table into or out of the namespace, is being moved. The lock then holds until
+	// the move is over, and the catalog lifts it.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with DELETE /management/v1/projects/{project_id}/locks/{name}/places (the `LiftLock` operationId).
+	LiftLock(ctx context.Context, projectId string, name string, params *LiftLockParams, body LiftLockJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PlaceLockWithBody Place Lock
+	//
+	// Lock a namespace with everything beneath it, or a table, and answer the lock.
+	//
+	// Requires `can_place` on the lock. From the answer on, whoever the lock does not let in is refused there, whatever
+	// grants they hold. A request that stops before its answer is finished within a minute. Placing a lock where it lies
+	// changes nothing.
+	//
+	// The identity that applies git's declaration may name a namespace that is not there yet, if its warehouse is. The namespace
+	// is under the lock once it is made, and `exists` says of each namespace whether it is there.
+	//
+	// Refused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)
+	// while the lock is being lifted from there, while the table's registration is unfinished, when the project has no lock
+	// manager, who alone could lift it, or when a table of the project is in a chain of more than 8 shallow clones, or in one
+	// that leads back to itself, where a lock could miss a clone. Refused with 409 too while the table, or a table into or out of
+	// the namespace, is being moved. The lock then holds all the same, and the catalog finishes the request after the move.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PUT /management/v1/projects/{project_id}/locks/{name}/places (the `PlaceLock` operationId).
+	PlaceLockWithBody(ctx context.Context, projectId string, name string, params *PlaceLockParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PlaceLock Place Lock
+	//
+	// Lock a namespace with everything beneath it, or a table, and answer the lock.
+	//
+	// Requires `can_place` on the lock. From the answer on, whoever the lock does not let in is refused there, whatever
+	// grants they hold. A request that stops before its answer is finished within a minute. Placing a lock where it lies
+	// changes nothing.
+	//
+	// The identity that applies git's declaration may name a namespace that is not there yet, if its warehouse is. The namespace
+	// is under the lock once it is made, and `exists` says of each namespace whether it is there.
+	//
+	// Refused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)
+	// while the lock is being lifted from there, while the table's registration is unfinished, when the project has no lock
+	// manager, who alone could lift it, or when a table of the project is in a chain of more than 8 shallow clones, or in one
+	// that leads back to itself, where a lock could miss a clone. Refused with 409 too while the table, or a table into or out of
+	// the namespace, is being moved. The lock then holds all the same, and the catalog finishes the request after the move.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PUT /management/v1/projects/{project_id}/locks/{name}/places (the `PlaceLock` operationId).
+	PlaceLock(ctx context.Context, projectId string, name string, params *PlaceLockParams, body PlaceLockJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReleaseLockWithBody Release Lock
+	//
+	// Stop managing a lock from git, lifting nothing and removing nobody, and answer the lock.
+	//
+	// The lock, its places, whom it lets in and its upkeep accounts can then be changed at the lock endpoints, and so can the
+	// named managers of the project. Any other manager stays git's. What is not finished is finished as it was asked for.
+	// Whatever git does not declare stays as it is, so a request can be repeated.
+	//
+	// Requires `can_declare_locks` on the estate. Refused with 404 when the project has no such lock, and with 409 (code 14)
+	// while a named manager is still being appointed, which takes a minute at most.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /management/v1/projects/{project_id}/locks/{name}/release (the `ReleaseLock` operationId).
+	ReleaseLockWithBody(ctx context.Context, projectId string, name string, params *ReleaseLockParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReleaseLock Release Lock
+	//
+	// Stop managing a lock from git, lifting nothing and removing nobody, and answer the lock.
+	//
+	// The lock, its places, whom it lets in and its upkeep accounts can then be changed at the lock endpoints, and so can the
+	// named managers of the project. Any other manager stays git's. What is not finished is finished as it was asked for.
+	// Whatever git does not declare stays as it is, so a request can be repeated.
+	//
+	// Requires `can_declare_locks` on the estate. Refused with 404 when the project has no such lock, and with 409 (code 14)
+	// while a named manager is still being appointed, which takes a minute at most.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /management/v1/projects/{project_id}/locks/{name}/release (the `ReleaseLock` operationId).
+	ReleaseLock(ctx context.Context, projectId string, name string, params *ReleaseLockParams, body ReleaseLockJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// RevokeMemberWithBody Revoke Member
 	//
@@ -2803,6 +3795,66 @@ func (c *Client) RevokeProjectAccess(ctx context.Context, id string, params *Rev
 	return c.Client.Do(req)
 }
 
+// DefineLabelWithBody Define Label
+//
+// Define a label in the project, extend the definition of that name, or rename one.
+//
+// Requires `can_administer` on the project. Labels already attached must stay valid, so a change of the label's kind, or
+// a smaller scope or set of allowed values, is refused with 400. Sending the definition again as it stands changes
+// nothing.
+//
+// `renamed_from` names the label to rename to `name`, and the rest of the body is its definition from then on, under the
+// same rules. The objects that carry the label keep it. Refused with 404 when the project defines no label of that name,
+// and with 409 (code 2) when it defines another one named `name`.
+//
+// With `locked`, define or change a lock instead, which requires `can_define_lock` on the project, or `can_update` on the
+// lock that stands. The project's admin holds neither. It lies nowhere until it is placed.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /management/v1/projects/{id}/labels/define (the `DefineLabel` operationId).
+func (c *Client) DefineLabelWithBody(ctx context.Context, id string, params *DefineLabelParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDefineLabelRequestWithBody(c.Server, id, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DefineLabel Define Label
+//
+// Define a label in the project, extend the definition of that name, or rename one.
+//
+// Requires `can_administer` on the project. Labels already attached must stay valid, so a change of the label's kind, or
+// a smaller scope or set of allowed values, is refused with 400. Sending the definition again as it stands changes
+// nothing.
+//
+// `renamed_from` names the label to rename to `name`, and the rest of the body is its definition from then on, under the
+// same rules. The objects that carry the label keep it. Refused with 404 when the project defines no label of that name,
+// and with 409 (code 2) when it defines another one named `name`.
+//
+// With `locked`, define or change a lock instead, which requires `can_define_lock` on the project, or `can_update` on the
+// lock that stands. The project's admin holds neither. It lies nowhere until it is placed.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /management/v1/projects/{id}/labels/define (the `DefineLabel` operationId).
+func (c *Client) DefineLabel(ctx context.Context, id string, params *DefineLabelParams, body DefineLabelJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDefineLabelRequest(c.Server, id, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // DeleteProject Delete Project
 //
 // Delete an empty project, with its grants, its roles, its label definitions and its maintenance policy.
@@ -2853,6 +3905,487 @@ func (c *Client) DeleteProject(ctx context.Context, projectId string, params *De
 // Corresponds with GET /management/v1/projects/{project_id} (the `GetProject` operationId).
 func (c *Client) GetProject(ctx context.Context, projectId string, params *GetProjectParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetProjectRequest(c.Server, projectId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ExpectLocksWithBody Expect Locks
+//
+// Name the locks the project expects, in place of those it expected, and answer which are missing.
+//
+// A name that is added and whose lock does not stand yet stops the project until it does: nobody reads or writes a row,
+// gets a credential for files or makes a table, the cleared and the estate's admin included, and no table ends. So in a
+// project that is in use, place the lock first. A lock stands when it is defined, lies settled on a namespace or a table,
+// and the project has a lock manager. Names, settings, grants and the locks themselves can be changed meanwhile.
+//
+// The project stops waiting as soon as all of them stand, or the missing names are taken off. It does not wait again when
+// a lock stops standing later.
+//
+// Requires `can_define_lock` on the project, which its lock managers hold and its admin does not, or `can_declare_locks`
+// on the estate. In a project that git declares it takes git's identity (`can_declare_projects` and `can_declare_locks`),
+// and everybody else is refused with 403.
+//
+// Refused with 400 for more than 20 names, a name given twice or one that cannot name a label; with 404 when the project
+// does not exist; and with 409 (code 14) when the project would wait while a table of it is in a chain of more than 8
+// shallow clones, or in one that leads back to itself. A request that stops before its answer is finished within a minute,
+// and until then rows may still be read.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PUT /management/v1/projects/{project_id}/expected-locks (the `ExpectLocks` operationId).
+func (c *Client) ExpectLocksWithBody(ctx context.Context, projectId string, params *ExpectLocksParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewExpectLocksRequestWithBody(c.Server, projectId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ExpectLocks Expect Locks
+//
+// Name the locks the project expects, in place of those it expected, and answer which are missing.
+//
+// A name that is added and whose lock does not stand yet stops the project until it does: nobody reads or writes a row,
+// gets a credential for files or makes a table, the cleared and the estate's admin included, and no table ends. So in a
+// project that is in use, place the lock first. A lock stands when it is defined, lies settled on a namespace or a table,
+// and the project has a lock manager. Names, settings, grants and the locks themselves can be changed meanwhile.
+//
+// The project stops waiting as soon as all of them stand, or the missing names are taken off. It does not wait again when
+// a lock stops standing later.
+//
+// Requires `can_define_lock` on the project, which its lock managers hold and its admin does not, or `can_declare_locks`
+// on the estate. In a project that git declares it takes git's identity (`can_declare_projects` and `can_declare_locks`),
+// and everybody else is refused with 403.
+//
+// Refused with 400 for more than 20 names, a name given twice or one that cannot name a label; with 404 when the project
+// does not exist; and with 409 (code 14) when the project would wait while a table of it is in a chain of more than 8
+// shallow clones, or in one that leads back to itself. A request that stops before its answer is finished within a minute,
+// and until then rows may still be read.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PUT /management/v1/projects/{project_id}/expected-locks (the `ExpectLocks` operationId).
+func (c *Client) ExpectLocks(ctx context.Context, projectId string, params *ExpectLocksParams, body ExpectLocksJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewExpectLocksRequest(c.Server, projectId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RemoveLockManagerWithBody Remove Lock Manager
+//
+// Take a manager of the project's locks away, and answer those left.
+//
+// Requires `can_appoint_lock_manager` on the estate. Removing one who is not a manager changes nothing.
+//
+// Refused with 409 (code 14) for the last manager while a lock lies somewhere in the project: nobody could lift it then.
+// Git's identity is refused the same, and removes only whom git appointed. Offboarding a person is never refused for it.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with DELETE /management/v1/projects/{project_id}/lock-managers (the `RemoveLockManager` operationId).
+func (c *Client) RemoveLockManagerWithBody(ctx context.Context, projectId string, params *RemoveLockManagerParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRemoveLockManagerRequestWithBody(c.Server, projectId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RemoveLockManager Remove Lock Manager
+//
+// Take a manager of the project's locks away, and answer those left.
+//
+// Requires `can_appoint_lock_manager` on the estate. Removing one who is not a manager changes nothing.
+//
+// Refused with 409 (code 14) for the last manager while a lock lies somewhere in the project: nobody could lift it then.
+// Git's identity is refused the same, and removes only whom git appointed. Offboarding a person is never refused for it.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with DELETE /management/v1/projects/{project_id}/lock-managers (the `RemoveLockManager` operationId).
+func (c *Client) RemoveLockManager(ctx context.Context, projectId string, params *RemoveLockManagerParams, body RemoveLockManagerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRemoveLockManagerRequest(c.Server, projectId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListLockManagers List Lock Managers
+//
+// Who places and lifts the project's locks and decides whom they let in.
+//
+// Open to the project's lock managers (`can_define_lock`), to whoever may appoint them (`can_appoint_lock_manager` on the
+// estate) and to the identity that applies git's declaration. An empty list beside a lock that lies somewhere means that
+// nobody can change that lock until the estate's admin appoints a manager.
+//
+// Corresponds with GET /management/v1/projects/{project_id}/lock-managers (the `ListLockManagers` operationId).
+func (c *Client) ListLockManagers(ctx context.Context, projectId string, params *ListLockManagersParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListLockManagersRequest(c.Server, projectId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AppointLockManagerWithBody Appoint Lock Manager
+//
+// Appoint a manager of the project's locks, and answer all of them.
+//
+// Requires `can_appoint_lock_manager` on the estate, which the estate's admin holds and a project's admin does not. A
+// manager is a person or an account, never a role. Appointing one again changes nothing. Each appointment that git does not
+// declare raises an alarm, since whoever appoints can appoint themselves.
+//
+// Refused with 404 when the project does not exist, and with 409 (code 14) for a principal that was offboarded or is being
+// removed.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PUT /management/v1/projects/{project_id}/lock-managers (the `AppointLockManager` operationId).
+func (c *Client) AppointLockManagerWithBody(ctx context.Context, projectId string, params *AppointLockManagerParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAppointLockManagerRequestWithBody(c.Server, projectId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AppointLockManager Appoint Lock Manager
+//
+// Appoint a manager of the project's locks, and answer all of them.
+//
+// Requires `can_appoint_lock_manager` on the estate, which the estate's admin holds and a project's admin does not. A
+// manager is a person or an account, never a role. Appointing one again changes nothing. Each appointment that git does not
+// declare raises an alarm, since whoever appoints can appoint themselves.
+//
+// Refused with 404 when the project does not exist, and with 409 (code 14) for a principal that was offboarded or is being
+// removed.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PUT /management/v1/projects/{project_id}/lock-managers (the `AppointLockManager` operationId).
+func (c *Client) AppointLockManager(ctx context.Context, projectId string, params *AppointLockManagerParams, body AppointLockManagerJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAppointLockManagerRequest(c.Server, projectId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DescribeLock Describe Lock
+//
+// Where the lock lies, whom it lets in, and the accounts it names for upkeep.
+//
+// Requires `can_read_clearances` on the lock, which the project's lock managers hold; open to the identity that applies
+// git's declaration too. A lock manager who finds no such lock is answered 404, and anyone else 403 either way.
+//
+// Corresponds with GET /management/v1/projects/{project_id}/locks/{name} (the `DescribeLock` operationId).
+func (c *Client) DescribeLock(ctx context.Context, projectId string, name string, params *DescribeLockParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDescribeLockRequest(c.Server, projectId, name, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RemoveLockHolderWithBody Remove Lock Holder
+//
+// Take a clearance back, or name an account for upkeep no longer, and answer the lock.
+//
+// Requires `can_clear` or `can_name_upkeep` on the lock. The lock refuses the principal's next request. A credential for
+// the files that an upkeep account already holds works until it expires. Removing somebody the lock does not name changes
+// nothing.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with DELETE /management/v1/projects/{project_id}/locks/{name}/holders (the `RemoveLockHolder` operationId).
+func (c *Client) RemoveLockHolderWithBody(ctx context.Context, projectId string, name string, params *RemoveLockHolderParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRemoveLockHolderRequestWithBody(c.Server, projectId, name, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RemoveLockHolder Remove Lock Holder
+//
+// Take a clearance back, or name an account for upkeep no longer, and answer the lock.
+//
+// Requires `can_clear` or `can_name_upkeep` on the lock. The lock refuses the principal's next request. A credential for
+// the files that an upkeep account already holds works until it expires. Removing somebody the lock does not name changes
+// nothing.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with DELETE /management/v1/projects/{project_id}/locks/{name}/holders (the `RemoveLockHolder` operationId).
+func (c *Client) RemoveLockHolder(ctx context.Context, projectId string, name string, params *RemoveLockHolderParams, body RemoveLockHolderJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRemoveLockHolderRequest(c.Server, projectId, name, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AddLockHolderWithBody Add Lock Holder
+//
+// Let a principal past the lock, or name a machine account for the upkeep of the files, and answer the lock.
+//
+// Requires `can_clear` or `can_name_upkeep` on the lock. A clearance gives no right of its own: whoever holds one still
+// needs a grant. Naming somebody again with another `ends_at` moves the end.
+//
+// Refused with 400 for a role, for an `ends_at` gone by or more than 270 years off, and for a person or an `ends_at` under
+// `upkeep`; and with 409 (code 14) for a principal that was offboarded or is being removed.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PUT /management/v1/projects/{project_id}/locks/{name}/holders (the `AddLockHolder` operationId).
+func (c *Client) AddLockHolderWithBody(ctx context.Context, projectId string, name string, params *AddLockHolderParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAddLockHolderRequestWithBody(c.Server, projectId, name, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// AddLockHolder Add Lock Holder
+//
+// Let a principal past the lock, or name a machine account for the upkeep of the files, and answer the lock.
+//
+// Requires `can_clear` or `can_name_upkeep` on the lock. A clearance gives no right of its own: whoever holds one still
+// needs a grant. Naming somebody again with another `ends_at` moves the end.
+//
+// Refused with 400 for a role, for an `ends_at` gone by or more than 270 years off, and for a person or an `ends_at` under
+// `upkeep`; and with 409 (code 14) for a principal that was offboarded or is being removed.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PUT /management/v1/projects/{project_id}/locks/{name}/holders (the `AddLockHolder` operationId).
+func (c *Client) AddLockHolder(ctx context.Context, projectId string, name string, params *AddLockHolderParams, body AddLockHolderJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewAddLockHolderRequest(c.Server, projectId, name, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// LiftLockWithBody Lift Lock
+//
+// Lift the lock from a namespace, a table or files that a locked table left, and answer the lock.
+//
+// Requires `can_lift` on the lock. Name the place by its `kind`, `id` and `trashed` as `GET` shows them. Its bucket may be
+// gone. `trashed` lifts the lock from every table of that name in the trash, and without it none of them is reached.
+// Lifting the lock from where it does not lie changes nothing, so a request can be repeated. Files it is lifted from may be
+// registered again by whoever may register a table there, and the new table is then not under the lock.
+//
+// Refused with 400 for a namespace or files with `trashed`, with 403 for a place that git declares, which its identity alone lifts,
+// and with 409 (code 14) while the table, or a table into or out of the namespace, is being moved. The lock then holds until
+// the move is over, and the catalog lifts it.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with DELETE /management/v1/projects/{project_id}/locks/{name}/places (the `LiftLock` operationId).
+func (c *Client) LiftLockWithBody(ctx context.Context, projectId string, name string, params *LiftLockParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewLiftLockRequestWithBody(c.Server, projectId, name, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// LiftLock Lift Lock
+//
+// Lift the lock from a namespace, a table or files that a locked table left, and answer the lock.
+//
+// Requires `can_lift` on the lock. Name the place by its `kind`, `id` and `trashed` as `GET` shows them. Its bucket may be
+// gone. `trashed` lifts the lock from every table of that name in the trash, and without it none of them is reached.
+// Lifting the lock from where it does not lie changes nothing, so a request can be repeated. Files it is lifted from may be
+// registered again by whoever may register a table there, and the new table is then not under the lock.
+//
+// Refused with 400 for a namespace or files with `trashed`, with 403 for a place that git declares, which its identity alone lifts,
+// and with 409 (code 14) while the table, or a table into or out of the namespace, is being moved. The lock then holds until
+// the move is over, and the catalog lifts it.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with DELETE /management/v1/projects/{project_id}/locks/{name}/places (the `LiftLock` operationId).
+func (c *Client) LiftLock(ctx context.Context, projectId string, name string, params *LiftLockParams, body LiftLockJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewLiftLockRequest(c.Server, projectId, name, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PlaceLockWithBody Place Lock
+//
+// Lock a namespace with everything beneath it, or a table, and answer the lock.
+//
+// Requires `can_place` on the lock. From the answer on, whoever the lock does not let in is refused there, whatever
+// grants they hold. A request that stops before its answer is finished within a minute. Placing a lock where it lies
+// changes nothing.
+//
+// The identity that applies git's declaration may name a namespace that is not there yet, if its warehouse is. The namespace
+// is under the lock once it is made, and `exists` says of each namespace whether it is there.
+//
+// Refused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)
+// while the lock is being lifted from there, while the table's registration is unfinished, when the project has no lock
+// manager, who alone could lift it, or when a table of the project is in a chain of more than 8 shallow clones, or in one
+// that leads back to itself, where a lock could miss a clone. Refused with 409 too while the table, or a table into or out of
+// the namespace, is being moved. The lock then holds all the same, and the catalog finishes the request after the move.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PUT /management/v1/projects/{project_id}/locks/{name}/places (the `PlaceLock` operationId).
+func (c *Client) PlaceLockWithBody(ctx context.Context, projectId string, name string, params *PlaceLockParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPlaceLockRequestWithBody(c.Server, projectId, name, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PlaceLock Place Lock
+//
+// Lock a namespace with everything beneath it, or a table, and answer the lock.
+//
+// Requires `can_place` on the lock. From the answer on, whoever the lock does not let in is refused there, whatever
+// grants they hold. A request that stops before its answer is finished within a minute. Placing a lock where it lies
+// changes nothing.
+//
+// The identity that applies git's declaration may name a namespace that is not there yet, if its warehouse is. The namespace
+// is under the lock once it is made, and `exists` says of each namespace whether it is there.
+//
+// Refused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)
+// while the lock is being lifted from there, while the table's registration is unfinished, when the project has no lock
+// manager, who alone could lift it, or when a table of the project is in a chain of more than 8 shallow clones, or in one
+// that leads back to itself, where a lock could miss a clone. Refused with 409 too while the table, or a table into or out of
+// the namespace, is being moved. The lock then holds all the same, and the catalog finishes the request after the move.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PUT /management/v1/projects/{project_id}/locks/{name}/places (the `PlaceLock` operationId).
+func (c *Client) PlaceLock(ctx context.Context, projectId string, name string, params *PlaceLockParams, body PlaceLockJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPlaceLockRequest(c.Server, projectId, name, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReleaseLockWithBody Release Lock
+//
+// Stop managing a lock from git, lifting nothing and removing nobody, and answer the lock.
+//
+// The lock, its places, whom it lets in and its upkeep accounts can then be changed at the lock endpoints, and so can the
+// named managers of the project. Any other manager stays git's. What is not finished is finished as it was asked for.
+// Whatever git does not declare stays as it is, so a request can be repeated.
+//
+// Requires `can_declare_locks` on the estate. Refused with 404 when the project has no such lock, and with 409 (code 14)
+// while a named manager is still being appointed, which takes a minute at most.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /management/v1/projects/{project_id}/locks/{name}/release (the `ReleaseLock` operationId).
+func (c *Client) ReleaseLockWithBody(ctx context.Context, projectId string, name string, params *ReleaseLockParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReleaseLockRequestWithBody(c.Server, projectId, name, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ReleaseLock Release Lock
+//
+// Stop managing a lock from git, lifting nothing and removing nobody, and answer the lock.
+//
+// The lock, its places, whom it lets in and its upkeep accounts can then be changed at the lock endpoints, and so can the
+// named managers of the project. Any other manager stays git's. What is not finished is finished as it was asked for.
+// Whatever git does not declare stays as it is, so a request can be repeated.
+//
+// Requires `can_declare_locks` on the estate. Refused with 404 when the project has no such lock, and with 409 (code 14)
+// while a named manager is still being appointed, which takes a minute at most.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /management/v1/projects/{project_id}/locks/{name}/release (the `ReleaseLock` operationId).
+func (c *Client) ReleaseLock(ctx context.Context, projectId string, name string, params *ReleaseLockParams, body ReleaseLockJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReleaseLockRequest(c.Server, projectId, name, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -4473,6 +6006,80 @@ func NewRevokeProjectAccessRequestWithBody(server string, id string, params *Rev
 	return req, nil
 }
 
+// NewDefineLabelRequest calls the generic DefineLabel builder with application/json body
+func NewDefineLabelRequest(server string, id string, params *DefineLabelParams, body DefineLabelJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewDefineLabelRequestWithBody(server, id, params, "application/json", bodyReader)
+}
+
+// NewDefineLabelRequestWithBody constructs an http.Request for the DefineLabel method, with any body, and a specified content type
+func NewDefineLabelRequestWithBody(server string, id string, params *DefineLabelParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/management/v1/projects/" + pathParam0 + "/labels/define"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Delimiter != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "delimiter", *params.Delimiter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewDeleteProjectRequest constructs an http.Request for the DeleteProject method
 func NewDeleteProjectRequest(server string, projectId string, params *DeleteProjectParams) (*http.Request, error) {
 	var err error
@@ -4618,6 +6225,762 @@ func NewGetProjectRequest(server string, projectId string, params *GetProjectPar
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewExpectLocksRequest calls the generic ExpectLocks builder with application/json body
+func NewExpectLocksRequest(server string, projectId string, params *ExpectLocksParams, body ExpectLocksJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewExpectLocksRequestWithBody(server, projectId, params, "application/json", bodyReader)
+}
+
+// NewExpectLocksRequestWithBody constructs an http.Request for the ExpectLocks method, with any body, and a specified content type
+func NewExpectLocksRequestWithBody(server string, projectId string, params *ExpectLocksParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "project_id", projectId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/management/v1/projects/" + pathParam0 + "/expected-locks"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Delimiter != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "delimiter", *params.Delimiter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewRemoveLockManagerRequest calls the generic RemoveLockManager builder with application/json body
+func NewRemoveLockManagerRequest(server string, projectId string, params *RemoveLockManagerParams, body RemoveLockManagerJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRemoveLockManagerRequestWithBody(server, projectId, params, "application/json", bodyReader)
+}
+
+// NewRemoveLockManagerRequestWithBody constructs an http.Request for the RemoveLockManager method, with any body, and a specified content type
+func NewRemoveLockManagerRequestWithBody(server string, projectId string, params *RemoveLockManagerParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "project_id", projectId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/management/v1/projects/" + pathParam0 + "/lock-managers"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Delimiter != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "delimiter", *params.Delimiter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewListLockManagersRequest constructs an http.Request for the ListLockManagers method
+func NewListLockManagersRequest(server string, projectId string, params *ListLockManagersParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "project_id", projectId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/management/v1/projects/" + pathParam0 + "/lock-managers"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Delimiter != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "delimiter", *params.Delimiter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewAppointLockManagerRequest calls the generic AppointLockManager builder with application/json body
+func NewAppointLockManagerRequest(server string, projectId string, params *AppointLockManagerParams, body AppointLockManagerJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewAppointLockManagerRequestWithBody(server, projectId, params, "application/json", bodyReader)
+}
+
+// NewAppointLockManagerRequestWithBody constructs an http.Request for the AppointLockManager method, with any body, and a specified content type
+func NewAppointLockManagerRequestWithBody(server string, projectId string, params *AppointLockManagerParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "project_id", projectId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/management/v1/projects/" + pathParam0 + "/lock-managers"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Delimiter != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "delimiter", *params.Delimiter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDescribeLockRequest constructs an http.Request for the DescribeLock method
+func NewDescribeLockRequest(server string, projectId string, name string, params *DescribeLockParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "project_id", projectId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/management/v1/projects/" + pathParam0 + "/locks/" + pathParam1
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Delimiter != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "delimiter", *params.Delimiter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewRemoveLockHolderRequest calls the generic RemoveLockHolder builder with application/json body
+func NewRemoveLockHolderRequest(server string, projectId string, name string, params *RemoveLockHolderParams, body RemoveLockHolderJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRemoveLockHolderRequestWithBody(server, projectId, name, params, "application/json", bodyReader)
+}
+
+// NewRemoveLockHolderRequestWithBody constructs an http.Request for the RemoveLockHolder method, with any body, and a specified content type
+func NewRemoveLockHolderRequestWithBody(server string, projectId string, name string, params *RemoveLockHolderParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "project_id", projectId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/management/v1/projects/" + pathParam0 + "/locks/" + pathParam1 + "/holders"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Delimiter != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "delimiter", *params.Delimiter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewAddLockHolderRequest calls the generic AddLockHolder builder with application/json body
+func NewAddLockHolderRequest(server string, projectId string, name string, params *AddLockHolderParams, body AddLockHolderJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewAddLockHolderRequestWithBody(server, projectId, name, params, "application/json", bodyReader)
+}
+
+// NewAddLockHolderRequestWithBody constructs an http.Request for the AddLockHolder method, with any body, and a specified content type
+func NewAddLockHolderRequestWithBody(server string, projectId string, name string, params *AddLockHolderParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "project_id", projectId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/management/v1/projects/" + pathParam0 + "/locks/" + pathParam1 + "/holders"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Delimiter != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "delimiter", *params.Delimiter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewLiftLockRequest calls the generic LiftLock builder with application/json body
+func NewLiftLockRequest(server string, projectId string, name string, params *LiftLockParams, body LiftLockJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewLiftLockRequestWithBody(server, projectId, name, params, "application/json", bodyReader)
+}
+
+// NewLiftLockRequestWithBody constructs an http.Request for the LiftLock method, with any body, and a specified content type
+func NewLiftLockRequestWithBody(server string, projectId string, name string, params *LiftLockParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "project_id", projectId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/management/v1/projects/" + pathParam0 + "/locks/" + pathParam1 + "/places"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Delimiter != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "delimiter", *params.Delimiter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewPlaceLockRequest calls the generic PlaceLock builder with application/json body
+func NewPlaceLockRequest(server string, projectId string, name string, params *PlaceLockParams, body PlaceLockJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPlaceLockRequestWithBody(server, projectId, name, params, "application/json", bodyReader)
+}
+
+// NewPlaceLockRequestWithBody constructs an http.Request for the PlaceLock method, with any body, and a specified content type
+func NewPlaceLockRequestWithBody(server string, projectId string, name string, params *PlaceLockParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "project_id", projectId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/management/v1/projects/" + pathParam0 + "/locks/" + pathParam1 + "/places"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Delimiter != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "delimiter", *params.Delimiter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewReleaseLockRequest calls the generic ReleaseLock builder with application/json body
+func NewReleaseLockRequest(server string, projectId string, name string, params *ReleaseLockParams, body ReleaseLockJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewReleaseLockRequestWithBody(server, projectId, name, params, "application/json", bodyReader)
+}
+
+// NewReleaseLockRequestWithBody constructs an http.Request for the ReleaseLock method, with any body, and a specified content type
+func NewReleaseLockRequestWithBody(server string, projectId string, name string, params *ReleaseLockParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "project_id", projectId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/management/v1/projects/" + pathParam0 + "/locks/" + pathParam1 + "/release"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Delimiter != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "delimiter", *params.Delimiter, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -6567,6 +8930,46 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /management/v1/projects/{id}/access/revoke (the `RevokeProjectAccess` operationId).
 	RevokeProjectAccessWithResponse(ctx context.Context, id string, params *RevokeProjectAccessParams, body RevokeProjectAccessJSONRequestBody, reqEditors ...RequestEditorFn) (*RevokeProjectAccessAnswer, error)
 
+	// DefineLabelWithBodyWithResponse Define Label
+	//
+	// Define a label in the project, extend the definition of that name, or rename one.
+	//
+	// Requires `can_administer` on the project. Labels already attached must stay valid, so a change of the label's kind, or
+	// a smaller scope or set of allowed values, is refused with 400. Sending the definition again as it stands changes
+	// nothing.
+	//
+	// `renamed_from` names the label to rename to `name`, and the rest of the body is its definition from then on, under the
+	// same rules. The objects that carry the label keep it. Refused with 404 when the project defines no label of that name,
+	// and with 409 (code 2) when it defines another one named `name`.
+	//
+	// With `locked`, define or change a lock instead, which requires `can_define_lock` on the project, or `can_update` on the
+	// lock that stands. The project's admin holds neither. It lies nowhere until it is placed.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /management/v1/projects/{id}/labels/define (the `DefineLabel` operationId).
+	DefineLabelWithBodyWithResponse(ctx context.Context, id string, params *DefineLabelParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DefineLabelAnswer, error)
+
+	// DefineLabelWithResponse Define Label
+	//
+	// Define a label in the project, extend the definition of that name, or rename one.
+	//
+	// Requires `can_administer` on the project. Labels already attached must stay valid, so a change of the label's kind, or
+	// a smaller scope or set of allowed values, is refused with 400. Sending the definition again as it stands changes
+	// nothing.
+	//
+	// `renamed_from` names the label to rename to `name`, and the rest of the body is its definition from then on, under the
+	// same rules. The objects that carry the label keep it. Refused with 404 when the project defines no label of that name,
+	// and with 409 (code 2) when it defines another one named `name`.
+	//
+	// With `locked`, define or change a lock instead, which requires `can_define_lock` on the project, or `can_update` on the
+	// lock that stands. The project's admin holds neither. It lies nowhere until it is placed.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /management/v1/projects/{id}/labels/define (the `DefineLabel` operationId).
+	DefineLabelWithResponse(ctx context.Context, id string, params *DefineLabelParams, body DefineLabelJSONRequestBody, reqEditors ...RequestEditorFn) (*DefineLabelAnswer, error)
+
 	// DeleteProjectWithResponse Delete Project
 	//
 	// Delete an empty project, with its grants, its roles, its label definitions and its maintenance policy.
@@ -6610,6 +9013,311 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /management/v1/projects/{project_id} (the `GetProject` operationId).
 	GetProjectWithResponse(ctx context.Context, projectId string, params *GetProjectParams, reqEditors ...RequestEditorFn) (*GetProjectAnswer, error)
+
+	// ExpectLocksWithBodyWithResponse Expect Locks
+	//
+	// Name the locks the project expects, in place of those it expected, and answer which are missing.
+	//
+	// A name that is added and whose lock does not stand yet stops the project until it does: nobody reads or writes a row,
+	// gets a credential for files or makes a table, the cleared and the estate's admin included, and no table ends. So in a
+	// project that is in use, place the lock first. A lock stands when it is defined, lies settled on a namespace or a table,
+	// and the project has a lock manager. Names, settings, grants and the locks themselves can be changed meanwhile.
+	//
+	// The project stops waiting as soon as all of them stand, or the missing names are taken off. It does not wait again when
+	// a lock stops standing later.
+	//
+	// Requires `can_define_lock` on the project, which its lock managers hold and its admin does not, or `can_declare_locks`
+	// on the estate. In a project that git declares it takes git's identity (`can_declare_projects` and `can_declare_locks`),
+	// and everybody else is refused with 403.
+	//
+	// Refused with 400 for more than 20 names, a name given twice or one that cannot name a label; with 404 when the project
+	// does not exist; and with 409 (code 14) when the project would wait while a table of it is in a chain of more than 8
+	// shallow clones, or in one that leads back to itself. A request that stops before its answer is finished within a minute,
+	// and until then rows may still be read.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /management/v1/projects/{project_id}/expected-locks (the `ExpectLocks` operationId).
+	ExpectLocksWithBodyWithResponse(ctx context.Context, projectId string, params *ExpectLocksParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ExpectLocksAnswer, error)
+
+	// ExpectLocksWithResponse Expect Locks
+	//
+	// Name the locks the project expects, in place of those it expected, and answer which are missing.
+	//
+	// A name that is added and whose lock does not stand yet stops the project until it does: nobody reads or writes a row,
+	// gets a credential for files or makes a table, the cleared and the estate's admin included, and no table ends. So in a
+	// project that is in use, place the lock first. A lock stands when it is defined, lies settled on a namespace or a table,
+	// and the project has a lock manager. Names, settings, grants and the locks themselves can be changed meanwhile.
+	//
+	// The project stops waiting as soon as all of them stand, or the missing names are taken off. It does not wait again when
+	// a lock stops standing later.
+	//
+	// Requires `can_define_lock` on the project, which its lock managers hold and its admin does not, or `can_declare_locks`
+	// on the estate. In a project that git declares it takes git's identity (`can_declare_projects` and `can_declare_locks`),
+	// and everybody else is refused with 403.
+	//
+	// Refused with 400 for more than 20 names, a name given twice or one that cannot name a label; with 404 when the project
+	// does not exist; and with 409 (code 14) when the project would wait while a table of it is in a chain of more than 8
+	// shallow clones, or in one that leads back to itself. A request that stops before its answer is finished within a minute,
+	// and until then rows may still be read.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /management/v1/projects/{project_id}/expected-locks (the `ExpectLocks` operationId).
+	ExpectLocksWithResponse(ctx context.Context, projectId string, params *ExpectLocksParams, body ExpectLocksJSONRequestBody, reqEditors ...RequestEditorFn) (*ExpectLocksAnswer, error)
+
+	// RemoveLockManagerWithBodyWithResponse Remove Lock Manager
+	//
+	// Take a manager of the project's locks away, and answer those left.
+	//
+	// Requires `can_appoint_lock_manager` on the estate. Removing one who is not a manager changes nothing.
+	//
+	// Refused with 409 (code 14) for the last manager while a lock lies somewhere in the project: nobody could lift it then.
+	// Git's identity is refused the same, and removes only whom git appointed. Offboarding a person is never refused for it.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /management/v1/projects/{project_id}/lock-managers (the `RemoveLockManager` operationId).
+	RemoveLockManagerWithBodyWithResponse(ctx context.Context, projectId string, params *RemoveLockManagerParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RemoveLockManagerAnswer, error)
+
+	// RemoveLockManagerWithResponse Remove Lock Manager
+	//
+	// Take a manager of the project's locks away, and answer those left.
+	//
+	// Requires `can_appoint_lock_manager` on the estate. Removing one who is not a manager changes nothing.
+	//
+	// Refused with 409 (code 14) for the last manager while a lock lies somewhere in the project: nobody could lift it then.
+	// Git's identity is refused the same, and removes only whom git appointed. Offboarding a person is never refused for it.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /management/v1/projects/{project_id}/lock-managers (the `RemoveLockManager` operationId).
+	RemoveLockManagerWithResponse(ctx context.Context, projectId string, params *RemoveLockManagerParams, body RemoveLockManagerJSONRequestBody, reqEditors ...RequestEditorFn) (*RemoveLockManagerAnswer, error)
+
+	// ListLockManagersWithResponse List Lock Managers
+	//
+	// Who places and lifts the project's locks and decides whom they let in.
+	//
+	// Open to the project's lock managers (`can_define_lock`), to whoever may appoint them (`can_appoint_lock_manager` on the
+	// estate) and to the identity that applies git's declaration. An empty list beside a lock that lies somewhere means that
+	// nobody can change that lock until the estate's admin appoints a manager.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /management/v1/projects/{project_id}/lock-managers (the `ListLockManagers` operationId).
+	ListLockManagersWithResponse(ctx context.Context, projectId string, params *ListLockManagersParams, reqEditors ...RequestEditorFn) (*ListLockManagersAnswer, error)
+
+	// AppointLockManagerWithBodyWithResponse Appoint Lock Manager
+	//
+	// Appoint a manager of the project's locks, and answer all of them.
+	//
+	// Requires `can_appoint_lock_manager` on the estate, which the estate's admin holds and a project's admin does not. A
+	// manager is a person or an account, never a role. Appointing one again changes nothing. Each appointment that git does not
+	// declare raises an alarm, since whoever appoints can appoint themselves.
+	//
+	// Refused with 404 when the project does not exist, and with 409 (code 14) for a principal that was offboarded or is being
+	// removed.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /management/v1/projects/{project_id}/lock-managers (the `AppointLockManager` operationId).
+	AppointLockManagerWithBodyWithResponse(ctx context.Context, projectId string, params *AppointLockManagerParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AppointLockManagerAnswer, error)
+
+	// AppointLockManagerWithResponse Appoint Lock Manager
+	//
+	// Appoint a manager of the project's locks, and answer all of them.
+	//
+	// Requires `can_appoint_lock_manager` on the estate, which the estate's admin holds and a project's admin does not. A
+	// manager is a person or an account, never a role. Appointing one again changes nothing. Each appointment that git does not
+	// declare raises an alarm, since whoever appoints can appoint themselves.
+	//
+	// Refused with 404 when the project does not exist, and with 409 (code 14) for a principal that was offboarded or is being
+	// removed.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /management/v1/projects/{project_id}/lock-managers (the `AppointLockManager` operationId).
+	AppointLockManagerWithResponse(ctx context.Context, projectId string, params *AppointLockManagerParams, body AppointLockManagerJSONRequestBody, reqEditors ...RequestEditorFn) (*AppointLockManagerAnswer, error)
+
+	// DescribeLockWithResponse Describe Lock
+	//
+	// Where the lock lies, whom it lets in, and the accounts it names for upkeep.
+	//
+	// Requires `can_read_clearances` on the lock, which the project's lock managers hold; open to the identity that applies
+	// git's declaration too. A lock manager who finds no such lock is answered 404, and anyone else 403 either way.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /management/v1/projects/{project_id}/locks/{name} (the `DescribeLock` operationId).
+	DescribeLockWithResponse(ctx context.Context, projectId string, name string, params *DescribeLockParams, reqEditors ...RequestEditorFn) (*DescribeLockAnswer, error)
+
+	// RemoveLockHolderWithBodyWithResponse Remove Lock Holder
+	//
+	// Take a clearance back, or name an account for upkeep no longer, and answer the lock.
+	//
+	// Requires `can_clear` or `can_name_upkeep` on the lock. The lock refuses the principal's next request. A credential for
+	// the files that an upkeep account already holds works until it expires. Removing somebody the lock does not name changes
+	// nothing.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /management/v1/projects/{project_id}/locks/{name}/holders (the `RemoveLockHolder` operationId).
+	RemoveLockHolderWithBodyWithResponse(ctx context.Context, projectId string, name string, params *RemoveLockHolderParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RemoveLockHolderAnswer, error)
+
+	// RemoveLockHolderWithResponse Remove Lock Holder
+	//
+	// Take a clearance back, or name an account for upkeep no longer, and answer the lock.
+	//
+	// Requires `can_clear` or `can_name_upkeep` on the lock. The lock refuses the principal's next request. A credential for
+	// the files that an upkeep account already holds works until it expires. Removing somebody the lock does not name changes
+	// nothing.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /management/v1/projects/{project_id}/locks/{name}/holders (the `RemoveLockHolder` operationId).
+	RemoveLockHolderWithResponse(ctx context.Context, projectId string, name string, params *RemoveLockHolderParams, body RemoveLockHolderJSONRequestBody, reqEditors ...RequestEditorFn) (*RemoveLockHolderAnswer, error)
+
+	// AddLockHolderWithBodyWithResponse Add Lock Holder
+	//
+	// Let a principal past the lock, or name a machine account for the upkeep of the files, and answer the lock.
+	//
+	// Requires `can_clear` or `can_name_upkeep` on the lock. A clearance gives no right of its own: whoever holds one still
+	// needs a grant. Naming somebody again with another `ends_at` moves the end.
+	//
+	// Refused with 400 for a role, for an `ends_at` gone by or more than 270 years off, and for a person or an `ends_at` under
+	// `upkeep`; and with 409 (code 14) for a principal that was offboarded or is being removed.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /management/v1/projects/{project_id}/locks/{name}/holders (the `AddLockHolder` operationId).
+	AddLockHolderWithBodyWithResponse(ctx context.Context, projectId string, name string, params *AddLockHolderParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AddLockHolderAnswer, error)
+
+	// AddLockHolderWithResponse Add Lock Holder
+	//
+	// Let a principal past the lock, or name a machine account for the upkeep of the files, and answer the lock.
+	//
+	// Requires `can_clear` or `can_name_upkeep` on the lock. A clearance gives no right of its own: whoever holds one still
+	// needs a grant. Naming somebody again with another `ends_at` moves the end.
+	//
+	// Refused with 400 for a role, for an `ends_at` gone by or more than 270 years off, and for a person or an `ends_at` under
+	// `upkeep`; and with 409 (code 14) for a principal that was offboarded or is being removed.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /management/v1/projects/{project_id}/locks/{name}/holders (the `AddLockHolder` operationId).
+	AddLockHolderWithResponse(ctx context.Context, projectId string, name string, params *AddLockHolderParams, body AddLockHolderJSONRequestBody, reqEditors ...RequestEditorFn) (*AddLockHolderAnswer, error)
+
+	// LiftLockWithBodyWithResponse Lift Lock
+	//
+	// Lift the lock from a namespace, a table or files that a locked table left, and answer the lock.
+	//
+	// Requires `can_lift` on the lock. Name the place by its `kind`, `id` and `trashed` as `GET` shows them. Its bucket may be
+	// gone. `trashed` lifts the lock from every table of that name in the trash, and without it none of them is reached.
+	// Lifting the lock from where it does not lie changes nothing, so a request can be repeated. Files it is lifted from may be
+	// registered again by whoever may register a table there, and the new table is then not under the lock.
+	//
+	// Refused with 400 for a namespace or files with `trashed`, with 403 for a place that git declares, which its identity alone lifts,
+	// and with 409 (code 14) while the table, or a table into or out of the namespace, is being moved. The lock then holds until
+	// the move is over, and the catalog lifts it.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /management/v1/projects/{project_id}/locks/{name}/places (the `LiftLock` operationId).
+	LiftLockWithBodyWithResponse(ctx context.Context, projectId string, name string, params *LiftLockParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*LiftLockAnswer, error)
+
+	// LiftLockWithResponse Lift Lock
+	//
+	// Lift the lock from a namespace, a table or files that a locked table left, and answer the lock.
+	//
+	// Requires `can_lift` on the lock. Name the place by its `kind`, `id` and `trashed` as `GET` shows them. Its bucket may be
+	// gone. `trashed` lifts the lock from every table of that name in the trash, and without it none of them is reached.
+	// Lifting the lock from where it does not lie changes nothing, so a request can be repeated. Files it is lifted from may be
+	// registered again by whoever may register a table there, and the new table is then not under the lock.
+	//
+	// Refused with 400 for a namespace or files with `trashed`, with 403 for a place that git declares, which its identity alone lifts,
+	// and with 409 (code 14) while the table, or a table into or out of the namespace, is being moved. The lock then holds until
+	// the move is over, and the catalog lifts it.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /management/v1/projects/{project_id}/locks/{name}/places (the `LiftLock` operationId).
+	LiftLockWithResponse(ctx context.Context, projectId string, name string, params *LiftLockParams, body LiftLockJSONRequestBody, reqEditors ...RequestEditorFn) (*LiftLockAnswer, error)
+
+	// PlaceLockWithBodyWithResponse Place Lock
+	//
+	// Lock a namespace with everything beneath it, or a table, and answer the lock.
+	//
+	// Requires `can_place` on the lock. From the answer on, whoever the lock does not let in is refused there, whatever
+	// grants they hold. A request that stops before its answer is finished within a minute. Placing a lock where it lies
+	// changes nothing.
+	//
+	// The identity that applies git's declaration may name a namespace that is not there yet, if its warehouse is. The namespace
+	// is under the lock once it is made, and `exists` says of each namespace whether it is there.
+	//
+	// Refused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)
+	// while the lock is being lifted from there, while the table's registration is unfinished, when the project has no lock
+	// manager, who alone could lift it, or when a table of the project is in a chain of more than 8 shallow clones, or in one
+	// that leads back to itself, where a lock could miss a clone. Refused with 409 too while the table, or a table into or out of
+	// the namespace, is being moved. The lock then holds all the same, and the catalog finishes the request after the move.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /management/v1/projects/{project_id}/locks/{name}/places (the `PlaceLock` operationId).
+	PlaceLockWithBodyWithResponse(ctx context.Context, projectId string, name string, params *PlaceLockParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PlaceLockAnswer, error)
+
+	// PlaceLockWithResponse Place Lock
+	//
+	// Lock a namespace with everything beneath it, or a table, and answer the lock.
+	//
+	// Requires `can_place` on the lock. From the answer on, whoever the lock does not let in is refused there, whatever
+	// grants they hold. A request that stops before its answer is finished within a minute. Placing a lock where it lies
+	// changes nothing.
+	//
+	// The identity that applies git's declaration may name a namespace that is not there yet, if its warehouse is. The namespace
+	// is under the lock once it is made, and `exists` says of each namespace whether it is there.
+	//
+	// Refused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)
+	// while the lock is being lifted from there, while the table's registration is unfinished, when the project has no lock
+	// manager, who alone could lift it, or when a table of the project is in a chain of more than 8 shallow clones, or in one
+	// that leads back to itself, where a lock could miss a clone. Refused with 409 too while the table, or a table into or out of
+	// the namespace, is being moved. The lock then holds all the same, and the catalog finishes the request after the move.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /management/v1/projects/{project_id}/locks/{name}/places (the `PlaceLock` operationId).
+	PlaceLockWithResponse(ctx context.Context, projectId string, name string, params *PlaceLockParams, body PlaceLockJSONRequestBody, reqEditors ...RequestEditorFn) (*PlaceLockAnswer, error)
+
+	// ReleaseLockWithBodyWithResponse Release Lock
+	//
+	// Stop managing a lock from git, lifting nothing and removing nobody, and answer the lock.
+	//
+	// The lock, its places, whom it lets in and its upkeep accounts can then be changed at the lock endpoints, and so can the
+	// named managers of the project. Any other manager stays git's. What is not finished is finished as it was asked for.
+	// Whatever git does not declare stays as it is, so a request can be repeated.
+	//
+	// Requires `can_declare_locks` on the estate. Refused with 404 when the project has no such lock, and with 409 (code 14)
+	// while a named manager is still being appointed, which takes a minute at most.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /management/v1/projects/{project_id}/locks/{name}/release (the `ReleaseLock` operationId).
+	ReleaseLockWithBodyWithResponse(ctx context.Context, projectId string, name string, params *ReleaseLockParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReleaseLockAnswer, error)
+
+	// ReleaseLockWithResponse Release Lock
+	//
+	// Stop managing a lock from git, lifting nothing and removing nobody, and answer the lock.
+	//
+	// The lock, its places, whom it lets in and its upkeep accounts can then be changed at the lock endpoints, and so can the
+	// named managers of the project. Any other manager stays git's. What is not finished is finished as it was asked for.
+	// Whatever git does not declare stays as it is, so a request can be repeated.
+	//
+	// Requires `can_declare_locks` on the estate. Refused with 404 when the project has no such lock, and with 409 (code 14)
+	// while a named manager is still being appointed, which takes a minute at most.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /management/v1/projects/{project_id}/locks/{name}/release (the `ReleaseLock` operationId).
+	ReleaseLockWithResponse(ctx context.Context, projectId string, name string, params *ReleaseLockParams, body ReleaseLockJSONRequestBody, reqEditors ...RequestEditorFn) (*ReleaseLockAnswer, error)
 
 	// RevokeMemberWithBodyWithResponse Revoke Member
 	//
@@ -7903,6 +10611,75 @@ func (r RevokeProjectAccessAnswer) ContentType() string {
 	return ""
 }
 
+// DefineLabelAnswer503Headers the declared response headers of an HTTP 503 response for DefineLabel
+type DefineLabelAnswer503Headers struct {
+	RetryAfter *int
+}
+
+type DefineLabelAnswer struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *LabelDefinition
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *ProblemDetails
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *ProblemDetails
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ProblemDetails
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *DefineLabelAnswer503Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r DefineLabelAnswer) GetJSON200() *LabelDefinition {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r DefineLabelAnswer) GetApplicationproblemJSON400() *ProblemDetails {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r DefineLabelAnswer) GetApplicationproblemJSON503() *ProblemDetails {
+	return r.ApplicationproblemJSON503
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r DefineLabelAnswer) GetApplicationproblemJSONDefault() *ProblemDetails {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DefineLabelAnswer) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DefineLabelAnswer) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DefineLabelAnswer) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DefineLabelAnswer) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // DeleteProjectAnswer503Headers the declared response headers of an HTTP 503 response for DeleteProject
 type DeleteProjectAnswer503Headers struct {
 	RetryAfter *int
@@ -8035,6 +10812,696 @@ func (r GetProjectAnswer) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetProjectAnswer) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// ExpectLocksAnswer503Headers the declared response headers of an HTTP 503 response for ExpectLocks
+type ExpectLocksAnswer503Headers struct {
+	RetryAfter *int
+}
+
+type ExpectLocksAnswer struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ExpectedLocks
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *ProblemDetails
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *ProblemDetails
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ProblemDetails
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *ExpectLocksAnswer503Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ExpectLocksAnswer) GetJSON200() *ExpectedLocks {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ExpectLocksAnswer) GetApplicationproblemJSON400() *ProblemDetails {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r ExpectLocksAnswer) GetApplicationproblemJSON503() *ProblemDetails {
+	return r.ApplicationproblemJSON503
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ExpectLocksAnswer) GetApplicationproblemJSONDefault() *ProblemDetails {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ExpectLocksAnswer) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ExpectLocksAnswer) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ExpectLocksAnswer) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ExpectLocksAnswer) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// RemoveLockManagerAnswer503Headers the declared response headers of an HTTP 503 response for RemoveLockManager
+type RemoveLockManagerAnswer503Headers struct {
+	RetryAfter *int
+}
+
+type RemoveLockManagerAnswer struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *LockManagers
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *ProblemDetails
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *ProblemDetails
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ProblemDetails
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *RemoveLockManagerAnswer503Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RemoveLockManagerAnswer) GetJSON200() *LockManagers {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r RemoveLockManagerAnswer) GetApplicationproblemJSON400() *ProblemDetails {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r RemoveLockManagerAnswer) GetApplicationproblemJSON503() *ProblemDetails {
+	return r.ApplicationproblemJSON503
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r RemoveLockManagerAnswer) GetApplicationproblemJSONDefault() *ProblemDetails {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r RemoveLockManagerAnswer) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RemoveLockManagerAnswer) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RemoveLockManagerAnswer) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RemoveLockManagerAnswer) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// ListLockManagersAnswer503Headers the declared response headers of an HTTP 503 response for ListLockManagers
+type ListLockManagersAnswer503Headers struct {
+	RetryAfter *int
+}
+
+type ListLockManagersAnswer struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *LockManagers
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *ProblemDetails
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *ProblemDetails
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ProblemDetails
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *ListLockManagersAnswer503Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListLockManagersAnswer) GetJSON200() *LockManagers {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ListLockManagersAnswer) GetApplicationproblemJSON400() *ProblemDetails {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r ListLockManagersAnswer) GetApplicationproblemJSON503() *ProblemDetails {
+	return r.ApplicationproblemJSON503
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ListLockManagersAnswer) GetApplicationproblemJSONDefault() *ProblemDetails {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListLockManagersAnswer) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListLockManagersAnswer) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListLockManagersAnswer) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListLockManagersAnswer) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// AppointLockManagerAnswer503Headers the declared response headers of an HTTP 503 response for AppointLockManager
+type AppointLockManagerAnswer503Headers struct {
+	RetryAfter *int
+}
+
+type AppointLockManagerAnswer struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *LockManagers
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *ProblemDetails
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *ProblemDetails
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ProblemDetails
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *AppointLockManagerAnswer503Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r AppointLockManagerAnswer) GetJSON200() *LockManagers {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r AppointLockManagerAnswer) GetApplicationproblemJSON400() *ProblemDetails {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r AppointLockManagerAnswer) GetApplicationproblemJSON503() *ProblemDetails {
+	return r.ApplicationproblemJSON503
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r AppointLockManagerAnswer) GetApplicationproblemJSONDefault() *ProblemDetails {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r AppointLockManagerAnswer) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r AppointLockManagerAnswer) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AppointLockManagerAnswer) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r AppointLockManagerAnswer) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// DescribeLockAnswer503Headers the declared response headers of an HTTP 503 response for DescribeLock
+type DescribeLockAnswer503Headers struct {
+	RetryAfter *int
+}
+
+type DescribeLockAnswer struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Lock
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *ProblemDetails
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *ProblemDetails
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ProblemDetails
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *DescribeLockAnswer503Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r DescribeLockAnswer) GetJSON200() *Lock {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r DescribeLockAnswer) GetApplicationproblemJSON400() *ProblemDetails {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r DescribeLockAnswer) GetApplicationproblemJSON503() *ProblemDetails {
+	return r.ApplicationproblemJSON503
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r DescribeLockAnswer) GetApplicationproblemJSONDefault() *ProblemDetails {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DescribeLockAnswer) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DescribeLockAnswer) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DescribeLockAnswer) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DescribeLockAnswer) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// RemoveLockHolderAnswer503Headers the declared response headers of an HTTP 503 response for RemoveLockHolder
+type RemoveLockHolderAnswer503Headers struct {
+	RetryAfter *int
+}
+
+type RemoveLockHolderAnswer struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Lock
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *ProblemDetails
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *ProblemDetails
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ProblemDetails
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *RemoveLockHolderAnswer503Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r RemoveLockHolderAnswer) GetJSON200() *Lock {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r RemoveLockHolderAnswer) GetApplicationproblemJSON400() *ProblemDetails {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r RemoveLockHolderAnswer) GetApplicationproblemJSON503() *ProblemDetails {
+	return r.ApplicationproblemJSON503
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r RemoveLockHolderAnswer) GetApplicationproblemJSONDefault() *ProblemDetails {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r RemoveLockHolderAnswer) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RemoveLockHolderAnswer) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RemoveLockHolderAnswer) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RemoveLockHolderAnswer) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// AddLockHolderAnswer503Headers the declared response headers of an HTTP 503 response for AddLockHolder
+type AddLockHolderAnswer503Headers struct {
+	RetryAfter *int
+}
+
+type AddLockHolderAnswer struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Lock
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *ProblemDetails
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *ProblemDetails
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ProblemDetails
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *AddLockHolderAnswer503Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r AddLockHolderAnswer) GetJSON200() *Lock {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r AddLockHolderAnswer) GetApplicationproblemJSON400() *ProblemDetails {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r AddLockHolderAnswer) GetApplicationproblemJSON503() *ProblemDetails {
+	return r.ApplicationproblemJSON503
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r AddLockHolderAnswer) GetApplicationproblemJSONDefault() *ProblemDetails {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r AddLockHolderAnswer) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r AddLockHolderAnswer) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r AddLockHolderAnswer) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r AddLockHolderAnswer) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// LiftLockAnswer503Headers the declared response headers of an HTTP 503 response for LiftLock
+type LiftLockAnswer503Headers struct {
+	RetryAfter *int
+}
+
+type LiftLockAnswer struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Lock
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *ProblemDetails
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *ProblemDetails
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ProblemDetails
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *LiftLockAnswer503Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r LiftLockAnswer) GetJSON200() *Lock {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r LiftLockAnswer) GetApplicationproblemJSON400() *ProblemDetails {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r LiftLockAnswer) GetApplicationproblemJSON503() *ProblemDetails {
+	return r.ApplicationproblemJSON503
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r LiftLockAnswer) GetApplicationproblemJSONDefault() *ProblemDetails {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r LiftLockAnswer) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r LiftLockAnswer) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r LiftLockAnswer) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r LiftLockAnswer) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// PlaceLockAnswer503Headers the declared response headers of an HTTP 503 response for PlaceLock
+type PlaceLockAnswer503Headers struct {
+	RetryAfter *int
+}
+
+type PlaceLockAnswer struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Lock
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *ProblemDetails
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *ProblemDetails
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ProblemDetails
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *PlaceLockAnswer503Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PlaceLockAnswer) GetJSON200() *Lock {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r PlaceLockAnswer) GetApplicationproblemJSON400() *ProblemDetails {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r PlaceLockAnswer) GetApplicationproblemJSON503() *ProblemDetails {
+	return r.ApplicationproblemJSON503
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r PlaceLockAnswer) GetApplicationproblemJSONDefault() *ProblemDetails {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r PlaceLockAnswer) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PlaceLockAnswer) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PlaceLockAnswer) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PlaceLockAnswer) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+// ReleaseLockAnswer503Headers the declared response headers of an HTTP 503 response for ReleaseLock
+type ReleaseLockAnswer503Headers struct {
+	RetryAfter *int
+}
+
+type ReleaseLockAnswer struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Lock
+	// ApplicationproblemJSON400 the response for an HTTP 400 `application/problem+json` response
+	ApplicationproblemJSON400 *ProblemDetails
+	// ApplicationproblemJSON503 the response for an HTTP 503 `application/problem+json` response
+	ApplicationproblemJSON503 *ProblemDetails
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *ProblemDetails
+	// Headers503 the parsed response headers for an HTTP 503 response
+	Headers503 *ReleaseLockAnswer503Headers
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ReleaseLockAnswer) GetJSON200() *Lock {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSON400 returns the response for an HTTP 400 `application/problem+json` response
+func (r ReleaseLockAnswer) GetApplicationproblemJSON400() *ProblemDetails {
+	return r.ApplicationproblemJSON400
+}
+
+// GetApplicationproblemJSON503 returns the response for an HTTP 503 `application/problem+json` response
+func (r ReleaseLockAnswer) GetApplicationproblemJSON503() *ProblemDetails {
+	return r.ApplicationproblemJSON503
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ReleaseLockAnswer) GetApplicationproblemJSONDefault() *ProblemDetails {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ReleaseLockAnswer) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ReleaseLockAnswer) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReleaseLockAnswer) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ReleaseLockAnswer) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -10007,6 +13474,58 @@ func (c *ClientWithResponses) RevokeProjectAccessWithResponse(ctx context.Contex
 	return ParseRevokeProjectAccessAnswer(rsp)
 }
 
+// DefineLabelWithBodyWithResponse Define Label
+//
+// Define a label in the project, extend the definition of that name, or rename one.
+//
+// Requires `can_administer` on the project. Labels already attached must stay valid, so a change of the label's kind, or
+// a smaller scope or set of allowed values, is refused with 400. Sending the definition again as it stands changes
+// nothing.
+//
+// `renamed_from` names the label to rename to `name`, and the rest of the body is its definition from then on, under the
+// same rules. The objects that carry the label keep it. Refused with 404 when the project defines no label of that name,
+// and with 409 (code 2) when it defines another one named `name`.
+//
+// With `locked`, define or change a lock instead, which requires `can_define_lock` on the project, or `can_update` on the
+// lock that stands. The project's admin holds neither. It lies nowhere until it is placed.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /management/v1/projects/{id}/labels/define (the `DefineLabel` operationId).
+func (c *ClientWithResponses) DefineLabelWithBodyWithResponse(ctx context.Context, id string, params *DefineLabelParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*DefineLabelAnswer, error) {
+	rsp, err := c.DefineLabelWithBody(ctx, id, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDefineLabelAnswer(rsp)
+}
+
+// DefineLabelWithResponse Define Label
+//
+// Define a label in the project, extend the definition of that name, or rename one.
+//
+// Requires `can_administer` on the project. Labels already attached must stay valid, so a change of the label's kind, or
+// a smaller scope or set of allowed values, is refused with 400. Sending the definition again as it stands changes
+// nothing.
+//
+// `renamed_from` names the label to rename to `name`, and the rest of the body is its definition from then on, under the
+// same rules. The objects that carry the label keep it. Refused with 404 when the project defines no label of that name,
+// and with 409 (code 2) when it defines another one named `name`.
+//
+// With `locked`, define or change a lock instead, which requires `can_define_lock` on the project, or `can_update` on the
+// lock that stands. The project's admin holds neither. It lies nowhere until it is placed.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /management/v1/projects/{id}/labels/define (the `DefineLabel` operationId).
+func (c *ClientWithResponses) DefineLabelWithResponse(ctx context.Context, id string, params *DefineLabelParams, body DefineLabelJSONRequestBody, reqEditors ...RequestEditorFn) (*DefineLabelAnswer, error) {
+	rsp, err := c.DefineLabel(ctx, id, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDefineLabelAnswer(rsp)
+}
+
 // DeleteProjectWithResponse Delete Project
 //
 // Delete an empty project, with its grants, its roles, its label definitions and its maintenance policy.
@@ -10061,6 +13580,419 @@ func (c *ClientWithResponses) GetProjectWithResponse(ctx context.Context, projec
 		return nil, err
 	}
 	return ParseGetProjectAnswer(rsp)
+}
+
+// ExpectLocksWithBodyWithResponse Expect Locks
+//
+// Name the locks the project expects, in place of those it expected, and answer which are missing.
+//
+// A name that is added and whose lock does not stand yet stops the project until it does: nobody reads or writes a row,
+// gets a credential for files or makes a table, the cleared and the estate's admin included, and no table ends. So in a
+// project that is in use, place the lock first. A lock stands when it is defined, lies settled on a namespace or a table,
+// and the project has a lock manager. Names, settings, grants and the locks themselves can be changed meanwhile.
+//
+// The project stops waiting as soon as all of them stand, or the missing names are taken off. It does not wait again when
+// a lock stops standing later.
+//
+// Requires `can_define_lock` on the project, which its lock managers hold and its admin does not, or `can_declare_locks`
+// on the estate. In a project that git declares it takes git's identity (`can_declare_projects` and `can_declare_locks`),
+// and everybody else is refused with 403.
+//
+// Refused with 400 for more than 20 names, a name given twice or one that cannot name a label; with 404 when the project
+// does not exist; and with 409 (code 14) when the project would wait while a table of it is in a chain of more than 8
+// shallow clones, or in one that leads back to itself. A request that stops before its answer is finished within a minute,
+// and until then rows may still be read.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /management/v1/projects/{project_id}/expected-locks (the `ExpectLocks` operationId).
+func (c *ClientWithResponses) ExpectLocksWithBodyWithResponse(ctx context.Context, projectId string, params *ExpectLocksParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ExpectLocksAnswer, error) {
+	rsp, err := c.ExpectLocksWithBody(ctx, projectId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseExpectLocksAnswer(rsp)
+}
+
+// ExpectLocksWithResponse Expect Locks
+//
+// Name the locks the project expects, in place of those it expected, and answer which are missing.
+//
+// A name that is added and whose lock does not stand yet stops the project until it does: nobody reads or writes a row,
+// gets a credential for files or makes a table, the cleared and the estate's admin included, and no table ends. So in a
+// project that is in use, place the lock first. A lock stands when it is defined, lies settled on a namespace or a table,
+// and the project has a lock manager. Names, settings, grants and the locks themselves can be changed meanwhile.
+//
+// The project stops waiting as soon as all of them stand, or the missing names are taken off. It does not wait again when
+// a lock stops standing later.
+//
+// Requires `can_define_lock` on the project, which its lock managers hold and its admin does not, or `can_declare_locks`
+// on the estate. In a project that git declares it takes git's identity (`can_declare_projects` and `can_declare_locks`),
+// and everybody else is refused with 403.
+//
+// Refused with 400 for more than 20 names, a name given twice or one that cannot name a label; with 404 when the project
+// does not exist; and with 409 (code 14) when the project would wait while a table of it is in a chain of more than 8
+// shallow clones, or in one that leads back to itself. A request that stops before its answer is finished within a minute,
+// and until then rows may still be read.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /management/v1/projects/{project_id}/expected-locks (the `ExpectLocks` operationId).
+func (c *ClientWithResponses) ExpectLocksWithResponse(ctx context.Context, projectId string, params *ExpectLocksParams, body ExpectLocksJSONRequestBody, reqEditors ...RequestEditorFn) (*ExpectLocksAnswer, error) {
+	rsp, err := c.ExpectLocks(ctx, projectId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseExpectLocksAnswer(rsp)
+}
+
+// RemoveLockManagerWithBodyWithResponse Remove Lock Manager
+//
+// Take a manager of the project's locks away, and answer those left.
+//
+// Requires `can_appoint_lock_manager` on the estate. Removing one who is not a manager changes nothing.
+//
+// Refused with 409 (code 14) for the last manager while a lock lies somewhere in the project: nobody could lift it then.
+// Git's identity is refused the same, and removes only whom git appointed. Offboarding a person is never refused for it.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /management/v1/projects/{project_id}/lock-managers (the `RemoveLockManager` operationId).
+func (c *ClientWithResponses) RemoveLockManagerWithBodyWithResponse(ctx context.Context, projectId string, params *RemoveLockManagerParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RemoveLockManagerAnswer, error) {
+	rsp, err := c.RemoveLockManagerWithBody(ctx, projectId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRemoveLockManagerAnswer(rsp)
+}
+
+// RemoveLockManagerWithResponse Remove Lock Manager
+//
+// Take a manager of the project's locks away, and answer those left.
+//
+// Requires `can_appoint_lock_manager` on the estate. Removing one who is not a manager changes nothing.
+//
+// Refused with 409 (code 14) for the last manager while a lock lies somewhere in the project: nobody could lift it then.
+// Git's identity is refused the same, and removes only whom git appointed. Offboarding a person is never refused for it.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /management/v1/projects/{project_id}/lock-managers (the `RemoveLockManager` operationId).
+func (c *ClientWithResponses) RemoveLockManagerWithResponse(ctx context.Context, projectId string, params *RemoveLockManagerParams, body RemoveLockManagerJSONRequestBody, reqEditors ...RequestEditorFn) (*RemoveLockManagerAnswer, error) {
+	rsp, err := c.RemoveLockManager(ctx, projectId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRemoveLockManagerAnswer(rsp)
+}
+
+// ListLockManagersWithResponse List Lock Managers
+//
+// Who places and lifts the project's locks and decides whom they let in.
+//
+// Open to the project's lock managers (`can_define_lock`), to whoever may appoint them (`can_appoint_lock_manager` on the
+// estate) and to the identity that applies git's declaration. An empty list beside a lock that lies somewhere means that
+// nobody can change that lock until the estate's admin appoints a manager.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /management/v1/projects/{project_id}/lock-managers (the `ListLockManagers` operationId).
+func (c *ClientWithResponses) ListLockManagersWithResponse(ctx context.Context, projectId string, params *ListLockManagersParams, reqEditors ...RequestEditorFn) (*ListLockManagersAnswer, error) {
+	rsp, err := c.ListLockManagers(ctx, projectId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListLockManagersAnswer(rsp)
+}
+
+// AppointLockManagerWithBodyWithResponse Appoint Lock Manager
+//
+// Appoint a manager of the project's locks, and answer all of them.
+//
+// Requires `can_appoint_lock_manager` on the estate, which the estate's admin holds and a project's admin does not. A
+// manager is a person or an account, never a role. Appointing one again changes nothing. Each appointment that git does not
+// declare raises an alarm, since whoever appoints can appoint themselves.
+//
+// Refused with 404 when the project does not exist, and with 409 (code 14) for a principal that was offboarded or is being
+// removed.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /management/v1/projects/{project_id}/lock-managers (the `AppointLockManager` operationId).
+func (c *ClientWithResponses) AppointLockManagerWithBodyWithResponse(ctx context.Context, projectId string, params *AppointLockManagerParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AppointLockManagerAnswer, error) {
+	rsp, err := c.AppointLockManagerWithBody(ctx, projectId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAppointLockManagerAnswer(rsp)
+}
+
+// AppointLockManagerWithResponse Appoint Lock Manager
+//
+// Appoint a manager of the project's locks, and answer all of them.
+//
+// Requires `can_appoint_lock_manager` on the estate, which the estate's admin holds and a project's admin does not. A
+// manager is a person or an account, never a role. Appointing one again changes nothing. Each appointment that git does not
+// declare raises an alarm, since whoever appoints can appoint themselves.
+//
+// Refused with 404 when the project does not exist, and with 409 (code 14) for a principal that was offboarded or is being
+// removed.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /management/v1/projects/{project_id}/lock-managers (the `AppointLockManager` operationId).
+func (c *ClientWithResponses) AppointLockManagerWithResponse(ctx context.Context, projectId string, params *AppointLockManagerParams, body AppointLockManagerJSONRequestBody, reqEditors ...RequestEditorFn) (*AppointLockManagerAnswer, error) {
+	rsp, err := c.AppointLockManager(ctx, projectId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAppointLockManagerAnswer(rsp)
+}
+
+// DescribeLockWithResponse Describe Lock
+//
+// Where the lock lies, whom it lets in, and the accounts it names for upkeep.
+//
+// Requires `can_read_clearances` on the lock, which the project's lock managers hold; open to the identity that applies
+// git's declaration too. A lock manager who finds no such lock is answered 404, and anyone else 403 either way.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /management/v1/projects/{project_id}/locks/{name} (the `DescribeLock` operationId).
+func (c *ClientWithResponses) DescribeLockWithResponse(ctx context.Context, projectId string, name string, params *DescribeLockParams, reqEditors ...RequestEditorFn) (*DescribeLockAnswer, error) {
+	rsp, err := c.DescribeLock(ctx, projectId, name, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDescribeLockAnswer(rsp)
+}
+
+// RemoveLockHolderWithBodyWithResponse Remove Lock Holder
+//
+// Take a clearance back, or name an account for upkeep no longer, and answer the lock.
+//
+// Requires `can_clear` or `can_name_upkeep` on the lock. The lock refuses the principal's next request. A credential for
+// the files that an upkeep account already holds works until it expires. Removing somebody the lock does not name changes
+// nothing.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /management/v1/projects/{project_id}/locks/{name}/holders (the `RemoveLockHolder` operationId).
+func (c *ClientWithResponses) RemoveLockHolderWithBodyWithResponse(ctx context.Context, projectId string, name string, params *RemoveLockHolderParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RemoveLockHolderAnswer, error) {
+	rsp, err := c.RemoveLockHolderWithBody(ctx, projectId, name, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRemoveLockHolderAnswer(rsp)
+}
+
+// RemoveLockHolderWithResponse Remove Lock Holder
+//
+// Take a clearance back, or name an account for upkeep no longer, and answer the lock.
+//
+// Requires `can_clear` or `can_name_upkeep` on the lock. The lock refuses the principal's next request. A credential for
+// the files that an upkeep account already holds works until it expires. Removing somebody the lock does not name changes
+// nothing.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /management/v1/projects/{project_id}/locks/{name}/holders (the `RemoveLockHolder` operationId).
+func (c *ClientWithResponses) RemoveLockHolderWithResponse(ctx context.Context, projectId string, name string, params *RemoveLockHolderParams, body RemoveLockHolderJSONRequestBody, reqEditors ...RequestEditorFn) (*RemoveLockHolderAnswer, error) {
+	rsp, err := c.RemoveLockHolder(ctx, projectId, name, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRemoveLockHolderAnswer(rsp)
+}
+
+// AddLockHolderWithBodyWithResponse Add Lock Holder
+//
+// Let a principal past the lock, or name a machine account for the upkeep of the files, and answer the lock.
+//
+// Requires `can_clear` or `can_name_upkeep` on the lock. A clearance gives no right of its own: whoever holds one still
+// needs a grant. Naming somebody again with another `ends_at` moves the end.
+//
+// Refused with 400 for a role, for an `ends_at` gone by or more than 270 years off, and for a person or an `ends_at` under
+// `upkeep`; and with 409 (code 14) for a principal that was offboarded or is being removed.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /management/v1/projects/{project_id}/locks/{name}/holders (the `AddLockHolder` operationId).
+func (c *ClientWithResponses) AddLockHolderWithBodyWithResponse(ctx context.Context, projectId string, name string, params *AddLockHolderParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*AddLockHolderAnswer, error) {
+	rsp, err := c.AddLockHolderWithBody(ctx, projectId, name, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAddLockHolderAnswer(rsp)
+}
+
+// AddLockHolderWithResponse Add Lock Holder
+//
+// Let a principal past the lock, or name a machine account for the upkeep of the files, and answer the lock.
+//
+// Requires `can_clear` or `can_name_upkeep` on the lock. A clearance gives no right of its own: whoever holds one still
+// needs a grant. Naming somebody again with another `ends_at` moves the end.
+//
+// Refused with 400 for a role, for an `ends_at` gone by or more than 270 years off, and for a person or an `ends_at` under
+// `upkeep`; and with 409 (code 14) for a principal that was offboarded or is being removed.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /management/v1/projects/{project_id}/locks/{name}/holders (the `AddLockHolder` operationId).
+func (c *ClientWithResponses) AddLockHolderWithResponse(ctx context.Context, projectId string, name string, params *AddLockHolderParams, body AddLockHolderJSONRequestBody, reqEditors ...RequestEditorFn) (*AddLockHolderAnswer, error) {
+	rsp, err := c.AddLockHolder(ctx, projectId, name, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseAddLockHolderAnswer(rsp)
+}
+
+// LiftLockWithBodyWithResponse Lift Lock
+//
+// Lift the lock from a namespace, a table or files that a locked table left, and answer the lock.
+//
+// Requires `can_lift` on the lock. Name the place by its `kind`, `id` and `trashed` as `GET` shows them. Its bucket may be
+// gone. `trashed` lifts the lock from every table of that name in the trash, and without it none of them is reached.
+// Lifting the lock from where it does not lie changes nothing, so a request can be repeated. Files it is lifted from may be
+// registered again by whoever may register a table there, and the new table is then not under the lock.
+//
+// Refused with 400 for a namespace or files with `trashed`, with 403 for a place that git declares, which its identity alone lifts,
+// and with 409 (code 14) while the table, or a table into or out of the namespace, is being moved. The lock then holds until
+// the move is over, and the catalog lifts it.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /management/v1/projects/{project_id}/locks/{name}/places (the `LiftLock` operationId).
+func (c *ClientWithResponses) LiftLockWithBodyWithResponse(ctx context.Context, projectId string, name string, params *LiftLockParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*LiftLockAnswer, error) {
+	rsp, err := c.LiftLockWithBody(ctx, projectId, name, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseLiftLockAnswer(rsp)
+}
+
+// LiftLockWithResponse Lift Lock
+//
+// Lift the lock from a namespace, a table or files that a locked table left, and answer the lock.
+//
+// Requires `can_lift` on the lock. Name the place by its `kind`, `id` and `trashed` as `GET` shows them. Its bucket may be
+// gone. `trashed` lifts the lock from every table of that name in the trash, and without it none of them is reached.
+// Lifting the lock from where it does not lie changes nothing, so a request can be repeated. Files it is lifted from may be
+// registered again by whoever may register a table there, and the new table is then not under the lock.
+//
+// Refused with 400 for a namespace or files with `trashed`, with 403 for a place that git declares, which its identity alone lifts,
+// and with 409 (code 14) while the table, or a table into or out of the namespace, is being moved. The lock then holds until
+// the move is over, and the catalog lifts it.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /management/v1/projects/{project_id}/locks/{name}/places (the `LiftLock` operationId).
+func (c *ClientWithResponses) LiftLockWithResponse(ctx context.Context, projectId string, name string, params *LiftLockParams, body LiftLockJSONRequestBody, reqEditors ...RequestEditorFn) (*LiftLockAnswer, error) {
+	rsp, err := c.LiftLock(ctx, projectId, name, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseLiftLockAnswer(rsp)
+}
+
+// PlaceLockWithBodyWithResponse Place Lock
+//
+// Lock a namespace with everything beneath it, or a table, and answer the lock.
+//
+// Requires `can_place` on the lock. From the answer on, whoever the lock does not let in is refused there, whatever
+// grants they hold. A request that stops before its answer is finished within a minute. Placing a lock where it lies
+// changes nothing.
+//
+// The identity that applies git's declaration may name a namespace that is not there yet, if its warehouse is. The namespace
+// is under the lock once it is made, and `exists` says of each namespace whether it is there.
+//
+// Refused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)
+// while the lock is being lifted from there, while the table's registration is unfinished, when the project has no lock
+// manager, who alone could lift it, or when a table of the project is in a chain of more than 8 shallow clones, or in one
+// that leads back to itself, where a lock could miss a clone. Refused with 409 too while the table, or a table into or out of
+// the namespace, is being moved. The lock then holds all the same, and the catalog finishes the request after the move.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /management/v1/projects/{project_id}/locks/{name}/places (the `PlaceLock` operationId).
+func (c *ClientWithResponses) PlaceLockWithBodyWithResponse(ctx context.Context, projectId string, name string, params *PlaceLockParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PlaceLockAnswer, error) {
+	rsp, err := c.PlaceLockWithBody(ctx, projectId, name, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePlaceLockAnswer(rsp)
+}
+
+// PlaceLockWithResponse Place Lock
+//
+// Lock a namespace with everything beneath it, or a table, and answer the lock.
+//
+// Requires `can_place` on the lock. From the answer on, whoever the lock does not let in is refused there, whatever
+// grants they hold. A request that stops before its answer is finished within a minute. Placing a lock where it lies
+// changes nothing.
+//
+// The identity that applies git's declaration may name a namespace that is not there yet, if its warehouse is. The namespace
+// is under the lock once it is made, and `exists` says of each namespace whether it is there.
+//
+// Refused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)
+// while the lock is being lifted from there, while the table's registration is unfinished, when the project has no lock
+// manager, who alone could lift it, or when a table of the project is in a chain of more than 8 shallow clones, or in one
+// that leads back to itself, where a lock could miss a clone. Refused with 409 too while the table, or a table into or out of
+// the namespace, is being moved. The lock then holds all the same, and the catalog finishes the request after the move.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /management/v1/projects/{project_id}/locks/{name}/places (the `PlaceLock` operationId).
+func (c *ClientWithResponses) PlaceLockWithResponse(ctx context.Context, projectId string, name string, params *PlaceLockParams, body PlaceLockJSONRequestBody, reqEditors ...RequestEditorFn) (*PlaceLockAnswer, error) {
+	rsp, err := c.PlaceLock(ctx, projectId, name, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePlaceLockAnswer(rsp)
+}
+
+// ReleaseLockWithBodyWithResponse Release Lock
+//
+// Stop managing a lock from git, lifting nothing and removing nobody, and answer the lock.
+//
+// The lock, its places, whom it lets in and its upkeep accounts can then be changed at the lock endpoints, and so can the
+// named managers of the project. Any other manager stays git's. What is not finished is finished as it was asked for.
+// Whatever git does not declare stays as it is, so a request can be repeated.
+//
+// Requires `can_declare_locks` on the estate. Refused with 404 when the project has no such lock, and with 409 (code 14)
+// while a named manager is still being appointed, which takes a minute at most.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /management/v1/projects/{project_id}/locks/{name}/release (the `ReleaseLock` operationId).
+func (c *ClientWithResponses) ReleaseLockWithBodyWithResponse(ctx context.Context, projectId string, name string, params *ReleaseLockParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReleaseLockAnswer, error) {
+	rsp, err := c.ReleaseLockWithBody(ctx, projectId, name, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReleaseLockAnswer(rsp)
+}
+
+// ReleaseLockWithResponse Release Lock
+//
+// Stop managing a lock from git, lifting nothing and removing nobody, and answer the lock.
+//
+// The lock, its places, whom it lets in and its upkeep accounts can then be changed at the lock endpoints, and so can the
+// named managers of the project. Any other manager stays git's. What is not finished is finished as it was asked for.
+// Whatever git does not declare stays as it is, so a request can be repeated.
+//
+// Requires `can_declare_locks` on the estate. Refused with 404 when the project has no such lock, and with 409 (code 14)
+// while a named manager is still being appointed, which takes a minute at most.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /management/v1/projects/{project_id}/locks/{name}/release (the `ReleaseLock` operationId).
+func (c *ClientWithResponses) ReleaseLockWithResponse(ctx context.Context, projectId string, name string, params *ReleaseLockParams, body ReleaseLockJSONRequestBody, reqEditors ...RequestEditorFn) (*ReleaseLockAnswer, error) {
+	rsp, err := c.ReleaseLock(ctx, projectId, name, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReleaseLockAnswer(rsp)
 }
 
 // RevokeMemberWithBodyWithResponse Revoke Member
@@ -11468,6 +15400,66 @@ func ParseRevokeProjectAccessAnswer(rsp *http.Response) (*RevokeProjectAccessAns
 	return response, nil
 }
 
+// ParseDefineLabelAnswer parses an HTTP response from a DefineLabelWithResponse call
+func ParseDefineLabelAnswer(rsp *http.Response) (*DefineLabelAnswer, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DefineLabelAnswer{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest LabelDefinition
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 503:
+		var headers DefineLabelAnswer503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
 // ParseDeleteProjectAnswer parses an HTTP response from a DeleteProjectWithResponse call
 func ParseDeleteProjectAnswer(rsp *http.Response) (*DeleteProjectAnswer, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -11575,6 +15567,606 @@ func ParseGetProjectAnswer(rsp *http.Response) (*GetProjectAnswer, error) {
 	switch {
 	case rsp.StatusCode == 503:
 		var headers GetProjectAnswer503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseExpectLocksAnswer parses an HTTP response from a ExpectLocksWithResponse call
+func ParseExpectLocksAnswer(rsp *http.Response) (*ExpectLocksAnswer, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ExpectLocksAnswer{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ExpectedLocks
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 503:
+		var headers ExpectLocksAnswer503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseRemoveLockManagerAnswer parses an HTTP response from a RemoveLockManagerWithResponse call
+func ParseRemoveLockManagerAnswer(rsp *http.Response) (*RemoveLockManagerAnswer, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RemoveLockManagerAnswer{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest LockManagers
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 503:
+		var headers RemoveLockManagerAnswer503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseListLockManagersAnswer parses an HTTP response from a ListLockManagersWithResponse call
+func ParseListLockManagersAnswer(rsp *http.Response) (*ListLockManagersAnswer, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListLockManagersAnswer{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest LockManagers
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 503:
+		var headers ListLockManagersAnswer503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseAppointLockManagerAnswer parses an HTTP response from a AppointLockManagerWithResponse call
+func ParseAppointLockManagerAnswer(rsp *http.Response) (*AppointLockManagerAnswer, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AppointLockManagerAnswer{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest LockManagers
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 503:
+		var headers AppointLockManagerAnswer503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseDescribeLockAnswer parses an HTTP response from a DescribeLockWithResponse call
+func ParseDescribeLockAnswer(rsp *http.Response) (*DescribeLockAnswer, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DescribeLockAnswer{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Lock
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 503:
+		var headers DescribeLockAnswer503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseRemoveLockHolderAnswer parses an HTTP response from a RemoveLockHolderWithResponse call
+func ParseRemoveLockHolderAnswer(rsp *http.Response) (*RemoveLockHolderAnswer, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RemoveLockHolderAnswer{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Lock
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 503:
+		var headers RemoveLockHolderAnswer503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseAddLockHolderAnswer parses an HTTP response from a AddLockHolderWithResponse call
+func ParseAddLockHolderAnswer(rsp *http.Response) (*AddLockHolderAnswer, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &AddLockHolderAnswer{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Lock
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 503:
+		var headers AddLockHolderAnswer503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseLiftLockAnswer parses an HTTP response from a LiftLockWithResponse call
+func ParseLiftLockAnswer(rsp *http.Response) (*LiftLockAnswer, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &LiftLockAnswer{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Lock
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 503:
+		var headers LiftLockAnswer503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParsePlaceLockAnswer parses an HTTP response from a PlaceLockWithResponse call
+func ParsePlaceLockAnswer(rsp *http.Response) (*PlaceLockAnswer, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PlaceLockAnswer{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Lock
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 503:
+		var headers PlaceLockAnswer503Headers
+		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
+			var value int
+			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			}
+			headers.RetryAfter = &value
+		}
+		response.Headers503 = &headers
+	}
+
+	return response, nil
+}
+
+// ParseReleaseLockAnswer parses an HTTP response from a ReleaseLockWithResponse call
+func ParseReleaseLockAnswer(rsp *http.Response) (*ReleaseLockAnswer, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReleaseLockAnswer{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Lock
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSON503 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest ProblemDetails
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	switch {
+	case rsp.StatusCode == 503:
+		var headers ReleaseLockAnswer503Headers
 		if values := rsp.Header.Values("Retry-After"); len(values) > 0 {
 			var value int
 			if err := runtime.BindStyledParameterWithOptions("simple", "Retry-After", values[0], &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "integer", Format: ""}); err != nil {

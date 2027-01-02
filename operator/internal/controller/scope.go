@@ -3,6 +3,7 @@ package controller
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -22,10 +23,18 @@ var errBadPattern = errors.New("an id pattern is an exact id or a prefix ending 
 // Validate refuses a list entry that is empty or carries `*` anywhere but at its end.
 func (s Scope) Validate() error {
 	for namespace, declarable := range s {
-		for _, pattern := range append(append([]string{}, declarable.Projects...), declarable.Warehouses...) {
-			if pattern == "" || strings.Contains(strings.TrimSuffix(pattern, "*"), "*") {
-				return fmt.Errorf("%w: %q of namespace %s", errBadPattern, pattern, namespace)
-			}
+		if err := validPatterns(namespace, slices.Concat(declarable.Projects, declarable.Warehouses)); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func validPatterns(namespace string, patterns []string) error {
+	for _, pattern := range patterns {
+		if pattern == "" || strings.Contains(strings.TrimSuffix(pattern, "*"), "*") {
+			return fmt.Errorf("%w: %q of namespace %s", errBadPattern, pattern, namespace)
 		}
 	}
 
@@ -52,8 +61,33 @@ func matches(patterns []string, id string) bool {
 	return false
 }
 
-// outOfScope is the message a resource reports whose namespace may not declare object.
-func outOfScope(namespace, object string) string {
-	return fmt.Sprintf("namespace %s is not allowed to declare %s (the operator's watchNamespaces list); this resource changes nothing",
-		namespace, object)
+// The chart values that list which namespaces may declare a kind.
+const (
+	watchList = "watchNamespaces"
+	lockList  = "lockNamespaces"
+)
+
+// outOfScope is the message a resource reports whose namespace may not declare object, by the chart value listedIn.
+func outOfScope(namespace, object, listedIn string) string {
+	return fmt.Sprintf("namespace %s is not allowed to declare %s (the operator's %s list); this resource changes nothing",
+		namespace, object, listedIn)
+}
+
+// LockScope is the project ids each namespace may declare locks of, by the patterns of Declarable. A namespace it does not
+// name may declare none, the operator's own among them: whoever may write there could let themselves past a lock.
+type LockScope map[string][]string
+
+// Validate refuses what Scope.Validate does.
+func (s LockScope) Validate() error {
+	for namespace, projects := range s {
+		if err := validPatterns(namespace, projects); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (s LockScope) allows(namespace, project string) bool {
+	return matches(s[namespace], project)
 }

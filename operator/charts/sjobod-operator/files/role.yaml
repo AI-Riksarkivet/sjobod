@@ -27,6 +27,7 @@ rules:
   - sjobod.dev
   resources:
   - lakehousegrants
+  - lakehouselocks
   - lakehouseprojects
   - lakehouseroles
   - lakehousewarehouses
@@ -40,6 +41,7 @@ rules:
   - sjobod.dev
   resources:
   - lakehousegrants/finalizers
+  - lakehouselocks/finalizers
   - lakehouseprojects/finalizers
   - lakehouseroles/finalizers
   - lakehousewarehouses/finalizers
@@ -49,6 +51,7 @@ rules:
   - sjobod.dev
   resources:
   - lakehousegrants/status
+  - lakehouselocks/status
   - lakehouseprojects/status
   - lakehouseroles/status
   - lakehousewarehouses/status

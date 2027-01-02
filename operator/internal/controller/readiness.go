@@ -52,9 +52,10 @@ func observeReadiness(ctx context.Context, reader client.Reader, observer metric
 		warehouses sjobodv1alpha1.LakehouseWarehouseList
 		roles      sjobodv1alpha1.LakehouseRoleList
 		grants     sjobodv1alpha1.LakehouseGrantList
+		locks      sjobodv1alpha1.LakehouseLockList
 	)
 
-	for _, listed := range []client.ObjectList{&projects, &warehouses, &roles, &grants} {
+	for _, listed := range []client.ObjectList{&projects, &warehouses, &roles, &grants, &locks} {
 		if err := reader.List(ctx, listed); err != nil {
 			return fmt.Errorf("counting the resources by readiness: %w", err)
 		}
@@ -65,6 +66,7 @@ func observeReadiness(ctx context.Context, reader client.Reader, observer metric
 		"LakehouseWarehouse": objects(warehouses.Items),
 		"LakehouseRole":      objects(roles.Items),
 		"LakehouseGrant":     objects(grants.Items),
+		"LakehouseLock":      objects(locks.Items),
 	} {
 		count := map[bool]int64{}
 
