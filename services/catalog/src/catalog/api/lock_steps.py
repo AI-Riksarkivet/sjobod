@@ -183,7 +183,7 @@ async def lay_on_arrival(client: OpenFgaClient, database: Database, *, segments:
             return []
     async with database.writing() as session, waiting_at_most(session, what="the lock's place"):
         places = await locks.hold_places_at(session, segments)
-        switches = [each for row in places for each in locks.switch_tuples(row.project, row.definition)]
+        switches = [each for row in places for each in locks.switch_tuples(row.of.project, row.of.definition)]
         edges = [each for row in places for each in locks.edges(row, namespaces=[uuid])]
         await fga_writes.write_in_turn(client, [*switches, *edges], actor=by, origin=_ORIGIN)  # noqa: TID251
     return edges
@@ -258,8 +258,10 @@ async def _hold_the_project_of(session: AsyncSession, lock: str) -> None:
             await locks.hold_project(session, project)
 
 
-async def settle_place(wiring: Settling, resolver: Resolver, row_id: uuid.UUID) -> PlaceState | None:
+async def settle_place(wiring: Settling, resolver: Resolver | None, row_id: uuid.UUID) -> PlaceState | None:
     """Take the step the place's row owes. Answers the state it has then, or `None` where the row is gone.
+
+    Without a `resolver` no standing namespace is looked for: only for a table, or a name whose namespace the caller ended.
 
     Raises:
         ServiceUnavailableError: OpenFGA, the database or the store did not answer. The step stays owed.
@@ -278,7 +280,7 @@ async def settle_place(wiring: Settling, resolver: Resolver, row_id: uuid.UUID) 
         if row is None or row.state == "locked":
             return None if row is None else row.state
         placed = row.state == "locking"
-        by, lock = row.changed_by, locks.lock_object(row.definition)
+        by, lock = row.changed_by, locks.lock_object(row.of.definition)
         lying = await locks.at_row(session, row.id)
         if row.namespace is not None:
             leads_to += await _not_standing(session, row.namespace)
@@ -286,7 +288,7 @@ async def settle_place(wiring: Settling, resolver: Resolver, row_id: uuid.UUID) 
         moving = await _moved_past(session, row)
         if placed:
             # The switch goes with the first edges: an edge to a lock without it refuses nobody.
-            tuples = [*locks.switch_tuples(row.project, row.definition), *edges]
+            tuples = [*locks.switch_tuples(row.of.project, row.of.definition), *edges]
             await fga_writes.write_in_turn(wiring.client, tuples, actor=by, origin=_ORIGIN)  # noqa: TID251
         if moving is not None:
             raise ConcurrentModificationError(f"table {moving} is being moved past the lock on {lying.place}; retry when it has been")
@@ -320,7 +322,7 @@ async def settle_place(wiring: Settling, resolver: Resolver, row_id: uuid.UUID) 
     return "locked" if placed else None
 
 
-async def _found_at(wiring: Settling, resolver: Resolver, row_id: uuid.UUID) -> tuple[str, list[str]] | None:
+async def _found_at(wiring: Settling, resolver: Resolver | None, row_id: uuid.UUID) -> tuple[str, list[str]] | None:
     """The place's warehouse, and the uuids of the namespaces that have its name, had it or may come to. `None` where the row is gone."""
     async with wiring.database.reading() as session:
         row = (await session.exec(select(LockPlaceRow).where(col(LockPlaceRow.id) == row_id))).first()
@@ -330,6 +332,8 @@ async def _found_at(wiring: Settling, resolver: Resolver, row_id: uuid.UUID) -> 
         if namespace is None:
             return warehouse, []
         not_standing = await _not_standing(session, namespace)
+    if resolver is None:
+        return warehouse, not_standing
     # Outside the transaction, because it asks the store. So the trash is read on both sides of it: a drop marks the
     # namespace before it detaches it, and an undrop attaches it before it clears the mark, so one of the three finds it.
     # A create is finished only once its namespace stands, so the creates are read before the store.

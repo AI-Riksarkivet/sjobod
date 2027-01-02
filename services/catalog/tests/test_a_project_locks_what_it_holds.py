@@ -416,6 +416,22 @@ def test_a_lock_is_lifted_by_the_name_it_shows_when_the_table_or_the_bucket_is_g
     assert _send(catalog, "root", "DELETE", "/management/v1/warehouses/wh-acme?cascade=true").status_code == 200
 
 
+@pytest.mark.parametrize(("kind", "name"), [pytest.param("table", ORDERS, id="table"), pytest.param("namespace", SALES, id="namespace")])
+def test_what_is_undropped_once_its_lock_was_lifted_and_deleted_is_open(estate: Administered, kind: str, name: str) -> None:
+    catalog, _ = estate
+    door = _locked(catalog, kind, name)
+    _clear_root(catalog, door)
+    catalog.ok(f"/v1/{kind}/{name}/drop", "root", json={"behavior": "Cascade"} if kind == "namespace" else {})
+    place = {"kind": kind, "id": name, "trashed": kind == "table"}
+    assert _send(catalog, "maud", "DELETE", f"{door}/places", place).status_code == 200
+    assert _send(catalog, "maud", "POST", f"{LOCKS}/labels/pii/delete").status_code == 200
+
+    catalog.ok(f"/management/v1/{kind}/{name}/undrop", "root")
+    assert (_lies(catalog), _reads(catalog, "rita")) == ([], True)
+    assert [tup for tup in catalog.store.tuples() if "lock:" in tup[0] + tup[2]] == []
+    assert _repair(estate) == {}
+
+
 def test_a_step_that_always_fails_keeps_no_other_waiting(estate: Administered, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch) -> None:
     catalog, _ = estate
     holders = f"{_locked(catalog)}/holders"

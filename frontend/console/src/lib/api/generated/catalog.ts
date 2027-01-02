@@ -1906,6 +1906,11 @@ export interface paths {
          *     Delete each with `DELETE /management/v1/warehouses/{id}` first; there is no option that deletes them together with the
          *     project.
          *
+         *     While a lock of the project lies on a table of another project, or on files that a locked table left, the delete also
+         *     requires `can_release_place` on the project. Anyone else is refused with 409, and `holds` names the locks. The delete
+         *     takes the locks off the tables. The files stay locked: registering them takes a lock manager of the project they are
+         *     registered in, and the new table is then under no lock.
+         *
          *     If the delete fails part-way, send it again to finish it. Until then the project answers 404 everywhere else, and only
          *     the caller who started the delete, a remaining admin or a caller with `can_finish_project_delete` on the estate can
          *     finish it. A second delete while one runs is refused with 409; retry it later. A repeat with the same
@@ -3758,6 +3763,11 @@ export interface paths {
          *     A table that the catalog records and the bucket no longer lists, as when the bucket was deleted and made again, is
          *     removed the same way with `cascade=true`. Without it the delete is refused with 409, and `holds` names the table, or
          *     only the namespaces that the bucket does list when there are any.
+         *
+         *     While a lock lies in the warehouse, or on files that a locked table left in its bucket, the delete also requires
+         *     `can_release_place` on the warehouse, which the lock managers of its project hold. Anyone else is refused with 409, and
+         *     `holds` names the locks. The delete takes the locks off the namespaces, and the files of the locked tables stay locked
+         *     for as long as the bucket is kept: only a lock manager can register them again.
          *
          *     Send an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with
          *     the first response. The key is refused with 400 for any other request, and with 409 when it is not known whether the

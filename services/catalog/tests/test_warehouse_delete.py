@@ -135,6 +135,7 @@ def _delete(
                 request=request,
                 announcer=unfiled(NoControl()),
                 uuids=NO_OBJECT_UUIDS,
+                control=NoControl(),
                 cascade=cascade,
                 purge_bucket=purge_bucket,
                 force=force,

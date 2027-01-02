@@ -31,7 +31,7 @@ from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.records.governed_objects import GovernedObjectRow, hold_standing
 
 
-__all__ = ["end_table_row", "hand_on", "revoke_relations"]
+__all__ = ["end_table_row", "hand_on", "keep_its_locks", "revoke_relations", "still_in"]
 
 _THE_CLONES: Final = "the clones of the table"
 
@@ -52,6 +52,24 @@ async def end_table_row(session: AsyncSession, table_uuid: str, *, files_stay: b
         await locked_locations.remember(session, table_uuid)
     await session.exec(delete(GovernedObjectRow).where(col(GovernedObjectRow.object_uuid) == uuid.UUID(table_uuid)))
     return True
+
+
+async def keep_its_locks(session: AsyncSession, table_uuid: str) -> None:
+    """Keep the locks of a table that ends later on its clones and its files, before those above it are lifted.
+
+    Raises:
+        ConcurrentModificationError: As `hand_on`.
+    """
+    if await hand_on(session, table_uuid):
+        await locked_locations.remember(session, table_uuid)
+
+
+async def still_in(session: AsyncSession, warehouse: str) -> list[str]:
+    """The uuids of the tables with a row whose name is, or was when they were dropped, in the warehouse."""
+    name = func.coalesce(col(GovernedObjectRow.name), col(GovernedObjectRow.dropped_as))
+    in_it = (col(GovernedObjectRow.kind) == "table", func.split_part(name, CATALOG_DELIMITER, 1) == warehouse)
+    found = await session.exec(select(GovernedObjectRow.object_uuid).where(*in_it).order_by(col(GovernedObjectRow.object_uuid)))
+    return [str(table_uuid) for table_uuid in found.all()]
 
 
 async def hand_on(session: AsyncSession, table_uuid: str, *, owed: ColumnElement[bool] | None = None) -> bool:
@@ -160,5 +178,5 @@ async def _lay(client: OpenFgaClient, database: Database, clones: Collection[str
             # Also where the clone is ending, since a deregister that fails is withdrawn.
             if not await hold_standing(session, clone):
                 continue
-            tuples = [tup for row in rows for tup in (*locks.switch_tuples(row.project, row.definition), *locks.edges(row, namespaces=()))]
+            tuples = [tup for row in rows for tup in (*locks.switch_tuples(row.of.project, row.of.definition), *locks.edges(row, namespaces=()))]
             await fga_writes.write_in_turn(client, tuples, actor=locks.THE_CLOCK, origin="lock")  # noqa: TID251

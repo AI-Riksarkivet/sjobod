@@ -7,6 +7,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Final, Literal
 
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import (
     BigInteger,
     Boolean,
@@ -353,14 +354,24 @@ type HolderRole = Literal["manager", "cleared", "upkeep"]
 type HolderState = Literal["adding", "held", "removing"]
 
 
+class LockOfAPlace(BaseModel):
+    """Which lock lies at a place."""
+
+    model_config = ConfigDict(frozen=True)
+
+    project: str
+    definition: uuid.UUID
+
+
 class LockPlaceRow(SQLModel, table=True):
-    """One place a lock lies: a namespace by its name, a table by its uuid, or the files a locked table left, by their path."""
+    """One place a lock lies: a namespace by its name, a table by its uuid, or the files a locked table left, by their path.
+
+    Files outlast the lock's project, whose end leaves them here with no `definition` and no `project`.
+    """
 
     __tablename__ = "lock_places"
     __table_args__ = (
         _of_a_definition("lock_places_definition"),
-        # Not the project's own warehouse: a lock follows a clone into another project when the table it read ends.
-        ForeignKeyConstraint(["warehouse"], [f"{SCHEMA}.warehouses.id"], name="lock_places_warehouse"),
         UniqueConstraint("definition", "namespace", name="lock_places_namespace_once"),
         UniqueConstraint("definition", "table_uuid", name="lock_places_table_once"),
         # The location first, so that its index also serves a registration, which asks by location alone.
@@ -372,9 +383,10 @@ class LockPlaceRow(SQLModel, table=True):
     )
 
     id: uuid.UUID = Field(sa_column=Column(Uuid, primary_key=True))
-    definition: uuid.UUID = Field(sa_column=Column(Uuid, nullable=False))
-    project: str = Field(sa_column=Column(Text(collation="C"), nullable=False))
+    definition: uuid.UUID | None = Field(default=None, sa_column=Column(Uuid, nullable=True))
+    project: str | None = Field(default=None, sa_column=Column(Text(collation="C"), nullable=True))
     locked: bool = Field(default=True, sa_column=Column(Boolean, nullable=False, server_default=true()))
+    #: For files the one they were in, which may be gone. Not the lock's project's own: a lock follows a clone into another.
     warehouse: str = Field(sa_column=Column(Text(collation="C"), nullable=False))
     #: The canonical name, its warehouse first.
     namespace: str | None = Field(default=None, sa_column=Column(Text(collation="C"), nullable=True))
@@ -388,6 +400,15 @@ class LockPlaceRow(SQLModel, table=True):
     changed_by: str = Field(sa_column=Column(Text, nullable=False))
     changed_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=False, server_default=text("clock_timestamp()")))
     managed_by: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+
+    @property
+    def of(self) -> LockOfAPlace:
+        """The lock. Only files can be without one, so ask it of nothing else unless the row was found by its lock.
+
+        Raises:
+            ValidationError: The lock went with its project.
+        """
+        return LockOfAPlace.model_validate(self, from_attributes=True)
 
 
 class LockHolderRow(SQLModel, table=True):

@@ -31,6 +31,7 @@ from catalog.api import events_relay, lock_repair, lock_steps, owed_steps
 from catalog.api.authz import object_grants
 from catalog.api.dependencies import app_wire
 from catalog.api.ticks import Tick
+from catalog.api.v1.endpoints import projects
 from catalog.core.config import get_settings
 from catalog.services import ended_sources, locks, object_endings, row_locks, source_edges, table_rows
 from catalog.services.request_lease import LEASE
@@ -694,19 +695,52 @@ def test_a_clone_keeps_the_lock_of_a_table_that_ends_before_its_record_is_writte
     assert not lab.reads("one")
 
 
-def test_a_project_whose_lock_lies_on_a_clone_in_another_one_is_kept(lab: _Lab, catalog_database: PostgresDatabase) -> None:
+@pytest.mark.parametrize(
+    "stopped_after",
+    [
+        pytest.param(None, id="in-one-request"),
+        pytest.param((lock_steps, "settle_place"), id="stopped-while-it-lifts"),
+        pytest.param((projects, "_revoke_its_tuples"), id="stopped-once-it-revoked"),
+    ],
+)
+def test_a_project_whose_lock_lies_in_another_one_is_deleted_by_its_lock_manager_alone_and_opens_no_files(
+    lab: _Lab, catalog_database: PostgresDatabase, stopped_after: tuple[ModuleType, str] | None
+) -> None:
     _raw_orders_cloned(lab, OTHER, {"kind": "table", "id": f"{RAW}$orders"})
+    assert lab.send("maud", "PUT", f"{LOCKS}/locks/pii/holders", {"role": "cleared", "principal": "dex~root"}).status_code == 200
+    lab.clone("orders", "left", at=OTHER)
     assert _ENDS["deregistered"](lab, catalog_database)().status_code == 200
-    [files] = [where for kind, where in _lying(lab) if kind == "location"]
-    assert lab.send("maud", "DELETE", f"{LOCKS}/locks/pii/places", {"kind": "location", "id": files}).status_code == 200
-    for namespace in (RAW, LAB):
-        lab.catalog.ok(f"/v1/namespace/{namespace}/drop", "root", json={})
+    lab.deregister("left")
     gone = lab.send("root", "DELETE", "/management/v1/warehouses/wh-acme?cascade=true&purge_bucket=true", {})
     assert gone.status_code == 200, gone.text
+    bucket = lab.home.bucket
+    assert _lying(lab) == [("table", f"{OTHER}$one"), ("location", f"{bucket}/left")], "the files in the purged bucket are gone"
 
+    _manages(lab, "root", let=False)
     refused = lab.send("root", "DELETE", LOCKS, {})
-    assert (refused.status_code, refused.json().get("code")) == (409, 3), refused.text
-    assert "pii" in refused.json()["detail"]
+    assert (refused.status_code, refused.json().get("code"), refused.json().get("holds")) == (409, 3, ["pii"]), refused.text
+    assert not lab.reads("one")
+
+    _manages(lab, "root", let=True)
+    if stopped_after is not None:
+        _killed_after(*stopped_after, lambda: lab.send("root", "DELETE", LOCKS, {}))
+        with psycopg.connect(catalog_database.url) as owner:
+            owner.execute("UPDATE sjobod.projects SET deleting_since = deleting_since - %s", (2 * LEASE,))
+    deleted = lab.send("root", "DELETE", LOCKS, {})
+    assert deleted.status_code == 200, deleted.text
+    assert lab.reads("one"), "who deleted the project held the right to lift its locks"
+    assert [tup for tup in lab.catalog.store.tuples() if "lock:" in tup[0] + tup[2]] == []
+    assert lab.mend() == []
+
+    lab.files("left")
+    again = partial(_registered, lab, "left", table=f"{OTHER}$left")
+    assert (again().status_code, again().json()["detail"]) == (
+        403,
+        "a lock covers the files at register location 'left'; a lock manager lifts the lock first",
+    )
+    assert lab.send("root", "PUT", "/management/v1/projects/other/lock-managers", {"principal": "dex~root"}).status_code == 200
+    assert again().status_code == 200
+    assert lab.reads("left"), "the project it was registered in chose so, and has no lock there"
 
 
 def test_a_clone_goes_around_the_one_it_was_made_from_when_that_ends_before_its_record_is_written(lab: _Lab, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -957,6 +991,15 @@ def _registered_by_halves(lab: _Lab, database: PostgresDatabase) -> None:
     lab.finish_what_was_stopped(database)
 
 
+def _half_registered_under_a_lock_above_it(lab: _Lab) -> None:
+    """Only the lock above the table covers its files, and only the timer ends the table."""
+    _taken_off(lab)
+    files = {"kind": "location", "id": f"{lab.home.bucket}/shelf/orders"}
+    assert lab.send("root", "DELETE", f"{LOCKS}/locks/pii/places", files).status_code == 200
+    assert lab.send("root", "PUT", f"{LOCKS}/locks/pii/holders", {"role": "cleared", "principal": "dex~root"}).status_code == 200
+    _killed_after(registering, "claim_the_location", lambda: _registered(lab, "shelf/orders", table=_SHELVED))
+
+
 def _dropped_with_its_namespace(lab: _Lab, _: PostgresDatabase) -> None:
     """The deregister that took its name away stopped, and a drop of the namespace ends what is left of it."""
     _killed_after(retirement, "_deregister", lambda: lab.send("root", "POST", f"/v1/table/{_SHELVED}/deregister", {}))
@@ -1014,6 +1057,49 @@ def test_the_files_of_a_locked_table_that_ended_are_registered_by_its_lock_manag
     assert lab.mend() == []
 
 
+@pytest.mark.parametrize(
+    ("place", "before"),
+    [
+        pytest.param(_ITSELF, lambda _: None, id="a-lock-of-its-own"),
+        pytest.param(_ABOVE, _half_registered_under_a_lock_above_it, id="a-lock-above-it-and-the-timer-ends-the-table"),
+        pytest.param(_ITSELF, _taken_off, id="only-its-files-are-left"),
+        pytest.param(_ABOVE, lambda lab: lab.catalog.ok(f"/v1/table/{_SHELVED}/drop", "root"), id="it-is-in-the-trash"),
+    ],
+)
+def test_a_warehouse_that_holds_a_lock_is_deleted_by_a_lock_manager_alone_and_what_its_bucket_keeps_stays_locked(
+    lab: _Lab, catalog_database: PostgresDatabase, place: dict[str, str], before: Callable[[_Lab], None]
+) -> None:
+    _shelved(lab, place)
+    before(lab)
+    _manages(lab, "root", let=False)
+    delete = partial(lab.send, "root", "DELETE")
+    warehouse = "/management/v1/warehouses/wh-acme"
+    refused = delete(f"{warehouse}?cascade=true", {})
+    assert (refused.status_code, refused.json().get("code"), refused.json().get("holds")) == (409, 3, ["pii"]), refused.text
+
+    _manages(lab, "root", let=True)
+    deleted = delete(f"{warehouse}?cascade=true", {})
+    assert deleted.status_code == 200, deleted.text
+    lab.finish_what_was_stopped(catalog_database)
+    files = ("location", f"{lab.home.bucket}/shelf/orders")
+    assert _lying(lab) == [files]
+    assert [tup for tup in lab.catalog.store.tuples() if tup[1] == "lock"] == []
+
+    _manages(lab, "root", let=False)
+    lab.catalog.ok("/management/v1/warehouses", "root", json={"id": "wh-acme", "project": "acme", "bucket": lab.home.bucket})
+    lab.catalog.ok(f"/v1/namespace/{LAB}/create", "root", json={})
+    lab.catalog.ok(f"/management/v1/namespace/{LAB}/access/grant", "root", json={"user": "dex~rita", "relation": "reader"})
+    taken = _registered(lab, "shelf/orders")
+    assert (taken.status_code, taken.json().get("code")) == (403, 15), taken.text
+    _manages(lab, "root", let=True)
+    assert _registered(lab, "shelf/orders").status_code == 200
+    assert (_lying(lab), lab.reads("again")) == ([("table", _AGAIN)], False)
+
+    purged = delete(f"{warehouse}?cascade=true&purge_bucket=true", {})
+    assert purged.status_code == 200, purged.text
+    assert _lying(lab) == []
+
+
 def test_a_clone_of_a_locked_table_that_ended_is_registered_only_once_its_source_is_back_and_locked(lab: _Lab) -> None:
     lab.write("orders")
     lab.copy("orders", "one")
@@ -1054,11 +1140,7 @@ def test_only_a_lift_opens_the_files_of_a_locked_table_that_ended(lab: _Lab, cat
     _taken_off(lab)
     [(kind, files)] = _lying(lab)
 
-    kept = [
-        lab.send("maud", "POST", f"{LOCKS}/labels/pii/delete", {}),
-        lab.send("root", "DELETE", "/management/v1/warehouses/wh-acme?cascade=true", {}),
-    ]
-    assert [answer.status_code for answer in kept] == [409, 409], [answer.text for answer in kept]
+    assert lab.send("maud", "POST", f"{LOCKS}/labels/pii/delete", {}).status_code == 409
     there = {"kind": kind, "id": files}
     assert lab.send("maud", "DELETE", f"{LOCKS}/locks/pii/places", there | {"trashed": True}).status_code == 400
     assert lab.send("maud", "PUT", f"{LOCKS}/locks/pii/places", there).status_code in (400, 422)

@@ -88,6 +88,14 @@ every approved multi-base data bucket, and `LANCE_RESERVED_BUCKETS`), and the wa
 storage. A dataset in platform storage that needs retention or protection gets a platform-level mechanism or moves
 into a tenant warehouse, never a warehouse over the reserved bucket.
 
+## A warehouse where a lock lies
+
+Its delete asks `can_release_place` on the warehouse (on the project once a delete of it has begun, since the link to the
+project may be gone) and is refused 409 code 3 without it. A lock lies there also on files in its bucket that a table left. The
+locks go from the namespace names after the tables have ended, so that each ending keeps them on the files; for a table that only
+the timer will end, `ended_sources.keep_its_locks` does so first. Under a lock, a table without a uuid keeps the refusal for
+everybody. Pinned by `services/catalog/tests/test_a_clone_follows_the_locks_of_what_it_reads.py`.
+
 ## A warehouse cascade revokes a grant only once its object is gone
 
 A cascade revokes a grant only once its object is gone. The warehouse door's `?cascade=true` first enumerates every

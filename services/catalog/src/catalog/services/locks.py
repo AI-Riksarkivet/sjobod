@@ -17,7 +17,7 @@ from typing import Final, Literal
 from lance_namespace import ConcurrentModificationError, PermissionDeniedError, TableNotFoundError
 from openfga_sdk.client.models import ClientTuple
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import ColumnElement, func
+from sqlalchemy import ColumnElement, delete, func
 from sqlalchemy.dialects.postgresql import insert
 from sqlmodel import and_, col, or_, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -29,6 +29,7 @@ from catalog.services.registries import GIT
 from catalog.services.row_locks import hold_key
 from lakehouse.governed import fga_ids, fga_writes
 from lakehouse.records.governed_objects import GovernedObjectRow
+from lakehouse.records.table_rows import beneath
 
 
 __all__ = [
@@ -48,6 +49,7 @@ __all__ = [
     "edges",
     "end_lapsed",
     "end_those_of",
+    "forget_files_in",
     "hold_places_at",
     "hold_project",
     "holder_tuple",
@@ -58,9 +60,12 @@ __all__ = [
     "let_in",
     "lies_at",
     "lift",
+    "lift_all_of",
+    "lift_from_names",
     "lock_object",
     "lying_on",
     "measure",
+    "names_in_or_left_in",
     "names_in_warehouse",
     "names_of_project_lying",
     "place",
@@ -80,6 +85,8 @@ THE_CLOCK: Final = "system:catalog"
 LONGEST_CLEARANCE: Final = timedelta(days=270 * 365)
 #: Orders the changes of one project's locks. Judging a last manager needs it: a place and a removal write different rows.
 _PROJECT_KEY: Final = "sjobod.locks:"
+#: Stands where a lock's name would, for files whose lock went with its project.
+_OF_A_DELETED_PROJECT: Final = "a lock of a deleted project"
 
 _RELATIONS: Final[frozendict[HolderRole, str]] = frozendict({"manager": "lock_manager", "cleared": "cleared", "upkeep": "upkeep"})
 
@@ -313,7 +320,7 @@ async def _unmanaged(session: AsyncSession) -> list[str]:
     """Every project in which a lock lies and that has no manager OpenFGA knows of."""
     managed = select(LockHolderRow.project).where(col(LockHolderRow.role) == "manager", col(LockHolderRow.state) == "held")
     found = await session.exec(select(LockPlaceRow.project).where(col(LockPlaceRow.project).not_in(managed)).distinct().order_by(col(LockPlaceRow.project)))
-    return list(found.all())
+    return [project for project in found.all() if project is not None]
 
 
 async def is_named(session: AsyncSession, principal: str) -> bool:
@@ -426,6 +433,30 @@ async def lift(
     return [row.id for row in lifted]
 
 
+async def lift_from_names(session: AsyncSession, warehouse: str, *, by: str) -> list[uuid.UUID]:
+    """Want every lock gone from the namespace names of a warehouse whose delete has ended the namespaces. Answers the rows to settle."""
+    return await _lift_all(session, col(LockPlaceRow.warehouse) == warehouse, col(LockPlaceRow.namespace).is_not(None), by=by)
+
+
+async def lift_all_of(session: AsyncSession, project: str, *, by: str) -> list[uuid.UUID]:
+    """Want the locks of a project being deleted gone from every table and namespace, and answer the rows to settle.
+
+    The files they are kept on stay locked, by no project's lock any more.
+    """
+    lifted = await _lift_all(session, col(LockPlaceRow.project) == project, col(LockPlaceRow.location).is_(None), by=by)
+    files = update(LockPlaceRow).where(col(LockPlaceRow.project) == project, col(LockPlaceRow.location).is_not(None))
+    # A lift of one that is not finished is dropped: without its lock nothing is left to finish it with.
+    await session.exec(files.values(definition=None, project=None, state="locked"))
+    return lifted
+
+
+async def _lift_all(session: AsyncSession, *where: ColumnElement[bool], by: str) -> list[uuid.UUID]:
+    rows = (await session.exec(select(LockPlaceRow).where(*where).order_by(col(LockPlaceRow.id)).with_for_update())).all()
+    for row in rows:
+        await _change_place(session, row, state="unlocking", changed_by=by)
+    return [row.id for row in rows]
+
+
 async def trashed_at(session: AsyncSession, namespace: str) -> list[str]:
     """The uuids of the namespaces in the trash that had the name. An undrop brings each back with its uuid."""
     found = await session.exec(
@@ -442,7 +473,7 @@ def edges(row: LockPlaceRow, *, namespaces: Collection[str]) -> list[ClientTuple
     Files have none, and no name leads from them to a namespace.
     """
     objects = map(fga_ids.namespace_object, dict.fromkeys(namespaces)) if row.table_uuid is None else [fga_ids.table_object(str(row.table_uuid))]
-    return [ClientTuple(user=lock_object(row.definition), relation="lock", object=obj) for obj in objects]
+    return [ClientTuple(user=lock_object(row.of.definition), relation="lock", object=obj) for obj in objects]
 
 
 async def _lying(session: AsyncSession, *where: ColumnElement[bool]) -> list[Lying]:
@@ -537,9 +568,9 @@ async def require_judged(session: AsyncSession, table_uuid: uuid.UUID, *, source
     rows = (await session.exec(select(LockPlaceRow).where(or_(above, col(LockPlaceRow.table_uuid) == table_uuid)))).all()
     if any(row.state != "locked" for row in rows):
         raise ConcurrentModificationError("a lock is being placed or lifted where the table is or is to go; retry shortly")
-    entering = {row.definition for row in rows if row.namespace in entered}
-    staying = entering | {row.definition for row in rows if row.table_uuid is not None}
-    crossing = Crossing(left=frozenset(row.definition for row in rows if row.namespace in left) - staying, entered=frozenset(entering))
+    entering = {row.of.definition for row in rows if row.namespace in entered}
+    staying = entering | {row.of.definition for row in rows if row.table_uuid is not None}
+    crossing = Crossing(left=frozenset(row.of.definition for row in rows if row.namespace in left) - staying, entered=frozenset(entering))
     if not (crossing.left <= judged.left and crossing.entered <= judged.entered):
         raise MoveCrossesLocksError(crossing)
 
@@ -547,6 +578,20 @@ async def require_judged(session: AsyncSession, table_uuid: uuid.UUID, *, source
 async def names_in_warehouse(session: AsyncSession, warehouse: str) -> list[str]:
     """The names of the locks that lie somewhere in the warehouse."""
     return sorted({one.lock for one in await _lying(session, col(LockPlaceRow.warehouse) == warehouse)})
+
+
+async def names_in_or_left_in(session: AsyncSession, warehouse: str, *, bucket: str) -> list[str]:
+    """The names of the locks that lie in the warehouse or on files in its `bucket`, whichever warehouse had those files."""
+    in_bucket = or_(col(LockPlaceRow.location) == bucket, beneath(col(LockPlaceRow.location), bucket))
+    lying = or_(and_(col(LockPlaceRow.warehouse) == warehouse, col(LockPlaceRow.location).is_(None)), in_bucket)
+    named = select(LabelDefinitionRow.name).select_from(LockPlaceRow).outerjoin(LabelDefinitionRow, col(LabelDefinitionRow.id) == col(LockPlaceRow.definition))
+    found = await session.exec(named.where(lying).distinct())
+    return sorted(name or _OF_A_DELETED_PROJECT for name in found.all())
+
+
+async def forget_files_in(session: AsyncSession, bucket: str) -> None:
+    """End the locks kept on files in a bucket that was emptied."""
+    await session.exec(delete(LockPlaceRow).where(or_(col(LockPlaceRow.location) == bucket, beneath(col(LockPlaceRow.location), bucket))))
 
 
 async def names_of_project_lying(session: AsyncSession, project: str) -> list[str]:

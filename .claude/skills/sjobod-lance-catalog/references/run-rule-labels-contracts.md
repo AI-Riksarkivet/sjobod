@@ -196,8 +196,12 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
   the door asks `can_register_at_place` on each and claims again. `take_up` then lays the locks on the new table and deletes the places it
   covers. A place that is `unlocking` refuses, 409.
 - **A place lies where the table is, and belongs to its lock.** So a lock can lie in another project than its own, and what asks in
-  which projects locks lie goes by the warehouses of the places (`source_edges.projects_with_a_lock`). A project is not deleted while a
-  lock of its own lies anywhere (`locks.names_of_project_lying`, 409 code 3). The repair keeps a `lock` edge on a table that
+  which projects locks lie goes by the warehouses of the places (`source_edges.projects_with_a_lock`). A delete of a
+  warehouse or a project where a lock lies asks `can_release_place` on it (`lock_release.released_by`; 409 code 3 without it). It lifts
+  the locks from names and tables (`locks.lift_from_names`, `locks.lift_all_of`) and settles them itself, the project's before its
+  grants go. Places on files stay: they name no warehouse that must exist, and after their project's delete no `definition` or
+  `project`, so read `row.of` only where a lock is certain. Only a purge of the bucket ends them (`locks.forget_files_in`).
+  The repair keeps a `lock` edge on a table that
   has ended without an alarm (`lock_repair._ended_tables`): a request stopped before it deleted the table's relations.
 - **Offboarding is never refused** for a lock: it marks the principal's rows before it revokes, and answers
   `projects_without_lock_manager`, every project of the estate where a lock lies and nobody manages it, on a repeat too.

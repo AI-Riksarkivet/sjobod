@@ -793,7 +793,7 @@ def test_a_branch_step_arriving_while_a_deregister_ends_the_tables_rows_is_refus
     with _a_table_with_a_branch_holding_a_commit(tmp_path, monkeypatch) as catalog:
         uuid = catalog.post(f"/v1/table/{_TABLE}/describe", json={}).json()["properties"][UUID_PROPERTY]
         history = TableHistory(database=catalog_pool, table_uuid=uuid)
-        rows_ended = object_endings._end_rows
+        rows_ended = object_endings.end_what_it_keeps
         taken: list[str] = []
 
         async def a_branch_step_first(*args: Any, **kwargs: Any) -> None:
@@ -805,7 +805,7 @@ def test_a_branch_step_arriving_while_a_deregister_ends_the_tables_rows_is_refus
                 taken.append("refused")
             await rows_ended(*args, **kwargs)
 
-        monkeypatch.setattr(object_endings, "_end_rows", a_branch_step_first)
+        monkeypatch.setattr(object_endings, "end_what_it_keeps", a_branch_step_first)
 
         deregister = catalog.post(f"/v1/table/{_TABLE}/deregister", json={})
 

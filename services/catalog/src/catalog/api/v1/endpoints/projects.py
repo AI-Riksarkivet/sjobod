@@ -23,7 +23,7 @@ from openfga_sdk import OpenFgaClient
 from pydantic import BaseModel, ConfigDict, SkipValidation
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from catalog.api import announcing
+from catalog.api import announcing, lock_release, lock_steps
 from catalog.api import idempotency as idem
 from catalog.api.announcing import Announcer, AnnouncerDep
 from catalog.api.authz import decisions, door_gates, hierarchy, object_grants, visible_pages
@@ -61,7 +61,6 @@ from lakehouse.governed.settings import FgaSettings
 from lakehouse.naming import ANONYMOUS, CONTROL_ID_RE
 from lakehouse.records.project_records import ProjectRecord
 from lakehouse.records.warehouse_records import WarehouseRecord
-from lakehouse.storage.options import StorageOptions
 
 
 log = logging.getLogger(__name__)
@@ -553,7 +552,7 @@ async def protect_project(
     await control.send(owed)
 
 
-async def _start_delete(record: ProjectRecord, database: Database, *, token: CurrentToken, force: bool) -> DeleteRun:
+async def _start_delete(record: ProjectRecord, database: Database, *, token: CurrentToken, force: bool, released: bool) -> DeleteRun:
     """Check that the project may be deleted, and record this attempt on its row.
 
     The row is written before the warehouses are read: the write waits for every warehouse create and every grant that
@@ -564,7 +563,7 @@ async def _start_delete(record: ProjectRecord, database: Database, *, token: Cur
     Raises:
         ProtectedContainerError: The project is protected and `force` is false.
         ContainerHoldsError: Warehouses name the project, those deleted with their bucket's bytes kept included. Or a lock of
-            it lies in another project.
+            it lies somewhere, and its locks are not `released`.
         ProjectNotFoundError: The project was deleted meanwhile.
         ConcurrentModificationError: The project changed since it was read, or another delete of it runs.
     """
@@ -580,11 +579,11 @@ async def _start_delete(record: ProjectRecord, database: Database, *, token: Cur
         held = await warehouses.named_by(session, project_id)
         if held:
             raise _holds(project_id, held)
-        # None lies in a warehouse of its own by now, but a lock also follows a clone into another project.
-        if lying := await locks.names_of_project_lying(session, project_id):
+        # None lies in a warehouse of its own by now, but a lock follows a clone into another project, and stays on files.
+        if not released and (lying := await locks.names_of_project_lying(session, project_id)):
             raise hierarchy.ContainerHoldsError(
-                f"cannot delete project {project_id!r}: its locks lie on tables of other projects ({', '.join(lying)}); a lock manager of the project "
-                "lifts them first",
+                f"cannot delete project {project_id!r}: its locks lie on tables of other projects or on files that locked tables left "
+                f"({', '.join(lying)}); a lock manager of the project deletes it, or lifts them first",
                 holds=lying,
             )
     return DeleteRun(kind="project", object_id=project_id, attempt=attempt, database=database)
@@ -626,6 +625,7 @@ async def delete_project(
     context: AuthzContextDep,
     database: DatabaseDep,
     announcer: AnnouncerDep,
+    control: ControlEmitterDep,
     force: bool = False,
 ) -> DeleteProjectResponse:
     """Delete an empty project, with its grants, its roles, its label definitions and its maintenance policy.
@@ -637,6 +637,11 @@ async def delete_project(
     it still has warehouses, which `holds` names. A deleted warehouse whose bucket still holds its data counts too.
     Delete each with `DELETE /management/v1/warehouses/{id}` first; there is no option that deletes them together with the
     project.
+
+    While a lock of the project lies on a table of another project, or on files that a locked table left, the delete also
+    requires `can_release_place` on the project. Anyone else is refused with 409, and `holds` names the locks. The delete
+    takes the locks off the tables. The files stay locked: registering them takes a lock manager of the project they are
+    registered in, and the new table is then under no lock.
 
     If the delete fails part-way, send it again to finish it. Until then the project answers 404 everywhere else, and only
     the caller who started the delete, a remaining admin or a caller with `can_finish_project_delete` on the estate can
@@ -652,15 +657,15 @@ async def delete_project(
         raise InvalidInputError(
             f"project {project_id!r} is declared in git, so its delete takes no `force`: clear its deletion protection in its declaration first"
         )
-    so = context.settings.storage_options()
     # Before the delete is recorded, so that a catalog without its OpenFGA client refuses with nothing started.
     authz = decisions.wired(context.settings, context.client)
-    run = await _start_delete(record, database, token=context.token, force=force)
+    lifting = await _what_lifts_its_locks(project_id, context=context, database=database, control=control)
+    run = await _start_delete(record, database, token=context.token, force=force, released=lifting is not None)
     async with run.handed_back_on_failure():
         writer = caller_subject(context.token)
         announced = actor_of(context.token)
         obj = fga_ids.project_object(project_id)
-        retiring = _Retiring(project_id=project_id, settings=context.settings, so=so, run=run, authz=authz, writer=writer, announced=announced)
+        retiring = _Retiring(project_id=project_id, settings=context.settings, run=run, authz=authz, lifting=lifting, writer=writer, announced=announced)
         # Filed before the revoke, so that those who lose access are told even if the delete stops after it.
         grants = announcing.grant_changes(
             await fga_reads.read_object_tuples(authz, obj) if authz is not None else [], action="grant_revoked", actor=announced, reason="project_deleted"
@@ -668,6 +673,8 @@ async def delete_project(
         deleted_event = CatalogControlEvent(action="project_deleted", object_type="project", object_id=obj, actor=announced)
         deleted = Announcement(evidence=ProjectGone(project=project_id), message=ControlMessage(event=deleted_event))
         async with announcer.announcing(door="delete_project", target=obj, announcements=[deleted, *grants.values()]) as filing:
+            # Before the revoke, which takes the right to release them from whoever sends the delete again.
+            await _lift_its_locks(retiring)
             removed = await _revoke_its_tuples(retiring)
             await _end_its_roles(retiring, announcer)
             # Ending a role writes the project's `admin_revision` tuple again, so the project is revoked once more.
@@ -702,9 +709,10 @@ class _Retiring(BaseModel):
 
     project_id: str
     settings: CatalogStore
-    so: StorageOptions
     run: DeleteRun
     authz: SkipValidation[OpenFgaClient | None]
+    #: `None` where no lock of the project lies anywhere.
+    lifting: SkipValidation[lock_steps.Settling | None]
     #: The caller as the audit trail and the grants name it.
     writer: str
     #: The caller as the events name it.
@@ -714,6 +722,28 @@ class _Retiring(BaseModel):
     def database(self) -> Database:
         """The catalog's database."""
         return self.run.database
+
+
+async def _what_lifts_its_locks(project_id: str, *, context: AuthzContext, database: Database, control: CatalogControl) -> lock_steps.Settling | None:
+    """What the delete lifts the project's locks with. `None` where none lies anywhere, or the caller may not release them."""
+    async with database.reading() as session:
+        if not await locks.names_of_project_lying(session, project_id):
+            return None
+    return await lock_release.released_by(context, database, control, container=fga_ids.project_object(project_id))
+
+
+async def _lift_its_locks(retiring: _Retiring) -> None:
+    """Take every lock of the project off the tables it lies on, and leave the files it is kept on locked without it."""
+    while retiring.lifting is not None:
+        async with retiring.database.writing() as session, waiting_at_most(session, what="a lock of the project"):
+            await retiring.run.require_running_in(session)
+            lifted = await locks.lift_all_of(session, retiring.project_id, by=retiring.writer)
+            # A table that took up files in between has the lock on it now, so look again.
+            lying = await locks.names_of_project_lying(session, retiring.project_id)
+        for place in lifted:
+            await lock_steps.settle_place(retiring.lifting, None, place)
+        if not lying:
+            return
 
 
 async def _revoke_its_tuples(retiring: _Retiring) -> list[fga_writes.ClientTuple]:
@@ -727,7 +757,8 @@ async def _revoke_its_tuples(retiring: _Retiring) -> list[fga_writes.ClientTuple
     async with retiring.database.reading() as session:
         defined = await object_labels.definitions(session, retiring.project_id)
     revoked: list[fga_writes.ClientTuple] = []
-    # No lock of it lies anywhere: `_start_delete` found none, and a lock spreads only from where it lies.
+    # No lock of it lies anywhere by now, and a lock spreads only from where it lies. An edge to one without `everyone`
+    # would refuse nobody.
     for obj in [*(locks.lock_object(UUID(one.uuid)) for one in defined if one.locked), fga_ids.project_object(retiring.project_id)]:
         gone = await fga_writes.revoke_object_tuples(retiring.authz, obj, actor=retiring.writer, origin="lifecycle_delete")  # noqa: TID251
         # A lock's `everyone` names nobody's grant, so nobody is told that it ended.

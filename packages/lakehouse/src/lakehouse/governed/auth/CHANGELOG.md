@@ -39,7 +39,8 @@ ADDS_TUPLES:     FALSE
   `can_rename_within` on `namespace`. `can_vend_upkeep` asks for the reader's rung, the maintainer's and at
   least one lock on the table, every one of which names the account for upkeep.
 - **Added:** for the lock manager, `can_define_lock` and `can_register_at_place` on `project`, and `can_release_place` on
-  `project` and `warehouse`. No door asks the last two yet.
+  `project` and `warehouse`. Registering files that a locked table left asks the second, and deleting a warehouse or a
+  project that holds a locked place asks the third.
 - **Added:** `lock` and the relations that follow it on `warehouse`, where no door places a lock. Without them ListObjects
   judges each table by itself.
 - **Added:** `unmanaged_above` on `table`, the locks above it that the caller does not manage, which `can_move` subtracts. The

@@ -90,7 +90,7 @@ A row marked done asks the third column's relation. For the others, the second c
 | A rename within its namespace | Done | `can_rename_within` |
 | A rename into another namespace | Done | `can_move_under_same_locks`, and `can_move` too where the places show that a lock is left behind |
 | The two listings that answer table names alone (`GET /v1/table`, a namespace's `table/list`) | Done | `can_see_name`, in place of `can_get_metadata` and as often. `include_declared=false`, which tells whether a table was ever written, and a request under a permit ask `can_get_metadata` still, and so does the table search, which answers uuids, protection and labels. Every other door refuses a lock manager a listed table as it refuses an absent one |
-| Deleting a warehouse or a project that holds a locked place | Nobody's right to release it. Both are refused with 409, to a lock manager too: a warehouse while a lock lies in it, a project while a lock of its own lies anywhere | `can_release_place` on it, beside what it asks today |
+| Deleting a warehouse or a project that holds a locked place | Done: whoever lacks the right is refused with 409, as long as a lock lies in the warehouse or on files in its bucket, or a lock of the project lies anywhere | `can_release_place` on it, beside what it asks today |
 | Registering files at a location remembered as locked | Done | `can_register_at_place` on the project of each such lock, beside what it asks without one |
 
 Drop, undrop, `branches/restore` and `maintenance/preview` keep `can_drop` and stay open. Moving a table into a locked
@@ -129,12 +129,20 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
     Such a place is listed at the lock's door and lifted there, and ends with the clone. A lift from
     the source afterwards does not lift it, which can only refuse too much.
   - **A place may so lie in another project than its lock.** It is the lock's: the managers of the lock's project see it and lift
-    it, and `labels/describe` names that project. The lock's project is not deleted while one of its locks lies anywhere (409).
+    it, and `labels/describe` names that project. Who deletes the lock's project must
+    hold the right to release it, and the delete takes it off the clone before it deletes the lock.
   - **The locks on the ended source stay on its files.** An end that may leave the files writes each lock that held on the table, its
     own and those above it, as a place at its location and at each of its data directories, in the transaction that deletes its row.
     No place is written where the files are known to be gone: a create that is undone, and the end of a table whose files were
     purged. OpenFGA holds no edge for such a place. `GET` shows it as a `location`, a manager lifts it like any other, and it keeps
-    the definition, the warehouse and the project from being deleted.
+    the definition from being deleted.
+  - **Deleting a warehouse or a project opens no file.** Where the bucket is kept, the places on its files outlive the warehouse, and a
+    warehouse made over the bucket again, in any project, finds them. A purge of the bucket ends them with the files. Places on
+    namespace names end with the warehouse, since the names are gone.
+  - **The files outlast the lock's project too.** Its delete lifts its locks from every table and namespace, and leaves the places on
+    files without a lock. Registering there asks `can_register_at_place` of the project the files are registered in, and the new
+    table is under no lock: whoever deleted the project held the right to release all of its locks. The estate's own warehouse
+    belongs to no project, so nobody registers them there.
   - **Registering never opens files; a lift does.** A register at such a location, at one that contains it or at one within it asks
     `can_register_at_place` on the project of each lock there, whoever calls, and its refusal names neither the lock nor the table.
     The new table gets the locks as places of its own in the transaction that writes its row, before anybody holds anything on it,

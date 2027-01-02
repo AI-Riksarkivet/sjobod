@@ -870,6 +870,7 @@ async def delete_warehouse(
     database: DatabaseDep,
     announcer: AnnouncerDep,
     uuids: ObjectUuidsDep,
+    control: ControlEmitterDep,
     cascade: bool = False,
     purge_bucket: bool = False,
     force: bool = False,
@@ -897,6 +898,11 @@ async def delete_warehouse(
     A table that the catalog records and the bucket no longer lists, as when the bucket was deleted and made again, is
     removed the same way with `cascade=true`. Without it the delete is refused with 409, and `holds` names the table, or
     only the namespaces that the bucket does list when there are any.
+
+    While a lock lies in the warehouse, or on files that a locked table left in its bucket, the delete also requires
+    `can_release_place` on the warehouse, which the lock managers of its project hold. Anyone else is refused with 409, and
+    `holds` names the locks. The delete takes the locks off the namespaces, and the files of the locked tables stay locked
+    for as long as the bucket is kept: only a lock manager can register them again.
 
     Send an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with
     the first response. The key is refused with 400 for any other request, and with 409 when it is not known whether the
@@ -927,7 +933,9 @@ async def delete_warehouse(
             "unprotected warehouse and keeps its bucket. Release it to its own doors to delete what it holds"
         )
     asked = warehouse_delete.DeleteAsked(warehouse_id=warehouse_id, cascade=cascade, purge_bucket=purge_bucket, force=force)
-    answer = await warehouse_delete.carry_out(record, asked, request=request, context=context, database=database, announcer=announcer, uuids=uuids)
+    answer = await warehouse_delete.carry_out(
+        record, asked, request=request, context=context, database=database, announcer=announcer, uuids=uuids, control=control
+    )
     await converge.remember(200, answer)
     return answer
 

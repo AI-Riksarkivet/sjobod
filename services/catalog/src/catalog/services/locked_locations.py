@@ -2,7 +2,7 @@
 
 A lock lies on a table by its uuid, and whoever registers the files again gets another uuid. So an ending that may leave the
 files writes each lock that held on the table at its location and its data directories. OpenFGA has no edge for these places;
-the registration of files there reads them.
+the registration of files there reads them. They outlast the warehouse and the lock's project, as the files may.
 """
 
 import logging
@@ -10,7 +10,7 @@ import uuid
 from collections.abc import Collection
 from typing import Final
 
-from lance_namespace import ConcurrentModificationError, InvalidInputError
+from lance_namespace import ConcurrentModificationError, InvalidInputError, PermissionDeniedError
 from openfga_sdk import OpenFgaClient
 from sqlalchemy import ColumnElement, Subquery, and_, delete, func, literal, or_, union_all
 from sqlalchemy import select as core_select
@@ -20,7 +20,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.core.identifiers import warehouse_of
 from catalog.core.rows import LockPlaceRow
-from catalog.services import locks
+from catalog.services import locks, warehouses
 from catalog.services.row_locks import waiting_at_most
 from lakehouse.governed import fga_writes
 from lakehouse.naming import CATALOG_DELIMITER
@@ -44,7 +44,7 @@ class LocationLockedError(ConcurrentModificationError):
 async def remember(session: AsyncSession, table_uuid: str) -> None:
     """Keep each lock that holds on the table, its own or one above it, on the files it leaves. A lock being lifted is not kept.
 
-    For `ended_sources.end_table_row` alone, which holds the places and the table's row and then deletes both.
+    For `ended_sources` alone, which holds the places and the table's row.
     """
     key = uuid.UUID(table_uuid)
     left = union_all(
@@ -97,10 +97,12 @@ async def take_up(
 
     Call it in the transaction that claims the location, after the claim: an ending of the table that held it has committed by
     then, so its places are seen. `asked` are the projects at which the caller was found to hold `can_register_at_place`.
-    A place that contains `location` stays, since it covers other files too.
+    A place that contains `location` stays, since it covers other files too. Where the lock went with its project, the project
+    the table is registered in decides, and the table is then under no lock.
 
     Raises:
         LocationLockedError: A lock of a project that is not in `asked` covers the files.
+        PermissionDeniedError: The lock went with its project, and the table's warehouse belongs to none.
         ConcurrentModificationError: A lock is being lifted from there, or another transaction held one past the wait.
     """
     path = claimed_path(location)
@@ -108,8 +110,14 @@ async def take_up(
         kept = await _hold(session, [path])
     if not kept:
         return
-    if unasked := {place.project for place in kept} - set(asked):
+    deciding = {place.project for place in kept if place.project is not None}
+    if any(place.project is None for place in kept):
+        if (registering := await warehouses.project_of(session, warehouse_of(table))) is None:
+            raise PermissionDeniedError("a lock covers the files there, and only a lock manager of the project they are registered in may take them")
+        deciding.add(registering)
+    if unasked := deciding - set(asked):
         raise LocationLockedError(unasked)
+    of_a_lock = {place.definition: place.project for place in kept if place.definition is not None and place.project is not None}
     laid = [
         LockPlaceRow(
             id=uuid.uuid4(),
@@ -120,12 +128,13 @@ async def take_up(
             state="locking",
             changed_by=locks.THE_CLOCK,
         )
-        for definition, project in {place.definition: place.project for place in kept}.items()
+        for definition, project in of_a_lock.items()
     ]
     session.add_all(laid)
     await _let_go(session, [path])
     if client is not None:
-        tuples = [each for row in laid for each in (*locks.switch_tuples(row.project, row.definition), *locks.edges(row, namespaces=()))]
+        switches = [each for definition, project in of_a_lock.items() for each in locks.switch_tuples(project, definition)]
+        tuples = [*switches, *(edge for row in laid for edge in locks.edges(row, namespaces=()))]
         await fga_writes.write_in_turn(client, tuples, actor=actor, origin="lock")  # noqa: TID251
 
 
@@ -143,7 +152,8 @@ async def take_up_directories(session: AsyncSession, table_uuid: str, directorie
     """
     paths = sorted(map(claimed_path, directories))
     its_own = select(LockPlaceRow.definition).where(col(LockPlaceRow.table_uuid) == uuid.UUID(table_uuid), col(LockPlaceRow.state) != "unlocking")
-    covering = (await session.exec(select(LockPlaceRow.location).where(_covering(paths), col(LockPlaceRow.definition).not_in(its_own)))).first()
+    another = or_(col(LockPlaceRow.definition).is_(None), col(LockPlaceRow.definition).not_in(its_own))
+    covering = (await session.exec(select(LockPlaceRow.location).where(_covering(paths), another))).first()
     if covering is not None:
         raise InvalidInputError("a lock covers the data directory of a table that ended, and does not lie on this table; a lock manager lifts the lock first")
     await _let_go(session, paths)

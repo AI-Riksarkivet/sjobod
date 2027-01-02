@@ -58,8 +58,8 @@ def _create_places() -> None:
     op.create_table(
         "lock_places",
         sa.Column("id", sa.Uuid, primary_key=True),
-        sa.Column("definition", sa.Uuid, nullable=False),
-        sa.Column("project", sa.Text(collation="C"), nullable=False),
+        sa.Column("definition", sa.Uuid, nullable=True),
+        sa.Column("project", sa.Text(collation="C"), nullable=True),
         sa.Column("locked", sa.Boolean, nullable=False, server_default=sa.true()),
         sa.Column("warehouse", sa.Text(collation="C"), nullable=False),
         sa.Column("namespace", sa.Text(collation="C"), nullable=True),
@@ -75,9 +75,11 @@ def _create_places() -> None:
         sa.CheckConstraint("num_nonnulls(namespace, table_uuid, location) = 1", name="lock_places_one_object"),
         sa.CheckConstraint("location IS NULL OR state <> 'locking'", name="lock_places_location_owes_no_edge"),
         sa.CheckConstraint("starts_with(namespace, warehouse || '$') AND length(namespace) > length(warehouse) + 1", name="lock_places_in_its_warehouse"),
-        # Neither cascades: a definition, a warehouse and a project stay while a lock lies in them.
+        sa.CheckConstraint("(definition IS NULL) = (project IS NULL)", name="lock_places_definition_of_a_project"),
+        sa.CheckConstraint("definition IS NOT NULL OR (location IS NOT NULL AND state = 'locked')", name="lock_places_only_files_outlast_the_lock"),
+        # No cascade: a definition and its project stay while the lock lies somewhere. The warehouse has no key, since files
+        # stay locked when it is deleted and its bucket is kept.
         sa.ForeignKeyConstraint(_DEFINITION, _DEFINED_AS, name="lock_places_definition"),
-        sa.ForeignKeyConstraint(["warehouse"], [f"{SCHEMA}.warehouses.id"], name="lock_places_warehouse"),
         sa.ForeignKeyConstraint(["table_uuid"], [f"{SCHEMA}.governed_objects.object_uuid"], name="lock_places_table", ondelete="CASCADE"),
         sa.UniqueConstraint("definition", "namespace", name="lock_places_namespace_once"),
         sa.UniqueConstraint("definition", "table_uuid", name="lock_places_table_once"),

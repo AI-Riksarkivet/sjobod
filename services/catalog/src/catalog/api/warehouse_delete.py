@@ -21,6 +21,7 @@ from lance_namespace import (
 from pydantic import BaseModel, ConfigDict, SkipValidation
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from catalog.api import lock_release, lock_steps
 from catalog.api.announcing import Announcer, Filing
 from catalog.api.authz import hierarchy, object_grants, objects
 from catalog.api.authz.context import AuthzContext
@@ -34,6 +35,7 @@ from catalog.schemas import DeleteWarehouseResponse
 from catalog.services import (
     declaration,
     delete_runs,
+    ended_sources,
     kept_directories,
     locks,
     namespace_subtrees,
@@ -46,6 +48,7 @@ from catalog.services import (
 from catalog.services.announcement_intents import Announcement, ControlMessage, Unregistered, WarehouseEnded, unidentified_table_deregistered
 from catalog.services.events_owed import OwedEvent
 from catalog.services.governed_object import GovernedObject
+from catalog.services.owed_control import CatalogControl
 from catalog.services.registries import GIT
 from catalog.services.row_holds import AttemptTakenOverError, DeleteRun
 from catalog.services.row_locks import waiting_at_most
@@ -79,7 +82,7 @@ class DeleteAsked(BaseModel):
 class _WarehouseDelete(BaseModel):
     """A delete that passed every check: what it removes, and the attempt that runs it."""
 
-    model_config = ConfigDict(frozen=True)
+    model_config = ConfigDict(frozen=True, arbitrary_types_allowed=True)
 
     warehouse_id: str
     project: str
@@ -95,6 +98,8 @@ class _WarehouseDelete(BaseModel):
     lost: list[TableRow]
     bucket_missing: bool
     in_estate_store: bool
+    #: `None` where no lock lies in the warehouse.
+    lifting: SkipValidation[lock_steps.Settling | None]
 
     @property
     def database(self) -> Database:
@@ -183,6 +188,7 @@ async def carry_out(
     database: Database,
     announcer: Announcer,
     uuids: ObjectUuids,
+    control: CatalogControl,
 ) -> DeleteWarehouseResponse:
     """Delete the warehouse as asked, for a caller who may change it.
 
@@ -194,8 +200,12 @@ async def carry_out(
     so = context.settings.storage_options()
     warehouse_id = asked.warehouse_id
     # Planned once before the mark, for its refusals alone: a process that dies leaves its mark, and creates are refused under it.
-    await _planned(record, asked, request=request, context=context, database=database)
-    run = await _start_delete(database, record, by=caller_subject(context.token), purging=asked.purge_bucket)
+    planned = await _planned(record, asked, request=request, context=context, database=database)
+    lifting = None
+    # No lock can be shown to hold for a table without a uuid, nor its files be kept under one.
+    if not any(subtree.unidentified for subtree in planned.subtrees):
+        lifting = await _what_lifts_its_locks(record, context=context, database=database, control=control)
+    run = await _start_delete(database, record, by=caller_subject(context.token), purging=asked.purge_bucket, released=lifting is not None)
     async with run.handed_back_on_failure():
         # Planned again, since a create or a rename may have finished before the mark kept them out.
         plan = await _planned(record, asked, request=request, context=context, database=database, run=run)
@@ -213,6 +223,7 @@ async def carry_out(
             lost=plan.lost,
             bucket_missing=plan.bucket_missing,
             in_estate_store=plan.in_estate_store,
+            lifting=lifting,
         )
         announced = await _what_the_delete_announces(delete, announcer=announcer, token=context.token, uuids=uuids)
         async with announcer.announcing(
@@ -250,7 +261,19 @@ async def carry_out(
     )
 
 
-async def _start_delete(database: Database, record: WarehouseRecord, *, by: str, purging: bool) -> DeleteRun:
+async def _what_lifts_its_locks(record: WarehouseRecord, *, context: AuthzContext, database: Database, control: CatalogControl) -> lock_steps.Settling | None:
+    """What the delete lifts the locks in the warehouse with. `None` where none lies there, or the caller may not release them."""
+    async with database.reading() as session:
+        if not await locks.names_in_or_left_in(session, record.id, bucket=record.bucket):
+            return None
+    # The warehouse has the right from its project alone, and loses that link when it is deleted, or before a delete that
+    # stopped is sent again.
+    begun = record.deleted_at is not None or record.deleting_by is not None
+    container = fga_ids.project_object(record.project) if begun else fga_ids.warehouse_object(record.id)
+    return await lock_release.released_by(context, database, control, container=container)
+
+
+async def _start_delete(database: Database, record: WarehouseRecord, *, by: str, purging: bool, released: bool) -> DeleteRun:
     """Mark the warehouse as being deleted, before anything is removed, so that no create or other delete touches it.
 
     A table that is being renamed has neither of its names for a moment, so the delete would miss it, and would remove the
@@ -259,7 +282,8 @@ async def _start_delete(database: Database, record: WarehouseRecord, *, by: str,
     Raises:
         ConcurrentModificationError: The warehouse changed since it was read, another request is creating or deleting it, or a
             table in it is being renamed.
-        ContainerHoldsError: A lock lies in the warehouse, the trash included.
+        ContainerHoldsError: The locks are not `released`, and one lies in the warehouse, the trash included, or on files in
+            its bucket.
     """
     attempt = delete_runs.new_attempt()
     async with database.writing() as session, waiting_at_most(session, what=f"warehouse {record.id!r}"):
@@ -274,7 +298,7 @@ async def _start_delete(database: Database, record: WarehouseRecord, *, by: str,
                 "goes through after about 15 minutes"
             )
         # The locks are named and not their places, whose names a lock may hide from the caller.
-        if lying := await locks.names_in_warehouse(session, record.id):
+        if not released and (lying := await locks.names_in_or_left_in(session, record.id, bucket=record.bucket)):
             raise hierarchy.ContainerHoldsError(
                 f"cannot delete warehouse {record.id!r}: locks lie in it ({', '.join(lying)}); a manager of each lock lifts it first", holds=lying
             )
@@ -582,6 +606,9 @@ async def _cascade_the_delete(
             revoked = await object_grants.revoke_removed_object(context, delete.database, fga_ids.warehouse_object(delete.warehouse_id))
             await (warehouses.remove if delete.purge_bucket else warehouses.mark_deleted)(session, delete.warehouse_id, delete.run.attempt)
             await declaration.forget_grants_on(session, fga_ids.warehouse_object(delete.warehouse_id))
+            if delete.purge_bucket and not delete.bucket_missing:
+                # With the row, which reserves the bucket's name: until then nobody can put other files there.
+                await locks.forget_files_in(session, delete.bucket)
             owed = await owe(session, so_far)
     except Exception:
         # The grants are gone although the transaction failed, so the answer counts them.
@@ -665,10 +692,34 @@ async def _empty_the_warehouse(delete: _WarehouseDelete, ns_conn: LanceNamespace
         names -= {fga_ids.canonical_object_id(namespace) for subtree in delete.subtrees for namespace in subtree.namespaces}
         yield _Step(landed=_Landed(namespaces_dropped=sorted(names, key=lambda name: (-name.count(CATALOG_DELIMITER), name))))
 
+    if delete.lifting is not None:
+        async with aclosing(_lift_its_locks(delete, delete.lifting, by=caller_subject(context.token))) as lifting:
+            async for step in lifting:
+                yield step
     if delete.purge_bucket:
         async with aclosing(_purge(delete, context=context)) as purging:
             async for step in purging:
                 yield step
+
+
+async def _lift_its_locks(delete: _WarehouseDelete, lifting: lock_steps.Settling, *, by: str) -> AsyncGenerator[_Step]:
+    """Lift each lock from the names of the namespaces that are gone.
+
+    Call it after the tables have ended: an ending keeps the lock above a table on its files, unless it is being lifted.
+    """
+    async with delete.database.reading() as session:
+        ending_later = await ended_sources.still_in(session, delete.warehouse_id)
+    for table in ending_later:
+        async with delete.database.writing() as session:
+            await delete.run.require_running_in(session)
+            await ended_sources.keep_its_locks(session, table)
+    async with delete.database.writing() as session, waiting_at_most(session, what="a lock in the warehouse"):
+        await delete.run.require_running_in(session)
+        lifted = await locks.lift_from_names(session, delete.warehouse_id, by=by)
+    if lifted:
+        yield _Step(landed=_Landed(ending_begun=True))
+    for place in lifted:
+        await lock_steps.settle_place(lifting, None, place)
 
 
 async def _purge(delete: _WarehouseDelete, *, context: AuthzContext) -> AsyncGenerator[_Step]:

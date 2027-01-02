@@ -91,7 +91,8 @@ Rows of `sjobod.hidden_branches`, `sjobod.clone_endings`, `sjobod.label_definiti
 (`catalog.core.rows.HiddenBranchRow`, `CloneEndingRow`, `LabelDefinitionRow`, `LabelRow`). Where a lock lies and whom it lets in are
 rows of `sjobod.lock_places` and `sjobod.lock_holders` (`LockPlaceRow`, `LockHolderRow`, revision 0053, the one seam
 `catalog.services.locks`): a place is a namespace by name, a table by uuid or the files of an ended table by path,
-and keeps its warehouse and its definition from being deleted, and a holder goes with its project or its definition
+and keeps its definition from being deleted. Files have no key to their warehouse, which they may outlast, and no definition
+once their lock's project is deleted. A holder goes with its project or its definition
 
 ## Erasure
 

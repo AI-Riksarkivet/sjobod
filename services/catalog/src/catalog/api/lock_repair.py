@@ -315,7 +315,7 @@ class _Repair(BaseModel):
             unexplained += await self._mend_edges(session, definition, [row for row in places if row.definition == definition])
         return _Judged(
             locked={(row.warehouse, row.namespace) for row in places if row.state == "locked" and row.namespace is not None},
-            placed={(locks.lock_object(row.definition), row.namespace) for row in places if row.namespace is not None},
+            placed={(locks.lock_object(row.of.definition), row.namespace) for row in places if row.namespace is not None},
             unexplained=unexplained,
         )
 
