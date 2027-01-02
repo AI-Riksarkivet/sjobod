@@ -9,9 +9,11 @@ import threading
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from types import ModuleType
 from typing import Any
 from unittest.mock import AsyncMock
+from uuid import UUID
 
 import boto3
 import lance
@@ -28,7 +30,7 @@ from catalog.api.authz import object_grants
 from catalog.api.dependencies import app_wire
 from catalog.api.ticks import Tick
 from catalog.core.config import get_settings
-from catalog.services import ended_sources, row_locks, source_edges
+from catalog.services import ended_sources, locks, row_locks, source_edges, table_rows
 from catalog.services.request_lease import LEASE
 from catalog.services.tables import registering, retirement
 from lakehouse.database import Database
@@ -71,26 +73,26 @@ class _Lab:
     def send(self, user: str, method: str, path: str, body: dict[str, Any]) -> Any:  # noqa: ANN401 — an httpx Response
         return self.catalog.client.request(method, path, json=body, headers=self.catalog.bearer(user))
 
-    def _path(self, name: str) -> str:
+    def path(self, name: str) -> str:
         return f"{self._at.get(name, LAB)}${name}"
 
     def create(self, name: str, *, at: str = LAB) -> None:
         self._at[name] = at
-        self.catalog.create_table("root", self._path(name))
+        self.catalog.create_table("root", self.path(name))
         self._remember(name)
 
     def _remember(self, name: str) -> None:
-        self._names[self.catalog.uuid("table", self._path(name), "root")] = name
+        self._names[self.catalog.uuid("table", self.path(name), "root")] = name
 
     def clone(self, source: str, name: str, *, at: str = LAB) -> None:
         """Clone `source` to the location `name` and register it there. What lay there before is deleted."""
-        self._at[name] = at
-        self.copy(source, name)
+        self.copy(source, name, at=at)
         self.register(name)
 
-    def copy(self, source: str, name: str) -> None:
+    def copy(self, source: str, name: str, *, at: str = LAB) -> None:
         """Write the files of a clone of `source` at the location `name`, and register nothing."""
-        location = self.catalog.ok(f"/v1/table/{self._path(source)}/describe", "root", json={})["location"]
+        self._at[name] = at
+        location = self.catalog.ok(f"/v1/table/{self.path(source)}/describe", "root", json={})["location"]
         self._clear(name)
         original = lance.dataset(location, storage_options=self._store)
         original.shallow_clone(f"{self.home.root_uri}/{name}", original.version, storage_options=self._store)
@@ -104,11 +106,11 @@ class _Lab:
         self.register(name)
 
     def register(self, name: str) -> None:
-        self.catalog.ok(f"/v1/table/{self._path(name)}/register", "root", json={"location": name})
+        self.catalog.ok(f"/v1/table/{self.path(name)}/register", "root", json={"location": name})
         self._remember(name)
 
     def deregister(self, name: str) -> None:
-        self.catalog.ok(f"/v1/table/{LAB}${name}/deregister", "root", json={})
+        self.catalog.ok(f"/v1/table/{self.path(name)}/deregister", "root", json={})
 
     def _clear(self, name: str) -> None:
         s3 = boto3.resource("s3", endpoint_url=self._moto_url, region_name="us-east-1", aws_access_key_id="test", aws_secret_access_key="test")
@@ -182,7 +184,7 @@ class _Lab:
 
     def reads(self, name: str, who: str = "rita") -> bool:
         """Whether `who` is let in to read the table. A table that is not admitted yet refuses whom it lets in with a 409."""
-        answer = self.send(who, "POST", f"/v1/table/{self._path(name)}/count_rows", {})
+        answer = self.send(who, "POST", f"/v1/table/{self.path(name)}/count_rows", {})
         assert answer.status_code in (200, 403, 404, 409), answer.text
         return answer.status_code in (200, 409)
 
@@ -370,14 +372,19 @@ _ENDS: dict[str, Callable[[_Lab, PostgresDatabase], Callable[[], Any]]] = {
 }
 
 
+def _open_the_other_project(lab: _Lab, namespace: str) -> None:
+    """Create the project `other` with `namespace` in its warehouse, where files are written from now on."""
+    lab.catalog.ok("/management/v1/projects", "root", json={"id": "other"})
+    lab.home = lab.catalog.serve_warehouse({"id": "wh-other", "project": "other", "delete_profile": {"mode": "soft", "grace_days": 7}})
+    lab.catalog.store.write(("project:other", "project", "warehouse:wh-other"))
+    lab.catalog.ok(f"/v1/namespace/{namespace}/create", "root", json={})
+
+
 def _raw_orders_cloned(lab: _Lab, clone_in: str, place: dict[str, str]) -> None:
     """`one` in the namespace `clone_in` reads `orders` of another namespace, and `two` reads `one`. The lock lies at `place`."""
     lab.catalog.ok(f"/v1/namespace/{RAW}/create", "root", json={})
     if clone_in != LAB:
-        lab.catalog.ok("/management/v1/projects", "root", json={"id": "other"})
-        lab.home = lab.catalog.serve_warehouse({"id": "wh-other", "project": "other", "delete_profile": {"mode": "soft", "grace_days": 7}})
-        lab.catalog.store.write(("project:other", "project", "warehouse:wh-other"))
-        lab.catalog.ok(f"/v1/namespace/{clone_in}/create", "root", json={})
+        _open_the_other_project(lab, clone_in)
     for person in ("rita", "carl"):
         lab.catalog.ok(f"/management/v1/namespace/{clone_in}/access/grant", "root", json={"user": f"dex~{person}", "relation": "reader"})
     lab.create("orders", at=RAW)
@@ -459,6 +466,143 @@ def test_a_clone_is_never_open_while_the_locked_table_it_reads_ends(
     places = lab.send("maud", "GET", f"{LOCKS}/locks/pii", {}).json()["places"]
     assert f"{LAB}$one" in [one["id"] for one in places]
     assert lab.mend() == []
+
+
+def test_the_lock_of_a_released_table_reaches_a_clone_whose_edge_was_deleted_past_the_doors(lab: _Lab, catalog_database: PostgresDatabase) -> None:
+    _raw_orders_cloned(lab, LAB, {"kind": "table", "id": f"{RAW}$orders"})
+    releasing = _ENDS["dropped"](lab, catalog_database)
+    lab.catalog.store.delete(lab.edge("one", "orders"))
+    assert releasing().status_code == 200
+
+    lab.age_places(catalog_database)
+    lab.finish_what_was_stopped(catalog_database)
+    assert [lab.reads(name) for name in ("one", "two")] == [False, False]
+
+
+def test_an_end_that_lost_its_mark_places_no_lock_on_the_clones(lab: _Lab) -> None:
+    _raw_orders_cloned(lab, LAB, {"kind": "table", "id": f"{RAW}$orders"})
+    orders = lab.edge("one", "orders")[0].removeprefix("table:")
+
+    async def _ends() -> bool:
+        async with app_wire(Tick(app_of(lab.catalog.client), get_settings()).request, "database", Database).writing() as session:
+            return await table_rows.end(session, table_uuid=orders, step="deregister", by="another-request")
+
+    assert lab.catalog.client.portal is not None
+    assert lab.catalog.client.portal.call(_ends) is False
+    places = lab.send("maud", "GET", f"{LOCKS}/locks/pii", {}).json()["places"]
+    assert [one["id"] for one in places] == [f"{RAW}$orders"]
+
+
+def _deregisters(table: str) -> Callable[[_Lab], Any]:
+    return lambda lab: lab.send("root", "POST", f"/v1/table/{table}/deregister", {})
+
+
+def _places(table: str) -> Callable[[_Lab], Any]:
+    return lambda lab: lab.send("maud", "PUT", f"{LOCKS}/locks/pii/places", {"kind": "table", "id": table})
+
+
+def _lifts(table: str) -> Callable[[_Lab], Any]:
+    return lambda lab: lab.send("maud", "DELETE", f"{LOCKS}/locks/pii/places", {"kind": "table", "id": table})
+
+
+_ORDERS, _BILLS, _ONE = f"{RAW}$orders", f"{RAW}$bills", f"{LAB}$one"
+_HANDS_ON, _LIFTS, _PLACES = (ended_sources, "hand_on"), (locks, "lift"), (locks, "place")
+
+
+@pytest.mark.parametrize(
+    ("lies", "first", "held_after", "second", "answers", "closed"),
+    [
+        # The end may take the place before the request that wrote it has settled it, which then says so.
+        pytest.param([], _places(_ORDERS), _PLACES, _deregisters(_ORDERS), ({200, 409}, {200}), {"one", "two", "both"}, id="placed-on-the-source-then-it-ends"),
+        pytest.param([], _places(_ORDERS), (locks, "hold_project"), _deregisters(_ORDERS), ({404}, {200}), set(), id="it-ends-before-it-is-placed-on-it"),
+        pytest.param([_ORDERS], _lifts(_ORDERS), _LIFTS, _deregisters(_ORDERS), ({200}, {200}), set(), id="lifted-from-the-source-then-it-ends"),
+        pytest.param(
+            [_ORDERS], _deregisters(_ORDERS), _HANDS_ON, _lifts(_ORDERS), ({200}, {200}), {"one", "two", "both"}, id="the-source-ends-then-lifted-from-it"
+        ),
+        pytest.param([_ORDERS, _ONE], _lifts(_ONE), _LIFTS, _deregisters(_ORDERS), ({200}, {200}), {"one", "two", "both"}, id="lifted-from-the-clone"),
+        pytest.param([_ORDERS], _deregisters(_ORDERS), _HANDS_ON, _places(_ONE), ({200}, {200}), {"one", "two", "both"}, id="placed-on-the-clone"),
+        pytest.param(
+            [_ORDERS, _BILLS], _deregisters(_ORDERS), _HANDS_ON, _deregisters(_BILLS), ({200}, {200}), {"one", "two", "both"}, id="two-sources-of-one"
+        ),
+        pytest.param([_ORDERS], _deregisters(_ORDERS), _HANDS_ON, _deregisters(_ONE), ({200}, {200}), {"two", "both"}, id="the-source-then-its-clone"),
+        pytest.param([_ORDERS], _deregisters(_ONE), _HANDS_ON, _deregisters(_ORDERS), ({200}, {200}), {"two", "both"}, id="the-clone-then-its-source"),
+    ],
+)
+def test_a_change_beside_the_end_of_a_source_leaves_no_clone_open(  # noqa: PLR0913 — the case's own columns and its fixtures
+    two_connections: PostgresDatabase,
+    lab: _Lab,
+    monkeypatch: pytest.MonkeyPatch,
+    lies: list[str],
+    first: Callable[[_Lab], Any],
+    held_after: tuple[ModuleType, str],
+    second: Callable[[_Lab], Any],
+    answers: tuple[set[int], set[int]],
+    closed: set[str],
+) -> None:
+    """`both` has an edge to `orders` and one to `bills`. `second` is sent once `first` has changed rows and not yet committed."""
+    _raw_orders_cloned(lab, LAB, {"kind": "namespace", "id": RAW})
+    assert lab.send("maud", "PUT", f"{LOCKS}/locks/pii/holders", {"role": "cleared", "principal": "dex~root"}).status_code == 200, "who may then clone it"
+    lab.create("bills", at=RAW)
+    lab.clone("bills", "both")
+    lab.deregister("both")
+    lab.clone("orders", "both")
+    assert {("both", "orders"), ("both", "bills")} <= lab.edges()
+    for table in lies:
+        assert _places(table)(lab).status_code == 200
+    assert lab.send("maud", "DELETE", f"{LOCKS}/locks/pii/places", {"kind": "namespace", "id": RAW}).status_code == 200
+
+    module, step = held_after
+    done, changed, answered = getattr(module, step), threading.Event(), threading.Event()
+
+    async def _stays_open(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — the step's own arguments and answer
+        result = await done(*args, **kwargs)
+        if not changed.is_set():
+            changed.set()
+            await asyncio.to_thread(until_waiting_on_a_lock, two_connections, 1, unless=answered.is_set)
+        return result
+
+    monkeypatch.setattr(module, step, _stays_open)
+    with ThreadPoolExecutor(1) as beside:
+        going = beside.submit(first, lab)
+        assert changed.wait(20)
+        other = second(lab)
+        answered.set()
+        sent = going.result(20), other
+    assert all(each.status_code in allowed for each, allowed in zip(sent, answers, strict=True)), [each.text for each in sent]
+
+    lab.age_places(two_connections)
+    lab.finish_what_was_stopped(two_connections)
+    gone = {"one"} if {"two", "both"} == closed else set()
+    assert {name for name in {"one", "two", "both"} - gone if not lab.reads(name)} == closed
+
+
+def test_the_repair_of_the_locks_and_the_end_of_a_source_do_not_wait_for_each_other(
+    two_connections: PostgresDatabase, lab: _Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _raw_orders_cloned(lab, LAB, {"kind": "table", "id": _ORDERS})
+    assert _places(_ONE)(lab).status_code == 200
+    with psycopg.connect(two_connections.url) as owner:
+        # The repair comes to the place on the clone first, by its id and by where the row lies.
+        for first, name in enumerate(("one", "orders")):
+            uuid = lab.edge(name, name)[0].removeprefix("table:")
+            owner.execute("UPDATE sjobod.lock_places SET id = %s WHERE table_uuid = %s", (UUID(int=first + 1), uuid))
+
+    held, reading, answered = source_edges.hold_direct_readers, threading.Event(), threading.Event()
+
+    async def _stays_open(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — the step's own arguments and answer
+        readers = await held(*args, **kwargs)
+        reading.set()
+        await asyncio.to_thread(until_waiting_on_a_lock, two_connections, 1, unless=answered.is_set)
+        return readers
+
+    monkeypatch.setattr(source_edges, "hold_direct_readers", _stays_open)
+    with ThreadPoolExecutor(1) as beside:
+        ending = beside.submit(_deregisters(_ORDERS), lab)
+        assert reading.wait(20)
+        assert lab.mend() == [], "Postgres rolls one of the two back where each waits for the other"
+        answered.set()
+        assert ending.result(20).status_code == 200
+    assert [lab.reads(name) for name in ("one", "two")] == [False, False]
 
 
 def test_a_clone_keeps_the_lock_of_a_table_that_ends_before_its_record_is_written(lab: _Lab, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -625,16 +769,24 @@ def test_a_clone_in_the_place_of_another_keeps_its_original_when_the_one_it_repl
     assert not lab.reads("copy")
 
 
-def _nine_links(lab: _Lab) -> tuple[str, str]:
-    """The clone that would make the chain too long, and the last one that a lock on `t1` reaches without it."""
+def _nine_links(lab: _Lab, *, rest: str = LAB) -> tuple[str, str, str]:
+    """A chain from `t0` with `t2` and what follows in the namespace `rest`.
+
+    Answers the clone that would make it too long, the last one that a lock on `t1` reaches without that, and the table of it
+    that the project `acme` is told of.
+    """
     lab.create("t0")
-    for link in range(1, 9):
-        lab.clone(f"t{link - 1}", f"t{link}")
-    lab.copy("t8", "t9")
-    return "t9", "t8"
+    lab.clone("t0", "t1")
+    if rest != LAB:
+        _open_the_other_project(lab, rest)
+        lab.catalog.ok(f"/management/v1/namespace/{rest}/access/grant", "root", json={"user": "dex~rita", "relation": "reader"})
+    for link in range(2, 9):
+        lab.clone(f"t{link - 1}", f"t{link}", at=rest)
+    lab.copy("t8", "t9", at=rest)
+    return "t9", "t8", "t9" if rest == LAB else "t0"
 
 
-def _a_ring(lab: _Lab) -> tuple[str, str]:
+def _a_ring(lab: _Lab) -> tuple[str, str, str]:
     """`t1` was a clone of `t0`, and then each location was used again: `t0` now holds a clone of `t1`."""
     lab.write("t0")
     lab.clone("t0", "t1")
@@ -642,18 +794,25 @@ def _a_ring(lab: _Lab) -> tuple[str, str]:
         lab.deregister(name)
     lab.write("t1")
     lab.copy("t1", "t0")
-    return "t0", "t1"
+    return "t0", "t1", "t0"
 
 
-@pytest.mark.parametrize("chained", [pytest.param(_nine_links, id="nine-links"), pytest.param(_a_ring, id="a-ring")])
+@pytest.mark.parametrize(
+    "chained",
+    [
+        pytest.param(_nine_links, id="nine-links"),
+        pytest.param(partial(_nine_links, rest=OTHER), id="nine-links-over-two-projects"),
+        pytest.param(_a_ring, id="a-ring"),
+    ],
+)
 def test_a_chain_of_clones_that_a_lock_could_not_follow_is_neither_made_nor_locked(
-    lab: _Lab, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch, chained: Callable[[_Lab], tuple[str, str]]
+    lab: _Lab, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch, chained: Callable[[_Lab], tuple[str, str, str]]
 ) -> None:
     exported = Exported()
     lock_repair._create_gauges(exported.meter)
-    last, far = chained(lab)
+    last, far, named = chained(lab)
     before = lab.catalog.store.tuples()
-    refused = lab.send("root", "POST", f"/v1/table/{LAB}${last}/register", {"location": last})
+    refused = lab.send("root", "POST", f"/v1/table/{lab.path(last)}/register", {"location": last})
     assert (refused.status_code, refused.json().get("code")) == (409, 14), refused.text
     assert (lab.catalog.store.tuples(), seeding.owed_tables(catalog_database.url)) == (before, [])
 
@@ -668,7 +827,8 @@ def test_a_chain_of_clones_that_a_lock_could_not_follow_is_neither_made_nor_lock
 
     refused = lab.place("other")
     assert (refused.status_code, refused.json().get("code")) == (409, 14), refused.text
-    assert f"{LAB}${last}" in refused.json()["detail"]
+    assert f"{LAB}${named}" in refused.json()["detail"]
+    assert "wh-other" not in refused.text
     assert lab.out_of_reach("elsewhere") is None
 
     lab.deregister(last)
@@ -676,7 +836,7 @@ def test_a_chain_of_clones_that_a_lock_could_not_follow_is_neither_made_nor_lock
     lab.register(last)
     lab.mend()
     assert exported.points("catalog.locks.steps_owed") == [({}, 1)], "a clone stands beside a lock that could miss it"
-    assert f"{LAB}${last}" in lab.chains_warned_of()
+    assert lab.path(last) in lab.chains_warned_of()
 
     lab.deregister(last)
     lab.lock("t1")

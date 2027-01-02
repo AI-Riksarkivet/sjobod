@@ -18,6 +18,7 @@ from lance_namespace import ConcurrentModificationError, PermissionDeniedError, 
 from openfga_sdk.client.models import ClientTuple
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import ColumnElement, func
+from sqlalchemy.dialects.postgresql import insert
 from sqlmodel import and_, col, or_, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -388,11 +389,14 @@ async def place(session: AsyncSession, definition: uuid.UUID, spot: Spot, *, pro
     # A table that is ending hands its places on to its clones, and would miss one that is written after that.
     if spot.table_uuid is not None and not await source_edges.hold_relations(session, fga_ids.table_object(str(spot.table_uuid))):
         raise TableNotFoundError("the table has ended")
-    wanted = LockPlaceRow(
-        id=uuid.uuid4(), definition=definition, project=project, **spot.model_dump(), state="locking", changed_by=asked.by, managed_by=asked.managed_by
+    row_id = uuid.uuid4()
+    wanted = insert(LockPlaceRow).values(
+        id=row_id, definition=definition, project=project, **spot.model_dump(), state="locking", changed_by=asked.by, managed_by=asked.managed_by
     )
-    session.add(wanted)
-    return wanted.id
+    if (await session.exec(wanted.on_conflict_do_nothing().returning(col(LockPlaceRow.id)))).first() is None:
+        # The end of a table that the clone at `spot` reads does not wait for the project's other changes, and placed the lock there.
+        return await place(session, definition, spot, project=project, asked=asked)
+    return row_id
 
 
 async def lift(session: AsyncSession, definition: uuid.UUID, *, kind: Literal["namespace", "table"], name: str, trashed: bool, asked: Asked) -> list[uuid.UUID]:

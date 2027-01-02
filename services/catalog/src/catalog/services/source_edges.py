@@ -56,6 +56,7 @@ __all__ = [
     "name_what_it_reads",
     "on_no_clone",
     "projects_with_a_lock",
+    "recorded_readers",
     "stand",
     "tables_out_of_reach",
 ]
@@ -248,6 +249,12 @@ async def name_what_it_reads(session: AsyncSession, table_uuid: str, *, reads: C
     await session.exec(update(GovernedObjectRow).where(*registering).values(owed_detail={READS: sorted(reads)}))
 
 
+async def recorded_readers(session: AsyncSession, table_uuid: str) -> list[uuid.UUID]:
+    """The clones whose record names the table, which may read it through another clone."""
+    table = fga_ids.table_object(table_uuid)
+    return [uuid.UUID(clone.partition(":")[2]) for clone, sources in (await _clones(session)).recorded.items() if table in sources]
+
+
 async def hold_direct_readers(session: AsyncSession, table_uuid: str) -> dict[uuid.UUID, str]:
     """The names of the clones that read the table with no other clone between, which none of them can change until this ends.
 
@@ -258,8 +265,7 @@ async def hold_direct_readers(session: AsyncSession, table_uuid: str) -> dict[uu
         DBAPIError: The row of a clone was held past the lock timeout.
     """
     table = fga_ids.table_object(table_uuid)
-    clones = await _clones(session)
-    recorded = [uuid.UUID(clone.partition(":")[2]) for clone, sources in clones.recorded.items() if table in sources]
+    recorded = await recorded_readers(session, table_uuid)
     arriving = and_(col(GovernedObjectRow.owed_step) == "register", col(GovernedObjectRow.owed_detail).contains({READS: [table_uuid]}))
     held = await session.exec(
         select(GovernedObjectRow.object_uuid, func.coalesce(col(GovernedObjectRow.name), col(GovernedObjectRow.dropped_as)), func.coalesce(arriving, false()))

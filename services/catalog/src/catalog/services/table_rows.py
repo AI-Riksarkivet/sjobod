@@ -464,6 +464,8 @@ async def end(session: AsyncSession, *, table_uuid: str, step: str, by: str) -> 
 
     The locks that hold on the table get places on the clones that read it first.
     """
-    await ended_sources.hand_on(session, table_uuid)
-    done = await session.exec(delete(Row).where(_owed(table_uuid, step=step, by=by)).returning(col(Row.object_uuid)))
-    return done.scalars().first() is not None
+    owed = _owed(table_uuid, step=step, by=by)
+    if not await ended_sources.hand_on(session, table_uuid, owed=owed):
+        return False
+    await session.exec(delete(Row).where(owed))
+    return True

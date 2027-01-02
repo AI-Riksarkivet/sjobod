@@ -13,7 +13,7 @@ from typing import Final
 
 from openfga_sdk import OpenFgaClient
 from openfga_sdk.client.models import ClientTuple
-from sqlalchemy import and_, func, or_
+from sqlalchemy import ColumnElement, and_, func, or_, true
 from sqlalchemy.dialects.postgresql import insert
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -35,39 +35,51 @@ __all__ = ["hand_on", "revoke_relations"]
 _THE_CLONES: Final = "the clones of the table"
 
 
-async def hand_on(session: AsyncSession, table_uuid: str) -> None:
+async def hand_on(session: AsyncSession, table_uuid: str, *, owed: ColumnElement[bool] | None = None) -> bool:
     """Place each lock that holds on a table that ends on the clones that read it. Call it while the table still has its row.
 
-    It does nothing for a table without a row, or one released from the trash, whose locks were handed on before.
+    Answers whether the table has a row, for which `owed` holds where it is given. If not, nothing is placed. Nor is it for
+    a table released from the trash, whose locks were handed on before.
 
     The rows are left `locking`, and the catalog's timer settles them. Until the table's relations are deleted the locks
     reach the clones over them.
 
+    Call it before the transaction holds the row of any table: the repair of the locks holds places while it waits for one.
+
     Raises:
-        ConcurrentModificationError: Another request held the row of a clone past the wait.
+        ConcurrentModificationError: Another request held a place, or the row of the table or a clone, past the wait.
     """
+    table = uuid.UUID(table_uuid)
     name = func.coalesce(col(GovernedObjectRow.name), col(GovernedObjectRow.dropped_as))
     above = and_(
         col(LockPlaceRow.warehouse) == func.split_part(name, CATALOG_DELIMITER, 1),
         func.starts_with(name, col(LockPlaceRow.namespace).concat(CATALOG_DELIMITER)),
     )
-    holding = (
+    ending = and_(col(GovernedObjectRow.object_uuid) == table, col(GovernedObjectRow.kind) == "table")
+    lying = (
         select(LockPlaceRow.definition, LockPlaceRow.project)
         .join(GovernedObjectRow, or_(col(LockPlaceRow.table_uuid) == col(GovernedObjectRow.object_uuid), above))
-        .where(
-            col(GovernedObjectRow.object_uuid) == uuid.UUID(table_uuid),
-            col(GovernedObjectRow.kind) == "table",
-            col(GovernedObjectRow.released_at).is_(None),
-            col(LockPlaceRow.state) != "unlocking",
-        )
-        # The table's row against a registration that holds it for a clone. The places against a lift, which this waits for.
-        # They are shared, because the end of a clone may hold them too while this waits for the clone.
-        .with_for_update(of=GovernedObjectRow)
-        .suffix_with("FOR SHARE OF lock_places")
+        .where(ending, col(GovernedObjectRow.released_at).is_(None), col(LockPlaceRow.state) != "unlocking")
     )
-    if found := {(definition, project) for definition, project in (await session.exec(holding)).all()}:
-        async with waiting_at_most(session, what=_THE_CLONES):
+    async with waiting_at_most(session, what=_THE_CLONES):
+        if (await session.exec(lying)).first() is not None:
+            # Those on the clones too, which the insert below would lock on its own, out of order.
+            involved = [table, *await source_edges.recorded_readers(session, table_uuid)]
+            places = (
+                select(LockPlaceRow.id)
+                .join(GovernedObjectRow, ending)
+                .where(or_(col(LockPlaceRow.table_uuid).in_(involved), above))
+                .order_by(col(LockPlaceRow.id))
+                .with_for_update(of=LockPlaceRow)
+            )
+            await session.exec(places)
+        # Against a registration that holds the row for a clone.
+        row = select(GovernedObjectRow.object_uuid).where(col(GovernedObjectRow.object_uuid) == table, true() if owed is None else owed)
+        if (await session.exec(row.with_for_update())).first() is None:
+            return False
+        if found := {(definition, project) for definition, project in (await session.exec(lying)).all()}:
             await _place_on_the_clones(session, table_uuid, found)
+    return True
 
 
 async def _place_on_the_clones(session: AsyncSession, table_uuid: str, found: Collection[tuple[uuid.UUID, str]]) -> None:
@@ -103,11 +115,14 @@ async def revoke_relations(
         ServiceUnavailableError: OpenFGA or the database did not answer before anything was deleted.
         RevokeInterruptedError: OpenFGA stopped answering. It has the tuples deleted until then.
     """
-    if obj.startswith("table:") and (readers := await source_edges.go_around(client, database, obj, actor=actor)):
+    if obj.startswith("table:"):
+        readers = await source_edges.go_around(client, database, obj, actor=actor)
+        # Also where no edge leads to the table: one that is released keeps its row, and nothing else would hand its locks on.
         if (ended := minted_uuid(obj)) is not None:
             async with database.writing() as session:
                 await hand_on(session, ended)
-        await _lay(client, database, readers)
+        if readers:
+            await _lay(client, database, readers)
     return await fga_writes.revoke_object_tuples(client, obj, actor=actor, origin=origin, ending=ending)  # noqa: TID251
 
 
