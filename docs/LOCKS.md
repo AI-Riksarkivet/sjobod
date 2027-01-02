@@ -172,7 +172,9 @@ rewrite the files and ask for the proof.
 - **It does not keep old versions.** Whoever decides for the whole project, or for a namespace above the lock, how long old
   versions are kept also decides it for the locked tables that have no rule of their own. That shows nobody a row.
 - **It does not stop whoever runs the lakehouse.** The administrator can appoint themselves lock manager, which raises an alarm.
-  Whoever holds the object store's own administrator keys reads the files.
+  Whoever holds the object store's own administrator keys reads the files. The platform's own maintenance opens them too, to
+  remove old versions. Only the installation names its account: no administrator can give that right, and whoever got it past the
+  lakehouse loses it within about five minutes, which raises an alarm.
 
 What the platform can do about these is in [What the platform adds](PLATFORM-SECURITY.md). Every request and answer is in the
 [API](API.md#locks).

@@ -4,7 +4,7 @@ A project is judged in one transaction that holds its row and its locks' rows, a
 half way through a change of them. A row that owes a step is left to the step. A `lock` edge without a row is kept: after a
 restore of the database it may be the last trace of a lock.
 
-What is deleted follows from the rows and OpenFGA alone. What a bucket answers leads to writes only, so one that cannot be
+What is deleted follows from the rows, the settings and OpenFGA alone. What a bucket answers leads to writes only, so one that cannot be
 read leaves its own places as they are and the others are mended.
 """
 
@@ -27,6 +27,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, stop_after_delay, wait_fixed
 
 from catalog.api import gate_steps, lock_alarms, lock_steps
+from catalog.api.authz import warehouse_grants
 from catalog.api.authz.context import AuthzContext
 from catalog.api.authz.link_repair import rebuild_links
 from catalog.api.dependencies import Resolver, app_wire, get_fga_client
@@ -187,7 +188,9 @@ class _Repair(BaseModel):
     failed: dict[str, SkipValidation[Exception]] = Field(default_factory=dict)
 
     async def parts(self) -> list[str]:
-        """What there is to judge, by name: the clones, each project, and each lock that refuses and that the database does not know.
+        """What there is to judge, by name.
+
+        The clones, each warehouse, each project, and each lock that refuses and that the database does not know.
 
         Raises:
             ServiceUnavailableError: OpenFGA or the database did not answer.
@@ -197,8 +200,11 @@ class _Repair(BaseModel):
             projects = [fga_ids.project_object(one.id) for one in standing]
             defined = {locks.lock_object(each) for each in (await session.exec(select(LabelDefinitionRow.id).where(col(LabelDefinitionRow.locked)))).all()}
             defined |= {locks.lock_object(one.gate) for one in standing if one.gate is not None}
+            warehouses = {fga_ids.warehouse_object(one.id) for one in await warehouse_records.standing_warehouses(session)}
+        # The estate's own has no record.
+        warehouses.add(self.settings.fga_default_warehouse_object)
         refusing = [tup.object async for tup in fga_reads.every_tuple(self.client, user=fga_ids.USER_WILDCARD, obj="lock:")]
-        return [_CLONES, *projects, *(lock for lock in refusing if lock not in defined)]
+        return [_CLONES, *sorted(warehouses), *projects, *(lock for lock in refusing if lock not in defined)]
 
     async def apart(self, what: str) -> None:
         """Judge the part of that name, and keep its failure from the parts after it.
@@ -208,7 +214,15 @@ class _Repair(BaseModel):
         """
         kind, _, key = what.partition(":")
         try:
-            await (self.clones() if what == _CLONES else self.project(key) if kind == "project" else self.undefined(what))
+            match kind:
+                case "project":
+                    await self.project(key)
+                case "warehouse":
+                    await self.maintenance_on(what)
+                case "lock":
+                    await self.undefined(what)
+                case _:
+                    await self.clones()
         except ConcurrentModificationError as exc:
             log.warning("lock_repair_project_busy", extra={"judged": what})
             self.failed[what] = exc
@@ -250,6 +264,20 @@ class _Repair(BaseModel):
             ServiceUnavailableError: OpenFGA or the database did not answer.
         """
         await source_edges.mend(self.client, self.database, actor=locks.THE_CLOCK, changed=lambda tup, done: self._alarm("relation_changed", tup, done=done))
+
+    async def maintenance_on(self, warehouse: str) -> None:
+        """Take `maintenance`, which opens the files under every lock, from whoever the release does not name on `warehouse`.
+
+        The release's own accounts are left to its start. While one release replaces another, the pods of both repair, and
+        each would otherwise take from the other's maintainer what the other gives back.
+
+        Raises:
+            ServiceUnavailableError: OpenFGA did not answer.
+        """
+        named = {tup.user for tup in warehouse_grants.maintainer_tuples(self.settings, warehouse)} | warehouse_grants.own_users(self.settings)
+        for tup in await fga_reads.read_all_tuples(self.client, obj=warehouse, relation="maintenance"):
+            if tup.user not in named:
+                await self._delete(tup)
 
     async def read_what_holds_places(self, parts: Collection[str]) -> None:
         """Read which namespaces stand in each warehouse that holds a locked one, for the projects among `parts`.

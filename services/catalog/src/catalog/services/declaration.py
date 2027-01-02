@@ -33,8 +33,9 @@ IDENTITY: Final = "identity"
 DECLARING_ROLE: Final = "operator"
 #: The role that declares a project's locks, which the same identity holds only where git keeps locks.
 LOCK_DECLARING_ROLE: Final = "lock_operator"
-#: The estate roles nobody but the mounted declaration may grant.
-NAMED_BY_GIT: Final = (DECLARING_ROLE, LOCK_DECLARING_ROLE)
+#: The estate roles nobody but the mounted declaration may grant. `reclaimer` deletes a dropped table's files, also under a
+#: lock, and `reconciler` revokes and rebuilds grants.
+NAMED_BY_GIT: Final = (DECLARING_ROLE, LOCK_DECLARING_ROLE, "reclaimer", "reconciler")
 
 #: The subject of a service account's token, by Kubernetes' rules for its namespace (a DNS label) and its name (a DNS
 #: subdomain). Another subject matches no caller, and the account that was meant would keep its rights.

@@ -57,7 +57,7 @@ from tests.catalog_sessions import end_open_transactions, until_waiting_on_a_loc
 from tests.control_emitter_double import ControlEmitterDouble
 from tests.database_statements import statements_naming
 from tests.exported_points import Exported
-from tests.governed_catalog import ROWS, GovernedCatalog
+from tests.governed_catalog import CATALOG_ACCOUNT, ROWS, GovernedCatalog
 from tests.postgres_server import PostgresDatabase
 from tests.vendor_double import RecordingVendor
 
@@ -539,10 +539,12 @@ def _locked(catalog: GovernedCatalog, kind: str = "namespace", name: str = SALES
     return door
 
 
-def _repair(estate: Administered) -> dict[str, int]:
+def _repair(estate: Administered, *, maintainers: Sequence[str] = ()) -> dict[str, int]:
+    """One repair under `maintainers` as the accounts the release names, and the alarms it raised."""
     catalog, told = estate
     assert catalog.client.portal is not None
-    return dict(catalog.client.portal.call(lock_repair.tick, Tick(app_of(catalog.client), get_settings(), control=told)).alarms)
+    settings = get_settings().model_copy(update={"fga_maintainers": list(maintainers)})
+    return dict(catalog.client.portal.call(lock_repair.tick, Tick(app_of(catalog.client), settings, control=told)).alarms)
 
 
 def test_the_repair_mends_each_relation_changed_by_hand_and_keeps_a_lock_it_finds(
@@ -1416,6 +1418,40 @@ def test_an_upkeep_account_is_given_the_credentials_it_would_be_given_without_th
     assert _define(catalog, "maud", name="secret").status_code == 200
     assert _send(catalog, "maud", "PUT", f"{LOCKS}/locks/secret/places", {"kind": "table", "id": ORDERS}).status_code == 200
     assert credentials() == {}, "one of the two locks does not name it"
+
+
+def test_nobody_but_the_accounts_the_release_names_keeps_the_rung_that_opens_files_under_every_lock(
+    estate: Administered, caplog: pytest.LogCaptureFixture
+) -> None:
+    catalog, _ = estate
+    _locked(catalog)
+    app_of(catalog.client).dependency_overrides[get_vendor] = RecordingVendor
+    rita, tidy = catalog.person("rita"), "dex-client~tidy"
+    past_the_doors = {(rita, "maintenance", warehouse) for warehouse in ("warehouse:wh-acme", "warehouse:lance_catalog")}
+    kept = {(fga_ids.user_object(each), "maintenance", "warehouse:wh-acme") for each in (CATALOG_ACCOUNT, tidy)}
+    by_hand = {"user": rita, "relation": "maintenance", "object": "warehouse:wh-acme"}
+
+    def _opens() -> int:
+        return _send(catalog, "rita", "POST", f"{_MANAGED}/credentials?tier=maintain").status_code
+
+    caplog.clear()
+    assert _refused(_send(catalog, "root", "POST", "/management/v1/access/tuples", by_hand)) == (403, 15)
+    assert [r.__dict__["audit.reason"] for r in caplog.records if r.__dict__.get("audit.relation") == "maintenance"] == ["managed_by_git"]
+    catalog.store.write(*past_the_doors, *kept)
+    assert _opens() == 200, "the lock does not hold for this rung"
+    caplog.clear()
+
+    assert _repair(estate, maintainers=[tidy]) == {"relation_changed": 2}
+
+    assert {tup for tup in catalog.store.tuples() if tup[1] == "maintenance"} == kept
+    assert _opens() == 403
+    alarms = [r.__dict__ for r in caplog.records if r.message == "lock_changed_outside_its_doors"]
+    assert {(r["user"], r["relation"], r["object"], r["done"]) for r in alarms} == {(*tup, "deleted") for tup in past_the_doors}
+    audited = {r.__dict__["audit.resource"] for r in caplog.records if r.__dict__.get("audit.action") == "access_tuple_delete"}
+    assert audited == {obj for _, _, obj in past_the_doors}
+    catalog.store.write((rita, "maintenance", "warehouse:wh-acme"))
+    assert _send(catalog, "root", "DELETE", "/management/v1/access/tuples", by_hand).status_code == 200, "who sees it may take it at once"
+    assert _opens() == 403
 
 
 def test_a_refusal_alone_asks_about_a_lock_and_stands_where_that_goes_unanswered(

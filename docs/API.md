@@ -309,7 +309,8 @@ names the lock only to who may see the project's labels. An input the writer may
 
 **Alarms, and repairs by hand.** Each appointment of a lock manager that git does not declare raises an alarm. The tuple door
 refuses every relation of a lock (403), but deletes one that no record accounts for: a `lock` relation, or a clone's `source`
-relation while both tables stand (409 code 14 while the clone has a step to finish).
+relation while both tables stand (409 code 14 while the clone has a step to finish). It also refuses to write `maintenance` on a
+warehouse, which opens the files under every lock, and the estate roles `reclaimer` and `reconciler` (403). It still deletes them.
 
 **Offboarding** is never refused for a lock. It answers `projects_without_lock_manager`, every project of the estate in which a
 lock lies and that nobody manages now, and a repeat answers it anew.

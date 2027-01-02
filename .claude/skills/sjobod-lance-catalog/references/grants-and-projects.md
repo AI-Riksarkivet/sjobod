@@ -47,7 +47,7 @@ catalog's own seed and its declaration converge write, the accounts the catalog'
 mounted declaration names, the operator's account among them; judged on the tuples and the declaration, so the catalog
 names no client), and revokes a machine role on the estate root (a relation only a user holds directly,
 `fga_model.machine_relations`) like any other grant: the declaration grants one only to the release's own accounts,
-and any other holder was granted it at a door. It records the principal as a row of `sjobod.principals` in the
+and any other holder was granted it at a door, or past the catalog where it is one of `declaration.NAMED_BY_GIT`. It records the principal as a row of `sjobod.principals` in the
 catalog's database (ADR 0230; `INSERT ... ON CONFLICT DO NOTHING`, so a re-run or a racing second request answers the
 first deletion's row; `GET` on the same path reads it), answers `revoked` as the tuples it removed and emits
 `principal_deleted` (signed by the catalog; its announcement's evidence is `PrincipalRecorded`, judged landed by

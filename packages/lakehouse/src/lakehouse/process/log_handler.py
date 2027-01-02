@@ -6,6 +6,7 @@ Call `setup_logging` before anything else in a process.
 import copy
 import logging
 import sys
+from collections.abc import Mapping
 from typing import Final, Literal, override
 
 from opentelemetry.instrumentation.logging.handler import LoggingHandler
@@ -60,11 +61,14 @@ class _ValuesLeftOut(logging.Filter):
             return record
         written = copy.copy(record)
         for name, value in vars(record).items():
-            if isinstance(value, str) and name not in _AMBIENT_RECORD_FIELDS:
-                setattr(written, name, without_values(value))
+            if name not in _AMBIENT_RECORD_FIELDS:
+                setattr(written, name, _cleaned(value))
         written.msg = without_values(record.msg) if isinstance(record.msg, str) else record.msg
-        if isinstance(record.args, tuple):  # in their places, since uvicorn's access line is made of them one by one
-            written.args = tuple(_argument(each) for each in record.args)
+        # In their places, since uvicorn's access line is made of them one by one.
+        if isinstance(record.args, tuple):
+            written.args = tuple(_cleaned(each) for each in record.args)
+        elif record.args is not None:
+            written.args = {name: _cleaned(value) for name, value in record.args.items()}
         failure = record.exc_info[1] if record.exc_info else None
         if failure is not None:
             written.exc_info = None
@@ -79,10 +83,21 @@ class _ValuesLeftOut(logging.Filter):
         return written
 
 
-def _argument(value: object) -> object:
-    if isinstance(value, BaseException):
-        return message_without_values(value)
-    return without_values(value) if isinstance(value, str) else value
+def _cleaned(value: object) -> object:
+    """`value` with each text and error in it cleaned, in a new list, tuple or mapping where it is one."""
+    match value:
+        case str():
+            return without_values(value)
+        case BaseException():
+            return message_without_values(value)
+        case Mapping():
+            return {name: _cleaned(each) for name, each in value.items()}
+        case list():
+            return [_cleaned(each) for each in value]
+        case tuple():
+            return tuple(_cleaned(each) for each in value)
+        case _:
+            return value
 
 
 _VALUES_LEFT_OUT: Final = _ValuesLeftOut()

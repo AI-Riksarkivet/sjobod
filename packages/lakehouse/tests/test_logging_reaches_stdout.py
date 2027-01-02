@@ -136,6 +136,20 @@ def test_a_service_module_record_reaches_stdout_and_the_export_with_its_fields_b
     assert "Hara" not in f"{lines} {attributes}"
 
 
+def test_a_value_inside_a_list_or_a_mapping_is_left_out_and_the_callers_own_stays_whole(monkeypatch: pytest.MonkeyPatch) -> None:
+    failed: list[object] = [(_LANCE, 2), {"why": OSError(_LANCE)}]
+    said = [(_LANCE_SAID, 2), {"why": _LANCE_SAID}]
+
+    [line] = _stdout_after(("catalog.api", logging.INFO), monkeypatch=monkeypatch, fields={"failed": failed})
+    [handler] = logging.getLogger().handlers
+    formatted = handler.filter(logging.LogRecord("catalog.api", logging.INFO, "", 0, "canary %(failed)s", ({"failed": failed},), None))
+
+    assert line == f"INFO catalog.api [-] — canary failed={said!r}"
+    assert isinstance(formatted, logging.LogRecord)
+    assert formatted.getMessage() == f"canary {said!r}"
+    assert failed[0] == (_LANCE, 2)
+
+
 @pytest.mark.parametrize(
     ("setting", "record", "lines"),
     [

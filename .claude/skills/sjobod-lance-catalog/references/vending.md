@@ -79,7 +79,10 @@ key.
 
 The maintain tier opens to `can_vend_maintain` alone, under a lock too (ADR 0156 C4): the model's `maintenance`
 relation, which the catalog writes for `LANCE_FGA_MAINTAINERS` on every warehouse (`cascade_tuples`, backfilled at startup; on the
-estate's own warehouse, which has no record, the declaration converge) and no grant door hands out. The list holds
+estate's own warehouse, which has no record, the declaration converge) and no door hands out: the raw tuple door refuses a
+write of it (403), and the lock repair (`lock_repair._Repair.maintenance_on`, every 300 s) takes it with an alarm from whoever
+is neither in the list nor an own account of the release, which only a start changes (two releases in a rollout would undo each
+other). The list holds
 principals, maintenance's service-account principal (`kubernetes~system:serviceaccount:<ns>:<release>-sa-maintenance`,
 `lance.saSubject`), each written as the user it is (`fga_ids.user_object`); a bare name in it is refused when the
 catalog's settings are read.

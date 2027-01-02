@@ -278,8 +278,9 @@ export interface paths {
          *     a warehouse to a project it is not in, and for a role nested in itself or in a chain of more than 10 roles. Refused with 404 when
          *     the `object` does not exist, and with 400 when the `user` is a role that does not exist; with 409 when the project or
          *     warehouse is being deleted; and with 403 for the relations `tuple_migration` and `admin_revision`, which the catalog keeps
-         *     for itself, for the estate roles `operator` and `lock_operator`, which only git may name, and for whatever a lock is
-         *     made of, which the project's lock endpoints change.
+         *     for itself, for the estate roles `operator`, `lock_operator`, `reclaimer` and `reconciler` and a warehouse's
+         *     `maintenance`, whose holders only git may name, and for whatever a lock is made of, which the project's lock endpoints
+         *     change.
          */
         post: operations["WriteAccessTuple"];
         /**

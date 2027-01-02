@@ -176,9 +176,14 @@ def test_a_column_labelled_while_a_write_is_served_is_not_copied(
     body: dict[str, Any],
     expression: str,
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
-    """The label and a new row land between the write's first check and its commit, so the write plans again on them."""
+    """The label and a new row land between the write's first check and its commit, so the write plans again on them.
+
+    An expression may hold a row's value, so the log says how many were refused and never which.
+    """
     catalog, _ = table
+    caplog.set_level(logging.INFO)
     check = commits.expressions_that_may_read_a_label
     before: list[lance.LanceDataset] = []
 
@@ -208,6 +213,7 @@ def test_a_column_labelled_while_a_write_is_served_is_not_copied(
         f"can_classify required on lance_catalog$db$t: the expression {expression} reads a classified column, or Lance cannot plan it "
         "without the classified columns, so check its spelling"
     )
+    assert [record.__dict__["expressions"] for record in caplog.records if record.message == "copy_of_a_label_asks_can_classify"] == [1]
 
 
 @pytest.mark.parametrize(

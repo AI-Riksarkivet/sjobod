@@ -201,7 +201,8 @@ both tuples to the new principal at the next tick, and the audit trail names eac
 every 60 s by default) runs in every replica and one replica claims each window on the catalog's database
 (`catalog.services.timer_windows`); that replica reads the mounted file and writes the grants it asks for, and takes
 from the release's own accounts each machine role on the root git stopped declaring
-(`catalog/api/declaration_converge.py`). A grant it writes is recorded as a row of `sjobod.declared_grants`
+(`catalog/api/declaration_converge.py`). `operator`, `lock_operator`, `reclaimer` and `reconciler` on the root it takes from
+every holder the file does not name, with the alarm `LockChangedOutsideItsDoors`. A grant it writes is recorded as a row of `sjobod.declared_grants`
 (`source = 'converge'`) before its tuple, and only a recorded tuple is revoked once git stops declaring it, so a grant
 made at a door is never taken. The estate's administrator moves only once the successor holds both rungs. A file that
 cannot be read as a declaration converges nothing and releases nothing.
@@ -415,7 +416,13 @@ The role itself is git's alone: the raw tuple door refuses a write of `operator`
 no estate admin can make a declaring identity git does not name, and the offboarding door refuses an account the
 mounted declaration names (400 code 13), whose role the converge would write back. Every tick takes `operator` on the
 root from each holder the declaration does not name, a user or a role's assignees alike, and announces each revoke as
-any of its revokes; no holder is reviewed or removed by hand.
+any of its revokes; no holder is reviewed or removed by hand. `lock_operator` and maintenance's `reclaimer` and `reconciler` are
+held the same way.
+
+`maintenance` on a warehouse, which opens the files under every lock, belongs to the accounts of `LANCE_FGA_MAINTAINERS`. The
+raw tuple door refuses a write of it (403 code 15). Every five minutes the lock repair takes it from each other holder on every
+warehouse and raises the alarm, but leaves the release's own accounts (`LANCE_OWN_ACCOUNTS`) to the start of a pod, so that two
+releases in the middle of a rollout do not undo each other's grants.
 
 **Tuples a model change leaves behind are the catalog's to remove.** A model change that rewrites or removes tuples
 ships a tuple migration (`lakehouse/governed/auth/tuple_migrations.py`; the model's `CHANGELOG.md` names each under

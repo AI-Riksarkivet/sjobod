@@ -433,14 +433,14 @@ async def _change_tuple(
 
 
 def _refuse_the_roles_git_names(body: AccessTuple, settings: FgaSettings, token: Caller | None) -> None:
-    """Refuse a write of a role that may change what git declares, audited as a denial.
+    """Refuse a write of a role that the release alone gives, audited as a denial.
 
     Raises:
-        PermissionDeniedError: The tuple names such a role on the estate root.
+        PermissionDeniedError: The tuple names one of `NAMED_BY_GIT` on the estate root, or `maintenance` on a warehouse.
     """
-    if body.relation in declaration.NAMED_BY_GIT and body.object == settings.fga_root_object:
+    if body.relation == _MAINTENANCE or (body.relation in declaration.NAMED_BY_GIT and body.object == settings.fga_root_object):
         _audit_refusal(body, token, reason="managed_by_git")
-        raise PermissionDeniedError(f"{body.relation!r} on {settings.fga_root_object} is named by the estate's declaration in git, not written at a door")
+        raise PermissionDeniedError(f"{body.relation!r} on {body.object!r} belongs to the accounts that the release names in git, not written at a door")
 
 
 def _audit_refusal(body: AccessTuple, token: Caller | None, *, reason: str) -> None:
@@ -520,8 +520,9 @@ async def write_access_tuple(
     a warehouse to a project it is not in, and for a role nested in itself or in a chain of more than 10 roles. Refused with 404 when
     the `object` does not exist, and with 400 when the `user` is a role that does not exist; with 409 when the project or
     warehouse is being deleted; and with 403 for the relations `tuple_migration` and `admin_revision`, which the catalog keeps
-    for itself, for the estate roles `operator` and `lock_operator`, which only git may name, and for whatever a lock is
-    made of, which the project's lock endpoints change.
+    for itself, for the estate roles `operator`, `lock_operator`, `reclaimer` and `reconciler` and a warehouse's
+    `maintenance`, whose holders only git may name, and for whatever a lock is made of, which the project's lock endpoints
+    change.
     """
     _refuse_the_roles_git_names(body, settings, token)
     _refuse_bookkeeping(body, token)

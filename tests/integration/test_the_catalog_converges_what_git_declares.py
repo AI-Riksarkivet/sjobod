@@ -366,6 +366,14 @@ SUCCESSOR = "kubernetes~system:serviceaccount:sjobod-operator:sjobod-operator-ne
             {(_DECLARING, "lock_operator")},
             id="the-role-that-declares-locks-held-by-whom-git-does-not-name",
         ),
+        # Both belong to maintenance alone: one deletes files under every lock, the other changes grants.
+        pytest.param(
+            {(_RELEASE, "reclaimer"), (_STRAY, "reclaimer"), (_PIPELINE_USER, "reconciler")},
+            {"relation": "reclaimer", "principal": MAINTENANCE},
+            None,
+            {(_RELEASE, "reclaimer")},
+            id="the-roles-of-maintenance-held-by-whom-git-does-not-name",
+        ),
         # The grant to the successor fails, so the holder keeps the role until it succeeds.
         pytest.param(
             {(_DECLARING, "operator")},
@@ -379,6 +387,7 @@ SUCCESSOR = "kubernetes~system:serviceaccount:sjobod-operator:sjobod-operator-ne
 def test_a_root_role_git_does_not_declare_is_taken_where_git_owns_it_and_stands_where_a_door_granted_it(  # noqa: PLR0913 — the case and the fixtures
     estate: Estate,
     monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
     held: set[tuple[str, str]],
     declared: dict[str, str],
     refused: str | None,
@@ -402,6 +411,8 @@ def test_a_root_role_git_does_not_declare_is_taken_where_git_owns_it_and_stands_
     # Empty in the cases where nobody loses `operator`, which then check only the grants.
     strays = sorted(user for user, relation in held - kept if relation == "operator" and user.startswith("user:"))
     assert (on_the_root, [user for user in strays if _may_declare_projects(estate, user)]) == (kept | records, [])
+    alarms = {(r.__dict__["user"], r.__dict__["relation"]) for r in caplog.records if r.message == "lock_changed_outside_its_doors"}
+    assert alarms == {(user, relation) for user, relation in held - kept if user != _RELEASE}, "a release gives up its own role without one"
 
 
 @pytest.mark.parametrize(

@@ -53,7 +53,7 @@ The declaring identity (ADR 0235). The Sjöbod operator's account holds `operato
 declared by the chart's `operator.enabled`), which computes one verb per kind it declares (`can_declare_projects`,
 `_warehouses`, `_roles`, `_grants`), each asked on the root beside the object's own rung (`declared.declares`); it
 holds no rung beneath the root. Locks are a role of their own, `lock_operator` (`can_declare_locks`), declared with
-`operator.declaresLocks`; both roles are `declaration.NAMED_BY_GIT`. `declared.admit_change` is the one admission of a
+`operator.declaresLocks`; both roles are `declaration.NAMED_BY_GIT`, as maintenance's `reclaimer` and `reconciler` are. `declared.admit_change` is the one admission of a
 change to an object that may be git's: marked, the holder of the verb passes; otherwise the object's own gate decides,
 and a caller it admits to a marked object is refused the lock's 403. The declaring identity changes only marked
 objects.
@@ -177,8 +177,8 @@ and grants the new one's, each audited.
 Beyond the ledger, each machine role on those two objects held by one of the release's own accounts
 (`LANCE_OWN_ACCOUNTS`) that git does not declare is revoked (`_Converger._revoke_undeclared_own_roles`), recorded or
 not, since no door grants the release's accounts an estate role; one naming any other principal was made at a door and
-stands, except `operator` and `lock_operator` on the root, which git alone writes
-(`_revoke_undeclared_declaring_roles`). No chart hook
+stands, except the roles of `declaration.NAMED_BY_GIT` on the root, which git alone writes: each is taken from every other
+holder with the alarm for a lock changed past its doors (`_revoke_undeclared_declaring_roles`). No chart hook
 writes OpenFGA: only the catalog and the model hook hold a `sjobod-openfga` token.
 
 ## The tests

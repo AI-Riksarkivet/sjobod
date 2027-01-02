@@ -202,7 +202,8 @@ type estate
         define can_decide_access: decider
         define can_expand_members: member_expander
         # Maintenance's session to delete one trash record's bytes. Estate-wide, because the record may outlive its
-        # warehouse. `[user]` alone and reached from no tier; the catalog's declaration writes it.
+        # warehouse. `[user]` alone and reached from no tier; the catalog's declaration writes it and takes it from
+        # anybody else.
         define reclaimer: [user]
         define can_reclaim_trash: reclaimer
         # Maintenance's drift report and repair. It holds no OpenFGA credential, which could write any tuple, and asks
@@ -267,7 +268,8 @@ type warehouse
     define registrar: [user, role#assignee, user with non_expired_grant, role#assignee with non_expired_grant]
     define registrar_effective: registrar or modifier_effective
     # The platform's own maintenance identity, which alone is vended the maintain storage tier. The catalog writes it for
-    # `LANCE_FGA_MAINTAINERS`; no grant door hands it out.
+    # `LANCE_FGA_MAINTAINERS`. No door hands it out, and the lock repair takes it from anybody else, since it opens a
+    # table's files under every lock.
     define maintenance: [user]
     # Rewrites how a table is stored: compaction, indexes, old versions. Neither this rung nor `writer` implies the other,
     # so a maintenance account can neither read nor change rows.

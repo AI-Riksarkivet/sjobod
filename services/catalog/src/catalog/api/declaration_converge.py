@@ -17,7 +17,7 @@ from openfga_sdk import OpenFgaClient
 from opentelemetry import metrics
 from pydantic import BaseModel, Field
 
-from catalog.api import announcing
+from catalog.api import announcing, lock_alarms
 from catalog.api.announcing import Announcer, get_announcer
 from catalog.api.authz import decisions, warehouse_grants
 from catalog.api.declared import DECLARATION
@@ -193,16 +193,18 @@ class _Converger:
             self.tick.grants_revoked += len(revoked)
 
     async def _revoke_undeclared_declaring_roles(self, client: OpenFgaClient, wanted: set[GrantTuple]) -> None:
-        """Take each declaring role on the estate root from every holder git does not name, a user or a userset.
+        """Take each role of `NAMED_BY_GIT` on the estate root from every holder git does not name, a user or a userset.
 
-        No endpoint grants these roles, so whoever else holds one got it past the catalog.
+        No endpoint grants these roles, so whoever else holds one got it past the catalog, which raises an alarm.
         """
         root = self._settings.fga_root_object
         for role in declaration.NAMED_BY_GIT:
             kept = {grant.user for grant in wanted if (grant.relation, grant.object) == (role, root)}
             held = await fga_reads.read_all_tuples(client, obj=root, relation=role)
             for stray in sorted({found.user for found in held} - kept):
-                await self._revoke(client, GrantTuple(user=stray, relation=role, object=root))
+                taken = GrantTuple(user=stray, relation=role, object=root)
+                await self._revoke(client, taken)
+                lock_alarms.raise_alarm("relation_changed", taken.client_tuple, done="deleted")
 
     async def _grant(self, client: OpenFgaClient, grant: GrantTuple) -> None:
         # Read again: a grant somebody made since the tick's first read is theirs, and recording it would have a later

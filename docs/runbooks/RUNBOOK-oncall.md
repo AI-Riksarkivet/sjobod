@@ -413,7 +413,7 @@ about an hour, and not while that audit fails.
 |---|---|
 | `manager_by_hand` | a lock manager the catalog has no record of |
 | `clearance_without_a_row` | somebody let past a lock, a person or an account for upkeep, without a record |
-| `relation_changed` | a relation that was missing or differed, a lock that stands where no record puts it, or a table's link (`source`) to one it does not read or to an id no table can have |
+| `relation_changed` | a relation that was missing or differed, a lock that stands where no record puts it, a table's link (`source`) to one it does not read or to an id no table can have, or a right that only git gives, held by somebody else: `maintenance` on a warehouse, or an estate role such as `reclaimer` |
 
 A namespace that a door makes under a name where a lock lies has the lock from the start and raises nothing. One made past the
 catalog counts as `relation_changed`.

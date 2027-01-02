@@ -29,6 +29,9 @@ relations are the one place they all share.
    a `lock` edge without a row, and a `source` edge between two standing tables that the clone's record does not name. Where one
    of the two has ended it refuses, since a clone may still read an ended source's files and no record can say so. An edge with an
    id that is no uuid as the catalog spells them is deleted: no table had that id, so no lock depends on it.
+   It refuses too what opens or deletes files under a lock and belongs to an account that git names: `maintenance` on a warehouse,
+   and `reclaimer` and `reconciler` on the estate. Whoever else holds one loses it, with an alarm: `maintenance` at the lock
+   repair, within five minutes, and the two roles at the declaration's tick, within one.
 5. **A lock manager sees names.** It sees the project, its warehouses and its namespaces, as a creator does, and of a table the
    name alone (`can_see_name`): not its columns, its path or its history.
 6. **Nobody gets a locked table's files but its upkeep account.** `can_vend_read` and `can_vend_write` are false for everybody
@@ -53,7 +56,7 @@ relations are the one place they all share.
 | `can_create_version` | blocked for a writer; else as `can_maintain` | The staged operation then asks its own relation |
 | `can_vend_read`, `can_vend_write` (new) | refused to all | No direct file access |
 | `can_vend_upkeep` (new) | the upkeep account alone, if it also reads and maintains by its grants | The one exception |
-| `can_vend_maintain` | open | The platform's maintenance alone holds it, and it goes on |
+| `can_vend_maintain` | open | The platform's maintenance alone holds it, and it goes on. No door gives it, and the repair takes it from anybody else |
 | `can_deregister` | refused unless the caller manages each lock | The files could be registered again without the lock |
 | `can_move` | refused unless the caller manages each lock above the table (`unmanaged_above`) | Those locks stay behind; the table's own travel |
 | `can_move_under_same_locks` (new) | open | For a move that leaves no lock, which only the recorded places can tell |

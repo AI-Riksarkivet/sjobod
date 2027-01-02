@@ -249,7 +249,7 @@ async def label_copy_judge(context: AuthzContext, *, table: table_claims.DoorTab
         else:
             if not suspects:
                 return
-            log.info("copy_of_a_label_asks_can_classify", extra={"expressions": suspects})
+            log.info("copy_of_a_label_asks_can_classify", extra={"expressions": len(suspects)})
             reason = (
                 f"the expression {_echoed(suspects[0])} reads a classified column, or Lance cannot plan it without the classified columns, "
                 "so check its spelling"
