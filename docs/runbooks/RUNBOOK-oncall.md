@@ -541,23 +541,28 @@ warehouse that resolves a name answered 500.
 **Cause.** The store answered a write of the root's `__manifest` later than `LANCE_STORE_REQUEST_TIMEOUT_S` (5 s), or not
 at all, and could not be read right after. Lance then took the write as failed and deleted the data file it had uploaded,
 although the version landed. The `catalog-owed-steps` timer finds such a version every 30 seconds and writes the version
-before it again as the newest. The change of the undone version is gone. Its request was answered 503, and the step it left on
-the table's row is carried out or withdrawn on the repaired list.
+before it again as the newest. The change of the undone version is gone from the list. If its request was answered 503, the step
+it left on the table's row is carried out or withdrawn on the repaired list. If the change had been answered or settled already,
+the catalog makes the list say what its database's rows say, in the same tick or the next: a dropped table or namespace loses its
+name again, and a table that was created, declared, registered, renamed or undropped gets its name back, with its uuid and so its
+grants and locks.
 
 **Diagnose.** Read the store's latency and errors at the time of the log line. `manifest_mend_failed` WARN logs instead say
 why a root is not repaired yet: a store or a credential that does not answer (the next tick tries again), another writer that
 committed first (nothing is left to do), or two versions that both name a missing file. `manifest_mend_out_of_time` says how
 many roots a tick left out because the store was slow; the next tick takes them in another order.
 
-**Act.** After a repair, nothing in the catalog; a client sends its refused request again. Then read the root's list for the
-rare case in which the undone change had already been settled ([RESILIENCE.md](../RESILIENCE.md), "Where it can bite", 6):
+**Act.** After a repair, nothing for a table; a client sends its refused request again. In a warehouse that is deactivated the
+names are put right once it is activated. Three changes are not in any row, so a person repeats them if they were answered just
+before the log line ([RESILIENCE.md](../RESILIENCE.md), "Where it can bite", 6):
 
-- A table that is listed there while its describe answers 404 was dropped. Once maintenance has deleted its files, the estate's
-  admin deregisters the name (409 before that).
-- A table that was renamed or undropped just before the log line and is not listed keeps its files and its row, and no door
-  gives the name back, since register refuses a location that a row holds. Lance's own `dir` namespace does, opened on the
-  root with `dir_listing_enabled` and `inline_optimization_enabled` off: `register_table` with the name and the location that
-  the row in `sjobod.governed_objects` holds.
+- A namespace that was created or undropped and is not listed: create it again. It was empty, and it gets a new uuid, so give its
+  grants, its labels and its locks again before anybody writes to it.
+- A table that was deregistered and is listed again, while its describe answers 500: the estate's admin deregisters it again
+  (`POST /v1/table/{id}/deregister`). Nobody else may, since its grants are gone.
+
+A `table_left_without_its_name` ERROR log names a table that did not get its name back, because nothing lies at its location or
+(`name_taken`) because another table has the name. Its row stays until its warehouse is deleted.
 
 Where both versions name a missing file, no timer repairs the list: bring the files named by the `manifest_reclaim_failed` log
 back under `<root>/__manifest/data/` from the bucket's own versioning or its backup, and the next tick goes on. The tables'

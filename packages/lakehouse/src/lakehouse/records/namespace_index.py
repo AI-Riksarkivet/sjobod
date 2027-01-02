@@ -20,7 +20,7 @@ from lakehouse.storage.objectfs import is_lance_dataset_root
 from lakehouse.storage.options import StorageOptions
 
 
-__all__ = ["RecordedNamespaces", "open_index", "recorded_namespaces"]
+__all__ = ["RecordedNamespaces", "open_index", "recorded_namespaces", "uuid_in"]
 
 _COLUMNS = ["object_id", "object_type", "metadata"]
 
@@ -48,7 +48,7 @@ def recorded_namespaces(roots: Iterable[str], storage_options: StorageOptions, *
     unidentified: list[str] = []
     for root in roots:
         for name, metadata in _namespace_rows(root.rstrip("/"), storage_options, session=session):
-            if (uuid := _uuid_in(metadata)) is None:
+            if (uuid := uuid_in(metadata)) is None:
                 unidentified.append(name)
             else:
                 by_uuid[uuid] = name
@@ -82,7 +82,7 @@ def _namespace_rows(root: str, storage_options: StorageOptions, *, session: lanc
     return [(catalog_id(str(row["object_id"])), row.get("metadata")) for row in rows if row.get("object_id")]
 
 
-def _uuid_in(metadata: str | None) -> str | None:
+def uuid_in(metadata: str | None) -> str | None:
     """The uuid in a row's `metadata`, or `None` when it has none or is not a JSON object."""
     try:
         properties = json.loads(metadata or "{}")

@@ -312,14 +312,14 @@ async def _parents_of(settling: _Settling, row: TableRow) -> list[str] | None:
 
 
 async def _undo(settling: _Settling, owed: table_claims.Marked, detail: RenameDetail) -> bool:
-    """Withdraw a rename its own request was undoing because the new name was refused.
+    """Withdraw a rename that must not stand: its new name was refused, or an undone version of the index took the row's name.
 
     Raises:
         TableAlreadyExistsError: Another table has taken the old name. Every tick fails on the step until an operator
             frees it.
     """
     row = owed.row
-    if await _resolves_here(settling, detail.destination, row):
+    if detail.destination != row.segments and await _resolves_here(settling, detail.destination, row):
         ns = await namespace_for_table(settling.request, settling.settings, detail.destination)
         with suppress(TableNotFoundError):
             await run_in_threadpool(native.call, ns, "deregister_table", DeregisterTableRequest(id=detail.destination))

@@ -22,7 +22,7 @@ from catalog.services import ended_sources, source_edges
 from catalog.services.row_locks import waiting_at_most
 from lakehouse.records.governed_objects import GovernedObjectRow as Row
 from lakehouse.records.governed_objects import hold_standing
-from lakehouse.records.table_rows import ENTERED, DataDirectoryRow, TableRow, claimed_path, overlapping, prefixes, table_row
+from lakehouse.records.table_rows import ENTERED, DataDirectoryRow, TableRow, beneath, claimed_path, overlapping, prefixes, table_row
 
 
 __all__ = [
@@ -46,6 +46,7 @@ __all__ = [
     "renaming_beneath",
     "renew",
     "settle",
+    "settled_beneath",
     "standing_beneath",
     "staying_among",
     "take_declared",
@@ -415,6 +416,12 @@ async def staying_among(session: AsyncSession, object_uuids: Collection[str]) ->
 async def standing_beneath(session: AsyncSession, canonical_id: str) -> list[TableRow]:
     """The tables beneath `canonical_id` that are not in the trash and owe no step, by name."""
     found = await session.exec(select(Row).where(_live_beneath(canonical_id), col(Row.owed_step).is_(None)).order_by(col(Row.name)))
+    return [table_row(row) for row in found.all()]
+
+
+async def settled_beneath(session: AsyncSession, path: str) -> list[TableRow]:
+    """Every table located beneath the decoded path `path` that owes no step, dropped ones included."""
+    found = await session.exec(select(Row).where(beneath(col(Row.claimed_path), path), col(Row.owed_step).is_(None)))
     return [table_row(row) for row in found.all()]
 
 

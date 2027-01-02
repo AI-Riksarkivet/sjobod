@@ -13,7 +13,7 @@ from lance_namespace import InternalError
 from pydantic import BaseModel
 
 from catalog.core.config import CatalogStore, shared_lance_session
-from catalog.services import manifest_mend
+from catalog.services.manifest_files import missing_files
 from lakehouse.database import Database
 from lakehouse.lancekit import reserved_segments
 from lakehouse.lancekit.versions import cleanup_candidates
@@ -65,7 +65,7 @@ def reclaim(root: str, storage_options: StorageOptions, *, retention: timedelta,
     """
     if (index := namespace_index.open_index(root, storage_options, session=shared_lance_session())) is None:
         return None
-    if missing := manifest_mend.missing_files(root, index, storage_options):
+    if missing := missing_files(root, index, storage_options):
         raise InternalError(f"version {index.version} of the namespace index at {root} names missing files: {', '.join(missing)}")
     replaced = cleanup_candidates(index.versions(), readable_for=retention, now=now)
     with stored_objects.recording_removed_transactions(f"{root}/{MANIFEST_TABLE}", storage_options):

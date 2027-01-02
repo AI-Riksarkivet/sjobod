@@ -191,10 +191,13 @@ What the chart sets on the deployment itself.
 
    - **A store that carries out Lance's delete much too late.** Lance sends the delete before the door answers, and gives it
      up after 5 s. If the store carries it out only after the timer's next tick (up to 30 s later, or 15 minutes where the
-     request died), that tick has read the version whole and settled the step on it. The repair then takes the change back: a
-     dropped table's name is listed again and answers 404, or a table just renamed or undropped has no name while its row
-     and files stand. The same follows a drop answered 200 where Lance itself read its own version whole after the store had
-     refused its second try. No file of a standing table is lost, the alert names the root, and the runbook says what to do.
+     request died), that tick has read the version whole and settled the step on it. The same follows a change answered 200
+     where Lance itself read its own version whole after the store had refused its second try. The repair then takes the change
+     out of the list, while the database's row still says it. Before the repair writes the list, it makes each such row owe a
+     step again, and the timer carries that step out: a dropped table or namespace loses its name again, and a table gets its
+     name back at its own location, under its own uuid, so its grants and locks hold. A process that stops in between leaves a
+     list that the next tick repairs. Not recovered is what no row says: a namespace just created or undropped (it was empty,
+     and its row holds no name) and a table just deregistered (it has no row). The runbook says what to do.
    - **A rollout.** A pod of a release without the repair removes old versions by their own age, also the version that a
      repair needs, while it runs beside a new one.
    - **Two versions in a row that name a missing file** are not repaired.

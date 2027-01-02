@@ -236,8 +236,10 @@ groups:
           description: >-
             The newest version of a root's `__manifest` named a file that no longer exists, so no table of that
             warehouse opened, and the catalog brought back the version before. It follows a store that answered a commit
-            late or not at all. The request that made the undone version was answered 503, but for one rare case that
-            docs/RESILIENCE.md names under "Where it can bite". Read the catalog's `manifest_version_undone` logs for the root and both versions, then the store's latency. Runbook:
+            late or not at all. The request that made the undone version was answered 503 and is sent again. A change of a
+            table that was answered already is put back by the catalog; a namespace created or undropped, or a table
+            deregistered, just before is not. Read the catalog's `manifest_version_undone` logs for the root and both
+            versions, then the store's latency. Runbook:
             docs/runbooks/RUNBOOK-oncall.md#a-warehouses-table-list-was-repaired
 
       # The tick runs every ten minutes. The 20m `for:` outlasts the 15m window, so one failed tick does not page.

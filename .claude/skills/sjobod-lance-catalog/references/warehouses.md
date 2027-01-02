@@ -218,7 +218,16 @@ steps of locks and before every other step (`catalog.api.manifest_mend`, `catalo
 no further root after 10 s: where the store answers 404 for a data file the newest version names, or an index of it lacks
 files, it commits the rows of the version before as exactly the next version. A store that does not
 answer, or a writer that commits first, leaves the index as it is. Not `restore()`, which lands after whatever a rival
-committed and so undoes it. Counted on `catalog.manifest_mend.undone` (`CatalogManifestVersionUndone`). Pinned by
+committed and so undoes it. Counted on `catalog.manifest_mend.undone` (`CatalogManifestVersionUndone`).
+
+The undone change may have been settled already, and then the rows are right and the list is not. So before that commit
+`mend` compares the version before with every table row beneath the root that owes nothing, and hands the timer a step: a dropped
+table or namespace that is listed owes its `drop` again (`trashing.owe_drops_again`), and a standing table that is not listed
+under its name owes a `rename` marked `undoing`, which registers that name at the row's location (`name_steps._undo`), so the
+uuid, the grants and the locks stay. A row that owes a step or changed since it was read is left. Before the commit, because a
+process that dies in between leaves an index that the next tick repairs, and after it nothing shows what was missed. Not
+recovered: a namespace's create or undrop (its row holds no name) and a deregister (no row); a table whose location is empty is
+logged `table_left_without_its_name`. Pinned by
 `services/catalog/tests/test_each_roots_namespace_index_keeps_a_bounded_history.py`.
 
 ## The `dir` backend's settings

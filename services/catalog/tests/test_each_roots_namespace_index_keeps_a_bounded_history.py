@@ -22,6 +22,7 @@ from fastapi.testclient import TestClient
 from lance_namespace import CreateNamespaceRequest, DropNamespaceRequest, LanceNamespace, ServiceUnavailableError, connect
 from pydantic import BaseModel, ConfigDict
 
+from lakehouse.database import Database
 from lakehouse.lancekit.versions import committed_at
 from lakehouse.records.warehouse_records import WarehouseRecord
 from lakehouse.storage import stored_objects
@@ -234,10 +235,8 @@ def test_an_index_whose_newest_version_lost_its_file_is_brought_back_to_the_vers
     assert _versions(catalog.estate) == estate
 
 
-def test_a_drop_whose_version_is_undone_after_its_answer_still_removes_the_name(catalog: Catalog, moto_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The index reads without the table once the deregister has failed, and loses that version's file only then."""
-    from catalog.core import native
-
+def _with_a_table(catalog: Catalog) -> None:
+    """Create `tenant$n$t` with one row."""
     assert catalog.client.post("/v1/namespace/tenant$n/create", json={}).status_code == 200
     rows = pa.table({"id": [1]})
     sink = io.BytesIO()
@@ -245,6 +244,16 @@ def test_a_drop_whose_version_is_undone_after_its_answer_still_removes_the_name(
         stream.write_table(rows)
     made = catalog.client.post("/v1/table/tenant$n$t/create", content=sink.getvalue(), headers={"Content-Type": "application/vnd.apache.arrow.stream"})
     assert made.status_code == 200, made.text
+
+
+@pytest.mark.parametrize("settled_before", [pytest.param(False, id="drop-still-owed"), pytest.param(True, id="drop-settled")])
+def test_a_drop_whose_version_is_undone_after_its_answer_still_removes_the_name(
+    settled_before: bool, catalog: Catalog, moto_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The index reads without the table once the deregister has failed, and loses that version's file only then."""
+    from catalog.core import native
+
+    _with_a_table(catalog)
     answer = native.call
 
     def unanswered(ns: LanceNamespace, method: str, request: BaseModel) -> object:
@@ -256,6 +265,8 @@ def test_a_drop_whose_version_is_undone_after_its_answer_still_removes_the_name(
 
     monkeypatch.setattr(native, "call", unanswered)
     dropped = catalog.client.post("/v1/table/tenant$n$t/drop?purge=true", json={})
+    if settled_before:
+        _settle_owed_steps(catalog)
     _lose_the_newest_file(catalog, moto_url)
     _settle_owed_steps(catalog)
 
@@ -265,23 +276,40 @@ def test_a_drop_whose_version_is_undone_after_its_answer_still_removes_the_name(
     assert (dropped.status_code, listed.status_code, listed.json().get("tables"), owed) == (503, 200, [], [(None, True)])
 
 
+def test_a_table_whose_name_is_undone_after_its_answer_gets_it_back_under_its_uuid(catalog: Catalog, moto_url: str) -> None:
+    """The version before the rename's newest lists neither name, and the locks and grants of a table are held on its uuid."""
+    _with_a_table(catalog)
+    renamed = catalog.client.post("/v1/table/tenant$n$t/rename", json={"new_table_name": "u", "new_namespace_id": ["tenant", "n"]})
+    before = catalog.client.post("/v1/table/tenant$n$u/describe", json={})
+    _lose_the_newest_file(catalog, moto_url)
+
+    _settle_owed_steps(catalog)
+
+    listed = catalog.client.get("/v1/namespace/tenant$n/table/list")
+    assert (renamed.status_code, listed.status_code, listed.json().get("tables")) == (200, 200, ["u"])
+    after = catalog.client.post("/v1/table/tenant$n$u/describe", json={})
+    assert after.json() == before.json()
+    with psycopg.connect(catalog.database_url) as held:
+        assert held.execute("SELECT name, owed_step FROM sjobod.governed_objects WHERE kind = 'table'").fetchall() == [("tenant$n$u", None)]
+
+
 def test_a_repair_another_writer_outran_undoes_nothing(catalog: Catalog, moto_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """Another replica repairs the index, and a namespace is created on it, after this repair read the index."""
     from catalog.core.config import get_settings
     from catalog.services import manifest_mend
 
     root, so = _with_a_lost_file(catalog, moto_url), get_settings().storage_options()
-    missing_files = manifest_mend.missing_files
+    missing_files, database = manifest_mend.missing_files, app_of(catalog.client).state.database
 
     def outrun(*read: str | lance.LanceDataset | StorageOptions) -> list[str]:
         monkeypatch.setattr(manifest_mend, "missing_files", missing_files)
-        assert manifest_mend.mend(root, so) is not None
+        assert manifest_mend.mend(root, so, database) is not None
         _tenant(catalog).create_namespace(CreateNamespaceRequest(id=["tenant", "rival"]))
         return ["lost.lance"]
 
     monkeypatch.setattr(manifest_mend, "missing_files", outrun)
     with pytest.raises(OSError, match="Commit conflict"):
-        manifest_mend.mend(root, so)
+        manifest_mend.mend(root, so, database)
 
     assert "tenant$rival" in _object_ids(root, _index(root).version)
 
@@ -297,7 +325,7 @@ def test_an_index_is_not_repaired_while_the_store_does_not_answer(catalog: Catal
     monkeypatch.setattr(stored_objects, "object_client", lambda _options: store)
 
     with pytest.raises(StorageError):
-        manifest_mend.mend(root, get_settings().storage_options())
+        manifest_mend.mend(root, get_settings().storage_options(), app_of(catalog.client).state.database)
 
     assert _versions(root) == before
 
@@ -308,7 +336,7 @@ def test_a_repair_that_gets_no_answer_delays_a_tick_by_one_root_and_starves_none
 
     clock, met = _Clock(), []
 
-    def unanswered(root: str, _options: StorageOptions) -> None:
+    def unanswered(root: str, _options: StorageOptions, _database: Database) -> None:
         met.append(root)
         clock.now += 33
         raise ServiceUnavailableError("the store's credential is unavailable")

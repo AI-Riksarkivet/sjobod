@@ -47,7 +47,7 @@ async def mend_roots(ctx: Tick, database: Database) -> None:
             log.warning("manifest_mend_out_of_time", extra={"roots": len(roots), "left": len(roots) - looked_at})
             return
         try:
-            done = await run_in_threadpool(partial(manifest_mend.mend, root, ctx.settings.storage_options()))
+            done = await run_in_threadpool(partial(manifest_mend.mend, root, ctx.settings.storage_options(), database))
         # pylance 15 raises every Lance error as one of the last three.
         except (LanceNamespaceError, OSError, ValueError, RuntimeError) as exc:
             log.warning("manifest_mend_failed", extra={"root": root, "error": said(exc)})
