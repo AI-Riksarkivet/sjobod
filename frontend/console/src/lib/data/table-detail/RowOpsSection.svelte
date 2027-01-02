@@ -14,6 +14,7 @@
 	import { asSentence } from '#lib/sentence.ts';
 	import { SettledText } from '#lib/settled-text.svelte.ts';
 	import { formInPanel } from '#lib/settings/open-forms.ts';
+	import { ruleUnderLocks } from '#lib/locks/refused-write.ts';
 	import { writeFailed } from '#lib/write-failed.ts';
 	import { countRows, deleteRows, updateRows } from '../remote/catalog.api';
 
@@ -73,13 +74,18 @@
 		rowSets.some((s) => (s.column.trim() === '') !== (s.expression.trim() === '')),
 	);
 
-	function rowFail(failure: ApiFailure, done: 'changed' | 'been deleted'): void {
+	async function rowFail(failure: ApiFailure, done: 'changed' | 'been deleted'): Promise<void> {
+		const rule = await ruleUnderLocks(
+			failure,
+			{ kind: 'table', id: table },
+			'that needs write access to it',
+		);
 		rowMsg = {
 			ok: false,
 			text: writeFailed(failure, {
 				act: 'change this table’s rows',
 				maybe: `the rows may have ${done}`,
-				rule: 'that needs write access to it',
+				rule,
 			}),
 		};
 	}
@@ -110,7 +116,7 @@
 				confirmOpen = false;
 				written = sent;
 				await changed();
-			} else rowFail(res, 'changed');
+			} else await rowFail(res, 'changed');
 		} finally {
 			rowBusy = false;
 		}
@@ -133,7 +139,7 @@
 				confirmOpen = false;
 				written = sent;
 				await changed();
-			} else rowFail(res, 'been deleted');
+			} else await rowFail(res, 'been deleted');
 		} finally {
 			rowBusy = false;
 		}

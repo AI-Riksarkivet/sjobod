@@ -4,8 +4,10 @@
 	import * as Alert from '@ui-kit/core/alert';
 	import { Button } from '@ui-kit/core/button';
 	import * as CodeBlock from '@ui-kit/core/code-block';
+	import { Spinner } from '@ui-kit/core/spinner';
 	import { KeyRound } from '@lucide/svelte';
 	import { auth, expired, renew } from '#lib/auth.svelte.ts';
+	import { locksOver } from '#lib/locks/object-locks.svelte.ts';
 	import { shortMoment } from '#lib/moment.ts';
 	import { CATALOG_API } from '#lib/upstreams.ts';
 	import { connectSnippets, rowsSnippet, type ConnectRequest } from './connect';
@@ -27,8 +29,10 @@
 		kind,
 		signIn: auth.enabled && auth.issuer ? { issuer: auth.issuer, scopes: auth.scopes } : null,
 	});
+	const over = locksOver(() => (kind === 'warehouse' ? null : { kind, id }));
+	const locked = $derived(over.locks.length > 0);
 	const clients = $derived.by(() => {
-		if (classified.length > 0)
+		if (kind === 'table' && (locked || over.unread || classified.length > 0))
 			return [{ name: 'Python', install: 'pylance lance-namespace', code: rowsSnippet(request) }];
 		const { pylance, lancedb } = connectSnippets(request);
 		return [
@@ -64,7 +68,11 @@
 
 <section class="flex flex-col gap-4" data-testid="connect">
 	<p class="text-muted-foreground max-w-[78ch] text-sm">
-		{#if classified.length > 0}
+		{#if kind === 'table' && locked}
+			The catalog gives nobody the files of this table, because it is locked. It reads the rows
+			itself and sends them to whoever may read the table and is let in. Set
+			<code class="font-mono">SJOBOD_TOKEN</code> to your bearer and run this.
+		{:else if classified.length > 0}
 			The catalog gives nobody the files of this table, because
 			{#if classified.length === 1}
 				its column <code class="font-mono">{classified[0]}</code> is classified.
@@ -73,9 +81,17 @@
 			{/if}
 			It reads the rows itself and sends them to whoever may read the table. Set
 			<code class="font-mono">SJOBOD_TOKEN</code> to your bearer and run this.
+		{:else if kind === 'table' && over.unread}
+			Whether this table is locked could not be read, and the catalog gives nobody the files of a
+			locked table. This reads the rows through the catalog, which works either way. Set
+			<code class="font-mono">SJOBOD_TOKEN</code> to your bearer and run this.
 		{:else}
 			Any engine reaches this {kind} through the catalog's Lance REST namespace, signed in as you. Set
 			<code class="font-mono">SJOBOD_TOKEN</code> to your bearer and run one of these.
+			{#if locked}
+				The namespace is locked, so the catalog gives nobody the files of its tables. The Connect
+				tab of each table shows how to read its rows.
+			{/if}
 		{/if}
 	</p>
 	{#if auth.session}
@@ -100,16 +116,18 @@
 			{/if}
 		</div>
 	{/if}
-	{#each clients as client (client.name)}
-		<CodeBlock.Root data-testid="connect-{client.name.toLowerCase()}">
-			<CodeBlock.Header>
-				<CodeBlock.Title>{client.name}</CodeBlock.Title>
-				<span class="text-muted-foreground font-mono text-xs">pip install {client.install}</span>
-				<CodeBlock.Actions>
-					<CodeBlock.CopyButton value={client.code} label="{client.name} snippet" />
-				</CodeBlock.Actions>
-			</CodeBlock.Header>
-			<CodeBlock.Content code={client.code} aria-label="{client.name} snippet" />
-		</CodeBlock.Root>
-	{/each}
+	{#if !over.settled}
+		<Spinner label="Reading how to connect…" showLabel />
+	{:else}{#each clients as client (client.name)}
+			<CodeBlock.Root data-testid="connect-{client.name.toLowerCase()}">
+				<CodeBlock.Header>
+					<CodeBlock.Title>{client.name}</CodeBlock.Title>
+					<span class="text-muted-foreground font-mono text-xs">pip install {client.install}</span>
+					<CodeBlock.Actions>
+						<CodeBlock.CopyButton value={client.code} label="{client.name} snippet" />
+					</CodeBlock.Actions>
+				</CodeBlock.Header>
+				<CodeBlock.Content code={client.code} aria-label="{client.name} snippet" />
+			</CodeBlock.Root>
+		{/each}{/if}
 </section>

@@ -2,7 +2,9 @@
 // permissions: a test that needs a 403 sets it as an answer.
 //
 // `POST /__mock/labels` sets the state: `{bearer, definitions?, objects?, warehouses?}`. An object is
-// `{kind, id, project, labels}`. `warehouses` gives the project of each warehouse, and so of an object without a label.
+// `{kind, id, project, labels, locks}`. `warehouses` gives the project of each warehouse, and so of an object without a label.
+
+import type { components } from '../src/lib/api/generated/catalog';
 
 type Kind = 'marker' | 'free_text' | 'enumerated';
 type Scope = 'namespace' | 'table';
@@ -27,6 +29,8 @@ type Labelled = {
 	project: string;
 	labels: Record<string, string | null>;
 	attachments: Record<string, { set_at: string; set_by: string | null }>;
+	/** The locks it is under, which only a describe answers. */
+	locks?: components['schemas']['LockOnObject'][];
 };
 
 type World = {
@@ -107,6 +111,7 @@ function objectOf(world: World, kind: Scope, id: string): Labelled {
 const described = (world: World, o: Labelled): Record<string, unknown> => ({
 	...answer(o),
 	available: world.definitions.filter((d) => d.project === o.project && d.scope.includes(o.kind)),
+	locks: o.locks ?? [],
 });
 
 /** `of` with the key `from` called `to`. */
@@ -219,6 +224,7 @@ export async function labelDoor(req: Request, url: URL, bearer: string): Promise
 				attachments:
 					o.attachments ??
 					Object.fromEntries(Object.keys(o.labels ?? {}).map((name) => [name, SET])),
+				...(o.locks ? { locks: o.locks } : {}),
 			});
 		}
 		return json({ ok: true });

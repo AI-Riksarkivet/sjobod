@@ -244,6 +244,7 @@ const SHOWN = new Set([
 	'run_id',
 	'rows',
 	'rows_changed',
+	'predicate_hidden',
 ]);
 
 /** Every other field, as the catalog sent it. */

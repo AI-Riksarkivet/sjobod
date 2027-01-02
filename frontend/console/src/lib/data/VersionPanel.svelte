@@ -17,6 +17,7 @@
 	import type { tableHref } from '#lib/scope.ts';
 	import { onThisPage } from '#lib/this-page.ts';
 	import { unlessBusy } from '#lib/unless-busy.ts';
+	import { ruleUnderLocks } from '#lib/locks/refused-write.ts';
 	import { MODIFIERS_ONLY, writeFailed } from '#lib/write-failed.ts';
 	import { fetchTableHistory, type HistoryRow } from './catalog.ts';
 	import ColumnsChanged from './ColumnsChanged.svelte';
@@ -141,7 +142,7 @@
 				restoreError = writeFailed(res, {
 					act: 'restore a version of this table',
 					maybe: 'the version may have been restored',
-					rule: MODIFIERS_ONLY,
+					rule: await ruleUnderLocks(res, { kind: 'table', id: table }, MODIFIERS_ONLY),
 				});
 			}
 		} finally {
@@ -255,11 +256,15 @@
 		</div>
 	{/if}
 
-	{#if row !== null && (predicate !== null || (version > 1 && (changesColumns(row) || kindOf(row) === 'compacted')))}
+	{#if row !== null && (predicate !== null || row.predicate_hidden || (version > 1 && (changesColumns(row) || kindOf(row) === 'compacted')))}
 		<div class="flex flex-col gap-2">
 			{@render group('What changed')}
 			{#if predicate !== null}
 				<p>The rows where <code class="[overflow-wrap:anywhere]">{predicate}</code></p>
+			{:else if row.predicate_hidden}
+				<p class="max-w-[78ch]">
+					Which rows is not shown: the condition can hold values of rows, and you may not read them.
+				</p>
 			{:else if kindOf(row) === 'compacted'}
 				<p class="max-w-[78ch]">{filesMerged(row)}</p>
 			{:else}

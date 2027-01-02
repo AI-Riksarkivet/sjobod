@@ -1,5 +1,5 @@
 // What a write that did not succeed says to the person who asked for it.
-import { refusedAsProtected, unconfirmed, type ApiFailure } from './api/client.ts';
+import { refusedAsProtected, unconfirmed, unfinished, type ApiFailure } from './api/client.ts';
 import { asSentence } from './sentence.ts';
 
 /** The rule for what renames, restores or takes away. */
@@ -38,5 +38,6 @@ export function writeFailed(
 	if (status === 403) return `You may not ${act}: ${rule}.`;
 	if (refusedAsProtected(failure)) return 'It is protected: clear its protection first.';
 	if (taken !== undefined && NAME_TAKEN.has(code)) return taken;
+	if (unfinished(failure)) return asSentence(`Nothing was changed: ${detail}`);
 	return asSentence(`The catalog refused it: ${detail}`);
 }

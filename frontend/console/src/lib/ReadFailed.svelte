@@ -3,9 +3,10 @@
 	// what it refused is not.
 	import * as Alert from '@ui-kit/core/alert';
 	import { Button } from '@ui-kit/core/button';
-	import { unconfirmed } from './api/client.ts';
+	import { unconfirmed, unfinished } from './api/client.ts';
 	import { askAgain } from './ask-again.ts';
 	import { failedInWords } from './failed-in-words.ts';
+	import { asSentence } from './sentence.ts';
 
 	let {
 		what,
@@ -14,12 +15,13 @@
 	}: {
 		/** What could not be read, to open a sentence: "The table". */
 		what: string;
-		failure: { status: number; detail?: string };
+		failure: { status: number; detail?: string; type?: string };
 		/** Left out for a feed, which has a pace of its own. It must leave this on the screen until there is an answer. */
 		onretry?: () => void;
 	} = $props();
 
-	const passing = $derived(failure.status === 429 || unconfirmed(failure));
+	const settling = $derived(unfinished(failure));
+	const passing = $derived(failure.status === 429 || settling || unconfirmed(failure));
 
 	$effect(() => {
 		if (!passing) return;
@@ -27,8 +29,14 @@
 	});
 </script>
 
-<Alert.Root variant="destructive" size="sm" data-testid="read-failed">
-	<Alert.Title>{what} could not be read: {failedInWords(failure)}.</Alert.Title>
+<Alert.Root variant={settling ? 'warning' : 'destructive'} size="sm" data-testid="read-failed">
+	<Alert.Title>
+		{#if settling}
+			{what} could not be read yet: {asSentence(failure.detail ?? '')}
+		{:else}
+			{what} could not be read: {failedInWords(failure)}.
+		{/if}
+	</Alert.Title>
 	{#if onretry}
 		<Alert.Description>
 			<Button variant="secondary" size="sm" onclick={onretry}>Try again</Button>

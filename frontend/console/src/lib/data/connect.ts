@@ -68,7 +68,7 @@ const importsOf = ({ signIn }: ConnectRequest): string => (signIn === null ? '' 
 const connected = (request: ConnectRequest): string =>
 	`catalog = lance_namespace.connect(\n    "rest",\n    ${properties(request)},\n)\n`;
 
-/** Reads a table's rows through the catalog, which hands nobody the files of one with a classified column. */
+/** Reads a table's rows through the catalog, which hands nobody the files of one that is locked or has a classified column. */
 export function rowsSnippet(table: Omit<ConnectRequest, 'kind'>): string {
 	const request: ConnectRequest = { ...table, kind: 'table' };
 	return `${opening(request)}

@@ -12,6 +12,7 @@
 	import type { ApiFailure, ApiResult } from '#lib/api/client.ts';
 	import { ConfirmByName } from '@ui-kit/core/confirm-by-name';
 	import { formInPanel } from '#lib/settings/open-forms.ts';
+	import { ruleUnderLocks } from '#lib/locks/refused-write.ts';
 	import { writeFailed } from '#lib/write-failed.ts';
 	import { RETYPE_TYPES } from '../catalog';
 	import { addColumn, dropColumn, renameColumn, retypeColumn } from '../remote/catalog.api';
@@ -43,11 +44,15 @@
 		busy: () => busy,
 	});
 
-	const refusal = (failure: ApiFailure): string =>
+	const refusal = async (failure: ApiFailure): Promise<string> =>
 		writeFailed(failure, {
 			act: 'change this table’s columns',
 			maybe: 'the columns may have changed',
-			rule: 'that needs write access to it',
+			rule: await ruleUnderLocks(
+				failure,
+				{ kind: 'table', id: table },
+				'that needs write access to it',
+			),
 		});
 
 	/** Gives the focus back to the button that opened a row's editor, which is only there after the next render. */
@@ -94,7 +99,7 @@
 				await onchanged();
 				return true;
 			}
-			error = refusal(res);
+			error = await refusal(res);
 			return false;
 		} finally {
 			busy = false;
@@ -135,7 +140,7 @@
 				dropOpen = false;
 				dropping = null;
 				await onchanged();
-			} else dropError = refusal(res);
+			} else dropError = await refusal(res);
 		} finally {
 			busy = false;
 		}

@@ -3,7 +3,7 @@ import { CATALOG_API } from '#lib/upstreams.ts';
 import * as v from 'valibot';
 import type { components } from '#lib/api/generated/catalog.ts';
 import { mirrors } from '#lib/api/mirrors.ts';
-import { authorizedFetch, type ApiResult } from '#lib/api/client.ts';
+import { authorizedFetch, refusal, type ApiResult } from '#lib/api/client.ts';
 import { parse } from '#lib/api/index.ts';
 import {
 	DeclareTableResponseSchema,
@@ -154,6 +154,8 @@ export const TrashEntrySchema = mirrors<components['schemas']['TrashEntry']>()(
 		dropped_by: v.string(),
 		dropped_at: v.string(),
 		expires_at: v.string(),
+		/** Why the drop is not finished, where somebody has to act first. */
+		waiting: v.optional(v.nullable(v.string())),
 	}),
 );
 export type TrashEntry = v.InferOutput<typeof TrashEntrySchema>;
@@ -310,14 +312,11 @@ export const fetchTableDetail = query(
 		try {
 			const describe = await read('describe?load_detailed_metadata=true&with_table_uri=true');
 			if (!describe.ok) {
-				let detail = `catalog answered ${describe.status}`;
-				try {
-					const body: unknown = await describe.json();
-					if (body && typeof body === 'object' && 'detail' in body) detail = String(body.detail);
-				} catch {
-					/* a non-JSON error body keeps the status-line detail */
-				}
-				return { ok: false, status: describe.status, detail };
+				return refusal(
+					describe.status,
+					await describe.json().catch(() => null),
+					`catalog answered ${describe.status}`,
+				);
 			}
 			const described = parse(TableDescribeSchema, await describe.json());
 			// A table that is only declared has no dataset, so every read below would answer 404.

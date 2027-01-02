@@ -57,6 +57,11 @@ const PROTECTED_PROBLEMS: ReadonlySet<string> = new Set([
 	'https://lance.org/problems/protectedcontainererror',
 ]);
 
+/** Whether the catalog refused because a registration or a move of the table is not finished, or the table changed meanwhile.
+ *  It settles that by itself, and nothing was done. */
+export const unfinished = ({ type }: { type?: string }): boolean =>
+	type === 'https://lance.org/problems/tablechangederror';
+
 /** Whether a delete was refused because its object is protected against deletion. */
 export function refusedAsProtected(failure: ApiFailure): boolean {
 	return failure.type !== undefined && PROTECTED_PROBLEMS.has(failure.type);
@@ -119,7 +124,8 @@ const PROBLEM_MEMBERS: ReadonlySet<string> = new Set([
 	'instance',
 ]);
 
-function refusal(status: number, body: unknown, fallback: string): ApiFailure {
+/** A refusal as its problem body says it, or as `fallback` where it has none. */
+export function refusal(status: number, body: unknown, fallback: string): ApiFailure {
 	const failure: ApiFailure = { ok: false, status, detail: detailFrom(body, fallback) };
 	if (body === null || typeof body !== 'object') return failure;
 	const problem = body as Record<string, unknown>;

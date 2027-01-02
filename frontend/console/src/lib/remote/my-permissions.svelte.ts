@@ -1,9 +1,9 @@
 /**
  * What the signed-in person may do on the objects a page shows: `gatesFor` for one object, `judge` and `gateOf` for the
  * rows of a list. Show a write control only when its gate is `allowed`. Each question is asked once and its answer kept
- * until the page is loaded again, so a grant made meanwhile does not show; `fetchRights` asks again. An answer tells the
- * reader's rights and not the object's state: the catalog can still refuse the write, as it does in a deactivated
- * warehouse.
+ * until the page is loaded again, so a grant made meanwhile does not show; `fetchRights` and `readRightsAgain` ask
+ * again. An answer tells the reader's rights and not the object's state: the catalog can still refuse the write, as it
+ * does in a deactivated warehouse.
  */
 import * as v from 'valibot';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
@@ -86,6 +86,13 @@ const failed = (question: Question): boolean =>
 
 /** The questions whose call failed. */
 export const unanswered = (): Question[] => [...questions].filter(failed);
+
+/** Asks again all that was asked about one object, after a door refused what the kept answer allows. */
+export function readRightsAgain(object: Named): void {
+	const about = `${objectKey(object)}\u0000`;
+	const stale = new Set([...asked].filter(([pair]) => pair.startsWith(about)).map(([, of]) => of));
+	for (const question of stale) void question.refresh().catch(() => undefined);
+}
 
 /** What the effects of this moment want to know. */
 let waiting: PermissionItem[] = [];

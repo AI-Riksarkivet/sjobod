@@ -6,6 +6,7 @@
 	import { Subject } from '#lib/access/identity/index.ts';
 	import Moment from '#lib/Moment.svelte';
 	import { gateOf, judge } from '#lib/remote/my-permissions.svelte.ts';
+	import { asSentence } from '#lib/sentence.ts';
 	import { MODIFIERS_ONLY } from '#lib/write-failed.ts';
 	import Deadline from './Deadline.svelte';
 	import type { TrashEntry } from './remote/catalog.api.ts';
@@ -76,6 +77,7 @@
 				After the deadline their data is deleted.
 			{/if}
 		</p>
+		{#if entry.waiting}<p>{asSentence(`The drop is not finished: ${entry.waiting}`)}</p>{/if}
 		{#if gate === 'refused' && !entry.expired}
 			<p>You may not restore it: {MODIFIERS_ONLY}.</p>
 		{/if}

@@ -348,6 +348,19 @@ test('a project that waits for its locks says so on every page, and what is miss
 	await page.getByRole('dialog').getByRole('button', { name: 'Lock it' }).click();
 	await expect(row(page, 'Locked by patient-data', 'raw')).toBeVisible();
 	await expect(waits).toHaveCount(0);
+
+	// Who the managers are is not for every member to know, and a project without one waits for that too.
+	const project = { admins: [], expected_locks: { ...expected, missing: ['patient-data'] } };
+	const awaited = row(page, 'Locks it waits for', 'patient-data');
+	await open({ context, page }, { project, locks: { manages: false, managers: [] } });
+	await expect(awaited).toContainText(
+		'The project has no lock manager, or the lock does not lie everywhere it has to yet.',
+	);
+	const appoints = { manages: false, appoints: true };
+	await open({ context, page }, { me: ME_ADMIN, project, locks: { ...appoints, managers: [] } });
+	await expect(awaited).toContainText('The project has no lock manager.');
+	await open({ context, page }, { me: ME_ADMIN, project, locks: appoints });
+	await expect(awaited).toContainText('It does not lie everywhere it has to yet.');
 });
 
 test('what git declares of a lock has no control, and what a person added to it has', async ({
@@ -395,4 +408,51 @@ test('a lock manager without a grant is told why a table opens nothing', async (
 	await expect(main).not.toContainText('does not exist');
 	await main.getByRole('link', { name: 'Locks' }).click();
 	await expect(page).toHaveURL('/projects/acme/locks');
+});
+
+test('a lock manager renames a lock, names its upkeep account, and deletes it once it lies nowhere', async ({
+	context,
+	page,
+}) => {
+	await open({ context, page });
+	const choose = async (name: string, item: string): Promise<void> => {
+		await page.getByRole('button', { name: `More for ${name}` }).click();
+		await page.getByRole('menuitem', { name: item }).click();
+	};
+	const form = page.getByRole('dialog');
+
+	// The field for a person says what it cannot offer, and asks for a key as every other text here does.
+	await lock(page).getByRole('button', { name: 'Let somebody in past patient-data' }).click();
+	await expect(form).toContainText(
+		'You cannot see who is in project acme. Paste the key of whoever you mean. It looks like dex~alice.',
+	);
+	await expect(form).not.toContainText(/\bid\b/);
+	await form.getByRole('button', { name: 'Cancel' }).click();
+
+	await choose('patient-data', 'Name an upkeep account…');
+	await form.getByLabel('Machine account').fill(REPORTER);
+	await form.getByRole('button', { name: 'Name it' }).click();
+	await expect(list(page, 'Upkeep accounts of patient-data')).toContainText('reporter');
+
+	await choose('patient-data', 'Rename…');
+	await form.getByLabel('New name').fill('patients');
+	await form.getByRole('button', { name: 'Rename lock' }).click();
+	await expect(row(page, 'Locked by patients', 'care')).toBeVisible();
+	await expect(lock(page)).toHaveCount(0);
+
+	const asked = page.getByRole('alertdialog');
+	const end = async (): Promise<void> => {
+		await choose('patients', 'Delete lock…');
+		await asked.getByRole('textbox').fill('patients');
+		await asked.getByRole('button', { name: 'Delete lock' }).click();
+	};
+	await end();
+	await expect(asked.getByRole('alert')).toContainText('lift it from each first');
+	await asked.getByRole('button', { name: 'Cancel' }).click();
+	await page.getByRole('button', { name: 'Lift patients from acme-wh › care' }).click();
+	await asked.getByRole('textbox').fill('care');
+	await asked.getByRole('button', { name: 'Lift the lock' }).click();
+	await expect(list(page, 'Locked by patients')).toHaveCount(0);
+	await end();
+	await expect(page.getByText('This project has no lock.')).toBeVisible();
 });

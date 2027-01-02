@@ -18,6 +18,7 @@
 	import Deadline from './Deadline.svelte';
 	import NothingHere from '#lib/NothingHere.svelte';
 	import { capitalised } from '#lib/capitalised.ts';
+	import { asSentence } from '#lib/sentence.ts';
 	import { RESTORE, restore, sayRestored } from './restore-dropped.ts';
 
 	let {
@@ -144,6 +145,13 @@
 								{/if}
 							</Table.Cell>
 						</Table.Row>
+						{#if entry.waiting}
+							<Table.Row>
+								<Table.Cell colspan={6} class="text-muted-foreground whitespace-normal">
+									{asSentence(`Not finished: ${entry.waiting}`)}
+								</Table.Cell>
+							</Table.Row>
+						{/if}
 						{#if refusals[entry.uuid]}
 							<Table.Row>
 								<Table.Cell colspan={6} class="whitespace-normal">

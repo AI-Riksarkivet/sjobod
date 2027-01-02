@@ -11,6 +11,8 @@ import {
 	EVENTS,
 	LABELLED,
 	LABELS,
+	LOCK,
+	LOCK_MANAGERS,
 	NOW,
 	PEOPLE,
 	PROJECT,
@@ -46,8 +48,21 @@ const API = '/api/catalog';
 const tablePath = (name: TableName, tab?: string): string =>
 	`/projects/${PROJECT}/tables/${encodeURIComponent(TABLES[name].id)}${tab ? `?tab=${tab}` : ''}`;
 
+const LOCKS = `/management/v1/projects/${PROJECT}`;
+/** What a lock manager of the project is answered. */
+const LOCKED_PROJECT = {
+	[`GET ${LOCKS}/labels`]: [LOCK.definition],
+	[`GET ${LOCKS}/locks/${LOCK.definition.name}`]: LOCK,
+	[`GET ${LOCKS}/lock-managers`]: { project: PROJECT, managers: LOCK_MANAGERS },
+};
+
 /** Signs Alice in to an estate that holds the story, and returns what went wrong since, for the check before a picture. */
-async function openEstate(page: Page, name: string): Promise<string[]> {
+async function openEstate(
+	page: Page,
+	{ name, answers = {}, refused }: Pick<Picture, 'name' | 'answers' | 'refused'>,
+): Promise<string[]> {
+	const all: Record<string, unknown> = { ...ANSWERS, ...answers };
+	const refusedRows = refused && `/v1/table/${encodeURIComponent(TABLES[refused].id)}/query`;
 	const bearer = `${TOKEN.admin}:pictures:${name}`;
 	const tell = async (door: string, body: object): Promise<void> => {
 		const res = await page.request.post(`${MOCK_CATALOG}/__mock/${door}`, {
@@ -56,7 +71,7 @@ async function openEstate(page: Page, name: string): Promise<string[]> {
 		expect(res.ok(), `the mock catalog took ${door}: ${await res.text()}`).toBe(true);
 	};
 	await tell('reset', {});
-	await tell('seed', { routes: ANSWERS });
+	await tell('seed', { routes: all });
 	await tell('names', {
 		names: Object.fromEntries(
 			Object.entries(PEOPLE).map(([key, name]) => [key, { display_name: name, email: null }]),
@@ -64,23 +79,27 @@ async function openEstate(page: Page, name: string): Promise<string[]> {
 	});
 	await tell('labels', {
 		definitions: LABELS.map((label) => ({ project: PROJECT, ...label })),
-		objects: Object.values(TABLES).map(({ id, uuid, labels }) => ({
+		objects: Object.entries(TABLES).map(([table, { id, uuid, labels }]) => ({
 			kind: 'table',
 			id,
 			uuid,
 			project: PROJECT,
 			labels,
 			attachments: Object.fromEntries(Object.keys(labels).map((label) => [label, LABELLED])),
+			...(table === refused
+				? { locks: [{ ...LOCK.definition, lies: 'above', state: 'locked' }] }
+				: {}),
 		})),
 		warehouses: { [WAREHOUSE]: PROJECT },
 	});
 	for (const event of EVENTS) await tell('add', event);
+	if (refused) await tell('permissions', { deny: [`table ${TABLES[refused].id} can_read_data`] });
 
 	const wrong: string[] = [];
 	page.on('pageerror', (error) => wrong.push(`the page threw ${error.message}`));
 	page.on('response', (res) => {
 		const url = new URL(res.url());
-		if (res.status() >= 400)
+		if (res.status() >= 400 && url.pathname !== `${API}${refusedRows}`)
 			wrong.push(`${res.request().method()} ${url.pathname}${url.search} answered ${res.status()}`);
 	});
 	// The mock answers some doors by itself, and a picture must not show what the story does not say.
@@ -88,7 +107,7 @@ async function openEstate(page: Page, name: string): Promise<string[]> {
 		const { pathname, search } = new URL(req.url());
 		if (!pathname.startsWith(`${API}/`)) return;
 		const door = `${req.method()} ${pathname.slice(API.length)}`;
-		if (door in ANSWERS || `${door}${search}` in ANSWERS) return;
+		if (door in all || `${door}${search}` in all) return;
 		if (!ANSWERED_ELSEWHERE.some((other) => other.test(door)))
 			wrong.push(`the story has no answer for ${door}${search}`);
 	});
@@ -102,6 +121,10 @@ async function openEstate(page: Page, name: string): Promise<string[]> {
 		await page.route(
 			`**${API}/v1/table/${encodeURIComponent(TABLES[name as TableName].id)}/query`,
 			(route) => route.fulfill({ contentType: 'application/vnd.apache.arrow.file', body: rows }),
+		);
+	if (refusedRows)
+		await page.route(`**${API}${refusedRows}`, (route) =>
+			route.fulfill({ status: 403, json: { code: 15, detail: 'you lack can_read_data' } }),
 		);
 	await page.clock.setFixedTime(NOW);
 	return wrong;
@@ -151,6 +174,10 @@ type Picture = {
 	path: string;
 	/** The window's height, for a page whose content does not fit the usual one. */
 	height?: number;
+	/** Answers of this picture alone. */
+	answers?: Record<string, unknown>;
+	/** The table under the lock, which has not let Alice in. */
+	refused?: TableName;
 	/** Does what a reader does to see it, and checks what only the right content shows. */
 	shows: (page: Page, main: Locator) => Promise<void>;
 };
@@ -197,6 +224,26 @@ const PICTURES: readonly Picture[] = [
 		path: tablePath('captions', 'preview'),
 		shows: async (_page, main) => {
 			await expect(main.getByRole('cell', { name: CAPTIONS[0]![0] })).toBeVisible();
+		},
+	},
+	{
+		name: 'refused',
+		path: tablePath('transcripts', 'preview'),
+		refused: 'transcripts',
+		shows: async (page) => {
+			await expect(page.getByTestId('locked')).toBeVisible();
+			await expect(page.getByTestId('rows-refused')).toContainText('A lock keeps these rows');
+		},
+	},
+	{
+		name: 'locks',
+		path: `/projects/${PROJECT}/locks`,
+		answers: LOCKED_PROJECT,
+		shows: async (page, main) => {
+			await expect(
+				main.getByRole('region', { name: `Lock ${LOCK.definition.name}` }),
+			).toContainText('Bob');
+			await expect(main.getByRole('list', { name: 'Lock managers' })).toContainText('Carol');
 		},
 	},
 	{
@@ -279,10 +326,11 @@ const PICTURES: readonly Picture[] = [
 	},
 ];
 
-for (const { name, path, height, shows } of PICTURES)
+for (const picture of PICTURES) {
+	const { name, path, height, shows } = picture;
 	test(name, async ({ page }) => {
 		if (height !== undefined) await page.setViewportSize({ width: 1440, height });
-		const wrong = await openEstate(page, name);
+		const wrong = await openEstate(page, picture);
 		await page.goto(path);
 		await shows(page, page.getByRole('main')).catch((error: unknown) => {
 			throw new Error([`${name} does not show its content`, ...wrong].join('\n'), { cause: error });
@@ -293,3 +341,4 @@ for (const { name, path, height, shows } of PICTURES)
 		expect(wrong, `what went wrong on ${name}`).toEqual([]);
 		await takePicture(page, name);
 	});
+}

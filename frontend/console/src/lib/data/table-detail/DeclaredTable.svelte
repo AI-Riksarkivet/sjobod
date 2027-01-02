@@ -6,6 +6,7 @@
 	import { Textarea } from '@ui-kit/core/textarea';
 	import { parentNamespaceOrNull } from '#lib/api/identifiers.ts';
 	import { gatesFor } from '#lib/remote/my-permissions.svelte.ts';
+	import { ruleUnderLocks } from '#lib/locks/refused-write.ts';
 	import { writeFailed } from '#lib/write-failed.ts';
 	import { createTableWithRows } from '../catalog';
 	import { parseJsonRows, rowsToArrow } from '../json-rows';
@@ -60,7 +61,11 @@
 				problem = writeFailed(res, {
 					act: 'write to this table',
 					maybe: 'the rows may have been written',
-					rule: 'its first write needs the right to create tables in its namespace',
+					rule: await ruleUnderLocks(
+						res,
+						{ kind: 'table', id: table },
+						'its first write needs the right to create tables in its namespace',
+					),
 					repeatable: true,
 				});
 			}

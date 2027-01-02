@@ -7,6 +7,7 @@
 	import { putOnBench } from '#lib/dock/bench.svelte.ts';
 	import { failedInWords } from '#lib/failed-in-words.ts';
 	import Link, { TEXT_LINK } from '#lib/Link.svelte';
+	import LockedBadge from '#lib/locks/LockedBadge.svelte';
 	import PickField from '#lib/PickField.svelte';
 	import { tableHref } from '#lib/scope.ts';
 	import { SettledText } from '#lib/settled-text.svelte.ts';
@@ -55,6 +56,7 @@
 		/>
 	</div>
 	{#if table !== null}
+		<LockedBadge kind="table" id={table} />
 		<Link class={TEXT_LINK} href={tableHref(scope, table)}>Open its page</Link>
 	{/if}
 	{#if answer?.ok === false}

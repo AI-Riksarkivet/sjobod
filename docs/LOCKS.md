@@ -49,7 +49,10 @@ An agent that works under your [permit](getting-started/agents.md) needs a clear
 ## When you are refused
 
 The answer is a 403 that names the right you lack, such as `can_read_data`, and mostly does not say that a lock is the reason.
-To see whether one is, ask for the table's labels: the answer lists the locks on the table and above it, with the project of
+The console says it for you: a locked table carries the mark **Locked** beside its name, with each lock, where it lies and
+whom to ask. Where your rights tell that a lock is the reason, and not a missing grant, the preview says so.
+
+To ask the catalog yourself, ask for the table's labels: the answer lists the locks on the table and above it, with the project of
 each.
 
 ```bash
@@ -63,7 +66,10 @@ lakehouse. The table's owner and the project's administrators cannot help, and a
 If the message says that the project waits for the locks it expects, nobody gets rows there until those locks are in place.
 That is for a lock manager or whoever runs the lakehouse ([more](OPERATORS.md#a-project-that-waits-for-its-locks)).
 
-<!-- picture: a refused table -->
+![A locked table in the console, whose rows are refused to somebody who is not let in](assets/console/refused.webp)
+
+*A table under the lock `confidential`. The reader has access to the table and is not cleared. The console says "let in"
+for cleared.*
 
 ## Who decides
 
@@ -99,7 +105,11 @@ Each request answers once the change holds. To take a clearance back, send `DELE
 
 Before you lock a table that is in use, see [what reads it](#pipelines).
 
-<!-- picture: the locks of a project -->
+The console does the same on the project's page **Locks**.
+
+![The Locks page of a project: where a lock lies, whom it lets in, and who the lock managers are](assets/console/locks.webp)
+
+*The Locks page as a lock manager sees it: where the lock lies, whom it lets in and until when, and the lock managers.*
 
 ## What can still be seen
 

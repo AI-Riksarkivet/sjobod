@@ -13,6 +13,7 @@
 		searchPrincipals,
 	} from '#lib/remote/people.api.ts';
 	import { refusalReason } from '#lib/access/levels.ts';
+	import { capitalised } from '#lib/capitalised.ts';
 	import { principalKey } from '#lib/access/principal.ts';
 	import { gatesFor } from '#lib/remote/my-permissions.svelte.ts';
 	import { principalLabel } from '#lib/remote/principal-names.svelte.ts';
@@ -84,15 +85,30 @@
 	/** Why the project's people are not all offered. */
 	const note = $derived.by((): string | null => {
 		if (project === undefined) return null;
-		if (project === null) return 'This object belongs to no project you can see, so paste an id.';
-		const refused: string[] = [];
-		if (members !== undefined && !members.ok)
-			refused.push(`its members: ${refusalReason(members.status, members.detail)}`);
-		if (roles !== undefined && !roles.ok)
-			refused.push(`its roles: ${refusalReason(roles.status, roles.detail)}`);
-		return refused.length === 0
-			? null
-			: `Project ${project} does not list ${refused.join('; ')}. Paste an id for anyone else.`;
+		const other = searchable
+			? 'Search for somebody, or paste their key.'
+			: 'Paste the key of whoever you mean. It looks like dex~alice.';
+		if (project === null) return `This object belongs to no project you can see. ${other}`;
+		const unread = [
+			{ answer: members, what: `who is in project ${project}` },
+			{
+				answer: roles,
+				what: members?.ok ? `the roles of project ${project}` : 'which roles it has',
+			},
+		].flatMap(({ answer, what }) => (answer?.ok === false ? [{ ...answer, what }] : []));
+		if (unread.length === 0) return null;
+		const hidden = unread
+			.filter(({ status }) => [403, 404].includes(status))
+			.map(({ what }) => what);
+		const failed = unread.filter(({ status }) => ![403, 404].includes(status));
+		return [
+			...(hidden.length === 0 ? [] : [`You cannot see ${hidden.join(' and ')}.`]),
+			...failed.map(
+				({ what, status, detail }) =>
+					`${capitalised(what)} could not be read: ${refusalReason(status, detail)}.`,
+			),
+			other,
+		].join(' ');
 	});
 
 	const offers = $derived(searchable || Boolean(project));
@@ -165,18 +181,18 @@
 					? 'Pick a person or role'
 					: 'Pick a person, or paste a key'}
 			searchPlaceholder={searchable
-				? 'name, email or principal key'
+				? 'name, email or key'
 				: withRoles
-					? 'role, member or principal id'
-					: 'member or principal key'}
-			empty="Type a name, or paste a principal key."
+					? 'role, member or key'
+					: 'member or key'}
+			empty="Type a name, or paste a key."
 			loading={peopleLoading || searching}
 		/>
 	{:else}
 		<Input
 			{id}
 			class="font-mono text-sm"
-			placeholder="Principal key, like dex~08a8684b…"
+			placeholder="Key, like dex~08a8684b…"
 			aria-label={label}
 			bind:value
 		/>

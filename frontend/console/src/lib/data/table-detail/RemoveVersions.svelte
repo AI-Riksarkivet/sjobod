@@ -10,6 +10,7 @@
 	import { failedInWords } from '#lib/failed-in-words.ts';
 	import { plural } from '#lib/plural.ts';
 	import { formInPanel } from '#lib/settings/open-forms.ts';
+	import { ruleUnderLocks } from '#lib/locks/refused-write.ts';
 	import { MODIFIERS_ONLY, writeFailed } from '#lib/write-failed.ts';
 	import type { GcPreview } from '../catalog';
 	import { keptByTags, versionsInWords } from '../commit-words.ts';
@@ -79,7 +80,7 @@
 						: writeFailed(res, {
 								act: 'remove old versions of this table',
 								maybe: 'some versions may have been removed',
-								rule: MODIFIERS_ONLY,
+								rule: await ruleUnderLocks(res, { kind: 'table', id: table }, MODIFIERS_ONLY),
 							});
 		} finally {
 			busy = false;

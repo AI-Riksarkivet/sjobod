@@ -500,3 +500,38 @@ export const TRANSCRIPTS: readonly [text: string, language: string][] = [
 	['Nobody buys stars in June.', 'en'],
 	['First the net, then coffee.', 'en'],
 ];
+
+/** The lock on everything in the namespace `audio`, as its manager reads it. Only its own pictures show it: the others were
+ *  taken before it was laid. */
+const LAID = { changed_by: CAROL, changed_at: at(17, '09:30') };
+export const LOCK: components['schemas']['Lock'] = {
+	definition: {
+		uuid: '9c1f0d52-3b7e-4a86-8f10-5d2e6c4b7a01',
+		project: PROJECT,
+		name: 'confidential',
+		description: 'Voices of people who may be recognised',
+		scope: ['namespace', 'table'],
+		kind: 'marker',
+		defined_by: CAROL,
+		defined_at: at(17, '09:20'),
+		locked: true,
+	},
+	places: [
+		{
+			...LAID,
+			kind: 'namespace',
+			id: `${WAREHOUSE}$audio`,
+			state: 'locked',
+			trashed: false,
+			exists: true,
+		},
+	],
+	cleared: [
+		{ ...LAID, principal: BOB, state: 'held', ends_at: '2027-03-31T00:00:00Z' },
+		{ ...LAID, principal: TRANSCRIBE, state: 'held' },
+	],
+	upkeep: [],
+};
+export const LOCK_MANAGERS: components['schemas']['LockHolder'][] = [
+	{ ...LAID, principal: CAROL, state: 'held' },
+];

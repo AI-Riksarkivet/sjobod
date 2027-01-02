@@ -16,6 +16,8 @@
 	import NamespacePolicy from '#lib/data/NamespacePolicy.svelte';
 	import NamespaceSettings from '#lib/data/NamespaceSettings.svelte';
 	import ObjectLabels from '#lib/data/ObjectLabels.svelte';
+	import LockedBadge from '#lib/locks/LockedBadge.svelte';
+	import ObjectLocks from '#lib/locks/ObjectLocks.svelte';
 	import { LabelIndexRead } from '#lib/data/label-index.svelte.ts';
 	import { VisibleProjects } from '#lib/data/project-index.svelte.ts';
 	import { onlyProject } from '#lib/data/project-of.ts';
@@ -145,13 +147,14 @@
 <ScopeCheck {scope} kind="namespace" id={ns} />
 
 <div class="min-w-0 px-6 py-6">
-	<header class="mb-4">
+	<header class="mb-4 flex flex-col gap-1.5">
 		<ObjectHead id={ns} kind="namespace">
 			{#snippet beside()}
 				<!-- A count would tell a reader who cannot see the namespace that it exists. -->
 				{#if tables !== null && live}
 					<span data-testid="namespace-count">{countOf(tables.length, 'table')}</span>
 				{/if}
+				{#if live}<LockedBadge kind="namespace" id={ns} />{/if}
 			{/snippet}
 			{#snippet actions()}
 				{#if live}
@@ -159,6 +162,7 @@
 				{/if}
 			{/snippet}
 		</ObjectHead>
+		{#if live}<ObjectLocks kind="namespace" id={ns} {scope} />{/if}
 	</header>
 
 	{#if unauthorized}

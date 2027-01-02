@@ -1,6 +1,7 @@
 // How a lock's places and the people it names are said.
 import { leafSegment } from '#lib/api/identifiers.ts';
 import { catalogPath } from '#lib/catalog-trail.ts';
+import type { LabelScope, LockOnObject } from '#lib/data/labels.ts';
 import type { Lock, LockHolder, LockPlace } from './locks.api.ts';
 
 export const LOCK_IN_GIT_REASON = 'It is changed in git. The catalog refuses a change made here.';
@@ -27,6 +28,13 @@ export const placePath = ({ kind, id }: Pick<LockPlace, 'kind' | 'id'>): string 
 export const opens = ({ kind, trashed, exists }: LockPlace): boolean =>
 	kind !== 'location' && !trashed && exists !== false;
 
+/** How far a change of a place has come, where it is not done. */
+export function changeSays(state: LockOnObject['state']): string | null {
+	if (state === 'locking') return 'Being locked';
+	if (state === 'unlocking') return 'Being lifted, and locked until then';
+	return null;
+}
+
 /** What a place is beside its name, and how far a change of it has come. */
 export function placeSays({ kind, trashed, state, exists }: LockPlace): Said[] {
 	const about =
@@ -39,9 +47,8 @@ export function placeSays({ kind, trashed, state, exists }: LockPlace): Said[] {
 					: kind === 'namespace'
 						? [quiet('and everything in it')]
 						: [];
-	if (state === 'locking') return [...about, warning('Being locked')];
-	if (state === 'unlocking') return [...about, warning('Being lifted, and locked until then')];
-	return about;
+	const change = changeSays(state);
+	return change === null ? about : [...about, warning(change)];
 }
 
 const DAY_MS = 86_400_000;
@@ -62,13 +69,49 @@ export const unsettled = ({ places, cleared, upkeep }: Lock): boolean =>
 	places.some(({ state }) => state !== 'locked') ||
 	[...cleared, ...upkeep].some(({ state }) => state !== 'held');
 
-/** Why a lock that the project expects does not stand. `lock` is `undefined` where the reader may not read it. */
-export function missingBecause(defined: boolean, lock: Lock | undefined): string {
+/** Why a lock that the project expects does not stand. `lock` and `managers` are `undefined` where the reader may not read
+ *  them. */
+export function missingBecause(
+	defined: boolean,
+	lock: Lock | undefined,
+	managers: readonly LockHolder[] | undefined,
+): string {
 	if (!defined) return 'It is not made yet.';
-	if (lock === undefined) return 'It does not lie yet everywhere it has to.';
+	if (managers !== undefined && !managers.some(({ state }) => state === 'held'))
+		return 'The project has no lock manager.';
+	if (lock === undefined)
+		return managers === undefined
+			? 'The project has no lock manager, or the lock does not lie everywhere it has to yet.'
+			: 'It does not lie everywhere it has to yet.';
 	if (lock.places.length === 0) return 'It lies nowhere yet.';
 	if (lock.places.every(({ state }) => state !== 'locked')) return 'It is being placed.';
 	return 'It does not lie yet on every namespace that git names for it.';
+}
+
+const WHERE: Readonly<Record<LockOnObject['lies'], (kind: LabelScope) => string>> = {
+	own: (kind) => `on this ${kind}`,
+	above: (kind) => `on a namespace above this ${kind}`,
+	source: () => 'on or above a table whose files this one reads',
+};
+/** After a lock: where it lies, seen from the object. */
+export const liesWhere = ({ lies }: LockOnObject, kind: LabelScope): string =>
+	`lies ${WHERE[lies](kind)}`;
+
+/** One lock on an object, as a sentence. */
+export const lockSays = (lock: LockOnObject, kind: LabelScope): string =>
+	lock.name
+		? `Lock ${lock.name} ${liesWhere(lock, kind)}.`
+		: `A lock whose name you may not see ${liesWhere(lock, kind)}.`;
+
+/** Who can let somebody in past the locks. */
+export function whomToAsk(locks: readonly LockOnObject[]): string {
+	const projects = new Set(locks.flatMap(({ project }) => project ?? []));
+	if (projects.size === 0) return 'Ask whoever administers the lakehouse who can let you in.';
+	const managers = [...projects].map((project) => `a lock manager of project ${project}`);
+	const named = `Ask ${AND.format(managers)} to let you in`;
+	return locks.every(({ project }) => project)
+		? `${named}.`
+		: `${named}, and whoever administers the lakehouse about the lock whose name you may not see.`;
 }
 
 /** The same time of day, `days` from now. */

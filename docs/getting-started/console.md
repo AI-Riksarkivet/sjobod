@@ -36,6 +36,7 @@ too, and sees that table and the way to it.
 | **Members** | Who belongs to the project, and who administers it |
 | **Roles** | Groups of people and programs that get access together |
 | **Access** | Who holds which right on the project, and, for its administrators, the permits that reach into it |
+| **Locks** | Which [locks](../LOCKS.md) the project has. A lock manager sees where each lies and whom it lets in, and changes it |
 | **Activity** | What was written and changed, and by whom |
 
 ## A table
@@ -46,7 +47,8 @@ The tree beside the menu opens warehouses, namespaces and tables. A table's **Ov
 and three things that say how to treat it:
 
 - **Labels** are words the project defines, such as how sensitive a table is. They describe and forbid nothing.
-  Only a [lock](../LOCKS.md) forbids: it keeps the rows from everybody it does not let in.
+  Only a [lock](../LOCKS.md) forbids: it keeps the rows from everybody it does not let in. A locked table or namespace carries the
+  mark **Locked** beside its name, and under it stands each lock, where it lies, whether you are let in, and whom to ask.
 - **The data contract** names the columns the table's owner promises to keep. The catalog refuses a write that breaks it
   ([more](../DATA-CONTRACT.md)).
 - **A classified column** is marked in the list of columns. The catalog then hands out no key to the table's files, and its
@@ -60,7 +62,8 @@ indexes, how long old versions are kept, and renaming, protecting or dropping it
 ![A table's rows](../assets/console/preview.webp)
 
 Reads rows of the table. Choose the version, the columns and how many rows. The choice stands in the page's address, so a
-link shows a colleague the same rows, if they may read the table.
+link shows a colleague the same rows, if they may read the table. Where the catalog refuses you the rows, the page says whether a
+lock or missing access is the reason, as far as your rights tell it ([an example](../LOCKS.md#when-you-are-refused)).
 
 ### Versions
 
@@ -96,7 +99,8 @@ line in its list. A warehouse and a namespace name those people under **Access t
 ![The code that opens a table from Python](../assets/console/connect.webp)
 
 The code that opens this table with the normal Lance libraries, and a button that copies your token. The token carries all
-your rights until it expires, so treat it as a password. For a job, read [Use Sjöbod from Python](python.md).
+your rights until it expires, so treat it as a password. For a locked table the code reads the rows through the catalog, which
+gives nobody that table's files. For a job, read [Use Sjöbod from Python](python.md).
 
 ## My permits
 

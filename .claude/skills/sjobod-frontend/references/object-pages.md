@@ -59,12 +59,21 @@ the console reads a tier: a namespace's layer, where a project wants one, is a l
 LanceDB snippet that reach a table, a namespace or a warehouse through the catalog's Lance REST namespace
 (`lance_namespace.connect("rest", {"uri": <origin>/api/catalog, "headers.Authorization": ...})`), with the bearer read from
 `SJOBOD_TOKEN` and the storage credential the catalog vends on each open; it names the issuer and the audience scope from
-`/config.json` (`auth.issuer`, `auth.scopes`) and holds no secret. A table with a classified column gets one snippet
+`/config.json` (`auth.issuer`, `auth.scopes`) and holds no secret. A table that is locked, or has a classified column, gets one snippet
 instead (`rowsSnippet`), which reads the rows through `CountTableRows` and `QueryTable`: the catalog vends nobody a
 credential for it (ADR 0148), so code that opens its files fails. The page judges that on main's schema, as `describe`
 answers it; a column classified only on a branch does not show there. The Copy token button puts the reader's own access
 token on the clipboard and nowhere else (never the page, storage, or the bell: it is no `command`), and the page says that
 it carries all their rights and when it ends. Run a changed snippet as written against a real catalog before it ships.
+
+**A lock on a table or a namespace** stands in the page's head on every tab: the mark (`#lib/locks/LockedBadge.svelte`, on the
+workbench's bench too) and each lock with where it lies (`ObjectLocks.svelte`), from the `locks` of `labels/describe`. A lock without
+a name lies in a project whose labels the reader may not see. `locksOver` (`object-locks.svelte.ts`) is the one place that says how
+the reader stands to them. The door's 403 never says that a lock is the reason, so it compares two actions that ask the same
+grant, of which a lock takes one away: `can_be_notified` and `can_read_data` on a table, `can_rename_within` and `can_create_table`
+on a namespace. Both refused means no grant, and then nothing tells whether the lock would let them in. A project that waits
+for its locks (`expected_locks.waits`) refuses everybody, which comes first. In place of refused rows stands
+`RowsRefused.svelte`; a refused write of rows adds the lock to its rule (`refused-write.ts`).
 
 **The Preview tab's choice is the address's** (`#lib/data/TablePreview.svelte`, `preview-choice.ts`): `?version=` and
 `?branch=`, shared with the Versions tab, and one `?column=` per chosen column, absent for the latest version and for every

@@ -27,6 +27,8 @@
 	import ObjectLabels from './ObjectLabels.svelte';
 	import TableContract from './TableContract.svelte';
 	import TablePreview from './TablePreview.svelte';
+	import LockedBadge from '#lib/locks/LockedBadge.svelte';
+	import ObjectLocks from '#lib/locks/ObjectLocks.svelte';
 	import DeactivatedWarehouse from '#lib/pages/DeactivatedWarehouse.svelte';
 	import NotVisible from '#lib/pages/NotVisible.svelte';
 	import ScopeCheck from '#lib/pages/ScopeCheck.svelte';
@@ -133,6 +135,7 @@
 				{#if detail?.describe.version != null}
 					<Badge variant="secondary">v{detail.describe.version}</Badge>
 				{/if}
+				{#if detail !== null}<LockedBadge kind="table" id={table} />{/if}
 			{/snippet}
 			{#snippet actions()}
 				{#if detail !== null && !detail.declared}
@@ -167,6 +170,7 @@
 		{#if detail !== null && !detail.declared}
 			<LastWritten written={detail.lastWrite} />
 		{/if}
+		{#if detail !== null}<ObjectLocks kind="table" id={table} {scope} />{/if}
 	</header>
 
 	{#if unauthorized}

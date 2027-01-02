@@ -1876,7 +1876,9 @@ test('a declared table says so, reads no data door, and offers only its first wr
 	await expect(page.getByRole('tab')).toHaveText([/overview/i, /connect/i, /access/i]);
 	await expect(page.getByTestId('read-failed')).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Add column' })).toHaveCount(0);
-	expect(sent).toEqual(['/v1/table/db1%24fresh/describe']);
+	expect(new Set(sent)).toEqual(
+		new Set(['/v1/table/db1%24fresh/describe', '/management/v1/table/db1%24fresh/labels/describe']),
+	);
 	await state.getByLabel('First rows, as a JSON array of objects').fill('[{"id": 1}]');
 	await state.getByRole('button', { name: 'Write first rows' }).click();
 	await expect.poll(() => created).toEqual(['POST']);

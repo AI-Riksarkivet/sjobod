@@ -6,6 +6,7 @@
 	import { Textarea } from '@ui-kit/core/textarea';
 	import { plural } from '#lib/plural.ts';
 	import { formInPanel } from '#lib/settings/open-forms.ts';
+	import { ruleUnderLocks } from '#lib/locks/refused-write.ts';
 	import { writeFailed } from '#lib/write-failed.ts';
 	import { insertRows } from '../catalog';
 	import { parseJsonRows, rowsToArrow } from '../json-rows';
@@ -50,7 +51,11 @@
 					text: writeFailed(res, {
 						act: 'add rows to this table',
 						maybe: 'the rows may have been added',
-						rule: 'that needs write access to it',
+						rule: await ruleUnderLocks(
+							res,
+							{ kind: 'table', id: table },
+							'that needs write access to it',
+						),
 						repeatable: true,
 					}),
 				};

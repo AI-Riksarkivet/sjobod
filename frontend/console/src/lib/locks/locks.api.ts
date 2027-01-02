@@ -8,7 +8,7 @@ import type { components } from '#lib/api/generated/catalog.ts';
 import { mirrors } from '#lib/api/mirrors.ts';
 import { catalogPath } from '#lib/catalog-trail.ts';
 import { LabelDefinitionSchema, type LabelDefinition } from '#lib/data/labels.ts';
-import { fetchLabelDefinitions } from '#lib/data/remote/labels.api.ts';
+import { fetchLabelDefinitions, fetchObjectLabels } from '#lib/data/remote/labels.api.ts';
 import { catalogJSON, parsed } from '#lib/doors.ts';
 import { command, query } from '#lib/reads.svelte.ts';
 import { fetchProject } from '#lib/remote/warehouses.api.ts';
@@ -150,6 +150,8 @@ async function changeLock(
 ): Promise<ApiResult<Lock>> {
 	const result = parsed(await catalogJSON(`${lockPath(project, name)}/${door}`, init), LockSchema);
 	locksChanged(project, name);
+	// A lock reaches what lies beneath its place, and a shallow clone that reads files of it.
+	if (door === 'places') fetchObjectLabels.refreshEveryRead();
 	return result;
 }
 

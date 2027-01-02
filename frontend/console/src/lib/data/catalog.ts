@@ -132,6 +132,8 @@ const HistoryRowSchema = v.looseObject({
 	files: v.optional(v.nullable(v.number())),
 	files_changed: v.optional(v.nullable(v.number())),
 	predicate: v.optional(v.nullable(v.string())),
+	// The condition is left out, because it can hold values of rows that the reader may not read.
+	predicate_hidden: v.optional(v.nullable(v.boolean())),
 	schema_set: v.optional(v.nullable(v.boolean())),
 	// Of a column's files written again: how many, and whether any value is another one now.
 	replacements: v.optional(v.nullable(v.number())),

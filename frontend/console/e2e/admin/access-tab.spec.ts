@@ -551,6 +551,6 @@ test('the dialog offers the project’s roles and people, says what a level adds
 	await page.goto('/projects/acme/warehouses/acme-wh?tab=access');
 	await give.click();
 	await expect(dialog).toContainText(
-		'Project acme does not list its members: not visible to you; its roles: not visible to you. Paste an id for anyone else.',
+		'You cannot see who is in project acme and which roles it has. Search for somebody, or paste their key.',
 	);
 });

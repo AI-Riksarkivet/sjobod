@@ -27,8 +27,9 @@
 	import { fadeEdges } from '#lib/list/fade-edges.ts';
 	import { commitTick, liveRead } from '#lib/live/tick.svelte.ts';
 	import { refusalReason } from '#lib/access/levels.ts';
-	import { rowsThatFit, unconfirmed } from '#lib/api/client.ts';
+	import { rowsThatFit, unconfirmed, unfinished, type ApiFailure } from '#lib/api/client.ts';
 	import { leafSegment } from '#lib/api/identifiers.ts';
+	import RowsRefused from '#lib/locks/RowsRefused.svelte';
 	import ReadFailed from '#lib/ReadFailed.svelte';
 	import { queryTableRows, type TableTag } from './catalog';
 	import FileCell from './cells/FileCell.svelte';
@@ -72,8 +73,8 @@
 	let rows = $state.raw<number[] | null>(null);
 	/** `null` until the first answer. */
 	let lastStatus = $state<number | null>(null);
-	/** The catalog's own reason for refusing the read. */
-	let refusal = $state('');
+	/** The answer that brought no rows. */
+	let failure = $state.raw<ApiFailure | null>(null);
 	/** How many rows were read where fewer fit than were asked for. */
 	let fitted = $state<number | null>(null);
 	let parseError = $state<string | null>(null);
@@ -150,14 +151,17 @@
 		showColumns(columnNames.filter((n) => (n === name) !== shownColumns.has(n)));
 
 	const unauthorized = $derived(rows === null && !loading && lastStatus === 401);
+	const denied = $derived(rows === null && !loading && lastStatus === 403);
 	// With a choice made, a 403 can be about that choice alone, so the catalog's own reason is shown.
-	const denied = $derived(rows === null && !loading && lastStatus === 403 && !narrowed);
+	const refusal = $derived(
+		narrowed
+			? (failure?.detail ?? '')
+			: "You don't have read access to this table's data (can_read_data).",
+	);
 	const failed = $derived(rows === null && parseError === null);
-	/** No answer came. It stands while the rows are asked for again. */
+	/** No answer came, or the table is not ready. It stands while the rows are asked for again. */
 	const offline = $derived(
-		failed && lastStatus !== null && unconfirmed({ status: lastStatus })
-			? { status: lastStatus }
-			: null,
+		failed && failure !== null && (unconfirmed(failure) || unfinished(failure)) ? failure : null,
 	);
 	const refused = $derived(failed && !loading && !unauthorized && !denied && !offline);
 
@@ -191,7 +195,7 @@
 		} else {
 			rows = null;
 			lastStatus = res.status;
-			refusal = res.detail;
+			failure = res;
 		}
 		loading = false;
 	}
@@ -340,15 +344,8 @@
 				</Empty.Description>
 			</Empty.Header>
 		</Empty.Root>
-	{:else if denied}
-		<Empty.Root size="sm" align="start" layout="horizontal">
-			<Empty.Header>
-				<Empty.Media variant="icon"><ShieldAlert /></Empty.Media>
-				<Empty.Description class="group-data-[size=sm]/empty:text-sm"
-					>You don't have read access to this table's data (can_read_data).</Empty.Description
-				>
-			</Empty.Header>
-		</Empty.Root>
+	{:else if denied && !narrowed}
+		<RowsRefused {table} {refusal} />
 	{:else if offline}
 		<ReadFailed what="The rows" failure={offline} onretry={() => void load()} />
 	{:else if parseError}
@@ -444,9 +441,11 @@
 				the list of its versions, and its rows are shown here.
 			</p>
 		{/if}
-		{#if refused}
+		{#if denied}
+			<RowsRefused {table} {refusal} narrowed />
+		{:else if refused}
 			<Alert.Root variant="warning" size="sm">
-				<Alert.Title>{refusal}</Alert.Title>
+				<Alert.Title>{failure?.detail}</Alert.Title>
 			</Alert.Root>
 		{:else}
 			{#if fitted !== null && !loading}

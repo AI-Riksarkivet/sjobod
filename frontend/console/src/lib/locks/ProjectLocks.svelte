@@ -85,7 +85,7 @@
 				<h2 id="awaited" class="m-0 text-base">What the project waits for</h2>
 				<ul class="m-0 flex list-none flex-col gap-1 p-0" aria-label="Locks it waits for">
 					{#each expected.missing as name (name)}
-						<MissingLock {project} {name} defined={names.includes(name)} {manages} />
+						<MissingLock {project} {name} defined={names.includes(name)} {manages} {appoints} />
 					{/each}
 				</ul>
 				<p class="text-muted-foreground m-0 max-w-[78ch]">

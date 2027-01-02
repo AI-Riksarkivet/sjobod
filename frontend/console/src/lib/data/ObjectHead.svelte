@@ -33,6 +33,6 @@
 			</span>
 		{/if}
 	</div>
-	{#if beside}<div class="flex min-h-6 items-center text-sm">{@render beside()}</div>{/if}
+	{#if beside}<div class="flex min-h-6 items-center gap-2 text-sm">{@render beside()}</div>{/if}
 	{#if actions}<div class="ml-auto flex items-center gap-2">{@render actions()}</div>{/if}
 </div>

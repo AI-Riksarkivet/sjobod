@@ -63,8 +63,21 @@ const LabelAttachmentSchema = mirrors<components['schemas']['LabelAttachment']>(
 );
 export type LabelAttachment = v.InferOutput<typeof LabelAttachmentSchema>;
 
+/** One lock an object is under: on the `own` object, on a namespace `above` it, or on or above its `source`, a table whose
+ *  files it reads as a shallow clone. It has no name where the reader may not see the labels of the lock's project. */
+const LockOnObjectSchema = mirrors<components['schemas']['LockOnObject']>()(
+	v.object({
+		name: v.optional(v.nullable(v.string())),
+		project: v.optional(v.nullable(v.string())),
+		uuid: v.optional(v.nullable(v.string())),
+		lies: v.picklist(['own', 'above', 'source']),
+		state: v.optional(v.nullable(v.picklist(['locking', 'locked', 'unlocking']))),
+	}),
+);
+export type LockOnObject = v.InferOutput<typeof LockOnObjectSchema>;
+
 /** An object's labels, each with its value (`null` for a marker). A describe also answers `available`, the
- *  definitions that may be attached to it. */
+ *  definitions that may be attached to it, and `locks`, those it is under. */
 export const ObjectLabelsSchema = mirrors<ObjectLabelsWire>()(
 	v.object({
 		kind: v.picklist(LABEL_SCOPES),
@@ -73,6 +86,7 @@ export const ObjectLabelsSchema = mirrors<ObjectLabelsWire>()(
 		labels: v.record(v.string(), v.nullable(v.string())),
 		attachments: v.record(v.string(), LabelAttachmentSchema),
 		available: v.optional(v.nullable(v.array(LabelDefinitionSchema))),
+		locks: v.optional(v.nullable(v.array(LockOnObjectSchema))),
 	}),
 );
 export type ObjectLabels = v.InferOutput<typeof ObjectLabelsSchema>;
