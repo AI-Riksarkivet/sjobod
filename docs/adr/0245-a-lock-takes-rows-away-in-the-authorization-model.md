@@ -20,7 +20,7 @@ relations are the one place they all share.
 2. **The lock holds who is let past it**: `cleared` for the rows, with or without an end, and `upkeep` for the files. Both name
    people and accounts, never a role, since a project's administrator fills roles.
 3. **A project's `lock_manager` decides about its locks.** `admin` and `security_admin` do not reach it. The estate's administrator
-   appoints one (`can_appoint_lock_manager`), or git declares it (`can_declare_locks`, apart from `can_declare_grants`).
+   appoints one (`can_appoint_lock_manager`), or git declares it (`can_declare_locks`, which the estate role `lock_operator` gives, apart from `can_declare_grants`).
 4. **No grant door hands out any of this.** Those doors take only a relation that has a `can_grant_<relation>` on the type, and
    refuse another with 403 before they admit git's identity. `lock_manager`, `cleared`, `upkeep`, `everyone`, `lock` and `source`
    have none, and no grant door serves the type `lock`. A `can_grant_` for one of them would open all of those doors.
@@ -280,10 +280,19 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
     leaves the gate shut or open, with the row saying shut, and the timer judges it again. A storage credential given out before
     stays valid until it expires.
   - A lock that stops standing later does not shut the gate again. That has an alarm of its own (`catalog.locks.unmanaged_projects`).
+    A project that waits is counted (`catalog.locks.waiting_projects`), and a warning follows after 15 minutes.
   - Git may place a lock on a namespace that is not made yet, if its warehouse is there, and the namespace is made locked. The
     answer says of each place whether it exists. A person gets 404, since there it is a typing error.
   - A refusal says that the project waits, to whoever sees the project, and names the missing locks only to whoever may see its
     labels. An agent under a permit is never told the names.
+- **Declaring locks is an estate role of its own**, `lock_operator`, which the chart gives the operator's account only with
+  `operator.declaresLocks`. No door gives it, and the catalog takes it from whoever git does not name. So an operator of an estate
+  that keeps no lock in git can make nobody a lock manager.
+- **What git lets go of passes to the lock doors and goes on standing.** The release door clears the mark of one lock, its places
+  and whom it names, and of the managers it is sent, since a manager belongs to the project and another lock may still declare
+  them. While git names no `lock_operator` the catalog's tick does it for every lock. A change under way is finished as it was asked
+  for: a place being laid is laid, one being lifted is lifted. A manager still being appointed keeps the mark until that is done
+  (409 at the door, the next tick otherwise), or the appointment would raise the alarm for one made by hand.
 
 Measured on OpenFGA 1.23.1 over Postgres, 5,000 tables, against the model before, medians:
 

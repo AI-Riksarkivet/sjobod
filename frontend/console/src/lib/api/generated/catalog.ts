@@ -278,8 +278,8 @@ export interface paths {
          *     a warehouse to a project it is not in, and for a role nested in itself or in a chain of more than 10 roles. Refused with 404 when
          *     the `object` does not exist, and with 400 when the `user` is a role that does not exist; with 409 when the project or
          *     warehouse is being deleted; and with 403 for the relations `tuple_migration` and `admin_revision`, which the catalog keeps
-         *     for itself, for the estate role `operator`, which only git may name, and for whatever a lock is made of, which the
-         *     project's lock endpoints change.
+         *     for itself, for the estate roles `operator` and `lock_operator`, which only git may name, and for whatever a lock is
+         *     made of, which the project's lock endpoints change.
          */
         post: operations["WriteAccessTuple"];
         /**
@@ -2131,6 +2131,33 @@ export interface paths {
          *     the move is over, and the catalog lifts it.
          */
         delete: operations["LiftLock"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/management/v1/projects/{project_id}/locks/{name}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Release Lock
+         * @description Stop managing a lock from git, lifting nothing and removing nobody, and answer the lock.
+         *
+         *     The lock, its places, whom it lets in and its upkeep accounts can then be changed at the lock endpoints, and so can the
+         *     named managers of the project. Any other manager stays git's. What is not finished is finished as it was asked for.
+         *     Whatever git does not declare stays as it is, so a request can be repeated.
+         *
+         *     Requires `can_declare_locks` on the estate. Refused with 404 when the project has no such lock, and with 409 (code 14)
+         *     while a named manager is still being appointed, which takes a minute at most.
+         */
+        post: operations["ReleaseLock"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -9950,6 +9977,14 @@ export interface components {
             kind: components["schemas"]["LabelScope"];
         };
         /**
+         * LockReleaseRequest
+         * @description The lock managers that git hands to the lock doors together with a lock.
+         */
+        LockReleaseRequest: {
+            /** Managers */
+            managers: components["schemas"]["PrincipalKey"][];
+        };
+        /**
          * MaintenanceDueResponse
          * @description A page of tables with maintenance due, in table order. `page_token` continues the listing.
          */
@@ -17323,6 +17358,66 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["LockLiftRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Lock"];
+                };
+            };
+            /** @description Validation Error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    /** @description How many seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ReleaseLock: {
+        parameters: {
+            query?: {
+                /** @description The separator used in the identifier. Must be `$`, the default; any other is refused with 400. */
+                delimiter?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+                /** @description The lock's name. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LockReleaseRequest"];
             };
         };
         responses: {

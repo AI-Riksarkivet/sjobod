@@ -34,6 +34,8 @@ ADDS_TUPLES:     FALSE
 - **Added:** the type `lock`; `lock_manager` on `project`, which neither `admin` nor `security_admin` holds, and on `warehouse`
   and `namespace`, which take it from above; `lock` on `namespace` and `table`, and `source` on `table`, which a clone's source
   is named by; `can_appoint_lock_manager` and `can_declare_locks` on `estate`. No grant door hands out any of them.
+- **Added:** `lock_operator` on `estate`, which alone gives `can_declare_locks`: the holder of `operator` declares no lock. Only
+  the estate's declaration gives it (`operator.declaresLocks` in the chart), and the catalog takes it from anybody else.
 - **Added:** `can_overwrite`, `can_request_erasure`, `can_see_name`, `can_move_under_same_locks`, `can_vend_read`,
   `can_vend_write` and `can_vend_upkeep` on `table`, `can_discard_history` on `table` and `namespace`, and
   `can_rename_within` on `namespace`. `can_vend_upkeep` asks for the reader's rung, the maintainer's and at

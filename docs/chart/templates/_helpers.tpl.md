@@ -342,8 +342,8 @@ every other service asks it (ADR 0197).
 ## `{{- define "lance.fgaEstateRoles" -}}`
 
 The roles the release's own accounts hold on the estate. Maintenance is `reclaimer`, for the trash doors, and `reconciler`,
-for the grant doors. The operator is `operator`, which may declare projects, warehouses, roles and grants (ADR 0235). A
-client's roles are not declared here.
+for the grant doors. The operator is `operator`, which may declare projects, warehouses, roles and grants (ADR 0235), and
+with `operator.declaresLocks` `lock_operator` too, which may declare locks and lock managers (ADR 0245). A client's roles are not declared here.
 
 ## `{{- define "lance.ownAccounts" -}}`
 

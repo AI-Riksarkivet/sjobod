@@ -1961,7 +1961,7 @@ tests:
               description: "The timer catalog-lock-repair has claimed no window for three of its periods and is not held by a read-only window, or every turn it took in fifteen minutes could not read or claim its window, so its work runs on no replica: each replica's loop takes the timer's lock and claims the window in its row of the catalog's database (`sjobod.timer_windows`), and none has, or one replica's tick hangs holding the timer's lock. Read the service's `timer_claim_unread` WARN logs for the error (the catalog's database, or the service's login at it) and `timer_work_failed` for a tick that raises. Runbook: docs/runbooks/RUNBOOK-oncall.md#a-timer-has-stopped"
 
   # A change of a lock nobody finishes fires after ten minutes, and so does a project without a lock manager at once. That one
-  # stands while the timer moves to another replica and nobody reports it, until the count is zero.
+  # stands while the timer moves to another replica and nobody reports it, as does the one for a project that waits, until the count is zero.
   - interval: 1m
     input_series:
       - series: 'catalog_locks_steps_owed{service_namespace="sjobod", service_instance_id="a"}'
@@ -1969,6 +1969,10 @@ tests:
       - series: 'catalog_locks_unmanaged_projects{service_namespace="sjobod", service_instance_id="a"}'
         values: "0x1 1x6"
       - series: 'catalog_locks_unmanaged_projects{service_namespace="sjobod", service_instance_id="b"}'
+        values: "_x17 1x3 0x20"
+      - series: 'catalog_locks_waiting_projects{service_namespace="sjobod", service_instance_id="a"}'
+        values: "0x1 1x6"
+      - series: 'catalog_locks_waiting_projects{service_namespace="sjobod", service_instance_id="b"}'
         values: "_x17 1x3 0x20"
     alert_rule_test:
       - eval_time: 1m
@@ -2006,6 +2010,21 @@ tests:
               description: "In 1 project(s) a lock lies and nobody manages it, usually since its last manager left the estate. The lock still refuses, but nobody can let anybody in, take a clearance back or lift it. An administrator of the estate appoints a lock manager, or git declares one. Runbook: docs/runbooks/RUNBOOK-oncall.md#a-lock-has-no-manager"
       - eval_time: 35m
         alertname: LockWithoutManager
+        exp_alerts: []
+      - eval_time: 16m
+        alertname: ProjectWaitsForItsLocks
+        exp_alerts: []
+      - eval_time: 18m
+        alertname: ProjectWaitsForItsLocks
+        exp_alerts:
+          - exp_labels:
+              severity: "warning"
+              service: "catalog"
+            exp_annotations:
+              summary: "A project gives out no row, because a lock it expects is missing"
+              description: "1 project(s) have waited 15 minutes for the locks they expect. Until every one stands, nobody reads or writes a row there, makes a table or gets a storage credential, the cleared and the estate's administrator included, and no table ends. A lock is missing while it is not defined, lies settled nowhere, or the project has no lock manager. Place it, or take its name off the locks that the project expects. Runbook: docs/runbooks/RUNBOOK-oncall.md#a-project-waits-for-its-locks"
+      - eval_time: 35m
+        alertname: ProjectWaitsForItsLocks
         exp_alerts: []
 
   # A change finished just as the timer moved: the old replica's last count is still read for five minutes, and it stays quiet.
@@ -2521,6 +2540,8 @@ tests:
       - series: 'catalog_locks_steps_owed{service_namespace="other", service_name="their-app"}'
         values: "1x40"
       - series: 'catalog_locks_unmanaged_projects{service_namespace="other", service_name="their-app"}'
+        values: "1x40"
+      - series: 'catalog_locks_waiting_projects{service_namespace="other", service_name="their-app"}'
         values: "1x40"
       - series: 'catalog_locks_buckets_unread_total{service_namespace="other", service_name="their-app"}'
         values: "0+1x40"

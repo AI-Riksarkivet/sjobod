@@ -163,6 +163,9 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
 - **While a gate is shut no table ends.** A new way to end a table's row calls `project_gates.refuse_an_end` in the transaction
   that ends it, and one that ends what may hold tables calls `refuse_to_end_above`. A timer keeps the step owed on
   `ProjectWaitsError`.
+- **A release** (`POST .../locks/{name}/release`, `locks.release`; `locks.release_declared` in the declaration's tick) clears
+  `managed_by` and nothing else: a state that is owed stays owed, and `changed_by` goes on naming who asked for it. A manager
+  still `adding` is not released, since `lock_steps.settle_holder` raises `manager_appointed` for one that is not git's.
 - **The repair** (`catalog.api.lock_repair`) brings OpenFGA back to the rows, before a pod serves and every 5 minutes, also in
   a read-only window, and counts each difference in `catalog.locks.alarms`. It deletes on OpenFGA and the rows alone, keeps a
   `lock` edge without a row, and leaves a row that owes a step to that step. What it cannot read, it does not mend.
@@ -174,7 +177,8 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
   lies beneath a place only once the project's locks are free again. It lays no edge on a table that is released or being ended.
   It begins with the clones' edges (`source_edges.mend`). Its timer's tick first counts the steps nobody finished, with the
   projects where a lock could miss a clone (`catalog.locks.steps_owed`), and the projects where a lock lies and
-  nobody manages it (`catalog.locks.unmanaged_projects`). Only the replica that ran the last window reports them.
+  nobody manages it (`catalog.locks.unmanaged_projects`), and the projects whose gate is shut
+  (`catalog.locks.waiting_projects`). Only the replica that ran the last window reports them.
 - **A clone follows the locks of what it reads** over `source` edges, which `catalog.services.source_edges` derives from the base
   records. A registration writes them (`stand`) with its row and again with its base record, and every door or timer that deletes
   an ended table's relations does it through `ended_sources.revoke_relations`, which first leads each clone around that table

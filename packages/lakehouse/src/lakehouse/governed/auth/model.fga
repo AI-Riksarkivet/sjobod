@@ -144,6 +144,9 @@ type estate
         # The declaring identity: the one account that reconciles the projects, warehouses, roles and grants git declares
         # (ADR 0235). `[user]` alone and not reached from `admin`, because its verbs pass the lock on what git declares.
         define operator: [user]
+        # The declaring identity's right to a project's locks, held apart so that an estate that keeps no lock in git has
+        # nobody but its admin who can make a lock manager. `[user]` alone, as `operator`.
+        define lock_operator: [user]
         define owner: [user, role#assignee] or admin
         # A machine that reads the whole commit feed. `[user]` alone, so whoever fills a role cannot hand it out.
         define event_reader: [user]
@@ -159,7 +162,7 @@ type estate
         define can_declare_roles: operator
         define can_declare_grants: operator
         # Apart from `can_declare_grants`, which must never make a lock manager or clear anyone.
-        define can_declare_locks: operator
+        define can_declare_locks: lock_operator
 
         # ---- the estate administrator's verbs ----
         # One per purpose, and a new estate-wide door adds its own. A verb shared by two doors is granted for the weaker

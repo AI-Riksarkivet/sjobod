@@ -14,6 +14,7 @@ from typing import Any
 
 import boto3
 import httpx
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 from lance_namespace import ServiceUnavailableError
@@ -303,7 +304,7 @@ def test_an_estate_admin_whose_successor_could_not_be_granted_keeps_the_estate(e
     assert (answer.grants_revoked, held) == (0, {(alice, "admin", ROOT), (alice, "owner", ESTATE_WAREHOUSE)})
     assert exported.points("catalog.declaration_converge.failed") == [
         ({"lance.catalog.step": step}, 2 if step == "grant" else 0)
-        for step in ("grant", "read_declaration", "read_grants", "release", "revoke", "revoke_declaring_role", "revoke_own_roles")
+        for step in ("grant", "read_declaration", "read_grants", "release", "release_locks", "revoke", "revoke_declaring_role", "revoke_own_roles")
     ]
     assert exported.points("catalog.name_steps.failed") == [({"lance.catalog.step": step}, 0) for step in ("create", "deregister", "register", "rename")]
     assert exported.points("catalog.commit_authors.unrecorded") == [({}, 0)]
@@ -357,6 +358,13 @@ SUCCESSOR = "kubernetes~system:serviceaccount:sjobod-operator:sjobod-operator-ne
             None,
             {(_DECLARING, "operator")},
             id="the-declaring-role-held-by-whom-git-does-not-name",
+        ),
+        pytest.param(
+            {(_DECLARING, "lock_operator"), (_STRAY, "lock_operator")},
+            {"relation": "lock_operator", "principal": OPERATOR},
+            None,
+            {(_DECLARING, "lock_operator")},
+            id="the-role-that-declares-locks-held-by-whom-git-does-not-name",
         ),
         # The grant to the successor fails, so the holder keeps the role until it succeeds.
         pytest.param(
@@ -449,6 +457,45 @@ def test_a_tick_releases_nothing_where_git_names_a_declaring_identity(estate: Es
     project = estate.client.get("/management/v1/projects/acme", headers=alice).json()
     assert (answer.released, answer.failed) == ([], [])
     assert (project["managed_by"], (estate.record("acme") or {}).get("managed_by")) == ("git", "git")
+
+
+def test_the_locks_of_git_pass_to_the_lock_managers_while_git_names_nobody_who_declares_locks(estate: Estate, caplog: pytest.LogCaptureFixture) -> None:
+    """The estate goes on declaring its tenants, and every lock goes on standing."""
+    caplog.set_level(logging.INFO, logger=AUDIT_LOGGER)
+    alice, operator = _adopted_acme(estate)
+    tenants, maud = {"relation": "operator", "principal": OPERATOR}, estate.bearer("maud")
+    managers, door = "/management/v1/projects/acme/lock-managers", "/management/v1/projects/acme/locks/pii"
+    define = ("POST", "/management/v1/projects/acme/labels/define", {"name": "pii", "scope": ["table", "namespace"], "kind": "marker", "locked": True})
+    place = {"kind": "namespace", "id": "acme$sales"}
+
+    def sent(method: str, path: str, body: dict[str, Any]) -> int:
+        return estate.client.request(method, path, json=body, headers=operator).status_code
+
+    def marks() -> dict[str, str | None]:
+        lock = estate.client.get(door, headers=maud).json()
+        named = [*estate.client.get(managers, headers=alice).json()["managers"], *lock["places"]]
+        return {one.get("principal") or one["id"]: one.get("managed_by") for one in named} | {"pii": lock["definition"].get("managed_by")}
+
+    assert sent(*define) == 403, "who declares the tenants declares no lock"
+    estate.declare(roles=[tenants, {"relation": "lock_operator", "principal": OPERATOR}])
+    estate.tick()
+    assert [sent(*define), *(sent("PUT", managers, {"principal": f"{IDP}~{name}"}) for name in ("maud", "mina"))] == [200] * 3
+    assert sent("PUT", f"{door}/places", place) == 200
+    kept = estate.tick()
+    assert (kept.released, set(marks().values())) == ([], {"git"})
+    with psycopg.connect(estate.database_url) as connection:
+        connection.execute("UPDATE sjobod.lock_holders SET state = 'adding' WHERE principal = %s", [f"{IDP}~mina"])
+    estate.declare(roles=[tenants])
+
+    first, second = estate.tick(), estate.tick()
+
+    assert (first.released, second.released, first.failed) == (["project:acme#locks"], [], [])
+    assert marks() == {f"{IDP}~maud": None, f"{IDP}~mina": "git", "acme$sales": None, "pii": None}, "an appointment under way would be told as one by hand"
+    told = [(r.__dict__["audit.subject"], r.__dict__["audit.resource"]) for r in caplog.records if r.__dict__.get("audit.change") == "release"]
+    assert told == [("system:declaration", "project:acme")]
+    assert sent("PUT", f"{door}/places", place) == 403, "and its account declares no lock any more"
+    assert estate.client.get("/management/v1/projects/acme", headers=alice).json()["managed_by"] == "git"
+    assert estate.client.request("DELETE", f"{door}/places", json=place, headers=maud).status_code == 200
 
 
 def test_what_the_declaring_identity_marked_is_released_to_its_doors_once_git_names_no_declaring_identity(estate: Estate) -> None:

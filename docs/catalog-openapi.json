@@ -10344,6 +10344,24 @@
         "title": "LockPlaceRequest",
         "type": "object"
       },
+      "LockReleaseRequest": {
+        "additionalProperties": false,
+        "description": "The lock managers that git hands to the lock doors together with a lock.",
+        "properties": {
+          "managers": {
+            "items": {
+              "$ref": "#/components/schemas/PrincipalKey"
+            },
+            "title": "Managers",
+            "type": "array"
+          }
+        },
+        "required": [
+          "managers"
+        ],
+        "title": "LockReleaseRequest",
+        "type": "object"
+      },
       "MaintenanceDueResponse": {
         "description": "A page of tables with maintenance due, in table order. `page_token` continues the listing.",
         "properties": {
@@ -17191,7 +17209,7 @@
         ]
       },
       "post": {
-        "description": "Write one authorization tuple, and answer it as stored.\n\nRequires `can_administer_authz` on the estate. A tuple that is already stored is accepted again. A table or namespace may\nbe given by its name and is stored by its uuid.\n\nRefused with 400 for a type or relation the model does not define, a `can_*` permission, which is derived and\ncannot be stored, a subject the relation cannot name, or a condition the relation does not take, that lacks a\nparameter or whose value cannot be read. Refused with 400 too for a role of a project on anything that is not that project's, the estate included,\nbecause the project's own managers decide who is in the role, for a `project` or `child` relation that ties a role or\na warehouse to a project it is not in, and for a role nested in itself or in a chain of more than 10 roles. Refused with 404 when\nthe `object` does not exist, and with 400 when the `user` is a role that does not exist; with 409 when the project or\nwarehouse is being deleted; and with 403 for the relations `tuple_migration` and `admin_revision`, which the catalog keeps\nfor itself, for the estate role `operator`, which only git may name, and for whatever a lock is made of, which the\nproject's lock endpoints change.",
+        "description": "Write one authorization tuple, and answer it as stored.\n\nRequires `can_administer_authz` on the estate. A tuple that is already stored is accepted again. A table or namespace may\nbe given by its name and is stored by its uuid.\n\nRefused with 400 for a type or relation the model does not define, a `can_*` permission, which is derived and\ncannot be stored, a subject the relation cannot name, or a condition the relation does not take, that lacks a\nparameter or whose value cannot be read. Refused with 400 too for a role of a project on anything that is not that project's, the estate included,\nbecause the project's own managers decide who is in the role, for a `project` or `child` relation that ties a role or\na warehouse to a project it is not in, and for a role nested in itself or in a chain of more than 10 roles. Refused with 404 when\nthe `object` does not exist, and with 400 when the `user` is a role that does not exist; with 409 when the project or\nwarehouse is being deleted; and with 403 for the relations `tuple_migration` and `admin_revision`, which the catalog keeps\nfor itself, for the estate roles `operator` and `lock_operator`, which only git may name, and for whatever a lock is\nmade of, which the project's lock endpoints change.",
         "operationId": "WriteAccessTuple",
         "parameters": [
           {
@@ -25261,6 +25279,124 @@
           }
         ],
         "summary": "Place Lock",
+        "tags": [
+          "locks"
+        ]
+      }
+    },
+    "/management/v1/projects/{project_id}/locks/{name}/release": {
+      "post": {
+        "description": "Stop managing a lock from git, lifting nothing and removing nobody, and answer the lock.\n\nThe lock, its places, whom it lets in and its upkeep accounts can then be changed at the lock endpoints, and so can the\nnamed managers of the project. Any other manager stays git's. What is not finished is finished as it was asked for.\nWhatever git does not declare stays as it is, so a request can be repeated.\n\nRequires `can_declare_locks` on the estate. Refused with 404 when the project has no such lock, and with 409 (code 14)\nwhile a named manager is still being appointed, which takes a minute at most.",
+        "operationId": "ReleaseLock",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "minLength": 3,
+              "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The lock's name.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The lock's name.",
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The separator used in the identifier. Must be `$`, the default; any other is refused with 400.",
+            "in": "query",
+            "name": "delimiter",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The separator used in the identifier. Must be `$`, the default; any other is refused with 400.",
+              "title": "Delimiter"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LockReleaseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Lock"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service Unavailable",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Release Lock",
         "tags": [
           "locks"
         ]

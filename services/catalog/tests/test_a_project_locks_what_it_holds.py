@@ -141,6 +141,8 @@ def test_the_last_manager_of_a_placed_lock_stays_unless_they_leave_the_estate(
     assert _refused(_send(catalog, "root", "PUT", MANAGERS, maud)) == (409, 14), "one who left is given nothing again"
 
     catalog.store.write((catalog.person("gitops"), "operator", "estate:sjobod"))
+    assert _refused(_send(catalog, "gitops", "PUT", MANAGERS, mina)) == (403, 15), "who declares the tenants declares no lock by it"
+    catalog.store.write((catalog.person("gitops"), "lock_operator", "estate:sjobod"))
     assert _managers(_send(catalog, "gitops", "PUT", MANAGERS, mina)) == ["dex~mina"]
     alarms = [(r.__dict__["user"], r.__dict__["by"]) for r in caplog.records if r.message == "lock_manager_appointed_by_hand"]
     assert alarms == [(f"user:dex~{name}", "dex~root") for name in ("maud", "maud", "mina", "mina")], (
@@ -299,7 +301,7 @@ def test_a_place_or_a_lift_that_stopped_is_finished_within_a_minute(
 
 def test_git_removes_only_what_it_declares_and_nobody_else_changes_that(estate: Administered) -> None:
     catalog, _ = estate
-    catalog.store.write((catalog.person("gitops"), "operator", "estate:sjobod"))
+    catalog.store.write((catalog.person("gitops"), "lock_operator", "estate:sjobod"))
     sales, rita, maud = {"kind": "namespace", "id": SALES}, {"role": "cleared", "principal": "dex~rita"}, {"principal": "dex~maud"}
     assert _define(catalog, "gitops", name="early").status_code == 200
     assert _refused(_send(catalog, "gitops", "PUT", f"{LOCKS}/locks/early/places", sales)) == (409, 14), "nobody could lift it"
@@ -331,6 +333,55 @@ def test_git_removes_only_what_it_declares_and_nobody_else_changes_that(estate: 
         assert _send(catalog, "gitops", "DELETE", path, body).status_code == 200
     assert _send(catalog, "gitops", "POST", f"{LOCKS}/labels/pii/delete").status_code == 200
     assert _managers(_send(catalog, "root", "GET", MANAGERS)) == []
+
+
+def test_a_release_hands_a_lock_of_gits_to_the_lock_managers_and_unlocks_nothing(
+    estate: Administered, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    catalog, _ = estate
+    catalog.store.write((catalog.person("gitops"), "lock_operator", "estate:sjobod"), (catalog.person("tenants"), "operator", "estate:sjobod"))
+    door, sales, table = f"{LOCKS}/locks/pii", {"kind": "namespace", "id": SALES}, {"kind": "table", "id": ORDERS}
+    maud, mina, nora = ({"principal": f"dex~{name}"} for name in ("maud", "mina", "nora"))
+    rita, erin = ({"role": "cleared", "principal": f"dex~{name}"} for name in ("rita", "erin"))
+    assert _define(catalog, "gitops").is_success
+    for path, body in ((MANAGERS, maud), (MANAGERS, mina), (f"{door}/places", sales), (f"{door}/holders", rita)):
+        assert _send(catalog, "gitops", "PUT", path, body).is_success, path
+    with monkeypatch.context() as patched:
+        patched.setattr(lock_steps.fga_writes, "write_tuples", _stops)
+        for path, body in ((MANAGERS, nora), (f"{door}/places", table), (f"{door}/holders", erin)):
+            assert _send(catalog, "gitops", "PUT", path, body).status_code == 503, path
+        patched.setattr(lock_steps.fga_writes, "delete_tuples", _stops)
+        assert _send(catalog, "gitops", "DELETE", f"{door}/holders", rita).status_code == 503
+
+    def release(user: str, *managers: str, lock: str = "pii") -> Any:  # noqa: ANN401 — an httpx Response
+        return _send(catalog, user, "POST", f"{LOCKS}/locks/{lock}/release", {"managers": [f"dex~{name}" for name in managers]})
+
+    def marks() -> dict[str, str | None]:
+        lock, managers = _send(catalog, "maud", "GET", door).json(), _send(catalog, "root", "GET", MANAGERS).json()["managers"]
+        rows = {one.get("principal") or one["id"]: one.get("managed_by") for one in (*lock["places"], *lock["cleared"], *managers)}
+        return rows | {"pii": lock["definition"].get("managed_by")}
+
+    held = catalog.store.tuples()
+    assert [_refused(release(user, "maud")) for user in ("maud", "root", "ann", "tenants")] == [(403, 15)] * 4
+    assert _refused(release("gitops", "maud", lock="none")) == (404, 1)
+    assert _refused(release("gitops", "maud", "nora")) == (409, 14), "her appointment would be told as one by hand"
+    assert set(marks().values()) == {"git"}, "a refused release changes nothing"
+    for _ in ("released", "sent again"):
+        assert release("gitops", "maud", "nobody").status_code == 200
+    assert marks() == dict.fromkeys((SALES, ORDERS, "dex~rita", "dex~erin", "dex~maud", "pii")) | {"dex~mina": "git", "dex~nora": "git"}
+    assert catalog.store.tuples() == held
+    told = [(r.__dict__["audit.resource"], r.__dict__.get("audit.grantee")) for r in caplog.records if r.__dict__.get("audit.change") == "release"]
+    lock = f"lock:{_send(catalog, 'maud', 'GET', door).json()['definition']['uuid']}"
+    assert told == [(lock, None), (PROJECT, "dex~maud"), (lock, None)]
+
+    _a_minute_passes(catalog_database)
+    assert _tick(estate).settled == 4, "what was under way is finished"
+    assert not [r for r in caplog.records if r.message == "lock_manager_appointed_by_hand"], "git appointed them all"
+    for path, body in ((f"{door}/places", sales), (f"{door}/places", table), (f"{door}/holders", erin)):
+        assert _send(catalog, "maud", "DELETE", path, body).status_code == 200, path
+    assert marks() == {"dex~maud": None, "pii": None, "dex~mina": "git", "dex~nora": "git"}
+    assert _send(catalog, "maud", "POST", f"{LOCKS}/labels/pii/delete").status_code == 200
+    assert _managers(_send(catalog, "root", "DELETE", MANAGERS, maud)) == ["dex~mina", "dex~nora"]
 
 
 def _clear_root(catalog: GovernedCatalog, door: str) -> None:
@@ -964,15 +1015,17 @@ def test_the_repairs_timer_counts_the_steps_nobody_finishes_and_the_projects_nob
     lock_repair._create_gauges(exported.meter)
 
     def counted() -> list[list[tuple[dict[str, object], int | float]]]:
-        return [exported.points(f"catalog.locks.{name}") for name in ("steps_owed", "unmanaged_projects")]
+        return [exported.points(f"catalog.locks.{name}") for name in ("steps_owed", "unmanaged_projects", "waiting_projects")]
 
     door = _locked(catalog)
+    assert _expects(catalog, "maud", "pii").is_success
     lock_repair.forget_measured()
     assert catalog.client.portal is not None
     catalog.client.portal.call(lock_repair.before_serving, Tick(app_of(catalog.client), get_settings(), control=told))
-    assert counted() == [[], []], "a pod that runs no timer would report its first count for good"
+    assert counted() == [[], [], []], "a pod that runs no timer would report its first count for good"
     _repair(estate)
-    assert counted() == [[({}, 0)], [({}, 0)]]
+    assert counted() == [[({}, 0)], [({}, 0)], [({}, 0)]], "a project whose locks stand does not wait for them"
+    catalog.ok("/management/v1/projects", "root", json={"id": "brief", "expects_locks": ["pii"]})
 
     with monkeypatch.context() as patched:
         patched.setattr(lock_steps.fga_writes, "write_tuples", _stops)
@@ -987,10 +1040,10 @@ def test_the_repairs_timer_counts_the_steps_nobody_finishes_and_the_projects_nob
         away.setattr(lock_repair.fga_reads, "every_tuple", _reads_nothing)
         with pytest.raises(ServiceUnavailableError):
             _repair(estate)
-    assert counted() == [[({}, 2)], [({}, 1)]], "counted also while OpenFGA does not answer"
+    assert counted() == [[({}, 2)], [({}, 1)], [({}, 1)]], "counted also while OpenFGA does not answer"
 
     catalog_timers(get_settings())[LOCK_REPAIR_TIMER].elsewhere()
-    assert counted() == [[], []], "another replica counts now"
+    assert counted() == [[], [], []], "another replica counts now"
 
 
 def test_the_repair_reads_a_lock_and_a_namespace_larger_than_a_request_may_read(estate: Administered, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1490,7 +1543,7 @@ def test_who_may_not_change_what_a_project_expects_changes_nothing(  # noqa: PLR
 def test_an_installation_made_from_git_gives_out_no_row_before_its_locks_stand(estate: Administered) -> None:
     """The order is the worst one: the tables' warehouse before the lock, and the manager last."""
     catalog, _ = estate
-    catalog.store.write((catalog.person("gitops"), "operator", "estate:sjobod"))
+    catalog.store.write(*((catalog.person("gitops"), role, "estate:sjobod") for role in ("operator", "lock_operator")))
     lab, runs, project = "wh-new$lab", "wh-new$lab$runs", "/management/v1/projects/new"
     catalog.ok("/management/v1/projects", "gitops", json={"id": "new", "managed_by": "git", "expects_locks": ["pii"]})
     catalog.store.write((catalog.person("nils"), "admin", "project:new"))
@@ -1514,7 +1567,7 @@ def test_an_installation_made_from_git_gives_out_no_row_before_its_locks_stand(e
 
 def test_git_alone_locks_a_namespace_that_is_not_made_yet(estate: Administered) -> None:
     catalog, _ = estate
-    catalog.store.write((catalog.person("gitops"), "operator", "estate:sjobod"))
+    catalog.store.write((catalog.person("gitops"), "lock_operator", "estate:sjobod"))
     _locked_by_maud(catalog)
     door, place = f"{LOCKS}/locks/pii", {"kind": "namespace", "id": "wh-acme$later"}
     assert _refused(_send(catalog, "maud", "PUT", f"{door}/places", place)) == (404, 1)

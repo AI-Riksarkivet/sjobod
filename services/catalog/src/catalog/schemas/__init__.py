@@ -1080,6 +1080,13 @@ class LockManager(RequestBody):
     principal: PrincipalKey
 
 
+class LockReleaseRequest(RequestBody):
+    """The lock managers that git hands to the lock doors together with a lock."""
+
+    #: Those whom git appointed and declares no longer. Empty while other locks that git declares name them too.
+    managers: list[PrincipalKey]
+
+
 class LockManagers(BaseModel):
     """Who places and lifts a project's locks and decides whom they let in."""
 

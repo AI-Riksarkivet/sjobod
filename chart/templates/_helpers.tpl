@@ -1227,7 +1227,7 @@ catalog
 {{- if .Values.maintenance.enabled }}{{- $_ := set $out (include "lance.saSubject" (list . "maintenance")) (list "reclaimer" "reconciler") -}}{{- end -}}
 {{- if .Values.operator.enabled -}}
 {{- $name := required "operator.serviceAccount.name names the Sjöbod operator's ServiceAccount, which operator.enabled declares the estate role for" .Values.operator.serviceAccount.name -}}
-{{- $_ := set $out (printf "kubernetes~system:serviceaccount:%s:%s" (.Values.operator.serviceAccount.namespace | default .Release.Namespace) $name) (list "operator") -}}
+{{- $_ := set $out (printf "kubernetes~system:serviceaccount:%s:%s" (.Values.operator.serviceAccount.namespace | default .Release.Namespace) $name) (ternary (list "lock_operator" "operator") (list "operator") .Values.operator.declaresLocks) -}}
 {{- end -}}
 {{- end -}}
 {{- toJson $out -}}

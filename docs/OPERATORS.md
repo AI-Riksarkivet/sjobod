@@ -192,7 +192,8 @@ door. Argo CD applies both: the lakehouse's chart and the tenant resources.
 `/etc/sjobod/declaration` (`LANCE_DECLARATION_FILE`), so a change reaches a running pod with no roll: `admins`, from
 `auth.bootstrapAdmin` (`admin` on `estate:sjobod` and `owner` of the estate's own warehouse, `warehouse:lance_catalog`),
 and `roles`, the machine roles the release's services hold on the estate root (`lance.fgaEstateRoles`), the Sjöbod
-operator's `operator` among them where `operator.enabled` names its ServiceAccount. Changing `auth.bootstrapAdmin` moves
+operator's `operator` among them where `operator.enabled` names its ServiceAccount, and its `lock_operator` where
+`operator.declaresLocks` is on too. Changing `auth.bootstrapAdmin` moves
 both tuples to the new principal at the next tick, and the audit trail names each revoke and grant
 (`access_tuple_delete`, `access_tuple_write`, subject `system:declaration`). No hook writes OpenFGA.
 
@@ -330,6 +331,19 @@ another warehouse is refused 409 whatever the create says.
 default), at the object's release door: its `managed_by` clears, its data and records stay, and its doors change it
 again. While the estate declaration names no declaring identity (`operator.enabled: false`), the catalog's tick releases
 every marked project, warehouse and role to its doors.
+
+**Locks are a right of their own.** The operator declares locks and lock managers only with the chart's
+`operator.declaresLocks: true` (default `false`, and it needs `operator.enabled`), which gives its account the estate role
+`lock_operator`. Turn it on only where git is to keep locks: whoever can change those resources can make themselves a lock
+manager and let themselves past a lock. With `operator` alone:
+
+- each of its requests that declares a lock, a place, a lock manager or a clearance is refused with 403;
+- the locks that git declared earlier pass to the project's lock managers at the next tick, within about a minute. All of them
+  go on standing, and nobody is let in or taken away;
+- nobody can change which locks a project expects while git declares the project, since that takes both rights. Turn
+  `declaresLocks` on, or release the project.
+
+`POST /management/v1/projects/{id}/locks/{name}/release` does the same for one lock, for the operator alone.
 
 **Taking an estate down.** Delete the tenant resources first and wait until none is left (`kubectl delete -f <tenant
 files>` returns then), next `helm uninstall sjobod-operator`, then the lakehouse (`helm uninstall sjobod`), and last the four
@@ -1277,8 +1291,24 @@ serves and every five minutes, and puts OpenFGA back to the record. The rules ar
 | `LockBucketUnread` (warning) | The same, for the namespaces locked in one warehouse, whose bucket cannot be read | See to the bucket, or to the catalog's access to it |
 | `LockStepUnsettled` (warning) | A lock being placed may not refuse yet, or a clearance taken away may still hold, or a clone lies in a chain too long for a lock | See to what does not answer, or end the read-only window; end a clone of the chain |
 | `LockWithoutManager` (warning) | A lock lies in a project where nobody can change it | Appoint a lock manager, or declare one in git |
+| `ProjectWaitsForItsLocks` (warning) | For 15 minutes a project has given out no row, because a lock it expects is missing | See which one under `expected_locks.missing` of `GET /management/v1/projects/{id}`. Place it, or take its name off |
 
 What git declares raises neither of the two critical alerts. The others can speak about it too. Each step is in the [runbook](runbooks/RUNBOOK-oncall.md#a-lock-was-changed-past-the-catalog).
+
+### A project that waits for its locks
+
+A project can name the locks it expects (`expects_locks` when it is made, `PUT /management/v1/projects/{id}/expected-locks`
+later). Until every one of them stands, nobody reads or writes a row there, makes a table or gets a storage credential, the
+cleared and the estate's administrator included, and no table ends for good. So an installation made again from git gives out
+nothing before its locks are there, in whatever order its resources land. A lock stands when it is defined, lies settled on a
+namespace or a table, and the project has a lock manager.
+
+- **In a project that is in use, place the lock first** and name it after that. The other way round, every pipeline of the project
+  stops until the lock stands.
+- **What stays open while a project waits**: names, columns, settings, namespaces, roles, grants, the lock endpoints, dropping a
+  table into the trash and restoring it. A storage credential given out before works until it expires.
+- **It opens by itself** once every lock stands. It does not wait again when one stops standing later: `LockWithoutManager` speaks of
+  that.
 
 ### Locks after a restore
 

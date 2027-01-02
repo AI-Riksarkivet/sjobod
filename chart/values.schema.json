@@ -739,6 +739,10 @@
           "description": "Declare the estate role `operator` for the Sjöbod operator's ServiceAccount. Off, the catalog revokes the one it granted.",
           "type": "boolean"
         },
+        "declaresLocks": {
+          "description": "Declare the estate role `lock_operator` for it too, with which it declares locks and lock managers. Needs `operator.enabled`. Off, the catalog revokes the role, and the locks that git declares pass to the lock managers and stay.",
+          "type": "boolean"
+        },
         "serviceAccount": {
           "type": "object",
           "properties": {

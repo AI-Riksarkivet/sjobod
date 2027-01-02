@@ -43,6 +43,7 @@ from catalog.schemas import (
     LockManagers,
     LockPlace,
     LockPlaceRequest,
+    LockReleaseRequest,
 )
 from catalog.services import locks, object_labels, project_gates, projects
 from catalog.services.owed_control import CatalogControl
@@ -335,6 +336,42 @@ async def describe_lock(*, project_id: ProjectId, name: LockName, context: Authz
     git's declaration too. A lock manager who finds no such lock is answered 404, and anyone else 403 either way.
     """
     return await _shown(database, resolver, await _opened(context, database, project=project_id, name=name, verb="can_read_clearances"))
+
+
+@management_router.post("/{project_id}/locks/{name}/release", response_model_exclude_none=True)
+async def release_lock(
+    *, project_id: ProjectId, name: LockName, body: LockReleaseRequest, context: AuthzContextDep, database: DatabaseDep, resolver: ResolverDep
+) -> Lock:
+    """Stop managing a lock from git, lifting nothing and removing nobody, and answer the lock.
+
+    The lock, its places, whom it lets in and its upkeep accounts can then be changed at the lock endpoints, and so can the
+    named managers of the project. Any other manager stays git's. What is not finished is finished as it was asked for.
+    Whatever git does not declare stays as it is, so a request can be repeated.
+
+    Requires `can_declare_locks` on the estate. Refused with 404 when the project has no such lock, and with 409 (code 14)
+    while a named manager is still being appointed, which takes a minute at most.
+    """
+    await door_gates.require_relation(context, relation=DECLARES_LOCKS, obj=context.settings.fga_root_object)
+    gate_steps.client_of(context)
+    obj, caller = fga_ids.project_object(project_id), caller_subject(context.token)
+    async with changing(context, database, project=project_id, obj=obj) as session:
+        if (definition := await locks.definition_of(session, project_id, name)) is None:
+            raise LabelNotFoundError(f"lock not found: {name}")
+        managers = await locks.release(session, project_id, definition, managers=body.managers)
+    lock = _Opened(project=project_id, definition=definition, asked=locks.Asked(by=caller, for_git=True))
+    audit(AuditAction.LOCK_CHANGE, AuditOutcome.SUCCESS, subject=caller, resource=lock.obj, change="release", project=project_id, lock=name)
+    for manager in managers:
+        audit(
+            AuditAction.LOCK_CHANGE,
+            AuditOutcome.SUCCESS,
+            subject=caller,
+            resource=obj,
+            change="release",
+            project=project_id,
+            role="manager",
+            grantee=manager,
+        )
+    return await _shown(database, resolver, lock)
 
 
 async def _spot(resolver: Resolver, project: str, body: LockPlaceRequest, *, for_git: bool) -> locks.Spot:

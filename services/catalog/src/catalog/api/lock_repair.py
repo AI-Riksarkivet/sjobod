@@ -99,6 +99,12 @@ def _create_gauges(meter: metrics.Meter) -> None:
         unit="{project}",
         description="Projects in which a lock lies and that have no lock manager.",
     )
+    meter.create_observable_gauge(
+        "catalog.locks.waiting_projects",
+        callbacks=[_observe(lambda measured: measured.waiting_projects)],
+        unit="{project}",
+        description="Projects that wait for the locks they expect, and give out no row until every one stands.",
+    )
 
 
 _create_gauges(_meter)

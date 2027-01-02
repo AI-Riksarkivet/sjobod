@@ -31,6 +31,10 @@ IDENTITY: Final = "identity"
 
 #: The role the declaring identity holds on the estate root. Only the mounted declaration may grant it (ADR 0235).
 DECLARING_ROLE: Final = "operator"
+#: The role that declares a project's locks, which the same identity holds only where git keeps locks.
+LOCK_DECLARING_ROLE: Final = "lock_operator"
+#: The estate roles nobody but the mounted declaration may grant.
+NAMED_BY_GIT: Final = (DECLARING_ROLE, LOCK_DECLARING_ROLE)
 
 #: The subject of a service account's token, by Kubernetes' rules for its namespace (a DNS label) and its name (a DNS
 #: subdomain). Another subject matches no caller, and the account that was meant would keep its rights.
@@ -104,6 +108,11 @@ class Declaration(_Declared):
     def names_declaring_identity(self) -> bool:
         """Whether an account is declared to hold `operator` on the estate root."""
         return any(role.relation == DECLARING_ROLE for role in self.roles)
+
+    @property
+    def names_lock_declarer(self) -> bool:
+        """Whether an account is declared to hold `lock_operator` on the estate root."""
+        return any(role.relation == LOCK_DECLARING_ROLE for role in self.roles)
 
     def tuples(self, *, root: str, estate_warehouse: str) -> set[GrantTuple]:
         """Every tuple the declaration asks for.

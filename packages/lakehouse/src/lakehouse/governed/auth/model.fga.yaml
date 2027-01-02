@@ -2910,13 +2910,17 @@ tests:
   - name: the estate administrator appoints lock managers, and git's identity declares locks by a verb of their own
     tuples:
       - { user: user:l_operator, relation: operator, object: estate:sjobod }
+      - { user: user:l_declarer, relation: lock_operator, object: estate:sjobod }
     check:
       - user: user:root_admin
         object: estate:sjobod
         assertions: { can_appoint_lock_manager: true, can_declare_locks: false }
       - user: user:l_operator
         object: estate:sjobod
-        assertions: { can_appoint_lock_manager: false, can_declare_locks: true }
+        assertions: { can_appoint_lock_manager: false, can_declare_locks: false }
+      - user: user:l_declarer
+        object: estate:sjobod
+        assertions: { can_appoint_lock_manager: false, can_declare_locks: true, can_declare_projects: false, can_declare_grants: false }
       - users: [user:alice, user:grace]
         object: estate:sjobod
         assertions: { can_appoint_lock_manager: false, can_declare_locks: false }

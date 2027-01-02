@@ -54,6 +54,7 @@ user's report.
 | `LockRepairFailing` or `LockBucketUnread` firing, or `LakehouseTimerStopped` for `catalog-lock-repair` | [The locks are not checked](#the-locks-are-not-checked) |
 | `LockStepUnsettled` firing, `lock_step_not_settled` ERROR logs, or `owed_step_not_settled` ones with `step=lock` | [A change of a lock is not finished](#a-change-of-a-lock-is-not-finished) |
 | `LockWithoutManager` firing | [A lock has no manager](#a-lock-has-no-manager) |
+| `ProjectWaitsForItsLocks` firing, requests refused because the project waits for its locks | [A project waits for its locks](#a-project-waits-for-its-locks) |
 | `ErasureDerivedAfterRelease` or `ErasureLateDerivedUnwatched` firing | [A table derived from an erased table found after the release](#a-table-derived-from-an-erased-table-found-after-the-release) |
 | `ErasureReleaseFailing` firing, `erasure_release_failed` WARNING logs | [An erasure's pins are not released](#an-erasures-pins-are-not-released) |
 | Catalog reads/writes fail, Lance data unreachable | [Object store down](#object-store-down-data-plane) |
@@ -507,6 +508,28 @@ lies there, but an offboarding never is: its answer lists these projects under `
 'manager' AND state = 'held')`.
 
 **Act.** An administrator of the estate appoints one (`PUT /management/v1/projects/{id}/lock-managers`), or git declares one.
+
+## A project waits for its locks
+
+**Symptom.** `ProjectWaitsForItsLocks`, after 15 minutes, and refusals in that project that say it waits.
+
+**Cause.** The project names the locks it expects, and one of them does not stand: it is not defined, it lies settled on no
+namespace or table, or the project has no lock manager. Usually the lock's resource was refused or never applied, or a name was
+added to a project in use before its lock was placed.
+
+**What it means.** Nobody reads or writes a row there, makes a table or gets a storage credential, whoever they are, and no table
+ends. Names, settings, grants and the lock endpoints stay open.
+
+**Diagnose.** The alert names no project. This query on the catalog's database does: `SELECT id, expects_locks FROM sjobod.projects
+WHERE gate_shut`. `GET /management/v1/projects/{id}` then lists under `expected_locks.missing` the locks that do not stand.
+`GET /management/v1/projects/{id}/locks/{name}` shows where one lies, in which state, and whether that namespace exists, and
+`GET /management/v1/projects/{id}/lock-managers` who manages it. In git, read the status of the lock's resource. The operator
+declares locks only where the lakehouse's chart sets `operator.declaresLocks`; without it every such request is refused with 403.
+
+**Act.** Put right what keeps the lock from standing, and the project opens by itself. Or take the name off
+(`PUT /management/v1/projects/{id}/expected-locks`, as a lock manager of the project, or in git where git declares it), which opens
+the data to whoever holds a grant. If nothing is missing and the project still waits, a step is owed: read
+[A change of a lock is not finished](#a-change-of-a-lock-is-not-finished). If the project is being deleted, finish that.
 
 ## A root's namespace index is not reclaimed
 

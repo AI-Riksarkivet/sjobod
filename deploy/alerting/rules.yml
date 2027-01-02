@@ -673,6 +673,22 @@ groups:
             estate appoints a lock manager, or git declares one.
             Runbook: docs/runbooks/RUNBOOK-oncall.md#a-lock-has-no-manager
 
+      # A new installation from git waits for a few minutes, until its locks have come. The count is read as the one above is.
+      - alert: ProjectWaitsForItsLocks
+        expr: max(last_over_time(catalog_locks_waiting_projects{service_namespace="sjobod"}[10m])) > 0
+        for: 15m
+        labels:
+          severity: warning
+          service: catalog
+        annotations:
+          summary: "A project gives out no row, because a lock it expects is missing"
+          description: >-
+            {{ $value }} project(s) have waited 15 minutes for the locks they expect. Until every one stands, nobody reads or
+            writes a row there, makes a table or gets a storage credential, the cleared and the estate's administrator included,
+            and no table ends. A lock is missing while it is not defined, lies settled nowhere, or the project has no lock
+            manager. Place it, or take its name off the locks that the project expects.
+            Runbook: docs/runbooks/RUNBOOK-oncall.md#a-project-waits-for-its-locks
+
       # The repair runs every five minutes. The 20m `for:` outlasts the 15m window, so one failed read does not page.
       - alert: LockBucketUnread
         expr: sum(increase(catalog_locks_buckets_unread_total{service_namespace="sjobod"}[15m])) > 0

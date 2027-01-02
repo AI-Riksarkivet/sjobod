@@ -24,17 +24,18 @@ from catalog.api.declared import DECLARATION
 from catalog.api.dependencies import Resolver, get_database, get_fga_client
 from catalog.api.ticks import Tick
 from catalog.core.config import Settings
-from catalog.services import declaration, roles, warehouses
+from catalog.services import declaration, locks, roles, warehouses
 from catalog.services import projects as project_registry
 from catalog.services.declaration import Declaration, GrantTuple
 from lakehouse.database import Database
 from lakehouse.governed import fga_ids, fga_model, fga_reads, fga_writes
+from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
 
 
 log = logging.getLogger(__name__)
 
 #: The kinds of work of a tick, which the failure counter is labelled by. The object a failure is about is in the log only.
-type Step = Literal["read_declaration", "release", "read_grants", "grant", "revoke", "revoke_own_roles", "revoke_declaring_role"]
+type Step = Literal["read_declaration", "release", "release_locks", "read_grants", "grant", "revoke", "revoke_own_roles", "revoke_declaring_role"]
 
 _failed = metrics.get_meter("lance.catalog").create_counter(
     "catalog.declaration_converge.failed",
@@ -58,6 +59,7 @@ class ConvergeTick(BaseModel):
 
     skipped: bool = False
     #: Each project, warehouse and role no longer marked as git's, because the file names no declaring identity.
+    #: `project:<id>#locks` for a project whose locks are git's no longer, because the file names nobody who declares locks.
     released: list[str] = Field(default_factory=list)
     grants_written: int = 0
     grants_revoked: int = 0
@@ -78,6 +80,7 @@ class _Converger:
     async def run(self, declared: Declaration) -> ConvergeTick:
         """Release what git no longer manages, then write and revoke grants."""
         await self._attempt("release", partial(self._release, declared))
+        await self._attempt("release_locks", partial(self._release_locks, declared))
         await self._attempt("read_grants", partial(self._grants, declared))
         return self.tick
 
@@ -109,6 +112,23 @@ class _Converger:
             await declaration.forget_identity_grants(session)
         self.tick.released.extend([*map(fga_ids.project_object, projects), *map(fga_ids.warehouse_object, released), *map(roles.role_object, ended)])
 
+    async def _release_locks(self, declared: Declaration) -> None:
+        """Hand every lock that is git's to the lock doors, while the file names nobody who declares locks. All of them go on standing."""
+        if declared.names_lock_declarer:
+            return
+        async with self._database.reading() as session:
+            projects = await locks.projects_to_release(session)
+        for project in projects:
+            await self._attempt("release_locks", partial(self._release_locks_of, project), on=fga_ids.project_object(project))
+
+    async def _release_locks_of(self, project: str) -> None:
+        async with self._database.writing() as session:
+            await locks.hold_changes(session, project)
+            await locks.release_declared(session, project)
+        obj = fga_ids.project_object(project)
+        audit(AuditAction.LOCK_CHANGE, AuditOutcome.SUCCESS, subject=DECLARATION.subject, resource=obj, change="release", project=project)
+        self.tick.released.append(f"{obj}#locks")
+
     async def _grants(self, declared: Declaration) -> None:
         """Write each declared grant OpenFGA lacks, and revoke each one written here that git no longer declares.
 
@@ -136,7 +156,7 @@ class _Converger:
             await self._attempt("revoke_own_roles", partial(self._revoke_undeclared_own_roles, self._client, obj, wanted), on=obj)
         root = self._settings.fga_root_object
         if root not in ungranted:
-            await self._attempt("revoke_declaring_role", partial(self._revoke_undeclared_declaring_role, self._client, wanted), on=root)
+            await self._attempt("revoke_declaring_role", partial(self._revoke_undeclared_declaring_roles, self._client, wanted), on=root)
 
     @property
     def _estate_objects(self) -> tuple[str, str]:
@@ -172,16 +192,17 @@ class _Converger:
                 await self._forget(GrantTuple(user=gone.user, relation=gone.relation, object=gone.object))
             self.tick.grants_revoked += len(revoked)
 
-    async def _revoke_undeclared_declaring_role(self, client: OpenFgaClient, wanted: set[GrantTuple]) -> None:
-        """Take the declaring role on the estate root from every holder git does not name, a user or a userset.
+    async def _revoke_undeclared_declaring_roles(self, client: OpenFgaClient, wanted: set[GrantTuple]) -> None:
+        """Take each declaring role on the estate root from every holder git does not name, a user or a userset.
 
-        No endpoint grants this role, so whoever else holds it got it past the catalog.
+        No endpoint grants these roles, so whoever else holds one got it past the catalog.
         """
         root = self._settings.fga_root_object
-        kept = {grant.user for grant in wanted if (grant.relation, grant.object) == (declaration.DECLARING_ROLE, root)}
-        held = await fga_reads.read_all_tuples(client, obj=root, relation=declaration.DECLARING_ROLE)
-        for stray in sorted({found.user for found in held} - kept):
-            await self._revoke(client, GrantTuple(user=stray, relation=declaration.DECLARING_ROLE, object=root))
+        for role in declaration.NAMED_BY_GIT:
+            kept = {grant.user for grant in wanted if (grant.relation, grant.object) == (role, root)}
+            held = await fga_reads.read_all_tuples(client, obj=root, relation=role)
+            for stray in sorted({found.user for found in held} - kept):
+                await self._revoke(client, GrantTuple(user=stray, relation=role, object=root))
 
     async def _grant(self, client: OpenFgaClient, grant: GrantTuple) -> None:
         # Read again: a grant somebody made since the tick's first read is theirs, and recording it would have a later

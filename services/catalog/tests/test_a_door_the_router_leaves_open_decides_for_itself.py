@@ -234,6 +234,9 @@ _DOORS: list[_Door] = [
     _Refusing(method="DELETE", route="/management/v1/projects/{project_id}/lock-managers", params={"project_id": PROJECT}, body={"principal": "dex~alice"}),
     _Refusing(method="PUT", route="/management/v1/projects/{project_id}/expected-locks", params={"project_id": PROJECT}, body={"names": []}),
     _Refusing(method="GET", route="/management/v1/projects/{project_id}/locks/{name}", params={"project_id": PROJECT, "name": "pii"}),
+    _Refusing(
+        method="POST", route="/management/v1/projects/{project_id}/locks/{name}/release", params={"project_id": PROJECT, "name": "pii"}, body={"managers": []}
+    ),
     *(
         _Refusing(
             method=method, route=f"/management/v1/projects/{{project_id}}/locks/{{name}}/{door}", params={"project_id": PROJECT, "name": "pii"}, body=body

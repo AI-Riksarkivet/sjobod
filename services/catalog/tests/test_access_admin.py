@@ -231,14 +231,17 @@ _DELETE_DOOR = partial(_door(ep.delete_access_tuple), settings=_settings())
             [],
             id="a-derived-can-relation",
         ),
-        # The declaring identity's role on the root is git's: a holder made here would pass the lock on what git declares.
-        pytest.param(
-            _WRITE_DOOR,
-            AccessTuple(user="dex~alice", relation="operator", object="estate:sjobod"),
-            PermissionDeniedError,
-            "operator",
-            ["managed_by_git"],
-            id="the-role-git-names",
+        # The declaring identity's roles on the root are git's: a holder made here would pass the lock on what git declares.
+        *(
+            pytest.param(
+                _WRITE_DOOR,
+                AccessTuple(user="dex~alice", relation=role, object="estate:sjobod"),
+                PermissionDeniedError,
+                f"'{role}'",
+                ["managed_by_git"],
+                id=case,
+            )
+            for role, case in (("operator", "the-role-git-names"), ("lock_operator", "the-role-that-declares-locks"))
         ),
         # The record of a tuple migration is the catalog boot's: one written here would skip the migration on this store.
         pytest.param(

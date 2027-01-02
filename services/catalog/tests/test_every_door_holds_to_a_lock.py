@@ -73,6 +73,8 @@ _RULES: dict[str, str] = {
     **{"POST /v1/table/{id}/version/create": "upkeep", WITH_A_KEY: "upkeep"},
     # No door makes a view, so nobody holds a right on one.
     "POST /v1/materialized_view/{id}/refresh": "nobody",
+    # Git's identity alone releases a lock, and it is not among those who ask here.
+    f"POST {_PROJECT}/locks/{{name}}/release": "nobody",
 }
 _KEYS = {"POST /v1/table/{id}/describe", "POST /v1/table/{id}/declare", "POST /management/v1/table/{id}/credentials", WITH_A_KEY}
 #: The doors whose request succeeds for nobody here, and what they answer whoever they let past.

@@ -245,6 +245,7 @@ revision is one Kubernetes Secret capped at 1 MiB. Template rationale is kept ou
 | openfga.serviceAccount.name | string | `"sjobod-openfga"` | Subchart passthrough: that account, `<release>-openfga`. |
 | openfga.telemetry | object | `{"trace":{"enabled":false,"otlp":{"endpoint":""},"sampleRatio":0.001}}` | Subchart passthrough: OpenFGA's traces, over OTLP/gRPC and with no token. Off by default: one Check makes about 1,900 spans, so set the ratio by spans, not requests. |
 | openfga.testContainerSpec | object | `{"securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true,"runAsNonRoot":true,"seccompProfile":{"type":"RuntimeDefault"}}}` | Subchart passthrough: the same security context for the pod `helm test` runs, which the subchart always renders. |
+| operator.declaresLocks | bool | `false` | Declare the estate role `lock_operator` for it too, with which it declares locks and lock managers. Needs `operator.enabled`. Off, the catalog revokes the role, and the locks that git declares pass to the lock managers and stay. |
 | operator.enabled | bool | `false` | Declare the estate role `operator` for the Sjöbod operator's ServiceAccount. Off, the catalog revokes the one it granted. |
 | operator.serviceAccount.name | string | `""` | The operator's ServiceAccount. Required with `operator.enabled`. |
 | operator.serviceAccount.namespace | string | `""` | Namespace of the operator's ServiceAccount. Empty: the release's own. |

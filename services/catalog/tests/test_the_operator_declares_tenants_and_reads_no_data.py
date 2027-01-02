@@ -73,7 +73,8 @@ def test_the_operator_makes_a_project_git_declares_and_sets_its_protection(estat
     assert _refusal(made_again) == GIT_OWNS_IT
     assert (made.status_code, made.json()) == (
         200,
-        {"project": PROJECT, "warehouses": [], "admins": [], "admins_unanswered": False, "protected": False, "protected_by": None, "managed_by": "git"},
+        {"project": PROJECT, "warehouses": [], "admins": [], "admins_unanswered": False, "protected": False, "protected_by": None, "managed_by": "git"}
+        | {"expected_locks": {"names": [], "missing": [], "waits": False}},
     )
     assert (declared_again.status_code, declared_again.json()["protected"]) == (200, True), declared_again.text
     assert [event.object_id for event in announced.events if event.action == "project_created"] == [f"project:{PROJECT}"]
@@ -87,6 +88,7 @@ def test_the_operator_makes_a_project_git_declares_and_sets_its_protection(estat
         "protected": True,
         "protected_by": estate.person(OPERATOR),
         "managed_by": "git",
+        "expected_locks": {"names": [], "missing": [], "waits": False},
     }
 
 
@@ -113,7 +115,7 @@ def test_a_project_is_marked_only_by_adopting_it_and_released_only_by_its_releas
     assert (declared.status_code, declared.json()["code"], declared.json()["type"]) == (409, 2, NOT_GITS)
     assert read.status_code == 404, "the operator reads only what git declares"
     assert filed == []
-    unprotected = {"protected": False, "protected_by": None}
+    unprotected = {"protected": False, "protected_by": None, "expected_locks": {"names": [], "missing": [], "waits": False}}
     as_made = {"project": PROJECT, "warehouses": [], "admins": [f"dex~{ROOT}"], "admins_unanswered": False, "managed_by": "self"} | unprotected
     assert after_creates == stood == as_made
     assert adopted == as_made | {"managed_by": "git"}

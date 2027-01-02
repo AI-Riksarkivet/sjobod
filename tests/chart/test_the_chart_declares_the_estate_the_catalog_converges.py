@@ -87,11 +87,13 @@ def test_a_permit_only_account_that_no_machine_signs_in_as_fails_the_render(name
     assert f"auth.permitOnly names {named}, which is no machine account's principal" in refused.value.stderr
 
 
-def test_the_operators_account_holds_the_estate_role_only_where_the_release_declares_it() -> None:
+def test_the_operators_account_holds_each_estate_role_only_where_the_release_declares_it() -> None:
     """The operator is a release of its own and cannot grant itself authority over the catalog."""
     enabled = ("--set", "operator.enabled=true", "--set-string", "operator.serviceAccount.name=sjobod-operator")
     elsewhere = _declaration(*enabled, "--set-string", "operator.serviceAccount.namespace=sjobod-system")
 
-    held = {(role.relation, role.principal) for role in elsewhere.roles if role.relation == "operator"}
-    assert held == {("operator", "kubernetes~system:serviceaccount:sjobod-system:sjobod-operator")}
+    account = "kubernetes~system:serviceaccount:sjobod-system:sjobod-operator"
+    assert {role.relation for role in elsewhere.roles if role.principal == account} == {"operator"}, "the right to declare locks is asked for apart"
+    locking = _declaration(*enabled, "--set-string", "operator.serviceAccount.namespace=sjobod-system", "--set", "operator.declaresLocks=true")
+    assert {role.relation for role in locking.roles if role.principal == account} == {"operator", "lock_operator"}
     assert [role for role in _declaration().roles if role.relation == "operator"] == []

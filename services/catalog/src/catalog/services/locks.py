@@ -19,7 +19,7 @@ from openfga_sdk.client.models import ClientTuple
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import ColumnElement, func
 from sqlalchemy.dialects.postgresql import insert
-from sqlmodel import and_, col, or_, select, update
+from sqlmodel import and_, col, not_, or_, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
 from sqlmodel.sql.expression import Select
 
@@ -77,8 +77,11 @@ __all__ = [
     "names_of_project_lying",
     "place",
     "places_of",
+    "projects_to_release",
     "refuse_a_hand",
     "refuse_beneath_a_place",
+    "release",
+    "release_declared",
     "require_judged",
     "stopped",
     "switch_tuples",
@@ -365,6 +368,67 @@ async def end_lapsed(session: AsyncSession, *, limit: int) -> None:
     )
     ended = update(LockHolderRow).where(col(LockHolderRow.id).in_(lapsed))
     await session.exec(ended.values(state="removing", changed_by=THE_CLOCK, changed_at=func.clock_timestamp()))
+
+
+# What git hands to the lock doors
+
+
+#: A manager whose appointment is under way stays git's, or it would be told as one made by hand.
+_APPOINTING: Final = and_(col(LockHolderRow.role) == "manager", col(LockHolderRow.state) == "adding")
+
+
+async def release(session: AsyncSession, project: str, definition: uuid.UUID, *, managers: Collection[str]) -> list[str]:
+    """Hand the lock, its places and whom it names to the lock doors, and those of `managers` whom git appointed, who are answered.
+
+    Nothing is lifted and nobody is removed. A step that is owed stays owed. Call `hold_project` first.
+
+    Raises:
+        ConcurrentModificationError: One of `managers` is still being appointed.
+    """
+    named = and_(
+        col(LockHolderRow.project) == project,
+        col(LockHolderRow.role) == "manager",
+        col(LockHolderRow.managed_by) == GIT,
+        col(LockHolderRow.principal).in_(managers),
+    )
+    if appointing := (await session.exec(select(LockHolderRow.principal).where(named, _APPOINTING))).all():
+        raise ConcurrentModificationError(f"{', '.join(sorted(appointing))} is still being appointed; retry shortly")
+    released = (await session.exec(select(LockHolderRow.principal).where(named).order_by(col(LockHolderRow.principal)))).all()
+    await _hand_over(
+        session,
+        definitions=col(LabelDefinitionRow.id) == definition,
+        places=col(LockPlaceRow.definition) == definition,
+        holders=or_(col(LockHolderRow.definition) == definition, named),
+    )
+    return list(released)
+
+
+async def release_declared(session: AsyncSession, project: str) -> None:
+    """Hand every lock that git declares in the project to the lock doors, and its managers. Call `hold_changes` first."""
+    await _hand_over(
+        session,
+        definitions=col(LabelDefinitionRow.project) == project,
+        places=col(LockPlaceRow.project) == project,
+        holders=and_(col(LockHolderRow.project) == project, not_(_APPOINTING)),
+    )
+
+
+async def _hand_over(session: AsyncSession, *, definitions: ColumnElement[bool], places: ColumnElement[bool], holders: ColumnElement[bool]) -> None:
+    await session.exec(update(LabelDefinitionRow).where(definitions).values(managed_by=None))
+    await session.exec(update(LockPlaceRow).where(places).values(managed_by=None))
+    await session.exec(update(LockHolderRow).where(holders).values(managed_by=None))
+
+
+async def projects_to_release(session: AsyncSession) -> list[str]:
+    """Every project in which `release_declared` has something to hand over."""
+    found: set[str | None] = set()
+    for project in (
+        select(LabelDefinitionRow.project).where(col(LabelDefinitionRow.managed_by) == GIT),
+        select(LockPlaceRow.project).where(col(LockPlaceRow.managed_by) == GIT),
+        select(LockHolderRow.project).where(col(LockHolderRow.managed_by) == GIT, not_(_APPOINTING)),
+    ):
+        found.update((await session.exec(project.distinct())).all())
+    return sorted(project for project in found if project is not None)
 
 
 # Places
@@ -661,10 +725,11 @@ class Measured(BaseModel):
     #: The projects in which a lock lies that could miss a clone are among them.
     steps_owed: int
     unmanaged_projects: int
+    waiting_projects: int
 
 
 async def measure(session: AsyncSession, *, older_than: timedelta) -> Measured:
-    """Count the steps owed for longer than `older_than`, and the projects in which a lock lies and that have no manager.
+    """Count the steps owed for longer than `older_than`, the projects in which a lock lies and that have no manager, and those waiting for locks.
 
     A project in which a lock lies beside a chain of clones it cannot follow counts as a step: a clone there stands open.
 
@@ -676,7 +741,8 @@ async def measure(session: AsyncSession, *, older_than: timedelta) -> Measured:
     left = select(func.count()).where(col(LockHolderRow.state) != "held", col(LockHolderRow.changed_at) <= before)
     out_of_reach = await source_edges.tables_out_of_reach(session, await source_edges.projects_with_a_lock(session))
     steps_owed = (await session.exec(places)).one() + (await session.exec(left)).one() + len(out_of_reach)
-    return Measured(steps_owed=steps_owed, unmanaged_projects=len(await _unmanaged(session)))
+    waiting = (await session.exec(select(func.count()).where(col(ProjectRow.gate_shut).is_(True)))).one()
+    return Measured(steps_owed=steps_owed, unmanaged_projects=len(await _unmanaged(session)), waiting_projects=waiting)
 
 
 async def keep_owed(session: AsyncSession, of: type[LockPlaceRow | LockHolderRow], row_id: uuid.UUID, *, older_than: timedelta) -> None:
