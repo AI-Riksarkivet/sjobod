@@ -276,7 +276,7 @@ async def _start_delete(database: Database, record: WarehouseRecord, *, by: str,
         # The locks are named and not their places, whose names a lock may hide from the caller.
         if lying := await locks.names_in_warehouse(session, record.id):
             raise hierarchy.ContainerHoldsError(
-                f"cannot delete warehouse {record.id!r}: locks lie in it ({', '.join(lying)}); a lock manager of the project lifts them first", holds=lying
+                f"cannot delete warehouse {record.id!r}: locks lie in it ({', '.join(lying)}); a manager of each lock lifts it first", holds=lying
             )
     return DeleteRun(kind="warehouse", object_id=record.id, attempt=attempt, database=database, set_the_mark=record.deleting_by is None)
 

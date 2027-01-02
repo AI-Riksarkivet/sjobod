@@ -50,7 +50,6 @@ def upgrade() -> None:
     )
     op.drop_constraint("label_definitions_of_project", "label_definitions", type_="unique", schema=SCHEMA)
 
-    op.create_unique_constraint("warehouses_of_project", "warehouses", ["id", "project"], schema=SCHEMA)
     _create_places()
     _create_holders()
 
@@ -76,7 +75,7 @@ def _create_places() -> None:
         sa.CheckConstraint("starts_with(namespace, warehouse || '$') AND length(namespace) > length(warehouse) + 1", name="lock_places_in_its_warehouse"),
         # Neither cascades: a definition, a warehouse and a project stay while a lock lies in them.
         sa.ForeignKeyConstraint(_DEFINITION, _DEFINED_AS, name="lock_places_definition"),
-        sa.ForeignKeyConstraint(["warehouse", "project"], [f"{SCHEMA}.warehouses.id", f"{SCHEMA}.warehouses.project"], name="lock_places_warehouse"),
+        sa.ForeignKeyConstraint(["warehouse"], [f"{SCHEMA}.warehouses.id"], name="lock_places_warehouse"),
         sa.ForeignKeyConstraint(["table_uuid"], [f"{SCHEMA}.governed_objects.object_uuid"], name="lock_places_table", ondelete="CASCADE"),
         sa.UniqueConstraint("definition", "namespace", name="lock_places_namespace_once"),
         sa.UniqueConstraint("definition", "table_uuid", name="lock_places_table_once"),

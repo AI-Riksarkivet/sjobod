@@ -24,7 +24,7 @@ from catalog.api.dependencies import Resolver, app_wire
 from catalog.api.security import Caller
 from catalog.core.config import Settings
 from catalog.core.identifiers import parse_identifier
-from catalog.services import namespace_fences, namespace_judgements, object_endings, object_uuids, source_edges
+from catalog.services import ended_sources, namespace_fences, namespace_judgements, object_endings, object_uuids
 from catalog.services.grant_reconcile import Judgement
 from catalog.services.tables import creation, rename
 from lakehouse.database import Database
@@ -606,7 +606,7 @@ async def revoke_ownership(context: AuthzContext, database: Database, *, obj: st
     if (client := wired(context.settings, context.client)) is None:
         return
     actor = caller_subject(context.token)
-    removed = await source_edges.revoke_relations(client, database, obj, actor=actor, origin="lifecycle_delete")
+    removed = await ended_sources.revoke_relations(client, database, obj, actor=actor, origin="lifecycle_delete")
     if removed:
         log.info("fga_tuples_revoked", extra={"object": obj, "removed": len(removed)})
 
@@ -623,7 +623,7 @@ async def revoke_removed_object(context: AuthzContext, database: Database, obj: 
     if (client := wired(context.settings, context.client)) is None:
         return 0
     actor = caller_subject(context.token)
-    removed = await source_edges.revoke_relations(client, database, obj, actor=actor, origin="lifecycle_delete", ending=ending)
+    removed = await ended_sources.revoke_relations(client, database, obj, actor=actor, origin="lifecycle_delete", ending=ending)
     if removed:
         log.info("fga_tuples_revoked", extra={"object": obj, "removed": len(removed)})
     return len(removed)
@@ -792,9 +792,9 @@ class GhostEnding:
                     self.deferred.add(obj)
                 return
             if kind == "table":
-                await object_endings.end_what_it_keeps(self._database, "table", uuid=uuid)
+                await object_endings.end_lost_table(self._database, uuid=uuid)
             actor = caller_subject(self._context.token)
-            removed = await source_edges.revoke_relations(client, self._database, node, actor=actor, origin="drift_repair", ending=above)
+            removed = await ended_sources.revoke_relations(client, self._database, node, actor=actor, origin="drift_repair", ending=above)
             self.revoked[node] = len(removed) + ((cut or 0) if node == obj else 0)
 
     async def _cut_reach(self, client: OpenFgaClient, obj: str) -> int | None:
@@ -846,7 +846,7 @@ async def revoke_expired_object(context: AuthzContext, database: Database, obj: 
     if (client := wired(context.settings, context.client)) is None:
         return []
     actor = caller_subject(context.token)
-    removed = await source_edges.revoke_relations(client, database, obj, actor=actor, origin="trash_expired")
+    removed = await ended_sources.revoke_relations(client, database, obj, actor=actor, origin="trash_expired")
     if removed:
         log.info("fga_tuples_revoked", extra={"object": obj, "removed": len(removed)})
     return removed

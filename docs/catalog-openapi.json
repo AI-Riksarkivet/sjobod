@@ -10131,7 +10131,7 @@
         "type": "object"
       },
       "LockOnObject": {
-        "description": "A lock that lies on an object, or on a namespace above it.",
+        "description": "A lock that lies on an object, or on a namespace above it. `project` is the lock's, which may not be the object's.",
         "properties": {
           "lies": {
             "enum": [
@@ -10143,6 +10143,10 @@
           },
           "name": {
             "title": "Name",
+            "type": "string"
+          },
+          "project": {
+            "title": "Project",
             "type": "string"
           },
           "state": {
@@ -10161,6 +10165,7 @@
         },
         "required": [
           "name",
+          "project",
           "uuid",
           "lies",
           "state"

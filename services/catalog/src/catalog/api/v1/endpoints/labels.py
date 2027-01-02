@@ -91,7 +91,11 @@ async def _describe(database: Database, resolver: Resolver, *, kind: LabelScope,
         available=[d for d in defined if kind in d.scope and not d.locked],
         locks=[
             LockOnObject(
-                name=one.lock, uuid=str(one.row.definition), lies="own" if kind == one.kind and one.place == canonical else "above", state=one.row.state
+                name=one.lock,
+                project=one.row.project,
+                uuid=str(one.row.definition),
+                lies="own" if kind == one.kind and one.place == canonical else "above",
+                state=one.row.state,
             )
             for one in lying
         ],

@@ -126,7 +126,8 @@ root; 400 when the source no longer keeps that version, 409 code 14 while a recl
 clones would be longer than 8 or a ring.
 
 The clone's `source` edges in OpenFGA, over which the locks of its sources reach it, are written with its row, before its
-grants, and again with its base record (`source_edges.stand`; `run-rule-labels-contracts.md`).
+grants, and again with its base record (`source_edges.stand`; `run-rule-labels-contracts.md`). When a source ends, its locks get
+places of their own on the clones that read it (`catalog.services.ended_sources`).
 
 ## Ending a clone releases its tag
 

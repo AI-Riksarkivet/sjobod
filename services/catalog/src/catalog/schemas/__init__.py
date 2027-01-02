@@ -962,9 +962,10 @@ class LabelAttachment(BaseModel):
 
 
 class LockOnObject(BaseModel):
-    """A lock that lies on an object, or on a namespace above it."""
+    """A lock that lies on an object, or on a namespace above it. `project` is the lock's, which may not be the object's."""
 
     name: str
+    project: str
     uuid: str
     lies: Literal["own", "above"]
     state: Literal["locking", "locked", "unlocking"]

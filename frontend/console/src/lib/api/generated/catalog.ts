@@ -9787,7 +9787,7 @@ export interface components {
         };
         /**
          * LockOnObject
-         * @description A lock that lies on an object, or on a namespace above it.
+         * @description A lock that lies on an object, or on a namespace above it. `project` is the lock's, which may not be the object's.
          */
         LockOnObject: {
             /**
@@ -9797,6 +9797,8 @@ export interface components {
             lies: "own" | "above";
             /** Name */
             name: string;
+            /** Project */
+            project: string;
             /**
              * State
              * @enum {string}

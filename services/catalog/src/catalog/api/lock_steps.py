@@ -311,7 +311,7 @@ async def settle_place(wiring: Settling, resolver: Resolver, row_id: uuid.UUID) 
             action="lock_placed" if placed else "lock_lifted",
             object_type="label",
             object_id=label_object(str(row.definition)),
-            actor=fga_ids.user_object(by),
+            actor=None if by == locks.THE_CLOCK else fga_ids.user_object(by),
             extra={"project": row.project, "name": lying.lock, "kind": lying.kind, "place": lying.place},
         )
     await wiring.control.send(owed)

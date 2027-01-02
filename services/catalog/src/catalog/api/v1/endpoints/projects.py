@@ -563,7 +563,8 @@ async def _start_delete(record: ProjectRecord, database: Database, *, token: Cur
 
     Raises:
         ProtectedContainerError: The project is protected and `force` is false.
-        ContainerHoldsError: Warehouses name the project, those deleted with their bucket's bytes kept included.
+        ContainerHoldsError: Warehouses name the project, those deleted with their bucket's bytes kept included. Or a lock of
+            it lies in another project.
         ProjectNotFoundError: The project was deleted meanwhile.
         ConcurrentModificationError: The project changed since it was read, or another delete of it runs.
     """
@@ -579,6 +580,13 @@ async def _start_delete(record: ProjectRecord, database: Database, *, token: Cur
         held = await warehouses.named_by(session, project_id)
         if held:
             raise _holds(project_id, held)
+        # None lies in a warehouse of its own by now, but a lock also follows a clone into another project.
+        if lying := await locks.names_of_project_lying(session, project_id):
+            raise hierarchy.ContainerHoldsError(
+                f"cannot delete project {project_id!r}: its locks lie on tables of other projects ({', '.join(lying)}); a lock manager of the project "
+                "lifts them first",
+                holds=lying,
+            )
     return DeleteRun(kind="project", object_id=project_id, attempt=attempt, database=database)
 
 
@@ -719,7 +727,7 @@ async def _revoke_its_tuples(retiring: _Retiring) -> list[fga_writes.ClientTuple
     async with retiring.database.reading() as session:
         defined = await object_labels.definitions(session, retiring.project_id)
     revoked: list[fga_writes.ClientTuple] = []
-    # No lock of it lies anywhere: a place keeps its warehouse, and a warehouse keeps the project.
+    # No lock of it lies anywhere: `_start_delete` found none, and a lock spreads only from where it lies.
     for obj in [*(locks.lock_object(UUID(one.uuid)) for one in defined if one.locked), fga_ids.project_object(retiring.project_id)]:
         gone = await fga_writes.revoke_object_tuples(retiring.authz, obj, actor=retiring.writer, origin="lifecycle_delete")  # noqa: TID251
         # A lock's `everyone` names nobody's grant, so nobody is told that it ended.

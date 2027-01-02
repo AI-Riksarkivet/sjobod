@@ -363,10 +363,9 @@ async def place(session: AsyncSession, definition: uuid.UUID, spot: Spot, *, pro
     # A delete of the warehouse looks for places once it has marked the row, and waits for this.
     if await warehouses.hold_while_granted(session, spot.warehouse) is None:
         raise WarehouseNotFoundError(f"warehouse not found: {spot.warehouse}")
-    if spot.table_uuid is not None:
-        standing = select(GovernedObjectRow.object_uuid).where(col(GovernedObjectRow.object_uuid) == spot.table_uuid).with_for_update(read=True, key_share=True)
-        if (await session.exec(standing)).first() is None:
-            raise TableNotFoundError("the table has ended")
+    # A table that is ending hands its places on to its clones, and would miss one that is written after that.
+    if spot.table_uuid is not None and not await source_edges.hold_relations(session, fga_ids.table_object(str(spot.table_uuid))):
+        raise TableNotFoundError("the table has ended")
     wanted = LockPlaceRow(
         id=uuid.uuid4(), definition=definition, project=project, **spot.model_dump(), state="locking", changed_by=asked.by, managed_by=asked.managed_by
     )
@@ -486,6 +485,11 @@ async def names_in_warehouse(session: AsyncSession, warehouse: str) -> list[str]
     return sorted({one.lock for one in await _lying(session, col(LockPlaceRow.warehouse) == warehouse)})
 
 
+async def names_of_project_lying(session: AsyncSession, project: str) -> list[str]:
+    """The names of the project's locks that lie somewhere, in any project."""
+    return sorted({one.lock for one in await _lying(session, col(LockPlaceRow.project) == project)})
+
+
 class Stopped(BaseModel):
     """The rows whose step to OpenFGA is owed."""
 
@@ -530,8 +534,7 @@ async def measure(session: AsyncSession, *, older_than: timedelta) -> Measured:
     settled_place: PlaceState = "locked"
     places = select(func.count()).where(col(LockPlaceRow.state) != settled_place, col(LockPlaceRow.changed_at) <= before)
     left = select(func.count()).where(col(LockHolderRow.state) != "held", col(LockHolderRow.changed_at) <= before)
-    locked = (await session.exec(select(LockPlaceRow.project).distinct())).all()
-    out_of_reach = await source_edges.tables_out_of_reach(session, locked)
+    out_of_reach = await source_edges.tables_out_of_reach(session, await source_edges.projects_with_a_lock(session))
     steps_owed = (await session.exec(places)).one() + (await session.exec(left)).one() + len(out_of_reach)
     return Measured(steps_owed=steps_owed, unmanaged_projects=len(await _unmanaged(session)))
 

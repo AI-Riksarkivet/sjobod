@@ -10,8 +10,8 @@ from typing import TYPE_CHECKING, Literal
 
 from fastapi.concurrency import run_in_threadpool
 
+from catalog.services import ended_sources, namespace_judgements, protections
 from catalog.services import maintenance_policies as kept_policies
-from catalog.services import namespace_judgements, protections
 from lakehouse.events.owed_rows import owe_event
 from lakehouse.records import trash
 from lakehouse.records.base_registry import forget_base_record
@@ -33,6 +33,20 @@ async def end_what_it_keeps(database: Database, kind: Literal["table", "namespac
         CommitOutcomeUnknownError: The rows' delete may have applied.
     """
     await _end_rows(database, kind, uuid=uuid)
+
+
+async def end_lost_table(database: Database, *, uuid: str) -> None:
+    """Delete the rows of a table the drift repair found gone. The locks that hold on it get places on its clones first.
+
+    Raises:
+        ConcurrentModificationError: Another request held the row of a clone past the wait, and nothing was deleted.
+        ServiceUnavailableError: The catalog's database did not answer; no row was deleted.
+        CommitOutcomeUnknownError: The rows' delete may have applied.
+    """
+    async with database.writing() as session:
+        await ended_sources.hand_on(session, uuid)
+        await protections.forget(session, uuid, kind="table")
+        await kept_policies.forget_policy(session, "table", uuid)
 
 
 async def end_judged_namespace(database: Database, *, uuid: str, by: str) -> bool:

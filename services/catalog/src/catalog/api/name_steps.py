@@ -35,7 +35,7 @@ from catalog.api.ticks import Tick
 from catalog.core import native
 from catalog.core.config import Settings
 from catalog.core.table_objects import RESERVED_MARKER, delete_table_object
-from catalog.services import object_endings, source_edges, table_claims, table_rows
+from catalog.services import ended_sources, object_endings, table_claims, table_rows
 from catalog.services.table_claims import ResolvedTable
 from catalog.services.tables import registering
 from catalog.services.tables.rename import RenameDetail
@@ -350,7 +350,7 @@ async def _settle_a_deregister(settling: _Settling, owed: table_claims.Marked) -
     so = settling.settings.storage_options()
     await run_in_threadpool(partial(base_registry.release_clone_sources, settling.database, location, uuid=row.uuid, storage_options=so))
     if settling.client is not None:
-        await source_edges.revoke_relations(settling.client, settling.database, fga_ids.table_object(row.uuid), actor=ACTOR, origin="lifecycle_delete")
+        await ended_sources.revoke_relations(settling.client, settling.database, fga_ids.table_object(row.uuid), actor=ACTOR, origin="lifecycle_delete")
     ended = await run_in_threadpool(table_claims.end, settling.database, owed)
     if ended:
         await object_endings.end_what_it_keeps(settling.database, "table", uuid=row.uuid)

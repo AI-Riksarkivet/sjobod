@@ -168,7 +168,8 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
   nobody manages it (`catalog.locks.unmanaged_projects`). Only the replica that ran the last window reports them.
 - **A clone follows the locks of what it reads** over `source` edges, which `catalog.services.source_edges` derives from the base
   records. A registration writes them (`stand`) with its row and again with its base record, and every door or timer that deletes
-  an ended table's relations does it through `revoke_relations`, which first leads each clone around that table (`go_around`). All
+  an ended table's relations does it through `ended_sources.revoke_relations`, which first leads each clone around that table
+  (`source_edges.go_around`). All
   of them hold one advisory lock while they judge and write, and ends share it while they look for such clones. A table that reads
   nothing and is in no record takes none: the transaction that writes a record first waits for the claims of the places it names
   (`table_rows.hold_off_claims`), so either it sees the table's row, or the table's registration sees the record. So `mend`, the
@@ -177,9 +178,19 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
   its own, and past the wait the others are mended all the same. It reads the edges of tables with a record alone, so the grant census
   finds a `source` edge on any other table (`source_edges.on_no_clone`, one snapshot for all of them), within the hour that
   maintenance's audit asks it. A registration and `locks.place` refuse (409, code 14) a chain of more than 8 clones or a ring;
-  `clone_chain_too_long_for_locks` is a warning only where a project of the chain has a lock. The locks on an ended table itself do
-  not stay for its clones yet. Pinned by
+  `clone_chain_too_long_for_locks` is a warning only where a project of the chain has a lock. Pinned by
   `services/catalog/tests/test_a_clone_follows_the_locks_of_what_it_reads.py`.
+- **The locks of a table that ends go to its clones** (`catalog.services.ended_sources`). `hand_on` writes a `locking` place on each
+  clone that reads the table directly, for every lock on it or above it that is not being lifted. `table_rows.end` calls it before it
+  deletes the row, whose own places go with it, `object_endings.end_lost_table` for a table whose row is lost to the census, and
+  `revoke_relations` where the row still stands, as after a release from the trash. `revoke_relations` then writes the edges of those
+  places (`_lay`) and only after them deletes the table's relations. The timer settles the rows, with no actor in the event. A clone
+  being registered is found by the `reads` that its row's step carries (`source_edges.name_what_it_reads`), since it has no record
+  yet. `locks.place` holds the table's row, so that no place is written on a table after its locks were handed on.
+- **A place lies where the table is, and belongs to its lock.** So a lock can lie in another project than its own, and what asks in
+  which projects locks lie goes by the warehouses of the places (`source_edges.projects_with_a_lock`). A project is not deleted while a
+  lock of its own lies anywhere (`locks.names_of_project_lying`, 409 code 3). The repair keeps a `lock` edge on a table that
+  has ended without an alarm (`lock_repair._ended_tables`): a request stopped before it deleted the table's relations.
 - **Offboarding is never refused** for a lock: it marks the principal's rows before it revokes, and answers
   `projects_without_lock_manager`, every project of the estate where a lock lies and nobody manages it, on a repeat too.
 - **A lock's delete tells its holders**: `lock_steps.tell_that_it_ends` owes a `grant_revoked` for each, before the rows go.

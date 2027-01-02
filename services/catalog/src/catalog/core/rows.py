@@ -359,7 +359,8 @@ class LockPlaceRow(SQLModel, table=True):
     __tablename__ = "lock_places"
     __table_args__ = (
         _of_a_definition("lock_places_definition"),
-        ForeignKeyConstraint(["warehouse", "project"], [f"{SCHEMA}.warehouses.id", f"{SCHEMA}.warehouses.project"], name="lock_places_warehouse"),
+        # Not the project's own warehouse: a lock follows a clone into another project when the table it read ends.
+        ForeignKeyConstraint(["warehouse"], [f"{SCHEMA}.warehouses.id"], name="lock_places_warehouse"),
         UniqueConstraint("definition", "namespace", name="lock_places_namespace_once"),
         UniqueConstraint("definition", "table_uuid", name="lock_places_table_once"),
         Index("lock_places_by_warehouse", "warehouse"),

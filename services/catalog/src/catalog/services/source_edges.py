@@ -21,7 +21,7 @@ from lance_namespace import ConcurrentModificationError
 from openfga_sdk import OpenFgaClient
 from openfga_sdk.client.models import ClientTuple
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import Text, Uuid, and_, any_, func, literal, not_, or_, text
+from sqlalchemy import Text, Uuid, and_, any_, false, func, literal, not_, or_, text, update
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -46,13 +46,16 @@ log = logging.getLogger(__name__)
 
 __all__ = [
     "LONGEST_CHAIN",
+    "READS",
     "delete_unaccounted",
     "go_around",
     "has_to_stay",
+    "hold_direct_readers",
     "hold_relations",
     "mend",
+    "name_what_it_reads",
     "on_no_clone",
-    "revoke_relations",
+    "projects_with_a_lock",
     "stand",
     "tables_out_of_reach",
 ]
@@ -60,6 +63,8 @@ __all__ = [
 #: The most edges a check may follow one after another. OpenFGA ends a check that takes more than 25 steps with an error,
 #: and each edge takes some of them.
 LONGEST_CHAIN: Final = 8
+#: What a registration's owed step holds the uuids of the tables it reads under, until its record names them.
+READS: Final = "reads"
 #: How many clones' stored edges are read at a time.
 _READS_AT_ONCE: Final = 10
 #: How many clones are mended in one transaction. Registrations of clones and ends of tables wait for it.
@@ -178,6 +183,12 @@ async def tables_out_of_reach(session: AsyncSession, projects: Collection[str]) 
     return found
 
 
+async def projects_with_a_lock(session: AsyncSession) -> set[str]:
+    """The projects that own a warehouse in which a lock lies, which may be a lock of another project."""
+    places = select(WarehouseRow.project).join(LockPlaceRow, col(LockPlaceRow.warehouse) == col(WarehouseRow.id)).distinct()
+    return set((await session.exec(places)).all())
+
+
 async def _project_of(session: AsyncSession, projects: Collection[str]) -> dict[str, str]:
     """The project of each warehouse that one of `projects` owns."""
     owned = (await session.exec(select(WarehouseRow).where(col(WarehouseRow.project).in_(projects)))).all()
@@ -224,8 +235,50 @@ async def stand(session: AsyncSession, client: OpenFgaClient | None, table_uuid:
                 await _lay(session, client, clone, edges=edges, actor=actor)
 
 
-async def go_around(client: OpenFgaClient, database: Database, table: str, *, actor: str) -> None:
-    """Write for each clone that reads `table` the edges it needs once the edges of `table` itself are gone.
+async def name_what_it_reads(session: AsyncSession, table_uuid: str, *, reads: Collection[str]) -> None:
+    """Keep what a table that is being registered `reads` on its row, and let none of it end before the transaction does.
+
+    A table that ends finds the clone by it until the clone's record names its sources.
+    """
+    if not reads:
+        return
+    for source in sorted(reads):
+        await hold_standing(session, uuid.UUID(source))
+    registering = (col(GovernedObjectRow.object_uuid) == uuid.UUID(table_uuid), col(GovernedObjectRow.owed_step) == "register")
+    await session.exec(update(GovernedObjectRow).where(*registering).values(owed_detail={READS: sorted(reads)}))
+
+
+async def hold_direct_readers(session: AsyncSession, table_uuid: str) -> dict[uuid.UUID, str]:
+    """The names of the clones that read the table with no other clone between, which none of them can change until this ends.
+
+    The table still has its row. One that is being registered is always among them, since its record may not say yet what
+    lies between. So is one in the trash, or one that owes its deregister, which can still be withdrawn.
+
+    Raises:
+        DBAPIError: The row of a clone was held past the lock timeout.
+    """
+    table = fga_ids.table_object(table_uuid)
+    clones = await _clones(session)
+    recorded = [uuid.UUID(clone.partition(":")[2]) for clone, sources in clones.recorded.items() if table in sources]
+    arriving = and_(col(GovernedObjectRow.owed_step) == "register", col(GovernedObjectRow.owed_detail).contains({READS: [table_uuid]}))
+    held = await session.exec(
+        select(GovernedObjectRow.object_uuid, func.coalesce(col(GovernedObjectRow.name), col(GovernedObjectRow.dropped_as)), func.coalesce(arriving, false()))
+        .where(or_(col(GovernedObjectRow.object_uuid) == any_(literal(recorded, ARRAY(Uuid))), arriving), col(GovernedObjectRow.released_at).is_(None))
+        .order_by(col(GovernedObjectRow.object_uuid))
+        .with_for_update(read=True)
+    )
+    found = held.all()
+    if not found:
+        return {}
+    # Judged again under the rows: one that led others to the table may have been marked before its own was held.
+    clones = await _clones(session)
+    direct = {clone for clone, sources in clones.edges.items() if table in sources}
+    direct |= {clone for clone in clones.too_long if table in clones.recorded[clone]}
+    return {each: name for each, name, arrives in found if arrives or fga_ids.table_object(str(each)) in direct}
+
+
+async def go_around(client: OpenFgaClient, database: Database, table: str, *, actor: str) -> set[str]:
+    """Write for each clone that reads `table` the edges it needs once the edges of `table` itself are gone. Returns those clones.
 
     Call it when the row of `table` is marked or has ended, so that no clone is led through it any more.
 
@@ -238,22 +291,9 @@ async def go_around(client: OpenFgaClient, database: Database, table: str, *, ac
     async with database.reading() as session, waiting_at_most(session, what=_WHAT_IS_HELD):
         await share_keys(session, [_THE_EDGES])
         readers = {tup.object async for tup in fga_reads.every_tuple(client, user=table, relation="source", obj="table:")}
-    await _mend_each(client, database, [clone for clone in readers if minted_uuid(clone) is not None], actor=actor, changed=_untold)
-
-
-async def revoke_relations(
-    client: OpenFgaClient, database: Database, obj: str, *, actor: str, origin: TupleOrigin, ending: Collection[str] = ()
-) -> list[ClientTuple]:
-    """Delete every tuple on an object that ends, and return them, without opening a clone that a lock reaches through it.
-
-    Raises:
-        ConcurrentModificationError: `go_around` raises it, and nothing was deleted.
-        ServiceUnavailableError: OpenFGA or the database did not answer before anything was deleted.
-        RevokeInterruptedError: OpenFGA stopped answering. It has the tuples deleted until then.
-    """
-    if obj.startswith("table:"):
-        await go_around(client, database, obj, actor=actor)
-    return await fga_writes.revoke_object_tuples(client, obj, actor=actor, origin=origin, ending=ending)  # noqa: TID251
+    clones = {clone for clone in readers if minted_uuid(clone) is not None}
+    await _mend_each(client, database, clones, actor=actor, changed=_untold)
+    return clones
 
 
 async def mend(client: OpenFgaClient, database: Database, *, actor: str, changed: _Changed) -> None:
@@ -271,7 +311,7 @@ async def mend(client: OpenFgaClient, database: Database, *, actor: str, changed
     busy: ConcurrentModificationError | None = None
     async with database.reading() as session:
         clones = await _clones(session)
-        locked = set((await session.exec(select(LockPlaceRow.project).distinct())).all())
+        locked = await projects_with_a_lock(session)
         project_of = await _project_of(session, locked)
     for clone in clones.too_long:
         chain = {clone} | _reached([clone], clones.recorded)

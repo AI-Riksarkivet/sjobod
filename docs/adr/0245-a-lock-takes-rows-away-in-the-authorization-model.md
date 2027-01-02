@@ -106,10 +106,16 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
   - Without `lock#everyone@user:*` a lock refuses nobody. It is written before the lock's first edge and deleted after the last.
   - A clone follows its source's tuples, and the end of a source deletes every tuple on it. So first each clone that reads it gets
     an edge to what lies behind it. A lock placed later on the source's own source then reaches the clone too.
-  - **A duty of the step that lets everybody lock:** the locks on the ended source itself, its own and those above it, go with its
-    tuples, and a clone that still reads its files is then open. Before the tuples go, each lock that holds on the source must be
-    written on the source itself, and its `lock` edges must stay until the last clone ends. That is not built yet, and nothing of
-    this is released before.
+  - **The locks on the ended source go to its clones.** They would go with its tuples, its own and those above it, and a clone that
+    still reads its files would be open. So in the transaction that deletes the source's row, and for a table that keeps its row
+    (one released from the trash) before its tuples go, each of them gets a place on every clone that reads the source directly.
+    The clones of those follow over their own edges. The source's tuples go only after the edges of these places are written, so
+    a stop after any step leaves no clone open, and the timer settles the places.
+    Nothing is kept for the source. Such a place is listed at the lock's door and lifted there, and ends with the clone. A lift from
+    the source afterwards does not lift it, which can only refuse too much.
+  - **A place may so lie in another project than its lock.** It is the lock's: the managers of the lock's project see it and lift
+    it, and `labels/describe` names that project. The lock's project is not deleted while one of its locks lies anywhere (409).
+  - **Not built yet:** a clone that is registered after its source has ended follows none of the source's locks.
   - A registration writes the clone's `source` edges in the transaction that writes its row, before anybody holds anything on the
     table, and again in the one that writes its base record, since a source can end between the two. So a lacking edge is one that
     somebody took away, and the repair that writes it raises `relation_changed`.

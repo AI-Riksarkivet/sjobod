@@ -18,6 +18,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, insert
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from catalog.services import ended_sources
 from catalog.services.row_locks import waiting_at_most
 from lakehouse.records.governed_objects import GovernedObjectRow as Row
 from lakehouse.records.governed_objects import hold_standing
@@ -459,6 +460,10 @@ async def hand_over(session: AsyncSession, *, table_uuid: str, step: str, by: st
 
 
 async def end(session: AsyncSession, *, table_uuid: str, step: str, by: str) -> bool:
-    """Delete the table's row and its claims, if the request `by` still owes `step` on it; whether it did."""
+    """Delete the table's row and its claims, if the request `by` still owes `step` on it; whether it did.
+
+    The locks that hold on the table get places on the clones that read it first.
+    """
+    await ended_sources.hand_on(session, table_uuid)
     done = await session.exec(delete(Row).where(_owed(table_uuid, step=step, by=by)).returning(col(Row.object_uuid)))
     return done.scalars().first() is not None

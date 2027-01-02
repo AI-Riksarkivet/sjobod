@@ -36,7 +36,7 @@ from catalog.api.ticks import Tick
 from catalog.core.config import Settings
 from catalog.core.not_found import ProjectNotFoundError
 from catalog.core.rows import LabelDefinitionRow, LockHolderRow, LockPlaceRow
-from catalog.services import locks, source_edges, table_rows
+from catalog.services import locks, provenance, source_edges, table_rows
 from catalog.services.grant_reconcile import minted_uuid
 from catalog.services.row_locks import waiting_at_most
 from lakehouse.database import Database
@@ -47,6 +47,7 @@ from lakehouse.process.log_handler import said
 from lakehouse.process.own_threads import ThreadSet
 from lakehouse.process.supervision import Work
 from lakehouse.records import namespace_index, project_records, warehouse_records
+from lakehouse.records import table_rows as recorded_tables
 from lakehouse.storage.credential import StoreCredentialUnavailableError
 
 
@@ -340,11 +341,13 @@ class _Repair(BaseModel):
                 if lacking and await self._stands(row.warehouse, row.namespace, standing):
                     await self._write(by_index)
         unexplained: list[ClientTuple] = []
-        for user, relation, obj in sorted(held - accounted):
+        left = sorted(held - accounted)
+        ended = await _ended_tables(session, {obj for _, _, obj in left})
+        for user, relation, obj in left:
             edge = ClientTuple(user=user, relation=relation, object=obj)
             if obj.startswith("namespace:") and minted_uuid(obj) is not None:
                 unexplained.append(edge)
-            else:
+            elif obj not in ended:
                 self._alarm("relation_changed", edge, done="kept")
         return unexplained
 
@@ -436,6 +439,19 @@ async def _hold(session: AsyncSession, project: str) -> bool:
 
 async def _edges_of(client: OpenFgaClient, lock: str) -> list[fga_reads.StoredTuple]:
     return [tup for kind in ("table", "namespace", "warehouse") async for tup in fga_reads.every_tuple(client, user=lock, obj=f"{kind}:")]
+
+
+async def _ended_tables(session: AsyncSession, objects: Collection[str]) -> set[str]:
+    """Those of `objects` that were tables of the catalog and have ended.
+
+    A table's places go with its row, before its relations do, and a request that stops in between leaves those.
+    """
+    uuids = {each: obj for obj in objects if obj.startswith("table:") and (each := minted_uuid(obj)) is not None}
+    if not uuids:
+        return set()
+    standing = await recorded_tables.of_uuids(session, uuids)
+    seen = await provenance.seen(session, [uuid.UUID(each) for each in uuids])
+    return {obj for each, obj in uuids.items() if each not in standing and uuid.UUID(each) in seen}
 
 
 async def tick(ctx: Tick) -> LockRepairTick:

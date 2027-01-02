@@ -1,0 +1,129 @@
+"""The locks of a table that ends go to the shallow clones that read its files.
+
+A lock reaches a clone over its `source` edge to the table, and with the table's relations every lock on it or above it would
+be gone from there. So before they are, each such lock gets a place of its own on each clone that reads the table directly. The
+clones of those follow over their own edges.
+
+The places are written before the row of the table is deleted, since its own places go with that row.
+"""
+
+import uuid
+from collections.abc import Collection
+from typing import Final
+
+from openfga_sdk import OpenFgaClient
+from openfga_sdk.client.models import ClientTuple
+from sqlalchemy import and_, func, or_
+from sqlalchemy.dialects.postgresql import insert
+from sqlmodel import col, select
+from sqlmodel.ext.asyncio.session import AsyncSession
+
+from catalog.core.identifiers import warehouse_of
+from catalog.core.rows import LockPlaceRow
+from catalog.services import locks, source_edges
+from catalog.services.grant_reconcile import minted_uuid
+from catalog.services.row_locks import waiting_at_most
+from lakehouse.database import Database
+from lakehouse.governed import fga_writes
+from lakehouse.governed.fga_writes import TupleOrigin
+from lakehouse.naming import CATALOG_DELIMITER
+from lakehouse.records.governed_objects import GovernedObjectRow, hold_standing
+
+
+__all__ = ["hand_on", "revoke_relations"]
+
+_THE_CLONES: Final = "the clones of the table"
+
+
+async def hand_on(session: AsyncSession, table_uuid: str) -> None:
+    """Place each lock that holds on a table that ends on the clones that read it. Call it while the table still has its row.
+
+    It does nothing for a table without a row, or one released from the trash, whose locks were handed on before.
+
+    The rows are left `locking`, and the catalog's timer settles them. Until the table's relations are deleted the locks
+    reach the clones over them.
+
+    Raises:
+        ConcurrentModificationError: Another request held the row of a clone past the wait.
+    """
+    name = func.coalesce(col(GovernedObjectRow.name), col(GovernedObjectRow.dropped_as))
+    above = and_(
+        col(LockPlaceRow.warehouse) == func.split_part(name, CATALOG_DELIMITER, 1),
+        func.starts_with(name, col(LockPlaceRow.namespace).concat(CATALOG_DELIMITER)),
+    )
+    holding = (
+        select(LockPlaceRow.definition, LockPlaceRow.project)
+        .join(GovernedObjectRow, or_(col(LockPlaceRow.table_uuid) == col(GovernedObjectRow.object_uuid), above))
+        .where(
+            col(GovernedObjectRow.object_uuid) == uuid.UUID(table_uuid),
+            col(GovernedObjectRow.kind) == "table",
+            col(GovernedObjectRow.released_at).is_(None),
+            col(LockPlaceRow.state) != "unlocking",
+        )
+        # The table's row against a registration that holds it for a clone. The places against a lift, which this waits for.
+        # They are shared, because the end of a clone may hold them too while this waits for the clone.
+        .with_for_update(of=GovernedObjectRow)
+        .suffix_with("FOR SHARE OF lock_places")
+    )
+    if found := {(definition, project) for definition, project in (await session.exec(holding)).all()}:
+        async with waiting_at_most(session, what=_THE_CLONES):
+            await _place_on_the_clones(session, table_uuid, found)
+
+
+async def _place_on_the_clones(session: AsyncSession, table_uuid: str, found: Collection[tuple[uuid.UUID, str]]) -> None:
+    readers = await source_edges.hold_direct_readers(session, table_uuid)
+    wanted = [
+        {
+            "id": uuid.uuid4(),
+            "definition": definition,
+            "project": project,
+            "warehouse": warehouse_of(name),
+            "table_uuid": clone,
+            "state": "locking",
+            "changed_by": locks.THE_CLOCK,
+        }
+        for clone, name in sorted(readers.items())
+        for definition, project in sorted(found)
+    ]
+    if not wanted:
+        return
+    placing = insert(LockPlaceRow).values(wanted)
+    # A lift from the clone was asked for while the lock still held there through the table.
+    again = {"state": "locking", "changed_by": locks.THE_CLOCK, "changed_at": func.clock_timestamp()}
+    await session.exec(placing.on_conflict_do_update(constraint="lock_places_table_once", set_=again, where=col(LockPlaceRow.state) == "unlocking"))
+
+
+async def revoke_relations(
+    client: OpenFgaClient, database: Database, obj: str, *, actor: str, origin: TupleOrigin, ending: Collection[str] = ()
+) -> list[ClientTuple]:
+    """Delete every tuple on an object that ends, and return them, without opening a clone that a lock reaches through it.
+
+    Raises:
+        ConcurrentModificationError: Another request held the edges or the row of a clone past the wait, and nothing was deleted.
+        ServiceUnavailableError: OpenFGA or the database did not answer before anything was deleted.
+        RevokeInterruptedError: OpenFGA stopped answering. It has the tuples deleted until then.
+    """
+    if obj.startswith("table:") and (readers := await source_edges.go_around(client, database, obj, actor=actor)):
+        if (ended := minted_uuid(obj)) is not None:
+            async with database.writing() as session:
+                await hand_on(session, ended)
+        await _lay(client, database, readers)
+    return await fga_writes.revoke_object_tuples(client, obj, actor=actor, origin=origin, ending=ending)  # noqa: TID251
+
+
+async def _lay(client: OpenFgaClient, database: Database, clones: Collection[str]) -> None:
+    """Write the edges of the locks that were handed on to `clones`, which the timer would write too late."""
+    uuids = [uuid.UUID(each) for clone in clones if (each := minted_uuid(clone)) is not None]
+    owed = (col(LockPlaceRow.table_uuid).in_(uuids), col(LockPlaceRow.state) == "locking")
+    async with database.reading() as session:
+        handed = (await session.exec(select(LockPlaceRow.table_uuid).where(*owed).distinct())).all()
+    for clone in filter(None, handed):
+        # A transaction for each: a cascade marks many rows in one, and two that wait for each other would block.
+        async with database.writing() as session, waiting_at_most(session, what=_THE_CLONES):
+            # Also where the clone is ending, since a deregister that fails is withdrawn.
+            if not await hold_standing(session, clone):
+                continue
+            at_it = (col(LockPlaceRow.table_uuid) == clone, col(LockPlaceRow.state) == "locking")
+            rows = (await session.exec(select(LockPlaceRow).where(*at_it).order_by(col(LockPlaceRow.id)).with_for_update(read=True))).all()
+            tuples = [tup for row in rows for tup in (*locks.switch_tuples(row.project, row.definition), *locks.edges(row, namespaces=()))]
+            await fga_writes.write_in_turn(client, tuples, actor=locks.THE_CLOCK, origin="lock")  # noqa: TID251

@@ -252,6 +252,7 @@ async def claim_the_location(registration: Registration, *, reads: set[str]) -> 
         # Ask only once the row is there, so that this registration and the end of a clone at the location cannot miss each
         # other. That clone may still have tags with the names this one would take.
         await clone_endings.refuse_registration_while_ending(session, registration.location)
+        await source_edges.name_what_it_reads(session, registration.table_uuid, reads=reads)
         # Nobody holds anything on the table yet, and a record that an earlier clone left here lets its rows be read as soon as
         # somebody does.
         await source_edges.stand(session, context.client, registration.table_uuid, location=registration.location, reads=reads, actor=context.actor)
