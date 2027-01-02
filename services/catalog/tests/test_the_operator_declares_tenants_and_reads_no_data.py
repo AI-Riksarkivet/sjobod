@@ -335,11 +335,11 @@ def test_the_operators_delete_refuses_a_warehouse_whose_trash_holds_a_dropped_ta
     estate.ok(f"/v1/namespace/{namespace}/create", ROOT, json={})
     estate.create_table(ROOT, table)
     estate.ok(f"/v1/table/{table}/drop", ROOT, json={})
-    estate.ok(f"/v1/namespace/{namespace}/drop", ROOT, json={})
+    estate.ok(f"/v1/namespace/{namespace}/drop", ROOT, json={"behavior": "Cascade"})
 
     refused = estate.client.delete(f"/management/v1/warehouses/{WAREHOUSE}", headers=estate.bearer(OPERATOR))
 
-    assert (refused.status_code, refused.json().get("holds")) == (409, [table])
+    assert (refused.status_code, refused.json().get("holds")) == (409, [namespace, table])
     assert _warehouse(estate)["managed_by"] == "git"
 
 

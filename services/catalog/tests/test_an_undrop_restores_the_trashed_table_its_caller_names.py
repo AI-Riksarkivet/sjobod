@@ -180,13 +180,13 @@ def _dropped_under_sub(estate: Any, database: PostgresDatabase, kind: str) -> li
 
 
 def _steps_owed(database: PostgresDatabase) -> list[tuple[Any, str | None]]:
-    return [(row["object_uuid"], row["owed_step"]) for row in seeding.trashed(database.url)]
+    """The step each object beneath `sub` owes in the trash, where `sub` itself lies once it was replaced."""
+    return [(row["object_uuid"], row["owed_step"]) for row in seeding.trashed(database.url) if row["dropped_as"] != "lance_catalog$db$sub"]
 
 
 def _replace_sub(estate: Any) -> None:  # noqa: ANN401 — the conftest's GovernedCatalog
-    """End the namespace `sub` and make another under its name."""
-    with estate.holding((estate.person("alice"), "owner", estate.ESTATE)):
-        _ok(estate, f"{_SUB}/drop", json={})
+    """Drop the namespace `sub` into the trash and make another under its name."""
+    _ok(estate, f"{_SUB}/drop", json={"behavior": "Cascade"})
     _ok(estate, f"{_SUB}/create", json={})
 
 
@@ -420,17 +420,15 @@ def test_an_undrop_while_another_object_holds_its_name_or_its_namespaces_is_refu
 
 
 @pytest.mark.parametrize("ending", ["a-drop", "an-overwrite", "a-destroying-cascade"])
-def test_ending_a_namespace_the_trash_holds_a_table_of_asks_for_the_recovery_window(
+def test_a_namespace_the_trash_holds_a_table_of_is_ended_by_nobody(
     estate: Any,  # noqa: ANN401 — the conftest's GovernedCatalog
     monkeypatch: pytest.MonkeyPatch,
     ending: str,
 ) -> None:
-    """A trashed table is restored only into the namespace it was dropped from, so ending that namespace ends its undrop. mona
-    is a modifier and is refused. alice ends it once she may skip the recovery window."""
+    """A trashed table is restored only into the namespace it was dropped from, so ending that namespace ends its undrop. alice
+    may skip the recovery window, and is refused like anybody else."""
     _create(estate, rows=2)
-    _ok(estate, "/management/v1/namespace/lance_catalog$db/access/grant", json={"user": "dex~mona", "relation": "modifier"})
-    estate.store.write((estate.person("mona"), "creator", estate.ESTATE))
-    _ok(estate, "/v1/table/lance_catalog$db$t/drop", caller="mona", json={})
+    _ok(estate, "/v1/table/lance_catalog$db$t/drop", json={})
     if ending == "a-destroying-cascade":
         # A warehouse whose grace period was taken away since the drop: a cascade there destroys.
         monkeypatch.setenv("LANCE_TRASH_GRACE_DAYS", "0")
@@ -441,7 +439,8 @@ def test_ending_a_namespace_the_trash_holds_a_table_of_asks_for_the_recovery_win
         "a-destroying-cascade": ("/v1/namespace/lance_catalog$db/drop", {"behavior": "Cascade"}),
     }[ending]
 
-    refused = estate.client.post(path, json=body, headers=estate.bearer("mona"))
+    with estate.holding((estate.person("alice"), "owner", estate.ESTATE)):
+        refused = estate.client.post(path, json=body, headers=estate.bearer("alice"))
 
     problem = refused.json()
     assert (refused.status_code, problem["code"], problem["type"], problem["holds"]) == (
@@ -450,8 +449,7 @@ def test_ending_a_namespace_the_trash_holds_a_table_of_asks_for_the_recovery_win
         "https://lance.org/problems/heldintrasherror",
         ["lance_catalog$db$t"],
     ), refused.text
-    with estate.holding((estate.person("alice"), "owner", estate.ESTATE)):
-        _ok(estate, path, json=body)
+    _ok(estate, "/management/v1/table/lance_catalog$db$t/undrop")
 
 
 @pytest.mark.parametrize(("kind", "inner"), [("table", "lance_catalog$db$t"), ("namespace", "lance_catalog$db$nested")])

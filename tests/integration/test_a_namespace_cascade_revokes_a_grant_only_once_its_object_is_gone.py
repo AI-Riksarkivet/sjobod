@@ -80,11 +80,11 @@ def test_a_finished_cascade_leaves_a_destroyed_tables_grants_to_its_release_and_
     real_ns_client = governed.client
     _ok(real_ns_client, "/v1/namespace/lance_catalog$db/create", json={})
     tables = ["lance_catalog$db$a", "lance_catalog$db$b", "lance_catalog$db$c"]
-    for table in [*tables, "lance_catalog$db$t"]:
+    for table in tables:
         _ok(real_ns_client, f"/v1/table/{table}/create", content=ROWS, headers={"Content-Type": ARROW_STREAM_MEDIA_TYPE})
     for table in tables:
         _ok(real_ns_client, f"/management/v1/table/{table}/policy/set", json={"retention_days": 7})
-    uuids = {table: _uuid(real_ns_client, "table", table) for table in [*tables, "lance_catalog$db$t"]}
+    uuids = {table: _uuid(real_ns_client, "table", table) for table in tables}
     locations = {table: str(real_ns_client.post(f"/v1/table/{table}/describe", json={}).json()["location"]) for table in tables}
     # A table the catalog's database holds no row of. The cascade must detach it and not refuse the drop.
     unidentified = "lance_catalog$db$unidentified"
@@ -92,13 +92,9 @@ def test_a_finished_cascade_leaves_a_destroyed_tables_grants_to_its_release_and_
     unidentified_at = str(real_ns_client.post(f"/v1/table/{unidentified}/describe", json={}).json()["location"])
     seeding.end_trash(catalog_database.url, _uuid(real_ns_client, "table", unidentified))
     assert all(objects_held(location, StorageOptions()) for location in locations.values()), "a table holds no object, so the delete would prove nothing"
-    trashed = f"table:{uuids['lance_catalog$db$t']}"
-    _ok(real_ns_client, "/v1/table/lance_catalog$db$t/drop", json={})
     governed_objects = [f"namespace:{_uuid(real_ns_client, 'namespace', 'lance_catalog$db')}", *(f"table:{uuids[table]}" for table in tables)]
     assert len(governed.naming(governed_objects)) == len(governed_objects), "an object was seeded no tuple, so the revoke below would pass vacuously"
-    kept = {t for t in governed.store.tuples() if t[2] == trashed}
     on_the_tables = {t for t in governed.store.tuples() if t[2] in governed_objects[1:]}
-    assert kept, "the trashed table kept no grant, so the claim that it keeps them would pass vacuously"
     app = app_of(real_ns_client)
     failing = _SecondDeregisterFails(app.state.connections.connection(get_settings()), row_goes=row_goes)
     app.dependency_overrides[get_namespace] = lambda: failing
@@ -137,7 +133,6 @@ def test_a_finished_cascade_leaves_a_destroyed_tables_grants_to_its_release_and_
     assert {table for table, location in locations.items() if seeding.table_at(catalog_database.url, location) is None} == set(), (
         "a location was freed with a destroyed table's bytes still at it"
     )
-    assert {t for t in governed.store.tuples() if t[2] == trashed} == kept, "a trashed table lost the grants its undrop needs"
 
 
 def test_a_purge_of_a_table_holding_no_dataset_revokes_its_grants_at_once(governed: GovernedCatalog) -> None:

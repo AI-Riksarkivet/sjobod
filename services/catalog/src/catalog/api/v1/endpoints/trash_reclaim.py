@@ -15,7 +15,7 @@ from pydantic import ValidationError
 
 from catalog.api import announcing
 from catalog.api.announcing import Announcer, AnnouncerDep, Filing
-from catalog.api.authz import decisions, door_gates, object_grants
+from catalog.api.authz import decisions, door_gates, hierarchy, object_grants
 from catalog.api.authz.context import AuthzContext, AuthzContextDep
 from catalog.api.dependencies import DatabaseDep, Resolver, ResolverDep, SettingsDep, VendorDep
 from catalog.api.security import Caller, CurrentSubject, CurrentToken, actor_of
@@ -62,7 +62,8 @@ async def release_trash(
     is reclaimed.
 
     Refused with 409 (code 19) before the deadline, while another request is still acting on the object or its events are
-    not sent yet, and when a live object holds its name or location again. Refused with 409 (code 14) while the project
+    not sent yet, and when a live object holds its name or location again. A namespace is refused with 409 (code 3) while
+    something dropped from it is not released, which `holds` names: release those first. Refused with 409 (code 14) while the project
     waits for the locks it expects, for a table and for a namespace with one beneath it. An undrop racing this at the
     deadline is decided for exactly one of them. A uuid with no trash entry is answered 404. After a failure the release
     can be sent again.
@@ -85,6 +86,7 @@ async def _release(kind: TrashKind, uuid: str, *, resolver: Resolver, context: A
         TableNotFoundError: No trashed table holds that uuid.
         NamespaceNotFoundError: No trashed namespace holds that uuid.
         InvalidTableStateError: The release is refused; the refusal is counted on the row unless it waits for the relay.
+        HeldInTrashError: Something dropped from the namespace is not released yet.
         ConcurrentModificationError: Another claim held a place overlapping one of the table's data directories past the wait,
             or another change held the locks of the project. `ProjectWaitsError` where the project waits for its locks.
     """
@@ -103,6 +105,11 @@ async def _release(kind: TrashKind, uuid: str, *, resolver: Resolver, context: A
     async with database.writing() as session, waiting_at_most(session, what=f"the locks over {kind} {record.id!r}"):
         if kind == "table":
             await project_gates.begin_an_end(session, uuid, warehouse=parse_identifier(record.id)[0])
+        # Nothing is dropped from a namespace that is in the trash itself, so no name joins these. A wait, so it is not counted.
+        elif holds := await trashing.dropped_from(session, record.id, namespaces=[uuid]):
+            raise hierarchy.HeldInTrashError(
+                f"{len(holds)} object(s) dropped from namespace {record.id!r} are still in the trash: release them first", holds=holds
+            )
         claimed = await trashing.claim_release(session, uuid, kind=kind, by=release)
     if claimed is None:
         raise await _noted(database, kind=kind, uuid=uuid, reason="the record changed while its release was judged: an undrop or another release holds it")

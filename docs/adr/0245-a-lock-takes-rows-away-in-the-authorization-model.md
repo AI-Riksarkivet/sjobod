@@ -70,7 +70,7 @@ relations are the one place they all share.
 | **namespace** `can_create_table`, `can_register_table`, `can_create_materialized_view`, `can_accept_moved_table` | blocked | Each brings rows into a locked place |
 | `can_discard_history` (new) | blocked | The retention policy of the tables beneath |
 | `can_rename_within` (new) | open | A rename that stays in the namespace brings no row in |
-| `can_create_namespace`, `can_delete`, `can_skip_recovery_window`, `can_override_descendant_protection` | open | No row. The place is kept by its path, so a namespace made again is locked before anybody can use it |
+| `can_create_namespace`, `can_delete`, `can_skip_recovery_window`, `can_override_descendant_protection` | open | No row. The place is kept by its path, so a namespace made again is locked before anybody can use it. None of them ends a namespace before what was dropped from it |
 | its other relations, the grant verbs included | open | As on a table |
 | **warehouse**, every `can_*` | unchanged | No door places a lock on a warehouse. It has the `lock` edge and the five relations that follow it for the speed of ListObjects alone |
 | **project** and **warehouse** `can_release_place` (new), **project** `can_register_at_place` (new) | the lock manager's | Deleting what holds a locked place, and registering files where one was. They are apart because the audit record of a check holds the verb and the object, and nothing else that tells one act from the other |
@@ -141,6 +141,8 @@ words of one that does not exist. What is judged:
   write is refused for everybody. An input that has a lock with a row and another without one is judged by the row alone.
 - A lock being placed or lifted counts on the input and not on the target, unless one place covers both. A target that does not
   exist yet is under the locks above its name. The version of an input that was read does not matter.
+- All of it is read at one moment (`REPEATABLE READ`). When a source ends, its locks pass to its clones, and statements that each read
+  a moment of their own could find such a lock on neither.
 - The locks are judged once, at the request, and for a staged commit when it is committed. A lock placed on the input after that,
   or lifted from the target after that, does not stop the write: the rows were read before the one, and the other is a manager's
   act.
@@ -181,6 +183,18 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
     leaves this out.
     Such a place is listed at the lock's door and lifted there, and ends with the clone. A lift from
     the source afterwards does not lift it, which can only refuse too much.
+  - **A namespace ends after everything dropped from it.** A lock reaches a trashed table, and the clones that read it, over the
+    table's `parent` edge, and a lock placed later and a project's gate reach them the same way. So a drop that would end a
+    namespace for good, an Overwrite, and the release of a namespace from the trash are refused, 409 (code 3), while the trash holds
+    something dropped from it that is not released. `can_skip_recovery_window` does not lift that. A drop into the trash is refused
+    under the fence that an ending raises, so none comes in between. Maintenance asks for a refused release again every 15 minutes
+    for as long as it is refused, so each namespace follows what was in it. The bytes of a destroyed table do not hold its
+    namespace: no clone can read it.
+  - **A namespace that ended earlier than that is put back.** The repair finds each namespace that something unreleased was dropped
+    from and that neither stands nor is in the trash unreleased. It writes the trash entry again under the same uuid, already past
+    its deadline, with its `parent` edge. Every rule that finds namespaces by their name then counts it: placing and lifting a lock,
+    the repair, the gate. Laying the lock's edge on the lost object alone would leave it out of the lift and of the gate. Such an
+    object is open until the first repair, which runs before a pod serves, or later where its bucket could not be read.
   - **A place may so lie in another project than its lock.** It is the lock's: the managers of the lock's project see it and lift
     it, and `labels/describe` names that project. Who deletes the lock's project must
     hold the right to release it, and the delete takes it off the clone before it deletes the lock.

@@ -24,7 +24,7 @@ import pyarrow as pa
 import pytest
 from announcement_filings import age_filings
 from fastapi.concurrency import run_in_threadpool
-from lance_namespace import ConcurrentModificationError, LanceNamespace, LanceNamespaceError, ServiceUnavailableError
+from lance_namespace import ConcurrentModificationError, InternalError, LanceNamespace, LanceNamespaceError, ServiceUnavailableError
 from openfga_sdk import OpenFgaClient
 from sqlalchemy import text
 
@@ -742,10 +742,8 @@ def test_a_dropped_table_whose_end_began_is_not_brought_back(lab: _Lab, monkeypa
     assert (undrop.status_code, undrop.json().get("code")) == (409, 19), undrop.text
     assert lab.send("root", "POST", f"/v1/table/{RAW}$orders/describe", {}).status_code == 404
     assert [answer.status_code for answer in stopped] == [503], "a refusal would say that the delete changed nothing"
-    for namespace in (RAW, LAB):
-        lab.catalog.ok(f"/v1/namespace/{namespace}/drop", "root", json={})
-    finished = lab.send("root", "DELETE", "/management/v1/warehouses/wh-acme", {})
-    assert finished.status_code == 200, "no undrop is left to wait for: " + finished.text
+    finished = lab.send("root", "DELETE", "/management/v1/warehouses/wh-acme?cascade=true", {})
+    assert finished.status_code == 200, finished.text
 
 
 def test_an_admitted_registration_is_not_undone_while_its_project_waits(lab: _Lab, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -807,6 +805,114 @@ def test_a_namespace_dropped_while_a_table_in_it_is_deregistered_opens_no_clone(
     lab.finish_what_was_stopped(catalog_database)
     assert [lab.reads(name) for name in ("one", "two")] == [False, False]
     assert lab.mend() == []
+
+
+@pytest.mark.parametrize(
+    ("cascade", "path", "body"),
+    [
+        pytest.param(False, f"/v1/namespace/{RAW}/drop", {}, id="dropped"),
+        pytest.param(False, f"/v1/namespace/{RAW}/drop?purge=true", {"behavior": "Cascade"}, id="purged"),
+        pytest.param(False, f"/v1/namespace/{RAW}/create", {"mode": "Overwrite"}, id="overwritten"),
+        pytest.param(True, "/management/v1/trash/namespace/{uuid}/release", {}, id="released"),
+    ],
+)
+def test_a_locked_namespace_ends_only_after_the_tables_dropped_from_it(
+    lab: _Lab, catalog_database: PostgresDatabase, cascade: bool, path: str, body: dict[str, Any]
+) -> None:
+    """`root` may skip the recovery window, and the deadlines of both have passed."""
+    _raw_orders_cloned(lab, OTHER, {"kind": "namespace", "id": RAW})
+    uuid = lab.catalog.uuid("namespace", RAW, "root")
+    releases = _dropped_and_released(lab, catalog_database, cascade)
+    if cascade:
+        seeding.age_trash(catalog_database.url, uuid, by=timedelta(days=9))
+
+    def _ends() -> Any:  # noqa: ANN401 — an httpx Response
+        return lab.send("root", "POST", path.format(uuid=uuid), body)
+
+    refused = _ends()
+    assert (refused.status_code, refused.json().get("holds"), lab.reads("one")) == (409, [f"{RAW}$orders"], False), refused.text
+
+    assert releases().status_code == 200
+    assert (_ends().status_code, lab.reads("one"), lab.reads("one", "carl")) == (200, False, True)
+
+
+def _marks_released(database_url: str, uuid: str) -> None:
+    with psycopg.connect(database_url) as owner:
+        owner.execute("UPDATE sjobod.governed_objects SET deadline = dropped_at, released_at = now() WHERE object_uuid = %s", (uuid,))
+
+
+def _ends_its_namespaces_first(lab: _Lab, database: PostgresDatabase, ends: Callable[[str, str], None]) -> Callable[[], Any]:
+    """Drop `orders` with its namespaces and end those before it, as no door does. Answers what releases `orders`."""
+    releases = _dropped_and_released(lab, database, cascade=True)
+    for row in seeding.trashed(database.url):
+        if row["kind"] == "namespace":
+            ended = f"namespace:{row['object_uuid']}"
+            lab.catalog.store.delete(*(held for held in lab.catalog.store.tuples() if held[2] == ended or held[:2] == (ended, "child")))
+            ends(database.url, str(row["object_uuid"]))
+    assert lab.reads("one"), "nothing leads from the table to what lies above it"
+    return releases
+
+
+def _makes_raw_again_and_locks_it(lab: _Lab) -> None:
+    lab.catalog.ok(f"/v1/namespace/{RAW}/create", "root", json={})
+    placed = lab.send("maud", "PUT", f"{LOCKS}/locks/pii/places", {"kind": "namespace", "id": RAW})
+    assert placed.status_code == 200, placed.text
+
+
+@pytest.mark.parametrize(
+    ("dropped_from", "locked", "shuts", "ends"),
+    [
+        pytest.param(RAW, RAW, lambda _: None, seeding.end_trash, id="under-a-lock"),
+        pytest.param(RAW, RAW, lambda _: None, _marks_released, id="released-under-a-lock"),
+        pytest.param(f"{RAW}$deep", RAW, lambda _: None, seeding.end_trash, id="under-a-lock-on-one-above-that-ended-too"),
+        pytest.param(RAW, LAB, _makes_raw_again_and_locks_it, seeding.end_trash, id="before-a-lock-on-one-of-its-name"),
+        pytest.param(RAW, LAB, lambda lab: _expects(lab, "secret"), seeding.end_trash, id="before-its-project-waits"),
+    ],
+)
+def test_a_namespace_that_ended_before_a_table_dropped_from_it_is_put_back_for_the_locks(
+    lab: _Lab,
+    catalog_database: PostgresDatabase,
+    dropped_from: str,
+    locked: str,
+    shuts: Callable[[_Lab], None],
+    ends: Callable[[str, str], None],
+) -> None:
+    """No door ends one in that order, so its relations are deleted and its row is changed past them."""
+    _raw_orders_cloned(lab, OTHER, {"kind": "namespace", "id": locked})
+    if dropped_from != RAW:
+        _clears(lab, "dex~root")
+        lab.catalog.ok(f"/v1/namespace/{dropped_from}/create", "root", json={})
+        lab.catalog.ok(f"/v1/table/{RAW}$orders/rename", "root", json={"new_table_name": "orders", "new_namespace_id": dropped_from.split("$")})
+    releases = _ends_its_namespaces_first(lab, catalog_database, ends)
+
+    lab.mend()
+    shuts(lab)
+    assert not lab.reads("one")
+
+    _expects(lab)
+    put_back = [row for row in seeding.trashed(catalog_database.url) if row["kind"] == "namespace"]
+    assert {row["dropped_as"] for row in put_back} == {RAW, dropped_from}
+    assert releases().status_code == 200
+    released = [lab.send("root", "POST", f"/management/v1/trash/namespace/{row['object_uuid']}/release", {}) for row in reversed(put_back)]
+    assert {answer.status_code for answer in released} == {200}, "it ends once what was dropped from it has"
+
+
+def test_a_namespace_that_cannot_be_put_back_keeps_nothing_else_from_the_repair(
+    lab: _Lab, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _raw_orders_cloned(lab, OTHER, {"kind": "namespace", "id": RAW})
+    _ends_its_namespaces_first(lab, catalog_database, seeding.end_trash)
+    by_hand = (lab.catalog.person("rita"), "maintenance", "warehouse:wh-acme")
+    lab.catalog.store.write(by_hand)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(trashing, "put_back", AsyncMock(side_effect=InternalError("the row is refused")))
+        with pytest.raises(InternalError, match="the row is refused"):
+            lab.mend()
+    assert by_hand not in lab.catalog.store.tuples()
+
+    lab.mend()
+    assert not lab.reads("one")
 
 
 def test_the_lock_of_a_released_table_reaches_a_clone_whose_edge_was_deleted_past_the_doors(lab: _Lab, catalog_database: PostgresDatabase) -> None:
@@ -1839,6 +1945,37 @@ def test_every_door_refuses_to_copy_a_locked_table_to_where_its_lock_is_not(lab:
     _manages(lab, "root", let=False)
     lab.lock("copy")
     assert _derived(lab, root, f"{LAB}$orders") == (200, ""), "whoever reads the copy is cleared for what it came from"
+
+
+def test_a_write_is_refused_while_the_lock_of_its_input_passes_from_an_ending_source_to_the_input(
+    two_connections: PostgresDatabase, lab: _Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`orders` ends after the locks on `one` itself were read and before those on what it reads are. `hr` lies on `one` and on
+    `copy`, so a row records a lock on the input and OpenFGA is not asked."""
+    _raw_orders_cloned(lab, LAB, {"kind": "table", "id": f"{RAW}$orders"})
+    lab.create("copy")
+    defined = lab.send("maud", "POST", f"{LOCKS}/labels/define", {"name": "hr", "scope": ["table", "namespace"], "kind": "marker", "locked": True})
+    assert defined.status_code == 200, defined.text
+    for lock in ("pii", "hr"):
+        _clears(lab, "dex~root", lock=lock)
+    for name in ("one", "copy"):
+        placed = lab.send("maud", "PUT", f"{LOCKS}/locks/hr/places", {"kind": "table", "id": f"{LAB}${name}"})
+        assert placed.status_code == 200, placed.text
+    _manages(lab, "root", let=False)
+    releases = _dropped_and_released(lab, two_connections, cascade=False)
+    recorded_sources, released = source_edges.recorded_sources, []
+
+    async def _ends_first(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — the real one's
+        if not released:
+            released.append(await asyncio.get_running_loop().run_in_executor(None, releases))
+        return await recorded_sources(*args, **kwargs)
+
+    monkeypatch.setattr(source_edges, "recorded_sources", _ends_first)
+
+    written = _derived(lab, lab.catalog.bearer("root"), f"{LAB}$one")
+
+    assert [answer.status_code for answer in released] == [200], "the source did not end inside the write"
+    assert written == _refused("the lock 'pii'", table="one")
 
 
 def _drops_copy(lab: _Lab) -> None:

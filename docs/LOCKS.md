@@ -134,6 +134,9 @@ tables somebody was let in to read.
   table's list of locks says only that such a lock holds, without its name.
 - **A table that is dropped and restored** has its locks back.
 - **A locked namespace that is dropped and made again** is locked from the start.
+- **A namespace ends after its tables.** While the trash still holds a table that was dropped from it, nobody can end the namespace for
+  good, with a lock or without: the lock reaches the table and its clones through the namespace. Restore the table, or wait until the
+  trash lets it go.
 
 ## Pipelines
 

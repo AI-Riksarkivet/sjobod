@@ -312,7 +312,7 @@ def test_a_cascade_removes_every_table_and_namespace_then_revokes_their_grants(t
     tenant.create_namespace("acme-wh$served")
     tenant.create_table("acme-wh$served$g")
     tenant.drop("table", "acme-wh$served$g")
-    tenant.drop("namespace", "acme-wh$served")
+    tenant.drop("namespace", "acme-wh$served", {"behavior": "Cascade"})
     trash_held: list[tuple[TrashKind, str]] = [
         ("table", "acme-wh$raw$trashed"),
         ("table", "acme-wh$cleaned$s"),

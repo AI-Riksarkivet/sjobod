@@ -3521,7 +3521,8 @@ export interface paths {
          *     is reclaimed.
          *
          *     Refused with 409 (code 19) before the deadline, while another request is still acting on the object or its events are
-         *     not sent yet, and when a live object holds its name or location again. Refused with 409 (code 14) while the project
+         *     not sent yet, and when a live object holds its name or location again. A namespace is refused with 409 (code 3) while
+         *     something dropped from it is not released, which `holds` names: release those first. Refused with 409 (code 14) while the project
          *     waits for the locks it expects, for a table and for a namespace with one beneath it. An undrop racing this at the
          *     deadline is decided for exactly one of them. A uuid with no trash entry is answered 404. After a failure the release
          *     can be sent again.
@@ -4240,9 +4241,10 @@ export interface paths {
          *     first attempt finished: look at the namespace, then use a new key.
          *
          *     Also refused with 403 at the root, and when a `Cascade` would reach a table the catalog holds no identity for while a
-         *     lock lies above it, and with 409 (code 3) when a `Restrict` finds the namespace not empty, or when
-         *     dropped objects could still be restored into a namespace this drop ends for good. `holds` names those objects.
-         *     Restore them first, or hold `can_skip_recovery_window`. Refused with 409 (code 14), to be sent again, while another
+         *     lock lies above it, and with 409 (code 3) when a `Restrict` finds the namespace not empty, or when this drop would end
+         *     a namespace for good while the trash still holds what was dropped from it. `holds` names those objects, and no right
+         *     lifts the refusal: undrop them, wait until the trash has released them, which it does soon after their deadline, or
+         *     send a `Cascade` that can be undone. Refused with 409 (code 14), to be sent again, while another
          *     request is dropping the namespace or renaming a table in it, and for about 15 minutes after one that stopped before it
          *     was done. A drop that can be undone is refused the same way while a namespace above this one, or one inside it, is being
          *     dropped, and one that cannot while the project waits for the locks it expects and a table in the namespace has not

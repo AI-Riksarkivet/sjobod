@@ -26,7 +26,7 @@ from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, stop_after_delay, wait_fixed
 
-from catalog.api import gate_steps, lock_alarms, lock_steps
+from catalog.api import ended_namespaces, gate_steps, lock_alarms, lock_steps
 from catalog.api.authz import warehouse_grants
 from catalog.api.authz.context import AuthzContext
 from catalog.api.authz.link_repair import rebuild_links
@@ -34,9 +34,10 @@ from catalog.api.dependencies import Resolver, app_wire, get_fga_client
 from catalog.api.lock_alarms import Cause
 from catalog.api.ticks import Tick
 from catalog.core.config import Settings
+from catalog.core.identifiers import warehouse_of
 from catalog.core.not_found import ProjectNotFoundError
 from catalog.core.rows import LabelDefinitionRow, LockHolderRow, LockPlaceRow
-from catalog.services import locks, project_gates, provenance, source_edges, table_rows
+from catalog.services import locks, project_gates, provenance, source_edges, table_rows, trashing
 from catalog.services.grant_reconcile import minted_uuid
 from catalog.services.row_locks import waiting_at_most
 from lakehouse.database import Database
@@ -223,14 +224,22 @@ class _Repair(BaseModel):
                     await self.undefined(what)
                 case _:
                     await self.clones()
-        except ConcurrentModificationError as exc:
+        except Exception as exc:  # noqa: BLE001 — an outage is raised again
+            self._keep(what, exc)
+
+    def _keep(self, what: str, exc: Exception) -> None:
+        """Keep `exc` as why the part `what` could not be judged.
+
+        Raises:
+            ServiceUnavailableError: `exc` itself, where OpenFGA or the database did not answer.
+        """
+        if isinstance(exc, ServiceUnavailableError) and not fga_resilience.is_refusal(exc):
+            raise exc
+        if isinstance(exc, ConcurrentModificationError):
             log.warning("lock_repair_project_busy", extra={"judged": what})
-            self.failed[what] = exc
-        except Exception as exc:
-            if isinstance(exc, ServiceUnavailableError) and not fga_resilience.is_refusal(exc):
-                raise
+        else:
             self._tell("lock_repair_part_failed", exc, judged=what)
-            self.failed[what] = exc
+        self.failed[what] = exc
 
     def _tell(self, event: str, exc: Exception, **about: str) -> None:
         line = (event, *about.values(), type(exc).__name__)
@@ -280,15 +289,26 @@ class _Repair(BaseModel):
                 await self._delete(tup)
 
     async def read_what_holds_places(self, parts: Collection[str]) -> None:
-        """Read which namespaces stand in each warehouse that holds a locked one, for the projects among `parts`.
+        """Read which namespaces stand in each warehouse that holds a locked one or something in the trash, for the projects among `parts`.
+
+        A namespace that ended before what was dropped from it is put back into the trash, where the locks are then laid on it.
+        Where that fails, its project counts as not judged, and everything else is judged all the same.
 
         Raises:
-            ServiceUnavailableError: The database did not answer.
+            ServiceUnavailableError: OpenFGA or the database did not answer.
         """
         async with self.database.reading() as session:
             holding = set((await session.exec(select(LockPlaceRow.warehouse).where(col(LockPlaceRow.namespace).is_not(None)))).all())
             self.standing = {one.id: one for one in await warehouse_records.standing_warehouses(session)}
+            needed = await trashing.needed_namespaces(session)
+        holding |= {warehouse_of(name) for name in needed.values()}
         await self._read([one.id for one in self.standing.values() if one.id in holding and fga_ids.project_object(one.project) in parts])
+        for warehouse, recorded in self.recorded.items():
+            here = {namespace: name for namespace, name in needed.items() if warehouse_of(name) == warehouse}
+            try:
+                await ended_namespaces.put_back(self.client, self.database, needed=here, standing=recorded)
+            except Exception as exc:  # noqa: BLE001 — an outage is raised again
+                self._keep(fga_ids.project_object(self.standing[warehouse].project), exc)
 
     async def _read(self, warehouses: Collection[str]) -> None:
         """Read which namespaces stand in each of the `warehouses`. One that did not answer, or not in time, is unread."""

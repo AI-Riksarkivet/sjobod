@@ -32,7 +32,7 @@ from catalog.api.dependencies import ControlEmitterDep, DatabaseDep, NamespaceDe
 from catalog.api.pagination import ListingTokensDep, ListLimit
 from catalog.api.permit_gate import document_the_header
 from catalog.api.security import CurrentToken, actor_of, record_actor_of
-from catalog.api.v1.endpoints.namespace_drop import lower_the_fence, require_nothing_restorable
+from catalog.api.v1.endpoints.namespace_drop import lower_the_fence, require_nothing_dropped_from
 from catalog.core import native, write_judge
 from catalog.core.formats import reject_unsupported_properties
 from catalog.core.identifiers import UUID_PROPERTY, parse_identifier, reconcile_body_id, with_minted_uuid
@@ -211,6 +211,9 @@ async def _require_parent_or_drop(create: _NamespaceCreate) -> None:
         with suppress(ServiceUnavailableError):
             await namespace_fences.raise_fence(create.database, create.minted, segments=create.segments, by=fence, force=True)
         try:
+            # A table may have been made in it and dropped again already. Nothing is dropped while the database is away.
+            with suppress(ServiceUnavailableError):
+                await require_nothing_dropped_from(create.database, create.segments, ending={create.minted})
             await run_in_threadpool(native.call, create.ns, "drop_namespace", DropNamespaceRequest(id=create.segments))
         finally:
             await lower_the_fence(create.database, create.minted, by=fence)
@@ -287,7 +290,7 @@ async def _create_or_replace_empty_namespace(create: _NamespaceCreate, req: Crea
 
     Raises:
         NamespaceNotEmptyError: The standing namespace holds something, or is protected.
-        HeldInTrashError: Objects in the trash could still be restored into it.
+        HeldInTrashError: The trash holds objects dropped from it that are not released.
         NamespaceAlreadyExistsError: Another request created the name after the drop.
     """
     ns, context, database, segments = create.ns, create.context, create.database, create.segments
@@ -312,7 +315,7 @@ async def _drop_the_empty(create: _NamespaceCreate, replaced: objects.GovernedOb
 
     Raises:
         NamespaceNotEmptyError: The namespace holds something.
-        HeldInTrashError: Objects in the trash could still be restored into it.
+        HeldInTrashError: The trash holds objects dropped from it that are not released.
     """
     ns, context, database, segments = create.ns, create.context, create.database, create.segments
     canonical = fga_ids.canonical_object_id(segments)
@@ -323,7 +326,7 @@ async def _drop_the_empty(create: _NamespaceCreate, replaced: objects.GovernedOb
             f"cannot overwrite namespace '{canonical}': Overwrite drops only an empty namespace, and it holds "
             f"tables {tables} and namespaces {children}. Drop or move them first, or drop the namespace with behavior=Cascade."
         )
-    await require_nothing_restorable(context, database, dropped=replaced, ended=[])
+    await require_nothing_dropped_from(database, segments, ending={replaced.uuid})
     dropped = CatalogControlEvent(
         action="namespace_dropped",
         object_type="namespace",

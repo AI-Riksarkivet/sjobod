@@ -95,7 +95,7 @@ class ContainerHoldsError(ProblemExtensions, NamespaceNotEmptyError):
 
 
 class HeldInTrashError(ContainerHoldsError):
-    """A warehouse or namespace with objects in the trash that an undrop would restore into it."""
+    """A warehouse or namespace that objects in the trash still need, to be restored into it or to stay beneath its locks."""
 
 
 class BytesAwaitingPurgeError(ContainerHoldsError):

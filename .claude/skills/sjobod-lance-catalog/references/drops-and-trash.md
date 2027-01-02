@@ -180,9 +180,11 @@ is recovered under the uuid it was dropped with, and refused 409 under another).
 namespace does not exist is refused 404 (code 1) and gives its claim back, so the parent can be undropped at once;
 `GET /management/v1/namespace/{id}/tasks` shows the subtree's deadline; `purge=true` is the same explicit opt-out.
 
-A RESTRICT drop and an Overwrite are not recorded; while the trash holds an object an undrop would restore into the
-namespace, each, and a destroying cascade, is refused 409 `HeldInTrashError` (`holds` naming them) unless the caller
-holds `can_skip_recovery_window` on it. Declared-only tables (no recorded location) are skipped by undrop with a
+A RESTRICT drop and an Overwrite are not recorded; while the trash holds an unreleased object dropped from the namespace
+(`trashing.dropped_from`; a residue row is none), each, and a destroying cascade, is refused 409 `HeldInTrashError`
+(`holds` naming them) whatever the caller holds, and so is the release of a trashed namespace: a lock reaches the
+trashed table and its clones over the namespace's relations. The repair of the locks puts a namespace that ended
+earlier back into the trash (`api/ended_namespaces.py`). Declared-only tables (no recorded location) are skipped by undrop with a
 warning: no bytes were lost.
 
 ## What maintenance may delete of a trashed table

@@ -360,7 +360,7 @@ def test_a_cascade_an_outage_stops_lends_no_sight_and_the_audit_ends_its_ghosts_
     """An outage stops a drop of a whole namespace tree part-way. Nobody may see the warehouse through it afterwards.
 
     The repair ends the ghosts it left with their rows, policies and labels, but keeps a namespace above a table that
-    still has a row, here one in the trash.
+    still has a row, here one the cascade destroyed and maintenance has not purged.
     """
     root = estate.create_namespace("cascade")
     granted, holding, kept = (estate.create_namespace(f"cascade${name}") for name in ("a", "b", "c"))
@@ -375,7 +375,6 @@ def test_a_cascade_an_outage_stops_lends_no_sight_and_the_audit_ends_its_ghosts_
         answer = estate.catalog.post(path, json=body)
         assert answer.status_code == 200, f"{path}: {answer.text}"
     table = f"table:{estate.uuid_of('table', f'{holding}$t')}"
-    estate.drop_table(f"{holding}$t")
     bob = user_object(principal_key("bob"))
     for relation in ("reader", "describer"):
         estate.store.write((bob, relation, objects[granted]))
@@ -404,6 +403,8 @@ def test_a_cascade_an_outage_stops_lends_no_sight_and_the_audit_ends_its_ghosts_
     capped = estate.catalog.post(revoke, json={"objects": [objects[root], *ghosts], "limit": 2})
     with catalog_doors(estate.catalog):
         asked = estate.catalog.post(revoke, json={"objects": [objects[holding], objects[root]]})
+        # Read before the audit, which releases the destroyed table and so revokes its grants.
+        after_the_repair = estate.store.naming([table])
         audit = audited(estate.maintenance)
 
     assert capped.status_code == 200, capped.text
@@ -418,7 +419,7 @@ def test_a_cascade_an_outage_stops_lends_no_sight_and_the_audit_ends_its_ghosts_
     assert all(table in reason for reason in asked.json()["refused"].values()), asked.json()
     assert not {t for t in estate.store.tuples if t[0] == bob}, "a ghost's grant outlived the repair"
     assert held_for_kept() == (False, False, False), "the repair left what the catalog kept for a ghost namespace"
-    assert estate.store.naming([table])[table] == on_the_table, "the repair changed the grants of a table whose row stands"
+    assert after_the_repair == {table: on_the_table}, "the repair changed the grants of a table whose row stands"
     # The next audit reports what was kept, and the catalog keeps it again.
     kept = {f"{each['kind']}:{each['id']}" for each in audit["drift_repair"]["kept_by_the_catalog"]}
     assert ({finding["fga_object"] for finding in audit["ghost_namespaces"]}, kept) == ({objects[root], objects[holding]},) * 2, audit

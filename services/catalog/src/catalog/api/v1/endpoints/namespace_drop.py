@@ -13,7 +13,6 @@ from lance_namespace import (
     LanceNamespace,
     LanceNamespaceError,
     NamespaceNotFoundError,
-    PermissionDeniedError,
 )
 from pydantic import BaseModel, ConfigDict
 
@@ -30,14 +29,13 @@ from catalog.core.config import Settings
 from catalog.core.identifiers import parse_identifier, reconcile_body_id
 from catalog.core.lineage_emit import DROP_TABLE
 from catalog.core.modes import DropBehavior, DropMode
-from catalog.services import locks, namespace_fences, namespace_subtrees, project_gates, trash_doors
+from catalog.services import locks, namespace_fences, namespace_subtrees, project_gates, trash_doors, trashing
 from catalog.services.announcement_intents import Announcement, ControlMessage, NamespaceResolves, TrashedUnder, Unregistered, unidentified_table_deregistered
 from catalog.services.governed_object import Descendants, UnidentifiedTable
 from lakehouse.database import Database
 from lakehouse.events.control_events import CatalogControlEvent, ControlUuids
 from lakehouse.events.lineage_events import DatasetUuids
 from lakehouse.governed import fga_ids
-from lakehouse.records import trash
 
 
 spec_router = APIRouter(prefix="/v1/namespace", tags=["namespace"])
@@ -82,9 +80,10 @@ async def drop_namespace(
     first attempt finished: look at the namespace, then use a new key.
 
     Also refused with 403 at the root, and when a `Cascade` would reach a table the catalog holds no identity for while a
-    lock lies above it, and with 409 (code 3) when a `Restrict` finds the namespace not empty, or when
-    dropped objects could still be restored into a namespace this drop ends for good. `holds` names those objects.
-    Restore them first, or hold `can_skip_recovery_window`. Refused with 409 (code 14), to be sent again, while another
+    lock lies above it, and with 409 (code 3) when a `Restrict` finds the namespace not empty, or when this drop would end
+    a namespace for good while the trash still holds what was dropped from it. `holds` names those objects, and no right
+    lifts the refusal: undrop them, wait until the trash has released them, which it does soon after their deadline, or
+    send a `Cascade` that can be undone. Refused with 409 (code 14), to be sent again, while another
     request is dropping the namespace or renaming a table in it, and for about 15 minutes after one that stopped before it
     was done. A drop that can be undone is refused the same way while a namespace above this one, or one inside it, is being
     dropped, and one that cannot while the project waits for the locks it expects and a table in the namespace has not
@@ -256,7 +255,8 @@ async def _identify_the_drop(
         if graced and target.purge:
             await door_gates.require_relation(context, relation=SKIP_RECOVERY_WINDOW_RELATION, obj=dropped.fga_object(), label=canonical)
     if not recoverable:
-        await require_nothing_restorable(context, database, dropped=dropped, ended=[item.uuid for item in listed.identified if item.kind == "namespace"])
+        beneath = {item.uuid for item in listed.identified if item.kind == "namespace"}
+        await require_nothing_dropped_from(database, target.segments, ending={dropped.uuid, *beneath})
     # Lance drops by name alone, so the name is checked once more, as late as possible, to still hold this namespace.
     await hierarchy.require_namespace_as_identified(ns, dropped)
     return _IdentifiedDrop(target=target, dropped=dropped, descendants=listed.identified, unidentified=listed.unidentified)
@@ -412,29 +412,23 @@ async def _end_what_a_destroying_drop_removed(plan: _DropPlan, removed: list[obj
         pass
 
 
-async def require_nothing_restorable(context: AuthzContext, database: Database, *, dropped: objects.GovernedObject, ended: list[str]) -> None:
-    """Refuse ending namespaces that objects in the trash could still be restored into, unless the caller may skip the recovery window.
+async def require_nothing_dropped_from(database: Database, segments: list[str], *, ending: set[str]) -> None:
+    """Refuse ending for good the namespaces `ending`, the one at `segments` and those beneath it, while the trash holds what was dropped from one.
 
-    An object is restored only into the namespace it was dropped from. `ended` holds the uuids of the namespaces that go with
-    `dropped`.
+    The caller holds the fence of the one at `segments`. A drop into the trash marks its object in a transaction that meets the
+    fence, so nothing is dropped from the namespace after this has looked.
 
     Raises:
-        HeldInTrashError: Such objects are in the trash, named in `holds`; nothing changed.
+        HeldInTrashError: Objects dropped from them are in the trash and not released, named in `holds`; nothing changed.
         ProjectWaitsError: The project waits for the locks it expects, and a table in the namespace has not ended yet.
     """
-    canonical = fga_ids.canonical_object_id(dropped.segments)
-    ending = {dropped.uuid, *ended}
+    canonical = fga_ids.canonical_object_id(segments)
     async with database.reading() as session:
-        await project_gates.refuse_to_end_above(session, dropped.segments)
-        trashed = await trash.under(session, canonical)
-    waiting = [each.id for each in trashed if each.namespace_uuid in ending and each.is_restorable]
-    if not waiting:
-        return
-    try:
-        await door_gates.require_relation(context, relation=SKIP_RECOVERY_WINDOW_RELATION, obj=dropped.fga_object(), label=canonical)
-    except PermissionDeniedError as exc:
+        await project_gates.refuse_to_end_above(session, segments)
+        holds = await trashing.dropped_from(session, canonical, namespaces=ending)
+    if holds:
         raise hierarchy.HeldInTrashError(
-            f"namespace {canonical!r} is where {len(waiting)} dropped object(s) in the trash would be restored: undrop them first, or drop the "
-            "namespace with behavior=Cascade under a grace period, which keeps it restorable too",
-            holds=waiting,
-        ) from exc
+            f"{len(holds)} object(s) dropped from namespace {canonical!r} are still in the trash, which needs the namespace: undrop them, wait "
+            "until the trash has released them, or drop the namespace with behavior=Cascade under a grace period, which puts it in the trash too",
+            holds=holds,
+        )

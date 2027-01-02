@@ -37,6 +37,7 @@ __all__ = [
     "confirm_drops",
     "confirm_release",
     "confirm_undrop",
+    "dropped_from",
     "finish_undrop",
     "keep_owed",
     "keep_owed_until_unlocked",
@@ -44,8 +45,10 @@ __all__ = [
     "left_owed",
     "mark_dropped",
     "mark_ending",
+    "needed_namespaces",
     "note_refusal",
     "owed_the_step",
+    "put_back",
     "refused_as",
     "settle",
     "step_held_for",
@@ -362,6 +365,41 @@ async def claim_release(session: AsyncSession, uuid: str, *, kind: TrashKind, by
     if claimed and kind == "table":
         await mark_ending(session, uuid)
     return claimed[0] if claimed else None
+
+
+async def dropped_from(session: AsyncSession, canonical_id: str, *, namespaces: Collection[str]) -> list[str]:
+    """The names of what keeps the `namespaces`, the one named `canonical_id` or those beneath it, from ending for good.
+
+    That is each object dropped from one of them and not released yet. Until then a lock reaches the object, and every clone
+    that reads it, only through the namespace's relations. A destroyed table is none of them, as no clone can read it.
+    """
+    return [each.id for each in await trash.under(session, canonical_id) if each.namespace_uuid in namespaces and not (each.is_residue or each.is_released)]
+
+
+async def needed_namespaces(session: AsyncSession) -> dict[str, str]:
+    """The name of each namespace, by its uuid, from which something unreleased was dropped, and which is not in the trash unreleased itself.
+
+    Most of them stand. One that does not has ended before what was dropped from it.
+    """
+    unreleased = and_(col(Row.dropped_at).is_not(None), col(Row.released_at).is_(None), col(Row.residue).is_(False))
+    kept = select(Row.object_uuid).where(unreleased, col(Row.kind) == "namespace")
+    held = select(Row.namespace_uuid, Row.dropped_as).where(unreleased, col(Row.namespace_uuid).is_not(None), col(Row.namespace_uuid).not_in(kept)).distinct()
+    return {str(namespace): name.rpartition(CATALOG_DELIMITER)[0] for namespace, name in (await session.exec(held)).all() if name is not None}
+
+
+async def put_back(session: AsyncSession, namespace: str, *, name: str, above: str | None) -> bool:
+    """Write the trash entry of a namespace that has ended, already past its deadline so that no undrop restores it.
+
+    `above` is the uuid of the namespace it lies in, or `None` directly in its warehouse. An entry that was released is made
+    unreleased, and any other row of the namespace is left as it is. Answers whether an entry was written.
+    """
+    now = func.clock_timestamp()
+    lies_in = None if above is None else _key(above)
+    entry = insert(Row).values(object_uuid=_key(namespace), kind="namespace", dropped_at=now, deadline=now, dropped_as=name, namespace_uuid=lies_in)
+    again = entry.on_conflict_do_update(
+        index_elements=["object_uuid"], set_={"released_at": None, "namespace_uuid": lies_in}, where=col(Row.released_at).is_not(None)
+    )
+    return (await session.exec(again.returning(col(Row.object_uuid)))).first() is not None
 
 
 async def mark_ending(session: AsyncSession, uuid: str) -> None:

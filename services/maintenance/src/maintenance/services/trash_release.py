@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 
 from lakehouse.database import Database
 from lakehouse.lancekit.base_refs import location_within
+from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.records import trash, warehouse_records
 from lakehouse.records.trash import TrashRecord
 from lakehouse.storage.options import on_s3
@@ -167,7 +168,8 @@ async def release_expired_trash(settings: MaintenanceSettings, *, database: Data
         reason = f"the trash, the warehouse registry or the estate could not be read ({type(exc).__name__}: {exc})"
         log.error("trash_release_blocked", extra={"reason": reason})
         return TrashReleaseReport(reason=reason)
-    taken = askable[:cap]
+    # The catalog releases a namespace only after everything dropped from it.
+    taken = sorted(askable[:cap], key=lambda each: (each.kind == "namespace", -each.id.count(CATALOG_DELIMITER)))
     capped = max(due - len(held) - len(taken), 0)
     return _report([*held, *[await _asked_or_failed(record, settings) for record in taken]], capped=capped)
 

@@ -1424,6 +1424,10 @@ namespace that git's definition of it names.
 - **A 409 that says a table is being ended** passes within a minute, or within 15 where a catalog pod was stopped meanwhile: the
   catalog is finishing that end, and a clone of the table could be missed. Send the request again. Where a release from the trash
   failed, maintenance asks for it again within the hour. Where the delete of a warehouse stopped half way, send the delete again.
+- **A 409 that says the trash still needs a namespace** names in `holds` what was dropped from it. The trash releases those first and
+  the namespace up to 15 minutes later, with nothing to do by hand.
+- **The log line `ended_namespace_put_back_in_the_trash`** names a namespace that had ended before a table dropped from it, so that locks
+  did not reach the table. The repair has mended that. Look who could read the clones of its tables until then.
 
 **Taking a name off `expectsLocks`** ends the wait for that lock and can open rows. So the operator does it only for a
 `LakehouseProject` in a namespace that `lockNamespaces` lists for that project. From any other, also one that adopts the project,

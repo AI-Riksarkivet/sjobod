@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from uuid import UUID
 
 from lance_namespace import PermissionDeniedError
+from sqlalchemy import text
 
 from catalog.api.authz.decisions import Authorization, recording_outage, showing_labels
 from catalog.api.dependencies import Resolver
@@ -49,6 +50,8 @@ async def refuse_to_leave_locks(authz: Authorization, resolver: Resolver, *, inp
     database = await resolver.database()
     where = fga_ids.canonical_object_id(target.segments)
     async with database.reading() as session:
+        # Every statement reads one moment: the locks of a source that ends pass to its clone, and would be seen on neither.
+        await (await session.connection()).execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
         found = await input_locks.on_inputs(session, [UUID(table) for table in inputs], name=where, target=UUID(target.uuid) if target.uuid else None)
     under = {table: found[UUID(table)] for table in inputs if UUID(table) in found}
     if (stray := await _locked_past_the_doors(authz, resolver, under)) is not None:
