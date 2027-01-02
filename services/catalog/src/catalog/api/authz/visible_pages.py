@@ -33,11 +33,15 @@ __all__ = [
     "named_record_page",
     "seen_among",
     "seen_by",
+    "table_name_relation",
 ]
 
 
 #: The relation a caller needs on an object to see it listed.
 LISTING_RELATION: Final = "can_get_metadata"
+
+#: The relation that shows a table's name and nothing else of it. A lock manager holds it too.
+_NAME_RELATION: Final = "can_see_name"
 
 #: The most candidates one request judges. It equals the largest page, so a caller who sees everything still gets full pages
 #: and one who sees little costs OpenFGA no more than that.
@@ -46,6 +50,15 @@ MOST_JUDGED: Final = 1000
 #: Whether a listing's own filter keeps an item. It may read the store, so it is asked only about an item the caller may see:
 #: a warehouse whose store fails then costs nobody else their listing.
 type Kept[T] = Callable[[T], Awaitable[bool]]
+
+
+def table_name_relation(authz: Authorization | None, *, include_declared: bool) -> str:
+    """The relation a caller needs on a table to be answered its name by a listing that answers names alone.
+
+    A listing that leaves out the tables never written to tells more than names. No permit covers `can_see_name`.
+    """
+    under_a_permit = authz is not None and authz.asker.permit is not None
+    return _NAME_RELATION if include_declared and not under_a_permit else LISTING_RELATION
 
 
 async def seen_by(
@@ -75,6 +88,7 @@ def in_hand[T](candidates: Sequence[tuple[str, T]]) -> Callable[[str | None, int
 async def authorized_names(
     authz: Authorization | None,
     *,
+    relation: str = LISTING_RELATION,
     fetch: Callable[[str | None, int], Awaitable[Sequence[tuple[str, Sequence[str]]]]],
     objects_of: Callable[[Sequence[tuple[str, Sequence[str]]]], Awaitable[Sequence[str | None]]],
     after: str | None,
@@ -83,7 +97,7 @@ async def authorized_names(
     above: Sequence[str] = (),
     kept: Kept[Sequence[str]] | None = None,
 ) -> tuple[list[str], str | None]:
-    """`judged_rows` over names, each with the segments of the object it names, on `LISTING_RELATION`.
+    """`judged_rows` over names, each with the segments of the object it names.
 
     `above` holds the objects every one of them lies beneath, outermost first.
 
@@ -99,7 +113,7 @@ async def authorized_names(
 
     page, last = await judged_rows(
         authz,
-        relation=LISTING_RELATION,
+        relation=relation,
         fetch=keyed,
         objects_of=resolved,
         among=among,

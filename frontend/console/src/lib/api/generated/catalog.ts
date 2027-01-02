@@ -4213,9 +4213,11 @@ export interface paths {
          * List Tables
          * @description List the tables directly inside a namespace.
          *
-         *     Requires `can_get_metadata` on the namespace. Only the tables the caller holds `can_get_metadata` on are answered, in
-         *     name order. `include_declared=false` leaves out the tables that were declared and never written to. A page may be
-         *     short, or empty, while more tables follow: read on while the answer has a `page_token`.
+         *     Requires `can_get_metadata` on the namespace. Only the tables whose name the caller may see (`can_see_name`) are
+         *     answered, in name order: those it holds `can_get_metadata` on, and for a lock manager those of its project, of which the
+         *     other operations tell it nothing. `include_declared=false` leaves out the tables that were declared and never written
+         *     to, and those the caller holds no `can_get_metadata` on. A page may be short, or empty, while more tables follow: read
+         *     on while the answer has a `page_token`.
          *
          *     Under a permit, only the tables it covers are answered.
          */
@@ -4239,11 +4241,12 @@ export interface paths {
          * List All Tables
          * @description List the tables of every warehouse.
          *
-         *     Only the tables the caller holds `can_get_metadata` on are answered, by full name and in name order.
-         *     `include_declared=false` leaves out the tables that were declared and never written to; one whose bucket is gone or
-         *     refuses the catalog stays in. A page may be short, or empty, while more tables follow: read on while the answer has a
-         *     `page_token`. The tables of a deactivated warehouse are listed too, though every operation on them except revoking
-         *     access is refused. Under a permit, only the tables it covers are answered.
+         *     Only the tables whose name the caller may see (`can_see_name`) are answered, by full name and in name order: those it
+         *     holds `can_get_metadata` on, and for a lock manager those of its project, of which the other operations tell it nothing.
+         *     `include_declared=false` leaves out the tables that were declared and never written to, and those the caller holds no
+         *     `can_get_metadata` on; one whose bucket is gone or refuses the catalog stays in. A page may be short, or empty, while
+         *     more tables follow: read on while the answer has a `page_token`. The tables of a deactivated warehouse are listed too,
+         *     though every operation on them except revoking access is refused. Under a permit, only the tables it covers are answered.
          *
          *     Refused with 503 when a warehouse's storage has to be read and does not answer.
          */

@@ -89,7 +89,7 @@ A row marked done asks the third column's relation. For the others, the second c
 | A namespace's retention policy | Done | `can_discard_history` on the namespace |
 | A rename within its namespace | `can_create_table` on the namespace: refused to an uncleared owner, though no row moves | `can_rename_within` |
 | A rename into another namespace | `can_move`: refused also where no lock is left behind | `can_move_under_same_locks` where the places show it |
-| The listings of tables | `can_get_metadata`: a lock manager finds no table in them | `can_see_name` for the names, and `can_get_metadata` for all else |
+| The two listings that answer table names alone (`GET /v1/table`, a namespace's `table/list`) | Done | `can_see_name`, in place of `can_get_metadata` and as often. `include_declared=false`, which tells whether a table was ever written, and a request under a permit ask `can_get_metadata` still, and so does the table search, which answers uuids, protection and labels. Every other door refuses a lock manager a listed table as it refuses an absent one |
 | Deleting a warehouse or a project that holds a locked place | nothing about locks | `can_release_place` on it, beside what it asks today |
 | Registering files at a location remembered as locked | nothing about locks | `can_register_at_place` on the project, beside what it asks today |
 

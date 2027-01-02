@@ -32,7 +32,7 @@ from lance_namespace import (
 from catalog.api import idempotency as idem
 from catalog.api import lineage_deps, table_pages
 from catalog.api.announcing import Announcer, AnnouncerDep
-from catalog.api.authz import decisions, door_gates, hierarchy, object_grants
+from catalog.api.authz import decisions, door_gates, hierarchy, object_grants, visible_pages
 from catalog.api.authz.context import AuthzContext, AuthzContextDep
 from catalog.api.authz.rungs import SKIP_RECOVERY_WINDOW_RELATION
 from catalog.api.dependencies import (
@@ -115,17 +115,21 @@ async def list_all_tables(
 ) -> ListTablesResponse:
     """List the tables of every warehouse.
 
-    Only the tables the caller holds `can_get_metadata` on are answered, by full name and in name order.
-    `include_declared=false` leaves out the tables that were declared and never written to; one whose bucket is gone or
-    refuses the catalog stays in. A page may be short, or empty, while more tables follow: read on while the answer has a
-    `page_token`. The tables of a deactivated warehouse are listed too, though every operation on them except revoking
-    access is refused. Under a permit, only the tables it covers are answered.
+    Only the tables whose name the caller may see (`can_see_name`) are answered, by full name and in name order: those it
+    holds `can_get_metadata` on, and for a lock manager those of its project, of which the other operations tell it nothing.
+    `include_declared=false` leaves out the tables that were declared and never written to, and those the caller holds no
+    `can_get_metadata` on; one whose bucket is gone or refuses the catalog stays in. A page may be short, or empty, while
+    more tables follow: read on while the answer has a `page_token`. The tables of a deactivated warehouse are listed too,
+    though every operation on them except revoking access is refused. Under a permit, only the tables it covers are answered.
 
     Refused with 503 when a warehouse's storage has to be read and does not answer.
     """
     after = tokens.read(_LISTING, page_token, SearchKey)
     written_in = None if include_declared else so
-    page, last = await table_pages.visible_tables(context, database, resolver, wanted=TableSearch(), after=after, limit=limit, written_in=written_in)
+    relation = visible_pages.table_name_relation(decisions.authorization(context), include_declared=include_declared)
+    page, last = await table_pages.visible_tables(
+        context, database, resolver, wanted=TableSearch(), after=after, limit=limit, relation=relation, written_in=written_in
+    )
     return ListTablesResponse(tables=[table.name for table in page], page_token=tokens.seal(_LISTING, last))
 
 

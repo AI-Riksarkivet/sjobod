@@ -23,6 +23,7 @@ import lance
 import psycopg
 import pyarrow as pa
 import pytest
+import router_walk
 from fastapi.concurrency import run_in_threadpool
 from fastapi.testclient import TestClient
 from lance_namespace import ConcurrentModificationError, ServiceUnavailableError
@@ -1418,3 +1419,59 @@ def test_a_place_no_lock_of_the_project_may_lie_on_is_refused(estate: Administer
     catalog.ok("/v1/namespace/wh-other$sales/create", "root", json={})
     catalog.create_table("root", "wh-other$sales$orders")
     assert _refused(_send(catalog, "maud", "PUT", f"{door}/places", place)) == refused
+
+
+def _names(catalog: GovernedCatalog, user: str, query: str = "") -> list[list[str] | int]:
+    """The warehouses, the namespaces of `wh-acme`, the tables of its `sales` and the tables of every warehouse, as listed to `user`.
+
+    A listing that is refused is given as its status.
+    """
+    listings = (
+        ("/v1/namespace/$/list", "namespaces"),
+        ("/v1/namespace/wh-acme/list", "namespaces"),
+        (f"/v1/namespace/{SALES}/table/list{query}", "tables"),
+        (f"/v1/table{query}", "tables"),
+    )
+    answers = [(_send(catalog, user, "GET", path), named) for path, named in listings]
+    return [answer.json()[named] if answer.status_code == 200 else answer.status_code for answer, named in answers]
+
+
+def test_a_lock_manager_finds_the_names_in_their_project_alone(estate: Administered) -> None:
+    catalog, _ = estate
+    catalog.ok("/management/v1/projects", "root", json={"id": "other"})
+    catalog.serve_warehouse({"id": "wh-other", "project": "other"})
+    catalog.store.write(("project:other", "project", "warehouse:wh-other"))
+    catalog.ok("/v1/namespace/wh-other$sales/create", "root", json={})
+    catalog.create_table("root", "wh-other$sales$orders")
+    catalog.create_table("root", f"{SALES}$hidden")
+    for project, manager in (("acme", "maud"), ("other", "max")):
+        _managers(_send(catalog, "root", "PUT", f"/management/v1/projects/{project}/lock-managers", {"principal": f"dex~{manager}"}))
+
+    assert _names(catalog, "maud") == [["wh-acme"], ["sales"], ["hidden", "orders"], [f"{SALES}$hidden", ORDERS]]
+    assert _names(catalog, "max") == [["wh-other"], 403, 403, ["wh-other$sales$orders"]]
+    assert _names(catalog, "rita") == [["wh-acme"], ["sales"], ["orders"], [ORDERS]], "who manages no lock sees what they are granted"
+    assert _names(catalog, "maud", "?include_declared=false")[2:] == [[], []], "whether a table was ever written is more than its name"
+
+    assert _managers(_send(catalog, "root", "DELETE", MANAGERS, {"principal": "dex~maud"})) == []
+    assert _names(catalog, "maud") == [[], 403, 403, []]
+
+
+def test_a_lock_manager_is_told_nothing_of_a_table_but_its_name(estate: Administered) -> None:
+    catalog, _ = estate
+    _locked_by_maud(catalog)
+
+    def told(door: tuple[str, str], name: str) -> tuple[int, int | None, str]:
+        method, template = door
+        path = router_walk.PARAM.sub(lambda match: name if match.group(1) == "id" else "1", template)
+        answer = _send(catalog, "maud", method, path, None if method == "GET" else {})
+        if answer.is_success:
+            return answer.status_code, None, ""
+        return *_refused(answer), answer.json()["detail"].replace(name, "")
+
+    doors = [(method, template) for template, route in router_walk.mounted() if "/table/{id}" in template for method in route.methods or ()]
+    answers = {door: (told(door, ORDERS), told(door, f"{SALES}$nothing")) for door in doors}
+    assert len(answers) > 50
+    assert {door: told for door, told in answers.items() if told[0] != told[1] or told[0][0] < 400} == {}, "a listed name is refused as an absent one"
+
+    assert catalog.ok("/management/v1/tables/figures", "maud", json={"tables": [ORDERS]})["tables"] == [{"name": ORDERS, "state": "not_found"}]
+    assert _send(catalog, "maud", "GET", "/management/v1/tables").json()["tables"] == [], "the search also tells uuids, protection and labels"

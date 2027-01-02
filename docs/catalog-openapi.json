@@ -34680,7 +34680,7 @@
     },
     "/v1/namespace/{id}/table/list": {
       "get": {
-        "description": "List the tables directly inside a namespace.\n\nRequires `can_get_metadata` on the namespace. Only the tables the caller holds `can_get_metadata` on are answered, in\nname order. `include_declared=false` leaves out the tables that were declared and never written to. A page may be\nshort, or empty, while more tables follow: read on while the answer has a `page_token`.\n\nUnder a permit, only the tables it covers are answered.",
+        "description": "List the tables directly inside a namespace.\n\nRequires `can_get_metadata` on the namespace. Only the tables whose name the caller may see (`can_see_name`) are\nanswered, in name order: those it holds `can_get_metadata` on, and for a lock manager those of its project, of which the\nother operations tell it nothing. `include_declared=false` leaves out the tables that were declared and never written\nto, and those the caller holds no `can_get_metadata` on. A page may be short, or empty, while more tables follow: read\non while the answer has a `page_token`.\n\nUnder a permit, only the tables it covers are answered.",
         "operationId": "ListTables",
         "parameters": [
           {
@@ -34887,7 +34887,7 @@
     },
     "/v1/table": {
       "get": {
-        "description": "List the tables of every warehouse.\n\nOnly the tables the caller holds `can_get_metadata` on are answered, by full name and in name order.\n`include_declared=false` leaves out the tables that were declared and never written to; one whose bucket is gone or\nrefuses the catalog stays in. A page may be short, or empty, while more tables follow: read on while the answer has a\n`page_token`. The tables of a deactivated warehouse are listed too, though every operation on them except revoking\naccess is refused. Under a permit, only the tables it covers are answered.\n\nRefused with 503 when a warehouse's storage has to be read and does not answer.",
+        "description": "List the tables of every warehouse.\n\nOnly the tables whose name the caller may see (`can_see_name`) are answered, by full name and in name order: those it\nholds `can_get_metadata` on, and for a lock manager those of its project, of which the other operations tell it nothing.\n`include_declared=false` leaves out the tables that were declared and never written to, and those the caller holds no\n`can_get_metadata` on; one whose bucket is gone or refuses the catalog stays in. A page may be short, or empty, while\nmore tables follow: read on while the answer has a `page_token`. The tables of a deactivated warehouse are listed too,\nthough every operation on them except revoking access is refused. Under a permit, only the tables it covers are answered.\n\nRefused with 503 when a warehouse's storage has to be read and does not answer.",
         "operationId": "ListAllTables",
         "parameters": [
           {

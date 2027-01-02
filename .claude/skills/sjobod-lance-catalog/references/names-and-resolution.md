@@ -225,6 +225,12 @@ follows, and a reader stops only where there is no token. The token is the key t
 a hidden object, so it is sealed (`catalog.api.pagination.ListingTokens`, under a key derived from the commit-id key;
 two listings whose key is only a uuid, `maintenance/due` and `labels/objects`, answer it as it is).
 
+`GET /v1/table` and a namespace's `table/list` answer names alone, so they ask `can_see_name`, which a lock manager holds on
+every table of the project (`visible_pages.table_name_relation`). With `include_declared=false`, which tells whether a table was
+ever written, and under a permit they ask `can_get_metadata`, as every listing that answers more does. No other door asks
+`can_see_name`: a lock manager is refused a listed table as an absent one (404). A listing that gains a field asks
+`can_get_metadata` again. Pinned by `services/catalog/tests/test_a_project_locks_what_it_holds.py`.
+
 The listings whose candidates may mostly be hidden (the root, a container's namespaces, `GET /v1/table`,
 `/management/v1/tables`, `/warehouses`, `/projects`, `/maintenance/due`) first ask for OpenFGA's list for the caller
 (`visible_pages.seen_by`), used where `fga_reads.whole_object_list` judges it whole (answered before
