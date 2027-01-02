@@ -254,7 +254,7 @@ async def claim_the_location(registration: Registration, *, reads: set[str]) -> 
         await clone_endings.refuse_registration_while_ending(session, registration.location)
         # Nobody holds anything on the table yet, and a record that an earlier clone left here lets its rows be read as soon as
         # somebody does.
-        await source_edges.stand(session, context.client, registration.table_uuid, reads=reads, actor=context.actor)
+        await source_edges.stand(session, context.client, registration.table_uuid, location=registration.location, reads=reads, actor=context.actor)
 
     try:
         return await run_in_threadpool(

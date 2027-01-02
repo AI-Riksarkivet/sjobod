@@ -169,9 +169,12 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
 - **A clone follows the locks of what it reads** over `source` edges, which `catalog.services.source_edges` derives from the base
   records. A registration writes them (`stand`) with its row and again with its base record, and every door or timer that deletes
   an ended table's relations does it through `revoke_relations`, which first leads each clone around that table (`go_around`). All
-  of them hold one advisory lock while they judge and write. So `mend`, the repair's pass, finds nothing to write but for clones
-  older than the edges, and tells of an edge it wrote only while a lock lies somewhere. A clone whose row
-  is held past the wait is left, and the others are mended. It reads the edges of tables with a record alone, so the grant census
+  of them hold one advisory lock while they judge and write, and ends share it while they look for such clones. A table that reads
+  nothing and is in no record takes none: the transaction that writes a record first waits for the claims of the places it names
+  (`table_rows.hold_off_claims`), so either it sees the table's row, or the table's registration sees the record. So `mend`, the
+  repair's pass, finds nothing to write but for clones older than the edges, and tells of an edge it wrote only while a lock lies
+  somewhere, as soon as OpenFGA has it. It mends 100 clones in a transaction. One whose row is held is left for a transaction of
+  its own, and past the wait the others are mended all the same. It reads the edges of tables with a record alone, so the grant census
   finds a `source` edge on any other table (`source_edges.on_no_clone`, one snapshot for all of them), within the hour that
   maintenance's audit asks it. A registration and `locks.place` refuse (409, code 14) a chain of more than 8 clones or a ring;
   `clone_chain_too_long_for_locks` is a warning only where a project of the chain has a lock. The locks on an ended table itself do

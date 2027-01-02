@@ -32,6 +32,7 @@ __all__ = [
     "end",
     "hand_over",
     "hold_as_read",
+    "hold_off_claims",
     "hold_unidentified",
     "left_owed",
     "mark",
@@ -100,6 +101,20 @@ async def _hold_prefixes(session: AsyncSession, paths: Iterable[str]) -> None:
     keys = sorted(exclusive | {_lock_key(prefix) for each in claimed for prefix in prefixes(each)})
     connection = await session.connection()
     await connection.execute(_TAKE_LOCKS, {"keys": keys, "exclusive": [key in exclusive for key in keys]})
+
+
+async def hold_off_claims(session: AsyncSession, locations: Collection[str]) -> None:
+    """Let no claim take one of `locations`, or a place that contains one, until the transaction ends.
+
+    A later statement sees the rows of the claims it waited for. Call it once in a transaction that claims nothing itself, or
+    two could wait for each other.
+
+    Raises:
+        ConcurrentModificationError: A claim held one past the wait.
+    """
+    keys = sorted({_lock_key(prefix) for each in locations for prefix in prefixes(claimed_path(each))})
+    async with waiting_at_most(session, what="a location that a claim is taking"):
+        await (await session.connection()).execute(_TAKE_LOCKS, {"keys": keys, "exclusive": [False] * len(keys)})
 
 
 async def _overlapping_holder(session: AsyncSession, path: str, *, besides: uuids.UUID) -> str | None:

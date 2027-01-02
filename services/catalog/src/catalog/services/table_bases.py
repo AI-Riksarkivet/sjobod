@@ -28,6 +28,7 @@ from lance_namespace import (
 )
 from openfga_sdk import OpenFgaClient
 from pydantic import BaseModel, ConfigDict, Field, SkipValidation
+from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.core import blobs, encoding, formats, native, vending
 from catalog.core.base_judge import BaseJudge, GovernedStorage
@@ -666,10 +667,15 @@ def admit_registered_table(so: StorageOptions, *, verdict: RegistrationVerdict, 
             admitted.tagged.append(source.location)
         admitted.directories = claim_registered_directories(context, verdict.entries, table_uuid=clone_uuid)
         if verdict.holds_dataset:
-            # A source may have ended since the edges were written, and then what it read has to be reached without it.
             reads = {source.table_uuid for source in verdict.sources}
-            stand = partial(source_edges.stand, client=context.client, table_uuid=clone_uuid, reads=reads, actor=context.actor) if reads else None
-            admitted.claim = base_registry.claim_bases(context.database, verdict.location, verdict.entries, then=stand)
+
+            async def once_it_has_a_record(session: AsyncSession) -> None:
+                # A source may have ended since the edges were written, and then what it read has to be reached without it. And
+                # another table may be taking its place: its registration sees this record, or this one waits for its row.
+                await catalog_rows.hold_off_claims(session, [verdict.location, *(source.location for source in verdict.sources)])
+                await source_edges.stand(session, context.client, clone_uuid, location=verdict.location, reads=reads, actor=context.actor)
+
+            admitted.claim = base_registry.claim_bases(context.database, verdict.location, verdict.entries, then=once_it_has_a_record if reads else None)
         if verdict.sources:
             clone = provenance.SeenTable(uuid=UUID(clone_uuid), name=context.holder, location=verdict.location)
             sources = [provenance.SeenTable(uuid=UUID(source.table_uuid), name=source.table, location=source.location) for source in verdict.sources]

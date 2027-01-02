@@ -3,8 +3,11 @@
 `root` administers the estate, `maud` manages the project's locks, and `rita` reads every table and is cleared for nothing.
 """
 
+import asyncio
 import logging
+import threading
 from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime
 from types import ModuleType
 from typing import Any
@@ -32,7 +35,7 @@ from lakehouse.records import base_registry
 from lakehouse.records.warehouse_records import WarehouseRecord
 from tests import seeding
 from tests.app_state import app_of
-from tests.catalog_sessions import end_open_transactions
+from tests.catalog_sessions import end_open_transactions, until_waiting_on_a_lock
 from tests.control_emitter_double import ControlEmitterDouble
 from tests.exported_points import Exported
 from tests.governed_catalog import GovernedCatalog
@@ -339,6 +342,67 @@ def test_a_clone_goes_around_the_one_it_was_made_from_when_that_ends_before_its_
     lab.lock("orders")
     assert not lab.reads("two")
     assert lab.mend() == []
+
+
+def test_a_lock_on_a_table_registered_where_a_clone_reads_holds_for_the_clone_while_both_are_registered(
+    two_connections: PostgresDatabase, lab: _Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The new table looks for records that name its place while the clone's is written and not yet committed."""
+    lab.write("one")
+    lab.copy("one", "two")
+    claim, stand = base_registry.claim_bases, source_edges.stand
+    looked, recorded = threading.Event(), threading.Event()
+
+    async def _stays_open(*args: Any, reads: set[str], **kwargs: Any) -> None:  # noqa: ANN401 — the step's own arguments
+        await stand(*args, reads=reads, **kwargs)
+        if not reads and not looked.is_set():
+            looked.set()
+            await asyncio.to_thread(until_waiting_on_a_lock, two_connections, 1, unless=recorded.is_set)
+
+    with ThreadPoolExecutor(1) as beside:
+
+        def _once_the_source_was_replaced(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — the claim's own arguments
+            monkeypatch.setattr(base_registry, "claim_bases", claim)
+            lab.deregister("one")
+            replacing.append(beside.submit(lab.write, "one"))
+            assert looked.wait(20)
+            try:
+                return claim(*args, **kwargs)
+            finally:
+                recorded.set()
+
+        replacing: list[Future[None]] = []
+        monkeypatch.setattr(source_edges, "stand", _stays_open)
+        monkeypatch.setattr(base_registry, "claim_bases", _once_the_source_was_replaced)
+        lab.register("two")
+        replacing[0].result(20)
+
+    lab.lock("one")
+    assert not lab.reads("two")
+    assert lab.mend() == []
+
+
+@pytest.mark.parametrize("replaced", ["raw orders", "one"])
+def test_a_table_registered_at_a_place_that_a_record_names_is_reached_by_the_locks_the_record_calls_for(lab: _Lab, replaced: str) -> None:
+    lab.write("raw orders")
+    lab.clone("raw orders", "one")
+    lab.deregister(replaced)
+    lab.write(replaced)
+
+    lab.lock("raw orders")
+    assert not lab.reads("one")
+
+
+def test_a_plain_table_is_registered_and_another_ends_while_an_end_reads_the_edges(
+    lab: _Lab, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lab.create("orders")
+    monkeypatch.setattr(row_locks, "_LOCK_WAIT", text("SET LOCAL lock_timeout = '100ms'"))
+
+    with psycopg.connect(catalog_database.url) as ending:
+        ending.execute("SELECT pg_advisory_xact_lock_shared(hashtextextended('sjobod.source-edges', 0))")
+        lab.write("invoices")
+        lab.deregister("orders")
 
 
 @pytest.mark.parametrize("spelled", [pytest.param(lambda _: "no-uuid", id="no-uuid"), pytest.param(lambda uuid: uuid.replace("-", ""), id="without-hyphens")])
