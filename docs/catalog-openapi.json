@@ -10083,14 +10083,23 @@
       },
       "LockLiftRequest": {
         "additionalProperties": false,
-        "description": "A namespace or table to lift the lock from.",
+        "description": "A place to lift the lock from, as the lock shows it.",
         "properties": {
           "id": {
             "title": "Id",
             "type": "string"
           },
           "kind": {
-            "$ref": "#/components/schemas/LabelScope"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LabelScope"
+              },
+              {
+                "const": "location",
+                "type": "string"
+              }
+            ],
+            "title": "Kind"
           },
           "trashed": {
             "default": false,
@@ -10185,7 +10194,7 @@
         "type": "object"
       },
       "LockPlace": {
-        "description": "A namespace or table a lock lies on. On a namespace it covers everything beneath.",
+        "description": "A namespace or table a lock lies on, or files that a locked table left. On a namespace it covers everything beneath.\n\nFiles are a `location`. Nobody reads them through the catalog. Who registers them again must be a lock manager of the\nlock's project, and the lock then lies on the new table in their place.",
         "properties": {
           "changed_at": {
             "format": "date-time",
@@ -10201,7 +10210,16 @@
             "type": "string"
           },
           "kind": {
-            "$ref": "#/components/schemas/LabelScope"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LabelScope"
+              },
+              {
+                "const": "location",
+                "type": "string"
+              }
+            ],
+            "title": "Kind"
           },
           "managed_by": {
             "anyOf": [
@@ -24832,7 +24850,7 @@
     },
     "/management/v1/projects/{project_id}/locks/{name}/places": {
       "delete": {
-        "description": "Lift the lock from a namespace or a table, and answer the lock.\n\nRequires `can_lift` on the lock. Name the place by its `kind`, `id` and `trashed` as `GET` shows them. Its bucket may be\ngone. `trashed` lifts the lock from every table of that name in the trash, and without it none of them is reached.\nLifting the lock from where it does not lie changes nothing, so a request can be repeated.\n\nRefused with 400 for a namespace with `trashed`, with 403 for a place that git declares, which its identity alone lifts,\nand with 409 (code 14) while the table, or a table into or out of the namespace, is being moved. The lock then holds until\nthe move is over, and the catalog lifts it.",
+        "description": "Lift the lock from a namespace, a table or files that a locked table left, and answer the lock.\n\nRequires `can_lift` on the lock. Name the place by its `kind`, `id` and `trashed` as `GET` shows them. Its bucket may be\ngone. `trashed` lifts the lock from every table of that name in the trash, and without it none of them is reached.\nLifting the lock from where it does not lie changes nothing, so a request can be repeated. Files it is lifted from may be\nregistered again by whoever may register a table there, and the new table is then not under the lock.\n\nRefused with 400 for a namespace or files with `trashed`, with 403 for a place that git declares, which its identity alone lifts,\nand with 409 (code 14) while the table, or a table into or out of the namespace, is being moved. The lock then holds until\nthe move is over, and the catalog lifts it.",
         "operationId": "LiftLock",
         "parameters": [
           {
@@ -40317,7 +40335,7 @@
     },
     "/v1/table/{id}/register": {
       "post": {
-        "description": "Register a table that already exists in storage under a name.\n\nRequires `can_register_table` on the namespace, which a `modifier` holds, and on its warehouse, which a `registrar` or\na `modifier` of the warehouse holds, since the files may lie anywhere in its bucket. A person who holds both without a\ntime limit becomes the table's owner; otherwise the namespace's owners own it. `location` is a path relative to the\nstorage root of the namespace. The data stays where it is, and from then on belongs to this table alone. A shallow\nclone may be registered by a caller who may read and tag each table it was cloned from.\n\nSend an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with\nthe first response. The key is refused with 400 for any other request.\n\nRefused with 400 when the location is outside the storage root, inside storage the catalog reserves or part of\nanother table, one in the trash included; when it is too long for a write credential to name, in which case the error\nsays how many characters fit; or when the table there mixes data file versions, was created without stable row ids, or\nreads files from a location the catalog has not approved. It is refused with 403 when the table is a clone of one the\ncaller may not read or tag, or when a lock covers the files there, 404 when the namespace does not exist or the caller\ncannot see it (403 where the caller sees nothing above it), 406 when the table uses a Lance feature the catalog does\nnot support or the request sends `properties` or the mode `Overwrite`, and 409 when the name is taken, or (code 14)\nwhile another request is changing the table or the namespace; retry that one. It is also refused with 409 (code 14)\nwhen a chain of more than 8 shallow clones, or a ring of them, would come to stand, which a lock could not follow: end\na clone of the chain first. A refused registration leaves nothing behind. When undoing it fails, the error says so and\nthe catalog finishes later.",
+        "description": "Register a table that already exists in storage under a name.\n\nRequires `can_register_table` on the namespace, which a `modifier` holds, and on its warehouse, which a `registrar` or\na `modifier` of the warehouse holds, since the files may lie anywhere in its bucket. A person who holds both without a\ntime limit becomes the table's owner; otherwise the namespace's owners own it. `location` is a path relative to the\nstorage root of the namespace. The data stays where it is, and from then on belongs to this table alone. A shallow\nclone may be registered by a caller who may read and tag each table it was cloned from. Where a locked table left the\nfiles, a lock manager of the lock's project registers them, and the new table is locked from the start.\n\nSend an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with\nthe first response. The key is refused with 400 for any other request.\n\nRefused with 400 when the location is outside the storage root, inside storage the catalog reserves or part of\nanother table, one in the trash included; when it is too long for a write credential to name, in which case the error\nsays how many characters fit; or when the table there mixes data file versions, was created without stable row ids, or\nreads files from a location the catalog has not approved. It is refused with 403 when the table is a clone of one the\ncaller may not read or tag, or when a lock covers the files there, 404 when the namespace does not exist or the caller\ncannot see it (403 where the caller sees nothing above it), 406 when the table uses a Lance feature the catalog does\nnot support or the request sends `properties` or the mode `Overwrite`, and 409 when the name is taken, or (code 14)\nwhile another request is changing the table or the namespace; retry that one. It is also refused with 409 (code 14)\nwhen a chain of more than 8 shallow clones, or a ring of them, would come to stand, which a lock could not follow: end\na clone of the chain first. A refused registration leaves nothing behind. When undoing it fails, the error says so and\nthe catalog finishes later.",
         "operationId": "RegisterTable",
         "parameters": [
           {

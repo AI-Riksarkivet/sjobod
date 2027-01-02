@@ -128,13 +128,15 @@ class Lying(BaseModel):
 
     lock: str
     row: LockPlaceRow
-    #: The namespace's or the table's name. A table in the trash goes by its last one.
+    #: The namespace's or the table's name, or the path of the files. A table in the trash goes by its last name.
     place: str
     #: Whether it is a table in the trash.
     trashed: bool
 
     @property
-    def kind(self) -> Literal["namespace", "table"]:
+    def kind(self) -> Literal["namespace", "table", "location"]:
+        if self.row.location is not None:
+            return "location"
         return "table" if self.row.namespace is None else "namespace"
 
 
@@ -404,7 +406,9 @@ async def place(session: AsyncSession, definition: uuid.UUID, spot: Spot, *, pro
     return row_id
 
 
-async def lift(session: AsyncSession, definition: uuid.UUID, *, kind: Literal["namespace", "table"], name: str, trashed: bool, asked: Asked) -> list[uuid.UUID]:
+async def lift(
+    session: AsyncSession, definition: uuid.UUID, *, kind: Literal["namespace", "table", "location"], name: str, trashed: bool, asked: Asked
+) -> list[uuid.UUID]:
     """Want the lock gone from what `places_of` shows by this `kind`, `name` and `trashed`, and answer the rows to settle.
 
     That is one place at most, or every table of the name in the trash. Git lifts only what git placed. Call `hold_project`
@@ -433,7 +437,10 @@ async def trashed_at(session: AsyncSession, namespace: str) -> list[str]:
 
 
 def edges(row: LockPlaceRow, *, namespaces: Collection[str]) -> list[ClientTuple]:
-    """The tuples that lay the lock on its place: on its table, or on each of `namespaces`, the uuids its name leads to."""
+    """The tuples that lay the lock on its place: on its table, or on each of `namespaces`, the uuids its name leads to.
+
+    Files have none, and no name leads from them to a namespace.
+    """
     objects = map(fga_ids.namespace_object, dict.fromkeys(namespaces)) if row.table_uuid is None else [fga_ids.table_object(str(row.table_uuid))]
     return [ClientTuple(user=lock_object(row.definition), relation="lock", object=obj) for obj in objects]
 
@@ -447,7 +454,7 @@ async def _lying(session: AsyncSession, *where: ColumnElement[bool]) -> list[Lyi
         .where(*where)
     )
     lying = [
-        Lying(lock=lock, row=row, place=row.namespace or table or dropped_as or str(row.table_uuid), trashed=dropped_as is not None)
+        Lying(lock=lock, row=row, place=row.namespace or row.location or table or dropped_as or str(row.table_uuid), trashed=dropped_as is not None)
         for row, lock, table, dropped_as in found.all()
     ]
     return sorted(lying, key=lambda one: (one.lock, one.place))

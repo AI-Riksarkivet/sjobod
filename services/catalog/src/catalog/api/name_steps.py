@@ -200,7 +200,7 @@ async def _settle_a_claim(settling: _Settling, owed: table_claims.Marked) -> boo
         await ended_sources.revoke_relations(settling.client, settling.database, fga_ids.table_object(row.uuid), actor=ACTOR, origin="create")
     ended = await run_in_threadpool(table_claims.end, settling.database, owed)
     if ended:
-        await object_endings.end_what_it_keeps(settling.database, "table", uuid=row.uuid)
+        await object_endings.end_what_it_keeps(settling.database, "table", uuid=row.uuid, files_stay=True)
     return ended
 
 
@@ -354,7 +354,7 @@ async def _settle_a_deregister(settling: _Settling, owed: table_claims.Marked) -
         await ended_sources.revoke_relations(settling.client, settling.database, fga_ids.table_object(row.uuid), actor=ACTOR, origin="lifecycle_delete")
     ended = await run_in_threadpool(table_claims.end, settling.database, owed)
     if ended:
-        await object_endings.end_what_it_keeps(settling.database, "table", uuid=row.uuid)
+        await object_endings.end_what_it_keeps(settling.database, "table", uuid=row.uuid, files_stay=True)
     return ended
 
 

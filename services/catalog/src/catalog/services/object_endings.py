@@ -18,13 +18,17 @@ from lakehouse.records.base_registry import forget_base_record
 
 
 if TYPE_CHECKING:
+    from sqlmodel.ext.asyncio.session import AsyncSession
+
     from catalog.core.config import CatalogStore
     from lakehouse.database import Database
     from lakehouse.events.cloud_events import CloudEvent
 
 
-async def end_what_it_keeps(database: Database, kind: Literal["table", "namespace"], *, uuid: str) -> None:
+async def end_what_it_keeps(database: Database, kind: Literal["table", "namespace"], *, uuid: str, files_stay: bool) -> None:
     """Delete the object's rows, in a transaction of their own. The locks that hold on a table get places on its clones first.
+
+    `files_stay` is false only where a table's files are known to be gone. Otherwise its locks are kept on them.
 
     A caller that holds the table's history may keep holding it: the hold goes with the table's row.
 
@@ -34,7 +38,8 @@ async def end_what_it_keeps(database: Database, kind: Literal["table", "namespac
         ServiceUnavailableError: The catalog's database did not answer; no row was deleted.
         CommitOutcomeUnknownError: The rows' delete may have applied.
     """
-    await _end_rows(database, kind, uuid=uuid)
+    async with database.writing() as session:
+        await _end_rows(session, kind, uuid=uuid, files_stay=files_stay)
 
 
 async def end_judged_namespace(database: Database, *, uuid: str, by: str) -> bool:
@@ -73,16 +78,18 @@ async def end_trashed(
         # Before the row, which keeps the location taken. This deletes the tag a clone holds on each source table, and if
         # that fails, a clone registered at the same location would share the old tag's name.
         await run_in_threadpool(partial(forget_base_record, database, record.location, uuid=uuid, storage_options=settings.storage_options()))
-    await _end_rows(database, kind, uuid=uuid, announced=announced)
-
-
-async def _end_rows(database: Database, kind: Literal["table", "namespace"], *, uuid: str, announced: CloudEvent | None = None) -> None:
     async with database.writing() as session:
-        if kind == "table":
-            ended = await ended_sources.end_table_row(session, uuid)
-        else:
-            ended = await protections.forget_namespace(session, uuid)
-        await kept_policies.forget_policy(session, kind, uuid)
+        ended = await _end_rows(session, kind, uuid=uuid, files_stay=False)
         # Of two endings of one object only the one that deletes its row tells of it.
         if ended and announced is not None:
             await owe_event(session, announced, topic="control")
+
+
+async def _end_rows(session: AsyncSession, kind: Literal["table", "namespace"], *, uuid: str, files_stay: bool) -> bool:
+    """Delete the object's row and its policy; whether there was a row."""
+    if kind == "table":
+        ended = await ended_sources.end_table_row(session, uuid, files_stay=files_stay)
+    else:
+        ended = await protections.forget_namespace(session, uuid)
+    await kept_policies.forget_policy(session, kind, uuid)
+    return ended

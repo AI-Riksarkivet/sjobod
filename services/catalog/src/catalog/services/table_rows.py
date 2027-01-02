@@ -462,6 +462,7 @@ async def hand_over(session: AsyncSession, *, table_uuid: str, step: str, by: st
 async def end(session: AsyncSession, *, table_uuid: str, step: str, by: str) -> bool:
     """Delete the table's row and its claims, if the request `by` still owes `step` on it; whether it did.
 
-    The locks that hold on the table get places on the clones that read it first.
+    The locks that hold on the table get places on the clones that read it first, and on the files it leaves. A `create` that is
+    undone leaves none.
     """
-    return await ended_sources.end_table_row(session, table_uuid, owed=_owed(table_uuid, step=step, by=by))
+    return await ended_sources.end_table_row(session, table_uuid, files_stay=step != "create", owed=_owed(table_uuid, step=step, by=by))

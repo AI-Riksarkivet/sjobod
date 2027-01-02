@@ -266,7 +266,7 @@ async def forget_trashed(settings: CatalogStore, database: Database, entry: Tras
     if (location := entry.location) and not ends_its_bytes:
         # The tags a clone holds on its sources go before its row, as in `detach_table`.
         await run_in_threadpool(partial(base_registry.release_clone_sources, database, location, uuid=uuid, storage_options=so))
-        await object_endings.end_what_it_keeps(database, entry.kind, uuid=uuid)
+        await object_endings.end_what_it_keeps(database, entry.kind, uuid=uuid, files_stay=True)
         return 0
     deleted = Deleted()
     if location:

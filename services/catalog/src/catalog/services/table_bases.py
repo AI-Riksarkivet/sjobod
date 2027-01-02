@@ -37,7 +37,7 @@ from catalog.core.identifiers import MAX_S3_KEY_BYTES, is_spelled_as_a_uuid
 from catalog.core.namespace import RegisteredDataset, registered_dataset_facts
 from catalog.core.store_refusal import store_refusal
 from catalog.core.vending import IAM_POLICY_SYNTAX, CredentialVendor
-from catalog.services import clone_ending_records, provenance, source_edges
+from catalog.services import clone_ending_records, locked_locations, provenance, source_edges
 from catalog.services import table_rows as catalog_rows
 from lakehouse.database import Database
 from lakehouse.governed import fga_ids
@@ -750,7 +750,12 @@ def release_admitted(admitted: Admitted, *, clone_location: str, so: StorageOpti
     if admitted.claim is not None:
         claim = admitted.claim
         _attempt(lambda: base_registry.release_claim(context.database, claim))
-    _attempt(lambda: context.database.write_blocking(partial(catalog_rows.remove_directories, table_uuid=admitted.uuid, directories=admitted.directories)))
+
+    async def _give_back(session: AsyncSession) -> None:
+        await locked_locations.remember_directories(session, admitted.uuid, admitted.directories)
+        await catalog_rows.remove_directories(session, table_uuid=admitted.uuid, directories=admitted.directories)
+
+    _attempt(lambda: context.database.write_blocking(_give_back))
     for source in admitted.tagged:
         _attempt(lambda source=source: clone_sources.release(source, clone_location=clone_location, storage_options=so))
     if failures:
@@ -763,12 +768,21 @@ def claim_registered_directories(context: RegistrationContext, entries: Sequence
 
     Raises:
         InvalidInputError: Another table, a trashed one included, holds a location that equals, contains or lies in one of
-            them. The registered table could otherwise read that table's files.
+            them, or a lock that does not lie on the table itself covers one. The table could otherwise read those files.
         ServiceUnavailableError: The catalog's database did not answer.
     """
     directories = [entry.path for entry in entries if entry.role is base_registry.BaseRole.DATA]
+    if not directories:
+        return []
+
+    async def _claim(session: AsyncSession) -> None:
+        await locked_locations.hold_directories(session, directories)
+        await catalog_rows.add_directories(session, table_uuid=table_uuid, directories=directories)
+        # Read only after the claim, which waits for a table that held one of them and may have left its locks there.
+        await locked_locations.take_up_directories(session, table_uuid, directories)
+
     try:
-        context.database.write_blocking(partial(catalog_rows.add_directories, table_uuid=table_uuid, directories=directories))
+        context.database.write_blocking(_claim)
     except catalog_rows.LocationHeldError as held:
         log.warning("register_refused_held_data_directory", extra={"table": context.holder, "directory": held.path, "holder": held.holder})
         raise InvalidInputError(

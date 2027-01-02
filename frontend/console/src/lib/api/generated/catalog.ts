@@ -2072,13 +2072,14 @@ export interface paths {
         post?: never;
         /**
          * Lift Lock
-         * @description Lift the lock from a namespace or a table, and answer the lock.
+         * @description Lift the lock from a namespace, a table or files that a locked table left, and answer the lock.
          *
          *     Requires `can_lift` on the lock. Name the place by its `kind`, `id` and `trashed` as `GET` shows them. Its bucket may be
          *     gone. `trashed` lifts the lock from every table of that name in the trash, and without it none of them is reached.
-         *     Lifting the lock from where it does not lie changes nothing, so a request can be repeated.
+         *     Lifting the lock from where it does not lie changes nothing, so a request can be repeated. Files it is lifted from may be
+         *     registered again by whoever may register a table there, and the new table is then not under the lock.
          *
-         *     Refused with 400 for a namespace with `trashed`, with 403 for a place that git declares, which its identity alone lifts,
+         *     Refused with 400 for a namespace or files with `trashed`, with 403 for a place that git declares, which its identity alone lifts,
          *     and with 409 (code 14) while the table, or a table into or out of the namespace, is being moved. The lock then holds until
          *     the move is over, and the catalog lifts it.
          */
@@ -5002,7 +5003,8 @@ export interface paths {
          *     a `modifier` of the warehouse holds, since the files may lie anywhere in its bucket. A person who holds both without a
          *     time limit becomes the table's owner; otherwise the namespace's owners own it. `location` is a path relative to the
          *     storage root of the namespace. The data stays where it is, and from then on belongs to this table alone. A shallow
-         *     clone may be registered by a caller who may read and tag each table it was cloned from.
+         *     clone may be registered by a caller who may read and tag each table it was cloned from. Where a locked table left the
+         *     files, a lock manager of the lock's project registers them, and the new table is locked from the start.
          *
          *     Send an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with
          *     the first response. The key is refused with 400 for any other request.
@@ -9766,12 +9768,13 @@ export interface components {
         };
         /**
          * LockLiftRequest
-         * @description A namespace or table to lift the lock from.
+         * @description A place to lift the lock from, as the lock shows it.
          */
         LockLiftRequest: {
             /** Id */
             id: string;
-            kind: components["schemas"]["LabelScope"];
+            /** Kind */
+            kind: components["schemas"]["LabelScope"] | "location";
             /**
              * Trashed
              * @default false
@@ -9819,7 +9822,10 @@ export interface components {
         };
         /**
          * LockPlace
-         * @description A namespace or table a lock lies on. On a namespace it covers everything beneath.
+         * @description A namespace or table a lock lies on, or files that a locked table left. On a namespace it covers everything beneath.
+         *
+         *     Files are a `location`. Nobody reads them through the catalog. Who registers them again must be a lock manager of the
+         *     lock's project, and the lock then lies on the new table in their place.
          */
         LockPlace: {
             /**
@@ -9831,7 +9837,8 @@ export interface components {
             changed_by: string;
             /** Id */
             id: string;
-            kind: components["schemas"]["LabelScope"];
+            /** Kind */
+            kind: components["schemas"]["LabelScope"] | "location";
             /** Managed By */
             managed_by?: "git" | null;
             /**

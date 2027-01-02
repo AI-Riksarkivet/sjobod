@@ -2453,7 +2453,7 @@
           "type": "string"
         },
         "audit.place": {
-          "description": "The namespace or table the lock was placed on or lifted from.",
+          "description": "The namespace or table the lock was placed on or lifted from, or the path of files it was lifted from.",
           "type": "string"
         },
         "audit.role": {

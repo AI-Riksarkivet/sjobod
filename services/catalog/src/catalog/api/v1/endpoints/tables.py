@@ -490,7 +490,7 @@ async def deregister_table(
                 branch=branch,
             )
         response = await retirement.detach(ns, context.settings, database, table=table, segments=segments, force=force)
-        await object_endings.end_what_it_keeps(database, "table", uuid=table_uuid)
+        await object_endings.end_what_it_keeps(database, "table", uuid=table_uuid, files_stay=True)
         # Sent before the revoke, so that a revoke that fails leaves the detach announced.
         await filing.send(detached)
         await object_grants.revoke_ownership(context, database, obj=fga_ids.table_object(table_uuid))

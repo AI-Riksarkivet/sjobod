@@ -354,7 +354,7 @@ type HolderState = Literal["adding", "held", "removing"]
 
 
 class LockPlaceRow(SQLModel, table=True):
-    """One namespace or table a lock lies on. A namespace is kept by its name, a table by its uuid."""
+    """One place a lock lies: a namespace by its name, a table by its uuid, or the files a locked table left, by their path."""
 
     __tablename__ = "lock_places"
     __table_args__ = (
@@ -363,6 +363,8 @@ class LockPlaceRow(SQLModel, table=True):
         ForeignKeyConstraint(["warehouse"], [f"{SCHEMA}.warehouses.id"], name="lock_places_warehouse"),
         UniqueConstraint("definition", "namespace", name="lock_places_namespace_once"),
         UniqueConstraint("definition", "table_uuid", name="lock_places_table_once"),
+        # The location first, so that its index also serves a registration, which asks by location alone.
+        UniqueConstraint("location", "definition", name="lock_places_location_once"),
         Index("lock_places_by_warehouse", "warehouse"),
         Index("lock_places_by_table", "table_uuid", postgresql_where=text("table_uuid IS NOT NULL")),
         Index("lock_places_unsettled", "changed_at", postgresql_where=text("state <> 'locked'")),
@@ -379,6 +381,8 @@ class LockPlaceRow(SQLModel, table=True):
     table_uuid: uuid.UUID | None = Field(
         default=None, sa_column=Column(Uuid, ForeignKey(_GOVERNED_OBJECT, name="lock_places_table", ondelete="CASCADE"), nullable=True)
     )
+    #: A table's location or data directory, as its row claimed it. OpenFGA holds no edge for it.
+    location: str | None = Field(default=None, sa_column=Column(Text(collation="C"), nullable=True))
     state: PlaceState = Field(sa_column=Column(Text, nullable=False))
     #: The principal who asked for the change last.
     changed_by: str = Field(sa_column=Column(Text, nullable=False))

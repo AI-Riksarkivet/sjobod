@@ -306,21 +306,22 @@ async def lift_lock(
     resolver: ResolverDep,
     control: ControlEmitterDep,
 ) -> Lock:
-    """Lift the lock from a namespace or a table, and answer the lock.
+    """Lift the lock from a namespace, a table or files that a locked table left, and answer the lock.
 
     Requires `can_lift` on the lock. Name the place by its `kind`, `id` and `trashed` as `GET` shows them. Its bucket may be
     gone. `trashed` lifts the lock from every table of that name in the trash, and without it none of them is reached.
-    Lifting the lock from where it does not lie changes nothing, so a request can be repeated.
+    Lifting the lock from where it does not lie changes nothing, so a request can be repeated. Files it is lifted from may be
+    registered again by whoever may register a table there, and the new table is then not under the lock.
 
-    Refused with 400 for a namespace with `trashed`, with 403 for a place that git declares, which its identity alone lifts,
+    Refused with 400 for a namespace or files with `trashed`, with 403 for a place that git declares, which its identity alone lifts,
     and with 409 (code 14) while the table, or a table into or out of the namespace, is being moved. The lock then holds until
     the move is over, and the catalog lifts it.
     """
     lock = await _opened(context, database, project=project_id, name=name, verb="can_lift")
     settling = settling_of(context, database, control)
-    if body.trashed and body.kind == "namespace":
-        raise InvalidInputError("a lock lies on a namespace by its name, in the trash or not: leave 'trashed' out")
-    name_shown = fga_ids.canonical_object_id(parse_identifier(body.id))
+    if body.trashed and body.kind != "table":
+        raise InvalidInputError(f"only a table is lifted from in the trash: leave 'trashed' out for a {body.kind}")
+    name_shown = body.id if body.kind == "location" else fga_ids.canonical_object_id(parse_identifier(body.id))
     async with changing(context, database, project=project_id, obj=lock.obj) as session:
         lifted = await locks.lift(session, lock.definition, kind=body.kind, name=name_shown, trashed=body.trashed, asked=lock.asked)
     for row_id in lifted:

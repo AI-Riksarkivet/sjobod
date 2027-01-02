@@ -447,7 +447,9 @@ class LockChange(AuditRecord):
     ]
     project: Annotated[str, Field(description="The project the lock belongs to.")]
     lock: Annotated[str | None, Field(description="The lock's name. Absent for a manager, who manages every lock of the project.")] = None
-    place: Annotated[str | None, Field(description="The namespace or table the lock was placed on or lifted from.")] = None
+    place: Annotated[
+        str | None, Field(description="The namespace or table the lock was placed on or lifted from, or the path of files it was lifted from.")
+    ] = None
     role: Annotated[Literal["manager", "cleared", "upkeep"] | None, Field(description="What the holder is.")] = None
     grantee: Grantee | None = None
     ends_at: Annotated[str | None, Field(description="When the lock stops letting them in, as ISO 8601. Absent where that has no end.")] = None

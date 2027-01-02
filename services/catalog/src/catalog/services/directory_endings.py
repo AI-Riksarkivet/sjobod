@@ -9,7 +9,7 @@ from functools import partial
 
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from catalog.services import table_rows
+from catalog.services import locked_locations, table_rows
 from lakehouse.database import Database
 from lakehouse.records import base_registry, data_directories
 from lakehouse.records.base_registry import RecordedBase
@@ -45,6 +45,7 @@ async def decide(session: AsyncSession, location: str, *, table_uuid: str) -> li
     left = [each for each in named if claimed_path(each.path) not in held or await base_registry.needed_elsewhere(session, each.path, location=location)]
     if left:
         paths = [each.path for each in left]
+        await locked_locations.remember_directories(session, table_uuid, paths)
         await table_rows.remove_directories(session, table_uuid, paths)
         await base_registry.strike(session, record.location, left)
         log.warning("data_directory_left_to_its_holder", extra={"location": location, "uuid": table_uuid, "directories": paths})

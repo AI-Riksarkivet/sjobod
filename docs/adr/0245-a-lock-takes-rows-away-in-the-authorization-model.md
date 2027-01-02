@@ -91,7 +91,7 @@ A row marked done asks the third column's relation. For the others, the second c
 | A rename into another namespace | Done | `can_move_under_same_locks`, and `can_move` too where the places show that a lock is left behind |
 | The two listings that answer table names alone (`GET /v1/table`, a namespace's `table/list`) | Done | `can_see_name`, in place of `can_get_metadata` and as often. `include_declared=false`, which tells whether a table was ever written, and a request under a permit ask `can_get_metadata` still, and so does the table search, which answers uuids, protection and labels. Every other door refuses a lock manager a listed table as it refuses an absent one |
 | Deleting a warehouse or a project that holds a locked place | Nobody's right to release it. Both are refused with 409, to a lock manager too: a warehouse while a lock lies in it, a project while a lock of its own lies anywhere | `can_release_place` on it, beside what it asks today |
-| Registering files at a location remembered as locked | No right of its own. Files that the warehouse's index names as a table beneath a lock, and that no table's row holds, are refused with 403 to everybody | `can_register_at_place` on the project, beside what it asks today |
+| Registering files at a location remembered as locked | Done | `can_register_at_place` on the project of each such lock, beside what it asks without one |
 
 Drop, undrop, `branches/restore` and `maintenance/preview` keep `can_drop` and stay open. Moving a table into a locked
 namespace asks a clearance there (`can_accept_moved_table`). The places are judged in the transaction that records the move
@@ -126,11 +126,23 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
     a stop after any step leaves no clone open, and the timer settles the places. A table's row is deleted in one function,
     `ended_sources.end_table_row`, and its relations in one, `ended_sources.revoke_relations`, so that no way of ending a table
     leaves this out.
-    Nothing is kept for the source. Such a place is listed at the lock's door and lifted there, and ends with the clone. A lift from
+    Such a place is listed at the lock's door and lifted there, and ends with the clone. A lift from
     the source afterwards does not lift it, which can only refuse too much.
   - **A place may so lie in another project than its lock.** It is the lock's: the managers of the lock's project see it and lift
     it, and `labels/describe` names that project. The lock's project is not deleted while one of its locks lies anywhere (409).
-  - **Not built yet:** a clone that is registered after its source has ended follows none of the source's locks.
+  - **The locks on the ended source stay on its files.** An end that may leave the files writes each lock that held on the table, its
+    own and those above it, as a place at its location and at each of its data directories, in the transaction that deletes its row.
+    No place is written where the files are known to be gone: a create that is undone, and the end of a table whose files were
+    purged. OpenFGA holds no edge for such a place. `GET` shows it as a `location`, a manager lifts it like any other, and it keeps
+    the definition, the warehouse and the project from being deleted.
+  - **Registering never opens files; a lift does.** A register at such a location, at one that contains it or at one within it asks
+    `can_register_at_place` on the project of each lock there, whoever calls, and its refusal names neither the lock nor the table.
+    The new table gets the locks as places of its own in the transaction that writes its row, before anybody holds anything on it,
+    and the places it covers go in the same transaction. One that contains the new table's location stays, since it covers other
+    files too. A table that names such a data directory is refused unless each lock there lies on the table itself.
+  - **A clone whose source has ended is registered by nobody** until the source is registered again, because the catalog asks for
+    the right to read each source and the ended one has none to ask about. The source then has its locks back, and the clone
+    follows them.
   - A registration writes the clone's `source` edges in the transaction that writes its row, before anybody holds anything on the
     table, and again in the one that writes its base record, since a source can end between the two. So a lacking edge is one that
     somebody took away, and the repair that writes it raises `relation_changed`.

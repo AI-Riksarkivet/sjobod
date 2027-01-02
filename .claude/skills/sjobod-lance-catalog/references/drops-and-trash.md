@@ -84,7 +84,7 @@ A namespace's drop waits while everything standing in it is owed a drop of its o
 `namespace_undropped`, where an object no drop marked stands in it; what that cascade had detached stays in the trash,
 each restored by its own undrop. A step that cannot settle moves behind the others (`trashing.keep_owed`). A drop that
 would detach a table without a uuid from beneath a lock stays owed until the lock is lifted, counts as no failure, and the
-trash listing answers why in `waiting` (`trashing.wait_for_a_lock`, ADR 0245). A
+trash listing answers why in `waiting` (`trashing.keep_owed_until_unlocked`, ADR 0245). A
 namespace's undrop restores the rows of its own cascade, by root and drop id (`trash.of_cascade`), never an earlier
 cascade's leftovers under the same root.
 

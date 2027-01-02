@@ -800,7 +800,7 @@ class GhostEnding:
                     self.deferred.add(obj)
                 return
             if kind == "table":
-                await object_endings.end_what_it_keeps(self._database, "table", uuid=uuid)
+                await object_endings.end_what_it_keeps(self._database, "table", uuid=uuid, files_stay=True)
             actor = caller_subject(self._context.token)
             removed = await ended_sources.revoke_relations(client, self._database, node, actor=actor, origin="drift_repair", ending=above)
             self.revoked[node] = len(removed) + ((cut or 0) if node == obj else 0)
@@ -911,7 +911,7 @@ async def end_removed_subtree(
         kind, _, uuid = obj.partition(":")
         match kind:
             case "table" | "namespace":
-                await object_endings.end_what_it_keeps(database, kind, uuid=uuid)
+                await object_endings.end_what_it_keeps(database, kind, uuid=uuid, files_stay=True)
             case _:
                 # The model also admits a view, for which the catalog keeps no records.
                 pass

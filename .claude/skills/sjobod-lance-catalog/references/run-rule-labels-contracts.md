@@ -181,12 +181,20 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
   `clone_chain_too_long_for_locks` is a warning only where a project of the chain has a lock. Pinned by
   `services/catalog/tests/test_a_clone_follows_the_locks_of_what_it_reads.py`.
 - **The locks of a table that ends go to its clones** (`catalog.services.ended_sources`). `hand_on` writes a `locking` place on each
-  clone that reads the table directly, for every lock on it or above it that is not being lifted. `table_rows.end` calls it before it
-  deletes the row, whose own places go with it, `object_endings.end_lost_table` for a table whose row is lost to the census, and
+  clone that reads the table directly, for every lock on it or above it that is not being lifted. `end_table_row`, the
+  only way a table's row is deleted, calls it before the delete, which takes the table's own places along, and
   `revoke_relations` where the row still stands, as after a release from the trash. `revoke_relations` then writes the edges of those
   places (`_lay`) and only after them deletes the table's relations. The timer settles the rows, with no actor in the event. A clone
   being registered is found by the `reads` that its row's step carries (`source_edges.name_what_it_reads`), since it has no record
   yet. `locks.place` holds the table's row, so that no place is written on a table after its locks were handed on.
+- **The locks of a table that ends stay on its files** (`catalog.services.locked_locations`). `remember` writes a place with a `location`, a
+  path as `claimed_path` spells it and no edge, for every lock on the table or above it that is not being lifted: at its location and at
+  each data directory. `ended_sources.end_table_row` calls it after `hand_on`, where its caller says `files_stay`: false for a `create`
+  that is undone, a destroyed table whose location is empty, and a table whose files the purge deleted.
+  `remember_directories` does it for directories a table gives back. `registering.claim_the_location` calls `take_up` after the claim, so an
+  ending of the last holder has committed and its places are seen: it raises `LocationLockedError` with the projects nobody asked about,
+  the door asks `can_register_at_place` on each and claims again. `take_up` then lays the locks on the new table and deletes the places it
+  covers. A place that is `unlocking` refuses, 409.
 - **A place lies where the table is, and belongs to its lock.** So a lock can lie in another project than its own, and what asks in
   which projects locks lie goes by the warehouses of the places (`source_edges.projects_with_a_lock`). A project is not deleted while a
   lock of its own lies anywhere (`locks.names_of_project_lying`, 409 code 3). The repair keeps a `lock` edge on a table that

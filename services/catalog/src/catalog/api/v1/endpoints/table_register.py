@@ -39,6 +39,7 @@ from catalog.core.identifiers import parse_identifier, reconcile_body_id
 from catalog.core.lineage_emit import REGISTER_TABLE
 from catalog.services import locks, table_bases, table_claims
 from catalog.services.announcement_intents import Announcement, NameResolves
+from catalog.services.locked_locations import LocationLockedError
 from catalog.services.tables import registering
 from lakehouse.governed import fga_ids
 from lakehouse.governed.door_caller import caller_subject
@@ -76,7 +77,8 @@ async def register_table(
     a `modifier` of the warehouse holds, since the files may lie anywhere in its bucket. A person who holds both without a
     time limit becomes the table's owner; otherwise the namespace's owners own it. `location` is a path relative to the
     storage root of the namespace. The data stays where it is, and from then on belongs to this table alone. A shallow
-    clone may be registered by a caller who may read and tag each table it was cloned from.
+    clone may be registered by a caller who may read and tag each table it was cloned from. Where a locked table left the
+    files, a lock manager of the lock's project registers them, and the new table is locked from the start.
 
     Send an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with
     the first response. The key is refused with 400 for any other request.
@@ -138,7 +140,7 @@ async def register_table(
     await _refuse_files_beneath_a_lock(registration)
     asked = await _require_clone_sources(context, location=registration.location, so=so, registration_context=registration_context)
     await converge.intend([NameResolves(segments=segments, uuid=registration.table_uuid)], RegisterTableResponse(location=body.location))
-    owed = await registering.claim_the_location(registration, reads=asked)
+    owed = await _claim_under_the_locks_there(registration, context, reads=asked)
     response = await _register_or_take_back(registration, body, owed, context=context, resolver=resolver)
     location = await _registered_or_detached(registration, owed, context=context)
     await _require_parent_or_deregister(registration, owed, context, resolver=resolver)
@@ -177,7 +179,31 @@ async def _refuse_files_beneath_a_lock(registration: registering.Registration) -
         for name in recorded:
             if await locks.lying_on(session, parse_identifier(name)[:-1]):
                 log.warning("register_refused_files_beneath_a_lock", extra={"table": registration.id, "holder": name})
-                raise PermissionDeniedError(f"a lock covers the files at register location {registration.relative!r}; a lock manager lifts the lock first")
+                raise _a_lock_covers(registration)
+
+
+def _a_lock_covers(registration: registering.Registration) -> PermissionDeniedError:
+    return PermissionDeniedError(f"a lock covers the files at register location {registration.relative!r}; a lock manager lifts the lock first")
+
+
+async def _claim_under_the_locks_there(registration: registering.Registration, context: AuthzContext, *, reads: set[str]) -> table_claims.Marked:
+    """Claim the location. Where a locked table left the files there, only a lock manager of each such lock's project may.
+
+    Raises:
+        PermissionDeniedError: The caller manages no locks in a project with a lock on the files. The answer names neither.
+        ConcurrentModificationError: Another lock came to lie there meanwhile, or the claim met another request.
+    """
+    try:
+        return await registering.claim_the_location(registration, reads=reads)
+    except LocationLockedError as locked:
+        projects = locked.projects
+    try:
+        for project in sorted(projects):
+            await door_gates.require_relation(context, relation="can_register_at_place", obj=fga_ids.project_object(project))
+    except PermissionDeniedError:
+        log.warning("register_refused_files_beneath_a_lock", extra={"table": registration.id, "projects": sorted(projects)})
+        raise _a_lock_covers(registration) from None
+    return await registering.claim_the_location(registration, reads=reads, asked=projects)
 
 
 async def _refuse_a_held_location(registration: registering.Registration, held: TableRow) -> NoReturn:

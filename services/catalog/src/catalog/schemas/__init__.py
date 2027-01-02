@@ -1008,10 +1008,14 @@ class ClearedHolder(LockHolder):
 
 
 class LockPlace(BaseModel):
-    """A namespace or table a lock lies on. On a namespace it covers everything beneath."""
+    """A namespace or table a lock lies on, or files that a locked table left. On a namespace it covers everything beneath.
 
-    kind: LabelScope
-    #: The name. A table in the trash goes by its last one.
+    Files are a `location`. Nobody reads them through the catalog. Who registers them again must be a lock manager of the
+    lock's project, and the lock then lies on the new table in their place.
+    """
+
+    kind: LabelScope | Literal["location"]
+    #: The name, or the path of the files, its bucket first. A table in the trash goes by its last name.
     id: str
     #: Whether it is a table in the trash. Another table may have the same name.
     trashed: bool
@@ -1041,9 +1045,12 @@ class LockPlaceRequest(RequestBody):
     id: str
 
 
-class LockLiftRequest(LockPlaceRequest):
-    """A namespace or table to lift the lock from."""
+class LockLiftRequest(RequestBody):
+    """A place to lift the lock from, as the lock shows it."""
 
+    kind: LabelScope | Literal["location"]
+    #: The name, or for a `location` the path, exactly as the lock shows it.
+    id: str
     #: Whether to lift it from every table of that name in the trash. Left out, no table in the trash is reached.
     trashed: bool = False
 

@@ -24,14 +24,15 @@ import pytest
 from announcement_filings import age_filings
 from fastapi.concurrency import run_in_threadpool
 from lance_namespace import ConcurrentModificationError, LanceNamespaceError
+from openfga_sdk import OpenFgaClient
 from sqlalchemy import text
 
-from catalog.api import events_relay, lock_repair, owed_steps
+from catalog.api import events_relay, lock_repair, lock_steps, owed_steps
 from catalog.api.authz import object_grants
 from catalog.api.dependencies import app_wire
 from catalog.api.ticks import Tick
 from catalog.core.config import get_settings
-from catalog.services import ended_sources, locks, row_locks, source_edges, table_rows
+from catalog.services import ended_sources, locks, object_endings, row_locks, source_edges, table_rows
 from catalog.services.request_lease import LEASE
 from catalog.services.tables import registering, retirement
 from lakehouse.database import Database
@@ -100,11 +101,15 @@ class _Lab:
 
     def write(self, name: str) -> None:
         """Write a table that reads no other at the location `name`, and register it there."""
-        self._clear(name)
-        rows = pa.table({"id": pa.array([7], pa.int64())})
-        target = f"{self.home.root_uri}/{name}"
-        lance.write_dataset(rows, target, storage_options=self._store, data_storage_version="2.2", enable_stable_row_ids=True)
+        self.files(name)
         self.register(name)
+
+    def files(self, location: str, *, bases: list[lance.DatasetBasePath] | None = None) -> None:
+        """Write a table's files at `location`, and register nothing."""
+        self._clear(location)
+        rows = pa.table({"id": pa.array([7], pa.int64())})
+        target = f"{self.home.root_uri}/{location}"
+        lance.write_dataset(rows, target, storage_options=self._store, data_storage_version="2.2", enable_stable_row_ids=True, initial_bases=bases)
 
     def register(self, name: str) -> None:
         self.catalog.ok(f"/v1/table/{self.path(name)}/register", "root", json={"location": name})
@@ -438,9 +443,10 @@ def test_the_locks_of_a_table_that_ended_hold_for_its_clones_until_they_are_lift
     lab.finish_what_was_stopped(catalog_database)
     at_the_clone = {"kind": "table", "id": f"{clone_in}$one"}
     places = lab.send("maud", "GET", f"{LOCKS}/locks/pii", {}).json()["places"]
-    # A released table keeps its row, and its own place with it, until its bytes are purged.
+    # A released table keeps its row, and its own place with it, until its bytes are purged. A deregistered one leaves its files.
     at_the_source = {RAW, f"{RAW}$orders"}
-    assert [(one["kind"], one["id"], one["state"]) for one in places if one["id"] not in at_the_source] == [("table", at_the_clone["id"], "locked")]
+    beyond = [one for one in places if one["id"] not in at_the_source and one["kind"] != "location"]
+    assert [(one["kind"], one["id"], one["state"]) for one in beyond] == [("table", at_the_clone["id"], "locked")]
     [shown] = lab.send("root", "POST", f"/management/v1/table/{clone_in}$one/labels/describe", {}).json()["locks"]
     assert (shown["name"], shown["project"], shown["lies"]) == ("pii", "acme", "own")
     assert lab.mend() == []
@@ -691,6 +697,8 @@ def test_a_clone_keeps_the_lock_of_a_table_that_ends_before_its_record_is_writte
 def test_a_project_whose_lock_lies_on_a_clone_in_another_one_is_kept(lab: _Lab, catalog_database: PostgresDatabase) -> None:
     _raw_orders_cloned(lab, OTHER, {"kind": "table", "id": f"{RAW}$orders"})
     assert _ENDS["deregistered"](lab, catalog_database)().status_code == 200
+    [files] = [where for kind, where in _lying(lab) if kind == "location"]
+    assert lab.send("maud", "DELETE", f"{LOCKS}/locks/pii/places", {"kind": "location", "id": files}).status_code == 200
     for namespace in (RAW, LAB):
         lab.catalog.ok(f"/v1/namespace/{namespace}/drop", "root", json={})
     gone = lab.send("root", "DELETE", "/management/v1/warehouses/wh-acme?cascade=true&purge_bucket=true", {})
@@ -907,3 +915,163 @@ def test_a_chain_of_clones_that_a_lock_could_not_follow_is_neither_made_nor_lock
     lab.deregister(last)
     lab.lock("t1")
     assert not lab.reads(far)
+
+
+_SHELVED, _AGAIN = f"{RAW}$orders", f"{LAB}$again"
+
+
+def _manages(lab: _Lab, who: str, *, let: bool) -> None:
+    answer = lab.send("root", "PUT" if let else "DELETE", f"{LOCKS}/lock-managers", {"principal": f"dex~{who}"})
+    assert answer.status_code == 200, answer.text
+
+
+def _registered(lab: _Lab, location: str, *, table: str = _AGAIN) -> Any:  # noqa: ANN401 — an httpx Response
+    return lab.send("root", "POST", f"/v1/table/{table}/register", {"location": location})
+
+
+def _lying(lab: _Lab) -> list[tuple[str, str]]:
+    return [(one["kind"], one["id"]) for one in lab.send("maud", "GET", f"{LOCKS}/locks/pii", {}).json()["places"]]
+
+
+def _shelved(lab: _Lab, place: dict[str, str]) -> None:
+    """The files of `orders` at `shelf/orders`, registered in `RAW` with the lock at `place`. `root` may end the table."""
+    lab.catalog.ok(f"/v1/namespace/{RAW}/create", "root", json={})
+    lab.files("shelf/orders")
+    assert _registered(lab, "shelf/orders", table=_SHELVED).status_code == 200
+    assert lab.send("maud", "PUT", f"{LOCKS}/locks/pii/places", place).status_code == 200
+    _manages(lab, "root", let=True)
+
+
+def _taken_off(lab: _Lab) -> None:
+    lab.catalog.ok(f"/v1/table/{_SHELVED}/deregister", "root", json={})
+
+
+def _stopped_while_taken_off(lab: _Lab, database: PostgresDatabase) -> None:
+    _killed_after(retirement, "_deregister", lambda: lab.send("root", "POST", f"/v1/table/{_SHELVED}/deregister", {}))
+    lab.finish_what_was_stopped(database)
+
+
+def _registered_by_halves(lab: _Lab, database: PostgresDatabase) -> None:
+    _taken_off(lab)
+    _killed_after(registering, "claim_the_location", lambda: _registered(lab, "shelf/orders"))
+    lab.finish_what_was_stopped(database)
+
+
+def _dropped_with_its_namespace(lab: _Lab, _: PostgresDatabase) -> None:
+    """The deregister that took its name away stopped, and a drop of the namespace ends what is left of it."""
+    _killed_after(retirement, "_deregister", lambda: lab.send("root", "POST", f"/v1/table/{_SHELVED}/deregister", {}))
+    lab.catalog.ok(f"/v1/namespace/{RAW}/drop", "root", json={})
+
+
+def _found_gone(lab: _Lab, _: PostgresDatabase) -> None:
+    """End the table as the grant census does, its rows first and its relations after them."""
+    uuid = lab.catalog.uuid("table", _SHELVED, "root")
+
+    async def _ends() -> None:
+        request = Tick(app_of(lab.catalog.client), get_settings()).request
+        database = app_wire(request, "database", Database)
+        await object_endings.end_what_it_keeps(database, "table", uuid=uuid, files_stay=True)
+        await ended_sources.revoke_relations(app_wire(request, "fga", OpenFgaClient), database, f"table:{uuid}", actor="census", origin="drift_repair")
+
+    assert lab.catalog.client.portal is not None
+    lab.catalog.client.portal.call(_ends)
+
+
+_ITSELF, _ABOVE = {"kind": "table", "id": _SHELVED}, {"kind": "namespace", "id": RAW}
+
+
+@pytest.mark.parametrize(
+    ("place", "end", "location"),
+    [
+        pytest.param(_ITSELF, lambda lab, _: _taken_off(lab), "shelf/orders", id="a-lock-of-its-own"),
+        pytest.param(_ABOVE, lambda lab, _: _taken_off(lab), "shelf/orders", id="a-lock-above-it"),
+        pytest.param(_ITSELF, lambda lab, _: _taken_off(lab), "shelf", id="at-what-contains-it"),
+        pytest.param(_ITSELF, lambda lab, _: _taken_off(lab), "shelf/orders/data", id="inside-it"),
+        pytest.param(_ITSELF, _stopped_while_taken_off, "shelf/orders", id="the-timer-ended-it"),
+        pytest.param(_ITSELF, _dropped_with_its_namespace, "shelf/orders", id="its-namespace-was-dropped"),
+        pytest.param(_ITSELF, _registered_by_halves, "shelf/orders", id="a-registration-was-undone"),
+        pytest.param(_ITSELF, _found_gone, "shelf/orders", id="the-census-ended-it"),
+    ],
+)
+def test_the_files_of_a_locked_table_that_ended_are_registered_by_its_lock_manager_alone_and_stay_locked(
+    lab: _Lab, catalog_database: PostgresDatabase, place: dict[str, str], end: Callable[[_Lab, PostgresDatabase], None], location: str
+) -> None:
+    _shelved(lab, place)
+    end(lab, catalog_database)
+
+    _manages(lab, "root", let=False)
+    refused = _registered(lab, location)
+    assert (refused.status_code, refused.json().get("code")) == (403, 15), refused.text
+    assert refused.json()["detail"] == f"a lock covers the files at register location {location!r}; a lock manager lifts the lock first"
+    [files] = [where for kind, where in _lying(lab) if kind == "location"]
+    assert files.endswith("/shelf/orders")
+
+    _manages(lab, "root", let=True)
+    assert _registered(lab, location).status_code == 200
+    assert lab.send("rita", "POST", f"/v1/table/{_AGAIN}/count_rows", {}).status_code == 403
+    assert (("location", files) in _lying(lab)) == location.endswith("/data")
+    assert ("table", _AGAIN) in _lying(lab)
+    assert lab.mend() == []
+
+
+def test_a_clone_of_a_locked_table_that_ended_is_registered_only_once_its_source_is_back_and_locked(lab: _Lab) -> None:
+    lab.write("orders")
+    lab.copy("orders", "one")
+    lab.lock("orders")
+    _manages(lab, "root", let=True)
+    lab.deregister("orders")
+
+    refused = lab.send("root", "POST", f"/v1/table/{LAB}$one/register", {"location": "one"})
+    assert refused.status_code == 403, refused.text
+
+    lab.register("orders")
+    cleared = lab.send("maud", "PUT", f"{LOCKS}/locks/pii/holders", {"role": "cleared", "principal": "dex~root"})
+    assert cleared.status_code == 200, "who may then clone it"
+    lab.register("one")
+    assert [lab.reads(name) for name in ("orders", "one")] == [False, False]
+
+
+def test_a_data_directory_of_a_locked_table_that_ended_is_read_by_no_other_table(lab: _Lab, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LANCE_MULTIBASE_DATA_BASES", f"{lab.home.root_uri}/bulk")
+    get_settings.cache_clear()
+    for name in ("orders", "second"):
+        lab.files(name, bases=[lance.DatasetBasePath(f"{lab.home.root_uri}/bulk/orders", is_dataset_root=False, name="data")])
+    lab.register("orders")
+    lab.lock("orders")
+    _manages(lab, "root", let=True)
+    lab.deregister("orders")
+
+    refused = lab.send("root", "POST", f"/v1/table/{LAB}$second/register", {"location": "second"})
+    assert (refused.status_code, refused.json().get("code")) == (400, 13), refused.text
+    assert "a lock covers the data directory" in refused.json()["detail"]
+
+    lab.register("orders")
+    assert not lab.reads("orders")
+
+
+def test_only_a_lift_opens_the_files_of_a_locked_table_that_ended(lab: _Lab, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch) -> None:
+    _shelved(lab, _ITSELF)
+    _taken_off(lab)
+    [(kind, files)] = _lying(lab)
+
+    kept = [
+        lab.send("maud", "POST", f"{LOCKS}/labels/pii/delete", {}),
+        lab.send("root", "DELETE", "/management/v1/warehouses/wh-acme?cascade=true", {}),
+    ]
+    assert [answer.status_code for answer in kept] == [409, 409], [answer.text for answer in kept]
+    there = {"kind": kind, "id": files}
+    assert lab.send("maud", "DELETE", f"{LOCKS}/locks/pii/places", there | {"trashed": True}).status_code == 400
+    assert lab.send("maud", "PUT", f"{LOCKS}/locks/pii/places", there).status_code in (400, 422)
+
+    with monkeypatch.context() as stopping:
+        stopping.setattr(lock_steps, "settle_place", AsyncMock(side_effect=_Killed))
+        assert lab.send("maud", "DELETE", f"{LOCKS}/locks/pii/places", there).status_code == 500
+    meanwhile = _registered(lab, "shelf/orders")
+    assert (meanwhile.status_code, meanwhile.json().get("code")) == (409, 14), meanwhile.text
+
+    lab.age_places(catalog_database)
+    lab.finish_what_was_stopped(catalog_database)
+    assert _lying(lab) == []
+    _manages(lab, "root", let=False)
+    assert _registered(lab, "shelf/orders").status_code == 200
+    assert lab.send("rita", "POST", f"/v1/table/{_AGAIN}/count_rows", {}).status_code == 200

@@ -314,7 +314,7 @@ async def end_destroyed(settings: CatalogStore, database: Database, *, location:
     # Left behind, the base record would allow its bases to the next table registered at this location.
     so = settings.storage_options()
     await run_in_threadpool(partial(base_registry.forget_base_record, database, location, uuid=table_uuid, storage_options=so))
-    await object_endings.end_what_it_keeps(database, "table", uuid=table_uuid)
+    await object_endings.end_what_it_keeps(database, "table", uuid=table_uuid, files_stay=False)
 
 
 async def settle_a_restored_table(ns: LanceNamespace, database: Database, *, table: ResolvedTable, canonical: str) -> ResolvedTable:

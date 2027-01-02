@@ -21,7 +21,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.core.identifiers import warehouse_of
 from catalog.core.rows import LockPlaceRow
-from catalog.services import locks, source_edges
+from catalog.services import locked_locations, locks, source_edges
 from catalog.services.grant_reconcile import minted_uuid
 from catalog.services.row_locks import waiting_at_most
 from lakehouse.database import Database
@@ -36,8 +36,10 @@ __all__ = ["end_table_row", "hand_on", "revoke_relations"]
 _THE_CLONES: Final = "the clones of the table"
 
 
-async def end_table_row(session: AsyncSession, table_uuid: str, *, owed: ColumnElement[bool] | None = None) -> bool:
+async def end_table_row(session: AsyncSession, table_uuid: str, *, files_stay: bool, owed: ColumnElement[bool] | None = None) -> bool:
     """Delete the row of a table that ends, and what hangs on it, once its locks are handed on to the clones that read it.
+
+    With `files_stay` the locks are kept on its files too, for whoever registers them again. Say false only where they are gone.
 
     Answers whether it did: not where the uuid has no row or is a namespace's, or where `owed` does not hold for the row.
 
@@ -46,6 +48,8 @@ async def end_table_row(session: AsyncSession, table_uuid: str, *, owed: ColumnE
     """
     if not await hand_on(session, table_uuid, owed=owed):
         return False
+    if files_stay:
+        await locked_locations.remember(session, table_uuid)
     await session.exec(delete(GovernedObjectRow).where(col(GovernedObjectRow.object_uuid) == uuid.UUID(table_uuid)))
     return True
 

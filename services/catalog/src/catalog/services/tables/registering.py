@@ -6,6 +6,7 @@ admitted and whose name is there, and undoes any other. Nothing here checks the 
 """
 
 import logging
+from collections.abc import Collection
 from functools import partial
 from typing import Final, cast
 
@@ -30,7 +31,7 @@ from catalog.core.config import Settings
 from catalog.core.formats import refuse_properties_kept_nowhere, reject_unsupported_properties
 from catalog.core.modes import RegisterMode
 from catalog.core.namespace import RegisteredDataset, registered_dataset_facts
-from catalog.services import clone_endings, commit_reconcile, commit_rows, object_endings, source_edges, table_bases, table_claims
+from catalog.services import clone_endings, commit_reconcile, commit_rows, locked_locations, object_endings, source_edges, table_bases, table_claims
 from catalog.services import table_rows as table_rows_catalog
 from lakehouse.database import Database
 from lakehouse.lancekit.base_refs import key_uri, store_of
@@ -205,7 +206,7 @@ async def release_the_location(registration: Registration, owed: table_claims.Ma
     """
     if owed is not None:
         await run_in_threadpool(table_claims.end, registration.database, owed)
-    await object_endings.end_what_it_keeps(registration.database, "table", uuid=registration.table_uuid)
+    await object_endings.end_what_it_keeps(registration.database, "table", uuid=registration.table_uuid, files_stay=True)
 
 
 async def detach_the_registration(registration: Registration, owed: table_claims.Marked | None) -> None:
@@ -231,12 +232,14 @@ async def require_registered_where_claimed(registration: Registration, owed: tab
     return described
 
 
-async def claim_the_location(registration: Registration, *, reads: set[str]) -> table_claims.Marked:
-    """Claim the table's location with a new row, and lead every lock on the tables it `reads` to it.
+async def claim_the_location(registration: Registration, *, reads: set[str], asked: Collection[str] = ()) -> table_claims.Marked:
+    """Claim the table's location with a new row, and lead every lock on the files there and on the tables it `reads` to it.
 
-    `reads` holds the uuids of the tables it was cloned from. A refusal leaves no row.
+    `reads` holds the uuids of the tables it was cloned from, and `asked` the projects whose locks the caller may register
+    under. A refusal leaves no row.
 
     Raises:
+        LocationLockedError: A lock of a project that is not in `asked` covers the files.
         InvalidInputError: Another table, a dropped one included, has the location, one that contains it or one inside it.
         ConcurrentModificationError: Another claim held an overlapping location for too long, a clone that was at the
             location is still being ended, or a chain of clones would be too long for a lock to follow.
@@ -248,6 +251,16 @@ async def claim_the_location(registration: Registration, *, reads: set[str]) -> 
     context = registration.context
 
     async def once_it_has_a_row(session: AsyncSession) -> None:
+        # First, because whoever changes a lock holds its places before it holds the row of any table.
+        await locked_locations.take_up(
+            session,
+            context.client,
+            registration.table_uuid,
+            table=registration.canonical,
+            location=registration.location,
+            asked=asked,
+            actor=context.actor,
+        )
         await commit_rows.raise_marks(session, table_uuid=registration.table_uuid, refs=heads)
         # Ask only once the row is there, so that this registration and the end of a clone at the location cannot miss each
         # other. That clone may still have tags with the names this one would take.

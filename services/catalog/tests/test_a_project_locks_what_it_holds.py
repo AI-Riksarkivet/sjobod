@@ -26,7 +26,7 @@ import pytest
 import router_walk
 from fastapi.concurrency import run_in_threadpool
 from fastapi.testclient import TestClient
-from lance_namespace import ConcurrentModificationError, ServiceUnavailableError
+from lance_namespace import ConcurrentModificationError, LanceNamespace, ServiceUnavailableError
 from openfga_sdk import OpenFgaClient
 from openfga_sdk.client.models import ClientCheckRequest
 from openfga_sdk.exceptions import ApiException
@@ -44,7 +44,7 @@ from catalog.api.v1.endpoints import access_admin, labels, namespaces, projects
 from catalog.core.config import get_settings
 from catalog.services import locks, namespace_subtrees, row_locks, source_edges, trashing
 from catalog.services.request_lease import LEASE
-from catalog.services.tables import rename
+from catalog.services.tables import rename, retirement
 from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE
 from lakehouse.governed.audit import AUDIT_LOGGER
 from lakehouse.governed.machine_identity import ServicePrincipal
@@ -708,6 +708,22 @@ def test_a_table_no_uuid_identifies_stays_where_it_is_beneath_a_lock(
     assert _tick(estate).settled == 1
     assert _waiting() == [None]
     assert _send(catalog, "root", "POST", f"/v1/table/{elsewhere}/register", {"location": "lost"}).status_code == 200
+
+    with psycopg.connect(catalog_database.url) as connection:
+        connection.execute("DELETE FROM sjobod.governed_objects WHERE name = %s", (elsewhere,))
+    takes_off = retirement._deregister
+
+    async def _locked_meanwhile(ns: LanceNamespace, segments: list[str]) -> Any:  # noqa: ANN401 — the deregister's own answer
+        lock = partial(_send, catalog, "maud", "PUT", f"{door}/places", {"kind": "namespace", "id": "wh-acme$open"})
+        assert (await run_in_threadpool(lock)).status_code == 200
+        return await takes_off(ns, segments)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(retirement, "_deregister", _locked_meanwhile)
+        assert _send(catalog, "root", "POST", f"/v1/table/{elsewhere}/deregister", {}).status_code == 200
+    catalog.ok("/v1/namespace/wh-acme$again/create", "root", json={})
+    taken = _send(catalog, "root", "POST", "/v1/table/wh-acme$again$lost/register", {"location": "lost"})
+    assert _refused(taken) == (403, 15), "its files keep the lock that was placed above it while it was taken off"
 
 
 def test_the_repair_puts_back_an_end_and_what_a_lock_lacks_in_the_trash(estate: Administered) -> None:
