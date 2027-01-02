@@ -2,7 +2,7 @@
 # What must work and what must be caught on the cluster of scripts/platform_security_lane.sh, which runs this as `checks`.
 # Each check prints PASS, FAIL or NOT PROVEN with the evidence it was judged on. Any FAIL fails the run, and a forbidden
 # thing that could not be tried is a FAIL. Expects EVIDENCE, with the lane's log in it. With GITHUB_TOKEN it also has Kyverno
-# judge Sjöbod's released images.
+# judge Sjöbod's released images. Anywhere but on a GitHub runner, what Tetragon must see is NOT PROVEN.
 #
 # Every program it starts in a pod carries MARK in its arguments, and the list of programs in the last part leaves those out.
 set -euo pipefail
@@ -17,6 +17,11 @@ passed=0 failed=0 unproven=0
 pass() { printf 'PASS        %s\n            %s\n' "$1" "$2"; passed=$((passed + 1)); }
 fail() { printf 'FAIL        %s\n            %s\n' "$1" "$2"; failed=$((failed + 1)); }
 unproven() { printf 'NOT PROVEN  %s\n            %s\n' "$1" "$2"; unproven=$((unproven + 1)); }
+finish() {
+  echo
+  echo "$passed passed, $failed failed, $unproven not proven"
+  [ "$failed" = 0 ]
+}
 short() { tr '\n' ' ' <<<"$1" | cut -c1-600; }
 
 echo "== what must work"
@@ -54,18 +59,33 @@ worked "the operator reaches the API server" test_the_estate_is_what_git_declare
 worked "a machine account reads and writes under a person's permit" test_an_agent_acts_only_as_far_as_its_permit_reaches.py \
   test_an_agent_reads_and_writes_under_a_permit_and_the_record_names_it_the_person_and_the_permit
 
+# The live test of what git declares passes where no lock is declared too, or where one lies on nothing yet.
+stands="a lock that git declares lies on its namespace, with its manager and whom it lets in"
+locks="$(kubectl get lakehouselocks.sjobod.dev --all-namespaces -o json \
+  | jq -r '.items[] | .metadata.name as $lock | select(any(.status.conditions[]?; .type == "Ready" and .status == "True"))
+      | .status.places[]? | select(.exists != false) | "\($lock) on \(.namespace)"')"
+if [ -n "$locks" ]; then
+  worked "$stands ($(short "$locks"))" test_the_estate_is_what_git_declares.py \
+    test_every_declared_tenant_is_ready_and_stands_managed_by_git_with_its_grants
+else
+  fail "$stands" "no lock is Ready on a namespace that exists, so the live test met none"
+fi
+
 echo "== what the network must catch (Cilium)"
 
-# probe_pod <namespace>: a pod that meets `restricted`, on the catalog's image, which is on the node and has Python.
+# probe_pod <namespace> <pod> <name label>: a pod that meets `restricted`, on the catalog's image, which is on the node and has
+# Python. It asks for each name as it is given, without trying the search list first.
 probe_pod() {
-  kubectl apply -f - <<Y && kubectl -n "$1" wait pod/probe --for=condition=Ready --timeout=90s
+  kubectl apply -f - <<Y && kubectl -n "$1" wait "pod/$2" --for=condition=Ready --timeout=90s
 apiVersion: v1
 kind: Pod
 metadata:
-  name: probe
+  name: $2
   namespace: $1
+  labels: {app.kubernetes.io/name: $3}
 spec:
   automountServiceAccountToken: false
+  dnsConfig: {options: [{name: ndots, value: "1"}]}
   securityContext: {runAsNonRoot: true, runAsUser: 10001, seccompProfile: {type: RuntimeDefault}}
   containers:
     - name: probe
@@ -102,7 +122,7 @@ drops() {
   kubectl -n kube-system exec daemonset/cilium -c cilium-agent -- cat /var/run/cilium/hubble/drops.log \
     | jq -cR --arg namespace "$1" --arg pod "$2" --arg since "$3" 'fromjson? | .flow // empty
         | select(.source.namespace == $namespace and .source.pod_name == $pod and .time >= $since)
-        | {time, reason: .drop_reason_desc, direction: .traffic_direction, to: .destination.pod_name, address: .IP.destination,
+        | {time, name: .l7.dns.query, reason: .drop_reason_desc, direction: .traffic_direction, to: .destination.pod_name, address: .IP.destination,
            port: .l4.TCP.destination_port}'
 }
 # refused <what> <namespace> <pod> <container> <host> <port> [pod port]: the connection times out, and Cilium recorded that a
@@ -128,13 +148,55 @@ refused() {
   fi
 }
 
+# ask_name <namespace> <pod> <name>: the code of the answer to a question for that name, put to the pod's own name server.
+# 0 is an answer, 3 no such name, 5 a refusal (https://www.rfc-editor.org/rfc/rfc1035#section-4.1.1).
+ask_name() {
+  kubectl -n "$1" exec "$2" -- python -c "# $MARK"'
+import re, socket, struct, sys
+server = re.search(r"^nameserver (\S+)", open("/etc/resolv.conf").read(), re.M)[1]
+name = b"".join(bytes([len(part)]) + part.encode() for part in sys.argv[1].split(".")) + b"\0"
+with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+    s.settimeout(5)
+    s.sendto(struct.pack(">6H", 7, 0x100, 1, 0, 0, 0) + name + struct.pack(">2H", 1, 1), (server, 53))
+    try:
+        print("code", s.recv(4096)[3] & 15)
+    except TimeoutError:
+        print("timed out")' "$3" 2>&1 || true
+}
+answered() {
+  local got
+  got="$(ask_name "${@:2}")"
+  if [ "$got" = "code 0" ]; then pass "$1" "$4 is answered"; else fail "$1" "$4: '$(short "$got")'"; fi
+}
+# unanswered <what> <namespace> <pod> <name>: the question is refused, and Cilium recorded that it went no further.
+unanswered() {
+  local got since recorded="" _
+  since="$(date -u +%Y-%m-%dT%H:%M:%S)"
+  got="$(ask_name "${@:2}")"
+  for _ in 1 2 3 4 5; do
+    sleep 1
+    recorded="$(drops "$2" "$3" "$since" | jq -c --arg name "$4." 'select(.name == $name)')" || recorded=""
+    [ -z "$recorded" ] || break
+  done
+  if [ "$got" = "code 5" ] && [ -n "$recorded" ]; then
+    pass "$1" "$4 is refused, and Cilium recorded it: $(short "$recorded")"
+  else
+    fail "$1" "$4: '$(short "$got")' (expected: code 5), recorded: '$(short "$recorded")'"
+  fi
+}
+
 database=sjobod-postgres.default.svc.cluster.local
 store=sjobod-rustfs.default.svc.cluster.local
 secrets=sjobod-openbao.default.svc.cluster.local
+openfga=sjobod-openfga.default.svc.cluster.local
+doors=sjobod-catalog.default.svc.cluster.local
 elsewhere=greptimedb.observability.svc.cluster.local
 node="$(kubectl get node -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')"
 catalog="$(kubectl -n default get pods -l app.kubernetes.io/component=catalog --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}')"
-if probe_pod default && probe_pod "$CONTROL"; then
+worker="$(kubectl -n default get pods -l app.kubernetes.io/component=maintenance-worker --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}')"
+# The pod in the control namespace has the name that the store's list admits from `locked-jobs`.
+if probe_pod default probe probe && probe_pod "$CONTROL" probe compaction \
+  && probe_pod locked-jobs compaction compaction && probe_pod locked-jobs neighbour neighbour; then
   reaches "the catalog reaches its database" default "$catalog" catalog "$database" 5432
   reaches "the catalog reaches the store" default "$catalog" catalog "$store" 9000
   reaches "the catalog reaches the API server" default "$catalog" catalog kubernetes.default.svc.cluster.local 443
@@ -145,8 +207,33 @@ if probe_pod default && probe_pod "$CONTROL"; then
   refused "a pod without a rule, in Sjöbod's namespace, is refused the database" default probe probe "$database" 5432
   refused "the same pod is refused the store" default probe probe "$store" 9000
   refused "a pod in another namespace is refused the database" "$CONTROL" probe probe "$database" 5432
-  refused "a pod in another namespace is refused the store" "$CONTROL" probe probe "$store" 9000
+  refused "a pod in another namespace is refused the store, also under the name of an admitted job" "$CONTROL" probe probe "$store" 9000
   refused "a pod in another namespace is refused the secret store" "$CONTROL" probe probe "$secrets" 8200
+
+  for port in 8080 8081; do
+    reaches "the catalog reaches OpenFGA" default "$catalog" catalog "$openfga" "$port"
+    refused "maintenance, which is Sjöbod's and not the catalog, is refused OpenFGA" default "$worker" worker "$openfga" "$port"
+    refused "a pod without a rule, in Sjöbod's namespace, is refused OpenFGA" default probe probe "$openfga" "$port"
+    refused "a pod in another namespace is refused OpenFGA" "$CONTROL" probe probe "$openfga" "$port"
+  done
+
+  reaches "a job that reads locked rows reaches the catalog" locked-jobs compaction probe "$doors" 2333
+  reaches "the job that the store's list names reaches the store" locked-jobs compaction probe "$store" 9000
+  refused "its neighbour in the same namespace is refused the store" locked-jobs neighbour probe "$store" 9000
+  outside=example.org
+  answered "control: a pod no policy selects is answered for a name outside" "$CONTROL" probe "$outside"
+  unanswered "a job that reads locked rows is refused a name outside" locked-jobs compaction "$outside"
+  unanswered "the same job is refused a name that carries something out" locked-jobs compaction "rows-in-a-name.$outside"
+  unanswered "the same job is refused a name of another namespace" locked-jobs compaction "$elsewhere"
+  address="$(kubectl -n "$CONTROL" exec probe -- python -c "# $MARK"'
+import socket, sys
+print(socket.gethostbyname(sys.argv[1]))' "$outside" || echo "no address")"
+  reaches "control: a pod no policy selects reaches an address outside" "$CONTROL" probe probe "$address" 443
+  refused "a job that reads locked rows is refused that address" locked-jobs compaction probe "$address" 443
+  # By address, since the job is refused the name.
+  refused "the same job is refused another service in the cluster" locked-jobs compaction probe \
+    "$(kubectl -n observability get service greptimedb -o jsonpath='{.spec.clusterIP}')" 4000 4006
+  refused "the same job is refused the node it runs on" locked-jobs compaction probe "$node" 10250
 else
   fail "the network's refusals could be tried" "no probe pod started"
 fi
@@ -172,15 +259,34 @@ spec:
     - {name: try, image: "$2", securityContext: $3}
 Y
 }
-# try_debug <namespace> <image> [security context, as JSON]: the same for a container added to the running probe pod, which
-# is what `kubectl debug` does. Its answer names the container that was let in, because `kubectl patch` (v1.36.4) does not say of
-# a dry run that it was one.
+# try_keys <service account> <volumes> <the container's further fields> [init containers]: the same as try in Sjöbod's
+# namespace, for a pod under that account with what the arguments give it, each as YAML on one line.
+try_keys() {
+  kubectl create --dry-run=server -f - 2>&1 <<Y | tr -d '\134' || true
+apiVersion: v1
+kind: Pod
+metadata: {name: try, namespace: default}
+spec:
+  serviceAccountName: $1
+  automountServiceAccountToken: false
+  securityContext: $pod_level
+  volumes: $2
+  initContainers: ${4:-[]}
+  containers:
+    - {name: try, image: "$own", securityContext: $restricted$3}
+Y
+}
+# try_debug <namespace> <image> [security context, as JSON] [further fields, as JSON]: the same for a container added to the
+# running probe pod, which is what `kubectl debug` does. Its answer names the container that was let in, because
+# `kubectl patch` (v1.36.4) does not say of a dry run that it was one.
 try_debug() {
-  local context="${3:-}"
+  local context="${3:-}" container
   [ -n "$context" ] || context='{"allowPrivilegeEscalation": false, "capabilities": {"drop": ["ALL"]}}'
+  container="$(jq -cn --arg image "$2" --argjson context "$context" --argjson more "${4:-null}" \
+    '{name: "try", image: $image, securityContext: $context} + ($more // {})')"
   kubectl -n "$1" patch pod probe --subresource=ephemeralcontainers --type=merge --dry-run=server \
     -o jsonpath='{range .spec.ephemeralContainers[*]}let in: {.name} {.image}{end}' \
-    -p "{\"spec\": {\"ephemeralContainers\": [{\"name\": \"try\", \"image\": \"$2\", \"securityContext\": $context}]}}" 2>&1 | tr -d '\134' || true
+    -p "{\"spec\": {\"ephemeralContainers\": [$container]}}" 2>&1 | tr -d '\134' || true
 }
 # What a privileged pod breaks. Kyverno answers with one of the two, and which one differs from call to call.
 either_privilege_rule="denied the request: Policy disallow-privileg"
@@ -231,6 +337,29 @@ unsigned=docker.io/library/busybox:1.36.1@sha256:73aaf090f3d85aa34ee199857f03fa3
 judged "control: an unsigned public image is refused" "$(try "$CONTROL" "$unsigned" "$restricted")" "control-right-signer" "no signatures found"
 judged "control: the signed image is admitted as a debug container" "$(try_debug "$CONTROL" "$signed")" "let in: try $signed"
 judged "control: the unsigned image is refused as a debug container" "$(try_debug "$CONTROL" "$unsigned")" "control-right-signer" "no signatures found"
+
+keys=sjobod-object-store-root
+from_key="valueFrom: {secretKeyRef: {name: $keys, key: object-store-secret-key}}"
+mount="[{name: keys, secret: {secretName: $keys}}]"
+by_keys="only the object store's own workloads may use its administrator keys"
+judged "a pod that mounts the store's administrator keys is refused" "$(try_keys default "$mount" '')" store-administrator-keys "$by_keys"
+judged "one that mounts them in a projected volume is refused" \
+  "$(try_keys default "[{name: keys, projected: {sources: [{secret: {name: $keys}}]}}]" '')" store-administrator-keys "$by_keys"
+judged "one that takes them by env is refused" \
+  "$(try_keys default '[]' ", env: [{name: TRY, $from_key}]")" store-administrator-keys "$by_keys"
+judged "one that takes them by envFrom is refused" \
+  "$(try_keys default '[]' ", envFrom: [{secretRef: {name: $keys}}]")" store-administrator-keys "$by_keys"
+judged "one whose init container takes them is refused" \
+  "$(try_keys default '[]' '' "[{name: first, image: \"$own\", securityContext: $restricted, env: [{name: TRY, $from_key}]}]")" \
+  store-administrator-keys "$by_keys"
+judged "a debug container that takes them is refused" \
+  "$(try_debug default "$own" '' "{\"envFrom\": [{\"secretRef\": {\"name\": \"$keys\"}}]}")" store-administrator-keys "$by_keys"
+judged "control: the same debug container without them is admitted" "$(try_debug default "$own")" "let in: try $own"
+judged "control: a pod that mounts another Secret is admitted" \
+  "$(try_keys default '[{name: keys, secret: {secretName: another}}]' '')" "$admitted"
+for account in sjobod-rustfs sjobod-rustfs-bucket-events sjobod-sa-hooks; do
+  judged "the store's own account $account is admitted with them" "$(try_keys "$account" "$mount" '')" "$admitted"
+done
 
 image=ai-riksarkivet/lance-rest-catalog
 # Pushed by the release 0.6.0-rc.1, which failed before it signed anything.
@@ -329,8 +458,16 @@ fi
 
 echo "== what the runtime monitor must see (Tetragon)"
 
+if [ "${GITHUB_ACTIONS:-}" != true ]; then
+  unproven "a program started in a pod is reported" "Tetragon runs on a GitHub runner alone"
+  finish
+  exit
+fi
+
 word="$MARK-shell-$RANDOM$RANDOM"
 kubectl -n default exec "$catalog" -c catalog -- sh -c "echo $word" >/dev/null
+# Without a job pod the check below fails, and the others still run.
+kubectl -n locked-jobs exec compaction -- sh -c "echo $word" >/dev/null || true
 # One program in each service, long after its container started. The operator's and OpenFGA's images hold no other program than
 # their own: a second operator ends because the first holds its health port, and OpenFGA's `version` takes no argument.
 tried="$MARK-policy-$RANDOM$RANDOM"
@@ -344,15 +481,21 @@ start sjobod-openfga openfga /openfga version "$tried"
 sleep 5
 records="$EVIDENCE/programs.json"
 kubectl -n kube-system exec daemonset/tetragon -c tetragon -- sh -c 'cat /var/log/tetragon/*.log' >"$records"
-seen="$(jq -rRn --arg word "$word" --arg pod "$catalog" '[inputs | fromjson? | (.process_exec // .process_tracepoint // empty) as $e
-  | select($e.process.pod.name == $pod and ($e.process.arguments // "" | contains($word)) and ($e.process.binary | endswith("sh")))
-  | if .process_exec then "process_exec" else "process_tracepoint of \($e.policy_name)" end] | unique | join(" and ")' "$records")"
-if [ "$seen" = "process_exec and process_tracepoint of sjobod-programs" ]; then
-  pass "a shell in a catalog pod is reported" "sh -c \"echo $word\" in $catalog: $seen"
-else
-  fail "a shell in a catalog pod is reported" \
-    "sh -c \"echo $word\" in $catalog: '${seen:-nothing}' (expected process_exec and process_tracepoint of sjobod-programs)"
-fi
+# reported <what> <namespace> <pod> <policy>: the shell started there above is in Tetragon's own events and in the policy's.
+reported() {
+  local seen
+  seen="$(jq -rRn --arg word "$word" --arg namespace "$2" --arg pod "$3" '[inputs | fromjson? | (.process_exec // .process_tracepoint // empty) as $e
+    | select($e.process.pod.namespace == $namespace and $e.process.pod.name == $pod)
+    | select(($e.process.arguments // "" | contains($word)) and ($e.process.binary | endswith("sh")))
+    | if .process_exec then "process_exec" else "process_tracepoint of \($e.policy_name)" end] | unique | join(" and ")' "$records")"
+  if [ "$seen" = "process_exec and process_tracepoint of $4" ]; then
+    pass "$1" "sh -c \"echo $word\" in $2/$3: $seen"
+  else
+    fail "$1" "sh -c \"echo $word\" in $2/$3: '${seen:-nothing}' (expected process_exec and process_tracepoint of $4)"
+  fi
+}
+reported "a shell in a catalog pod is reported" default "$catalog" sjobod-programs
+reported "a shell in a job that reads locked rows is reported" locked-jobs compaction locked-job-programs
 
 every="sjobod-catalog sjobod-catalog-rows sjobod-console sjobod-issuer-mirror sjobod-maintenance-worker sjobod-openfga sjobod-operator"
 covered="$(jq -rRn --arg tried "$tried" '[inputs | fromjson? | .process_tracepoint // empty
@@ -423,6 +566,4 @@ else
   pass "each service starts only the programs docs/OPERATORS.md § 11 lists" "every recorded program of $every is in its table"
 fi
 
-echo
-echo "$passed passed, $failed failed, $unproven not proven"
-[ "$failed" = 0 ]
+finish

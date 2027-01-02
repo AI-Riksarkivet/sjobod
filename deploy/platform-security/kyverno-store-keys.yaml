@@ -1,0 +1,37 @@
+# Kyverno: only the development store's own workloads start with its administrator keys.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: store-administrator-keys
+spec:
+  validationActions: [Deny]
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, pods/ephemeralcontainers]
+  matchConditions:
+    - name: in-the-stores-namespace
+      expression: "request.namespace == 'default'"
+    - name: not-the-stores-own-accounts
+      expression: "!(object.spec.?serviceAccountName.orValue('default') in ['sjobod-rustfs', 'sjobod-rustfs-bucket-events', 'sjobod-sa-hooks'])"
+  variables:
+    - name: keys
+      expression: "'sjobod-object-store-root'"
+    - name: containers
+      expression: >-
+        object.spec.containers + object.spec.?initContainers.orValue([]) + object.spec.?ephemeralContainers.orValue([])
+    - name: mounted
+      expression: >-
+        object.spec.?volumes.orValue([]).exists(v, v.?secret.?secretName.orValue('') == variables.keys
+        || v.?projected.?sources.orValue([]).exists(s, s.?secret.?name.orValue('') == variables.keys))
+    - name: inTheEnvironment
+      expression: >-
+        variables.containers.exists(c,
+        c.?env.orValue([]).exists(e, e.?valueFrom.?secretKeyRef.?name.orValue('') == variables.keys)
+        || c.?envFrom.orValue([]).exists(e, e.?secretRef.?name.orValue('') == variables.keys))
+  validations:
+    - expression: "!variables.mounted && !variables.inTheEnvironment"
+      message: "only the object store's own workloads may use its administrator keys"

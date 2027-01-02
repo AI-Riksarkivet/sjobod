@@ -1,9 +1,10 @@
 tetragon:
   # kind-config.yaml mounts the host's /proc here.
   hostProcPath: /procHost
-  # The agent sees every process of the computer. The file holds those of Sjöbod's namespace.
+  # The agent sees every process of the computer. The file holds those of Sjöbod's namespace and of the jobs that read
+  # locked rows.
   exportAllowList: |-
-    {"namespace":["default"],"event_set":["PROCESS_EXEC","PROCESS_TRACEPOINT"]}
+    {"namespace":["default","locked-jobs"],"event_set":["PROCESS_EXEC","PROCESS_TRACEPOINT"]}
   exportDenyList: ""
   # Large enough that no record of a run is rotated away.
   exportFileMaxSizeMB: 100

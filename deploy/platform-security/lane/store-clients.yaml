@@ -1,7 +1,18 @@
-# The live tests read the store from the runner, which is outside the cluster, through the store's node port. kube-proxy
-# hides their address behind the node's, so Cilium knows them as `world` alone and no narrower block matches.
-# `0.0.0.0/0` is `world` to Cilium: it still admits no pod.
-networkPolicy:
-  objectStoreExtraFrom:
-    - ipBlock:
-        cidr: 0.0.0.0/0
+# The live tests read the store from the computer that runs the lane, which is outside the cluster, through the store's node
+# port. kube-proxy hides their address behind the node's, so Cilium knows them as `world` alone and no narrower block matches.
+# `0.0.0.0/0` is `world` to Cilium: it still admits no pod. Beside the chart's own policy, so that the chart's list of clients
+# is the one a platform team copies.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: store-from-outside-the-cluster
+  namespace: default
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/component: rustfs}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - ipBlock: {cidr: 0.0.0.0/0}
+      ports:
+        - {protocol: TCP, port: 9000}

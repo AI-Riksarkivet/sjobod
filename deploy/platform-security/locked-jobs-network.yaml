@@ -1,0 +1,31 @@
+# Cilium: a job in the namespace `locked-jobs` reaches the cluster's DNS, the catalog and the store, and nothing else.
+# docs/PLATFORM-SECURITY.md says what to put in place of `default`, and what a store outside the cluster takes.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: nothing-leaves
+  namespace: locked-jobs
+spec:
+  endpointSelector: {}
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s:k8s-app: kube-dns
+      toPorts:
+        - ports: [{port: "53", protocol: ANY}]
+          rules:
+            dns:
+              - matchPattern: "*.default.svc.cluster.local"
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: default
+            k8s:app.kubernetes.io/component: catalog
+      toPorts:
+        - ports: [{port: "2333", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: default
+            k8s:app.kubernetes.io/component: rustfs
+      toPorts:
+        - ports: [{port: "9000", protocol: TCP}]

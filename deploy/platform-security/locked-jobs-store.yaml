@@ -1,0 +1,9 @@
+# Values for the Sjöbod chart: of everybody outside its namespace, the pods named `compaction` in `locked-jobs` reach the
+# development store.
+networkPolicy:
+  enabled: true
+  objectStoreExtraFrom:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: locked-jobs}
+      podSelector:
+        matchLabels: {app.kubernetes.io/name: compaction}

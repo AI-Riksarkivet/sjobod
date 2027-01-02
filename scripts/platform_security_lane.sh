@@ -5,16 +5,18 @@
 #
 # .github/workflows/platform-security.yml runs the stages in that order, each under a time limit. Each writes its log to
 # EVIDENCE, and `evidence` adds what the cluster can say of itself. deploy/platform-security/ holds the policies.
+#
+# Elsewhere every stage but `tetragon` runs too, and the checks then leave out what needs it. Set RUNNER_TEMP to a directory
+# of your own, which gets the kubeconfig and the evidence, and CLUSTER to a name of your own, and delete that cluster after.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-# Tetragon loads programs into the kernel of the computer it runs on, and Cilium changes that kernel's settings.
-[ "${GITHUB_ACTIONS:-}" = true ] || { echo "!! this runs on a GitHub runner alone: gh workflow run platform-security.yml" >&2; exit 2; }
+: "${RUNNER_TEMP:?a directory for the kubeconfig and the evidence}"
 
 . scripts/tools.sh
 
 FILES=deploy/platform-security
-export CLUSTER=platform-security
+export CLUSTER="${CLUSTER:-platform-security}"
 export KUBECONFIG="$RUNNER_TEMP/platform-security.kubeconfig"
 # scripts/helm.sh refuses any other context.
 export SJOBOD_EXPECT_CONTEXT="kind-$CLUSTER"
@@ -35,7 +37,8 @@ cluster() {
   rolled_out kube-system deployment/coredns
   kubectl wait crd/ciliumnetworkpolicies.cilium.io --for=condition=Established --timeout=120s
   # Before Sjöbod is installed, since its pods call the API as they start.
-  kubectl apply -f "$FILES/cilium-apiserver.yaml"
+  kubectl apply -f "$FILES/cilium-apiserver.yaml" -f "$FILES/lane/store-clients.yaml" -f "$FILES/lane/namespaces.yaml"
+  kubectl apply -f "$FILES/locked-jobs-network.yaml"
 }
 
 kyverno() {
@@ -49,19 +52,21 @@ kyverno() {
   done
   kubectl apply -f "$FILES/lane/kyverno-exception-nats.yaml"
   install kyverno-policies kyverno "$charts" 3.10.0 -f "$FILES/kyverno-policies.yaml"
-  kubectl apply -f "$FILES/kyverno-images.yaml" -f "$FILES/lane/kyverno-controls.yaml"
+  kubectl apply -f "$FILES/kyverno-images.yaml" -f "$FILES/kyverno-store-keys.yaml" -f "$FILES/lane/kyverno-controls.yaml"
   for kind in validatingpolicies imagevalidatingpolicies; do
     kubectl wait "$kind.policies.kyverno.io" --all --for=jsonpath='{.status.conditionStatus.ready}'=true --timeout=180s
   done
 }
 
 tetragon() {
+  # It loads programs into the kernel of the computer it runs on, and some kernels crash on that (cilium/tetragon#6347).
+  [ "${GITHUB_ACTIONS:-}" = true ] || { echo "!! Tetragon runs on a GitHub runner alone: gh workflow run platform-security.yml" >&2; return 2; }
   uname -r
   install tetragon kube-system https://helm.cilium.io 1.8.0 -f "$FILES/lane/tetragon.yaml"
   rolled_out kube-system daemonset/tetragon
   rolled_out kube-system deployment/tetragon-operator
   kubectl wait crd/tracingpoliciesnamespaced.cilium.io --for=condition=Established --timeout=120s
-  kubectl apply -f "$FILES/tetragon-programs.yaml"
+  kubectl apply -f "$FILES/tetragon-programs.yaml" -f "$FILES/tetragon-locked-jobs.yaml"
 }
 
 # Every packet Cilium has dropped so far, in dropped.txt, and the connections a policy refused, counted.
@@ -91,8 +96,9 @@ lane() {
   node="$(kubectl get node -o jsonpath='{.items[0].status.addresses[?(@.type=="InternalIP")].address}')"
   sed "s/API_SERVER_IP/$node/" "$FILES/sjobod-network.yaml" >"$values"
   # A cluster of this name exists, so the script makes none, and KEEP_STACK leaves it for the checks.
-  KEEP_STACK=1 E2E_EXTRA_VALUES="$values $FILES/lane/store-clients.yaml" E2E_TESTS="$(xargs <<<"$TESTS")" \
-    bash scripts/e2e_stack.sh || status=$?
+  KEEP_STACK=1 E2E_EXTRA_VALUES="$values $FILES/locked-jobs-store.yaml $FILES/lane/declares-locks.yaml" \
+    E2E_OPERATOR_VALUES="$FILES/lane/operator.yaml" E2E_NAMESPACES='declared-one$confidential' E2E_LOCKS="$FILES/lane/lock.yaml" \
+    E2E_TESTS="$(xargs <<<"$TESTS")" bash scripts/e2e_stack.sh || status=$?
   dropped || echo "!! the dropped connections could not be read"
   return "$status"
 }

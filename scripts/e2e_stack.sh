@@ -10,6 +10,9 @@
 #   E2E_SESSIONS        `all` (default: lane, then phase1), `lane`, `phase1` or `cleanup`
 #   E2E_CHAOS           `0` leaves the drills out of the phase1 session
 #   E2E_EXTRA_VALUES    values files for the release, separated by spaces, read beside the lane's own
+#   E2E_OPERATOR_VALUES values files for the operator's release, separated by spaces
+#   E2E_NAMESPACES      namespaces (`<warehouse>$<name>`) to make before the tests, separated by spaces
+#   E2E_LOCKS           files of LakehouseLocks to apply once those namespaces are made, separated by spaces
 #   E2E_TESTS           test files, separated by spaces, run in place of the sessions
 #   CI                  `true` deletes the cluster when the run ends
 #   KEEP_STACK          `1` keeps the cluster where CI is `true`; elsewhere it is always kept
@@ -27,6 +30,8 @@ CHART=./chart
 OPERATOR_CRDS_CHART=./operator/charts/sjobod-operator-crds
 OPERATOR_CHART=./operator/charts/sjobod-operator
 OPERATOR_IMAGE=(--set-string image.repository=lance-operator --set-string image.tag="$TAG")
+OPERATOR_VALUES=()
+for values in ${E2E_OPERATOR_VALUES:-}; do OPERATOR_VALUES+=(-f "$values"); done
 CHART_VERSION=()
 if [ -n "$PUBLISHED_VERSION" ]; then
   [ -n "${PUBLISHED_CHARTS:-}" ] || { echo "!! PUBLISHED_VERSION needs PUBLISHED_CHARTS: oci://<registry>/charts" >&2; exit 2; }
@@ -247,7 +252,7 @@ kubectl rollout status deploy/"$RELEASE"-maintenance-worker --timeout=300s
 
 "$(dirname "$0")/helm.sh" upgrade --install sjobod-operator-crds "$OPERATOR_CRDS_CHART" "${CHART_VERSION[@]}" --reset-values --wait
 "$(dirname "$0")/helm.sh" upgrade --install sjobod-operator "$OPERATOR_CHART" "${CHART_VERSION[@]}" --reset-values --wait --timeout 300s \
-  "${OPERATOR_IMAGE[@]}" \
+  "${OPERATOR_IMAGE[@]}" "${OPERATOR_VALUES[@]}" \
   --set-string catalog.url="http://$RELEASE-catalog.default.svc:2333"
 kubectl delete pods -l "app.kubernetes.io/instance=sjobod-operator" --ignore-not-found >/dev/null 2>&1 || true
 kubectl rollout status deploy/sjobod-operator --timeout=300s
@@ -375,6 +380,14 @@ for i in $(seq 1 30); do
 done
 door "$ALICE" POST /management/v1/warehouses "{\"id\":\"$WAREHOUSE\",\"project\":\"$PROJECT\"}" 200 201 409 || exit 1
 echo "   project $PROJECT > warehouse $WAREHOUSE"
+# A lock's status says that a place exists only when the operator looks again, minutes later, so the places come first.
+for namespace in ${E2E_NAMESPACES:-}; do
+  door "$ALICE" POST "/v1/namespace/${namespace//\$/%24}/create" '{}' 200 201 409 || exit 1
+done
+for lock in ${E2E_LOCKS:-}; do
+  kubectl apply -f "$lock"
+  kubectl wait --for=condition=Ready --timeout=300s -f "$lock"
+done
 
 step "8/8 run the guarded e2e suites against the live stack"
 export LANCE_E2E_S3=http://localhost:9900

@@ -1200,7 +1200,8 @@ needs none to run. This is what each finds here, and what it must be told.
 `.github/workflows/platform-security.yml` runs the development install under all three once a week: on one node, with the
 development stand-ins for the platform's services. It checks that Sjöbod works there, that the network policies and the
 admission rules below refuse what they should, and that Tetragon reports what starts. Tetragon only reports: nothing is
-stopped. Not proven yet is the signature rule on Sjöbod's own released images, which waits for the next release; until then it
+stopped. It also tries [the settings around a locked table](PLATFORM-SECURITY.md#who-closes-what). Not proven yet is the
+signature rule on Sjöbod's own released images, which waits for the next release; until then it
 is tried on other projects' images. Nor does it prove Tetragon's runtime hooks (below), which cannot work on its kind cluster.
 `deploy/platform-security/` holds the files, to copy. On your cluster, prove the network policies with the probe in step 7 of
 [the production install](runbooks/RUNBOOK-prod-install.md).

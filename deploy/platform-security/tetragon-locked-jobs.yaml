@@ -1,0 +1,17 @@
+# Reports every program started in the namespace `locked-jobs`, and stops none. What tetragon-programs.yaml says of the runtime
+# hooks and of the raw tracepoint holds here too.
+apiVersion: cilium.io/v1alpha1
+kind: TracingPolicyNamespaced
+metadata:
+  name: locked-job-programs
+  namespace: locked-jobs
+spec:
+  # Every pod of the namespace (https://tetragon.io/docs/concepts/tracing-policy/k8s-filtering/).
+  podSelector: {}
+  tracepoints:
+    - subsystem: sched
+      event: sched_process_exec
+      raw: true
+      args:
+        - index: 2
+          type: linux_binprm

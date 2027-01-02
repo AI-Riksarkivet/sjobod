@@ -1,0 +1,16 @@
+# A lock on a namespace of the project deploy/tenants/e2e-suites.yaml declares. alice manages it and bob is let in: the development
+# sign-in's people, by the ids deploy/fixtures/dex/chart/values.yaml gives them.
+apiVersion: sjobod.dev/v1alpha1
+kind: LakehouseLock
+metadata:
+  name: declared-one-confidential
+  namespace: lakehouse-locks
+spec:
+  projectRef: {id: declared-one}
+  name: confidential
+  managers: [dex~08a8684b-db88-4b73-90a9-3cd1661f5466]
+  places:
+    - {warehouse: declared-one, path: [confidential]}
+  cleared:
+    - {principal: dex~1b6e2f5a-7c4d-4e9b-9f1a-2d3c4b5a6e7f}
+  upkeep: ["kubernetes~system:serviceaccount:locked-jobs:compaction"]

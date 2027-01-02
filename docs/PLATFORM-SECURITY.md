@@ -20,14 +20,14 @@ development stand-ins for the platform's services. **Not checked** means that no
 
 | What could happen | Who closes it | Checked weekly |
 | --- | --- | --- |
-| Somebody not cleared asks for rows, or for a key to a locked table's files | the lakehouse | not by this run; the catalog's own tests do |
-| A key copied out of a job is used from somewhere else | [Cilium](#only-known-workloads-reach-the-store): only known workloads reach the store | for the development store |
-| Somebody writes to OpenFGA past the catalog, and opens a lock | [Cilium](#only-the-catalog-reaches-openfga): only the catalog reaches it. The lakehouse mends the lock within five minutes and raises an alarm | no |
-| A job that reads locked rows sends them out | [Cilium](#a-job-that-reads-locked-rows-sends-nothing-out): it reaches the catalog and the store alone | no |
-| A pod takes the store's administrator keys | [Kyverno](#only-the-store-uses-its-administrator-keys): only the store's own workloads start with them | no |
+| Somebody not cleared asks for rows, or for a key to a locked table's files | the lakehouse | not by this run, which checks only that a lock git declares stands; the catalog's own tests do |
+| A key copied out of a job is used from somewhere else | [Cilium](#only-known-workloads-reach-the-store): only known workloads reach the store | for the development store: a named job is admitted, its neighbour in the same namespace is not |
+| Somebody writes to OpenFGA past the catalog, and opens a lock | [Cilium](#only-the-catalog-reaches-openfga): only the catalog reaches it. The lakehouse mends the lock within five minutes and raises an alarm | the refusals, for the OpenFGA the chart runs. Not the mending or the alarm |
+| A job that reads locked rows sends them out | [Cilium](#a-job-that-reads-locked-rows-sends-nothing-out): it reaches the catalog and the store alone | yes, with the development store. Not with a store outside the cluster (`toFQDNs`) |
+| A pod takes the store's administrator keys | [Kyverno](#only-the-store-uses-its-administrator-keys): only the store's own workloads start with them | yes, for the development store |
 | A changed image runs under Sjöbod's name | [Kyverno's signature rule](OPERATORS.md#admission-kyverno) | an unsigned image is refused; that a released one is admitted is not proven yet |
 | Another program runs in one of Sjöbod's pods | [Tetragon](OPERATORS.md#runtime-tetragon) reports it | yes |
-| Another program runs in a job that reads locked rows | [Tetragon](#what-runs-beside-locked-rows) reports it, or stops it | no |
+| Another program runs in a job that reads locked rows | [Tetragon](#what-runs-beside-locked-rows) reports it, or stops it | that a program is reported. Not the files, nor that one is stopped |
 | Somebody cleared passes on what they read | nobody. The audit trail shows which tables they read | |
 
 ## Only known workloads reach the store
@@ -36,16 +36,11 @@ development stand-ins for the platform's services. **Not checked** means that no
 is of no use elsewhere. The same holds for the store's administrator keys.
 
 **The setting.** For the development store, `networkPolicy.enabled: true` in the Sjöbod chart. It admits Sjöbod's own pods, and
-`networkPolicy.objectStoreExtraFrom` admits each further workload. Name its namespace and its pods both:
+`networkPolicy.objectStoreExtraFrom` admits each further workload. Name its namespace and its pods both
+([`locked-jobs-store.yaml`](https://github.com/AI-Riksarkivet/sjobod/blob/main/deploy/platform-security/locked-jobs-store.yaml)):
 
 ```yaml
-networkPolicy:
-  enabled: true
-  objectStoreExtraFrom:
-    - namespaceSelector:
-        matchLabels: {kubernetes.io/metadata.name: locked-jobs}
-      podSelector:
-        matchLabels: {app.kubernetes.io/name: compaction}
+--8<-- "deploy/platform-security/locked-jobs-store.yaml"
 ```
 
 The platform's own store needs the same rule where it runs: a policy on its pods, or the cloud's own (a private endpoint and a
@@ -57,7 +52,8 @@ bucket policy). No setting of Sjöbod's reaches it. Everybody who reads unlocked
 kubectl -n kube-system exec daemonset/cilium -c cilium-agent -- hubble observe --verdict DROPPED --last 20
 ```
 
-The weekly run does this from another namespace, and from a pod without a rule in Sjöbod's own. The agent sees its own node alone,
+The weekly run does this from a pod without a rule in Sjöbod's own namespace, from the neighbour of a named job, and from a pod
+with the job's name in another namespace. The agent sees its own node alone,
 so ask the one on the pod's node.
 
 ## Only the catalog reaches OpenFGA
@@ -69,7 +65,8 @@ can open a lock until the catalog's next comparison.
 publishes the model, and nobody else. The platform's own OpenFGA needs the same rule, and should admit only
 [the two accounts](runbooks/RUNBOOK-prod-install.md#2-render-the-provisioning-documents-offline) the install names.
 
-**See that it works.** From any other pod, a connection to OpenFGA's port (8080, or 8081 for gRPC) times out. An alert
+**See that it works.** From any other pod, a connection to OpenFGA's port (8080, or 8081 for gRPC) times out. The weekly run tries both
+ports from maintenance, from a pod without a rule in Sjöbod's namespace, and from another namespace. An alert
 `LockChangedOutsideItsDoors` means that somebody got past
 ([what to do](runbooks/RUNBOOK-oncall.md#a-lock-was-changed-past-the-catalog)).
 
@@ -77,42 +74,16 @@ publishes the model, and nobody else. The platform's own OpenFGA needs the same 
 
 **Why.** An upkeep account reads the files it tends, and a pipeline reads the rows. The lakehouse cannot see what they do with them.
 
-**The setting.** Run these jobs in a namespace of their own, and let them reach the cluster's DNS, the catalog and the store alone:
+**The setting.** Run these jobs in a namespace of their own, and let them reach the cluster's DNS, the catalog and the store alone
+([`locked-jobs-network.yaml`](https://github.com/AI-Riksarkivet/sjobod/blob/main/deploy/platform-security/locked-jobs-network.yaml)):
 
 ```yaml
-apiVersion: cilium.io/v2
-kind: CiliumNetworkPolicy
-metadata:
-  name: nothing-leaves
-  namespace: locked-jobs
-spec:
-  endpointSelector: {}
-  egress:
-    - toEndpoints:
-        - matchLabels:
-            k8s:io.kubernetes.pod.namespace: kube-system
-            k8s:k8s-app: kube-dns
-      toPorts:
-        - ports: [{port: "53", protocol: ANY}]
-          rules:
-            dns:
-              - matchPattern: "*.default.svc.cluster.local"
-    - toEndpoints:
-        - matchLabels:
-            k8s:io.kubernetes.pod.namespace: default
-            k8s:app.kubernetes.io/component: catalog
-      toPorts:
-        - ports: [{port: "2333", protocol: TCP}]
-    - toEndpoints:
-        - matchLabels:
-            k8s:io.kubernetes.pod.namespace: default
-            k8s:app.kubernetes.io/component: rustfs
-      toPorts:
-        - ports: [{port: "9000", protocol: TCP}]
+--8<-- "deploy/platform-security/locked-jobs-network.yaml"
 ```
 
 - The first rule answers only names in Sjöbod's namespace, `default` here. Without it a job could hide rows in the names it asks
-  for. It needs Cilium's DNS proxy (`l7Proxy`, on by default, and off on the weekly run's cluster).
+  for. It needs Cilium's DNS proxy, which is part of the agent and on by default (`l7Proxy`). Envoy is not
+  needed for it.
 - Give the jobs full names, such as `sjobod-catalog.default.svc.cluster.local`, and `ndots: "1"` in their `dnsConfig`. Otherwise
   the resolver first tries longer names, which this rule refuses, and some images stop there
   ([Cilium on DNS policies](https://docs.cilium.io/en/stable/security/policy/layer7/)).
@@ -129,6 +100,8 @@ python -c "import socket; socket.create_connection(('example.org', 443), 5); pri
 ```
 
 Try the second with an address in place of the name too, since a refused name alone does not prove that connections are refused.
+The weekly run tries both, a name in another namespace, another service and the node. Its development store gives out keys for an
+address on the node, so it opens connections to the store and runs no whole job.
 
 ## Only the store uses its administrator keys
 
@@ -137,49 +110,16 @@ also sign every temporary key.
 
 **The setting.** This concerns a store that runs in the cluster. Give it a namespace of its own, where nobody else may start
 pods or read Secrets. That is the stronger half, and it is Kubernetes' own access control (RBAC). Then refuse the keys to every
-other pod. Here with the names of the development store, whose Secret lies in Sjöbod's namespace:
+other pod. Here with the names of the development store, whose Secret lies in Sjöbod's namespace
+([`kyverno-store-keys.yaml`](https://github.com/AI-Riksarkivet/sjobod/blob/main/deploy/platform-security/kyverno-store-keys.yaml)):
 
 ```yaml
-apiVersion: policies.kyverno.io/v1
-kind: ValidatingPolicy
-metadata:
-  name: store-administrator-keys
-spec:
-  validationActions: [Deny]
-  failurePolicy: Fail
-  matchConstraints:
-    resourceRules:
-      - apiGroups: [""]
-        apiVersions: [v1]
-        operations: [CREATE, UPDATE]
-        resources: [pods, pods/ephemeralcontainers]
-  matchConditions:
-    - name: in-the-stores-namespace
-      expression: "request.namespace == 'default'"
-    - name: not-the-stores-own-accounts
-      expression: "!(object.spec.?serviceAccountName.orValue('default') in ['sjobod-rustfs', 'sjobod-sa-hooks'])"
-  variables:
-    - name: keys
-      expression: "'sjobod-object-store-root'"
-    - name: containers
-      expression: >-
-        object.spec.containers + object.spec.?initContainers.orValue([]) + object.spec.?ephemeralContainers.orValue([])
-    - name: mounted
-      expression: >-
-        object.spec.?volumes.orValue([]).exists(v, v.?secret.?secretName.orValue('') == variables.keys
-        || v.?projected.?sources.orValue([]).exists(s, s.?secret.?name.orValue('') == variables.keys))
-    - name: inTheEnvironment
-      expression: >-
-        variables.containers.exists(c,
-        c.?env.orValue([]).exists(e, e.?valueFrom.?secretKeyRef.?name.orValue('') == variables.keys)
-        || c.?envFrom.orValue([]).exists(e, e.?secretRef.?name.orValue('') == variables.keys))
-  validations:
-    - expression: "!variables.mounted && !variables.inTheEnvironment"
-      message: "only the object store's own workloads may use its administrator keys"
+--8<-- "deploy/platform-security/kyverno-store-keys.yaml"
 ```
 
 Put your own namespace, accounts and Secret in it. A pod chooses its account itself, so whoever may start pods in that namespace
-can take the name of an admitted one. And Kyverno judges pods, not people: who may read the Secret is RBAC's alone.
+can take the name of an admitted one, and whoever may add a debug container to one of the store's own pods gets the keys there. And
+Kyverno judges pods, not people: who may read the Secret is RBAC's alone.
 
 **See that it works.** This asks the cluster and starts nothing. The answer must name the policy `store-administrator-keys`:
 
@@ -204,8 +144,8 @@ If another rule refuses the pod first, give it the security settings that rule a
 it for something else.
 
 **Report the programs.** Copy
-[`tetragon-programs.yaml`](https://github.com/AI-Riksarkivet/sjobod/blob/main/deploy/platform-security/tetragon-programs.yaml), and set
-its `namespace` and `podSelector` to those of your jobs. The weekly run tries this file on Sjöbod's own pods and not on jobs. Start
+[`tetragon-locked-jobs.yaml`](https://github.com/AI-Riksarkivet/sjobod/blob/main/deploy/platform-security/tetragon-locked-jobs.yaml), and set
+its `namespace` to that of your jobs. It covers every pod there. Start
 a shell in a job, and look for it on the agent of the same node:
 
 ```bash
@@ -228,7 +168,7 @@ doing. A compaction that is ended commits nothing, and the table stays as it was
     A Tetragon policy that watches the **return** of a kernel function (`return: true`) can crash the node when Tetragon is replaced,
     for example at an upgrade. It concerns Linux 6.14 and later without the fix for CVE-2026-156713, which is in 6.18.69 and 7.3.10
     ([cilium/tetragon#6347](https://github.com/cilium/tetragon/issues/6347)). Watch a function's entry instead, as
-    `tetragon-programs.yaml` does, or update the kernel first.
+    `tetragon-locked-jobs.yaml` does, or update the kernel first.
 
 ## Files outside the lakehouse
 

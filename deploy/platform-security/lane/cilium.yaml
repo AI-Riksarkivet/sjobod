@@ -4,9 +4,25 @@ ipam:
   mode: kubernetes
 operator:
   replicas: 1
-l7Proxy: false
+# The agent's own DNS proxy judges the names a pod asks for, and is off without `l7Proxy`. Envoy judges HTTP, which no policy here
+# does, so its DaemonSet stays out.
+l7Proxy: true
 envoy:
   enabled: false
+# At its start the agent sets these two for the whole computer, and the first cannot be taken back before a restart
+# (`sysSettings` in Cilium 1.20.6's pkg/datapath/loader/base.go). It writes to these files of the node instead. Its other
+# settings are of the node's own network.
+extraHostPathMounts:
+  - name: unprivileged-bpf-disabled
+    mountPath: /host/proc/sys/kernel/unprivileged_bpf_disabled
+    hostPath: /run/cilium-lane-unprivileged-bpf-disabled
+    hostPathType: FileOrCreate
+    readOnly: false
+  - name: timer-migration
+    mountPath: /host/proc/sys/kernel/timer_migration
+    hostPath: /run/cilium-lane-timer-migration
+    hostPathType: FileOrCreate
+    readOnly: false
 hubble:
   export:
     # Hubble holds the last 4095 flows in memory, which is under a minute of this cluster. The checks and the evidence read
