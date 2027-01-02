@@ -20,7 +20,7 @@ development stand-ins for the platform's services. **Not checked** means that no
 
 | What could happen | Who closes it | Checked weekly |
 | --- | --- | --- |
-| Somebody not cleared asks for rows, or for a key to a locked table's files | the lakehouse | not by this run, which checks only that a lock git declares stands; the catalog's own tests do |
+| Somebody not cleared asks for rows, or for a key to a locked table's files | the lakehouse | yes: the table's owner and the estate's administrator are refused rows, writes and keys, and only the named upkeep account gets a key |
 | A key copied out of a job is used from somewhere else | [Cilium](#only-known-workloads-reach-the-store): only known workloads reach the store | for the development store: a named job is admitted, its neighbour in the same namespace is not |
 | Somebody writes to OpenFGA past the catalog, and opens a lock | [Cilium](#only-the-catalog-reaches-openfga): only the catalog reaches it. The lakehouse mends the lock within five minutes and raises an alarm | the refusals, for the OpenFGA the chart runs. Not the mending or the alarm |
 | A job that reads locked rows sends them out | [Cilium](#a-job-that-reads-locked-rows-sends-nothing-out): it reaches the catalog and the store alone. Kubernetes' Pod Security refuses a pod on the host's network, which Cilium's policy would not hold | yes, both, with the development store. Not with a store outside the cluster (`toFQDNs`) |
