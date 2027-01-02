@@ -92,7 +92,8 @@ Rows of `sjobod.hidden_branches`, `sjobod.clone_endings`, `sjobod.label_definiti
 rows of `sjobod.lock_places` and `sjobod.lock_holders` (`LockPlaceRow`, `LockHolderRow`, revision 0053, the one seam
 `catalog.services.locks`): a place is a namespace by name, a table by uuid or the files of an ended table by path,
 and keeps its definition from being deleted. Files have no key to their warehouse, which they may outlast, and no definition
-once their lock's project is deleted. A holder goes with its project or its definition
+once their lock's project is deleted. A holder goes with its project or its definition. The locks a project expects and its
+gate are columns of its own row (`sjobod.projects.expects_locks`, `gate`, `gate_shut`)
 
 ## Erasure
 

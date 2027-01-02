@@ -26,7 +26,7 @@ from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, stop_after_delay, wait_fixed
 
-from catalog.api import lock_alarms, lock_steps
+from catalog.api import gate_steps, lock_alarms, lock_steps
 from catalog.api.authz.context import AuthzContext
 from catalog.api.authz.link_repair import rebuild_links
 from catalog.api.dependencies import Resolver, app_wire, get_fga_client
@@ -35,7 +35,7 @@ from catalog.api.ticks import Tick
 from catalog.core.config import Settings
 from catalog.core.not_found import ProjectNotFoundError
 from catalog.core.rows import LabelDefinitionRow, LockHolderRow, LockPlaceRow
-from catalog.services import locks, provenance, source_edges, table_rows
+from catalog.services import locks, project_gates, provenance, source_edges, table_rows
 from catalog.services.grant_reconcile import minted_uuid
 from catalog.services.row_locks import waiting_at_most
 from lakehouse.database import Database
@@ -187,8 +187,10 @@ class _Repair(BaseModel):
             ServiceUnavailableError: OpenFGA or the database did not answer.
         """
         async with self.database.reading() as session:
-            projects = [fga_ids.project_object(one.id) for one in await project_records.standing_projects(session)]
+            standing = await project_records.standing_projects(session)
+            projects = [fga_ids.project_object(one.id) for one in standing]
             defined = {locks.lock_object(each) for each in (await session.exec(select(LabelDefinitionRow.id).where(col(LabelDefinitionRow.locked)))).all()}
+            defined |= {locks.lock_object(one.gate) for one in standing if one.gate is not None}
         refusing = [tup.object async for tup in fga_reads.every_tuple(self.client, user=fga_ids.USER_WILDCARD, obj="lock:")]
         return [_CLONES, *projects, *(lock for lock in refusing if lock not in defined)]
 
@@ -289,6 +291,11 @@ class _Repair(BaseModel):
             if not await _hold(session, project):
                 return
             judged = await self._judge(session, project)
+            gated = await project_gates.gate_of(session, project) is not None
+        if gated:
+            for tup in await gate_steps.settle(self.client, self.database, project, by=locks.THE_CLOCK, origin="lock_repair"):
+                # Whoever it lets in would pass the gate.
+                await self._delete(tup)
         await self._report(project, judged)
         # With the locks free again: this reads everything beneath a place, and each link is judged on its own before it is written.
         unlinked: dict[str, set[str]] = {}
@@ -424,6 +431,9 @@ class _Repair(BaseModel):
                 await _hold(session, owner.partition(":")[2])
             # Compared as text, since whoever wrote the lock past the doors may have given it an id that is no uuid.
             if (await session.exec(select(LabelDefinitionRow.id).where(cast(LabelDefinitionRow.id, Text) == lock.partition(":")[2]))).first() is not None:
+                return
+            # A gate that came since the parts were listed, or one of a project that is being deleted.
+            if await project_gates.is_a_gate(session, lock):
                 return
             edges = await _edges_of(self.client, lock)
             if not edges:

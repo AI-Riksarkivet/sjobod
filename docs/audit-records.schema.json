@@ -2432,7 +2432,7 @@
           "type": "string"
         },
         "audit.change": {
-          "description": "What was done. A holder is a manager, somebody the lock lets in, or an account named for upkeep.",
+          "description": "What was done. A holder is a manager, somebody the lock lets in, or an account named for upkeep. `expect`: somebody named the locks the project expects. `open`: all of them stand, and the project waits no more.",
           "enum": [
             "define",
             "rename",
@@ -2440,9 +2440,18 @@
             "place",
             "lift",
             "add_holder",
-            "remove_holder"
+            "remove_holder",
+            "expect",
+            "open"
           ],
           "type": "string"
+        },
+        "audit.expected": {
+          "description": "The names of the locks the project expects from now on. Only with `expect`.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "audit.project": {
           "description": "The project the lock belongs to.",

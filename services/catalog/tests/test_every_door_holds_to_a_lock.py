@@ -57,7 +57,7 @@ _RULES: dict[str, str] = {
     **_named("open", "GET /management/v1/projects/{id}/", "access/declared grants labels labels/objects policies"),
     **_named("open", f"GET {_PROJECT}/", "commits lock-managers locks/{name} members roles roles/{role_id}"),
     **_named("open", f"POST {_PROJECT}/", "protection release roles roles/{role_id}/release"),
-    **_named("open", f"PUT {_PROJECT}/", "lock-managers locks/{name}/holders locks/{name}/places members roles/{role_id}/assignees"),
+    **_named("open", f"PUT {_PROJECT}/", "expected-locks lock-managers locks/{name}/holders locks/{name}/places members roles/{role_id}/assignees"),
     **_named("open", f"PUT {_PROJECT}/roles/{{role_id}}/", "description owners"),
     **_named("open", f"DELETE {_PROJECT}/", "lock-managers locks/{name}/holders locks/{name}/places members roles/{role_id}"),
     **_named("open", "DELETE /management/v1/projects/", "{project_id} {project_id}/roles/{role_id}/assignees {project_id}/roles/{role_id}/owners"),
@@ -220,7 +220,7 @@ def test_every_door_refuses_whom_a_lock_has_not_cleared_or_is_named_with_what_it
     within = {door for door in every if kind_of(door.split(" ")[1]) in {"namespace", "table", "transaction", "materialized_view"}}
     around = {door for door in every if kind_of(door.split(" ")[1]) in {"project", "projects", "warehouse", "warehouses"}}
     guarded, permitted = {door for door in within if _RULES.get(door) != "open"}, OPEN_DOORS | {WITH_A_KEY}
-    managed = {door for door in around if "/locks/" in door}
+    managed = {door for door in around if "/locks/" in door or door.endswith("/expected-locks")}
 
     for who, asked in (("owen", within), ("agent for owen", within & permitted), ("agent for cleo", guarded & permitted)):
         project.walk(who, ABOVE, asked)

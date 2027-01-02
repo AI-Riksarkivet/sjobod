@@ -1,9 +1,11 @@
 """The projects, as rows of `sjobod.projects` in the catalog's database. Only the catalog writes them."""
 
+import uuid
 from datetime import datetime
 
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import Boolean, Column, DateTime, Index, Text, false, func
+from sqlalchemy import Boolean, Column, DateTime, Index, Text, Uuid, false, func
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlmodel import Field as RowField
 from sqlmodel import SQLModel, col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -32,6 +34,9 @@ class ProjectRow(SQLModel, table=True):
     #: The attempt that runs the delete, and since when. Another one can take over after the lease.
     deleting_attempt: str | None = RowField(default=None, sa_column=Column(Text, nullable=True))
     deleting_since: datetime | None = RowField(default=None, sa_column=Column(DateTime(timezone=True), nullable=True))
+    expects_locks: list[str] = RowField(default_factory=list, sa_column=Column(ARRAY(Text(collation="C")), nullable=False, server_default="{}"))
+    gate: uuid.UUID | None = RowField(default=None, sa_column=Column(Uuid, nullable=True))
+    gate_shut: bool = RowField(default=False, sa_column=Column(Boolean, nullable=False, server_default=false()))
 
 
 class ProjectRecord(BaseModel):
@@ -47,6 +52,13 @@ class ProjectRecord(BaseModel):
     managed_by: str | None = None
     #: Set while the project is being deleted. Every request but that delete must then treat the project as absent.
     deleting_by: str | None = None
+    #: The names of the locks without which nobody gets a row of the project.
+    expects_locks: list[str] = []
+    #: The lock on each of the project's warehouses that lets nobody in. It has no definition. Without a name in
+    #: `expects_locks` it is being ended.
+    gate: uuid.UUID | None = None
+    #: Whether the gate refuses. It opens once every lock the project expects stands.
+    gate_shut: bool = False
 
     @property
     def is_being_deleted(self) -> bool:

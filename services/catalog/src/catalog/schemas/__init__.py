@@ -1019,6 +1019,9 @@ class LockPlace(BaseModel):
     id: str
     #: Whether it is a table in the trash. Another table may have the same name.
     trashed: bool
+    #: Whether the namespace is there; if not, it is under the lock once it is made. Left out for a table and for files, and
+    #: where the store did not answer.
+    exists: bool | None = None
     #: `locked` stands. `locking` and `unlocking` are not finished yet; the catalog finishes them within a minute.
     state: Literal["locking", "locked", "unlocking"]
     changed_by: str
@@ -1464,6 +1467,27 @@ class ProjectWarehouse(BaseModel):
     status: WarehouseStatus
 
 
+class ExpectedLocks(BaseModel):
+    """The locks a project expects, and whether it waits for them.
+
+    While it waits nobody gets a row of it or a credential for one, nobody writes one or makes a table, and no table of it
+    ends: the cleared and the estate's admin are refused too.
+    """
+
+    names: list[str]
+    #: Those that do not stand. A lock stands when it is defined, lies settled on a namespace or a table, and the project
+    #: has a lock manager. One that falls away after the project stopped waiting is listed, and the project waits no more.
+    missing: list[str]
+    waits: bool
+
+
+class ExpectedLocksRequest(RequestBody):
+    """The locks a project is to expect, in place of those it expected."""
+
+    #: At most 20 names of labels, each once.
+    names: list[str]
+
+
 class ProjectResponse(BaseModel):
     """A project, and its warehouses and admins as far as the caller may see them."""
 
@@ -1483,6 +1507,8 @@ class ProjectResponse(BaseModel):
     #: `git` while git controls the project: a change of its protection and its delete are then refused to everyone but the
     #: identity that applies the git declaration.
     managed_by: Literal["git", "self"] = "self"
+    #: The locks it expects. `None` for a caller who may not see the project's labels.
+    expected_locks: ExpectedLocks | None = None
 
 
 class ProjectListing(BaseModel):
@@ -1505,6 +1531,9 @@ class CreateProjectRequest(RequestBody):
     managed_by: Literal["git"] | None = None
     #: Take over a project that exists and is not git's, as it is. Only with `managed_by: git`.
     adopt: bool = False
+    #: The names of the locks a new project expects, at most 20. Nobody gets a row of it until each of them stands. A project
+    #: that exists keeps its own, which `PUT /management/v1/projects/{id}/expected-locks` changes.
+    expects_locks: list[str] = []
 
     @model_validator(mode="after")
     def _a_declared_create_names_no_admin_and_only_it_adopts(self) -> Self:

@@ -1528,6 +1528,8 @@ export interface paths {
          *     With `managed_by: git` the project is one that git declares: the call requires `can_declare_projects` instead and
          *     grants no admin. If the project exists and git does not declare it, the call is refused with 409 and changes nothing,
          *     unless `adopt` is set.
+         *
+         *     With `expects_locks` nobody gets a row of the new project until each of those locks stands.
          */
         post: operations["CreateProject"];
         delete?: never;
@@ -1950,6 +1952,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/management/v1/projects/{project_id}/expected-locks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Expect Locks
+         * @description Name the locks the project expects, in place of those it expected, and answer which are missing.
+         *
+         *     A name that is added and whose lock does not stand yet stops the project until it does: nobody reads or writes a row,
+         *     gets a credential for files or makes a table, the cleared and the estate's admin included, and no table ends. So in a
+         *     project that is in use, place the lock first. A lock stands when it is defined, lies settled on a namespace or a table,
+         *     and the project has a lock manager. Names, settings, grants and the locks themselves can be changed meanwhile.
+         *
+         *     The project stops waiting as soon as all of them stand, or the missing names are taken off. It does not wait again when
+         *     a lock stops standing later.
+         *
+         *     Requires `can_define_lock` on the project, which its lock managers hold and its admin does not, or `can_declare_locks`
+         *     on the estate. In a project that git declares it takes git's identity (`can_declare_projects` and `can_declare_locks`),
+         *     and everybody else is refused with 403.
+         *
+         *     Refused with 400 for more than 20 names, a name given twice or one that cannot name a label; with 404 when the project
+         *     does not exist; and with 409 (code 14) when the project would wait while a table of it is in a chain of more than 8
+         *     shallow clones, or in one that leads back to itself. A request that stops before its answer is finished within a minute,
+         *     and until then rows may still be read.
+         */
+        put: operations["ExpectLocks"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/management/v1/projects/{project_id}/lock-managers": {
         parameters: {
             query?: never;
@@ -2066,6 +2105,9 @@ export interface paths {
          *     Requires `can_place` on the lock. From the answer on, whoever the lock does not let in is refused there, whatever
          *     grants they hold. A request that stops before its answer is finished within a minute. Placing a lock where it lies
          *     changes nothing.
+         *
+         *     The identity that applies git's declaration may name a namespace that is not there yet, if its warehouse is. The namespace
+         *     is under the lock once it is made, and `exists` says of each namespace whether it is there.
          *
          *     Refused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)
          *     while the lock is being lifted from there, while the table's registration is unfinished, when the project has no lock
@@ -3366,7 +3408,8 @@ export interface paths {
          *
          *     Requires `can_reclaim_trash`. Refused with 409 (code 19) while the object's location or one of its data directories
          *     still holds a file, before the entry is released, for a location that is not the trashed table's own, and when a
-         *     live object holds its name or location again. A uuid with no trash entry is answered 404.
+         *     live object holds its name or location again. Refused with 409 (code 14) while the project waits for the locks it
+         *     expects. A uuid with no trash entry is answered 404.
          */
         delete: operations["EndTrash"];
         options?: never;
@@ -3388,8 +3431,9 @@ export interface paths {
          * @description Issue a credential that can delete the bytes of one trashed table, at its location and in its data directories only.
          *
          *     Requires `can_reclaim_trash`. Refused with 409 (code 19) before the entry is released, for a location that is not
-         *     the trashed table's own, and while a live table or a registered clone still uses the bytes. A uuid with no trash
-         *     entry is answered 404. Once the bytes are gone, end the entry with `DELETE /management/v1/trash/{kind}/{uuid}`.
+         *     the trashed table's own, and while a live table or a registered clone still uses the bytes, and with 409 (code 14)
+         *     while the project waits for the locks it expects. A uuid with no trash entry is answered 404. Once the bytes are gone,
+         *     end the entry with `DELETE /management/v1/trash/{kind}/{uuid}`.
          */
         post: operations["VendReclaimCredentials"];
         delete?: never;
@@ -3438,9 +3482,10 @@ export interface paths {
          *     is reclaimed.
          *
          *     Refused with 409 (code 19) before the deadline, while another request is still acting on the object or its events are
-         *     not sent yet, and when a live object holds its name or location again. An undrop racing this at the deadline is
-         *     decided for exactly one of them. A uuid with no trash entry is answered 404. After a failure the release can be sent
-         *     again.
+         *     not sent yet, and when a live object holds its name or location again. Refused with 409 (code 14) while the project
+         *     waits for the locks it expects, for a table and for a namespace with one beneath it. An undrop racing this at the
+         *     deadline is decided for exactly one of them. A uuid with no trash entry is answered 404. After a failure the release
+         *     can be sent again.
          */
         post: operations["ReleaseTrash"];
         delete?: never;
@@ -3779,7 +3824,8 @@ export interface paths {
          *     namespaces, tables, objects in the trash, or, without `purge_bucket`, data of dropped tables that is still to be
          *     deleted. A purge of a bucket that exists is refused with 409 when a clone outside the warehouse reads one of its
          *     tables. 409 with code 14 means that another request is creating, changing or deleting it, or renaming a table in it, or
-         *     that one which renamed a table stopped before it was done, less than about 15 minutes ago.
+         *     that one which renamed a table stopped before it was done, less than about 15 minutes ago, or that the project waits
+         *     for the locks it expects and a table in the warehouse has not ended yet.
          *
          *     A refusal changes nothing, unless another delete took this one over half way (code 14): that one then finishes it. A
          *     delete that fails half way is answered with 503, and the error lists what was removed (`namespaces_dropped`,
@@ -4160,7 +4206,8 @@ export interface paths {
          *     Restore them first, or hold `can_skip_recovery_window`. Refused with 409 (code 14), to be sent again, while another
          *     request is dropping the namespace or renaming a table in it, and for about 15 minutes after one that stopped before it
          *     was done. A drop that can be undone is refused the same way while a namespace above this one, or one inside it, is being
-         *     dropped.
+         *     dropped, and one that cannot while the project waits for the locks it expects and a table in the namespace has not
+         *     ended yet.
          */
         post: operations["DropNamespace"];
         delete?: never;
@@ -4673,8 +4720,9 @@ export interface paths {
          *     the first response. The key is refused with 400 for any other request.
          *
          *     Refused with 404 when the table does not exist or the caller cannot see it (403 where the caller sees nothing above
-         *     it), with 403 for a table without an identity while a lock lies above it, and 409 while it is protected, unless
-         *     `force=true`, or while maintenance or a branch operation holds its history.
+         *     it), with 403 for a table without an identity while a lock lies above it, with 403 while the project waits for the locks
+         *     it expects, and 409 while it is protected, unless `force=true`, or while maintenance or a branch operation holds its
+         *     history.
          */
         post: operations["DeregisterTable"];
         delete?: never;
@@ -4743,8 +4791,8 @@ export interface paths {
          *
          *     Refused with 404 when the table does not exist or the caller cannot see it (403 where the caller sees nothing above
          *     it), and 409 while it is protected, unless `force=true`, or when another request changed it meanwhile. A drop that
-         *     keeps a recovery window is also refused with 409 while another request drops a namespace above the table. After a 5xx
-         *     error the drop may still complete by itself.
+         *     keeps a recovery window is also refused with 409 while another request drops a namespace above the table, and one that
+         *     keeps none while the project waits for the locks it expects. After a 5xx error the drop may still complete by itself.
          */
         post: operations["DropTable"];
         delete?: never;
@@ -7141,6 +7189,11 @@ export interface components {
              * @default false
              */
             adopt?: boolean;
+            /**
+             * Expects Locks
+             * @default []
+             */
+            expects_locks?: string[];
             /** Id */
             id: string;
             /** Managed By */
@@ -8759,6 +8812,29 @@ export interface components {
             reset: boolean;
         };
         /**
+         * ExpectedLocks
+         * @description The locks a project expects, and whether it waits for them.
+         *
+         *     While it waits nobody gets a row of it or a credential for one, nobody writes one or makes a table, and no table of it
+         *     ends: the cleared and the estate's admin are refused too.
+         */
+        ExpectedLocks: {
+            /** Missing */
+            missing: string[];
+            /** Names */
+            names: string[];
+            /** Waits */
+            waits: boolean;
+        };
+        /**
+         * ExpectedLocksRequest
+         * @description The locks a project is to expect, in place of those it expected.
+         */
+        ExpectedLocksRequest: {
+            /** Names */
+            names: string[];
+        };
+        /**
          * ExplainTableQueryPlanRequest
          * @description ExplainTableQueryPlanRequest
          */
@@ -9848,6 +9924,8 @@ export interface components {
             changed_at: string;
             /** Changed By */
             changed_by: string;
+            /** Exists */
+            exists?: boolean | null;
             /** Id */
             id: string;
             /** Kind */
@@ -10823,6 +10901,7 @@ export interface components {
              * @default false
              */
             admins_unanswered?: boolean;
+            expected_locks?: components["schemas"]["ExpectedLocks"] | null;
             /**
              * Managed By
              * @default self
@@ -16730,6 +16809,64 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProjectCommits"];
+                };
+            };
+            /** @description Validation Error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    /** @description How many seconds to wait before retrying. */
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ExpectLocks: {
+        parameters: {
+            query?: {
+                /** @description The separator used in the identifier. Must be `$`, the default; any other is refused with 400. */
+                delimiter?: string | null;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExpectedLocksRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExpectedLocks"];
                 };
             };
             /** @description Validation Error */

@@ -35,7 +35,7 @@ from catalog.api.ticks import Tick
 from catalog.core import native
 from catalog.core.config import Settings
 from catalog.core.table_objects import RESERVED_MARKER, delete_table_object
-from catalog.services import ended_sources, object_endings, table_claims, table_rows
+from catalog.services import ended_sources, object_endings, project_gates, table_claims, table_rows
 from catalog.services.table_claims import ResolvedTable
 from catalog.services.tables.rename import RenameDetail
 from lakehouse.database import Database
@@ -102,6 +102,10 @@ async def tick(ctx: Tick, *, lease: timedelta) -> NameStepsTick:
             if (row := await _take_over(database, read, lease=lease)) is None:
                 continue
             settled = await _settle(settling, row)
+        except project_gates.ProjectWaitsError:
+            if row is not None:
+                await _postpone(database, row, lease=lease)
+            continue
         except Exception as exc:  # noqa: BLE001 — one table a tick cannot settle must not stop the others; the next tick tries it again
             log.error("name_step_not_settled", extra={"uuid": read.uuid, "table": read.name, "step": read.owed_step, "error": said(exc)})
             _failed.add(1, step)
@@ -353,6 +357,8 @@ async def _withdraw(settling: _Settling, owed: table_claims.Marked, detail: Rena
 async def _settle_a_deregister(settling: _Settling, owed: table_claims.Marked) -> bool:
     """Complete a deregister. The table's bytes and the record of the bases they refer to stay."""
     row = owed.row
+    async with settling.database.writing() as session:
+        await project_gates.refuse_an_end(session, row.uuid)
     if await _resolves_here(settling, row.segments, row):
         ns = await namespace_for_table(settling.request, settling.settings, row.segments)
         with suppress(TableNotFoundError):

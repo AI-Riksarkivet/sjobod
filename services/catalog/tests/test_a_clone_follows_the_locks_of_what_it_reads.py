@@ -168,11 +168,15 @@ class _Lab:
 
     def finish_what_was_stopped(self, database: PostgresDatabase) -> None:
         """Let the lease of each stopped request pass, and run the timer that settles what it left."""
+        assert self.left_owed(database) == []
+
+    def left_owed(self, database: PostgresDatabase) -> list[str]:
+        """Let the lease of each stopped request pass, run the timer, and answer the tables that still owe a step."""
         for owed in seeding.owed_tables(database.url):
             seeding.age_table_step(database.url, owed, by=2 * LEASE)
         assert self.catalog.client.portal is not None
         self.catalog.client.portal.call(owed_steps.tick, Tick(app_of(self.catalog.client), get_settings(), control=self._told))
-        assert seeding.owed_tables(database.url) == []
+        return seeding.owed_tables(database.url)
 
     def relay_what_was_filed(self, database: PostgresDatabase) -> None:
         """Let the lease of each stopped filing pass, and run the relay, for which a release of the table waits."""
@@ -524,6 +528,52 @@ def test_a_clone_is_never_open_while_the_locked_table_it_reads_ends(
     places = lab.send("maud", "GET", f"{LOCKS}/locks/pii", {}).json()["places"]
     assert f"{LAB}$one" in [one["id"] for one in places]
     assert lab.mend() == []
+
+
+def _expects(lab: _Lab, *names: str) -> None:
+    answer = lab.send("maud", "PUT", f"{LOCKS}/expected-locks", {"names": list(names)})
+    assert answer.json() == {"names": list(names), "missing": list(names), "waits": bool(names)}
+
+
+@pytest.mark.parametrize(
+    ("ends", "status"),
+    [
+        # The gate takes the right to deregister itself. The others are refused for what they would end.
+        *(pytest.param(ready, (403, 15) if end == "deregistered" else (409, 14), id=end) for end, ready in _ENDS.items()),
+        pytest.param(
+            lambda lab, _: lambda: lab.send("root", "DELETE", "/management/v1/warehouses/wh-acme?cascade=true", {}),
+            (409, 14),
+            id="its-warehouse-is-deleted",
+        ),
+    ],
+)
+def test_a_clone_in_another_project_stays_shut_since_what_it_reads_does_not_end_while_its_project_waits(
+    lab: _Lab, catalog_database: PostgresDatabase, ends: Callable[[_Lab, PostgresDatabase], Callable[[], Any]], status: tuple[int, int]
+) -> None:
+    _raw_orders_cloned(lab, OTHER, {"kind": "table", "id": f"{RAW}$orders"})
+    ending = ends(lab, catalog_database)
+    assert lab.reads("one", "carl"), "cleared for the lock that lies there"
+
+    _expects(lab, "secret")
+    refused = ending()
+    assert (refused.status_code, refused.json()["code"], lab.reads("one", "carl")) == (*status, False), refused.text
+
+    _expects(lab)
+    assert ending().status_code == 200
+    assert (lab.reads("one", "carl"), lab.reads("one")) == (True, False)
+
+
+def test_an_end_that_stopped_waits_for_the_timer_while_its_project_waits(lab: _Lab, catalog_database: PostgresDatabase) -> None:
+    _raw_orders_cloned(lab, OTHER, {"kind": "table", "id": f"{RAW}$orders"})
+    orders = lab.edge("one", "orders")[0].removeprefix("table:")
+    _killed_after(retirement, "_deregister", _ENDS["deregistered"](lab, catalog_database))
+
+    _expects(lab, "secret")
+    assert (lab.left_owed(catalog_database), lab.reads("one", "carl")) == ([orders], False)
+
+    _expects(lab)
+    lab.finish_what_was_stopped(catalog_database)
+    assert lab.reads("one", "carl")
 
 
 @pytest.mark.parametrize(

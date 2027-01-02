@@ -23,6 +23,7 @@ from catalog.api.authz.decisions import (
     require_rung,
     require_trashed,
     require_wired,
+    said_of_the_wait,
 )
 from catalog.api.authz.grant_authority import admit_the_declaring_identity, authorize_grant, authorize_revoke
 from catalog.api.authz.objects import resolve_rung, rung_label, rung_on
@@ -146,7 +147,12 @@ async def authorize_batch(request: Request, client: OpenFgaClient, resolver: Res
             await audit_denied(client, user=user, relation=relation, refused=refused)
     if denied:
         log.info("access_denied", extra={"objects": sorted(denied)})
-        raise PermissionDeniedError(f"permission denied on {', '.join(sorted(denied))}")
+        by_warehouse = {
+            rung.on.segments[0]: (rung.on, rung.relation) for rung in rungs if rung_label(rung) in denied and isinstance(rung.on, write_judge.Named)
+        }
+        reasons = [await said_of_the_wait(client, resolver, user=user, named=named, relation=relation) for named, relation in by_warehouse.values()]
+        waits = "; ".join(sorted({reason for reason in reasons if reason is not None}))
+        raise PermissionDeniedError(f"permission denied on {', '.join(sorted(denied))}{f': {waits}' if waits else ''}")
 
 
 async def authorize(request: Request, context: AuthzContextDep, *, resolver: ResolverDep) -> None:

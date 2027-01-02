@@ -3906,6 +3906,14 @@
             "title": "Adopt",
             "type": "boolean"
           },
+          "expects_locks": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Expects Locks",
+            "type": "array"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -7586,6 +7594,54 @@
         "title": "EventsResponse",
         "type": "object"
       },
+      "ExpectedLocks": {
+        "description": "The locks a project expects, and whether it waits for them.\n\nWhile it waits nobody gets a row of it or a credential for one, nobody writes one or makes a table, and no table of it\nends: the cleared and the estate's admin are refused too.",
+        "properties": {
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Names",
+            "type": "array"
+          },
+          "waits": {
+            "title": "Waits",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "names",
+          "missing",
+          "waits"
+        ],
+        "title": "ExpectedLocks",
+        "type": "object"
+      },
+      "ExpectedLocksRequest": {
+        "additionalProperties": false,
+        "description": "The locks a project is to expect, in place of those it expected.",
+        "properties": {
+          "names": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Names",
+            "type": "array"
+          }
+        },
+        "required": [
+          "names"
+        ],
+        "title": "ExpectedLocksRequest",
+        "type": "object"
+      },
       "ExplainTableQueryPlanRequest": {
         "description": "ExplainTableQueryPlanRequest",
         "properties": {
@@ -10205,6 +10261,17 @@
             "title": "Changed By",
             "type": "string"
           },
+          "exists": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exists"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -12497,6 +12564,16 @@
             "default": false,
             "title": "Admins Unanswered",
             "type": "boolean"
+          },
+          "expected_locks": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExpectedLocks"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "managed_by": {
             "default": "self",
@@ -22348,7 +22425,7 @@
         ]
       },
       "post": {
-        "description": "Create a project and make its creator an admin of it.\n\nRequires `can_create_project` on the estate. A person becomes the project's admin and may not send `admin`; a machine\nmust name a person in `admin`. Creating a project that already exists changes nothing but grants the admin again, so\na retry is safe. Refused with 403 when git declares the existing project, and with 409 while it is being deleted.\n\nWith `managed_by: git` the project is one that git declares: the call requires `can_declare_projects` instead and\ngrants no admin. If the project exists and git does not declare it, the call is refused with 409 and changes nothing,\nunless `adopt` is set.",
+        "description": "Create a project and make its creator an admin of it.\n\nRequires `can_create_project` on the estate. A person becomes the project's admin and may not send `admin`; a machine\nmust name a person in `admin`. Creating a project that already exists changes nothing but grants the admin again, so\na retry is safe. Refused with 403 when git declares the existing project, and with 409 while it is being deleted.\n\nWith `managed_by: git` the project is one that git declares: the call requires `can_declare_projects` instead and\ngrants no admin. If the project exists and git does not declare it, the call is refused with 409 and changes nothing,\nunless `adopt` is set.\n\nWith `expects_locks` nobody gets a row of the new project until each of those locks stands.",
         "operationId": "CreateProject",
         "parameters": [
           {
@@ -24199,6 +24276,113 @@
         ]
       }
     },
+    "/management/v1/projects/{project_id}/expected-locks": {
+      "put": {
+        "description": "Name the locks the project expects, in place of those it expected, and answer which are missing.\n\nA name that is added and whose lock does not stand yet stops the project until it does: nobody reads or writes a row,\ngets a credential for files or makes a table, the cleared and the estate's admin included, and no table ends. So in a\nproject that is in use, place the lock first. A lock stands when it is defined, lies settled on a namespace or a table,\nand the project has a lock manager. Names, settings, grants and the locks themselves can be changed meanwhile.\n\nThe project stops waiting as soon as all of them stand, or the missing names are taken off. It does not wait again when\na lock stops standing later.\n\nRequires `can_define_lock` on the project, which its lock managers hold and its admin does not, or `can_declare_locks`\non the estate. In a project that git declares it takes git's identity (`can_declare_projects` and `can_declare_locks`),\nand everybody else is refused with 403.\n\nRefused with 400 for more than 20 names, a name given twice or one that cannot name a label; with 404 when the project\ndoes not exist; and with 409 (code 14) when the project would wait while a table of it is in a chain of more than 8\nshallow clones, or in one that leads back to itself. A request that stops before its answer is finished within a minute,\nand until then rows may still be read.",
+        "operationId": "ExpectLocks",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "maxLength": 63,
+              "minLength": 3,
+              "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?$",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The separator used in the identifier. Must be `$`, the default; any other is refused with 400.",
+            "in": "query",
+            "name": "delimiter",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The separator used in the identifier. Must be `$`, the default; any other is refused with 400.",
+              "title": "Delimiter"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExpectedLocksRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExpectedLocks"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service Unavailable",
+            "headers": {
+              "Retry-After": {
+                "description": "How many seconds to wait before retrying.",
+                "schema": {
+                  "type": "integer"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Expect Locks",
+        "tags": [
+          "locks"
+        ]
+      }
+    },
     "/management/v1/projects/{project_id}/lock-managers": {
       "delete": {
         "description": "Take a manager of the project's locks away, and answer those left.\n\nRequires `can_appoint_lock_manager` on the estate. Removing one who is not a manager changes nothing.\n\nRefused with 409 (code 14) for the last manager while a lock lies somewhere in the project: nobody could lift it then.\nGit's identity is refused the same, and removes only whom git appointed. Offboarding a person is never refused for it.",
@@ -24966,7 +25150,7 @@
         ]
       },
       "put": {
-        "description": "Lock a namespace with everything beneath it, or a table, and answer the lock.\n\nRequires `can_place` on the lock. From the answer on, whoever the lock does not let in is refused there, whatever\ngrants they hold. A request that stops before its answer is finished within a minute. Placing a lock where it lies\nchanges nothing.\n\nRefused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)\nwhile the lock is being lifted from there, while the table's registration is unfinished, when the project has no lock\nmanager, who alone could lift it, or when a table of the project is in a chain of more than 8 shallow clones, or in one\nthat leads back to itself, where a lock could miss a clone. Refused with 409 too while the table, or a table into or out of\nthe namespace, is being moved. The lock then holds all the same, and the catalog finishes the request after the move.",
+        "description": "Lock a namespace with everything beneath it, or a table, and answer the lock.\n\nRequires `can_place` on the lock. From the answer on, whoever the lock does not let in is refused there, whatever\ngrants they hold. A request that stops before its answer is finished within a minute. Placing a lock where it lies\nchanges nothing.\n\nThe identity that applies git's declaration may name a namespace that is not there yet, if its warehouse is. The namespace\nis under the lock once it is made, and `exists` says of each namespace whether it is there.\n\nRefused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)\nwhile the lock is being lifted from there, while the table's registration is unfinished, when the project has no lock\nmanager, who alone could lift it, or when a table of the project is in a chain of more than 8 shallow clones, or in one\nthat leads back to itself, where a lock could miss a clone. Refused with 409 too while the table, or a table into or out of\nthe namespace, is being moved. The lock then holds all the same, and the catalog finishes the request after the move.",
         "operationId": "PlaceLock",
         "parameters": [
           {
@@ -30724,7 +30908,7 @@
     },
     "/management/v1/trash/{kind}/{uuid}": {
       "delete": {
-        "description": "Remove a trash entry whose bytes are gone, with every grant and record still kept for the object.\n\n`event` is the signed event that tells the object is purged. The catalog publishes it once the entry is removed, and\nrefuses with 400 a request without one and an event that names another object or another action.\n\nRequires `can_reclaim_trash`. Refused with 409 (code 19) while the object's location or one of its data directories\nstill holds a file, before the entry is released, for a location that is not the trashed table's own, and when a\nlive object holds its name or location again. A uuid with no trash entry is answered 404.",
+        "description": "Remove a trash entry whose bytes are gone, with every grant and record still kept for the object.\n\n`event` is the signed event that tells the object is purged. The catalog publishes it once the entry is removed, and\nrefuses with 400 a request without one and an event that names another object or another action.\n\nRequires `can_reclaim_trash`. Refused with 409 (code 19) while the object's location or one of its data directories\nstill holds a file, before the entry is released, for a location that is not the trashed table's own, and when a\nlive object holds its name or location again. Refused with 409 (code 14) while the project waits for the locks it\nexpects. A uuid with no trash entry is answered 404.",
         "operationId": "EndTrash",
         "parameters": [
           {
@@ -30841,7 +31025,7 @@
     },
     "/management/v1/trash/{kind}/{uuid}/credentials": {
       "post": {
-        "description": "Issue a credential that can delete the bytes of one trashed table, at its location and in its data directories only.\n\nRequires `can_reclaim_trash`. Refused with 409 (code 19) before the entry is released, for a location that is not\nthe trashed table's own, and while a live table or a registered clone still uses the bytes. A uuid with no trash\nentry is answered 404. Once the bytes are gone, end the entry with `DELETE /management/v1/trash/{kind}/{uuid}`.",
+        "description": "Issue a credential that can delete the bytes of one trashed table, at its location and in its data directories only.\n\nRequires `can_reclaim_trash`. Refused with 409 (code 19) before the entry is released, for a location that is not\nthe trashed table's own, and while a live table or a registered clone still uses the bytes, and with 409 (code 14)\nwhile the project waits for the locks it expects. A uuid with no trash entry is answered 404. Once the bytes are gone,\nend the entry with `DELETE /management/v1/trash/{kind}/{uuid}`.",
         "operationId": "VendReclaimCredentials",
         "parameters": [
           {
@@ -31065,7 +31249,7 @@
     },
     "/management/v1/trash/{kind}/{uuid}/release": {
       "post": {
-        "description": "Release a dropped table or namespace whose undrop deadline has passed: every grant on it is revoked, for good.\n\nRequires `can_reclaim_trash`. Each person who loses a grant is named in an event. The bytes stay until the trash entry\nis reclaimed.\n\nRefused with 409 (code 19) before the deadline, while another request is still acting on the object or its events are\nnot sent yet, and when a live object holds its name or location again. An undrop racing this at the deadline is\ndecided for exactly one of them. A uuid with no trash entry is answered 404. After a failure the release can be sent\nagain.",
+        "description": "Release a dropped table or namespace whose undrop deadline has passed: every grant on it is revoked, for good.\n\nRequires `can_reclaim_trash`. Each person who loses a grant is named in an event. The bytes stay until the trash entry\nis reclaimed.\n\nRefused with 409 (code 19) before the deadline, while another request is still acting on the object or its events are\nnot sent yet, and when a live object holds its name or location again. Refused with 409 (code 14) while the project\nwaits for the locks it expects, for a table and for a namespace with one beneath it. An undrop racing this at the\ndeadline is decided for exactly one of them. A uuid with no trash entry is answered 404. After a failure the release\ncan be sent again.",
         "operationId": "ReleaseTrash",
         "parameters": [
           {
@@ -32271,7 +32455,7 @@
     },
     "/management/v1/warehouses/{warehouse_id}": {
       "delete": {
-        "description": "Delete a warehouse.\n\nRequires `can_administer` on its project. The warehouse must be empty and unprotected, unless the request says otherwise:\n\n- `cascade=true` removes its namespaces and tables with it, and what is in its trash can no longer be restored.\n- `purge_bucket=true` deletes the bucket and all its data for good, and what its tables kept in other buckets unless\n  another table may need it. Without it the bucket and the data stay, and both the id and the bucket stay reserved:\n  creating the same warehouse again brings it back, and deleting it again with `purge_bucket=true` frees them.\n- `force=true` also deletes a protected warehouse and, with `cascade=true`, the protected namespaces and tables in\n  it.\n\nA warehouse that is managed by a declaration is deleted only by the identity that applies the declaration, and only when\nit is empty: these three options are refused with 400 for it.\n\nWhen the object store says that the warehouse's bucket does not exist, `cascade=true` removes the tables, grants and\ntrash from the catalog's own records, and `bucket_missing` in the answer is true. Data of dropped tables that was still\nto be deleted is gone with the bucket and does not hold the delete. `purge_bucket=true` then deletes what the tables kept\nin other buckets, and frees the id and the bucket's name. While the store does not answer, or refuses the catalog,\nnothing is deleted.\n\nA table that the catalog records and the bucket no longer lists, as when the bucket was deleted and made again, is\nremoved the same way with `cascade=true`. Without it the delete is refused with 409, and `holds` names the table, or\nonly the namespaces that the bucket does list when there are any.\n\nWhile a lock lies in the warehouse, or on files that a locked table left in its bucket, the delete also requires\n`can_release_place` on the warehouse, which the lock managers of its project hold. Anyone else is refused with 409, and\n`holds` names the locks. The delete takes the locks off the namespaces, and the files of the locked tables stay locked\nfor as long as the bucket is kept: only a lock manager can register them again.\n\nSend an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with\nthe first response. The key is refused with 400 for any other request, and with 409 when it is not known whether the\nfirst attempt finished: look at the warehouse, then use a new key.\n\nRefused with 404 when the warehouse does not exist or the caller lacks the permission, and with 409 when it or something\nin it is protected, which `protected` in the error names, or when it still holds something, which `holds` lists:\nnamespaces, tables, objects in the trash, or, without `purge_bucket`, data of dropped tables that is still to be\ndeleted. A purge of a bucket that exists is refused with 409 when a clone outside the warehouse reads one of its\ntables. 409 with code 14 means that another request is creating, changing or deleting it, or renaming a table in it, or\nthat one which renamed a table stopped before it was done, less than about 15 minutes ago.\n\nA refusal changes nothing, unless another delete took this one over half way (code 14): that one then finishes it. A\ndelete that fails half way is answered with 503, and the error lists what was removed (`namespaces_dropped`,\n`tables_removed`, `trash_ended`) and counts the files deleted (`objects_purged`). The step that failed is left out,\nthough it may have deleted files too. What is left keeps its grants, and nothing new can be added to the warehouse.\nSend the request again to finish.",
+        "description": "Delete a warehouse.\n\nRequires `can_administer` on its project. The warehouse must be empty and unprotected, unless the request says otherwise:\n\n- `cascade=true` removes its namespaces and tables with it, and what is in its trash can no longer be restored.\n- `purge_bucket=true` deletes the bucket and all its data for good, and what its tables kept in other buckets unless\n  another table may need it. Without it the bucket and the data stay, and both the id and the bucket stay reserved:\n  creating the same warehouse again brings it back, and deleting it again with `purge_bucket=true` frees them.\n- `force=true` also deletes a protected warehouse and, with `cascade=true`, the protected namespaces and tables in\n  it.\n\nA warehouse that is managed by a declaration is deleted only by the identity that applies the declaration, and only when\nit is empty: these three options are refused with 400 for it.\n\nWhen the object store says that the warehouse's bucket does not exist, `cascade=true` removes the tables, grants and\ntrash from the catalog's own records, and `bucket_missing` in the answer is true. Data of dropped tables that was still\nto be deleted is gone with the bucket and does not hold the delete. `purge_bucket=true` then deletes what the tables kept\nin other buckets, and frees the id and the bucket's name. While the store does not answer, or refuses the catalog,\nnothing is deleted.\n\nA table that the catalog records and the bucket no longer lists, as when the bucket was deleted and made again, is\nremoved the same way with `cascade=true`. Without it the delete is refused with 409, and `holds` names the table, or\nonly the namespaces that the bucket does list when there are any.\n\nWhile a lock lies in the warehouse, or on files that a locked table left in its bucket, the delete also requires\n`can_release_place` on the warehouse, which the lock managers of its project hold. Anyone else is refused with 409, and\n`holds` names the locks. The delete takes the locks off the namespaces, and the files of the locked tables stay locked\nfor as long as the bucket is kept: only a lock manager can register them again.\n\nSend an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with\nthe first response. The key is refused with 400 for any other request, and with 409 when it is not known whether the\nfirst attempt finished: look at the warehouse, then use a new key.\n\nRefused with 404 when the warehouse does not exist or the caller lacks the permission, and with 409 when it or something\nin it is protected, which `protected` in the error names, or when it still holds something, which `holds` lists:\nnamespaces, tables, objects in the trash, or, without `purge_bucket`, data of dropped tables that is still to be\ndeleted. A purge of a bucket that exists is refused with 409 when a clone outside the warehouse reads one of its\ntables. 409 with code 14 means that another request is creating, changing or deleting it, or renaming a table in it, or\nthat one which renamed a table stopped before it was done, less than about 15 minutes ago, or that the project waits\nfor the locks it expects and a table in the warehouse has not ended yet.\n\nA refusal changes nothing, unless another delete took this one over half way (code 14): that one then finishes it. A\ndelete that fails half way is answered with 503, and the error lists what was removed (`namespaces_dropped`,\n`tables_removed`, `trash_ended`) and counts the files deleted (`objects_purged`). The step that failed is left out,\nthough it may have deleted files too. What is left keeps its grants, and nothing new can be added to the warehouse.\nSend the request again to finish.",
         "operationId": "DeleteWarehouse",
         "parameters": [
           {
@@ -34166,7 +34350,7 @@
     },
     "/v1/namespace/{id}/drop": {
       "post": {
-        "description": "Drop a namespace, and with `behavior` `Cascade` everything in it.\n\nRequires `can_delete` on the namespace. `behavior` is `Restrict`, the default, which drops only an empty namespace,\nor `Cascade`.\n\nA caller who can see a namespace or the warehouse above the name is refused with 404 when the namespace does not exist,\nand with `mode` `Skip` is answered success instead, and nothing is dropped. A namespace that exists and that the caller\ncannot see is answered the same, so to learn that a namespace is gone, look for it. A caller who sees nothing above the\nname is refused with 403 either way.\n\nWhere the warehouse has a recovery window, a `Cascade` can be undone until it ends: the namespace and all it held go to\nthe trash, and `transaction_id` names each table's later deletion. `purge=true` deletes them now and needs\n`can_skip_recovery_window` on the namespace. A `Cascade` that fails part way leaves what it had not reached; send it\nagain to finish.\n\nA namespace that is protected, or whose `Cascade` would reach something protected, is refused with 409, the object\nnamed as `protected`, unless `force=true`, which for what is inside it needs `can_override_descendant_protection` on\nthe namespace.\n\nSend an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with\nthe first response. The key is refused with 400 for any other request, and with 409 when it is not known whether the\nfirst attempt finished: look at the namespace, then use a new key.\n\nAlso refused with 403 at the root, and when a `Cascade` would reach a table the catalog holds no identity for while a\nlock lies above it, and with 409 (code 3) when a `Restrict` finds the namespace not empty, or when\ndropped objects could still be restored into a namespace this drop ends for good. `holds` names those objects.\nRestore them first, or hold `can_skip_recovery_window`. Refused with 409 (code 14), to be sent again, while another\nrequest is dropping the namespace or renaming a table in it, and for about 15 minutes after one that stopped before it\nwas done. A drop that can be undone is refused the same way while a namespace above this one, or one inside it, is being\ndropped.",
+        "description": "Drop a namespace, and with `behavior` `Cascade` everything in it.\n\nRequires `can_delete` on the namespace. `behavior` is `Restrict`, the default, which drops only an empty namespace,\nor `Cascade`.\n\nA caller who can see a namespace or the warehouse above the name is refused with 404 when the namespace does not exist,\nand with `mode` `Skip` is answered success instead, and nothing is dropped. A namespace that exists and that the caller\ncannot see is answered the same, so to learn that a namespace is gone, look for it. A caller who sees nothing above the\nname is refused with 403 either way.\n\nWhere the warehouse has a recovery window, a `Cascade` can be undone until it ends: the namespace and all it held go to\nthe trash, and `transaction_id` names each table's later deletion. `purge=true` deletes them now and needs\n`can_skip_recovery_window` on the namespace. A `Cascade` that fails part way leaves what it had not reached; send it\nagain to finish.\n\nA namespace that is protected, or whose `Cascade` would reach something protected, is refused with 409, the object\nnamed as `protected`, unless `force=true`, which for what is inside it needs `can_override_descendant_protection` on\nthe namespace.\n\nSend an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with\nthe first response. The key is refused with 400 for any other request, and with 409 when it is not known whether the\nfirst attempt finished: look at the namespace, then use a new key.\n\nAlso refused with 403 at the root, and when a `Cascade` would reach a table the catalog holds no identity for while a\nlock lies above it, and with 409 (code 3) when a `Restrict` finds the namespace not empty, or when\ndropped objects could still be restored into a namespace this drop ends for good. `holds` names those objects.\nRestore them first, or hold `can_skip_recovery_window`. Refused with 409 (code 14), to be sent again, while another\nrequest is dropping the namespace or renaming a table in it, and for about 15 minutes after one that stopped before it\nwas done. A drop that can be undone is refused the same way while a namespace above this one, or one inside it, is being\ndropped, and one that cannot while the project waits for the locks it expects and a table in the namespace has not\nended yet.",
         "operationId": "DropNamespace",
         "parameters": [
           {
@@ -37792,7 +37976,7 @@
     },
     "/v1/table/{id}/deregister": {
       "post": {
-        "description": "Take a table out of the catalog and leave its data where it is.\n\nRequires `can_deregister` on the table; only the estate administrator may deregister a table the catalog holds no\nidentity for. The table's grants, labels, contract and other records end with it, and registering its location again\nmakes a new table. Deleted branches that could still be restored are removed for good first, even when the request then\nfails. The answer names the location.\n\nSend an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with\nthe first response. The key is refused with 400 for any other request.\n\nRefused with 404 when the table does not exist or the caller cannot see it (403 where the caller sees nothing above\nit), with 403 for a table without an identity while a lock lies above it, and 409 while it is protected, unless\n`force=true`, or while maintenance or a branch operation holds its history.",
+        "description": "Take a table out of the catalog and leave its data where it is.\n\nRequires `can_deregister` on the table; only the estate administrator may deregister a table the catalog holds no\nidentity for. The table's grants, labels, contract and other records end with it, and registering its location again\nmakes a new table. Deleted branches that could still be restored are removed for good first, even when the request then\nfails. The answer names the location.\n\nSend an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with\nthe first response. The key is refused with 400 for any other request.\n\nRefused with 404 when the table does not exist or the caller cannot see it (403 where the caller sees nothing above\nit), with 403 for a table without an identity while a lock lies above it, with 403 while the project waits for the locks\nit expects, and 409 while it is protected, unless `force=true`, or while maintenance or a branch operation holds its\nhistory.",
         "operationId": "DeregisterTable",
         "parameters": [
           {
@@ -38199,7 +38383,7 @@
     },
     "/v1/table/{id}/drop": {
       "post": {
-        "description": "Drop a table.\n\nRequires `can_drop` on the table. Where its warehouse keeps a recovery window, the table goes to the trash with its data\nand its grants, and can be restored until the window ends. Otherwise the drop is final, and its data is deleted.\n`purge=true` skips the window, and asks `can_skip_recovery_window` on the table too. The name is free at once. When data\nis left to be deleted later, `transaction_id` in the answer names a transaction to follow.\n\nSend an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with\nthe first response. The key is refused with 400 for any other request.\n\nRefused with 404 when the table does not exist or the caller cannot see it (403 where the caller sees nothing above\nit), and 409 while it is protected, unless `force=true`, or when another request changed it meanwhile. A drop that\nkeeps a recovery window is also refused with 409 while another request drops a namespace above the table. After a 5xx\nerror the drop may still complete by itself.",
+        "description": "Drop a table.\n\nRequires `can_drop` on the table. Where its warehouse keeps a recovery window, the table goes to the trash with its data\nand its grants, and can be restored until the window ends. Otherwise the drop is final, and its data is deleted.\n`purge=true` skips the window, and asks `can_skip_recovery_window` on the table too. The name is free at once. When data\nis left to be deleted later, `transaction_id` in the answer names a transaction to follow.\n\nSend an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with\nthe first response. The key is refused with 400 for any other request.\n\nRefused with 404 when the table does not exist or the caller cannot see it (403 where the caller sees nothing above\nit), and 409 while it is protected, unless `force=true`, or when another request changed it meanwhile. A drop that\nkeeps a recovery window is also refused with 409 while another request drops a namespace above the table, and one that\nkeeps none while the project waits for the locks it expects. After a 5xx error the drop may still complete by itself.",
         "operationId": "DropTable",
         "parameters": [
           {

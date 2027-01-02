@@ -21,7 +21,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.core.identifiers import warehouse_of
 from catalog.core.rows import LockPlaceRow
-from catalog.services import locked_locations, locks, source_edges
+from catalog.services import locked_locations, locks, project_gates, source_edges
 from catalog.services.grant_reconcile import minted_uuid
 from catalog.services.row_locks import waiting_at_most
 from lakehouse.database import Database
@@ -84,12 +84,14 @@ async def hand_on(session: AsyncSession, table_uuid: str, *, owed: ColumnElement
     Call it before the transaction holds the row of any table: the repair of the locks holds places while it waits for one.
 
     Raises:
-        ConcurrentModificationError: Another request held a place, or the row of the table or a clone, past the wait.
+        ProjectWaitsError: The table's project waits for the locks it expects.
+        ConcurrentModificationError: Another request held a place, or the row of the project, the table or a clone, past the wait.
     """
     table = uuid.UUID(table_uuid)
     ending = and_(col(GovernedObjectRow.object_uuid) == table, col(GovernedObjectRow.kind) == "table")
     lying = locks.holding_on(and_(ending, col(GovernedObjectRow.released_at).is_(None)))
     async with waiting_at_most(session, what=_THE_CLONES):
+        await project_gates.refuse_an_end(session, table_uuid)
         involved = [table]
         if (await session.exec(lying)).first() is not None:
             involved += await source_edges.recorded_readers(session, table_uuid)
@@ -142,14 +144,20 @@ async def revoke_relations(
     """Delete every tuple on an object that ends, and return them, without opening a clone that a lock reaches through it.
 
     Raises:
+        ProjectWaitsError: The object is a table whose project waits for the locks it expects, and nothing was deleted.
         ConcurrentModificationError: Another request held the edges or the row of a clone past the wait, and nothing was deleted.
         ServiceUnavailableError: OpenFGA or the database did not answer before anything was deleted.
         RevokeInterruptedError: OpenFGA stopped answering. It has the tuples deleted until then.
     """
     if obj.startswith("table:"):
+        ended = minted_uuid(obj)
+        if ended is not None:
+            # Before `go_around`, which takes the table out of the chain that leads its clones to the gate.
+            async with database.writing() as session, waiting_at_most(session, what=_THE_CLONES):
+                await project_gates.refuse_an_end(session, ended)
         readers = await source_edges.go_around(client, database, obj, actor=actor)
         # Also where no edge leads to the table: one that is released keeps its row, and nothing else would hand its locks on.
-        if (ended := minted_uuid(obj)) is not None:
+        if ended is not None:
             async with database.writing() as session:
                 await hand_on(session, ended)
         if readers:

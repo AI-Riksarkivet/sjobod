@@ -39,6 +39,7 @@ from lakehouse.lancekit.base_refs import decoded_path
 from lakehouse.records import table_rows
 from lakehouse.records.base_registry import BaseEntryRow, BaseRole
 from lakehouse.records.governed_objects import GovernedObjectRow, hold_standing
+from lakehouse.records.project_records import ProjectRow
 from lakehouse.records.table_rows import TableRow
 from lakehouse.records.warehouse_records import WarehouseRow
 
@@ -190,9 +191,10 @@ async def tables_out_of_reach(session: AsyncSession, projects: Collection[str]) 
 
 
 async def projects_with_a_lock(session: AsyncSession) -> set[str]:
-    """The projects that own a warehouse in which a lock lies, which may be a lock of another project."""
+    """The projects that wait for their locks, and those that own a warehouse in which a lock lies, maybe one of another project."""
     places = select(WarehouseRow.project).join(LockPlaceRow, col(LockPlaceRow.warehouse) == col(WarehouseRow.id)).distinct()
-    return set((await session.exec(places)).all())
+    waiting = select(ProjectRow.id).where(col(ProjectRow.gate_shut))
+    return {*(await session.exec(places)).all(), *(await session.exec(waiting)).all()}
 
 
 async def _project_of(session: AsyncSession, projects: Collection[str]) -> dict[str, str]:

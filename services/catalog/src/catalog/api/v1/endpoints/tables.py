@@ -66,7 +66,7 @@ from catalog.core.lineage_emit import (
 )
 from catalog.core.namespace import open_resolved_dataset_unchecked
 from catalog.schemas import LastMaintenancePass, ProtectionResponse, SetProtectionRequest, TableTasks
-from catalog.services import locks, object_endings, object_uuids, protections, trash_doors
+from catalog.services import locks, object_endings, object_uuids, project_gates, protections, trash_doors
 from catalog.services.announcement_intents import (
     Evidence,
     NameResolves,
@@ -359,8 +359,8 @@ async def drop_table(
 
     Refused with 404 when the table does not exist or the caller cannot see it (403 where the caller sees nothing above
     it), and 409 while it is protected, unless `force=true`, or when another request changed it meanwhile. A drop that
-    keeps a recovery window is also refused with 409 while another request drops a namespace above the table. After a 5xx
-    error the drop may still complete by itself.
+    keeps a recovery window is also refused with 409 while another request drops a namespace above the table, and one that
+    keeps none while the project waits for the locks it expects. After a 5xx error the drop may still complete by itself.
     """
     segments = parse_identifier(id)
     canonical = fga_ids.canonical_object_id(segments)
@@ -376,6 +376,8 @@ async def drop_table(
     known = await uuids.table(segments, uuid=table.uuid)
     grace_days = 0.0 if purge else window
     trashed = grace_days > 0
+    if not trashed:
+        await _refuse_an_end(database, table_uuid)
     above = await object_grants.namespaces_above(resolver, segments) if trashed else []
     # A recoverable drop is known to have landed by its own id on the table's row. A final one leaves no trace of who made
     # it, so when this request stops and another ends the table, both are announced, and a retry under the key runs again.
@@ -419,6 +421,16 @@ async def drop_table(
     return response
 
 
+async def _refuse_an_end(database: Database, table_uuid: str) -> None:
+    """Refuse a table's end before any step of it, which the catalog's timer would else have to finish.
+
+    Raises:
+        ProjectWaitsError: The table's project waits for the locks it expects.
+    """
+    async with database.writing() as session:
+        await project_gates.refuse_an_end(session, table_uuid)
+
+
 def _resolved_object(table: ResolvedTable) -> str | None:
     """The authorization object of the table, `table:<uuid>`, or `None` when its name leads to no table with a uuid."""
     return fga_ids.table_object(table.uuid) if table.location is not None and table.uuid is not None else None
@@ -450,8 +462,9 @@ async def deregister_table(
     the first response. The key is refused with 400 for any other request.
 
     Refused with 404 when the table does not exist or the caller cannot see it (403 where the caller sees nothing above
-    it), with 403 for a table without an identity while a lock lies above it, and 409 while it is protected, unless
-    `force=true`, or while maintenance or a branch operation holds its history.
+    it), with 403 for a table without an identity while a lock lies above it, with 403 while the project waits for the locks
+    it expects, and 409 while it is protected, unless `force=true`, or while maintenance or a branch operation holds its
+    history.
     """
     named = fga_ids.canonical_object_id(parse_identifier(id))
     unidentified = table.location is not None and table.uuid is None
@@ -468,6 +481,7 @@ async def deregister_table(
         return response
     await hierarchy.require_table_unprotected(database, table, force=force)
     table_uuid = table.require_uuid()
+    await _refuse_an_end(database, table_uuid)
     table = await retirement.settle_a_restored_table(ns, database, table=table, canonical=canonical)
     known = await uuids.table(segments, uuid=table.uuid)
     # Nothing tells who ended a table, so when this request stops and another drops the table, both are announced.

@@ -5,7 +5,8 @@ treats the project as absent. The database refuses to delete the row while a rol
 deleted warehouse whose bytes were kept.
 """
 
-from collections.abc import Collection, Mapping
+import uuid
+from collections.abc import Collection, Mapping, Sequence
 from datetime import datetime
 from typing import Any, Final
 
@@ -32,6 +33,9 @@ _COLUMNS: Final = (
     col(ProjectRow.protected_by),
     col(ProjectRow.managed_by),
     col(ProjectRow.deleting_by),
+    col(ProjectRow.expects_locks),
+    col(ProjectRow.gate),
+    col(ProjectRow.gate_shut),
 )
 
 
@@ -97,7 +101,9 @@ async def _held(session: AsyncSession, project_id: str) -> ProjectRecord | None:
     return None if row is None else project_record(row)
 
 
-async def establish(session: AsyncSession, project_id: str, *, created_by: str | None, claim: Claim | None = None) -> tuple[ProjectRecord, bool]:
+async def establish(
+    session: AsyncSession, project_id: str, *, created_by: str | None, claim: Claim | None = None, expects_locks: Sequence[str] = ()
+) -> tuple[ProjectRecord, bool]:
     """Insert the project, or find the one that stands, and say whether this call inserted it.
 
     A create may be repeated: the project keeps the time and author of its first one. The row is held until the transaction
@@ -109,13 +115,17 @@ async def establish(session: AsyncSession, project_id: str, *, created_by: str |
         created_by: Who makes it.
         claim: Given when git declares the project, which is then marked as git's. A project made at its own doors is marked
             only by a claim that adopts.
+        expects_locks: The names of the locks a new project expects. Its gate is shut, since none can stand yet. A project that
+            exists keeps its own.
 
     Raises:
         ConcurrentModificationError: The project is being deleted, or was deleted during the call.
         NotDeclaredByGitError: `claim` does not adopt, and the project was made at its own doors.
         PermissionDeniedError: No `claim` was given, and git declares the project.
     """
-    values = {"id": project_id, "created_by": created_by, "managed_by": GIT if claim is not None else None}
+    values: dict[str, object] = {"id": project_id, "created_by": created_by, "managed_by": GIT if claim is not None else None}
+    if expects_locks:
+        values |= {"expects_locks": list(expects_locks), "gate": uuid.uuid4(), "gate_shut": True}
     inserted = await session.exec(insert(ProjectRow).values(**values).on_conflict_do_nothing(index_elements=["id"]).returning(*_COLUMNS))
     row = inserted.mappings().first()
     record = _written(row) if row is not None else await _held(session, project_id)

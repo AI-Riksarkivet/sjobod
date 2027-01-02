@@ -3,6 +3,8 @@
 `locked` is part of the key a label, a place and a holder name their definition by. So no lock is ever attached as a label,
 and nothing is placed or held for a label that is not a lock.
 
+A project may name the locks it expects. Its gate is the lock, without a definition, that refuses everybody until they stand.
+
 The previous image would attach, rename or delete a lock as it does any label, so it is not served.
 
 Revision ID: 0053
@@ -10,6 +12,7 @@ Revision ID: 0053
 
 import sqlalchemy as sa
 from alembic import op
+from sqlalchemy.dialects.postgresql import ARRAY
 
 from catalog.core.schema import grant
 from lakehouse.database import SCHEMA
@@ -52,6 +55,14 @@ def upgrade() -> None:
 
     _create_places()
     _create_holders()
+    _add_gates()
+
+
+def _add_gates() -> None:
+    op.add_column("projects", sa.Column("expects_locks", ARRAY(sa.Text(collation="C")), nullable=False, server_default="{}"), schema=SCHEMA)
+    op.add_column("projects", sa.Column("gate", sa.Uuid, nullable=True), schema=SCHEMA)
+    op.add_column("projects", sa.Column("gate_shut", sa.Boolean, nullable=False, server_default=sa.false()), schema=SCHEMA)
+    op.create_check_constraint("projects_gate", "projects", "gate IS NOT NULL OR (cardinality(expects_locks) = 0 AND NOT gate_shut)", schema=SCHEMA)
 
 
 def _create_places() -> None:

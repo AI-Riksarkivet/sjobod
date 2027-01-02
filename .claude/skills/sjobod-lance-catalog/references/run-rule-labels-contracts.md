@@ -154,6 +154,15 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
   too, and a row with `managed_by` git raises none. It and the `lock_change` audit record are made inside the step's transaction,
   right after the write to OpenFGA: a step that stops then tells twice, and never not at all. The repair, the clones' edges and the
   tuple door tell there too, of what OpenFGA answers that it wrote or deleted.
+- **A gate is a lock without a label.** A project that names `expects_locks` has one (`sjobod.projects.gate`, `gate_shut`;
+  `catalog.services.project_gates`), and `gate_steps.settle` brings OpenFGA to what the row says: its edge on every warehouse,
+  and `everyone` while a lock is missing. The change door, the doors that settle a place or a holder, `catalog-owed-steps` and the
+  repair all call it. `gate` with no name in `expects_locks` is a gate being taken away. A new warehouse gets its edge
+  before its grants (`project_gates.laid_on`). It has no row in `lock_places`, so what reads those never sees it: it is not
+  handed on, kept on files or lifted. Code that reads `lock` edges asks `project_gates.is_a_gate` before it calls one unaccounted.
+- **While a gate is shut no table ends.** A new way to end a table's row calls `project_gates.refuse_an_end` in the transaction
+  that ends it, and one that ends what may hold tables calls `refuse_to_end_above`. A timer keeps the step owed on
+  `ProjectWaitsError`.
 - **The repair** (`catalog.api.lock_repair`) brings OpenFGA back to the rows, before a pod serves and every 5 minutes, also in
   a read-only window, and counts each difference in `catalog.locks.alarms`. It deletes on OpenFGA and the rows alone, keeps a
   `lock` edge without a row, and leaves a row that owes a step to that step. What it cannot read, it does not mend.

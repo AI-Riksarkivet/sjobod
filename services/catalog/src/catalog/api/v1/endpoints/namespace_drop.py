@@ -30,7 +30,7 @@ from catalog.core.config import Settings
 from catalog.core.identifiers import parse_identifier, reconcile_body_id
 from catalog.core.lineage_emit import DROP_TABLE
 from catalog.core.modes import DropBehavior, DropMode
-from catalog.services import locks, namespace_fences, namespace_subtrees, trash_doors
+from catalog.services import locks, namespace_fences, namespace_subtrees, project_gates, trash_doors
 from catalog.services.announcement_intents import Announcement, ControlMessage, NamespaceResolves, TrashedUnder, Unregistered, unidentified_table_deregistered
 from catalog.services.governed_object import Descendants, UnidentifiedTable
 from lakehouse.database import Database
@@ -87,7 +87,8 @@ async def drop_namespace(
     Restore them first, or hold `can_skip_recovery_window`. Refused with 409 (code 14), to be sent again, while another
     request is dropping the namespace or renaming a table in it, and for about 15 minutes after one that stopped before it
     was done. A drop that can be undone is refused the same way while a namespace above this one, or one inside it, is being
-    dropped.
+    dropped, and one that cannot while the project waits for the locks it expects and a table in the namespace has not
+    ended yet.
     """
     segments = parse_identifier(id)
     if not segments:
@@ -419,10 +420,12 @@ async def require_nothing_restorable(context: AuthzContext, database: Database, 
 
     Raises:
         HeldInTrashError: Such objects are in the trash, named in `holds`; nothing changed.
+        ProjectWaitsError: The project waits for the locks it expects, and a table in the namespace has not ended yet.
     """
     canonical = fga_ids.canonical_object_id(dropped.segments)
     ending = {dropped.uuid, *ended}
     async with database.reading() as session:
+        await project_gates.refuse_to_end_above(session, dropped.segments)
         trashed = await trash.under(session, canonical)
     waiting = [each.id for each in trashed if each.namespace_uuid in ending and each.is_restorable]
     if not waiting:

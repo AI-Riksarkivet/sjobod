@@ -11,11 +11,12 @@ from lance_namespace import InternalError, LanceNamespace, LanceNamespaceError, 
 
 from catalog.api.authz import write_doors
 from catalog.api.authz.context import AuthzContext
-from catalog.api.authz.decisions import authorization, require_audited
+from catalog.api.authz.decisions import authorization, require_audited, said_of_the_wait
 from catalog.api.authz.objects import within
 from catalog.api.authz.rungs import VEND_UPKEEP_RELATION
 from catalog.api.dependencies import Resolver
 from catalog.api.permit_standing import read_standing
+from catalog.core import write_judge
 from catalog.core.base_judge import BaseJudge
 from catalog.core.config import Settings
 from catalog.core.vending import (
@@ -152,7 +153,9 @@ async def _require_rows(context: AuthzContext, resolver: Resolver, *, segments: 
     try:
         await require_audited(authorized.client, user=user, relation=relation, obj=obj, label=label)
     except PermissionDeniedError as exc:
-        raise PermissionDeniedError(f"{relation} required on {label} to vend credentials") from exc
+        named = write_judge.Named(kind="table", segments=tuple(segments))
+        waits = await said_of_the_wait(authorized.client, resolver, user=user, named=named, relation=relation)
+        raise PermissionDeniedError(f"{relation} required on {label} to vend credentials{f': {waits}' if waits else ''}") from exc
 
 
 async def _mint_within(permit: PresentedPermit, mint: Callable[..., VendedSession | None]) -> VendedSession | None:

@@ -40,6 +40,7 @@ from catalog.services import (
     locked_locations,
     locks,
     namespace_subtrees,
+    project_gates,
     protections,
     request_lease,
     table_rows,
@@ -386,6 +387,8 @@ async def _plan_the_delete(record: WarehouseRecord, asked: DeleteAsked, *, reque
     settings = context.settings
     warehouse_id = asked.warehouse_id
     hierarchy.require_not_protected(protected=record.protected, kind="warehouse", obj_id=warehouse_id, force=asked.force)
+    async with database.reading() as session:
+        await project_gates.refuse_to_end_above(session, [warehouse_id])
 
     # A warehouse in another store cannot be opened, so only its record goes.
     in_estate_store = names_the_estate_store(record.endpoint, estate=settings.s3_endpoint)

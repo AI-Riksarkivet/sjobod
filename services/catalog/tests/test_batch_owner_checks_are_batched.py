@@ -31,6 +31,10 @@ class _EveryTableHolds(Resolver):
     async def object(self, kind: str, segments: list[str]) -> str | None:
         return f"{kind}:{uuid.uuid5(uuid.NAMESPACE_URL, '$'.join(segments))}"
 
+    @override
+    async def waiting_project(self, warehouse_id: str) -> str | None:
+        return None
+
 
 class _FakeRequest:
     """All `authorize_batch` reads of a request is `await request.json()`."""

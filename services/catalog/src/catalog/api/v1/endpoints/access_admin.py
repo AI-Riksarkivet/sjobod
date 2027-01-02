@@ -486,7 +486,7 @@ def _refuse_a_lock(body: AccessTuple, token: Caller | None) -> None:
         kept = (
             "The catalog keeps it as the clone's record says, and for as long as the clone stands where its source has ended"
             if body.relation == "source"
-            else "Change it at /management/v1/projects/<project>/locks/<name> or /lock-managers"
+            else "Change it at /management/v1/projects/<project>/locks/<name>, /lock-managers or /expected-locks"
         )
         raise PermissionDeniedError(f"{body.relation!r} on {body.object!r} belongs to a lock. {kept}")
 

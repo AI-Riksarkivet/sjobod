@@ -259,6 +259,32 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
     to about 5 minutes, and a table until its step is settled after 15. Writing the owner only after that reading would close it,
     but a stop would then leave a name that nobody holds and its creator cannot see.
 
+- **A project names the locks it expects, and waits behind a gate until each of them stands.** An installation made again from
+  git lands its resources in any order, so without this its rows would be open until the lock comes. A lock stands when it is
+  defined, lies settled on a namespace or a table, and the project has a lock manager.
+  - The gate is an object of type `lock` without a label, a manager or anybody cleared for it. Its edge lies on every warehouse
+    of the project, and its `everyone` tuple shuts it. The model does not change, and a project that expects no lock has no gate:
+    its doors that read or write rows run the same statements and ask OpenFGA the same questions as before.
+  - While it is shut, nothing that a lock stops goes through for anybody, the cleared and the estate's administrator included: no
+    read, no write of rows, no new table, no credential for files. Names, settings, namespaces, roles, grants and the locks
+    themselves stay open. So a name added to a project in use stops its pipelines until that lock stands. Place the lock first.
+  - Whoever may declare locks names them, or a lock manager of the project. Its administrator may not, since taking a name off can
+    open rows. In a project that git declares it takes git's identity, and the right to declare locks beside the one to declare
+    projects.
+  - **No table ends for good while it is shut** (409, code 14; a deregister 403). A clone in another project reaches the gate only
+    through the table it reads, so the end of that table would open the clone. The timers keep such an end owed. Dropping into
+    the trash and undrop stay open. A table that ended before the name was added is out of the gate's reach, as it is out of a
+    lock's. Ending a table runs six more statements (44 for a deregister, 38 before) and asks OpenFGA nothing more.
+  - The project's row says that it waits before OpenFGA does, and the request answers after both. One that stops in between is
+    finished by the timer within about a minute, and until then whoever could read still can. One that stops while it opens
+    leaves the gate shut or open, with the row saying shut, and the timer judges it again. A storage credential given out before
+    stays valid until it expires.
+  - A lock that stops standing later does not shut the gate again. That has an alarm of its own (`catalog.locks.unmanaged_projects`).
+  - Git may place a lock on a namespace that is not made yet, if its warehouse is there, and the namespace is made locked. The
+    answer says of each place whether it exists. A person gets 404, since there it is a typing error.
+  - A refusal says that the project waits, to whoever sees the project, and names the missing locks only to whoever may see its
+    labels. An agent under a permit is never told the names.
+
 Measured on OpenFGA 1.23.1 over Postgres, 5,000 tables, against the model before, medians:
 
 | Question | Before | No lock on the table | One lock | Ten locks |
@@ -288,4 +314,6 @@ tables.
   nobody.
 - **The locks as rows, and a second question at each door.** One door that forgets it opens the lock.
 - **The type `classification`.** It is the estate's, a lock is a project's, and a classifier can clear its value.
+- **A switch on the project or the warehouse instead of a gate.** Every check then asks it, also where no lock is expected:
+  16 to 17 % slower on the project, 11 to 12 % on the warehouse.
 - **A lock manager as a `describer`.** That shows the columns, the path and the history of every table.

@@ -22,6 +22,7 @@ from lance_namespace import (
 )
 from openfga_sdk import OpenFgaClient
 from pydantic import BaseModel, ConfigDict
+from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.api.permit_standing import require_standing
@@ -51,8 +52,10 @@ from lakehouse.naming import CONTROL_ID_RE, uuid_of
 from lakehouse.process.log_handler import said
 from lakehouse.process.supervision import is_fault
 from lakehouse.records import table_rows, trash, warehouse_records
+from lakehouse.records.project_records import ProjectRow
 from lakehouse.records.table_rows import TableRow
 from lakehouse.records.trash import TrashKind, TrashRecord
+from lakehouse.records.warehouse_records import WarehouseRow
 from lakehouse.storage.options import StorageOptions
 
 
@@ -116,6 +119,8 @@ class ServedWarehouse(BaseModel):
     deactivated: bool = False
     #: `None` for the estate's own warehouse, which no project owns.
     project: str | None = None
+    #: Whether its project waits for the locks it expects.
+    waits: bool = False
 
 
 async def _resolve_warehouse_root(request: Request, settings: Settings, warehouse_id: str) -> ServedWarehouse | None:
@@ -161,11 +166,14 @@ async def _read_warehouse_root(request: Request, settings: Settings, warehouse_i
         return ServedWarehouse(root_uri=settings.root)
     if not names_a_registered_warehouse(warehouse_id):
         return None
+    standing = (col(WarehouseRow.id) == warehouse_id, col(WarehouseRow.deleted_at).is_(None))
+    owned = select(WarehouseRow, ProjectRow.gate_shut).join(ProjectRow, col(ProjectRow.id) == col(WarehouseRow.project), isouter=True).where(*standing)
     async with app_wire(request, "database", Database).reading() as session:
-        record = await warehouse_records.get_warehouse(session, warehouse_id)
-    if record is None:
-        return None
-    return ServedWarehouse(root_uri=record.root_uri, endpoint=record.endpoint, deactivated=record.is_deactivated, project=record.project)
+        found = (await session.exec(owned)).first()
+        if found is None:
+            return None
+        record, waits = warehouse_records.warehouse_record(found[0]), bool(found[1])
+    return ServedWarehouse(root_uri=record.root_uri, endpoint=record.endpoint, deactivated=record.is_deactivated, project=record.project, waits=waits)
 
 
 def names_a_registered_warehouse(warehouse_id: str) -> bool:
@@ -343,6 +351,11 @@ class Resolver:
         """The project of a warehouse, or `None` for the estate's own or when there is no such warehouse."""
         served = await _resolve_warehouse_root(self._request, self._settings, warehouse_id)
         return served.project if served is not None else None
+
+    async def waiting_project(self, warehouse_id: str) -> str | None:
+        """The project of a warehouse if it waits for the locks it expects, or `None`."""
+        served = await _resolve_warehouse_root(self._request, self._settings, warehouse_id)
+        return served.project if served is not None and served.waits else None
 
     async def warehouse_root(self, warehouse_id: str) -> str | None:
         """The root of a warehouse, or `None` when there is no such warehouse."""

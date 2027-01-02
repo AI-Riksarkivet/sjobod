@@ -22,7 +22,7 @@ from catalog.api.security import Caller, CurrentSubject, CurrentToken, actor_of
 from catalog.core.identifiers import parse_identifier
 from catalog.core.vending import reclaim_or_refuse, role_session_name
 from catalog.schemas import CredentialResponse, VendedCredentials
-from catalog.services import directory_endings, object_endings, trash_reclaim, trashing
+from catalog.services import directory_endings, object_endings, project_gates, trash_reclaim, trashing
 from catalog.services.announcement_intents import Announcement
 from lakehouse.database import Database
 from lakehouse.events.cloud_events import CloudEvent, control_envelope
@@ -61,9 +61,10 @@ async def release_trash(
     is reclaimed.
 
     Refused with 409 (code 19) before the deadline, while another request is still acting on the object or its events are
-    not sent yet, and when a live object holds its name or location again. An undrop racing this at the deadline is
-    decided for exactly one of them. A uuid with no trash entry is answered 404. After a failure the release can be sent
-    again.
+    not sent yet, and when a live object holds its name or location again. Refused with 409 (code 14) while the project
+    waits for the locks it expects, for a table and for a namespace with one beneath it. An undrop racing this at the
+    deadline is decided for exactly one of them. A uuid with no trash entry is answered 404. After a failure the release
+    can be sent again.
     """
     try:
         removed, stamped = await _release(kind, uuid, resolver=resolver, context=context, announcer=announcer, database=database)
@@ -85,8 +86,7 @@ async def _release(kind: TrashKind, uuid: str, *, resolver: Resolver, context: A
         InvalidTableStateError: The release is refused; the refusal is counted on the row unless it waits for the relay.
         ConcurrentModificationError: Another claim held a place overlapping one of the table's data directories past the wait.
     """
-    async with database.reading() as session:
-        record = await trash_reclaim.read_record(session, kind, uuid)
+    record = await _ending_record(database, kind, uuid)
     # Only a wait for the relay, so it is not counted as a refusal of the record.
     if (waiting := await _unannounced_refusal(announcer, kind=kind, uuid=uuid)) is not None:
         raise InvalidTableStateError(waiting)
@@ -117,6 +117,23 @@ async def _release(kind: TrashKind, uuid: str, *, resolver: Resolver, context: A
             await trashing.withdraw_step(session, [uuid], step="release", by=release)
         raise
     return removed, stamped
+
+
+async def _ending_record(database: Database, kind: TrashKind, uuid: str) -> TrashRecord:
+    """The trash record of an object that is to end for good.
+
+    Raises:
+        TableNotFoundError: No trashed table holds that uuid.
+        NamespaceNotFoundError: No trashed namespace holds that uuid.
+        ProjectWaitsError: The project waits for the locks it expects, and the object is a table or has one beneath it.
+    """
+    async with database.writing() as session:
+        record = await trash_reclaim.read_record(session, kind, uuid)
+        if kind == "table":
+            await project_gates.refuse_an_end(session, uuid)
+        elif segments := parse_identifier(record.id):
+            await project_gates.refuse_to_end_above(session, segments)
+    return record
 
 
 async def _revoke_and_tell(record: TrashRecord, *, uuid: str, kind: TrashKind, context: AuthzContext, announcer: Announcer, database: Database) -> int:
@@ -163,11 +180,12 @@ async def vend_reclaim_credentials(
     """Issue a credential that can delete the bytes of one trashed table, at its location and in its data directories only.
 
     Requires `can_reclaim_trash`. Refused with 409 (code 19) before the entry is released, for a location that is not
-    the trashed table's own, and while a live table or a registered clone still uses the bytes. A uuid with no trash
-    entry is answered 404. Once the bytes are gone, end the entry with `DELETE /management/v1/trash/{kind}/{uuid}`.
+    the trashed table's own, and while a live table or a registered clone still uses the bytes, and with 409 (code 14)
+    while the project waits for the locks it expects. A uuid with no trash entry is answered 404. Once the bytes are gone,
+    end the entry with `DELETE /management/v1/trash/{kind}/{uuid}`.
     """
+    record = await _ending_record(database, kind, uuid)
     async with database.reading() as session:
-        record = await trash_reclaim.read_record(session, kind, uuid)
         holder = await trash_reclaim.place_holder(session, record)
     if (
         reason := trash_reclaim.vend_refusal(record, holder, kind=kind, uuid=uuid)
@@ -202,12 +220,13 @@ async def end_trash(
 
     Requires `can_reclaim_trash`. Refused with 409 (code 19) while the object's location or one of its data directories
     still holds a file, before the entry is released, for a location that is not the trashed table's own, and when a
-    live object holds its name or location again. A uuid with no trash entry is answered 404.
+    live object holds its name or location again. Refused with 409 (code 14) while the project waits for the locks it
+    expects. A uuid with no trash entry is answered 404.
     """
     try:
         announced = _purge_of(body.event, kind=kind, uuid=uuid)
+        record = await _ending_record(database, kind, uuid)
         async with database.reading() as session:
-            record = await trash_reclaim.read_record(session, kind, uuid)
             holder = await trash_reclaim.place_holder(session, record)
         judged = partial(trash_reclaim.end_refusal, context.settings, database, record, holder=holder, kind=kind, uuid=uuid)
         if (reason := await run_in_threadpool(judged) or await _standing_refusal(resolver, record, holder, kind=kind, uuid=uuid)) is not None:

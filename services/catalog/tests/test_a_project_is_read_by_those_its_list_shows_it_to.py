@@ -147,9 +147,10 @@ def test_a_reader_of_one_table_sees_its_project_with_only_what_it_already_sees(
         "protected": True,
         "protected_by": estate.person(OWNER),
         "managed_by": "self",
+        "expected_locks": {"names": [], "missing": [], "waits": False},
     }
     assert whole["described"] == whole["listed"]["projects"][0] == in_full
-    in_part = in_full | {"warehouses": in_full["warehouses"][1:], "admins": None, "protected_by": None}
+    in_part = in_full | {"warehouses": in_full["warehouses"][1:], "admins": None, "protected_by": None, "expected_locks": None}
     assert shown["described"] == shown["listed"]["projects"][0] == in_part
     assert {commit["table"] for commit in shown["commits"]["commits"]} == {f"{OPEN}$ns$t"}
     assert [(grant["kind"], grant["name"], grant["relation"]) for grant in shown["grants"]["grants"]] == [("table", f"{OPEN}$ns$t", "reader")]

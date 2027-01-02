@@ -41,7 +41,7 @@ from catalog.api.ticks import Tick
 from catalog.core import native
 from catalog.core.config import Settings
 from catalog.core.identifiers import parse_identifier
-from catalog.services import ended_sources, locks, namespace_judgements, request_lease, trashing, warehouses
+from catalog.services import ended_sources, locks, namespace_judgements, project_gates, request_lease, trashing, warehouses
 from catalog.services.announcement_intents import unidentified_table_deregistered
 from catalog.services.namespace_subtrees import collect_descendants, detach_unidentified_table
 from catalog.services.object_uuids import UnidentifiedObjectError
@@ -124,7 +124,7 @@ async def _settled_or_waiting(ctx: Tick, database: Database, record: TrashRecord
         restored = await _take_the_step(ctx, record, database=database)
     except NamespaceNotEmptyError:
         return await _withdrawn_or_waiting(ctx, database, record)
-    except locks.LockLiesAboveError:
+    except locks.LockLiesAboveError, project_gates.ProjectWaitsError:
         async with database.writing() as session:
             await trashing.keep_owed_until_unlocked(session, record, older_than=LEASE)
         return False

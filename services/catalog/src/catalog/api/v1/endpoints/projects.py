@@ -23,7 +23,7 @@ from openfga_sdk import OpenFgaClient
 from pydantic import BaseModel, ConfigDict, SkipValidation
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from catalog.api import announcing, lock_release, lock_steps
+from catalog.api import announcing, gate_steps, lock_release, lock_steps
 from catalog.api import idempotency as idem
 from catalog.api.announcing import Announcer, AnnouncerDep
 from catalog.api.authz import decisions, door_gates, hierarchy, object_grants, visible_pages
@@ -43,7 +43,7 @@ from catalog.schemas import (
     ProtectionResponse,
     SetProtectionRequest,
 )
-from catalog.services import declaration, delete_runs, granted_creates, locks, object_labels, role_grants, roles, warehouses
+from catalog.services import declaration, delete_runs, granted_creates, locks, object_labels, project_gates, role_grants, roles, warehouses
 from catalog.services import maintenance_policies as kept_policies
 from catalog.services import projects as project_registry
 from catalog.services.announcement_intents import Announcement, ControlMessage, ProjectGone, ProjectStands
@@ -109,10 +109,18 @@ async def _answered(context: AuthzContext, database: Database, projects: Sequenc
     Raises:
         ServiceUnavailableError: OpenFGA did not say which warehouses the caller may see.
     """
+    authz = decisions.authorization(context)
+    # Who reads a project whole sees its labels, and so does a lock manager who reads it in part.
+    asked = [fga_ids.project_object(project.record.id) if project.record.expects_locks and not project.whole else None for project in projects]
+    manages = await visible_pages.seen_among(authz, "can_define_lock", asked) if any(asked) else [False] * len(projects)
     async with database.reading() as session:
         held = await warehouses.warehouses_of(session, [project.record.id for project in projects])
+        expected = {
+            project.record.id: await project_gates.shown(session, project.record)
+            for project, manager in zip(projects, manages, strict=True)
+            if project.whole or manager
+        }
     in_part = [warehouse.id for project in projects if not project.whole for warehouse in held.get(project.record.id, [])]
-    authz = decisions.authorization(context)
     listed = await visible_pages.seen_by(authz, "warehouse") if in_part else None
     judged = [fga_ids.warehouse_object(warehouse) for warehouse in in_part]
     seen = frozenset(compress(in_part, await visible_pages.seen_among(authz, visible_pages.LISTING_RELATION, judged, among=listed)))
@@ -128,6 +136,7 @@ async def _answered(context: AuthzContext, database: Database, projects: Sequenc
             protected=record.protected,
             protected_by=record.protected_by if whole else None,
             managed_by=GIT if record.managed_by == GIT else "self",
+            expected_locks=expected.get(record.id),
         )
 
     # All at once, so that a slow OpenFGA costs the request one lookup's timeout and not one for each project.
@@ -151,6 +160,8 @@ async def create_project(
     With `managed_by: git` the project is one that git declares: the call requires `can_declare_projects` instead and
     grants no admin. If the project exists and git does not declare it, the call is refused with 409 and changes nothing,
     unless `adopt` is set.
+
+    With `expects_locks` nobody gets a row of the new project until each of those locks stands.
     """
     project_id = body.id
     if not _ID_RE.match(project_id):
@@ -159,6 +170,8 @@ async def create_project(
     admin = object_grants.project_admin_for(context.token, body.admin) if claim is None else None
     verb = "can_create_project" if claim is None else DECLARES_PROJECTS
     await door_gates.require_relation(context, relation=verb, obj=context.settings.fga_root_object)
+    expects = project_gates.require_names(body.expects_locks)
+    gates = gate_steps.client_of(context) if expects else None
     # After the permission check, so a refused caller does not learn which issuers the deployment names.
     if body.admin is not None and admin is not None:
         fga_ids.require_a_named_issuer(fga_ids.user_object(admin), context.settings.named_idp_ids)
@@ -168,8 +181,18 @@ async def create_project(
             refuse_what_git_declares(stands.managed_by, obj=fga_ids.project_object(project_id), token=context.token)
         judge_claim(stands.managed_by, claim, obj=fga_ids.project_object(project_id))
     record = await establish_project(
-        context.settings, context.client, announcer, database=database, project_id=project_id, admin=admin, author=author_of(context.token), claim=claim
+        context.settings,
+        context.client,
+        announcer,
+        database=database,
+        project_id=project_id,
+        admin=admin,
+        author=author_of(context.token),
+        claim=claim,
+        expects_locks=expects,
     )
+    if gates is not None:
+        await gate_steps.settle(gates, database, project_id, by=caller_subject(context.token))
     [answer] = await _answered(context, database, [ReadableProject(record=record, whole=True)])
     return answer
 
@@ -184,6 +207,7 @@ async def establish_project(
     admin: str | None,
     author: Author | None,
     claim: Claim | None = None,
+    expects_locks: Sequence[str] = (),
 ) -> ProjectRecord:
     """Create the project with its admin's grant, or grant the admin again on one that exists.
 
@@ -200,6 +224,7 @@ async def establish_project(
         admin: The person to make its admin; `None` grants nobody.
         author: Who the audit trail and the events name.
         claim: Set when git declares the project: whether one that exists may be taken over.
+        expects_locks: The names of the locks a new project expects. The caller settles its gate.
 
     Raises:
         ConcurrentModificationError: The project is being deleted.
@@ -232,7 +257,7 @@ async def establish_project(
             told = [*([created] if new else []), *([admin_granted] if granted and admin_granted is not None else [])]
             return [await filing.owe(session, announcement) for announcement in told]
 
-        made = _Made(project_id=project_id, admin=admin, writer=writer, claim=claim)
+        made = _Made(project_id=project_id, admin=admin, writer=writer, claim=claim, expects_locks=expects_locks)
         record, new, granted, owed = await _write_project(settings, client, database=database, made=made, owe=owe)
         log.info("project_created", extra={"project": project_id, "existing": not new})
         await filing.sent(*owed)
@@ -260,6 +285,7 @@ class _Made(BaseModel):
     admin: str | None
     writer: str | None
     claim: Claim | None
+    expects_locks: Sequence[str]
 
 
 class _OwesACreate(Protocol):
@@ -288,7 +314,7 @@ async def _write_project(
 
     async def write(session: AsyncSession) -> tuple[ProjectRecord, bool]:
         nonlocal made_new
-        record, made_new = await project_registry.establish(session, project_id, created_by=writer, claim=made.claim)
+        record, made_new = await project_registry.establish(session, project_id, created_by=writer, claim=made.claim, expects_locks=made.expects_locks)
         return record, made_new
 
     async def grant(_record: ProjectRecord) -> bool:
@@ -756,10 +782,12 @@ async def _revoke_its_tuples(retiring: _Retiring) -> list[fga_writes.ClientTuple
     await retiring.run.require_running()
     async with retiring.database.reading() as session:
         defined = await object_labels.definitions(session, retiring.project_id)
+        record = await project_registry.get_project_record(session, retiring.project_id)
+    gate = [] if record is None or record.gate is None else [record.gate]
     revoked: list[fga_writes.ClientTuple] = []
-    # No lock of it lies anywhere by now, and a lock spreads only from where it lies. An edge to one without `everyone`
-    # would refuse nobody.
-    for obj in [*(locks.lock_object(UUID(one.uuid)) for one in defined if one.locked), fga_ids.project_object(retiring.project_id)]:
+    # No lock of it lies anywhere by now, and a lock spreads only from where it lies. Its gate lay on its warehouses, which
+    # are gone. An edge to one without `everyone` would refuse nobody.
+    for obj in [*(locks.lock_object(one) for one in (*(UUID(one.uuid) for one in defined if one.locked), *gate)), fga_ids.project_object(retiring.project_id)]:
         gone = await fga_writes.revoke_object_tuples(retiring.authz, obj, actor=retiring.writer, origin="lifecycle_delete")  # noqa: TID251
         # A lock's `everyone` names nobody's grant, so nobody is told that it ended.
         revoked += [t for t in gone if t.relation != "everyone"]

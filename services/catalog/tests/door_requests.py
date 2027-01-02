@@ -131,6 +131,7 @@ def bodies(at: Target, own: dict[str, Any]) -> dict[str, Any]:
         "/v1/warehouses": {"id": "wh-other", "project": at.project},
         "/members": {"user": "dex~erin", "relation": "member"},
         "/lock-managers": {"principal": "dex~mina"},
+        "/expected-locks": {"names": []},
         "/holders": {"role": "cleared", "principal": "dex~erin"},
         "/places": {"kind": "table", "id": at.table},
         "/roles": {"name": "nurses"},

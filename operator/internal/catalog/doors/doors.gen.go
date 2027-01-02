@@ -464,10 +464,11 @@ type BoostQuery_NegativeBoost struct {
 
 // CreateProjectRequest A project to create.
 type CreateProjectRequest struct {
-	Admin     *string                        `json:"admin"`
-	Adopt     *bool                          `json:"adopt,omitempty"`
-	Id        string                         `json:"id"`
-	ManagedBy *CreateProjectRequestManagedBy `json:"managed_by"`
+	Admin        *string                        `json:"admin"`
+	Adopt        *bool                          `json:"adopt,omitempty"`
+	ExpectsLocks *[]string                      `json:"expects_locks,omitempty"`
+	Id           string                         `json:"id"`
+	ManagedBy    *CreateProjectRequestManagedBy `json:"managed_by"`
 }
 
 // CreateProjectRequestManagedBy defines model for CreateProjectRequest.ManagedBy.
@@ -546,6 +547,16 @@ type EffectivePolicy struct {
 	RetainVersions         *int        `json:"retain_versions"`
 	RetentionDays          *int        `json:"retention_days"`
 	TargetRowsPerFragment  *int        `json:"target_rows_per_fragment"`
+}
+
+// ExpectedLocks The locks a project expects, and whether it waits for them.
+//
+// While it waits nobody gets a row of it or a credential for one, nobody writes one or makes a table, and no table of it
+// ends: the cleared and the estate's admin are refused too.
+type ExpectedLocks struct {
+	Missing []string `json:"missing"`
+	Names   []string `json:"names"`
+	Waits   bool     `json:"waits"`
 }
 
 // FtsQuery Full-text search query. Exactly one query type field must be provided. This structure follows the same pattern as AlterTransactionAction to minimize differences and compatibility issues across codegen in different languages.
@@ -771,6 +782,7 @@ type ProblemDetailsPermitState string
 type ProjectResponse struct {
 	Admins           *[]string                 `json:"admins"`
 	AdminsUnanswered *bool                     `json:"admins_unanswered,omitempty"`
+	ExpectedLocks    *ExpectedLocks            `json:"expected_locks"`
 	ManagedBy        *ProjectResponseManagedBy `json:"managed_by,omitempty"`
 	Project          string                    `json:"project"`
 	Protected        *bool                     `json:"protected,omitempty"`
@@ -1635,6 +1647,8 @@ type ClientInterface interface {
 	// grants no admin. If the project exists and git does not declare it, the call is refused with 409 and changes nothing,
 	// unless `adopt` is set.
 	//
+	// With `expects_locks` nobody gets a row of the new project until each of those locks stands.
+	//
 	// Takes any type of body and a specified content type.
 	//
 	// Corresponds with POST /management/v1/projects (the `CreateProject` operationId).
@@ -1651,6 +1665,8 @@ type ClientInterface interface {
 	// With `managed_by: git` the project is one that git declares: the call requires `can_declare_projects` instead and
 	// grants no admin. If the project exists and git does not declare it, the call is refused with 409 and changes nothing,
 	// unless `adopt` is set.
+	//
+	// With `expects_locks` nobody gets a row of the new project until each of those locks stands.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -2266,7 +2282,8 @@ type ClientInterface interface {
 	// namespaces, tables, objects in the trash, or, without `purge_bucket`, data of dropped tables that is still to be
 	// deleted. A purge of a bucket that exists is refused with 409 when a clone outside the warehouse reads one of its
 	// tables. 409 with code 14 means that another request is creating, changing or deleting it, or renaming a table in it, or
-	// that one which renamed a table stopped before it was done, less than about 15 minutes ago.
+	// that one which renamed a table stopped before it was done, less than about 15 minutes ago, or that the project waits
+	// for the locks it expects and a table in the warehouse has not ended yet.
 	//
 	// A refusal changes nothing, unless another delete took this one over half way (code 14): that one then finishes it. A
 	// delete that fails half way is answered with 503, and the error lists what was removed (`namespaces_dropped`,
@@ -2606,6 +2623,8 @@ func (c *Client) SetProjectPolicy(ctx context.Context, id string, params *SetPro
 // grants no admin. If the project exists and git does not declare it, the call is refused with 409 and changes nothing,
 // unless `adopt` is set.
 //
+// With `expects_locks` nobody gets a row of the new project until each of those locks stands.
+//
 // Takes any type of body and a specified content type.
 //
 // Corresponds with POST /management/v1/projects (the `CreateProject` operationId).
@@ -2632,6 +2651,8 @@ func (c *Client) CreateProjectWithBody(ctx context.Context, params *CreateProjec
 // With `managed_by: git` the project is one that git declares: the call requires `can_declare_projects` instead and
 // grants no admin. If the project exists and git does not declare it, the call is refused with 409 and changes nothing,
 // unless `adopt` is set.
+//
+// With `expects_locks` nobody gets a row of the new project until each of those locks stands.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -3597,7 +3618,8 @@ func (c *Client) CreateWarehouse(ctx context.Context, params *CreateWarehousePar
 // namespaces, tables, objects in the trash, or, without `purge_bucket`, data of dropped tables that is still to be
 // deleted. A purge of a bucket that exists is refused with 409 when a clone outside the warehouse reads one of its
 // tables. 409 with code 14 means that another request is creating, changing or deleting it, or renaming a table in it, or
-// that one which renamed a table stopped before it was done, less than about 15 minutes ago.
+// that one which renamed a table stopped before it was done, less than about 15 minutes ago, or that the project waits
+// for the locks it expects and a table in the warehouse has not ended yet.
 //
 // A refusal changes nothing, unless another delete took this one over half way (code 14): that one then finishes it. A
 // delete that fails half way is answered with 503, and the error lists what was removed (`namespaces_dropped`,
@@ -6433,6 +6455,8 @@ type ClientWithResponsesInterface interface {
 	// grants no admin. If the project exists and git does not declare it, the call is refused with 409 and changes nothing,
 	// unless `adopt` is set.
 	//
+	// With `expects_locks` nobody gets a row of the new project until each of those locks stands.
+	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with POST /management/v1/projects (the `CreateProject` operationId).
@@ -6449,6 +6473,8 @@ type ClientWithResponsesInterface interface {
 	// With `managed_by: git` the project is one that git declares: the call requires `can_declare_projects` instead and
 	// grants no admin. If the project exists and git does not declare it, the call is refused with 409 and changes nothing,
 	// unless `adopt` is set.
+	//
+	// With `expects_locks` nobody gets a row of the new project until each of those locks stands.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -7084,7 +7110,8 @@ type ClientWithResponsesInterface interface {
 	// namespaces, tables, objects in the trash, or, without `purge_bucket`, data of dropped tables that is still to be
 	// deleted. A purge of a bucket that exists is refused with 409 when a clone outside the warehouse reads one of its
 	// tables. 409 with code 14 means that another request is creating, changing or deleting it, or renaming a table in it, or
-	// that one which renamed a table stopped before it was done, less than about 15 minutes ago.
+	// that one which renamed a table stopped before it was done, less than about 15 minutes ago, or that the project waits
+	// for the locks it expects and a table in the warehouse has not ended yet.
 	//
 	// A refusal changes nothing, unless another delete took this one over half way (code 14): that one then finishes it. A
 	// delete that fails half way is answered with 503, and the error lists what was removed (`namespaces_dropped`,
@@ -9826,6 +9853,8 @@ func (c *ClientWithResponses) SetProjectPolicyWithResponse(ctx context.Context, 
 // grants no admin. If the project exists and git does not declare it, the call is refused with 409 and changes nothing,
 // unless `adopt` is set.
 //
+// With `expects_locks` nobody gets a row of the new project until each of those locks stands.
+//
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
 // Corresponds with POST /management/v1/projects (the `CreateProject` operationId).
@@ -9848,6 +9877,8 @@ func (c *ClientWithResponses) CreateProjectWithBodyWithResponse(ctx context.Cont
 // With `managed_by: git` the project is one that git declares: the call requires `can_declare_projects` instead and
 // grants no admin. If the project exists and git does not declare it, the call is refused with 409 and changes nothing,
 // unless `adopt` is set.
+//
+// With `expects_locks` nobody gets a row of the new project until each of those locks stands.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //
@@ -10693,7 +10724,8 @@ func (c *ClientWithResponses) CreateWarehouseWithResponse(ctx context.Context, p
 // namespaces, tables, objects in the trash, or, without `purge_bucket`, data of dropped tables that is still to be
 // deleted. A purge of a bucket that exists is refused with 409 when a clone outside the warehouse reads one of its
 // tables. 409 with code 14 means that another request is creating, changing or deleting it, or renaming a table in it, or
-// that one which renamed a table stopped before it was done, less than about 15 minutes ago.
+// that one which renamed a table stopped before it was done, less than about 15 minutes ago, or that the project waits
+// for the locks it expects and a table in the warehouse has not ended yet.
 //
 // A refusal changes nothing, unless another delete took this one over half way (code 14): that one then finishes it. A
 // delete that fails half way is answered with 503, and the error lists what was removed (`namespaces_dropped`,

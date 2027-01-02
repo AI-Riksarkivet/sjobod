@@ -20,13 +20,13 @@ from sqlalchemy import Text, cast
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
-from catalog.api import lock_alarms
+from catalog.api import gate_steps, lock_alarms
 from catalog.api.dependencies import Resolver, app_wire, get_fga_client
 from catalog.api.ticks import Tick
 from catalog.core.identifiers import parse_identifier
 from catalog.core.not_found import ProjectNotFoundError
 from catalog.core.rows import HolderState, LabelDefinitionRow, LockHolderRow, LockPlaceRow, PlaceState
-from catalog.services import events_owed, locks, principals, projects, table_rows, warehouses
+from catalog.services import events_owed, locks, principals, project_gates, projects, table_rows, warehouses
 from catalog.services.object_labels import label_object
 from catalog.services.owed_control import CatalogControl, owe_control
 from catalog.services.row_locks import waiting_at_most
@@ -190,8 +190,10 @@ async def lay_on_arrival(client: OpenFgaClient, database: Database, *, segments:
 
 
 async def is_placed(database: Database, resolver: Resolver, *, lock: str, obj: str) -> bool:
-    """Whether a row of the lock accounts for its edge to `obj`, in whatever state the row is."""
+    """Whether a row of the lock accounts for its edge to `obj`, in whatever state the row is, or the lock is a project's gate."""
     async with database.reading() as session:
+        if await project_gates.is_a_gate(session, lock):
+            return True
         places = await _places(session, lock)
     return await _accounted(resolver, places, obj)
 
@@ -391,6 +393,16 @@ async def tick(ctx: Tick) -> LockStepsTick:
         else:
             log.warning("lock_step_settled", extra={"row": str(row_id)})
             done.settled += 1
+    # After the places and holders, which may have been the last that a project waits for.
+    async with database.reading() as session:
+        waiting = await project_gates.waiting(session)
+    for project in waiting:
+        try:
+            with suppress(ProjectNotFoundError):
+                await gate_steps.settle(client, database, project, by=locks.THE_CLOCK)
+        except Exception as exc:  # noqa: BLE001 — as above; the gate stays as it is
+            log.error("project_gate_not_settled", extra={"project": project, "error": said(exc)})
+            done.failed += 1
     return done
 
 

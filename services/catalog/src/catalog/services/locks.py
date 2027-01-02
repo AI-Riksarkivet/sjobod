@@ -31,7 +31,9 @@ from catalog.services.row_locks import hold_key
 from lakehouse.governed import fga_ids, fga_writes
 from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.records.governed_objects import GovernedObjectRow
+from lakehouse.records.project_records import ProjectRow
 from lakehouse.records.table_rows import beneath
+from lakehouse.records.warehouse_records import WarehouseRow
 
 
 __all__ = [
@@ -53,6 +55,7 @@ __all__ = [
     "edges",
     "end_lapsed",
     "end_those_of",
+    "hold_changes",
     "hold_places_at",
     "hold_project",
     "holder_tuple",
@@ -231,8 +234,13 @@ async def hold_project(session: AsyncSession, project: str) -> None:
         ProjectNotFoundError: The project does not exist, or is being deleted.
         ConcurrentModificationError: Another transaction held the project past the wait.
     """
-    await hold_key(session, f"{_PROJECT_KEY}{project}")
+    await hold_changes(session, project)
     await projects.require_held(session, project)
+
+
+async def hold_changes(session: AsyncSession, project: str) -> None:
+    """Wait for the other changes of the project's locks, whether or not it stands, and keep them waiting."""
+    await hold_key(session, f"{_PROJECT_KEY}{project}")
 
 
 async def definition_of(session: AsyncSession, project: str, name: str) -> uuid.UUID | None:
@@ -339,7 +347,7 @@ async def end_those_of(session: AsyncSession, principal: str, *, by: str) -> End
     """
     of_them = col(LockHolderRow.principal) == principal
     for project in (await session.exec(select(LockHolderRow.project).where(of_them).distinct().order_by(col(LockHolderRow.project)))).all():
-        await hold_key(session, f"{_PROJECT_KEY}{project}")
+        await hold_changes(session, project)
     await principal_profiles.hold_principal(session, principal)
     marked = await session.exec(
         update(LockHolderRow).where(of_them).values(state="removing", changed_by=by, changed_at=func.clock_timestamp()).returning(col(LockHolderRow.id))
@@ -560,13 +568,17 @@ async def refuse_beneath_a_place(session: AsyncSession, table: Sequence[str]) ->
     OpenFGA knows no such table, so nobody can be shown to be cleared for it.
 
     Raises:
-        LockLiesAboveError: A lock lies on a namespace above the table.
+        LockLiesAboveError: A lock lies on a namespace above the table, or its project waits for the locks it expects.
     """
     if lying := await lying_on(session, table[:-1]):
         name = fga_ids.canonical_object_id(list(table))
         raise LockLiesAboveError(
             f"the catalog holds no identity for the table {name!r}, and a lock lies on {lying[0].place!r} above it; a lock manager lifts the lock first"
         )
+    gate = select(ProjectRow.id).join(WarehouseRow, col(WarehouseRow.project) == col(ProjectRow.id)).where(col(WarehouseRow.id) == table[0])
+    if (await session.exec(gate.where(col(ProjectRow.gate_shut)))).first() is not None:
+        name = fga_ids.canonical_object_id(list(table))
+        raise LockLiesAboveError(f"the catalog holds no identity for the table {name!r}, and its project waits for the locks it expects")
 
 
 def _names_from_the_top(namespace: Sequence[str]) -> list[str]:

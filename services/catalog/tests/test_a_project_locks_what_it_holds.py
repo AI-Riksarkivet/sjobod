@@ -46,6 +46,7 @@ from catalog.services import locks, namespace_subtrees, row_locks, source_edges,
 from catalog.services.request_lease import LEASE
 from catalog.services.tables import rename, retirement
 from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE
+from lakehouse.governed import fga_writes
 from lakehouse.governed.audit import AUDIT_LOGGER
 from lakehouse.governed.machine_identity import ServicePrincipal
 from lakehouse.governed.principal import Principal
@@ -1409,6 +1410,193 @@ def test_a_refusal_alone_asks_about_a_lock_and_stands_where_that_goes_unanswered
     with pytest.raises(CancelledError):
         counts("rita")
     assert _denials(caplog) == [("can_read_data", "table", "unknown")], "a request that is stopped while it asks leaves its record"
+
+
+def _expects(catalog: GovernedCatalog, user: str, *names: str) -> Any:  # noqa: ANN401 — an httpx Response
+    return _send(catalog, user, "PUT", f"{LOCKS}/expected-locks", {"names": list(names)})
+
+
+def _expected(catalog: GovernedCatalog, user: str = "ann") -> dict[str, Any] | None:
+    return _send(catalog, user, "GET", LOCKS).json()["expected_locks"]
+
+
+def _who_reads(catalog: GovernedCatalog) -> list[str]:
+    return [user for user in ("root", "owen", "rita") if _reads(catalog, user)]
+
+
+def test_a_project_in_use_gives_nobody_a_row_from_the_name_it_expects_until_that_lock_stands(estate: Administered) -> None:
+    catalog, _ = estate
+    _locked_by_maud(catalog)
+    door = f"{LOCKS}/locks/pii"
+    assert _who_reads(catalog) == ["root", "owen", "rita"]
+
+    assert _expects(catalog, "maud", "pii").json() == {"names": ["pii"], "missing": ["pii"], "waits": True}
+    assert _send(catalog, "maud", "PUT", f"{door}/holders", {"role": "cleared", "principal": "dex~rita"}).status_code == 200
+    assert _who_reads(catalog) == [], "the lock lies nowhere yet, so its clearance lets nobody in"
+
+    assert _send(catalog, "maud", "PUT", f"{door}/places", {"kind": "namespace", "id": SALES}).status_code == 200
+    assert _expected(catalog) == {"names": ["pii"], "missing": [], "waits": False}
+    assert _who_reads(catalog) == ["rita"]
+
+
+_WAITS = f"can_read_data required on table:{ORDERS}: project 'acme' waits for the locks it expects, and until they stand nobody reads or writes rows in it"
+
+
+@pytest.mark.parametrize(
+    ("user", "door", "detail"),
+    [
+        pytest.param("root", "count_rows", f"{_WAITS}; missing: pii", id="the-estates-admin-sees-the-labels"),
+        pytest.param("mo", "count_rows", f"{_WAITS}; missing: pii", id="so-does-a-member"),
+        pytest.param("rita", "count_rows", _WAITS, id="a-reader-of-one-table-does-not"),
+        pytest.param("nora", "count_rows", f"can_read_data required on table:{ORDERS}", id="a-stranger-learns-nothing"),
+        pytest.param("owen", "describe", _WAITS.replace(f"{ORDERS}:", f"{ORDERS} to vend credentials:"), id="a-credential"),
+        pytest.param("owen", "batch-commit", _WAITS.replace("can_read_data required", "permission denied"), id="a-batch"),
+    ],
+)
+def test_a_refusal_says_that_the_project_waits_and_names_its_locks_to_who_sees_its_labels(estate: Administered, user: str, door: str, detail: str) -> None:
+    catalog, _ = estate
+    app_of(catalog.client).dependency_overrides[get_vendor] = RecordingVendor
+    catalog.store.write((catalog.person("mo"), "member", PROJECT), ("warehouse:wh-acme", "child", PROJECT))
+    catalog.ok(f"/management/v1/table/{ORDERS}/access/grant", "root", json={"user": "dex~mo", "relation": "reader"})
+    _locked_by_maud(catalog)
+    _expects(catalog, "maud", "pii")
+    path = f"/v1/table/{door}" if door == "batch-commit" else f"/v1/table/{ORDERS}/{door}"
+    bodies = {"describe": {"vend_credentials": True}, "batch-commit": {"operations": [{"deregister_table": {"id": ORDERS.split("$")}}]}}
+    answer = _send(catalog, user, "POST", path, bodies.get(door, {}))
+    assert (answer.status_code, answer.json().get("title"), answer.json().get("detail", answer.text)) == (403, "PermissionDeniedError", detail)
+
+
+@pytest.mark.parametrize(
+    ("user", "managed_by", "names", "refused"),
+    [
+        pytest.param("ann", None, [], (403, 15), id="the-projects-admin-takes-none-off"),
+        pytest.param("maud", "git", [], (403, 15), id="nor-a-lock-manager-where-git-declares"),
+        pytest.param("maud", None, ["pii", "pii"], (400, 13), id="a-name-twice"),
+        pytest.param("maud", None, [f"lock{n}" for n in range(21)], (400, 13), id="one-too-many"),
+    ],
+)
+def test_who_may_not_change_what_a_project_expects_changes_nothing(  # noqa: PLR0913 — the case's own columns and its fixtures
+    estate: Administered, catalog_database: PostgresDatabase, user: str, managed_by: str | None, names: list[str], refused: tuple[int, int]
+) -> None:
+    catalog, _ = estate
+    _locked_by_maud(catalog)
+    _expects(catalog, "maud", "pii")
+    with psycopg.connect(catalog_database.url) as connection:
+        connection.execute("UPDATE sjobod.projects SET managed_by = %s WHERE id = 'acme'", (managed_by,))
+    assert _refused(_expects(catalog, user, *names)) == refused
+    assert (_expected(catalog), _who_reads(catalog)) == ({"names": ["pii"], "missing": ["pii"], "waits": True}, [])
+
+
+def test_an_installation_made_from_git_gives_out_no_row_before_its_locks_stand(estate: Administered) -> None:
+    """The order is the worst one: the tables' warehouse before the lock, and the manager last."""
+    catalog, _ = estate
+    catalog.store.write((catalog.person("gitops"), "operator", "estate:sjobod"))
+    lab, runs, project = "wh-new$lab", "wh-new$lab$runs", "/management/v1/projects/new"
+    catalog.ok("/management/v1/projects", "gitops", json={"id": "new", "managed_by": "git", "expects_locks": ["pii"]})
+    catalog.store.write((catalog.person("nils"), "admin", "project:new"))
+    place = {"kind": "namespace", "id": lab}
+    definition = {"name": "pii", "scope": ["table", "namespace"], "kind": "marker", "locked": True}
+    assert _send(catalog, "gitops", "POST", f"{project}/labels/define", definition).status_code == 200
+    assert _refused(_send(catalog, "gitops", "PUT", f"{project}/locks/pii/places", place)) == (404, 1), "its warehouse is not there"
+    catalog.ok("/management/v1/warehouses", "gitops", json={"id": "wh-new", "project": "new", "bucket": "wh-new-bucket", "managed_by": "git"})
+    catalog.ok(f"/v1/namespace/{lab}/create", "nils", json={})
+
+    def may_create() -> int:
+        return catalog.client.post(f"/v1/table/{runs}/create", content=ROWS, headers=catalog.bearer("nils") | _ARROW).status_code
+
+    assert may_create() == 403
+    assert _send(catalog, "gitops", "PUT", f"{project}/lock-managers", {"principal": "dex~maud"}).is_success
+    assert may_create() == 403, "the lock lies nowhere"
+    assert _send(catalog, "gitops", "PUT", f"{project}/locks/pii/places", place).is_success
+    assert _send(catalog, "nils", "GET", project).json()["expected_locks"] == {"names": ["pii"], "missing": [], "waits": False}
+    assert (may_create(), _reads(catalog, "root", runs)) == (403, False), "the lock itself refuses now"
+
+
+def test_git_alone_locks_a_namespace_that_is_not_made_yet(estate: Administered) -> None:
+    catalog, _ = estate
+    catalog.store.write((catalog.person("gitops"), "operator", "estate:sjobod"))
+    _locked_by_maud(catalog)
+    door, place = f"{LOCKS}/locks/pii", {"kind": "namespace", "id": "wh-acme$later"}
+    assert _refused(_send(catalog, "maud", "PUT", f"{door}/places", place)) == (404, 1)
+
+    placed = _send(catalog, "gitops", "PUT", f"{door}/places", place).json()["places"]
+    assert [(one["id"], one["state"], one["exists"]) for one in placed] == [("wh-acme$later", "locked", False)]
+    catalog.ok("/v1/namespace/wh-acme$later/create", "root", json={})
+    [there] = _send(catalog, "maud", "GET", door).json()["places"]
+    assert there["exists"] is True
+    made = {"id": ["wh-acme", "later", "runs"], "location": None}
+    assert _send(catalog, "root", "POST", "/v1/table/wh-acme$later$runs/declare", made).status_code == 403
+
+
+@pytest.mark.parametrize(
+    ("step", "taken"),
+    [
+        pytest.param("write_tuples", False, id="before-it-shut"),
+        pytest.param("delete_tuples", False, id="before-it-opened"),
+        pytest.param("delete_tuples", True, id="opened-before-its-row-said-so"),
+    ],
+)
+def test_a_gate_whose_request_stopped_is_finished_by_the_timer(estate: Administered, monkeypatch: pytest.MonkeyPatch, step: str, taken: bool) -> None:
+    catalog, _ = estate
+    _locked_by_maud(catalog)
+    door, place = f"{LOCKS}/locks/pii", {"kind": "namespace", "id": SALES}
+    assert _send(catalog, "maud", "PUT", f"{door}/holders", {"role": "cleared", "principal": "dex~rita"}).is_success
+    if step == "delete_tuples":
+        _expects(catalog, "maud", "pii")
+    real = getattr(fga_writes, step)
+
+    async def _stops_there(client: OpenFgaClient, tuples: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — the real one's arguments
+        if any(tup.relation == "everyone" for tup in tuples):
+            if taken:
+                await real(client, tuples, **kwargs)
+            await _stops()
+        return await real(client, tuples, **kwargs)
+
+    with monkeypatch.context() as stopping:
+        stopping.setattr(fga_writes, step, _stops_there)
+        stopped = _expects(catalog, "maud", "pii") if step == "write_tuples" else _send(catalog, "maud", "PUT", f"{door}/places", place)
+    assert stopped.status_code == 503, stopped.text
+    shut = step == "write_tuples"
+    missing = ["pii"] if shut else []
+    assert _expected(catalog) == {"names": ["pii"], "missing": missing, "waits": True}, "the row says so until the gate is open"
+
+    _tick(estate)
+    assert (_expected(catalog), _who_reads(catalog)) == ({"names": ["pii"], "missing": missing, "waits": shut}, [] if shut else ["rita"])
+
+
+def test_a_deleted_project_leaves_nothing_of_its_gate(estate: Administered) -> None:
+    catalog, _ = estate
+    before = catalog.store.tuples()
+    catalog.ok("/management/v1/projects", "root", json={"id": "brief", "expects_locks": ["pii"]})
+    assert "everyone" in {relation for _, relation, _ in catalog.store.tuples() - before}
+
+    assert _send(catalog, "root", "DELETE", "/management/v1/projects/brief").status_code == 200
+    assert catalog.store.tuples() == before
+
+
+def test_the_repair_keeps_a_gate_shut_and_tells_of_what_would_let_somebody_past_it(estate: Administered, caplog: pytest.LogCaptureFixture) -> None:
+    catalog, _ = estate
+    _locked_by_maud(catalog)
+    before = catalog.store.tuples()
+    _expects(catalog, "maud", "pii")
+    gate = catalog.store.tuples() - before
+    [edge] = [tup for tup in gate if tup[1] == "lock"]
+    [switch] = [tup for tup in gate if tup[1] == "everyone"]
+    assert (edge[2], switch) == ("warehouse:wh-acme", ("user:*", "everyone", edge[0]))
+    assert _repair(estate) == {}
+    for user, relation, obj in gate:
+        answer = _send(catalog, "root", "DELETE", "/management/v1/access/tuples", {"user": user, "relation": relation, "object": obj})
+        assert answer.status_code == 403, answer.text
+
+    catalog.store.delete(edge, switch)
+    assert _repair(estate) == {}
+    assert gate <= catalog.store.tuples()
+
+    past = (catalog.person("rita"), "cleared", edge[0])
+    catalog.store.write(past)
+    caplog.clear()
+    assert _repair(estate) == {"clearance_without_a_row": 1}
+    assert (past in catalog.store.tuples(), _who_reads(catalog)) == (False, [])
 
 
 @pytest.mark.parametrize(

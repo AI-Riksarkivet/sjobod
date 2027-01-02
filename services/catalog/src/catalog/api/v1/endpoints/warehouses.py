@@ -21,8 +21,8 @@ from lance_namespace import (
 from pydantic import BaseModel, ConfigDict
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from catalog.api import gate_steps, warehouse_delete
 from catalog.api import idempotency as idem
-from catalog.api import warehouse_delete
 from catalog.api.announcing import AnnouncerDep
 from catalog.api.authz import decisions, door_gates, hierarchy, object_grants, visible_pages, warehouse_grants
 from catalog.api.authz.context import AuthzContext, AuthzContextDep
@@ -44,7 +44,7 @@ from catalog.schemas import (
     WarehouseListing,
     WarehouseResponse,
 )
-from catalog.services import declaration, granted_creates, storage_probe, trash_doors, warehouses
+from catalog.services import declaration, granted_creates, project_gates, storage_probe, trash_doors, warehouses
 from catalog.services import projects as project_registry
 from catalog.services.events_owed import OwedEvent
 from catalog.services.owed_control import CatalogControl, owe_control
@@ -53,11 +53,12 @@ from catalog.services.row_locks import waiting_at_most
 from catalog.services.vend_probe import CAS_CHECK, CAS_RESERVE, ENCRYPTED_WRITE, FINAL_MANIFEST_CHECK, REF_CHECK, SCOPE_CHECK, ProbeReport, summarize_probe
 from catalog.services.warehouses import BucketClaim, Provisioned, WantedWarehouse
 from lakehouse.database import Database
-from lakehouse.governed import fga_ids
+from lakehouse.governed import fga_ids, fga_writes
 from lakehouse.governed.door_caller import caller_subject
 from lakehouse.naming import ANONYMOUS, CATALOG_DELIMITER, CONTROL_ID_RE
 from lakehouse.process.log_handler import said
 from lakehouse.records import trash, warehouse_records
+from lakehouse.records.project_records import ProjectRecord
 from lakehouse.records.trash import TrashRecord
 from lakehouse.records.warehouse_records import WarehouseRecord, WarehouseStatus
 from lakehouse.storage.uri import split_s3_uri
@@ -478,8 +479,13 @@ async def _write(
         ConcurrentModificationError: Another request held the row too long, or took this create's hold over.
     """
     obj = fga_ids.warehouse_object(wanted.id)
+    project: ProjectRecord | None = None
 
     async def write(session: AsyncSession) -> tuple[tuple[WarehouseRecord | None, WarehouseRecord], bool]:
+        nonlocal project
+        # Holding the project's row makes a delete of the project wait, and then find this warehouse. Its gate waits too.
+        if (project := await project_registry.hold_project(session, wanted.project)) is None:
+            raise hierarchy.project_not_found(wanted.project)
         replaced, record, new = await _put_row(session, wanted, judged=judged)
         ns_conn = await namespace_for_root(request, context.settings, record.root_uri, endpoint=record.endpoint)
         await run_in_threadpool(warehouses.ensure_catalog_row, ns_conn, wanted.id)
@@ -488,6 +494,10 @@ async def _write(
     async def grant(written: tuple[WarehouseRecord | None, WarehouseRecord]) -> None:
         # A warehouse declared in git has no owner of its own. Its project's administrators own it through the project.
         record = written[1]
+        # Before anybody holds anything in the warehouse.
+        if project is not None and (gate := project_gates.laid_on(project, record.id)):
+            client = gate_steps.client_of(context)
+            await fga_writes.write_in_turn(client, gate, actor=caller_subject(context.token), origin="lock")  # noqa: TID251
         if context.token is not None and wanted.claim is None:
             await warehouse_grants.seed_warehouse(context, warehouse_id=record.id, project=record.project)
         elif author is not None:
@@ -520,14 +530,10 @@ async def _put_row(session: AsyncSession, wanted: WantedWarehouse, *, judged: Wa
     """Write the warehouse's row. Answers the warehouse replaced, the one written, and whether it is new.
 
     Raises:
-        ProjectNotFoundError: The project is gone, or it is being deleted.
         NotDeclaredByGitError: The create claims a warehouse git does not declare, without adopting it.
         PermissionDeniedError: The create claims nothing, and git has declared the warehouse since it was read.
         ConcurrentModificationError: This create's hold ended before it could write.
     """
-    # Holding the project's row makes a delete of the project wait, and then find this warehouse.
-    if await project_registry.hold_project(session, wanted.project) is None:
-        raise hierarchy.project_not_found(wanted.project)
     lapsed = ConcurrentModificationError(f"warehouse {wanted.id!r} was taken over by another create while this one ran; retry")
     if judged.deleted_at is None:
         if (converged := await warehouses.converge(session, wanted, judged=judged)) is None:
@@ -913,7 +919,8 @@ async def delete_warehouse(
     namespaces, tables, objects in the trash, or, without `purge_bucket`, data of dropped tables that is still to be
     deleted. A purge of a bucket that exists is refused with 409 when a clone outside the warehouse reads one of its
     tables. 409 with code 14 means that another request is creating, changing or deleting it, or renaming a table in it, or
-    that one which renamed a table stopped before it was done, less than about 15 minutes ago.
+    that one which renamed a table stopped before it was done, less than about 15 minutes ago, or that the project waits
+    for the locks it expects and a table in the warehouse has not ended yet.
 
     A refusal changes nothing, unless another delete took this one over half way (code 14): that one then finishes it. A
     delete that fails half way is answered with 503, and the error lists what was removed (`namespaces_dropped`,

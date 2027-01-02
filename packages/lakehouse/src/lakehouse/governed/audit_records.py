@@ -442,9 +442,13 @@ class LockChange(AuditRecord):
 
     action: Literal[AuditAction.LOCK_CHANGE]
     change: Annotated[
-        Literal["define", "rename", "delete", "place", "lift", "add_holder", "remove_holder"],
-        Field(description="What was done. A holder is a manager, somebody the lock lets in, or an account named for upkeep."),
+        Literal["define", "rename", "delete", "place", "lift", "add_holder", "remove_holder", "expect", "open"],
+        Field(
+            description="What was done. A holder is a manager, somebody the lock lets in, or an account named for upkeep. "
+            "`expect`: somebody named the locks the project expects. `open`: all of them stand, and the project waits no more."
+        ),
     ]
+    expected: Annotated[list[str] | None, Field(description="The names of the locks the project expects from now on. Only with `expect`.")] = None
     project: Annotated[str, Field(description="The project the lock belongs to.")]
     lock: Annotated[str | None, Field(description="The lock's name. Absent for a manager, who manages every lock of the project.")] = None
     place: Annotated[

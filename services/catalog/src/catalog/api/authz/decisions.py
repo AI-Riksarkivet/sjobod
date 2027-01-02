@@ -27,7 +27,7 @@ from catalog.api.authz.objects import object_told_to, resolve_rung, rung_label, 
 from catalog.api.authz.rungs import UUID_KEYED
 from catalog.api.dependencies import Resolver
 from catalog.core import write_judge
-from catalog.services import object_uuids
+from catalog.services import object_uuids, project_gates, projects
 from lakehouse.governed import fga_ids, fga_model, fga_reads
 from lakehouse.governed.asker import Asker, PresentedPermit
 from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
@@ -56,6 +56,7 @@ __all__ = [
     "require_rung",
     "require_trashed",
     "require_wired",
+    "said_of_the_wait",
     "wired",
 ]
 
@@ -64,6 +65,8 @@ log = logging.getLogger(__name__)
 
 #: The relation that shows an object.
 _SIGHT: Final = "can_get_metadata"
+#: The relations on a project that show its labels.
+_SEES_LABELS: Final = ("member", "can_define_lock")
 #: Said of a lock where OpenFGA did not answer whether one refused.
 _LOCK_UNKNOWN: Final = "unknown"
 
@@ -353,11 +356,43 @@ async def require_rung(
             obj=obj,
             beside=beside,
         )
-    except PermissionDeniedError:
-        if not isinstance(rung.on, str):
-            await refuse_as_absent(client, resolver, user=user, named=rung.on, relation=rung.relation, asked=[] if obj is None else [obj])
-        raise
+    except PermissionDeniedError as exc:
+        if isinstance(rung.on, str):
+            raise
+        await refuse_as_absent(client, resolver, user=user, named=rung.on, relation=rung.relation, asked=[] if obj is None else [obj])
+        if (waits := await said_of_the_wait(client, resolver, user=user, named=rung.on, relation=rung.relation)) is None:
+            raise
+        raise PermissionDeniedError(f"{exc}: {waits}") from exc
     return obj
+
+
+async def said_of_the_wait(client: OpenFgaClient, resolver: Resolver, *, user: Asker, named: write_judge.Named, relation: str) -> str | None:
+    """What a refusal of `relation` adds while the project waits for its locks, or `None`.
+
+    It is added only for a caller who sees the project, and is the same whether the name holds an object or not. Which locks
+    are missing is told to whoever may see the project's labels. Nothing is asked for a project that does not wait.
+    """
+    if fga_model.lock_subtracted(named.kind, relation) is None or (project := await resolver.waiting_project(named.segments[0])) is None:
+        return None
+    on = fga_ids.project_object(project)
+    asked = dict.fromkeys((*_SEES_LABELS, _SIGHT), on) | {"can_list_all_projects": resolver.settings.fga_root_object}
+    subject = fga_ids.user_object(user.subject)
+    questions = {right: fga_reads.CheckQuestion(fga_user=subject, relation=right, obj=obj) for right, obj in asked.items()}
+    try:
+        held = await fga_reads.check_each(client, questions, retry=ONE_ATTEMPT)
+    except ServiceUnavailableError:
+        return None
+    if not any(held.values()):
+        return None
+    said = f"project {project!r} waits for the locks it expects, and until they stand nobody reads or writes rows in it"
+    # An agent that a person lets act for them is told no more than that.
+    if user.permit is not None or not any(held[right] for right in (*_SEES_LABELS, "can_list_all_projects")):
+        return said
+    database = await resolver.database()
+    async with database.reading() as session:
+        record = await projects.get_project_record(session, project)
+        missing = await project_gates.missing(session, project, record.expects_locks) if record is not None else []
+    return f"{said}; missing: {', '.join(missing)}" if missing else said
 
 
 async def _ask_and_keep(
