@@ -134,7 +134,7 @@ func (m *Sjobod) pushCatalogImages(ctx context.Context, registry *dagger.Service
 func reported(out string) []string {
 	var lines []string
 	for line := range strings.SplitSeq(out, "\n") {
-		for _, prefix := range []string{"==> ", "seed: ", "both: ", "after: ", "verify: ", "audits: "} {
+		for _, prefix := range []string{"==> ", "seed: ", "both: ", "lock: ", "after: ", "apart: ", "verify: ", "audits: "} {
 			if strings.HasPrefix(line, prefix) {
 				lines = append(lines, line)
 				break

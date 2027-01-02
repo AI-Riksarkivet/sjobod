@@ -2,9 +2,11 @@
 
 Each phase is a command, and one that finds differences fails and names them all. `seed` fills the previous release and
 records what it reads there. `both` writes through a pod of each release and reads each write through the other. `verify`
-reads everything back after the rollout. `audits` compares maintenance's audit logs from before, during and after.
+reads everything back after the rollout and then places the first lock. `audits` compares maintenance's audit logs from
+before, during and after.
 
-The previous release must be able to answer every request here, so use only catalog endpoints it already has.
+The previous release must be able to answer every request of `seed` and `both`, so those use only catalog endpoints it
+already has.
 """
 
 import argparse
@@ -45,6 +47,14 @@ DOOMED: Final = f"{RAW}$doomed"
 DAILY: Final = f"{CURATED}$daily"
 TABLES: Final = (EVENTS, DAILY)
 NAMESPACES: Final = (RAW, CURATED)
+#: Made by the seed and locked later. It is not in `NAMESPACES`, so a lock on it changes nothing `read_estate` reads.
+SEALED: Final = f"{PROJECT}$sealed"
+LEDGER: Final = f"{SEALED}$ledger"
+#: A shallow clone of `LEDGER` at its head.
+COPY: Final = f"{SEALED}$copy"
+LOCK: Final = "confidential"
+#: The object store as the catalog's pods and this lane both reach it.
+STORE: Final = "http://sjobod-rustfs:9000"
 #: The objects whose access every pod answers, by kind.
 GOVERNED: Final = frozendict(namespace=NAMESPACES, table=TABLES)
 TAG: Final = "first"
@@ -59,7 +69,7 @@ ASKED_ACTION: Final = frozendict(namespace=SEE, table=READ)
 #: The catalog's default names for the estate and the estate's own warehouse in the authorization store.
 ESTATE_ROOT, ESTATE_WAREHOUSE = "estate:sjobod", "warehouse:lance_catalog"
 #: The development Dex's user for each part. The analyst reads through a role and the reader through a direct grant, the
-#: grantee is granted during the rollout, and the stranger never.
+#: grantee is granted during the rollout, and the stranger never. The stranger manages the project's lock once there is one.
 PEOPLE: Final = frozendict(
     admin="alice@example.com",
     pipeline="publisher@sjobod.internal",
@@ -92,6 +102,7 @@ class DoorError(RuntimeError):
     """An HTTP request was not answered with a 2xx status."""
 
     def __init__(self, method: str, url: str, answer: requests.Response) -> None:
+        self.status = answer.status_code
         super().__init__(f"{method} {url} -> {answer.status_code}: {answer.content.decode('utf-8', errors='replace')[:500]}")
 
 
@@ -441,6 +452,8 @@ def seed(dex: str, catalog: str) -> Seeded:
         )
     stock.create_table_tag(lance_namespace.CreateTableTagRequest(id=events_id, tag=TAG, version=1))
 
+    seed_what_is_locked_later(pod, people=people)
+
     written = {SCRATCH: range(5), RESTORED: range(50, 53), DOOMED: range(70, 71)}
     made = {table: write_raw(stock, table, ids, author=people["pipeline"]) for table, ids in written.items()}
     scratch_ids, restored_ids = list(written[SCRATCH]), list(written[RESTORED])
@@ -482,6 +495,37 @@ def seed(dex: str, catalog: str) -> Seeded:
     )
     require(seeded_shape(seeded))
     return seeded
+
+
+def seed_what_is_locked_later(pod: Pod, *, people: dict[str, str]) -> None:
+    """Make `LEDGER`, with two versions and a tag on the first, and its clone `COPY`. The pipeline writes both, the analyst reads both."""
+    admin, stock = pod.admin, pod.pipeline.namespace()
+    admin.call("POST", f"/v1/namespace/{path(SEALED)}/create", json={"properties": {}})
+    for part, rung in {"pipeline": "writer", "analyst": "reader"}.items():
+        admin.call("POST", f"/management/v1/namespace/{path(SEALED)}/access/grant", json={"user": people[part], "relation": rung})
+    write_raw(stock, LEDGER, range(3), author=people["pipeline"])
+    lance.write_dataset(
+        rows_of(range(3, 5)),
+        namespace_client=stock,
+        table_id=id_of(LEDGER),
+        mode="append",
+        transaction_properties=NamedRun(job_namespace="upgrade-lane", job="ledger").transaction_properties(author=people["pipeline"]),
+    )
+    stock.create_table_tag(lance_namespace.CreateTableTagRequest(id=id_of(LEDGER), tag=TAG, version=1))
+
+    # A clone reads one location and writes another, which no credential the catalog gives out covers.
+    root = {
+        "aws_endpoint": STORE,
+        "aws_region": "us-east-1",
+        "aws_access_key_id": credential(Credential.STORE_ROOT_ACCESS_KEY),
+        "aws_secret_access_key": credential(Credential.STORE_ROOT_SECRET_KEY),
+        "allow_http": "true",
+        "aws_virtual_hosted_style_request": "false",
+    }
+    source = str(admin.call("POST", f"/v1/table/{path(LEDGER)}/describe", json={})["location"])
+    original = lance.dataset(source, storage_options=root)
+    original.shallow_clone(f"{source.rsplit('/', 1)[0]}/ledger-copy", original.version, storage_options=root)
+    admin.call("POST", f"/v1/table/{path(COPY)}/register", json={"location": "ledger-copy"})
 
 
 def write_raw(stock: lance_namespace.LanceNamespace, table: str, ids: range, *, author: str) -> str:
@@ -740,7 +784,7 @@ def both(dex: str, *, old: str, new: str, record: Seeded) -> Written:
 
 
 def verify(dex: str, catalog: str, *, record: Seeded, written: Written, declaration: Path) -> list[str]:
-    """Read everything back once only the new release runs, and undrop the table the seed dropped.
+    """Read everything back once only the new release runs, undrop the table the seed dropped, and place the first lock.
 
     Every authorization tuple that `declaration` asks for must still be held. Returns the lines to print.
     """
@@ -764,11 +808,71 @@ def verify(dex: str, catalog: str, *, record: Seeded, written: Written, declarat
             *(f"the estate declaration's tuple is not held after the upgrade: {line}" for line in missing),
         ]
     )
+    lock_what_was_there(pod, people=record.people)
     return [
+        f"{LEDGER}, made before the upgrade, locked: its rows, its first version, its tag and its clone are closed to its writer and open to the cleared",
         f"tables {', '.join(f'{name} v{state.version} ({len(state.ids)} rows)' for name, state in estate.tables.items())}",
         f"the trashed {SCRATCH} undropped with its {len(restored.ids)} rows and uuid",
         f"{len(declared)} declared estate tuples held",
     ]
+
+
+def counted(caller: Caller, table: str, *, version: int | None = None) -> int | None:
+    """How many rows `caller` counts in `table`, or None where the catalog refuses them with 403."""
+    try:
+        return int(caller.call("POST", f"/v1/table/{path(table)}/count_rows", json={} if version is None else {"version": version}))
+    except DoorError as refused:
+        if refused.status != 403:
+            raise
+        return None
+
+
+def define_lock(pod: Pod, *, people: dict[str, str]) -> Caller:
+    """Make the stranger the project's lock manager and define `LOCK`, which lies nowhere yet. Answers the manager."""
+    manager = pod.parts["stranger"]
+    pod.admin.call("PUT", f"/management/v1/projects/{PROJECT}/lock-managers", json={"principal": people["stranger"]})
+    manager.call(
+        "POST", f"/management/v1/projects/{PROJECT}/labels/define", json={"name": LOCK, "scope": ["namespace", "table"], "kind": "marker", "locked": True}
+    )
+    return manager
+
+
+def change_lock(manager: Caller, method: str, what: str, **sent: str) -> dict[str, Any]:
+    """Add (PUT) or take away (DELETE) one of the `places` or `holders` of `LOCK`, and answer the lock."""
+    return manager.call(method, f"/management/v1/projects/{PROJECT}/locks/{LOCK}/{what}", json=sent)
+
+
+def lock_what_was_there(pod: Pod, *, people: dict[str, str]) -> None:
+    """Lock `LEDGER`, which the previous release made, and check that the lock holds for all it had then.
+
+    Raises:
+        DifferenceError: Somebody the lock does not let in was not refused, or somebody it lets in was.
+    """
+    pipeline, analyst = pod.pipeline, pod.parts["analyst"]
+
+    def read(caller: Caller) -> dict[str, int | None]:
+        return {"its head": counted(caller, LEDGER), "its first version": counted(caller, LEDGER, version=1), "its clone": counted(caller, COPY)}
+
+    everything = {"its head": 5, "its first version": 3, "its clone": 5}
+    nothing = dict.fromkeys(everything)
+    before = {"pipeline": read(pipeline), "analyst": read(analyst)}
+    manager = define_lock(pod, people=people)
+    change_lock(manager, "PUT", "places", kind="table", id=LEDGER)
+    locked = {"pipeline": read(pipeline), "analyst": read(analyst)}
+    change_lock(manager, "PUT", "holders", role="cleared", principal=people["analyst"])
+    cleared = {"pipeline": read(pipeline), "analyst": read(analyst)}
+    try:
+        pipeline.call("POST", f"/v1/table/{path(LEDGER)}/tags/update", json={"tag": TAG, "version": 2})
+        moved = 200
+    except DoorError as refused:
+        moved = refused.status
+    checks = {
+        "before the lock": (before, {"pipeline": everything, "analyst": everything}),
+        "under the lock": (locked, {"pipeline": nothing, "analyst": nothing}),
+        "once the analyst is cleared": (cleared, {"pipeline": nothing, "analyst": everything}),
+        "a move of its tag by the uncleared pipeline": (moved, 403),
+    }
+    require([f"{LEDGER}, {when}: read {got}, not {wanted}" for when, (got, wanted) in checks.items() if got != wanted])
 
 
 def tuples_on(admin: Caller, obj: str) -> list[tuple[str, str]]:

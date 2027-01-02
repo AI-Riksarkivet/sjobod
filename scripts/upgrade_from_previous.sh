@@ -8,7 +8,8 @@
 #   upgrade  upgrade with both rollouts held, so the previous catalog pods serve beside one new pod and the previous
 #            maintenance pods run alone. Both catalog images must serve and read each other's writes, and no held pod may
 #            log an error. Then the rollouts complete, and a field changed by hand before is the chart's again.
-#   verify   check the estate through the new pods, and compare the audits during and after the upgrade with the seed's
+#   verify   check the estate through the new pods, place the first lock, and compare the audits during and after the upgrade
+#            with the seed's
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -77,10 +78,7 @@ same_hold() {
 seed() {
   local t0 after
   t0="$(date +%s)"
-  mkdir -p "$LANCE_E2E_CREDENTIALS"
-  chmod 0700 "$LANCE_E2E_CREDENTIALS"
-  (umask 077 && kubectl get cm "$RELEASE-dex" -o jsonpath='{.data.config\.yaml}' | sed -n 's/^ *secret: *//p' | head -1 >"$LANCE_E2E_CREDENTIALS/dex-secret")
-  [ -s "$LANCE_E2E_CREDENTIALS/dex-secret" ] || { echo "!! the Dex fixture declares no client secret" >&2; return 1; }
+  write_credentials
   forward 12333 "svc/$RELEASE-catalog"
   "${CLIENT[@]}" seed --dex "$DEX" --catalog http://localhost:12333 --record "$WORK/seeded.json"
   stop_forwards

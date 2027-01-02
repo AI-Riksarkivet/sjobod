@@ -28,6 +28,9 @@ class Credential(StrEnum):
     SERVICE_TOKEN = "service-token"
     #: A token, for the catalog's audience, of a ServiceAccount the release's `auth.permitOnly` names.
     PERMIT_ONLY_TOKEN = "permit-only-token"
+    #: The object store's root key pair, for a lane on a store of its own.
+    STORE_ROOT_ACCESS_KEY = "store-root-access-key"
+    STORE_ROOT_SECRET_KEY = "store-root-secret-key"
 
 
 def credential_path(name: Credential) -> str | None:

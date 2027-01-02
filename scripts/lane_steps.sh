@@ -27,6 +27,19 @@ forward() {
   return 1
 }
 
+# write_credentials: what the client reads from LANCE_E2E_CREDENTIALS, the Dex client's secret and the store's root key pair.
+write_credentials() {
+  local key
+  mkdir -p "$LANCE_E2E_CREDENTIALS"
+  chmod 0700 "$LANCE_E2E_CREDENTIALS"
+  (umask 077 && kubectl get cm "$RELEASE-dex" -o jsonpath='{.data.config\.yaml}' | sed -n 's/^ *secret: *//p' | head -1 >"$LANCE_E2E_CREDENTIALS/dex-secret")
+  [ -s "$LANCE_E2E_CREDENTIALS/dex-secret" ] || { echo "!! the Dex fixture declares no client secret" >&2; return 1; }
+  for key in access-key secret-key; do
+    (umask 077 && kubectl get secret "$RELEASE-object-store-root" -o jsonpath="{.data.object-store-$key}" | base64 -d >"$LANCE_E2E_CREDENTIALS/store-root-$key")
+    [ -s "$LANCE_E2E_CREDENTIALS/store-root-$key" ] || { echo "!! the store fixture's Secret holds no root $key" >&2; return 1; }
+  done
+}
+
 # pods_warned: what the release's pods logged at WARNING or above, at most the last 80 lines. A service answers a client
 # only that something was unavailable, and logs what.
 pods_warned() {

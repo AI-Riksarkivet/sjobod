@@ -2,11 +2,12 @@
 # The steps of `dagger call backup-restore`, on the cluster KUBECONFIG names with this tree installed. `sjobod-dex` and
 # `sjobod-rustfs` must resolve to the fixtures' Dex and store. WORK is the directory the steps share.
 #
-#   seed     make an estate through the catalog's doors, and keep the maintenance audit that follows
+#   seed     make an estate through the catalog's doors, lock a part of it, and keep the maintenance audit that follows
 #   backup   open the read-only window, back the estate up, probe a restore over a kept bucket, close the window
 #   after    make writes the restore must undo
 #   destroy  open the window, then replace the Postgres and the object store with empty ones
-#   restore  restore the backup, then close the window, which rolls every pod
+#   restore  restore the backup; try the lock with one database from after the writes, each in turn; restore both databases
+#            again; then close the window, which rolls every pod
 #   verify   compare the estate and the audit with the seed's, write to it, and find no ERROR in a restored pod's log
 #
 # `backup after destroy restore` must run in one call: the lane mounts BACKUP for that call alone, so no layer the engine
@@ -74,12 +75,10 @@ pods() { kubectl get pods -l "$1" -o jsonpath='{range .items[*]}{.metadata.name}
 seed() {
   local t0 after
   t0="$(date +%s)"
-  mkdir -p "$LANCE_E2E_CREDENTIALS"
-  chmod 0700 "$LANCE_E2E_CREDENTIALS"
-  (umask 077 && kubectl get cm "$RELEASE-dex" -o jsonpath='{.data.config\.yaml}' | sed -n 's/^ *secret: *//p' | head -1 >"$LANCE_E2E_CREDENTIALS/dex-secret")
-  [ -s "$LANCE_E2E_CREDENTIALS/dex-secret" ] || { echo "!! the Dex fixture declares no client secret" >&2; return 1; }
+  write_credentials
   forward 12333 "svc/$RELEASE-catalog"
   "${SEED[@]}" seed --dex "$DEX" --catalog http://localhost:12333 --record "$WORK/seeded.json"
+  "${CLIENT[@]}" lock --dex "$DEX" --catalog http://localhost:12333 --record "$WORK/seeded.json" --lock "$WORK/lock.json"
   stop_forwards
   echo "==> seeded in $(since "$t0") s"
   after="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
@@ -136,6 +135,8 @@ overwritten() {
 destroy() {
   local t0 fixture
   window true
+  # The databases as the writes after the backup left them, for `apart`.
+  scripts/estate_backup.sh backup-databases "$BACKUP/later"
   t0="$(date +%s)"
   for fixture in postgres rustfs; do
     scripts/helm.sh uninstall "$fixture" --wait --timeout 5m
@@ -163,6 +164,9 @@ restore() {
   local t0
   t0="$(date +%s)"
   scripts/estate_backup.sh restore "$BACKUP"
+  apart openfga
+  apart catalog
+  databases_from "$BACKUP"
   rm -rf "${BACKUP:?}"/*
   echo "==> restored in $(since "$t0") s; the backup deleted"
   date -u +%Y-%m-%dT%H:%M:%SZ >"$WORK/rolled-at"
@@ -170,12 +174,42 @@ restore() {
   date -u +%Y-%m-%dT%H:%M:%SZ >"$WORK/restored-at"
 }
 
+# databases_from <backup>: restore both databases while no pod of the catalog runs, then start as many as there were. A pod that
+# ran between the two restores would mend one database by the other.
+databases_from() {
+  local part replicas=()
+  for part in catalog catalog-rows; do
+    replicas+=("$(kubectl get deploy "$RELEASE-$part" -o jsonpath='{.spec.replicas}')")
+    kubectl scale "deploy/$RELEASE-$part" --replicas=0 >/dev/null
+  done
+  kubectl wait --for=delete pod -l "$CATALOG_COMPONENT" --timeout=300s >/dev/null
+  kubectl wait --for=delete pod -l "$ROWS_COMPONENT" --timeout=300s >/dev/null
+  scripts/estate_backup.sh restore-databases "$1"
+  kubectl scale "deploy/$RELEASE-catalog" --replicas="${replicas[0]}" >/dev/null
+  kubectl scale "deploy/$RELEASE-catalog-rows" --replicas="${replicas[1]}" >/dev/null
+  # The upgrade's hook gives an emptied object store its policies back, without which no pod of the catalog starts.
+  window true
+}
+
+# apart openfga|catalog: inside the window, restore that database from after the backup's writes and the other from the backup,
+# and check on pods started since that no lock stands open.
+apart() {
+  local newer="$1" mix="$BACKUP/mix"
+  mkdir -p "$mix/postgres"
+  cp "$BACKUP"/postgres/*.dump "$mix/postgres/"
+  cp "$BACKUP/later/postgres/$newer.dump" "$mix/postgres/"
+  databases_from "$mix"
+  forward 12333 "svc/$RELEASE-catalog"
+  "${CLIENT[@]}" apart --dex "$DEX" --catalog http://localhost:12333 --newer "$newer" --lock "$WORK/lock.json" --after "$WORK/after.json"
+  stop_forwards
+}
+
 verify() {
   local t0
   t0="$(date +%s)"
   kubectl get cm "$RELEASE-catalog-declaration" -o jsonpath='{.data.declaration\.json}' >"$WORK/declaration.json"
   forward 12333 "svc/$RELEASE-catalog"
-  "${CLIENT[@]}" verify --dex "$DEX" --catalog http://localhost:12333 --record "$WORK/seeded.json" --after "$WORK/after.json" \
+  "${CLIENT[@]}" verify --dex "$DEX" --catalog http://localhost:12333 --record "$WORK/seeded.json" --lock "$WORK/lock.json" --after "$WORK/after.json" \
     --declaration "$WORK/declaration.json"
   stop_forwards
   audit_line "$MAINTENANCE_COMPONENT" "$(cat "$WORK/restored-at")" "$WORK/audit-after.log"

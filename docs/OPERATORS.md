@@ -1077,8 +1077,8 @@ applied together, a new pod waits in its init step for the schema, and the repli
   schema's floor is at or below its head.
 
 `make schema-compat` runs the previous release's image against this tree's schema, and `make upgrade-from-previous`
-upgrades a whole release to this tree, reading and writing through pods of both. Both also run in CI on each push to
-`main`.
+upgrades a whole release to this tree, reading and writing through pods of both, and then places the first lock on a table the
+release before made. Both also run in CI on each push to `main`.
 
 **What a catalog or maintenance pod prints when it will not start.** Its init container `schema` (`python -m
 catalog.schema wait`, as its own base role) waits up to `postgres.catalog.schemaWaitSeconds` (600 s) for the database

@@ -110,8 +110,11 @@ In order. Each step names whose it is.
    (`kubectl annotate externalsecret <name> force-sync=<now> --overwrite`) and waited for until its
    `status.syncedResourceVersion` changes and it is Ready. The engine's revocation of an old lease drops a role that is
    no longer there (`DROP ROLE IF EXISTS`), which ends nothing.
-5. **The store's event configuration** (the platform's): every bucket the restore made is given the store's event
+5. **The store's event configuration and policies** (the platform's): every bucket the restore made is given the store's event
    configuration again before the window closes, so maintenance hears of what lands in it.
+   A store that was replaced has also lost its identities and policies, and until they are back no catalog pod starts. In
+   development the release's provisioning hook writes them, before the pods roll, at every `helm upgrade`, step 6 included; in
+   production the platform's IAM holds them, and they are in place before step 6.
 6. **Close the window** (git): `readOnlyWindow: false`. The release rolls every catalog and maintenance pod, so each
    starts on the restored stores: it reads the new credential, exchanges its token for a new store session (a session
    the replaced store issued is unknown to the new one), and boots with no row cached from before the restore. The
@@ -164,7 +167,7 @@ server; it replaces the server.
      since, set the engine's connection password again (the platform's, in the secret store).
    - **OpenFGA's role** comes back as it was, and so does its password: if the platform changed it since, its
      connection Secret is the platform's to set again.
-3. **The object store**, **database credentials**, **the store's event configuration** and **close the window**: steps
+3. **The object store**, **database credentials**, **the store's event configuration and policies** and **close the window**: steps
    3 to 6 above, the store from the same point inside the window.
 
 ## What a restore leaves
@@ -201,10 +204,16 @@ restore. The platform's tooling in § Back up and § Restore follows the same or
 commands, and is not drilled.
 
 The lane makes an estate through the doors (versions, a tag, a derived table, tables in the trash, a role, a grant, a
-label, a contract), backs it up, writes more, replaces the Postgres and store fixtures with empty ones, and restores. It
-fails unless every record, access answer and provenance row reads as it was backed up, a table made after the backup is
-unknown, the restored estate takes writes, the commit feed announces the discarded version and its successor under two
-ids, maintenance's audit reports nothing new, and no catalog or maintenance pod logs an ERROR.
+label, a contract, a lock on a namespace and on two tables), backs it up, writes more, replaces the Postgres and store
+fixtures with empty ones, and restores. It fails unless every record, access answer and provenance row reads as it was
+backed up, a table made after the backup is unknown, the restored estate takes writes, the commit feed announces the
+discarded version and its successor under two ids, maintenance's audit reports nothing new, and no catalog or maintenance
+pod logs an ERROR.
+
+It also changes the lock after the backup, and inside the window restores the catalog's database and OpenFGA's from the two
+moments, each in turn the newer. On pods started after such a restore every place of either moment must refuse whoever is not
+cleared, and the catalog's database must say who is cleared. After the whole restore the lock must read as it was backed up:
+the clearance taken away since is back, and the table locked since is open.
 
 ## After restore
 

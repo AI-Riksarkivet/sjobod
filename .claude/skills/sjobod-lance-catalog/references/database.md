@@ -197,7 +197,8 @@ while it is null; one with a value, and one the new release no longer answers, i
 maintenance pod's audit on the new schema, and fails on any ERROR line or record-not-written event (`event_not_owed`,
 `provenance_not_recorded`, …) in a held pod's log since the Job, because an old pod's commit answers 2xx when its rows
 were refused. Then it verifies through new pods alone (undrop included, the estate declaration's tuples held) and
-compares both later audits with the one after the seed. It does not see a value a new pod holds only inside its own door
+compares both later audits with the one after the seed, and places a lock on a table the old release made: its head, its first
+version, its tag and a registered clone. It does not see a value a new pod holds only inside its own door
 (`0032`'s `judge`), nor what a door it does not drive, the converge or a timer writes; 10 m 4 s warm on aarch64.
 
 Both lanes report a break after the push, since rows go to `main` without waiting for CI.
@@ -239,5 +240,7 @@ replaced bucket and `aws s3 cp` in, tags of the bucket and its objects, the read
 `tests/e2e-py/backup_restore.py`, not collected by pytest) proves the logical form: it seeds the upgrade lane's estate
 on this tree, backs it up, writes more, replaces both fixtures with empty ones, restores, and requires the seeded
 estate exactly, the post-backup writes gone, the discarded and the new commit at one version announced under two ids,
-the declaration's tuples held, writes working, no new audit finding and no ERROR in a restored pod's log. A
+the declaration's tuples held, a lock with its places, holders and managers as backed up, writes working,
+no new audit finding and no ERROR in a restored pod's log. Inside the window it also restores the two databases from different moments, each in
+turn the newer, and requires that no place of either moment stands open. A
 point-in-time restore of the server and a store snapshot are not drilled.
