@@ -8,7 +8,7 @@ admitted and whose name is there, and undoes any other. Nothing here checks the 
 import logging
 from collections.abc import Collection
 from functools import partial
-from typing import Final, cast
+from typing import cast
 
 from fastapi.concurrency import run_in_threadpool
 from lance_namespace import (
@@ -99,10 +99,6 @@ class Registration(BaseModel):
         """
         root = self.context.root
         return key_uri(store_of(root), f"{claimed_path(root)}/{self.relative}")
-
-
-#: The key a registration records on its row once its dataset is admitted. Without it, the catalog undoes the registration.
-ADMITTED: Final = "admitted"
 
 
 class AdmissionKeptError(Exception):
@@ -351,7 +347,7 @@ async def record_the_admission(registration: Registration, admission: Admission)
     """
     owed = admission.owed
     try:
-        recorded = await run_in_threadpool(table_claims.record, registration.database, owed, {ADMITTED: True})
+        recorded = await run_in_threadpool(table_claims.record, registration.database, owed, {locked_locations.ADMITTED: True})
     except Exception as failure:
         await _release_or_leave(registration, admission, failure)
         raise

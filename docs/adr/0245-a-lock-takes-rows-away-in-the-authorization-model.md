@@ -134,8 +134,10 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
   - **The locks on the ended source stay on its files.** An end that may leave the files writes each lock that held on the table, its
     own and those above it, as a place at its location and at each of its data directories, in the transaction that deletes its row.
     No place is written where the files are known to be gone: a create that is undone, and the end of a table whose files were
-    purged. OpenFGA holds no edge for such a place. `GET` shows it as a `location`, a manager lifts it like any other, and it keeps
-    the definition from being deleted.
+    purged. A registration that is undone before its dataset was admitted writes its own locks there, which it took up from the
+    files, and none from above it: those never covered the files, and whoever may register could lock files for good by failing.
+    OpenFGA holds no edge for such a place. `GET` shows it as a `location`, a manager lifts it like any other, and it keeps the
+    definition from being deleted.
   - **Deleting a warehouse or a project opens no file.** Where the bucket is kept, the places on its files outlive the warehouse, and a
     warehouse made over the bucket again, in any project, finds them. A purge of the bucket ends them with the files, those on the
     data directories it deletes from other buckets among them. Places on namespace names end with the warehouse, since the names

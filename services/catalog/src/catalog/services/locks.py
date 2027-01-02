@@ -445,8 +445,10 @@ async def lift_all_of(session: AsyncSession, project: str, *, by: str) -> list[u
 
     The files they are kept on stay locked, by no project's lock any more.
     """
-    lifted = await _lift_all(session, col(LockPlaceRow.project) == project, col(LockPlaceRow.location).is_(None), by=by)
-    files = update(LockPlaceRow).where(col(LockPlaceRow.project) == project, col(LockPlaceRow.location).is_not(None))
+    its_own = col(LockPlaceRow.project) == project
+    await session.exec(select(LockPlaceRow.id).where(its_own).order_by(col(LockPlaceRow.id)).with_for_update())
+    lifted = await _lift_all(session, its_own, col(LockPlaceRow.location).is_(None), by=by)
+    files = update(LockPlaceRow).where(its_own, col(LockPlaceRow.location).is_not(None))
     # A lift of one that is not finished is dropped: without its lock nothing is left to finish it with.
     await session.exec(files.values(definition=None, project=None, state="locked"))
     return lifted

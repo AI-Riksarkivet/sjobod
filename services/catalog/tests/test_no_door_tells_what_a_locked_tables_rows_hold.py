@@ -130,6 +130,15 @@ def _requests() -> list[tuple[str, str, dict[str, Any]]]:
     return [(method, at.url(path, **names), sent_to(path, method, sent, rows)) for path, method in asked]
 
 
+def _read(answer: Any) -> str:  # noqa: ANN401 — an httpx Response
+    """The text of an answer, with the rows of an Arrow file or stream, whose bytes do not spell them out."""
+    kind = answer.headers.get("content-type", "")
+    if not kind.startswith("application/vnd.apache.arrow."):
+        return answer.text
+    opened = pa.ipc.open_file if kind.endswith(".file") else pa.ipc.open_stream
+    return f"{answer.text}{opened(answer.content).read_all().to_pylist()}"
+
+
 def test_no_door_event_or_audit_record_tells_a_value_of_a_locked_tables_rows(
     administered: tuple[GovernedCatalog, ControlEmitterDouble], bus: BusDouble, moto_url: str, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -171,7 +180,7 @@ def test_no_door_event_or_audit_record_tells_a_value_of_a_locked_tables_rows(
 
     assert cleared == [f"/v1/transaction/{TABLE}${versions[-1] + len(INDEXES) + 1}/describe"], "a cleared person is shown the message"
     assert [asked for asked, answer in answers if "problems/validation" in answer.text] == [], "a request its door could not read"
-    assert [(asked, answer.text) for asked, answer in answers if holding_a_value(answer.text)] == []
+    assert [(asked, text) for asked, answer in answers if holding_a_value(text := _read(answer))] == []
     assert dict(answers)[f"owen POST {cleared[0]}"].json()["properties"]["sjobod.properties_hidden"] == "1"
     trail = [repr(vars(record)) for record in caplog.records if record.name == AUDIT_LOGGER]
     assert [record for record in (*map(repr, told.events), *map(repr, bus.sent), *trail) if holding_a_value(record)] == []

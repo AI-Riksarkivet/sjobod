@@ -105,6 +105,8 @@ async def _release(kind: TrashKind, uuid: str, *, resolver: Resolver, context: A
     try:
         removed = await _revoke_and_tell(record, uuid=uuid, kind=kind, context=context, announcer=announcer, database=database)
         async with database.writing() as session:
+            if record.location:
+                await directory_endings.hold_places(session, record.location)
             stamped = await trashing.confirm_release(session, uuid, by=release)
             if stamped and record.location:
                 await directory_endings.decide(session, record.location, table_uuid=uuid)

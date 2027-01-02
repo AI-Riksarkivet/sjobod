@@ -35,9 +35,8 @@ from catalog.api.ticks import Tick
 from catalog.core import native
 from catalog.core.config import Settings
 from catalog.core.table_objects import RESERVED_MARKER, delete_table_object
-from catalog.services import ended_sources, object_endings, table_claims, table_rows
+from catalog.services import ended_sources, locked_locations, object_endings, table_claims, table_rows
 from catalog.services.table_claims import ResolvedTable
-from catalog.services.tables import registering
 from catalog.services.tables.rename import RenameDetail
 from lakehouse.database import Database
 from lakehouse.governed import fga_ids, fga_reads, fga_writes
@@ -195,12 +194,23 @@ async def _settle_a_claim(settling: _Settling, owed: table_claims.Marked) -> boo
     else:
         # An earlier registration of the dataset may have written the record, and a later one is judged by it.
         await run_in_threadpool(partial(base_registry.release_clone_sources, settling.database, location, uuid=row.uuid, storage_options=so))
-    if settling.client is not None:
-        # A clone of it may have been registered meanwhile.
-        await ended_sources.revoke_relations(settling.client, settling.database, fga_ids.table_object(row.uuid), actor=ACTOR, origin="create")
+    return await _end(settling, owed, origin="create")
+
+
+async def _end(settling: _Settling, owed: table_claims.Marked, *, origin: fga_writes.TupleOrigin) -> bool:
+    """Revoke the table's relations and end its row; whether the step was still owed."""
+
+    async def _revoke() -> None:
+        if settling.client is not None:
+            await ended_sources.revoke_relations(settling.client, settling.database, fga_ids.table_object(owed.row.uuid), actor=ACTOR, origin=origin)
+
+    # A clone of it may have been registered meanwhile.
+    await _revoke()
     ended = await run_in_threadpool(table_claims.end, settling.database, owed)
     if ended:
-        await object_endings.end_what_it_keeps(settling.database, "table", uuid=row.uuid, files_stay=True)
+        await object_endings.end_what_it_keeps(settling.database, "table", uuid=owed.row.uuid, files_stay=True)
+        # The repair writes the edges of a table while its row stands, so also between the revoke and the end.
+        await _revoke()
     return ended
 
 
@@ -215,7 +225,7 @@ async def _admitted(database: Database, owed: table_claims.Marked) -> bool:
     """Whether the register's request recorded that its dataset was admitted."""
     async with database.reading() as session:
         detail = await table_rows.owed_detail(session, table_uuid=owed.row.uuid, step=owed.step, by=owed.by)
-    return bool(detail and detail.get(registering.ADMITTED))
+    return bool(detail and detail.get(locked_locations.ADMITTED))
 
 
 async def _settle_a_rename(settling: _Settling, owed: table_claims.Marked) -> bool:
@@ -350,12 +360,7 @@ async def _settle_a_deregister(settling: _Settling, owed: table_claims.Marked) -
     location = key_uri(store_of(settling.settings.root), row.path)
     so = settling.settings.storage_options()
     await run_in_threadpool(partial(base_registry.release_clone_sources, settling.database, location, uuid=row.uuid, storage_options=so))
-    if settling.client is not None:
-        await ended_sources.revoke_relations(settling.client, settling.database, fga_ids.table_object(row.uuid), actor=ACTOR, origin="lifecycle_delete")
-    ended = await run_in_threadpool(table_claims.end, settling.database, owed)
-    if ended:
-        await object_endings.end_what_it_keeps(settling.database, "table", uuid=row.uuid, files_stay=True)
-    return ended
+    return await _end(settling, owed, origin="lifecycle_delete")
 
 
 async def _detail_of(database: Database, owed: table_claims.Marked) -> RenameDetail:

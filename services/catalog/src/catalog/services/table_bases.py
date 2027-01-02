@@ -11,7 +11,7 @@ import math
 from collections.abc import Callable, Collection, Sequence
 from functools import cache, partial
 from typing import Final, cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pyarrow as pa
 from lance_namespace import (
@@ -48,6 +48,7 @@ from lakehouse.problems.ns_errors import TransactionRolledBackError
 from lakehouse.process.log_handler import said
 from lakehouse.records import base_registry, clone_sources, namespace_index, table_rows
 from lakehouse.records.history_holds import HistoryFencedError
+from lakehouse.records.table_rows import claimed_path
 from lakehouse.storage.objectfs import same_store_uri
 from lakehouse.storage.options import StorageOptions
 
@@ -698,7 +699,10 @@ def admit_registered_table(
 
 
 def _file_registration(verdict: RegistrationVerdict, *, clone_uuid: str, context: RegistrationContext) -> clone_ending_records.FiledEnding:
-    """File and commit the ending that names the sources about to be tagged."""
+    """File and commit the ending that names the sources about to be tagged.
+
+    Each attempt files its own: the door admits again under the same uuid, and an earlier attempt's ending may still stand.
+    """
     intent = clone_ending_records.EndingIntent(
         location=verdict.location,
         table=context.holder,
@@ -707,7 +711,7 @@ def _file_registration(verdict: RegistrationVerdict, *, clone_uuid: str, context
         forget_record=False,
         door=clone_ending_records.REGISTRATION,
     )
-    return context.database.write_blocking(partial(clone_ending_records.file, intent=intent, filing=UUID(clone_uuid).hex))
+    return context.database.write_blocking(partial(clone_ending_records.file, intent=intent, filing=uuid4().hex))
 
 
 def settle_admitted(admitted: Admitted, *, context: RegistrationContext) -> None:
@@ -756,6 +760,7 @@ def release_admitted(admitted: Admitted, *, clone_location: str, so: StorageOpti
         _attempt(lambda: base_registry.release_claim(context.database, claim))
 
     async def _give_back(session: AsyncSession) -> None:
+        await locked_locations.hold_within(session, [claimed_path(each) for each in admitted.directories])
         await locked_locations.remember_directories(session, admitted.uuid, admitted.directories)
         await catalog_rows.remove_directories(session, table_uuid=admitted.uuid, directories=admitted.directories)
 

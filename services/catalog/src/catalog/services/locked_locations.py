@@ -30,6 +30,8 @@ from lakehouse.records.table_rows import DataDirectoryRow, beneath, claimed_path
 log = logging.getLogger(__name__)
 
 _THE_PLACES: Final = "a lock on the files there"
+#: The key a registration records on its row once its dataset is admitted. Without it, the catalog undoes the registration.
+ADMITTED: Final = "admitted"
 
 
 class LocationLockedError(ConcurrentModificationError):
@@ -49,9 +51,11 @@ async def remember(session: AsyncSession, table_uuid: str) -> None:
 
 
 async def remember_directories(session: AsyncSession, table_uuid: str, directories: Collection[str]) -> None:
-    """Keep the table's locks on those of its data `directories` that it is about to give back."""
+    """Keep the table's locks on those of its data `directories` that it is about to give back.
+
+    The caller holds the places there (`hold_within`), from before it locked a path or the table's row.
+    """
     paths = sorted(map(claimed_path, directories))
-    await hold_within(session, paths)
     await _keep(session, table_uuid, left=_directories_of(table_uuid).where(col(DataDirectoryRow.path).in_(paths)).subquery())
 
 
@@ -66,8 +70,14 @@ def _directories_of(table_uuid: str) -> SelectOfScalar[str]:
 
 
 async def _keep(session: AsyncSession, table_uuid: str, *, left: Subquery) -> None:
-    """Write each lock on or above the table at every path in `left`. One that is being lifted from there stays instead."""
+    """Write each lock on or above the table at every path in `left`. One that is being lifted from there stays instead.
+
+    A registration that was never admitted leaves no lock from above it: whoever may register could otherwise lock files for
+    good by a registration that fails.
+    """
     names = (col(GovernedObjectRow.name), col(GovernedObjectRow.dropped_as))
+    stood = or_(col(GovernedObjectRow.owed_step).is_distinct_from("register"), col(GovernedObjectRow.owed_detail).contains({ADMITTED: True}))
+    covers = or_(col(LockPlaceRow.table_uuid) == col(GovernedObjectRow.object_uuid), and_(stood, locks.above_the_table()))
     ending = and_(col(GovernedObjectRow.object_uuid) == uuid.UUID(table_uuid), col(GovernedObjectRow.kind) == "table")
     places = (
         core_select(
@@ -79,7 +89,7 @@ async def _keep(session: AsyncSession, table_uuid: str, *, left: Subquery) -> No
             literal("locked"),
             literal(locks.THE_CLOCK),
         )
-        .join(GovernedObjectRow, or_(col(LockPlaceRow.table_uuid) == col(GovernedObjectRow.object_uuid), locks.above_the_table()))
+        .join(GovernedObjectRow, covers)
         .join(left, left.c.path.is_not(None))
         .where(ending, col(LockPlaceRow.state) != "unlocking")
         # A lock lies on the table and above it, and the insert may reach no row twice.
@@ -202,6 +212,7 @@ async def forget(session: AsyncSession, held: Collection[uuid.UUID]) -> None:
 
 
 __all__ = [
+    "ADMITTED",
     "LocationLockedError",
     "files_of",
     "forget",

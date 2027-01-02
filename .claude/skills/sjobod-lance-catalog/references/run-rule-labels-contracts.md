@@ -191,13 +191,15 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
   path as `claimed_path` spells it and no edge, for every lock on the table or above it that is not being lifted: at its location and at
   each data directory. `ended_sources.end_table_row` calls it after `hand_on`, where its caller says `files_stay`: false for a `create`
   that is undone, a destroyed table whose location is empty, and a table whose files the purge deleted.
-  `remember_directories` does it for directories a table gives back. `registering.claim_the_location` calls `take_up` after the claim, so an
-  ending of the last holder has committed and its places are seen: it raises `LocationLockedError` with the projects nobody asked about,
-  the door asks `can_register_at_place` on each and claims again. `take_up` then writes `locking` places on the new table, and
-  `registering.lay_its_locks` their edges after the commit and before any grant. The places on the files stay until
-  `table_claims.settle` ends them with the step `register`, for the request and the timer alike, so an undone registration has
-  nothing to put back. A place that is `unlocking` refuses, 409. Hold these places (`locked_locations.hold`) before a path is
-  claimed or a table's row is held.
+  A registration undone before its row recorded `ADMITTED` keeps only the locks on the table itself, none from above it.
+  `remember_directories` does it for directories a table gives back, whose places its caller holds (`hold_within`).
+  `registering.claim_the_location` calls `take_up` after the claim, so an ending of the last holder has committed and its places
+  are seen: it raises `LocationLockedError` with the projects nobody asked about, the door asks `can_register_at_place` on each
+  and claims again. `take_up` then writes `locking` places on the new table, and `registering.lay_its_locks` their edges after
+  the commit and before any grant. The places on the files stay until `table_claims.settle` ends them with the step `register`,
+  for the request and the timer alike, so an undone registration has nothing to put back. A place that is `unlocking` refuses,
+  409. Hold these places (`locked_locations.hold`) before a path is claimed or a table's row is held. Places are held by id, all
+  that a transaction changes at once (`locks.lift_all_of`).
 - **A place lies where the table is, and belongs to its lock.** So a lock can lie in another project than its own, and what asks in
   which projects locks lie goes by the warehouses of the places (`source_edges.projects_with_a_lock`). A delete of a
   warehouse or a project where a lock lies asks `can_release_place` on it (`lock_release.released_by`; 409 code 3 without it). It lifts

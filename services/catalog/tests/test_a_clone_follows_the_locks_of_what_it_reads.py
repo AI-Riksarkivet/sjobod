@@ -23,7 +23,7 @@ import pyarrow as pa
 import pytest
 from announcement_filings import age_filings
 from fastapi.concurrency import run_in_threadpool
-from lance_namespace import ConcurrentModificationError, LanceNamespaceError
+from lance_namespace import ConcurrentModificationError, LanceNamespaceError, ServiceUnavailableError
 from openfga_sdk import OpenFgaClient
 from sqlalchemy import text
 
@@ -33,7 +33,7 @@ from catalog.api.dependencies import app_wire
 from catalog.api.ticks import Tick
 from catalog.api.v1.endpoints import projects
 from catalog.core.config import get_settings
-from catalog.services import clone_endings, ended_sources, locks, object_endings, row_locks, source_edges, table_rows
+from catalog.services import clone_endings, ended_sources, locks, object_endings, row_locks, source_edges, table_claims, table_rows
 from catalog.services.request_lease import LEASE
 from catalog.services.tables import registering, retirement
 from lakehouse.database import Database
@@ -1011,8 +1011,12 @@ def _taken_off(lab: _Lab) -> None:
     lab.catalog.ok(f"/v1/table/{_SHELVED}/deregister", "root", json={})
 
 
-def _stopped_while_taken_off(lab: _Lab, database: PostgresDatabase) -> None:
+def _half_taken_off(lab: _Lab) -> None:
     _killed_after(retirement, "_deregister", lambda: lab.send("root", "POST", f"/v1/table/{_SHELVED}/deregister", {}))
+
+
+def _stopped_while_taken_off(lab: _Lab, database: PostgresDatabase) -> None:
+    _half_taken_off(lab)
     lab.finish_what_was_stopped(database)
 
 
@@ -1027,18 +1031,9 @@ def _registered_by_halves(lab: _Lab, database: PostgresDatabase) -> None:
     lab.finish_what_was_stopped(database)
 
 
-def _half_registered_under_a_lock_above_it(lab: _Lab) -> None:
-    """Only the lock above the table covers its files, and only the timer ends the table."""
-    _taken_off(lab)
-    files = {"kind": "location", "id": f"{lab.home.bucket}/shelf/orders"}
-    assert lab.send("root", "DELETE", f"{LOCKS}/locks/pii/places", files).status_code == 200
-    assert lab.send("root", "PUT", f"{LOCKS}/locks/pii/holders", {"role": "cleared", "principal": "dex~root"}).status_code == 200
-    _killed_after(registering, "claim_the_location", lambda: _registered(lab, "shelf/orders", table=_SHELVED))
-
-
 def _dropped_with_its_namespace(lab: _Lab, _: PostgresDatabase) -> None:
     """The deregister that took its name away stopped, and a drop of the namespace ends what is left of it."""
-    _killed_after(retirement, "_deregister", lambda: lab.send("root", "POST", f"/v1/table/{_SHELVED}/deregister", {}))
+    _half_taken_off(lab)
     lab.catalog.ok(f"/v1/namespace/{RAW}/drop", "root", json={})
 
 
@@ -1097,7 +1092,7 @@ def test_the_files_of_a_locked_table_that_ended_are_registered_by_its_lock_manag
     ("place", "before"),
     [
         pytest.param(_ITSELF, lambda _: None, id="a-lock-of-its-own"),
-        pytest.param(_ABOVE, _half_registered_under_a_lock_above_it, id="a-lock-above-it-and-the-timer-ends-the-table"),
+        pytest.param(_ABOVE, _half_taken_off, id="a-lock-above-it-and-the-timer-ends-the-table"),
         pytest.param(_ITSELF, _taken_off, id="only-its-files-are-left"),
         pytest.param(_ABOVE, lambda lab: lab.catalog.ok(f"/v1/table/{_SHELVED}/drop", "root"), id="it-is-in-the-trash"),
     ],
@@ -1210,6 +1205,36 @@ def test_a_registration_refused_once_it_holds_the_files_leaves_no_lock_on_its_ta
     refused = _registered(lab, "one", table=f"{LAB}$one")
     assert (refused.status_code, refused.json().get("code")) == (409, 14), refused.text
     assert lab.mend() == []
+
+
+def test_an_undone_registration_leaves_the_files_as_locked_as_they_were(lab: _Lab, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch) -> None:
+    lab.catalog.ok(f"/v1/namespace/{RAW}/create", "root", json={})
+    lab.create("taken")
+    lab.files("open", bases=[_directory_elsewhere(lab, monkeypatch)])
+    lab.write("kept")
+    lab.lock("kept")
+    _manages(lab, "root", let=True)
+    lab.deregister("kept")
+    assert lab.send("maud", "PUT", f"{LOCKS}/locks/pii/places", {"kind": "namespace", "id": LAB}).status_code == 200
+    assert lab.send("maud", "PUT", f"{LOCKS}/locks/pii/holders", {"role": "cleared", "principal": "dex~root"}).status_code == 200
+    before = _lying(lab)
+    assert before == [("namespace", LAB), ("location", f"{lab.home.bucket}/kept")]
+
+    for files in ("open", "kept"):
+        assert _registered(lab, files, table=f"{LAB}$taken").status_code == 409
+        assert _lying(lab) == before, "its name was taken"
+        with monkeypatch.context() as failing:
+            failing.setattr(table_claims, "record", Mock(side_effect=ServiceUnavailableError("the database did not answer")))
+            assert _registered(lab, files, table=f"{LAB}${files}").status_code == 503
+        assert _lying(lab) == before, "its admission was released"
+        _killed_after(registering, "claim_the_location", partial(_registered, lab, files, table=f"{LAB}${files}"))
+        lab.finish_what_was_stopped(catalog_database)
+        assert _lying(lab) == before, "the timer undid it"
+
+    _manages(lab, "root", let=False)
+    assert _registered(lab, "kept", table=f"{RAW}$kept").status_code == 403
+    opened = _registered(lab, "open", table=f"{RAW}$open")
+    assert opened.status_code == 200, opened.text
 
 
 def test_only_a_lift_opens_the_files_of_a_locked_table_that_ended(lab: _Lab, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch) -> None:

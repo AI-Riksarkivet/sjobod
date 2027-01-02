@@ -18,10 +18,16 @@ from lakehouse.records.table_rows import claimed_path
 from lakehouse.storage.options import StorageOptions
 
 
-__all__ = ["decide", "decide_and_delete"]
+__all__ = ["decide", "decide_and_delete", "hold_places"]
 
 
 log = logging.getLogger(__name__)
+
+
+async def hold_places(session: AsyncSession, location: str) -> None:
+    """Hold the locks on the data directories of the table at `location`. Call it before the transaction locks the table's row."""
+    record = await base_registry.record_at(session, location)
+    await locked_locations.hold_within(session, [claimed_path(each.path) for each in data_directories.recorded_directories(record)])
 
 
 async def decide(session: AsyncSession, location: str, *, table_uuid: str) -> list[RecordedBase]:
@@ -37,6 +43,7 @@ async def decide(session: AsyncSession, location: str, *, table_uuid: str) -> li
     Raises:
         ConcurrentModificationError: Another claim held an overlapping lock past the wait, or the table's row is gone.
     """
+    await hold_places(session, location)
     record = await base_registry.record_at(session, location)
     named = data_directories.recorded_directories(record)
     if record is None or not named:
