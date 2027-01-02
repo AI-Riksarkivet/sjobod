@@ -34,7 +34,7 @@ def estate(governed_catalog: Any) -> Any:  # noqa: ANN401 — the catalog confte
 
 
 def test_a_describer_lists_and_describes_a_table_and_reads_no_row_and_gets_no_credential(estate: Any) -> None:  # noqa: ANN401
-    """The commit log is the describer's too, less a delete's predicate, which names row values."""
+    """The commit log is the describer's too, less a delete's predicate, which names row values: it says there is one."""
     bob, alice = estate.bearer("bob"), estate.bearer("alice")
     assert estate.client.post(f"/v1/table/{TABLE}/delete", json={"predicate": "id = 1"}, headers=alice).status_code == 200
 
@@ -51,7 +51,8 @@ def test_a_describer_lists_and_describes_a_table_and_reads_no_row_and_gets_no_cr
     assert (described.status_code, bool(described.json().get("location"))) == (200, True), described.text
     assert (counted.status_code, counted.json().get("code")) == (403, PERMISSION_DENIED), counted.text
     assert (vended.status_code, vended.json().get("code")) == (403, PERMISSION_DENIED), vended.text
-    assert (history["bob"]["operation"], history["bob"].get("predicate"), history["alice"].get("predicate")) == ("Delete", None, "id = 1")
+    shown = {who: (row["operation"], row.get("predicate"), row.get("predicate_hidden")) for who, row in history.items()}
+    assert shown == {"bob": ("Delete", None, True), "alice": ("Delete", "id = 1", None)}
 
 
 def test_a_modifier_runs_the_lifecycle_and_neither_grants_nor_sees_who_holds_what(estate: Any) -> None:  # noqa: ANN401

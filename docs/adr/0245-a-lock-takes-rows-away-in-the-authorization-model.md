@@ -102,8 +102,13 @@ in the middle of a move can keep such a lock in place for 15 minutes, until the 
 No rename leaves its warehouse, and a warehouse belongs to one project, so a lock never meets a table of another project by a
 move. A table gets there by a copy, which takes a clearance to read it and is under the locks of the place it is written to
 alone; by a deregister, which only the manager of each lock on it may do, and a register; or as a shallow clone, which stays
-under the locks of the table it reads. A door that makes views must carry the locks of every table the
-view reads: a view has no source edge, so a lock on one of those tables does not reach it.
+under the locks of the table it reads.
+
+A door that makes views must carry the locks of every table the view reads: a view has no source edge, so a lock on one of
+those tables does not reach it. No door makes one today: create answers 406, refresh refuses everybody.
+
+A writer's words can name a row's value: a delete's or an update's predicate, and the properties it gave its commit. The commit
+log and the transaction's description leave them out for a caller without `can_read_data`, and say that they did.
 
 A retention policy set above the lock, on the project or on a namespace over the locked one, also governs the locked tables that
 have none of their own. Its door asks about the object it is set on, so `can_discard_history` does not refuse it.
@@ -197,6 +202,11 @@ ListObjects over 4,400 tables, 4,000 of them under one lock where there is a loc
 
 A caller who is not cleared gets the 400 tables outside the lock, all of them, and none beneath it. So the two doors that list by
 these relations, `GET /management/v1/maintenance/due` and the names of a table's writers, stay as they are.
+
+**A lock does not reach a file outside the lakehouse.** A blob may lie at an external base that the operator approved for a
+warehouse (ADR 0094). Whoever may create a table in that warehouse and knows the file's address can point a table of their own at
+it, and read it there. So confidential files need a base of their own, approved for a warehouse where only cleared people create
+tables.
 
 ## Alternatives considered
 

@@ -8485,6 +8485,17 @@
             ],
             "title": "Predicate"
           },
+          "predicate_hidden": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Predicate Hidden"
+          },
           "recorded_operation": {
             "anyOf": [
               {
@@ -28537,7 +28548,7 @@
     },
     "/management/v1/table/{id}/history": {
       "get": {
-        "description": "The commit log of the table's main branch, newest first, a page at a time: what changed, when and by whom.\n\nRequires `can_get_metadata`. A delete's or an update's `predicate` names row values, so it is left out for a caller\nwithout `can_read_data`. A `page_token` that is not a version number is refused with 400.",
+        "description": "The commit log of the table's main branch, newest first, a page at a time: what changed, when and by whom.\n\nRequires `can_get_metadata`. A delete's or an update's `predicate` names row values, so it is left out for a caller\nwithout `can_read_data`, whose row says `predicate_hidden`. A `page_token` that is not a version number is refused with 400.",
         "operationId": "GetTableHistory",
         "parameters": [
           {
@@ -43287,7 +43298,7 @@
     },
     "/v1/transaction/{id}/describe": {
       "post": {
-        "description": "The status of a table's transaction, named `<table id>$<transaction>`.\n\nA dropped table's transaction is `<table id>$<table uuid>`. It is `Queued` while the drop can be undone, and\n`Running` once it cannot and the table's bytes wait to be deleted; a drop that destroys the table is `Running` from\nthe start. After an undrop, or once the bytes are deleted, the id names nothing.",
+        "description": "The status of a table's transaction, named `<table id>$<transaction>`.\n\nA dropped table's transaction is `<table id>$<table uuid>`. It is `Queued` while the drop can be undone, and\n`Running` once it cannot and the table's bytes wait to be deleted; a drop that destroys the table is `Running` from\nthe start. After an undrop, or once the bytes are deleted, the id names nothing.\n\nA writer's own properties, such as a commit message, can name row values. A caller without `can_read_data` is not\nshown them, and `sjobod.properties_hidden` says how many were left out.",
         "operationId": "DescribeTransaction",
         "parameters": [
           {

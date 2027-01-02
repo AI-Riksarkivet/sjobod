@@ -95,6 +95,8 @@ class HistoryRow(BaseModel):
     files_changed: int | None = None
     #: A delete's or an update's predicate, shown only to a caller who may read the table's rows.
     predicate: str | None = None
+    #: `true` where the operation has a predicate that the caller is not shown.
+    predicate_hidden: bool | None = None
     #: Whether the version set the table's columns.
     schema_set: bool | None = None
     #: How many data files a `DataReplacement` put in the place of others; absent for any other operation.
@@ -154,7 +156,7 @@ async def get_table_history(
     """The commit log of the table's main branch, newest first, a page at a time: what changed, when and by whom.
 
     Requires `can_get_metadata`. A delete's or an update's `predicate` names row values, so it is left out for a caller
-    without `can_read_data`. A `page_token` that is not a version number is refused with 400.
+    without `can_read_data`, whose row says `predicate_hidden`. A `page_token` that is not a version number is refused with 400.
     """
     before = _history_token(page_token)
     page = await run_in_threadpool(partial(versions.table_history, table, so, limit, before=before))
@@ -164,11 +166,13 @@ async def get_table_history(
     for row in rows:
         if (who := recorded.get(int(row["version"]))) is not None:
             row.update(who.model_dump(exclude_none=True))
-    if client is not None and token is not None and (uuid := table.resolved.uuid) is not None:
-        reads = await decisions.check_recording_outage(client, user=token.asker, relation="can_read_data", obj=fga_ids.table_object(uuid))
-        if not reads:
-            for row in rows:
-                row.pop("predicate", None)
+    told = [row for row in rows if "predicate" in row]
+    if told and client is not None and token is not None:
+        obj = fga_ids.table_object(table.resolved.require_uuid())
+        if not await decisions.check_recording_outage(client, user=token.asker, relation="can_read_data", obj=obj):
+            for row in told:
+                del row["predicate"]
+                row["predicate_hidden"] = True
     return TableHistory.model_validate({"table": id, "versions": rows, "page_token": None if page.before is None else str(page.before)})
 
 

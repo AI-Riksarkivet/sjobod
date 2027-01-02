@@ -2903,7 +2903,7 @@ export interface paths {
          * @description The commit log of the table's main branch, newest first, a page at a time: what changed, when and by whom.
          *
          *     Requires `can_get_metadata`. A delete's or an update's `predicate` names row values, so it is left out for a caller
-         *     without `can_read_data`. A `page_token` that is not a version number is refused with 400.
+         *     without `can_read_data`, whose row says `predicate_hidden`. A `page_token` that is not a version number is refused with 400.
          */
         get: operations["GetTableHistory"];
         put?: never;
@@ -5452,6 +5452,9 @@ export interface paths {
          *     A dropped table's transaction is `<table id>$<table uuid>`. It is `Queued` while the drop can be undone, and
          *     `Running` once it cannot and the table's bytes wait to be deleted; a drop that destroys the table is `Running` from
          *     the start. After an undrop, or once the bytes are deleted, the id names nothing.
+         *
+         *     A writer's own properties, such as a commit message, can name row values. A caller without `can_read_data` is not
+         *     shown them, and `sjobod.properties_hidden` says how many were left out.
          */
         post: operations["DescribeTransaction"];
         delete?: never;
@@ -9087,6 +9090,8 @@ export interface components {
             person?: string | null;
             /** Predicate */
             predicate?: string | null;
+            /** Predicate Hidden */
+            predicate_hidden?: boolean | null;
             /** Recorded Operation */
             recorded_operation?: string | null;
             /** Replacements */

@@ -53,7 +53,8 @@ Renaming a route function changes the operator's generated client and its caller
 A transaction is `<table id>$<transaction>` and is answered on its table: describe asks `can_get_metadata` and alter
 `can_write_data` on the table the id names, an id of one segment is refused 400 first
 (`identifiers.transaction_table`), and describe reads through the door's resolution (`TransactionTableDep`,
-`DoorTable.read_natively`). The model has no `transaction` type. `refresh_materialized_view` refuses every caller 403:
+`DoorTable.read_natively`). A property that is neither Lance's own nor `sjobod.*` is the writer's text and can name row values:
+without `can_read_data` it is left out and counted in `sjobod.properties_hidden`. The model has no `transaction` type. `refresh_materialized_view` refuses every caller 403:
 it needs `can_refresh` on a view, and no view exists to hold it.
 
 ## What stock pylance implements
