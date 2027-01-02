@@ -4140,7 +4140,8 @@ export interface paths {
          *     the first response. The key is refused with 400 for any other request, and with 409 when it is not known whether the
          *     first attempt finished: look at the namespace, then use a new key.
          *
-         *     Also refused with 403 at the root, and with 409 (code 3) when a `Restrict` finds the namespace not empty, or when
+         *     Also refused with 403 at the root, and when a `Cascade` would reach a table the catalog holds no identity for while a
+         *     lock lies above it, and with 409 (code 3) when a `Restrict` finds the namespace not empty, or when
          *     dropped objects could still be restored into a namespace this drop ends for good. `holds` names those objects.
          *     Restore them first, or hold `can_skip_recovery_window`. Refused with 409 (code 14), to be sent again, while another
          *     request is dropping the namespace or renaming a table in it, and for about 15 minutes after one that stopped before it
@@ -4655,7 +4656,8 @@ export interface paths {
          *     the first response. The key is refused with 400 for any other request.
          *
          *     Refused with 404 when the table does not exist or the caller cannot see it (403 where the caller sees nothing above
-         *     it), and 409 while it is protected, unless `force=true`, or while maintenance or a branch operation holds its history.
+         *     it), with 403 for a table without an identity while a lock lies above it, and 409 while it is protected, unless
+         *     `force=true`, or while maintenance or a branch operation holds its history.
          */
         post: operations["DeregisterTable"];
         delete?: never;
@@ -5004,11 +5006,11 @@ export interface paths {
          *     another table, one in the trash included; when it is too long for a write credential to name, in which case the error
          *     says how many characters fit; or when the table there mixes data file versions, was created without stable row ids, or
          *     reads files from a location the catalog has not approved. It is refused with 403 when the table is a clone of one the
-         *     caller may not read or tag, 404 when the namespace does not exist or the caller cannot see it (403 where the caller
-         *     sees nothing above it), 406 when the table uses a Lance feature the catalog does not support or the request sends
-         *     `properties` or the mode `Overwrite`, and 409 when the name is taken, or (code 14) while another request is changing
-         *     the table or the namespace; retry that one. A refused registration leaves nothing behind. When undoing it fails, the
-         *     error says so and the catalog finishes later.
+         *     caller may not read or tag, or when a lock covers the files there, 404 when the namespace does not exist or the caller
+         *     cannot see it (403 where the caller sees nothing above it), 406 when the table uses a Lance feature the catalog does
+         *     not support or the request sends `properties` or the mode `Overwrite`, and 409 when the name is taken, or (code 14)
+         *     while another request is changing the table or the namespace; retry that one. A refused registration leaves nothing
+         *     behind. When undoing it fails, the error says so and the catalog finishes later.
          */
         post: operations["RegisterTable"];
         delete?: never;

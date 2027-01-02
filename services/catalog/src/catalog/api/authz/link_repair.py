@@ -21,6 +21,7 @@ from openfga_sdk import OpenFgaClient
 from pydantic import BaseModel, ConfigDict, Field, SkipValidation
 from sqlmodel.ext.asyncio.session import AsyncSession
 
+from catalog.api import lock_alarms, lock_steps
 from catalog.api.authz.context import AuthzContext
 from catalog.api.authz.decisions import wired
 from catalog.api.dependencies import Resolver, warehouse_object
@@ -131,9 +132,20 @@ class _LinkRepair(BaseModel):
         container = fga_ids.namespace_object(fenced[-1]) if above else warehouse_object(self.context.settings, segments[0])
         if container is None:
             raise _RefusedError(_NO_CONTAINER)
+        if self.for_a_lock_at is None:
+            # The link lets in whoever holds a grant above. A lock's repair has written the lock's own edges by now.
+            await self._lay_the_locks(obj, segments=segments)
         async with self.database.writing() as session, row_locks.waiting_at_most(session, what=f"namespace {name}"):
             await self._hold_namespace(session, uuid, fenced=fenced, segments=segments)
             await self._write_what_is_missing(obj, name=name, container=container)
+
+    async def _lay_the_locks(self, obj: str, *, segments: list[str]) -> None:
+        """Write the locks recorded at the namespace's name on it, with the alarm their own repair would have raised for each it lacked."""
+        held = {lock.user for lock in await fga_reads.read_all_tuples(self.client, obj=obj, relation="lock")}
+        by = caller_subject(self.context.token)
+        for edge in await lock_steps.lay_on_arrival(self.client, self.database, segments=segments, uuid=obj.partition(":")[2], by=by):
+            if edge.user not in held:
+                lock_alarms.raise_alarm("relation_changed", edge, done="written")
 
     async def _hold_namespace(self, session: AsyncSession, uuid: str, *, fenced: list[str], segments: list[str]) -> None:
         """Keep every request that could end the namespace waiting until `session` ends, and refuse if one came first."""

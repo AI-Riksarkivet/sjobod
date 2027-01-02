@@ -66,7 +66,7 @@ from catalog.core.lineage_emit import (
 )
 from catalog.core.namespace import open_resolved_dataset_unchecked
 from catalog.schemas import LastMaintenancePass, ProtectionResponse, SetProtectionRequest, TableTasks
-from catalog.services import object_endings, object_uuids, protections, trash_doors
+from catalog.services import locks, object_endings, object_uuids, protections, trash_doors
 from catalog.services.announcement_intents import (
     Evidence,
     NameResolves,
@@ -445,7 +445,8 @@ async def deregister_table(
     the first response. The key is refused with 400 for any other request.
 
     Refused with 404 when the table does not exist or the caller cannot see it (403 where the caller sees nothing above
-    it), and 409 while it is protected, unless `force=true`, or while maintenance or a branch operation holds its history.
+    it), with 403 for a table without an identity while a lock lies above it, and 409 while it is protected, unless
+    `force=true`, or while maintenance or a branch operation holds its history.
     """
     named = fga_ids.canonical_object_id(parse_identifier(id))
     unidentified = table.location is not None and table.uuid is None
@@ -507,7 +508,12 @@ async def _deregister_unidentified(
     """Detach a table that has no uuid, and announce it by name.
 
     It sends no lineage event, which must name its table by uuid.
+
+    Raises:
+        PermissionDeniedError: A lock lies above the table.
     """
+    async with database.reading() as session:
+        await locks.refuse_beneath_a_place(session, segments)
     canonical = fga_ids.canonical_object_id(segments)
     location = table.location or ""
     detached = unidentified_table_deregistered(segments, location=location, actor=actor_of(token))

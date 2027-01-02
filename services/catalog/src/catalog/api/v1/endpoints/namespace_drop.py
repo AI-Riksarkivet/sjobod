@@ -30,7 +30,7 @@ from catalog.core.config import Settings
 from catalog.core.identifiers import parse_identifier, reconcile_body_id
 from catalog.core.lineage_emit import DROP_TABLE
 from catalog.core.modes import DropBehavior, DropMode
-from catalog.services import namespace_fences, namespace_subtrees, trash_doors
+from catalog.services import locks, namespace_fences, namespace_subtrees, trash_doors
 from catalog.services.announcement_intents import Announcement, ControlMessage, NamespaceResolves, TrashedUnder, Unregistered, unidentified_table_deregistered
 from catalog.services.governed_object import Descendants, UnidentifiedTable
 from lakehouse.database import Database
@@ -81,7 +81,8 @@ async def drop_namespace(
     the first response. The key is refused with 400 for any other request, and with 409 when it is not known whether the
     first attempt finished: look at the namespace, then use a new key.
 
-    Also refused with 403 at the root, and with 409 (code 3) when a `Restrict` finds the namespace not empty, or when
+    Also refused with 403 at the root, and when a `Cascade` would reach a table the catalog holds no identity for while a
+    lock lies above it, and with 409 (code 3) when a `Restrict` finds the namespace not empty, or when
     dropped objects could still be restored into a namespace this drop ends for good. `holds` names those objects.
     Restore them first, or hold `can_skip_recovery_window`. Refused with 409 (code 14), to be sent again, while another
     request is dropping the namespace or renaming a table in it, and for about 15 minutes after one that stopped before it
@@ -222,7 +223,8 @@ async def _identify_the_drop(
         NamespaceNotFoundError: The namespace does not exist and the mode is `Fail`.
         NamespaceNotEmptyError: The namespace or something in it is protected, and `force` is not set.
         HeldInTrashError: Objects in the trash could still be restored into what this drop ends.
-        PermissionDeniedError: `purge` or `force` needs a permission the caller lacks.
+        PermissionDeniedError: `purge` or `force` needs a permission the caller lacks, or a lock lies above a table in the
+            namespace that no uuid identifies.
     """
     try:
         dropped = await objects.identify_namespace(resolver, ns, target.segments)
@@ -241,6 +243,9 @@ async def _identify_the_drop(
             if target.drop_mode is not DropMode.SKIP:
                 raise
             return await _skipped(converge)
+        async with database.reading() as session:
+            for table in listed.unidentified:
+                await locks.refuse_beneath_a_place(session, table.segments)
         await hierarchy.require_descendants_unprotected(database, listed.identified, force=target.force)
         canonical = fga_ids.canonical_object_id(target.segments)
         if target.force and await hierarchy.protected_descendants(database, listed.identified):

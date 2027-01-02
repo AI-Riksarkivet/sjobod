@@ -102,9 +102,9 @@ async def create_namespace(
     await converge.intend([created_event.evidence], CreateNamespaceResponse(properties=req.properties))
     # Filed before the grants: the grant repair deletes grants on a uuid no namespace holds unless a create has filed it.
     async with announcer.announcing(door="create_namespace", target=fga_ids.namespace_object(minted), announcements=[created_event]) as filing:
-        # Granted before the namespace exists, so none ever stands without its grants. They name the uuid minted here, so they
-        # give nothing on a namespace that already holds the name.
-        await object_grants.seed_namespace_before_write(context, resolver=resolver, segments=segments, uuid=minted)
+        # Granted before the namespace exists, so none ever stands without its grants or its locks. They name the uuid minted
+        # here, so they give nothing on a namespace that already holds the name.
+        await object_grants.seed_namespace_before_write(context, resolver=resolver, database=database, segments=segments, uuid=minted)
         created = await _create_in_its_mode(create, req, create_mode)
         response = created.response
         if created.kept_existing:

@@ -6,6 +6,7 @@ of two at once the second finds the first one's end. The event is owed in the tr
 
 import logging
 import uuid
+from collections.abc import Sequence
 from contextlib import suppress
 from datetime import timedelta
 from functools import partial
@@ -25,7 +26,7 @@ from catalog.api.ticks import Tick
 from catalog.core.identifiers import parse_identifier
 from catalog.core.not_found import ProjectNotFoundError
 from catalog.core.rows import HolderState, LabelDefinitionRow, LockHolderRow, LockPlaceRow, PlaceState
-from catalog.services import locks, principals, projects
+from catalog.services import events_owed, locks, principals, projects
 from catalog.services.object_labels import label_object
 from catalog.services.owed_control import CatalogControl, owe_control
 from catalog.services.row_locks import waiting_at_most
@@ -39,7 +40,19 @@ from lakehouse.process.log_handler import said
 
 log = logging.getLogger(__name__)
 
-__all__ = ["LockStepsTick", "Settling", "delete_unplaced", "end_lock", "settle_holder", "settle_place", "switch_on", "tell_that_it_ends", "tick"]
+__all__ = [
+    "LockStepsTick",
+    "Settling",
+    "delete_unplaced",
+    "end_lock",
+    "is_placed",
+    "lay_on_arrival",
+    "settle_holder",
+    "settle_place",
+    "switch_on",
+    "tell_that_it_ends",
+    "tick",
+]
 
 _ORIGIN: Final = "lock"
 #: How long a step belongs to its request. With the timer's period, a stopped one is finished within a minute.
@@ -154,6 +167,26 @@ async def settle_holder(wiring: Settling, row_id: uuid.UUID) -> HolderState | No
     return "held" if added else None
 
 
+async def lay_on_arrival(client: OpenFgaClient, database: Database, *, segments: Sequence[str], uuid: str, by: str) -> list[ClientTuple]:
+    """Write the locks recorded at the namespace's name on `uuid`, before any relation lets somebody into it, and answer their edges.
+
+    File a create first. A place recorded after this has read them then finds the filing when it settles, and a lift does too.
+
+    Raises:
+        ConcurrentModificationError: A lock is being lifted from there, or another step held its row past the wait.
+        ServiceUnavailableError: OpenFGA or the database did not answer. An edge may be left on `uuid`.
+    """
+    async with database.reading() as session:
+        if not await locks.lies_at(session, segments):
+            return []
+    async with database.writing() as session, waiting_at_most(session, what="the lock's place"):
+        places = await locks.hold_places_at(session, segments)
+        switches = [each for row in places for each in locks.switch_tuples(row.project, row.definition)]
+        edges = [each for row in places for each in locks.edges(row, namespaces=[uuid])]
+        await fga_writes.write_in_turn(client, [*switches, *edges], actor=by, origin=_ORIGIN)  # noqa: TID251
+    return edges
+
+
 async def is_placed(database: Database, resolver: Resolver, *, lock: str, obj: str) -> bool:
     """Whether a row of the lock accounts for its edge to `obj`, in whatever state the row is."""
     async with database.reading() as session:
@@ -162,9 +195,14 @@ async def is_placed(database: Database, resolver: Resolver, *, lock: str, obj: s
 
 
 async def _places(session: AsyncSession, lock: str) -> list[tuple[LockPlaceRow, list[str]]]:
-    """The rows of the lock's places, each with the uuids its name has in the trash."""
+    """The rows of the lock's places, each with the uuids its name has in the trash or is about to have."""
     rows = (await session.exec(select(LockPlaceRow).where(cast(LockPlaceRow.definition, Text) == lock.partition(":")[2]))).all()
-    return [(row, [] if row.namespace is None else await locks.trashed_at(session, row.namespace)) for row in rows]
+    return [(row, [] if row.namespace is None else await _not_standing(session, row.namespace)) for row in rows]
+
+
+async def _not_standing(session: AsyncSession, namespace: str) -> list[str]:
+    """The uuids of the namespaces that an undrop or an unfinished create may bring to the name."""
+    return [*await locks.trashed_at(session, namespace), *await events_owed.namespaces_being_made(session, parse_identifier(namespace))]
 
 
 async def _accounted(resolver: Resolver, places: list[tuple[LockPlaceRow, list[str]]], obj: str) -> bool:
@@ -229,10 +267,11 @@ async def settle_place(wiring: Settling, resolver: Resolver, row_id: uuid.UUID) 
     async with wiring.database.reading() as session:
         namespace = (await session.exec(select(LockPlaceRow.namespace).where(col(LockPlaceRow.id) == row_id))).first()
         if namespace is not None:
-            leads_to += await locks.trashed_at(session, namespace)
+            leads_to += await _not_standing(session, namespace)
     if namespace is not None:
         # Outside the transaction, because it asks the store. So the trash is read on both sides of it: a drop marks the
         # namespace before it detaches it, and an undrop attaches it before it clears the mark, so one of the three finds it.
+        # A create is finished only once its namespace stands, so the creates are read before the store.
         segments = parse_identifier(namespace)
         standing = await resolver.unless_bucket_missing(segments, resolver.namespace_uuid_now(segments), absent=None)
         leads_to += [] if standing is None else [standing]

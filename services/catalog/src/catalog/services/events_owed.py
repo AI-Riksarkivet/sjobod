@@ -15,7 +15,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import ColumnElement, Interval, RowMapping, Text, any_, delete, func, literal, literal_column, tuple_, update
-from sqlalchemy.dialects.postgresql import ARRAY, insert
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, insert
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -43,6 +43,7 @@ __all__ = [
     "mark_owed",
     "mark_refused",
     "mark_sent",
+    "namespaces_being_made",
     "owe",
     "owed_batch",
     "prune_sent",
@@ -386,6 +387,19 @@ async def filed_on_each(session: AsyncSession, targets: Collection[str]) -> dict
         each = _filed(row)
         filed.setdefault(str(each.evidence.get("target")), []).append(each)
     return filed
+
+
+async def namespaces_being_made(session: AsyncSession, segments: Sequence[str]) -> list[str]:
+    """The uuids that creates of the namespace `segments` have filed and not finished. Each may come to hold the name."""
+    evidence = col(EventOwedRow.evidence)["evidence"]
+    found = await session.exec(
+        select(evidence["uuid"].astext).where(
+            col(EventOwedRow.state) == "intended",
+            evidence["kind"].astext == "namespace_created",
+            evidence["segments"] == literal(list(segments), JSONB),
+        )
+    )
+    return list(found.all())
 
 
 async def backlog(session: AsyncSession) -> Backlog:

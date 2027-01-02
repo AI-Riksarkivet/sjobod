@@ -123,8 +123,14 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
   settle moves behind the others (`locks.keep_owed`). A holder's step holds the project's row first and drops an `adding` row
   whose project is being deleted, whose tuple would count for a later project of that id.
 - **A namespace's place is a name, its edge a uuid.** `settle_place` reads the trash, the store, and the trash again inside its
-  transaction, since a drop marks before it detaches and an undrop attaches before it clears the mark. A missing bucket holds
+  transaction, since a drop marks before it detaches and an undrop attaches before it clears the mark. Before the store it also
+  reads the creates of the name that are filed and unfinished (`events_owed.namespaces_being_made`). A missing bucket holds
   no standing namespace.
+- **A namespace arrives locked.** `lock_steps.lay_on_arrival` writes the switch and the edges of the places at its name before
+  the first relation that lets somebody in: in a create after its filing and before the grants
+  (`object_grants.seed_namespace_before_write`), in the link repair before the `parent` edge. It costs one statement where no
+  place is. Where one is, it holds the places `FOR SHARE` until the edges are written and refuses, 409, on one that is
+  `unlocking`. A new way to make a namespace, or to link one, calls it at the same point.
 - **A lift goes by what `GET` shows** (`locks.lift`), never by the store, so it reaches a lost bucket. `trashed`
   reaches every table of the name in the trash, and without it none, so a repeated request lifts nothing more.
 - **An end is at most `LONGEST_CLEARANCE` off**, because OpenFGA refuses a longer duration.

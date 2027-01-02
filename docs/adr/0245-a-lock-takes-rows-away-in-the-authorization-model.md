@@ -67,7 +67,7 @@ relations are the one place they all share.
 | **namespace** `can_create_table`, `can_register_table`, `can_create_materialized_view`, `can_accept_moved_table` | blocked | Each brings rows into a locked place |
 | `can_discard_history` (new) | blocked | The retention policy of the tables beneath |
 | `can_rename_within` (new) | open | A rename that stays in the namespace brings no row in |
-| `can_create_namespace`, `can_delete`, `can_skip_recovery_window`, `can_override_descendant_protection` | open | No row. The place is kept by its path, so a namespace made again is locked |
+| `can_create_namespace`, `can_delete`, `can_skip_recovery_window`, `can_override_descendant_protection` | open | No row. The place is kept by its path, so a namespace made again is locked before anybody can use it |
 | its other relations, the grant verbs included | open | As on a table |
 | **warehouse**, every `can_*` | unchanged | No door places a lock on a warehouse. It has the `lock` edge and the five relations that follow it for the speed of ListObjects alone |
 | **project** and **warehouse** `can_release_place` (new), **project** `can_register_at_place` (new) | the lock manager's | Deleting what holds a locked place, and registering files where one was. They are apart because the audit record of a check holds the verb and the object, and nothing else that tells one act from the other |
@@ -153,9 +153,15 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
   and for a caller no lock has cleared the list ran into the 3 s deadline and came back shorter without an error. With them
   there it takes 8 ms. Leaving out any one of the five keeps it slow.
 - Someone whose clearance has an end does not become the owner of a table they create, as with any right that ends (ADR 0227).
-- A table that no uuid identifies has no object, so the model cannot ask the lock on the namespace above it. The doors that reach
-  such a table, to deregister it for one, must ask the recorded places by its path and refuse where one covers it. That is not
-  built yet.
+- **A namespace made where a lock lies is locked from the start.** The create files the new uuid, reads the places at its name,
+  writes each lock's `everyone` and its edge, then the owner and the `parent` edge, and then the name. It holds the places until
+  the edges are written, so a lift waits for it, and it is refused (409, code 14) while a lift from there is unfinished. A place
+  is recorded before its step reads the filed creates, so either the create finds the place or the step finds the create. A
+  namespace beneath a place has its `parent` edge as early. A create that failed can leave an edge on a uuid that no namespace
+  has, which refuses nobody anything.
+- A table that no uuid identifies has no object, so the model cannot ask the lock on the namespace above it. No door serves its
+  rows. The three that could move it out from under the lock ask the recorded places by its path, and refuse with 403 where one
+  covers it: a deregister, a cascade of a namespace above it, and a register of its files under another name.
 
 Measured on OpenFGA 1.23.1 over Postgres, 5,000 tables, against the model before, medians:
 

@@ -30,6 +30,7 @@ from pydantic import BaseModel, ConfigDict, Field, SkipValidation
 
 from catalog.core import blobs, encoding, formats, native, vending
 from catalog.core.base_judge import BaseJudge, GovernedStorage
+from catalog.core.config import shared_lance_session
 from catalog.core.identifiers import MAX_S3_KEY_BYTES, is_spelled_as_a_uuid
 from catalog.core.namespace import RegisteredDataset, registered_dataset_facts
 from catalog.core.store_refusal import store_refusal
@@ -40,9 +41,10 @@ from lakehouse.database import Database
 from lakehouse.governed import fga_ids
 from lakehouse.lancekit.base_refs import decoded_path, decoded_segments, location_in_store, location_within, names_a_location, normalise, store_of
 from lakehouse.lancekit.features import FLAG_MIXED_DATA_FILE_VERSIONS, BasePathRef
+from lakehouse.lancekit.manifest_ids import catalog_id
 from lakehouse.problems.ns_errors import TransactionRolledBackError
 from lakehouse.process.log_handler import said
-from lakehouse.records import base_registry, clone_sources, table_rows
+from lakehouse.records import base_registry, clone_sources, namespace_index, table_rows
 from lakehouse.records.history_holds import HistoryFencedError
 from lakehouse.storage.objectfs import same_store_uri
 from lakehouse.storage.options import StorageOptions
@@ -180,6 +182,30 @@ def _require_a_location_a_credential_can_name(location: str, bases: Sequence[Bas
         f"register location {relative!r} is too long for a write credential to name: at most {max(taken - too_many, 0)} characters fit here{beside}, "
         "and a character outside ASCII takes the room of six or more. Move the dataset to a shorter path beneath the namespace root, then register that"
     )
+
+
+def names_recorded_over(location: str, *, root: str, so: StorageOptions) -> list[str]:
+    """The tables that the index of `root` records at a location that is, contains or lies within `location`.
+
+    One the index records without a location is among them, since it may lie there.
+
+    Raises:
+        LanceNamespaceError: The index could not be read.
+    """
+    try:
+        if (index := namespace_index.open_index(root.rstrip("/"), so, session=shared_lance_session())) is None:
+            return []
+        rows = index.to_table(columns=["object_id", "location"], filter="object_type = 'table'").to_pylist()
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise store_refusal(exc, reading="the tables the warehouse's index records", so="nothing is registered") from exc
+
+    def _overlaps(recorded: str | None) -> bool:
+        if recorded is None:
+            return True
+        there = recorded if "://" in recorded else f"{root.rstrip('/')}/{recorded}"
+        return location_within(there, location) or location_within(location, there)
+
+    return [catalog_id(row["object_id"]) for row in rows if _overlaps(row["location"])]
 
 
 def occupied_location_refusal(relative: str) -> InvalidInputError:

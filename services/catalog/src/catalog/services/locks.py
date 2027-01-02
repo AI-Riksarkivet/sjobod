@@ -45,6 +45,7 @@ __all__ = [
     "edges",
     "end_lapsed",
     "end_those_of",
+    "hold_places_at",
     "hold_project",
     "holder_tuple",
     "holders",
@@ -52,6 +53,7 @@ __all__ = [
     "keep_owed",
     "let_go",
     "let_in",
+    "lies_at",
     "lift",
     "lock_object",
     "lying_on",
@@ -60,6 +62,7 @@ __all__ = [
     "place",
     "places_of",
     "refuse_a_hand",
+    "refuse_beneath_a_place",
     "stopped",
     "switch_tuples",
     "trashed_at",
@@ -439,6 +442,43 @@ async def lying_on(session: AsyncSession, segments: Sequence[str], *, table_uuid
     at_or_above = and_(col(LockPlaceRow.warehouse) == segments[0], col(LockPlaceRow.namespace).in_(names))
     # Left out for a namespace: compared with no uuid, the column matches every place that is a namespace.
     return await _lying(session, at_or_above if table_uuid is None else or_(at_or_above, col(LockPlaceRow.table_uuid) == table_uuid))
+
+
+def _at_the_name(segments: Sequence[str]) -> ColumnElement[bool]:
+    return and_(col(LockPlaceRow.warehouse) == segments[0], col(LockPlaceRow.namespace) == fga_ids.canonical_object_id(list(segments)))
+
+
+async def lies_at(session: AsyncSession, segments: Sequence[str]) -> bool:
+    """Whether a row places a lock at the namespace's own name, in whatever state the row is."""
+    return (await session.exec(select(LockPlaceRow.id).where(_at_the_name(segments)).limit(1))).first() is not None
+
+
+async def hold_places_at(session: AsyncSession, segments: Sequence[str]) -> Sequence[LockPlaceRow]:
+    """The places at the namespace's own name, none of which is lifted or settled before this transaction ends.
+
+    Raises:
+        ConcurrentModificationError: A lock is being lifted from there.
+    """
+    found = await session.exec(select(LockPlaceRow).where(_at_the_name(segments)).order_by(col(LockPlaceRow.id)).with_for_update(read=True))
+    rows = found.all()
+    if any(row.state == "unlocking" for row in rows):
+        raise ConcurrentModificationError("a lock is being lifted from there; retry shortly")
+    return rows
+
+
+async def refuse_beneath_a_place(session: AsyncSession, table: Sequence[str]) -> None:
+    """Refuse what would take the table named `table` from where a lock covers it, for a table that no uuid identifies.
+
+    OpenFGA knows no such table, so nobody can be shown to be cleared for it.
+
+    Raises:
+        PermissionDeniedError: A lock lies on a namespace above the table.
+    """
+    if lying := await lying_on(session, table[:-1]):
+        name = fga_ids.canonical_object_id(list(table))
+        raise PermissionDeniedError(
+            f"the catalog holds no identity for the table {name!r}, and a lock lies on {lying[0].place!r} above it; a lock manager lifts the lock first"
+        )
 
 
 async def names_in_warehouse(session: AsyncSession, warehouse: str) -> list[str]:

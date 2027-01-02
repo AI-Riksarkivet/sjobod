@@ -37,7 +37,7 @@ from catalog.api.table_announcements import filed_or_undone, table_event, table_
 from catalog.core import native
 from catalog.core.identifiers import parse_identifier, reconcile_body_id
 from catalog.core.lineage_emit import REGISTER_TABLE
-from catalog.services import table_bases, table_claims
+from catalog.services import locks, table_bases, table_claims
 from catalog.services.announcement_intents import Announcement, NameResolves
 from catalog.services.tables import registering
 from lakehouse.governed import fga_ids
@@ -84,11 +84,11 @@ async def register_table(
     another table, one in the trash included; when it is too long for a write credential to name, in which case the error
     says how many characters fit; or when the table there mixes data file versions, was created without stable row ids, or
     reads files from a location the catalog has not approved. It is refused with 403 when the table is a clone of one the
-    caller may not read or tag, 404 when the namespace does not exist or the caller cannot see it (403 where the caller
-    sees nothing above it), 406 when the table uses a Lance feature the catalog does not support or the request sends
-    `properties` or the mode `Overwrite`, and 409 when the name is taken, or (code 14) while another request is changing
-    the table or the namespace; retry that one. A refused registration leaves nothing behind. When undoing it fails, the
-    error says so and the catalog finishes later.
+    caller may not read or tag, or when a lock covers the files there, 404 when the namespace does not exist or the caller
+    cannot see it (403 where the caller sees nothing above it), 406 when the table uses a Lance feature the catalog does
+    not support or the request sends `properties` or the mode `Overwrite`, and 409 when the name is taken, or (code 14)
+    while another request is changing the table or the namespace; retry that one. A refused registration leaves nothing
+    behind. When undoing it fails, the error says so and the catalog finishes later.
     """
     registering.refuse_an_unservable_registration(body)
     registration_context = table_bases.RegistrationContext(
@@ -130,6 +130,7 @@ async def register_table(
         held = await lakehouse_table_rows.at_path(session, location=registration.location)
     if held is not None:
         await _refuse_a_held_location(registration, held)
+    await _refuse_files_beneath_a_lock(registration)
     asked = await _require_clone_sources(context, location=registration.location, so=so, registration_context=registration_context)
     await converge.intend([NameResolves(segments=segments, uuid=registration.table_uuid)], RegisterTableResponse(location=body.location))
     owed = await registering.claim_the_location(registration)
@@ -152,6 +153,26 @@ async def register_table(
     await registering.settle_the_registration(registration, admission)
     await converge.remember(200, response)
     return response
+
+
+async def _refuse_files_beneath_a_lock(registration: registering.Registration) -> None:
+    """Refuse files that the warehouse's index records as a table beneath a lock, for a table that has no row.
+
+    Registered under another name, its rows would be read there by people the lock has not cleared.
+
+    Raises:
+        PermissionDeniedError: A lock covers the files. The answer does not name the table, which the caller may not see.
+        ServiceUnavailableError: The store or the database did not answer.
+    """
+    async with registration.database.reading() as session:
+        if not await locks.names_in_warehouse(session, registration.segments[0]):
+            return
+    recorded = await run_in_threadpool(partial(table_bases.names_recorded_over, registration.location, root=registration.context.root, so=registration.so))
+    async with registration.database.reading() as session:
+        for name in recorded:
+            if await locks.lying_on(session, parse_identifier(name)[:-1]):
+                log.warning("register_refused_files_beneath_a_lock", extra={"table": registration.id, "holder": name})
+                raise PermissionDeniedError(f"a lock covers the files at register location {registration.relative!r}; a lock manager lifts the lock first")
 
 
 async def _refuse_a_held_location(registration: registering.Registration, held: TableRow) -> NoReturn:

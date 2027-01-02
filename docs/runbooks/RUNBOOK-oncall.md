@@ -414,8 +414,8 @@ about an hour, and not while that audit fails.
 | `clearance_without_a_row` | somebody let past a lock, a person or an account for upkeep, without a record |
 | `relation_changed` | a relation that was missing or differed, a lock that stands where no record puts it, or a table's link (`source`) to one it does not read or to an id no table can have |
 
-A namespace that was dropped and made again under a name where a lock lies also counts as `relation_changed`, since it cannot be
-told from a relation somebody removed.
+A namespace that a door makes under a name where a lock lies has the lock from the start and raises nothing. One made past the
+catalog counts as `relation_changed`.
 
 **Diagnose.** The log line names the `user`, the `relation`, the `object` and what was `done`: `deleted` and `written` mean
 that it is mended, `kept` that a lock without a record still refuses, and the alert goes on until it is gone. The time the

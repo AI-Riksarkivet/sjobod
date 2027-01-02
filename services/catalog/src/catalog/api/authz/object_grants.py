@@ -15,6 +15,7 @@ from lance_namespace import ConcurrentModificationError, InvalidInputError, Lanc
 from openfga_sdk import OpenFgaClient
 from pydantic import BaseModel, Field
 
+from catalog.api import lock_steps
 from catalog.api.authz.context import AuthzContext
 from catalog.api.authz.decisions import Authorization, authorization, wired
 from catalog.api.authz.objects import GovernedObject, namespace_parent, owned_object, parent_object_of, staying_among, trashed_among
@@ -172,8 +173,8 @@ async def seed_before_write(context: AuthzContext, *, resolver: Resolver, segmen
         raise
 
 
-async def seed_namespace_before_write(context: AuthzContext, *, resolver: Resolver, segments: list[str], uuid: str) -> None:
-    """Write the grants of a namespace that is about to be written, and take them back if that fails.
+async def seed_namespace_before_write(context: AuthzContext, *, resolver: Resolver, database: Database, segments: list[str], uuid: str) -> None:
+    """Write the locks and then the grants of a namespace that is about to be written, and take them back if that fails.
 
     A namespace without them would be invisible to its creator and to the project's admin, while its name stayed taken.
     Who becomes its owner is as in `seed_ownership`. The `child` edge waits for `name_namespace_child`: it gives sight of
@@ -182,6 +183,7 @@ async def seed_namespace_before_write(context: AuthzContext, *, resolver: Resolv
     if context.token is None or (client := wired(context.settings, context.client)) is None:
         return
     try:
+        await lock_steps.lay_on_arrival(client, database, segments=segments, uuid=uuid, by=context.token.subject)
         await fga_writes.grant_before_arrival(  # noqa: TID251
             client,
             owner=_owner_of_what_is_created(context.token, resolver),

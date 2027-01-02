@@ -9,7 +9,7 @@ import math
 import threading
 import time
 import uuid
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from concurrent.futures import CancelledError
 from contextvars import Context
 from datetime import UTC, datetime, timedelta
@@ -19,7 +19,9 @@ from typing import Any
 
 import boto3
 import httpx
+import lance
 import psycopg
+import pyarrow as pa
 import pytest
 from fastapi.concurrency import run_in_threadpool
 from fastapi.testclient import TestClient
@@ -30,11 +32,12 @@ from sqlalchemy import text
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.api import lock_repair, lock_steps, owed_steps
+from catalog.api.authz import link_repair, object_grants
 from catalog.api.dependencies import Resolver, get_vendor
 from catalog.api.security import authenticate
 from catalog.api.ticks import Tick
 from catalog.api.timers import LOCK_REPAIR_TIMER, catalog_timers
-from catalog.api.v1.endpoints import access_admin, labels, projects
+from catalog.api.v1.endpoints import access_admin, labels, namespaces, projects
 from catalog.core.config import get_settings
 from catalog.services import locks, row_locks, source_edges, trashing
 from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE
@@ -535,7 +538,153 @@ def test_the_repair_mends_each_relation_changed_by_hand_and_keeps_a_lock_it_find
     assert len(reads) == 1, "every clone of the estate is read once, however many edges are judged"
 
 
-def test_the_repair_puts_back_an_end_and_locks_a_namespace_made_again(estate: Administered) -> None:
+@pytest.mark.parametrize("after", [pytest.param(step, id=step) for step in ("granted", "made", "answered")])
+@pytest.mark.parametrize(
+    ("name", "mode"),
+    [pytest.param(SALES, "Create", id="again"), pytest.param("wh-acme$hr", "Overwrite", id="overwrite"), pytest.param(f"{SALES}$eu", "ExistOk", id="beneath")],
+)
+def test_a_namespace_made_where_a_lock_lies_is_locked_from_its_first_moment(
+    estate: Administered, monkeypatch: pytest.MonkeyPatch, name: str, mode: str, after: str
+) -> None:
+    """`wendy` may write in the whole warehouse, and the lock has not cleared her."""
+    catalog, _ = estate
+    catalog.store.write((catalog.person("wendy"), "writer", "warehouse:wh-acme"))
+    catalog.ok("/v1/namespace/wh-acme$hr/create", "root", json={})
+    door = _locked(catalog)
+    _clear_root(catalog, door)
+    assert _send(catalog, "maud", "PUT", f"{door}/places", {"kind": "namespace", "id": "wh-acme$hr"}).status_code == 200
+    if name == SALES:
+        catalog.ok(f"/v1/namespace/{SALES}/drop", "root", json={"behavior": "Cascade"})
+    before = catalog.store.tuples()
+
+    module, step = {
+        "granted": (object_grants.fga_writes, "grant_before_arrival"),
+        "made": (namespaces, "create_afresh"),
+        "answered": (namespaces, "_link_and_announce"),
+    }[after]
+    takes = getattr(module, step)
+
+    async def _and_stops(*args: Any, **kwargs: Any) -> None:  # noqa: ANN401 — the real one's arguments
+        await takes(*args, **kwargs)
+        raise asyncio.CancelledError
+
+    with monkeypatch.context() as patched:
+        patched.setattr(module, step, _and_stops)
+        with pytest.raises(CancelledError):
+            _send(catalog, "root", "POST", f"/v1/namespace/{name}/create", {"mode": mode})
+
+    written = catalog.store.tuples() - before
+    table = _send(catalog, "wendy", "POST", f"/v1/table/{name}$t/declare", {})
+    assert table.status_code in (403, 404), "wendy wrote where the lock lies"
+    [made] = {obj for _, relation, obj in written if relation == "parent"}
+    locked = {obj for _, relation, obj in written if relation == "lock"}
+    assert locked == (set() if name.endswith("$eu") else {made}), "beneath a place, the link to the parent carries the lock"
+    assert _repair(estate) == {}
+
+
+@pytest.mark.parametrize("change", ["PUT", "DELETE"])
+@pytest.mark.parametrize("at", ["before-the-grants", "before-the-places-are-held"])
+def test_a_lock_placed_or_lifted_while_a_namespace_is_made_again_reaches_the_new_one(
+    estate: Administered, monkeypatch: pytest.MonkeyPatch, change: str, at: str
+) -> None:
+    catalog, _ = estate
+    hr = {"kind": "namespace", "id": "wh-acme$hr"}
+    catalog.ok("/v1/namespace/wh-acme$hr/create", "root", json={})
+    door = _locked(catalog)
+    _clear_root(catalog, door)
+    if change == "DELETE":
+        assert _send(catalog, "maud", "PUT", f"{door}/places", hr).status_code == 200
+    changed: list[int] = []
+
+    def _change() -> None:
+        if not changed:
+            changed.append(0)
+            changed[0] = _send(catalog, "maud", change, f"{door}/places", hr).status_code
+
+    grants, lies_at = object_grants.fga_writes.grant_before_arrival, lock_steps.locks.lies_at
+
+    async def _changed_before_the_grants(*args: Any, **kwargs: Any) -> None:  # noqa: ANN401 — the real one's arguments
+        await run_in_threadpool(Context().run, _change)
+        await grants(*args, **kwargs)
+
+    async def _changed_before_the_hold(session: AsyncSession, segments: Sequence[str]) -> bool:
+        found = await lies_at(session, segments)
+        # Gives the pool its one connection back for the other request.
+        await session.rollback()
+        await run_in_threadpool(Context().run, _change)
+        return found
+
+    with monkeypatch.context() as patched:
+        if at == "before-the-grants":
+            patched.setattr(object_grants.fga_writes, "grant_before_arrival", _changed_before_the_grants)
+        else:
+            patched.setattr(lock_steps.locks, "lies_at", _changed_before_the_hold)
+        catalog.ok("/v1/namespace/wh-acme$hr/create", "root", json={"mode": "Overwrite"})
+        _change()
+    assert changed == [200]
+    made = f"namespace:{catalog.uuid('namespace', 'wh-acme$hr', 'root')}"
+    assert bool({tup for tup in catalog.store.tuples() if tup[1:] == ("lock", made)}) is (change == "PUT")
+    assert _repair(estate) == {}
+
+
+def test_a_namespace_waits_for_a_lift_that_stopped_and_a_link_put_back_brings_the_lock(
+    estate: Administered, monkeypatch: pytest.MonkeyPatch, catalog_database: PostgresDatabase
+) -> None:
+    catalog, _ = estate
+    door, place = _locked(catalog), {"kind": "namespace", "id": SALES}
+    _clear_root(catalog, door)
+    [edge] = [tup for tup in catalog.store.tuples() if tup[1] == "lock"]
+    link = ("warehouse:wh-acme", "parent", edge[2])
+    catalog.store.write((catalog.person("mx"), "reconciler", "estate:sjobod"))
+    catalog.store.delete(edge, link)
+    linked: list[bool] = []
+    restores = link_repair.fga_writes.restore_link
+
+    async def _looks_first(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — the real one's arguments
+        linked.append(edge in await run_in_threadpool(catalog.store.tuples))
+        return await restores(*args, **kwargs)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(link_repair.fga_writes, "restore_link", _looks_first)
+        catalog.ok("/management/v1/grants/links/rebuild", "mx", json={"objects": [edge[2]]})
+    assert (linked, link in catalog.store.tuples()) == ([True], True), "the link lets in whoever holds a grant on the warehouse"
+
+    catalog.ok(f"/v1/namespace/{SALES}/drop", "root", json={"behavior": "Cascade"})
+    with monkeypatch.context() as patched:
+        patched.setattr(lock_steps.fga_writes, "delete_tuples", _stops)
+        assert _refused(_send(catalog, "maud", "DELETE", f"{door}/places", place)) == (503, 17)
+    assert _refused(_send(catalog, "root", "POST", f"/v1/namespace/{SALES}/create", {})) == (409, 14)
+    _a_minute_passes(catalog_database)
+    assert _tick(estate).settled == 1
+    assert _send(catalog, "root", "POST", f"/v1/namespace/{SALES}/create", {}).status_code == 200
+
+
+def test_a_table_no_uuid_identifies_stays_where_it_is_beneath_a_lock(estate: Administered, catalog_database: PostgresDatabase, moto_url: str) -> None:
+    """OpenFGA cannot be asked about one, so the recorded places say whether a lock covers it."""
+    catalog, _ = estate
+    lost, elsewhere = f"{SALES}$lost", "wh-acme$open$lost"
+    catalog.ok("/v1/namespace/wh-acme$open/create", "root", json={})
+    warehouse = seeding.read_warehouse(catalog_database.url, "wh-acme")
+    assert warehouse is not None
+    store = {"endpoint": moto_url, "allow_http": "true", "region": "us-east-1", "aws_access_key_id": "test", "aws_secret_access_key": "test"}
+    rows = pa.table({"id": pa.array([7], pa.int64())})
+    lance.write_dataset(rows, f"{warehouse.root_uri}/lost", storage_options=store, data_storage_version="2.2", enable_stable_row_ids=True)
+    catalog.ok(f"/v1/table/{lost}/register", "root", json={"location": "lost"})
+    with psycopg.connect(catalog_database.url) as connection:
+        connection.execute("DELETE FROM sjobod.governed_objects WHERE name = %s", (lost,))
+    door = _locked(catalog)
+    _clear_root(catalog, door)
+
+    taken = _send(catalog, "root", "POST", f"/v1/table/{elsewhere}/register", {"location": "lost"})
+    assert _refused(taken) == (403, 15), "its rows would be read under the other name"
+    assert _refused(_send(catalog, "root", "POST", f"/v1/table/{lost}/count_rows", {})) == (409, 19)
+    assert _refused(_send(catalog, "root", "POST", f"/v1/table/{lost}/deregister", {})) == (403, 15)
+    assert _refused(_send(catalog, "root", "POST", f"/v1/namespace/{SALES}/drop", {"behavior": "Cascade"})) == (403, 15)
+    assert _send(catalog, "maud", "DELETE", f"{door}/places", {"kind": "namespace", "id": SALES}).status_code == 200
+    assert _send(catalog, "root", "POST", f"/v1/table/{lost}/deregister", {}).status_code == 200
+
+
+def test_the_repair_puts_back_an_end_and_what_a_lock_lacks_in_the_trash(estate: Administered) -> None:
     catalog, _ = estate
     holders = f"{_locked(catalog)}/holders"
     assert _send(catalog, "maud", "PUT", holders, {"role": "cleared", "principal": "dex~rita", "ends_at": _until(3600)}).status_code == 200
@@ -560,10 +709,7 @@ def test_the_repair_puts_back_an_end_and_locks_a_namespace_made_again(estate: Ad
     in_the_trash = (obj, "lock", f"namespace:{catalog.uuid('namespace', SALES, 'root')}")
     catalog.ok(f"/v1/namespace/{SALES}/drop", "root", json={"behavior": "Cascade"})
     catalog.ok(f"/v1/namespace/{SALES}/create", "root", json={})
-    again = (obj, "lock", f"namespace:{catalog.uuid('namespace', SALES, 'root')}")
-    assert _repair(estate) == {"relation_changed": 1}
-    assert again in catalog.store.tuples()
-    assert _repair(estate) == {}
+    assert _repair(estate) == {}, "the create locked the namespace it made again"
     catalog.store.delete(in_the_trash)
     assert _repair(estate) == {"relation_changed": 1}, "an undrop brings it back, and the lock must lie on it then"
     assert in_the_trash in catalog.store.tuples()

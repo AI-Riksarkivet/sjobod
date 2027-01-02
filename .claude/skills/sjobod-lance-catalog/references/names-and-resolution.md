@@ -305,7 +305,12 @@ of `can_deregister` (`write_doors._rung_check`) and refuses anyone else 403; the
 and announces `table_deregistered` naming it `table:<name>` with no `object_uuid`. A keyed deregister records its
 answer on its claim before the detach, the object captured being the name's address, so a resend whose name now holds
 nothing is asked the estate verb again and answered what the first answered. It emits no lineage marker, since an
-output no uuid names names no object any grant reaches. A namespace that records no uuid has no such door. Pinned by
+output no uuid names names no object any grant reaches. A namespace that records no uuid has no such door.
+
+Beneath a lock such a table stays where it is. OpenFGA cannot be asked about it, so the recorded places are
+(`locks.refuse_beneath_a_place`, `locks.lying_on`): the deregister, a cascade that lists it, and a register of its files under
+another name (`table_register._refuse_files_beneath_a_lock`, which reads the warehouse's index only where a lock lies in the
+warehouse) are each refused 403. Pinned by `services/catalog/tests/test_a_project_locks_what_it_holds.py`, and the rest by
 `services/catalog/tests/test_the_estate_admin_deregisters_a_table_no_uuid_identifies.py` and the listing test above.
 
 ## The one id-shape rule
