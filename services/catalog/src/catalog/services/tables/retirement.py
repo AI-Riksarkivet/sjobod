@@ -352,6 +352,7 @@ async def detach_unidentified(ns: LanceNamespace, database: Database, *, table: 
     changes the name meanwhile.
 
     Raises:
+        LockLiesAboveError: A lock lies above the table, which stays where it is.
         ConcurrentModificationError: A row already holds the location, or the name now leads elsewhere.
         LeftToTheCatalogError: The table is deregistered but the temporary row could not be removed. The catalog does it.
     """

@@ -109,7 +109,7 @@ async def create_namespace(
         response = created.response
         if created.kept_existing:
             # The kept namespace may be another caller's: nothing is granted on it and no creation is announced.
-            await object_grants.take_back_seed(context, segments=segments, uuid=minted, reason="not_kept", resource="namespace")
+            await object_grants.take_back_seed(context, database, segments=segments, uuid=minted, reason="not_kept", resource="namespace")
             if declared and (response.properties or {}).get(write_judge.REQUIRES_RUN_PROPERTY) != write_judge.REQUIRED:
                 # The rule is declared only at create (ADR 0211), so a 200 here would hide that it was ignored.
                 raise NamespaceAlreadyExistsError(
@@ -190,6 +190,7 @@ async def _create_in_its_mode(create: _NamespaceCreate, req: CreateNamespaceRequ
         await object_grants.take_back_unless_namespace_stands(
             create.ns,
             create.context,
+            create.database,
             segments=create.segments,
             uuid=create.minted,
             reason="not_written",
@@ -220,6 +221,7 @@ async def _require_parent_or_drop(create: _NamespaceCreate) -> None:
         # The undo drops the namespace only while it is empty, so it destroys nobody's data.
         await object_grants.undo_a_create_whose_parent_is_unread(
             create.context,
+            create.database,
             resource="namespace",
             segments=create.segments,
             uuid=create.minted,

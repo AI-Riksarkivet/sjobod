@@ -33,7 +33,7 @@ from catalog.core.base_judge import BaseJudge
 from catalog.core.namespace import open_resolved_dataset, open_resolved_dataset_unchecked
 from catalog.core.run_context import Originator
 from catalog.core.version_retention import recorded_branch
-from catalog.services import commit_rows, commit_turns, contracts, hidden_branch_rows, namespace_fences, provenance, table_rows
+from catalog.services import commit_rows, commit_turns, contracts, hidden_branch_rows, locks, namespace_fences, provenance, table_rows
 from catalog.services.hidden_branch_rows import HiddenBranch
 from catalog.services.object_uuids import UnidentifiedTableError
 from catalog.services.protections import require_not_protected
@@ -999,15 +999,21 @@ def hold_unidentified(database: Database, table: ResolvedTable) -> Marked:
 
     Raises:
         TableNotFoundError: The name names no table.
+        LockLiesAboveError: A lock lies above the table.
         ConcurrentModificationError: A row holds the location now, or another claim held an overlapping location past the
             wait.
         ServiceUnavailableError: The catalog's database did not answer.
     """
     holder = fga_ids.canonical_object_id(table.segments)
-    if table.location is None:
+    if (location := table.location) is None:
         raise TableNotFoundError(f"table not found: {holder}")
     by = uuid4().hex
-    held = database.write_blocking(partial(table_rows.hold_unidentified, location=table.location, table_uuid=str(uuid4()), name=holder, by=by))
+
+    async def _holding(session: AsyncSession) -> TableRow | None:
+        await locks.refuse_beneath_a_place(session, table.segments)
+        return await table_rows.hold_unidentified(session, location=location, table_uuid=str(uuid4()), name=holder, by=by)
+
+    held = database.write_blocking(_holding)
     if held is None:
         log.warning("door_refused_changed_table", extra={"table": holder, "verb": "deregister"})
         raise ConcurrentModificationError(f"cannot deregister {holder}: it changed while this request was being served; describe it and retry")

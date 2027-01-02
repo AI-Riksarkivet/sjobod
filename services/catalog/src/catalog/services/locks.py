@@ -157,6 +157,10 @@ class MoveCrossesLocksError(ConcurrentModificationError):
         self.crossing = crossing
 
 
+class LockLiesAboveError(PermissionDeniedError):
+    """A lock covers a table that no uuid identifies, which therefore stays where it is. Nothing was changed."""
+
+
 class Ended(BaseModel):
     """What an offboarding takes from a principal."""
 
@@ -497,11 +501,11 @@ async def refuse_beneath_a_place(session: AsyncSession, table: Sequence[str]) ->
     OpenFGA knows no such table, so nobody can be shown to be cleared for it.
 
     Raises:
-        PermissionDeniedError: A lock lies on a namespace above the table.
+        LockLiesAboveError: A lock lies on a namespace above the table.
     """
     if lying := await lying_on(session, table[:-1]):
         name = fga_ids.canonical_object_id(list(table))
-        raise PermissionDeniedError(
+        raise LockLiesAboveError(
             f"the catalog holds no identity for the table {name!r}, and a lock lies on {lying[0].place!r} above it; a lock manager lifts the lock first"
         )
 

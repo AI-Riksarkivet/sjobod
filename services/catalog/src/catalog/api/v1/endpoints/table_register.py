@@ -213,6 +213,7 @@ async def _register_or_take_back(
     take_back = partial(
         object_grants.undo_then_take_back,
         context,
+        registration.database,
         segments=registration.segments,
         uuid=registration.table_uuid,
         undo=partial(registering.release_the_location, registration, owed),
@@ -247,6 +248,7 @@ async def _detach_and_take_back(registration: registering.Registration, owed: ta
     """Undo the registration, then take its grants back once it is gone."""
     await object_grants.undo_then_take_back(
         context,
+        registration.database,
         segments=registration.segments,
         uuid=registration.table_uuid,
         undo=partial(registering.detach_the_registration, registration, owed),
@@ -266,6 +268,7 @@ async def _require_parent_or_deregister(
     except Exception:
         await object_grants.undo_a_create_whose_parent_is_unread(
             context,
+            registration.database,
             resource="table",
             segments=registration.segments,
             uuid=registration.table_uuid,
@@ -302,6 +305,7 @@ async def _admit_or_detach(
             ) from undo_exc
         await object_grants.take_back_seed(
             context,
+            registration.database,
             segments=registration.segments,
             uuid=registration.table_uuid,
             reason="refused",
@@ -330,6 +334,7 @@ async def _take_back_the_registration(registration: registering.Registration, ad
     """Undo the admitted registration, then take its grants back once it is gone."""
     await object_grants.undo_then_take_back(
         context,
+        registration.database,
         segments=registration.segments,
         uuid=registration.table_uuid,
         undo=partial(registering.undo_the_admitted_registration, registration, admission),

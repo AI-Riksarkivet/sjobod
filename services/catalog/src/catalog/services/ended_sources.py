@@ -4,7 +4,8 @@ A lock reaches a clone over its `source` edge to the table, and with the table's
 be gone from there. So before they are, each such lock gets a place of its own on each clone that reads the table directly. The
 clones of those follow over their own edges.
 
-The places are written before the row of the table is deleted, since its own places go with that row.
+The places are written before the row of the table is deleted, since its own places go with that row. So `end_table_row` is the
+only way a table's row is deleted, and `revoke_relations` the only way its relations are.
 """
 
 import uuid
@@ -13,7 +14,7 @@ from typing import Final
 
 from openfga_sdk import OpenFgaClient
 from openfga_sdk.client.models import ClientTuple
-from sqlalchemy import ColumnElement, and_, func, or_, true
+from sqlalchemy import ColumnElement, and_, delete, func, or_, true
 from sqlalchemy.dialects.postgresql import insert
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -30,9 +31,23 @@ from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.records.governed_objects import GovernedObjectRow, hold_standing
 
 
-__all__ = ["hand_on", "revoke_relations"]
+__all__ = ["end_table_row", "hand_on", "revoke_relations"]
 
 _THE_CLONES: Final = "the clones of the table"
+
+
+async def end_table_row(session: AsyncSession, table_uuid: str, *, owed: ColumnElement[bool] | None = None) -> bool:
+    """Delete the row of a table that ends, and what hangs on it, once its locks are handed on to the clones that read it.
+
+    Answers whether it did: not where the uuid has no row or is a namespace's, or where `owed` does not hold for the row.
+
+    Raises:
+        ConcurrentModificationError: As `hand_on`. Nothing was deleted.
+    """
+    if not await hand_on(session, table_uuid, owed=owed):
+        return False
+    await session.exec(delete(GovernedObjectRow).where(col(GovernedObjectRow.object_uuid) == uuid.UUID(table_uuid)))
+    return True
 
 
 async def hand_on(session: AsyncSession, table_uuid: str, *, owed: ColumnElement[bool] | None = None) -> bool:
@@ -74,7 +89,7 @@ async def hand_on(session: AsyncSession, table_uuid: str, *, owed: ColumnElement
             )
             await session.exec(places)
         # Against a registration that holds the row for a clone.
-        row = select(GovernedObjectRow.object_uuid).where(col(GovernedObjectRow.object_uuid) == table, true() if owed is None else owed)
+        row = select(GovernedObjectRow.object_uuid).where(ending, true() if owed is None else owed)
         if (await session.exec(row.with_for_update())).first() is None:
             return False
         if found := {(definition, project) for definition, project in (await session.exec(lying)).all()}:
@@ -135,10 +150,11 @@ async def _lay(client: OpenFgaClient, database: Database, clones: Collection[str
     for clone in filter(None, handed):
         # A transaction for each: a cascade marks many rows in one, and two that wait for each other would block.
         async with database.writing() as session, waiting_at_most(session, what=_THE_CLONES):
+            # Before the clone's row, as `hand_on` takes the two when the clone ends.
+            at_it = (col(LockPlaceRow.table_uuid) == clone, col(LockPlaceRow.state) == "locking")
+            rows = (await session.exec(select(LockPlaceRow).where(*at_it).order_by(col(LockPlaceRow.id)).with_for_update(read=True))).all()
             # Also where the clone is ending, since a deregister that fails is withdrawn.
             if not await hold_standing(session, clone):
                 continue
-            at_it = (col(LockPlaceRow.table_uuid) == clone, col(LockPlaceRow.state) == "locking")
-            rows = (await session.exec(select(LockPlaceRow).where(*at_it).order_by(col(LockPlaceRow.id)).with_for_update(read=True))).all()
             tuples = [tup for row in rows for tup in (*locks.switch_tuples(row.project, row.definition), *locks.edges(row, namespaces=()))]
             await fga_writes.write_in_turn(client, tuples, actor=locks.THE_CLOCK, origin="lock")  # noqa: TID251

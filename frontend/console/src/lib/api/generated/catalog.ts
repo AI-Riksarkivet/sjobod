@@ -11912,6 +11912,8 @@ export interface components {
             location: string;
             /** Uuid */
             uuid: string;
+            /** Waiting */
+            waiting?: string | null;
         };
         /**
          * TrashListing

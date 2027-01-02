@@ -169,7 +169,7 @@ async def seed_before_write(context: AuthzContext, *, resolver: Resolver, segmen
     try:
         await seed_ownership(context, resolver=resolver, resource="table", segments=segments, uuid=uuid)
     except Exception:
-        await take_back_seed(context, segments=segments, uuid=uuid, reason="grant_failed")
+        await take_back_seed(context, await resolver.database(), segments=segments, uuid=uuid, reason="grant_failed")
         raise
 
 
@@ -195,6 +195,7 @@ async def seed_namespace_before_write(context: AuthzContext, *, resolver: Resolv
     except Exception:
         await take_back_seed(
             AuthzContext(client=client, settings=context.settings, token=context.token),
+            database,
             segments=segments,
             uuid=uuid,
             reason="grant_failed",
@@ -234,7 +235,7 @@ async def complete_namespace_arrival(client: OpenFgaClient, settings: FgaSetting
 
 
 async def take_back_created(settings: Settings, client: OpenFgaClient | None, *, obj: str, actor: str) -> None:
-    """Revoke every tuple a create left on an object that did not come to stand.
+    """Revoke every tuple a create left on a project or a warehouse that did not come to stand.
 
     Raises:
         ServiceUnavailableError: OpenFGA is on but not connected, or did not answer. Tuples may be left.
@@ -245,6 +246,7 @@ async def take_back_created(settings: Settings, client: OpenFgaClient | None, *,
 
 async def take_back_seed(
     context: AuthzContext,
+    database: Database,
     *,
     segments: list[str],
     uuid: str,
@@ -257,12 +259,16 @@ async def take_back_seed(
     it is switched on.
     """
     try:
-        await take_back_created(context.settings, context.client, obj=owned_object(resource, uuid), actor=caller_subject(context.token))
+        if (client := wired(context.settings, context.client)) is not None:
+            actor = caller_subject(context.token)
+            await ended_sources.revoke_relations(client, database, owned_object(resource, uuid), actor=actor, origin="create")
     except Exception as exc:  # noqa: BLE001 — the caller is told the create's own failure
         log.warning("seed_not_taken_back", extra={"object": fga_ids.canonical_object_id(segments), "uuid": uuid, "reason": reason, "error": said(exc)})
 
 
-async def take_back_unless_namespace_stands(ns: LanceNamespace, context: AuthzContext, *, segments: list[str], uuid: str, reason: str) -> None:
+async def take_back_unless_namespace_stands(
+    ns: LanceNamespace, context: AuthzContext, database: Database, *, segments: list[str], uuid: str, reason: str
+) -> None:
     """Take back the grants of the namespace `uuid` unless it exists at `segments`.
 
     A create that failed may still have landed, when only the store's answer was lost. The grants also stay when the store
@@ -274,7 +280,7 @@ async def take_back_unless_namespace_stands(ns: LanceNamespace, context: AuthzCo
         log.warning("namespace_standing_unread", extra={"namespace": fga_ids.canonical_object_id(segments), "uuid": uuid, "error": said(exc)})
         return
     if standing != uuid:
-        await take_back_seed(context, segments=segments, uuid=uuid, reason=reason, resource="namespace")
+        await take_back_seed(context, database, segments=segments, uuid=uuid, reason=reason, resource="namespace")
 
 
 class ParentChangedError(ConcurrentModificationError):
@@ -287,6 +293,7 @@ class ParentChangedError(ConcurrentModificationError):
 
 async def undo_a_create_whose_parent_is_unread(
     context: AuthzContext,
+    database: Database,
     *,
     resource: Literal["table", "namespace"],
     segments: list[str],
@@ -300,7 +307,7 @@ async def undo_a_create_whose_parent_is_unread(
         PartiallyAppliedError: The undo failed, so the object and its grants still exist. `remedy` tells the caller what to
             do, because a retry would find the name taken.
     """
-    if await undo_then_take_back(context, segments=segments, uuid=uuid, undo=undo, reason="parent_unconfirmed", resource=resource):
+    if await undo_then_take_back(context, database, segments=segments, uuid=uuid, undo=undo, reason="parent_unconfirmed", resource=resource):
         return
     name = fga_ids.canonical_object_id(segments)
     raise PartiallyAppliedError(
@@ -401,6 +408,7 @@ async def require_undrop_admitted(ns: LanceNamespace, resolver: Resolver, record
 
 async def undo_then_take_back(
     context: AuthzContext,
+    database: Database,
     *,
     segments: list[str],
     uuid: str,
@@ -419,7 +427,7 @@ async def undo_then_take_back(
         log.error("create_compensation_failed", extra={"object": name, "resource": resource, "reason": reason, "error": said(undo_exc)})
         return False
     log.warning("create_compensated", extra={"object": name, "resource": resource, "reason": reason})
-    await take_back_seed(context, segments=segments, uuid=uuid, reason=reason, resource=resource)
+    await take_back_seed(context, database, segments=segments, uuid=uuid, reason=reason, resource=resource)
     return True
 
 
@@ -457,7 +465,7 @@ class GrantsBeforeWrite:
     async def take_back(self, *, reason: str) -> None:
         """Take back the grants written, if any. Call it after the table is undone."""
         if self.uuid is not None:
-            await take_back_seed(self._context, segments=self._segments, uuid=self.uuid, reason=reason)
+            await take_back_seed(self._context, await self._resolver.database(), segments=self._segments, uuid=self.uuid, reason=reason)
 
     async def take_back_unless_kept(self, kept: str | None) -> None:
         """Take back the grants unless `kept`, the uuid of the table the request answers with, is the one they are for."""
@@ -792,7 +800,7 @@ class GhostEnding:
                     self.deferred.add(obj)
                 return
             if kind == "table":
-                await object_endings.end_lost_table(self._database, uuid=uuid)
+                await object_endings.end_what_it_keeps(self._database, "table", uuid=uuid)
             actor = caller_subject(self._context.token)
             removed = await ended_sources.revoke_relations(client, self._database, node, actor=actor, origin="drift_repair", ending=above)
             self.revoked[node] = len(removed) + ((cut or 0) if node == obj else 0)

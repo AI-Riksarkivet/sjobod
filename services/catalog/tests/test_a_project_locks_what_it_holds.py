@@ -42,7 +42,7 @@ from catalog.api.ticks import Tick
 from catalog.api.timers import LOCK_REPAIR_TIMER, catalog_timers
 from catalog.api.v1.endpoints import access_admin, labels, namespaces, projects
 from catalog.core.config import get_settings
-from catalog.services import locks, row_locks, source_edges, trashing
+from catalog.services import locks, namespace_subtrees, row_locks, source_edges, trashing
 from catalog.services.request_lease import LEASE
 from catalog.services.tables import rename
 from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE
@@ -665,7 +665,9 @@ def test_a_namespace_waits_for_a_lift_that_stopped_and_a_link_put_back_brings_th
     assert _send(catalog, "root", "POST", f"/v1/namespace/{SALES}/create", {}).status_code == 200
 
 
-def test_a_table_no_uuid_identifies_stays_where_it_is_beneath_a_lock(estate: Administered, catalog_database: PostgresDatabase, moto_url: str) -> None:
+def test_a_table_no_uuid_identifies_stays_where_it_is_beneath_a_lock(
+    estate: Administered, catalog_database: PostgresDatabase, moto_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """OpenFGA cannot be asked about one, so the recorded places say whether a lock covers it."""
     catalog, _ = estate
     lost, elsewhere = f"{SALES}$lost", "wh-acme$open$lost"
@@ -686,8 +688,26 @@ def test_a_table_no_uuid_identifies_stays_where_it_is_beneath_a_lock(estate: Adm
     assert _refused(_send(catalog, "root", "POST", f"/v1/table/{lost}/count_rows", {})) == (409, 19)
     assert _refused(_send(catalog, "root", "POST", f"/v1/table/{lost}/deregister", {})) == (403, 15)
     assert _refused(_send(catalog, "root", "POST", f"/v1/namespace/{SALES}/drop", {"behavior": "Cascade"})) == (403, 15)
-    assert _send(catalog, "maud", "DELETE", f"{door}/places", {"kind": "namespace", "id": SALES}).status_code == 200
-    assert _send(catalog, "root", "POST", f"/v1/table/{lost}/deregister", {}).status_code == 200
+
+    place = {"kind": "namespace", "id": SALES}
+    assert _send(catalog, "maud", "DELETE", f"{door}/places", place).status_code == 200
+    with monkeypatch.context() as patched:
+        patched.setattr(namespace_subtrees, "detach_unidentified_table", _stops)
+        assert _refused(_send(catalog, "root", "POST", f"/v1/namespace/{SALES}/drop", {"behavior": "Cascade"})) == (503, 17)
+    assert _send(catalog, "maud", "PUT", f"{door}/places", place).status_code == 200
+
+    def _waiting() -> list[str | None]:
+        listed = _send(catalog, "root", "GET", "/management/v1/warehouses/wh-acme/trash").json()["objects"]
+        return [each.get("waiting") for each in listed if each["id"] == SALES]
+
+    assert _tick(estate).failed == 0
+    taken = _send(catalog, "root", "POST", f"/v1/table/{elsewhere}/register", {"location": "lost"})
+    assert _refused(taken) == (403, 15), "the drop that was owed waits for the lock"
+    assert _waiting() == ["a lock covers a table without an identity in it; the drop goes on once a lock manager has lifted the lock"]
+    assert _send(catalog, "maud", "DELETE", f"{door}/places", place).status_code == 200
+    assert _tick(estate).settled == 1
+    assert _waiting() == [None]
+    assert _send(catalog, "root", "POST", f"/v1/table/{elsewhere}/register", {"location": "lost"}).status_code == 200
 
 
 def test_the_repair_puts_back_an_end_and_what_a_lock_lacks_in_the_trash(estate: Administered) -> None:

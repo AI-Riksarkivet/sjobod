@@ -29,6 +29,7 @@ from lakehouse.records.trash import TrashKind, TrashRecord
 
 
 __all__ = [
+    "WAITS_FOR_A_LOCK",
     "Dropped",
     "claim_release",
     "claim_undrop",
@@ -37,6 +38,7 @@ __all__ = [
     "confirm_undrop",
     "finish_undrop",
     "keep_owed",
+    "keep_owed_until_unlocked",
     "leave_to_the_catalog",
     "left_owed",
     "mark_dropped",
@@ -51,6 +53,8 @@ __all__ = [
 ]
 
 Row: Final = GovernedObjectRow
+#: Names neither the lock nor the table, which the reader of a trash listing may not see.
+WAITS_FOR_A_LOCK: Final = "a lock covers a table without an identity in it; the drop goes on once a lock manager has lifted the lock"
 #: The columns of a row whose object is live again. The row is reset and must not be deleted, because the rows beneath it,
 #: such as the object's hidden branches, would be deleted with it.
 _LIVE: Final = frozendict(
@@ -443,8 +447,20 @@ async def withdraw_drop(session: AsyncSession, record: TrashRecord) -> bool:
 
 async def keep_owed(session: AsyncSession, record: TrashRecord, *, older_than: timedelta) -> None:
     """Leave the step `record` owes for the next tick, behind the others, so it does not keep them waiting."""
-    owed = and_(col(Row.object_uuid) == _key(record.uuid), col(Row.owed_step) == record.owed_step, col(Row.owed_by) == record.owed_by)
-    await session.exec(update(Row).where(owed).values(owed_since=func.clock_timestamp() - older_than))
+    await session.exec(update(Row).where(_still_owes(record)).values(owed_since=func.clock_timestamp() - older_than))
+
+
+async def keep_owed_until_unlocked(session: AsyncSession, record: TrashRecord, *, older_than: timedelta) -> None:
+    """Leave the drop `record` owes as `keep_owed` does, and say on the row why.
+
+    It is no refusal to count: the count puts an object behind the others for its purge.
+    """
+    waits = {"owed_since": func.clock_timestamp() - older_than, "refusal": WAITS_FOR_A_LOCK}
+    await session.exec(update(Row).where(_still_owes(record)).values(**waits))
+
+
+def _still_owes(record: TrashRecord) -> ColumnElement[bool]:
+    return and_(col(Row.object_uuid) == _key(record.uuid), col(Row.owed_step) == record.owed_step, col(Row.owed_by) == record.owed_by)
 
 
 async def settle(session: AsyncSession, record: TrashRecord, *, restored: bool) -> bool:

@@ -8,6 +8,7 @@ import logging
 import threading
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextvars import Context
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from types import ModuleType
@@ -335,6 +336,25 @@ def test_a_clone_is_never_open_while_it_is_registered(lab: _Lab, catalog_databas
     assert lab.mend() == []
 
 
+def test_a_clone_of_a_table_whose_registration_is_undone_keeps_the_locks_above_it(lab: _Lab, catalog_database: PostgresDatabase) -> None:
+    lab.catalog.ok(f"/v1/namespace/{RAW}/create", "root", json={})
+    lab.create("orders", at=RAW)
+    lab.write("bills")
+    lab.copy("bills", "one")
+    lab.deregister("bills")
+    assert lab.send("maud", "PUT", f"{LOCKS}/locks/pii/places", {"kind": "namespace", "id": RAW}).status_code == 200
+    assert lab.send("maud", "PUT", f"{LOCKS}/locks/pii/holders", {"role": "cleared", "principal": "dex~root"}).status_code == 200, "who may register there"
+
+    registers = partial(lab.send, "root", "POST", f"/v1/table/{RAW}$bills/register", {"location": "bills"})
+    _killed_after(registering, "require_registered_where_claimed", registers)
+    lab.register("one")
+    assert not lab.reads("one")
+
+    lab.finish_what_was_stopped(catalog_database)
+    assert lab.send("root", "POST", f"/v1/table/{RAW}$bills/describe", {}).status_code == 404, "its registration was undone"
+    assert not lab.reads("one")
+
+
 @pytest.mark.parametrize("step", [pytest.param("_deregister", id="its-name-is-gone"), pytest.param("detach", id="its-row-is-gone")])
 def test_a_clone_is_never_open_while_the_one_it_was_made_from_ends(lab: _Lab, catalog_database: PostgresDatabase, step: str) -> None:
     lab.create("orders")
@@ -468,6 +488,45 @@ def test_a_clone_is_never_open_while_the_locked_table_it_reads_ends(
     assert lab.mend() == []
 
 
+@pytest.mark.parametrize(
+    ("place", "stops"),
+    [
+        pytest.param({"kind": "table", "id": f"{RAW}$orders"}, True, id="its-request-stopped"),
+        pytest.param({"kind": "namespace", "id": RAW}, False, id="its-request-goes-on"),
+    ],
+)
+def test_a_namespace_dropped_while_a_table_in_it_is_deregistered_opens_no_clone(
+    lab: _Lab, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch, place: dict[str, str], stops: bool
+) -> None:
+    """`olle` owns the namespace, which the table has left by name, so he may drop it. He manages no lock."""
+    _raw_orders_cloned(lab, LAB, place)
+    lab.catalog.ok(f"/management/v1/namespace/{RAW}/access/grant", "root", json={"user": "dex~olle", "relation": "owner"})
+    deregisters = _ENDS["deregistered"](lab, catalog_database)
+    leaves, seen = retirement._deregister, []
+
+    def _drops() -> None:
+        dropped = lab.send("olle", "POST", f"/v1/namespace/{RAW}/drop", {})
+        seen.append((dropped.status_code, lab.reads("one"), lab.reads("two")))
+
+    async def _and_the_namespace_is_dropped(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — the step's own arguments and answer
+        left = await leaves(*args, **kwargs)
+        await run_in_threadpool(Context().run, _drops)
+        return left
+
+    if stops:
+        _killed_after(retirement, "_deregister", deregisters)
+        _drops()
+    else:
+        monkeypatch.setattr(retirement, "_deregister", _and_the_namespace_is_dropped)
+        deregisters()
+    assert seen == [(200, False, False)]
+
+    lab.age_places(catalog_database)
+    lab.finish_what_was_stopped(catalog_database)
+    assert [lab.reads(name) for name in ("one", "two")] == [False, False]
+    assert lab.mend() == []
+
+
 def test_the_lock_of_a_released_table_reaches_a_clone_whose_edge_was_deleted_past_the_doors(lab: _Lab, catalog_database: PostgresDatabase) -> None:
     _raw_orders_cloned(lab, LAB, {"kind": "table", "id": f"{RAW}$orders"})
     releasing = _ENDS["dropped"](lab, catalog_database)
@@ -576,7 +635,7 @@ def test_a_change_beside_the_end_of_a_source_leaves_no_clone_open(  # noqa: PLR0
     assert {name for name in {"one", "two", "both"} - gone if not lab.reads(name)} == closed
 
 
-def test_the_repair_of_the_locks_and_the_end_of_a_source_do_not_wait_for_each_other(
+def test_the_repair_of_the_locks_and_the_ends_of_a_source_and_its_clone_do_not_wait_for_each_other(
     two_connections: PostgresDatabase, lab: _Lab, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _raw_orders_cloned(lab, LAB, {"kind": "table", "id": _ORDERS})
@@ -587,22 +646,29 @@ def test_the_repair_of_the_locks_and_the_end_of_a_source_do_not_wait_for_each_ot
             uuid = lab.edge(name, name)[0].removeprefix("table:")
             owner.execute("UPDATE sjobod.lock_places SET id = %s WHERE table_uuid = %s", (UUID(int=first + 1), uuid))
 
-    held, reading, answered = source_edges.hold_direct_readers, threading.Event(), threading.Event()
+    def _meanwhile[T](table: str, module: ModuleType, step: str, other: Callable[[], T]) -> T:
+        """Run `other` while the end of `table` stays at `step`. Postgres rolls one of two back where each waits for the other."""
+        done, reached, answered = getattr(module, step), threading.Event(), threading.Event()
 
-    async def _stays_open(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — the step's own arguments and answer
-        readers = await held(*args, **kwargs)
-        reading.set()
-        await asyncio.to_thread(until_waiting_on_a_lock, two_connections, 1, unless=answered.is_set)
-        return readers
+        async def _stays_open(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — the step's own arguments and answer
+            result = await done(*args, **kwargs)
+            reached.set()
+            await asyncio.to_thread(until_waiting_on_a_lock, two_connections, 1, unless=answered.is_set)
+            return result
 
-    monkeypatch.setattr(source_edges, "hold_direct_readers", _stays_open)
-    with ThreadPoolExecutor(1) as beside:
-        ending = beside.submit(_deregisters(_ORDERS), lab)
-        assert reading.wait(20)
-        assert lab.mend() == [], "Postgres rolls one of the two back where each waits for the other"
-        answered.set()
-        assert ending.result(20).status_code == 200
+        with monkeypatch.context() as patched, ThreadPoolExecutor(1) as beside:
+            patched.setattr(module, step, _stays_open)
+            ending = beside.submit(_deregisters(table), lab)
+            assert reached.wait(20)
+            result = other()
+            answered.set()
+            assert ending.result(20).status_code == 200
+        return result
+
+    assert _meanwhile(_ORDERS, source_edges, "hold_direct_readers", lab.mend) == []
     assert [lab.reads(name) for name in ("one", "two")] == [False, False]
+    clone_ends = partial(_deregisters(f"{LAB}$two"), lab)
+    assert _meanwhile(_ONE, ended_sources, "hold_standing", clone_ends).status_code == 200
 
 
 def test_a_clone_keeps_the_lock_of_a_table_that_ends_before_its_record_is_written(lab: _Lab, monkeypatch: pytest.MonkeyPatch) -> None:

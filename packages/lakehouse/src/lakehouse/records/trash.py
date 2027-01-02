@@ -85,6 +85,8 @@ class TrashRecord(BaseModel):
     released_at: datetime | None = None
     #: How many times the purge declined the object.
     refusals: int = 0
+    #: Why the purge declined it last, or what the catalog's drop of it waits for.
+    refusal: str | None = None
     #: The database's clock when the row was read.
     read_at: datetime
 
@@ -137,6 +139,7 @@ def record(row: GovernedObjectRow, *, read_at: datetime) -> TrashRecord:
         owed_by=row.owed_by,
         released_at=row.released_at,
         refusals=row.refusals,
+        refusal=row.refusal,
         read_at=read_at,
     )
 

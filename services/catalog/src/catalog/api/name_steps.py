@@ -196,7 +196,8 @@ async def _settle_a_claim(settling: _Settling, owed: table_claims.Marked) -> boo
         # An earlier registration of the dataset may have written the record, and a later one is judged by it.
         await run_in_threadpool(partial(base_registry.release_clone_sources, settling.database, location, uuid=row.uuid, storage_options=so))
     if settling.client is not None:
-        await fga_writes.revoke_object_tuples(settling.client, fga_ids.table_object(row.uuid), actor=ACTOR, origin="create")  # noqa: TID251
+        # A clone of it may have been registered meanwhile.
+        await ended_sources.revoke_relations(settling.client, settling.database, fga_ids.table_object(row.uuid), actor=ACTOR, origin="create")
     ended = await run_in_threadpool(table_claims.end, settling.database, owed)
     if ended:
         await object_endings.end_what_it_keeps(settling.database, "table", uuid=row.uuid)

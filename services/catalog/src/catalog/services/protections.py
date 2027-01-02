@@ -174,11 +174,10 @@ async def forget_bare_namespace_row(session: AsyncSession, namespace_uuid: str) 
     await session.exec(delete(GovernedObjectRow).where(col(GovernedObjectRow.object_uuid) == uuid.UUID(namespace_uuid), *bare))
 
 
-async def forget(session: AsyncSession, object_uuid: str, *, kind: str) -> bool:
-    """Delete the row of an object that has ended, and say whether there was one.
+async def forget_namespace(session: AsyncSession, namespace_uuid: str) -> bool:
+    """Delete the row of a namespace that has ended, and say whether there was one.
 
-    The kind must match: a grant can name a namespace's uuid as a table, and ending that table must not delete the
-    namespace's row.
+    It leaves the row of a table, which only `ended_sources.end_table_row` deletes.
     """
-    row = delete(GovernedObjectRow).where(col(GovernedObjectRow.object_uuid) == uuid.UUID(object_uuid), col(GovernedObjectRow.kind) == kind)
+    row = delete(GovernedObjectRow).where(col(GovernedObjectRow.object_uuid) == uuid.UUID(namespace_uuid), col(GovernedObjectRow.kind) == "namespace")
     return (await session.exec(row.returning(col(GovernedObjectRow.object_uuid)))).first() is not None

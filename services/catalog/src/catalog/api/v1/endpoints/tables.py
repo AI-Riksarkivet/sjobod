@@ -514,10 +514,8 @@ async def _deregister_unidentified(
     It sends no lineage event, which must name its table by uuid.
 
     Raises:
-        PermissionDeniedError: A lock lies above the table.
+        LockLiesAboveError: A lock lies above the table.
     """
-    async with database.reading() as session:
-        await locks.refuse_beneath_a_place(session, segments)
     canonical = fga_ids.canonical_object_id(segments)
     location = table.location or ""
     detached = unidentified_table_deregistered(segments, location=location, actor=actor_of(token))

@@ -24,29 +24,17 @@ if TYPE_CHECKING:
 
 
 async def end_what_it_keeps(database: Database, kind: Literal["table", "namespace"], *, uuid: str) -> None:
-    """Delete the object's rows, in a transaction of their own.
+    """Delete the object's rows, in a transaction of their own. The locks that hold on a table get places on its clones first.
 
     A caller that holds the table's history may keep holding it: the hold goes with the table's row.
 
     Raises:
+        ConcurrentModificationError: Another request held a lock's place or the row of a clone past the wait; no row was
+            deleted.
         ServiceUnavailableError: The catalog's database did not answer; no row was deleted.
         CommitOutcomeUnknownError: The rows' delete may have applied.
     """
     await _end_rows(database, kind, uuid=uuid)
-
-
-async def end_lost_table(database: Database, *, uuid: str) -> None:
-    """Delete the rows of a table the drift repair found gone. The locks that hold on it get places on its clones first.
-
-    Raises:
-        ConcurrentModificationError: Another request held the row of a clone past the wait, and nothing was deleted.
-        ServiceUnavailableError: The catalog's database did not answer; no row was deleted.
-        CommitOutcomeUnknownError: The rows' delete may have applied.
-    """
-    async with database.writing() as session:
-        await ended_sources.hand_on(session, uuid)
-        await protections.forget(session, uuid, kind="table")
-        await kept_policies.forget_policy(session, "table", uuid)
 
 
 async def end_judged_namespace(database: Database, *, uuid: str, by: str) -> bool:
@@ -76,6 +64,7 @@ async def end_trashed(
     A caller that deletes the object's bytes does so before this call, since the rows name the directories.
 
     Raises:
+        ConcurrentModificationError: As `end_what_it_keeps`; the row stands.
         ServiceUnavailableError: The catalog's database did not answer; the row stands.
         CommitOutcomeUnknownError: A delete of rows may have applied.
         StorageError: The store refused a read or a write, or did not answer it.
@@ -89,7 +78,10 @@ async def end_trashed(
 
 async def _end_rows(database: Database, kind: Literal["table", "namespace"], *, uuid: str, announced: CloudEvent | None = None) -> None:
     async with database.writing() as session:
-        ended = await protections.forget(session, uuid, kind=kind)
+        if kind == "table":
+            ended = await ended_sources.end_table_row(session, uuid)
+        else:
+            ended = await protections.forget_namespace(session, uuid)
         await kept_policies.forget_policy(session, kind, uuid)
         # Of two endings of one object only the one that deletes its row tells of it.
         if ended and announced is not None:

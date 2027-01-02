@@ -123,7 +123,9 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
     still reads its files would be open. So in the transaction that deletes the source's row, and for a table that keeps its row
     (one released from the trash) before its tuples go, each of them gets a place on every clone that reads the source directly.
     The clones of those follow over their own edges. The source's tuples go only after the edges of these places are written, so
-    a stop after any step leaves no clone open, and the timer settles the places.
+    a stop after any step leaves no clone open, and the timer settles the places. A table's row is deleted in one function,
+    `ended_sources.end_table_row`, and its relations in one, `ended_sources.revoke_relations`, so that no way of ending a table
+    leaves this out.
     Nothing is kept for the source. Such a place is listed at the lock's door and lifted there, and ends with the clone. A lift from
     the source afterwards does not lift it, which can only refuse too much.
   - **A place may so lie in another project than its lock.** It is the lock's: the managers of the lock's project see it and lift
@@ -182,7 +184,18 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
   has, which refuses nobody anything.
 - A table that no uuid identifies has no object, so the model cannot ask the lock on the namespace above it. No door serves its
   rows. The three that could move it out from under the lock ask the recorded places by its path, and refuse with 403 where one
-  covers it: a deregister, a cascade of a namespace above it, and a register of its files under another name.
+  covers it: a deregister, a cascade of a namespace above it, and a register of its files under another name. The first two ask
+  in the transaction that takes the table, which the catalog's timer shares with the request. So a cascade that was under way
+  when the lock was placed waits: its drop stays owed, the timer asks again at each tick and finishes it once the lock is lifted,
+  and it counts as no failure. The warehouse's trash says so in `waiting`.
+- **Two windows the repair closes, accepted.** Both leave a table or a namespace without the `parent` edge over which a lock above
+  reaches it, and let in only who holds a grant on the object itself:
+  - An estate administrator deletes the edge at the tuple door. The door raises no alarm of a lock. The repair writes the edge back
+    and raises `relation_changed`, so the object is open for up to about 5 minutes, or longer while the repair cannot finish.
+  - A create reads its parent again once the name stands, and undoes itself where the parent was dropped or replaced meanwhile.
+    Where it stops between the two, its edge leads to the namespace that ended. A namespace is open until the next repair, up
+    to about 5 minutes, and a table until its step is settled after 15. Writing the owner only after that reading would close it,
+    but a stop would then leave a name that nobody holds and its creator cannot see.
 
 Measured on OpenFGA 1.23.1 over Postgres, 5,000 tables, against the model before, medians:
 

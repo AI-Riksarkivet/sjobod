@@ -41,7 +41,7 @@ from catalog.api.ticks import Tick
 from catalog.core import native
 from catalog.core.config import Settings
 from catalog.core.identifiers import parse_identifier
-from catalog.services import ended_sources, namespace_judgements, request_lease, trashing, warehouses
+from catalog.services import ended_sources, locks, namespace_judgements, request_lease, trashing, warehouses
 from catalog.services.announcement_intents import unidentified_table_deregistered
 from catalog.services.namespace_subtrees import collect_descendants, detach_unidentified_table
 from catalog.services.object_uuids import UnidentifiedObjectError
@@ -102,12 +102,7 @@ async def tick(ctx: Tick) -> OwedStepsTick:
     for record in sorted(left, key=lambda each: -each.id.count(CATALOG_DELIMITER)):
         step = {"lance.catalog.step": record.owed_step or ""}
         try:
-            try:
-                restored = await _take_the_step(ctx, record, database=database)
-            except NamespaceNotEmptyError:
-                settled = await _withdrawn_or_waiting(ctx, database, record)
-            else:
-                settled = await _settle_on_the_row(ctx, database, record, restored=restored)
+            settled = await _settled_or_waiting(ctx, database, record)
         except Exception as exc:  # noqa: BLE001 — one object a tick cannot settle must not stop the others; the next tick tries it again
             log.error("owed_step_not_settled", extra={"uuid": record.uuid, "step": record.owed_step, "error": said(exc)})
             _failed.add(1, step)
@@ -121,6 +116,19 @@ async def tick(ctx: Tick) -> OwedStepsTick:
     names = await name_steps.tick(ctx, lease=LEASE)
     parts = (done, names, claims, judgements, at_locks)
     return OwedStepsTick(settled=sum(part.settled for part in parts), failed=sum(part.failed for part in parts))
+
+
+async def _settled_or_waiting(ctx: Tick, database: Database, record: TrashRecord) -> bool:
+    """Take the step `record` owes; whether it is settled. If not, it waits for other objects or for a lock to be lifted."""
+    try:
+        restored = await _take_the_step(ctx, record, database=database)
+    except NamespaceNotEmptyError:
+        return await _withdrawn_or_waiting(ctx, database, record)
+    except locks.LockLiesAboveError:
+        async with database.writing() as session:
+            await trashing.keep_owed_until_unlocked(session, record, older_than=LEASE)
+        return False
+    return await _settle_on_the_row(ctx, database, record, restored=restored)
 
 
 async def _take_the_steps_of_locks(ctx: Tick) -> OwedStepsTick:
@@ -264,6 +272,7 @@ async def _take_the_step(ctx: Tick, record: TrashRecord, *, database: Database) 
 
     Raises:
         NamespaceNotEmptyError: A namespace to be dropped still holds something.
+        LockLiesAboveError: It holds a table that has no uuid, and a lock lies above that.
         PermissionDeniedError: The object's warehouse is deactivated.
         ServiceUnavailableError: Whether an undrop is admitted could not be read; it stays owed.
     """
@@ -310,6 +319,7 @@ async def _detach_the_unidentified(ctx: Tick, ns: LanceNamespace, database: Data
     detached.
 
     Raises:
+        LockLiesAboveError: A lock lies above such a table; the drop stays owed.
         ServiceUnavailableError: The store, OpenFGA or the database did not answer; the drop stays owed.
     """
     try:

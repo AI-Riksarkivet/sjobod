@@ -106,7 +106,7 @@ async def declare_table(
         await run_in_threadpool(partial(creation.take_back_the_declaration, ns, so, segments, database=database, declared=declaration))
 
     async def _take_back_declare() -> None:
-        await object_grants.undo_then_take_back(context, segments=segments, uuid=table_uuid, undo=_undo_declare, reason="not_announced")
+        await object_grants.undo_then_take_back(context, database, segments=segments, uuid=table_uuid, undo=_undo_declare, reason="not_announced")
 
     declared = table_marker(
         announcer,
@@ -199,7 +199,7 @@ async def _vended_declaration(
                 asked=req.vend_credentials is True,
             )
         except Exception:
-            await object_grants.undo_then_take_back(context, segments=segments, uuid=table_uuid, undo=undo, reason="vend_failed")
+            await object_grants.undo_then_take_back(context, await resolver.database(), segments=segments, uuid=table_uuid, undo=undo, reason="vend_failed")
             raise
         response.storage_options = vended or response.storage_options
     response.managed_versioning = True

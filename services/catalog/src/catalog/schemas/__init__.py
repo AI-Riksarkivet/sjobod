@@ -1111,6 +1111,8 @@ class TrashEntry(BaseModel):
     expires_at: StoredInstant
     #: True once `expires_at` has passed. The data may still be stored then.
     expired: bool = False
+    #: Why the drop has not finished, where it waits for somebody to act.
+    waiting: str | None = None
 
 
 #: A fixed sentence per step that failed. The failure's own message is never answered, since it may name a location or

@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict
 
 from catalog.core.config import Settings
 from catalog.schemas import TrashEntry
-from catalog.services import warehouses
+from catalog.services import trashing, warehouses
 from lakehouse.database import Database
 from lakehouse.records.trash import TrashRecord
 
@@ -20,7 +20,9 @@ def entry(record: TrashRecord) -> TrashEntry:
     """`record` as a trash door answers it.
 
     `expired` comes from the check the undrop refuses by, so a listing never shows as recoverable what the undrop refuses.
+    Of the reasons a row keeps only the one that names nothing is answered: the purge's may name a location.
     """
+    waits = record.owed_step == "drop" and record.refusal == trashing.WAITS_FOR_A_LOCK
     return TrashEntry(
         kind=record.kind,
         id=record.id,
@@ -30,6 +32,7 @@ def entry(record: TrashRecord) -> TrashEntry:
         dropped_at=record.dropped_at,
         expires_at=record.deadline,
         expired=record.past_deadline(),
+        waiting=trashing.WAITS_FOR_A_LOCK if waits else None,
     )
 
 
