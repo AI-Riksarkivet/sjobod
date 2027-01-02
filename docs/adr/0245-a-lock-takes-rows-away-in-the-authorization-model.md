@@ -111,8 +111,11 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
     edges first ends both, and nothing of this is released before.
   - The repair reports a `lock` edge that no record explains only where it can name the namespace: in the warehouses of the
     lock's own project whose bucket it read. An edge to a namespace of another project refuses readers there unreported.
-  - A pod serves past a bucket it cannot read, and a lock lost on a namespace there refuses nobody until the bucket answers.
-    The other choice is that one lost bucket keeps every pod from starting. The unread bucket is read again every 30 seconds.
+  - A starting pod judges the locks for at most 120 seconds, and then serves past what it could not judge: a bucket it cannot
+    read, a project that is busy or fails, or the rest of a large estate. A lock lost there refuses nobody until it is judged.
+    The other choice is that one of them keeps every pod from starting. What was left is judged again every 30 seconds until
+    it is done, and what fails for a reason of its own after 1, 2 and then every 4 minutes. Only OpenFGA or the database not
+    answering keeps a pod from starting.
   - A base at which no table is has no edge. A lock lies on a table, so none can lie there, and it refuses no lock either.
 - **A clone reaches every table its base record names.** An edge to one of them is left out where another of them leads to it, so
   a clone of a clone names its direct source alone. The record of a location that was used again also names what the clone

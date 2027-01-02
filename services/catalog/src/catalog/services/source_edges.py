@@ -12,14 +12,14 @@ import uuid
 from collections.abc import AsyncGenerator, Callable, Collection, Mapping
 from contextlib import asynccontextmanager
 from functools import partial
-from itertools import pairwise
+from itertools import batched, pairwise
 from typing import Final, Literal
 
 from lance_namespace import ConcurrentModificationError
 from openfga_sdk import OpenFgaClient
 from openfga_sdk.client.models import ClientTuple
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import Text, any_, literal
+from sqlalchemy import Text, Uuid, any_, literal, text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -41,7 +41,7 @@ from lakehouse.records.warehouse_records import WarehouseRow
 
 log = logging.getLogger(__name__)
 
-__all__ = ["LONGEST_CHAIN", "delete_unaccounted", "has_to_stay", "mend", "tables_out_of_reach"]
+__all__ = ["LONGEST_CHAIN", "delete_unaccounted", "has_to_stay", "mend", "on_no_clone", "tables_out_of_reach"]
 
 #: The most edges a check may follow one after another. OpenFGA ends a check that takes more than 25 steps with an error,
 #: and each edge takes some of them.
@@ -51,6 +51,7 @@ _READS_AT_ONCE: Final = 10
 
 #: Tables by their objects. They are compared as OpenFGA does, as text: another spelling of a uuid is another object there.
 type _Reads = Mapping[str, set[str]]
+type _Changed = Callable[[ClientTuple, Literal["written", "kept"]], None]
 
 
 class _Clones(BaseModel):
@@ -149,7 +150,7 @@ async def tables_out_of_reach(session: AsyncSession, projects: Collection[str]) 
     return found
 
 
-async def mend(client: OpenFgaClient, database: Database, *, actor: str, changed: Callable[[ClientTuple, Literal["written", "kept"]], None]) -> None:
+async def mend(client: OpenFgaClient, database: Database, *, actor: str, changed: _Changed) -> None:
     """Write each edge that should stand and does not. None is deleted, since an edge can only refuse.
 
     `changed` is told of each edge that somebody must have changed past the doors: one that no record accounts for, and one
@@ -157,8 +158,10 @@ async def mend(client: OpenFgaClient, database: Database, *, actor: str, changed
     lies, a lacking edge was never written.
 
     Raises:
+        ConcurrentModificationError: Something else held the row of a clone past the wait. The other clones were mended.
         ServiceUnavailableError: OpenFGA or the database did not answer. What was written stays, and a repeated call goes on.
     """
+    busy: ConcurrentModificationError | None = None
     async with database.reading() as session:
         clones = await _clones(session)
         a_lock_lies = (await session.exec(select(LockPlaceRow.id).limit(1))).first() is not None
@@ -171,10 +174,11 @@ async def mend(client: OpenFgaClient, database: Database, *, actor: str, changed
     stored = dict(zip(clones.recorded, found, strict=True))
     for clone, sources in clones.edges.items():
         if lacking := sources - stored[clone]:
-            unreached = lacking - _reached([clone], stored)
-            await _write(client, database, clone, sources=lacking, actor=actor)
-            for source in unreached if a_lock_lies else ():
-                changed(_edge(clone, source), "written")
+            unreached = lacking - _reached([clone], stored) if a_lock_lies else set()
+            try:
+                await _write(client, database, clone, sources=lacking, unreached=unreached, actor=actor, changed=changed)
+            except ConcurrentModificationError as exc:
+                busy = exc
     unaccounted = [(clone, source) for clone, sources in stored.items() for source in sources - clones.recorded[clone]]
     if unaccounted:
         # An edge to a table that ended stays on the clone, and nobody changed it.
@@ -184,6 +188,30 @@ async def mend(client: OpenFgaClient, database: Database, *, actor: str, changed
         for clone, source in unaccounted:
             if uuids[source] is None or uuids[source] in standing:
                 changed(_edge(clone, source), "kept")
+    if busy is not None:
+        raise busy
+
+
+async def on_no_clone(database: Database, stored: Mapping[str, Collection[str]]) -> list[ClientTuple]:
+    """The edges on tables that are no clone, which `mend` does not read, without those that `has_to_stay` keeps.
+
+    `stored` is the sources that OpenFGA holds, by table. An edge whose table owes a step is left out, since a registration
+    writes its record under that step.
+
+    Raises:
+        ServiceUnavailableError: The database did not answer.
+    """
+    async with database.reading() as session:
+        # Every statement reads one moment, so a registration is seen with its step or with its record.
+        await (await session.connection()).execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ"))
+        recorded = (await _clones(session)).recorded
+        edges = [_edge(table, source) for table, sources in stored.items() if table not in recorded for source in sources]
+        uuids = {end: uuid.UUID(each) for edge in edges for end in (edge.object, edge.user) if (each := minted_uuid(end)) is not None}
+        at_uuids = col(GovernedObjectRow.object_uuid) == any_(literal(list(uuids.values()), ARRAY(Uuid)))
+        rows = (await session.exec(select(GovernedObjectRow).where(at_uuids, col(GovernedObjectRow.released_at).is_(None)))).all()
+    standing = {_object(row) for row in rows}
+    at_rest = {_object(row) for row in rows if row.owed_step is None}
+    return [edge for edge in edges if not {edge.object, edge.user} <= uuids.keys() or (edge.object in at_rest and edge.user in standing)]
 
 
 async def has_to_stay(database: Database, edge: ClientTuple) -> bool:
@@ -201,8 +229,13 @@ async def has_to_stay(database: Database, edge: ClientTuple) -> bool:
         return stays
 
 
-async def delete_unaccounted(database: Database, client: OpenFgaClient, edges: list[ClientTuple], /, *, actor: str, origin: TupleOrigin) -> list[ClientTuple]:
+async def delete_unaccounted(
+    database: Database, client: OpenFgaClient, edges: list[ClientTuple], /, *, alarm: Callable[[ClientTuple], None], actor: str, origin: TupleOrigin
+) -> list[ClientTuple]:
     """Delete each edge while neither of its tables can end, and return the ones that were there.
+
+    `alarm` is called with each of those as soon as OpenFGA has deleted it: where something fails after that, a repeat finds
+    nothing to tell of.
 
     Raises:
         ConcurrentModificationError: An edge has to stay by now, or `has_to_stay` raises it. That edge was not deleted.
@@ -213,7 +246,10 @@ async def delete_unaccounted(database: Database, client: OpenFgaClient, edges: l
         async with _judged(database, edge) as stays:
             if stays:
                 raise ConcurrentModificationError(f"one of the tables of {edge.object}'s source relation changed meanwhile; read it again")
-            deleted += await fga_writes.delete_tuples(client, [edge], actor=actor, origin=origin)  # noqa: TID251
+            gone = await fga_writes.delete_tuples(client, [edge], actor=actor, origin=origin)  # noqa: TID251
+            for each in gone:
+                alarm(each)
+            deleted += gone
     return deleted
 
 
@@ -247,10 +283,15 @@ async def _stored(client: OpenFgaClient, clone: str) -> set[str]:
     return {tup.user async for tup in fga_reads.every_tuple(client, obj=clone, relation="source")}
 
 
-async def _write(client: OpenFgaClient, database: Database, clone: str, *, sources: Collection[str], actor: str) -> None:
-    async with database.writing() as session:
+async def _write(
+    client: OpenFgaClient, database: Database, clone: str, *, sources: Collection[str], unreached: set[str], actor: str, changed: _Changed
+) -> None:
+    """Write the clone's edges, and tell of the `unreached` ones at once, since they stay in OpenFGA if this transaction then fails."""
+    async with database.writing() as session, waiting_at_most(session, what=clone):
         # The end of a table deletes what is stored on it, and waits for this.
-        if await hold_standing(session, uuid.UUID(clone.removeprefix("table:"))):
-            edges = [_edge(clone, source) for source in sources]
-            for start in range(0, len(edges), fga_writes.TUPLES_PER_WRITE):
-                await fga_writes.write_tuples(client, edges[start : start + fga_writes.TUPLES_PER_WRITE], actor=actor, origin="lock")  # noqa: TID251
+        if not await hold_standing(session, uuid.UUID(clone.removeprefix("table:"))):
+            return
+        for batch in batched(sources, fga_writes.TUPLES_PER_WRITE, strict=False):
+            await fga_writes.write_tuples(client, [_edge(clone, source) for source in batch], actor=actor, origin="lock")  # noqa: TID251
+            for source in unreached & set(batch):
+                changed(_edge(clone, source), "written")

@@ -5,13 +5,16 @@
 
 import asyncio
 import logging
+import math
+import threading
 import time
 import uuid
-from collections.abc import AsyncGenerator
-from concurrent.futures import CancelledError, ThreadPoolExecutor
+from collections.abc import AsyncGenerator, Awaitable, Callable
+from concurrent.futures import CancelledError
 from contextvars import Context
 from datetime import UTC, datetime, timedelta
 from functools import partial
+from itertools import count
 from typing import Any
 
 import boto3
@@ -24,6 +27,7 @@ from lance_namespace import ConcurrentModificationError, ServiceUnavailableError
 from openfga_sdk import OpenFgaClient
 from openfga_sdk.exceptions import ApiException
 from sqlalchemy import text
+from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.api import lock_repair, lock_steps, owed_steps
 from catalog.api.dependencies import Resolver, get_vendor
@@ -31,10 +35,12 @@ from catalog.api.ticks import Tick
 from catalog.api.timers import LOCK_REPAIR_TIMER, catalog_timers
 from catalog.api.v1.endpoints import access_admin, labels, projects
 from catalog.core.config import get_settings
-from catalog.services import locks, row_locks, trashing
+from catalog.services import locks, row_locks, source_edges, trashing
 from lakehouse.governed.audit import AUDIT_LOGGER
+from lakehouse.storage.credential import StoreCredentialUnavailableError
 from tests import seeding
 from tests.app_state import app_of
+from tests.catalog_sessions import end_open_transactions
 from tests.control_emitter_double import ControlEmitterDouble
 from tests.exported_points import Exported
 from tests.governed_catalog import GovernedCatalog
@@ -457,7 +463,9 @@ def _repair(estate: Administered) -> dict[str, int]:
     return dict(catalog.client.portal.call(lock_repair.tick, Tick(app_of(catalog.client), get_settings(), control=told)).alarms)
 
 
-def test_the_repair_mends_each_relation_changed_by_hand_and_keeps_a_lock_it_finds(estate: Administered, caplog: pytest.LogCaptureFixture) -> None:
+def test_the_repair_mends_each_relation_changed_by_hand_and_keeps_a_lock_it_finds(
+    estate: Administered, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     catalog, _ = estate
     catalog.create_table("root", f"{SALES}$returns")
     returns = f"table:{catalog.uuid('table', f'{SALES}$returns', 'root')}"
@@ -489,7 +497,11 @@ def test_the_repair_mends_each_relation_changed_by_hand_and_keeps_a_lock_it_find
     catalog.store.write(wrong)
     assert _repair(estate) == {"relation_changed": 1}, "the lock reaches the table over the true link alone"
     assert not _reads(catalog, "rita")
-    catalog.store.delete(wrong)
+    catalog.store.delete(wrong, true)
+    with monkeypatch.context() as patched:
+        patched.setattr(lock_repair.fga_writes, "restore_link", _the_database_goes_after(lock_repair.fga_writes.restore_link, catalog_database))
+        assert _repair(estate) == {"relation_changed": 1}, "the next repair finds the link there"
+    assert true in catalog.store.tuples()
 
     lost = f"lock:{uuid.uuid4()}"
     switch, edge, cleared = ("user:*", "everyone", lost), (lost, "lock", orders), (rita, "cleared", lost)
@@ -500,14 +512,22 @@ def test_the_repair_mends_each_relation_changed_by_hand_and_keeps_a_lock_it_find
     assert _repair(estate) == {}, "a delete that stopped leaves a lock that lies nowhere"
     assert switch not in catalog.store.tuples()
 
-    by_hand, of_an_ended_table = (returns, "source", orders), (f"table:{uuid.uuid4()}", "source", returns)
-    catalog.store.write(by_hand, of_an_ended_table, (catalog.person("mx"), "reconciler", "estate:sjobod"))
+    by_hand, of_an_ended_table = {(returns, "source", orders), (orders, "source", returns)}, (f"table:{uuid.uuid4()}", "source", returns)
+    catalog.store.write(*by_hand, of_an_ended_table, (catalog.person("mx"), "reconciler", "estate:sjobod"))
     assert _repair(estate) == {}, "the repair reads the clones alone, and neither is one"
     caplog.clear()
+    reads, clones = [], source_edges._clones
+
+    async def _counted(session: AsyncSession) -> object:
+        reads.append(session)
+        return await clones(session)
+
+    monkeypatch.setattr(source_edges, "_clones", _counted)
     assert _send(catalog, "mx", "GET", "/management/v1/grants/census").status_code == 200
     found_by_the_census = [r.__dict__ for r in caplog.records if r.message == "lock_changed_outside_its_doors"]
-    assert [(r["user"], r["relation"], r["object"], r["done"]) for r in found_by_the_census] == [(*by_hand, "kept")]
-    assert by_hand in catalog.store.tuples()
+    assert {(r["user"], r["relation"], r["object"], r["done"]) for r in found_by_the_census} == {(*edge, "kept") for edge in by_hand}
+    assert by_hand <= catalog.store.tuples()
+    assert len(reads) == 1, "every clone of the estate is read once, however many edges are judged"
 
 
 def test_the_repair_puts_back_an_end_and_locks_a_namespace_made_again(estate: Administered) -> None:
@@ -544,20 +564,44 @@ def test_the_repair_puts_back_an_end_and_locks_a_namespace_made_again(estate: Ad
     assert in_the_trash in catalog.store.tuples()
 
 
-def test_only_a_lock_edge_without_a_row_is_deleted_at_the_tuple_door(estate: Administered, caplog: pytest.LogCaptureFixture) -> None:
+def _the_database_goes_after(change: Callable[..., Awaitable[Any]], database: PostgresDatabase) -> Callable[..., Awaitable[Any]]:
+    """`change` of OpenFGA, after which the transaction around it cannot commit."""
+
+    async def _and_then(*args: object, **kwargs: object) -> Any:  # noqa: ANN401 — the real one's answer
+        changed = await change(*args, **kwargs)
+        assert await run_in_threadpool(end_open_transactions, database) >= 1
+        return changed
+
+    return _and_then
+
+
+def test_only_an_edge_of_a_lock_without_a_record_is_deleted_at_the_tuple_door_and_each_is_told(
+    estate: Administered, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
     catalog, _ = estate
+    catalog.create_table("root", f"{SALES}$returns")
     _locked(catalog)
+    orders, returns = (f"table:{catalog.uuid('table', name, 'root')}" for name in (ORDERS, f"{SALES}$returns"))
     [placed] = [tup for tup in catalog.store.tuples() if tup[1] == "lock"]
-    found, nowhere = ((placed[0], "lock", obj) for obj in (f"table:{catalog.uuid('table', ORDERS, 'root')}", "namespace:no-uuid"))
-    catalog.store.write(found, nowhere)
+    found, nowhere, source = (placed[0], "lock", orders), (placed[0], "lock", "namespace:no-uuid"), (returns, "source", orders)
+    catalog.store.write(found, nowhere, source)
 
     def delete(tup: tuple[str, str, str]) -> int:
         return _send(catalog, "root", "DELETE", "/management/v1/access/tuples", dict(zip(("user", "relation", "object"), tup, strict=True))).status_code
 
+    def told() -> list[tuple[str, str, str]]:
+        alarms = [record.__dict__ for record in caplog.records if record.message == "lock_changed_outside_its_doors"]
+        return [(alarm["user"], alarm["relation"], alarm["object"]) for alarm in alarms]
+
+    with monkeypatch.context() as patched:
+        patched.setattr(lock_steps.fga_writes, "delete_tuples", _the_database_goes_after(lock_steps.fga_writes.delete_tuples, catalog_database))
+        assert [delete(tup) >= 500 for tup in (found, source)] == [True, True]
+    assert told() == [found, source], "OpenFGA holds neither any more, so nothing tells of them later"
+
     everyone = next(tup for tup in catalog.store.tuples() if tup[1] == "everyone")
-    assert [delete(tup) for tup in (placed, everyone, found, nowhere)] == [403, 403, 200, 200]
-    assert {placed, everyone, found, nowhere} & catalog.store.tuples() == {placed, everyone}
-    assert [record.message for record in caplog.records].count("lock_changed_outside_its_doors") == 2
+    assert [delete(tup) for tup in (placed, everyone, found, source, nowhere)] == [403, 403, 200, 200, 200]
+    assert {placed, everyone, found, nowhere, source} & catalog.store.tuples() == {placed, everyone}
+    assert told() == [found, source, nowhere], "a repeat finds nothing and tells of nothing"
 
 
 @pytest.mark.parametrize(
@@ -758,8 +802,17 @@ def test_the_repair_reads_a_lock_and_a_namespace_larger_than_a_request_may_read(
     assert catalog.store.tuples() == before
 
 
-def test_a_pod_mends_the_locks_before_it_serves_and_waits_for_one_that_is_at_it(
-    estate: Administered, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+def _comes_back(catalog: GovernedCatalog, tup: tuple[str, str, str]) -> bool:
+    deadline = time.monotonic() + 20
+    while tup not in catalog.store.tuples():
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.05)
+    return True
+
+
+def test_a_pod_mends_the_locks_before_it_serves_and_those_of_a_busy_project_as_soon_as_it_is_free(
+    estate: Administered, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     catalog, _ = estate
     _locked(catalog)
@@ -767,31 +820,22 @@ def test_a_pod_mends_the_locks_before_it_serves_and_waits_for_one_that_is_at_it(
     edge = next(tup for tup in catalog.store.tuples() if tup[1] == "lock")
     catalog.store.delete(edge)
     assert _reads(catalog, "rita")
-    monkeypatch.setattr(row_locks, "_LOCK_WAIT", text("SET LOCAL lock_timeout = '100ms'"))
+    with TestClient(app):
+        assert edge in catalog.store.tuples()
 
-    with psycopg.connect(catalog_database.url) as another, ThreadPoolExecutor(max_workers=1) as beside:
-        another.execute("SELECT pg_advisory_xact_lock(hashtextextended('sjobod.locks:acme', 0))")
-
-        def ends_once_waited_for() -> bool:
-            deadline = time.monotonic() + 30
-            while not (waited := any(record.message == "lock_repair_project_busy" for record in caplog.records)) and time.monotonic() < deadline:
-                time.sleep(0.02)
-            another.rollback()
-            return waited
-
-        waited = beside.submit(ends_once_waited_for)
-        with TestClient(app):
-            assert (waited.result(timeout=30), edge in catalog.store.tuples()) == (True, True)
-
-    catalog.store.delete(edge)
-    monkeypatch.setattr(lock_repair, "_BUSY_AT_MOST_SECONDS", 0.5)
-    with psycopg.connect(catalog_database.url) as another:
-        # So that a start that waits for the end of it serves too, and is seen to have waited.
-        another.execute("SET idle_in_transaction_session_timeout = '10s'")
-        another.execute("SELECT pg_advisory_xact_lock(hashtextextended('sjobod.locks:acme', 0))")
-        with TestClient(app):
-            left = [record.__dict__["judged"] for record in caplog.records if record.message == "lock_repair_part_failed"]
-            assert (left, edge in catalog.store.tuples()) == ([PROJECT], False), "it serves, and leaves the project to the timer"
+    monkeypatch.setattr(lock_repair, "_RETRY_SECONDS", 0.2)
+    # The repair gives the project up, and then the start is over while the repair still waits for it.
+    for module, name, short in ((row_locks, "_LOCK_WAIT", text("SET LOCAL lock_timeout = '100ms'")), (lock_repair, "_START_SECONDS", 0.5)):
+        catalog.store.delete(edge)
+        with psycopg.connect(catalog_database.url) as another, monkeypatch.context() as patched:
+            patched.setattr(module, name, short)
+            # So that a start that waits for the end of it serves too, and is seen to have waited.
+            another.execute("SET idle_in_transaction_session_timeout = '8s'")
+            another.execute("SELECT pg_advisory_xact_lock(hashtextextended('sjobod.locks:acme', 0))")
+            with TestClient(app):
+                assert edge not in catalog.store.tuples(), name
+                another.rollback()
+                assert _comes_back(catalog, edge), "the timer's next run may be five minutes off"
 
     with monkeypatch.context() as away:
         # The start reads OpenFGA in other steps too, and only the repair reads it this way.
@@ -813,32 +857,58 @@ def test_the_repair_reports_a_lock_on_a_namespace_in_a_warehouse_without_a_place
 
 
 @pytest.mark.parametrize(
-    ("failures", "at_once"),
-    [pytest.param(1, True, id="a-moment"), pytest.param(7, False, id="longer-than-a-start-waits")],
+    ("error", "failures", "at_once"),
+    [
+        pytest.param(OSError("the bucket does not answer"), 1, True, id="a-moment"),
+        pytest.param(StoreCredentialUnavailableError("no store session"), math.inf, False, id="no-credential"),
+        pytest.param(None, math.inf, False, id="never-answers"),
+    ],
 )
 def test_a_lock_in_a_bucket_that_a_starting_pod_cannot_read_is_mended_without_the_timer(
-    estate: Administered, monkeypatch: pytest.MonkeyPatch, failures: int, at_once: bool
+    estate: Administered, monkeypatch: pytest.MonkeyPatch, error: Exception | None, failures: float, at_once: bool
 ) -> None:
     catalog, _ = estate
     _locked(catalog)
     edge = next(tup for tup in catalog.store.tuples() if tup[1] == "lock")
+    forged = (catalog.person("rita"), "cleared", edge[0])
     catalog.store.delete(edge)
-    recorded_namespaces, failed = lock_repair.namespace_index.recorded_namespaces, []
+    catalog.store.write(forged)
+    recorded_namespaces, asked, answers = lock_repair.namespace_index.recorded_namespaces, count(), threading.Event()
 
     def unread_at_first(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — the real one's arguments
-        if len(failed) < failures:
-            failed.append(args)
-            raise OSError("the bucket does not answer")
+        if next(asked) < failures and not answers.is_set():
+            if error is not None:
+                raise error
+            answers.wait(timeout=5)
         return recorded_namespaces(*args, **kwargs)
 
     monkeypatch.setattr(lock_repair.namespace_index, "recorded_namespaces", unread_at_first)
-    monkeypatch.setattr(lock_repair, "_UNREAD_RETRY_SECONDS", 0.2)
+    monkeypatch.setattr(lock_repair, "_START_READS_SECONDS", 30.0 if at_once else 0.3)
+    monkeypatch.setattr(lock_repair, "_RETRY_SECONDS", 0.2)
     with TestClient(app_of(catalog.client)):
-        assert (edge in catalog.store.tuples()) is at_once
-        deadline = time.monotonic() + 30
-        while edge not in catalog.store.tuples() and time.monotonic() < deadline:
-            time.sleep(0.05)
-        assert edge in catalog.store.tuples()
+        assert (edge in catalog.store.tuples(), forged in catalog.store.tuples()) == (at_once, False), "the rest is mended before it serves"
+        answers.set()
+        assert _comes_back(catalog, edge)
+
+
+def test_a_starting_pod_reads_the_buckets_side_by_side(estate: Administered, monkeypatch: pytest.MonkeyPatch) -> None:
+    catalog, _ = estate
+    catalog.serve_warehouse({"id": "wh-more", "project": "acme"})
+    catalog.store.write((PROJECT, "project", "warehouse:wh-more"))
+    catalog.ok("/v1/namespace/wh-more$sales/create", "root", json={})
+    door = _locked(catalog)
+    assert _send(catalog, "maud", "PUT", f"{door}/places", {"kind": "namespace", "id": "wh-more$sales"}).status_code == 200
+    edges = {tup for tup in catalog.store.tuples() if tup[1] == "lock"}
+    catalog.store.delete(*edges)
+    recorded_namespaces, both = lock_repair.namespace_index.recorded_namespaces, threading.Barrier(2)
+
+    def once_both_are_read(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — the real one's arguments
+        both.wait(timeout=5)
+        return recorded_namespaces(*args, **kwargs)
+
+    monkeypatch.setattr(lock_repair.namespace_index, "recorded_namespaces", once_both_are_read)
+    with TestClient(app_of(catalog.client)):
+        assert (len(edges), edges <= catalog.store.tuples()) == (2, True), "one that does not answer would hold up every other"
 
 
 def test_a_project_that_cannot_be_judged_keeps_no_other_one_from_it_and_no_pod_from_serving(estate: Administered, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -860,9 +930,13 @@ def test_a_project_that_cannot_be_judged_keeps_no_other_one_from_it_and_no_pod_f
         _repair(estate)
     assert manages in catalog.store.tuples()
 
-    catalog.store.delete(manages)
+    edge = next(tup for tup in catalog.store.tuples() if tup[1] == "lock")
+    catalog.store.delete(manages, edge)
+    monkeypatch.setattr(lock_repair, "_RETRY_SECONDS", 0.1)
     with TestClient(app_of(catalog.client)):
-        assert manages in catalog.store.tuples()
+        assert {manages, edge} & catalog.store.tuples() == {manages}
+        monkeypatch.setattr(locks, "switch_tuples", switch_tuples)
+        assert _comes_back(catalog, edge), "the timer's next run may be five minutes off"
 
 
 def _until(seconds: float) -> str:

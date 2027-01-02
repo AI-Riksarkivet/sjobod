@@ -12,15 +12,19 @@ import lance
 import psycopg
 import pyarrow as pa
 import pytest
+from fastapi.concurrency import run_in_threadpool
+from lance_namespace import ConcurrentModificationError, LanceNamespaceError
+from sqlalchemy import text
 
 from catalog.api import lock_repair
 from catalog.api.dependencies import app_wire
 from catalog.api.ticks import Tick
 from catalog.core.config import get_settings
-from catalog.services import source_edges
+from catalog.services import row_locks, source_edges
 from lakehouse.database import Database
 from lakehouse.records.warehouse_records import WarehouseRecord
 from tests.app_state import app_of
+from tests.catalog_sessions import end_open_transactions
 from tests.control_emitter_double import ControlEmitterDouble
 from tests.exported_points import Exported
 from tests.governed_catalog import GovernedCatalog
@@ -88,15 +92,16 @@ class _Lab:
         self._caplog.clear()
         assert self.catalog.client.portal is not None
         self.catalog.client.portal.call(lock_repair.tick, Tick(app_of(self.catalog.client), get_settings(), control=self._told))
-        return self._alarms()
+        return self.alarms()
 
     def delete_edge(self, clone: str, source: str) -> tuple[int, Changed]:
         """Delete the edge at the tuple door, and answer its status and what it told as changed past the doors."""
         self._caplog.clear()
         body = dict(zip(("user", "relation", "object"), self.edge(clone, source), strict=True))
-        return self.send("root", "DELETE", "/management/v1/access/tuples", body).status_code, self._alarms()
+        return self.send("root", "DELETE", "/management/v1/access/tuples", body).status_code, self.alarms()
 
-    def _alarms(self) -> Changed:
+    def alarms(self) -> Changed:
+        """What was told as changed past the doors since the last `mend` or `delete_edge` began."""
         told = [record.__dict__ for record in self._caplog.records if record.message == "lock_changed_outside_its_doors"]
         assert {one["cause"] for one in told} <= {"relation_changed"}
         return [(self._named(one["user"], one["object"]), one["done"]) for one in told]
@@ -152,7 +157,9 @@ def lab(administered: tuple[GovernedCatalog, ControlEmitterDouble], moto_url: st
     return lab
 
 
-def test_a_lock_on_the_original_refuses_the_uncleared_reader_of_a_clone_two_links_away(lab: _Lab, catalog_database: PostgresDatabase) -> None:
+def test_a_lock_on_the_original_refuses_the_uncleared_reader_of_a_clone_two_links_away(
+    lab: _Lab, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
     lab.create("orders")
     lab.clone("orders", "one")
     lab.clone("one", "two")
@@ -169,6 +176,27 @@ def test_a_lock_on_the_original_refuses_the_uncleared_reader_of_a_clone_two_link
     assert sorted(lab.mend()) == [(("one", "orders"), "written"), (("one", "other"), "kept")]
     assert [lab.reads(name) for name in ("one", "two", "other")] == [False, False, True]
     assert lab.edges() == {("one", "orders"), ("one", "other"), ("two", "one")}
+
+    lab.catalog.store.delete(lab.edge("one", "orders"))
+    write_tuples = source_edges.fga_writes.write_tuples
+
+    async def _and_the_database_goes(*args: Any, **kwargs: Any) -> None:  # noqa: ANN401 — the real one's arguments
+        await write_tuples(*args, **kwargs)
+        assert await run_in_threadpool(end_open_transactions, catalog_database) >= 1
+
+    with monkeypatch.context() as patched, pytest.raises(LanceNamespaceError):
+        patched.setattr(source_edges.fga_writes, "write_tuples", _and_the_database_goes)
+        lab.mend()
+    assert lab.alarms() == [(("one", "orders"), "written")], "the next repair finds the edge there"
+
+    lab.catalog.store.delete(lab.edge("one", "orders"), lab.edge("two", "one"))
+    with psycopg.connect(catalog_database.url) as another, monkeypatch.context() as patched:
+        patched.setattr(row_locks, "_LOCK_WAIT", text("SET LOCAL lock_timeout = '100ms'"))
+        another.execute("SELECT FROM sjobod.governed_objects WHERE claimed_path LIKE '%/one' FOR UPDATE")
+        with pytest.raises(ConcurrentModificationError):
+            lab.mend()
+    assert lab.edges() == {("one", "other"), ("two", "one")}, "a busy clone keeps no other one from its edges"
+    assert (("one", "orders"), "written") in lab.mend()
 
     with psycopg.connect(catalog_database.url) as owner:
         owes = "UPDATE sjobod.governed_objects SET owed_step = %s, owed_by = %s, owed_since = %s WHERE claimed_path LIKE '%%/one'"

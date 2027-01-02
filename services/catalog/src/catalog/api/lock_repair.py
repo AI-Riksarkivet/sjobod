@@ -13,11 +13,10 @@ import logging
 import uuid
 from collections import Counter
 from collections.abc import Awaitable, Callable, Collection, Mapping
-from time import monotonic
+from functools import partial
+from itertools import count
 from typing import Final
 
-from fastapi import FastAPI
-from fastapi.concurrency import run_in_threadpool
 from lance_namespace import ConcurrentModificationError, LanceNamespaceError, ServiceUnavailableError
 from openfga_sdk import OpenFgaClient
 from openfga_sdk.client.models import ClientTuple
@@ -45,23 +44,31 @@ from lakehouse.governed import fga_ids, fga_reads, fga_resilience, fga_writes
 from lakehouse.lancekit.lance_session import fresh_session
 from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.process.log_handler import said
+from lakehouse.process.own_threads import ThreadSet
+from lakehouse.process.supervision import Work
 from lakehouse.records import namespace_index, project_records, warehouse_records
-from lakehouse.records.base_registry import BaseEntryRow, BaseRole
 from lakehouse.records.governed_objects import GovernedObjectRow
+from lakehouse.storage.credential import StoreCredentialUnavailableError
 
 
 log = logging.getLogger(__name__)
 
-__all__ = ["LockRepairTick", "before_serving", "create_series", "forget_measured", "report_sources_by_hand", "tick", "until_read"]
+__all__ = ["LockRepairTick", "before_serving", "create_series", "forget_measured", "report_sources_by_hand", "tick"]
 
 #: How long a relation changed past the doors may stand.
 PERIOD_SECONDS: Final = 300.0
-#: How long a starting pod waits before it tries a busy project again. Each try waits for the project itself too.
-_BUSY_RETRY_SECONDS: Final = 1.0
-#: How long it tries. One that is busy for longer is left to the timer, or a change that hangs would keep every pod from starting.
-_BUSY_AT_MOST_SECONDS: Final = 60.0
-#: How soon a bucket that a starting pod could not read is read again. Until then a lock lost in it refuses nobody.
-_UNREAD_RETRY_SECONDS: Final = 30.0
+#: How long a starting pod judges before it serves. Its startup probe ends it after 300 s, and the start logs in to the secret
+#: store, the object store and OpenFGA before this, each of which may have to wait for an answer.
+_START_SECONDS: Final = 120.0
+#: How much of that it may spend on reading buckets, which leaves as much to mend what was read.
+_START_READS_SECONDS: Final = 60.0
+#: How soon what a start left is judged again. Until then a lock lost there refuses nobody.
+_RETRY_SECONDS: Final = 30.0
+#: What fails for a reason of its own waits twice as long after each failure, up to this many doublings (4 minutes).
+_MOST_DOUBLINGS: Final = 3
+#: How many buckets are read at a time. One that never answers holds its thread for about 42 s (pylance 15.0.0).
+_READS_AT_ONCE: Final = 8
+_CLONES: Final = "the clones"
 
 _CAUSE_OF: Final[frozendict[str, Cause]] = frozendict(
     {"lock_manager": "manager_by_hand", "cleared": "clearance_without_a_row", "upkeep": "clearance_without_a_row"}
@@ -112,17 +119,15 @@ def forget_measured() -> None:
 
 
 class LockRepairTick(BaseModel):
-    """What one repair found, and the warehouses whose bucket it could not read."""
+    """What one repair found."""
 
     alarms: Counter[Cause] = Field(default_factory=Counter)
-    unread: set[str] = Field(default_factory=set)
 
 
-class _Warehouse(BaseModel):
-    """A warehouse whose bucket was read: its root, and the uuid of each namespace its index records, by name."""
+class _Left(BaseModel):
+    """What is still to be judged, by name, with how often each failed for a reason of its own. `None` until it is listed."""
 
-    root: str
-    namespaces: dict[str, str]
+    parts: dict[str, int] | None = None
 
 
 class _Judged(BaseModel):
@@ -142,7 +147,7 @@ def _key(tup: ClientTuple) -> tuple[str, str, str]:
     return tup.user, tup.relation, tup.object
 
 
-# A few tries, since a starting pod serves without what it could not read.
+# A few tries, since until the next round a lock lost in what was not read refuses nobody.
 @retry(
     retry=retry_if_exception_type((OSError, ValueError, RuntimeError)),
     wait=wait_fixed(1),
@@ -162,25 +167,39 @@ class _Repair(BaseModel):
     database: SkipValidation[Database]
     resolver: SkipValidation[Resolver]
     settings: Settings
-    #: By id, without those whose bucket could not be read.
-    warehouses: dict[str, _Warehouse] = Field(default_factory=dict)
+    #: The threads on which buckets are read. One that hangs keeps its thread, so no other work may need them.
+    threads: SkipValidation[ThreadSet]
+    #: How long its reads of buckets may take in all, or `None`.
+    reads_at_most: float | None = None
+    standing: dict[str, warehouse_records.WarehouseRecord] = Field(default_factory=dict)
+    #: The uuid of each namespace by name, by the warehouse, for each whose bucket was read.
+    recorded: dict[str, dict[str, str]] = Field(default_factory=dict)
+    unread: set[str] = Field(default_factory=set)
     found: LockRepairTick = Field(default_factory=LockRepairTick)
     #: Why something could not be judged, by its name.
     failed: dict[str, SkipValidation[Exception]] = Field(default_factory=dict)
 
-    @property
-    def busy(self) -> dict[str, Exception]:
-        """What another change held for longer than the wait, which as a rule ends by itself."""
-        return {what: failure for what, failure in self.failed.items() if isinstance(failure, ConcurrentModificationError)}
+    async def parts(self) -> list[str]:
+        """What there is to judge, by name: the clones, each project, and each lock that refuses and that the database does not know.
 
-    async def apart(self, judged: Awaitable[None], *, what: str) -> None:
-        """Await what judges one project or another part of the estate, and keep its failure from the parts after it.
+        Raises:
+            ServiceUnavailableError: OpenFGA or the database did not answer.
+        """
+        async with self.database.reading() as session:
+            projects = [fga_ids.project_object(one.id) for one in await project_records.standing_projects(session)]
+            defined = {locks.lock_object(each) for each in (await session.exec(select(LabelDefinitionRow.id).where(col(LabelDefinitionRow.locked)))).all()}
+        refusing = [tup.object async for tup in fga_reads.every_tuple(self.client, user=fga_ids.USER_WILDCARD, obj="lock:")]
+        return [_CLONES, *projects, *(lock for lock in refusing if lock not in defined)]
+
+    async def apart(self, what: str) -> None:
+        """Judge the part of that name, and keep its failure from the parts after it.
 
         Raises:
             ServiceUnavailableError: OpenFGA or the database did not answer, which the other parts would meet too.
         """
+        kind, _, key = what.partition(":")
         try:
-            await judged
+            await (self.clones() if what == _CLONES else self.project(key) if kind == "project" else self.undefined(what))
         except ConcurrentModificationError as exc:
             log.warning("lock_repair_project_busy", extra={"judged": what})
             self.failed[what] = exc
@@ -198,7 +217,7 @@ class _Repair(BaseModel):
     def _unread(self, warehouse: str, exc: Exception) -> None:
         log.error("lock_repair_bucket_unread", extra={"warehouse": warehouse, "error": said(exc)})
         _buckets_unread.add(1)
-        self.found.unread.add(warehouse)
+        self.unread.add(warehouse)
 
     async def _write(self, tup: ClientTuple) -> None:
         await fga_writes.write_tuples(self.client, [tup], actor=locks.THE_CLOCK, origin="lock_repair")  # noqa: TID251
@@ -212,29 +231,45 @@ class _Repair(BaseModel):
         """Write each lost edge over which a lock on a table holds for its clones.
 
         Raises:
+            ConcurrentModificationError: The row of a clone was held past the wait. The others were mended.
             ServiceUnavailableError: OpenFGA or the database did not answer.
         """
         await source_edges.mend(self.client, self.database, actor=locks.THE_CLOCK, changed=lambda tup, done: self._alarm("relation_changed", tup, done=done))
 
-    async def read_warehouses(self, *, only: Collection[str] | None = None) -> None:
-        """Read which namespaces stand in each warehouse that holds a locked one, or in those of them that `only` names."""
+    async def read_what_holds_places(self, parts: Collection[str]) -> None:
+        """Read which namespaces stand in each warehouse that holds a locked one, for the projects among `parts`.
+
+        Raises:
+            ServiceUnavailableError: The database did not answer.
+        """
         async with self.database.reading() as session:
             holding = set((await session.exec(select(LockPlaceRow.warehouse).where(col(LockPlaceRow.namespace).is_not(None)))).all())
-            if only is not None:
-                holding.intersection_update(only)
-            roots = {one.id: one.root_uri for one in await warehouse_records.standing_warehouses(session) if one.id in holding}
-        for warehouse, root in roots.items():
-            await self._read(warehouse, root)
+            self.standing = {one.id: one for one in await warehouse_records.standing_warehouses(session)}
+        await self._read([one.id for one in self.standing.values() if one.id in holding and fga_ids.project_object(one.project) in parts])
 
-    async def _read(self, warehouse: str, root: str) -> None:
+    async def _read(self, warehouses: Collection[str]) -> None:
+        """Read which namespaces stand in each of the `warehouses`. One that did not answer, or not in time, is unread."""
+        turns = asyncio.Semaphore(_READS_AT_ONCE)
+
+        async def _one(warehouse: str) -> None:
+            try:
+                async with turns:
+                    index = await self.threads.run(_recorded, self.standing[warehouse].root_uri, self.settings)
+            except Exception as exc:  # noqa: BLE001 — only the store and its credential are asked, and whatever they raise is an unread bucket
+                self._unread(warehouse, exc)
+            else:
+                self.recorded[warehouse] = {name: each for each, name in index.by_uuid.items()}
+
         try:
-            recorded = await run_in_threadpool(_recorded, root, self.settings)
-        except (OSError, ValueError, RuntimeError) as exc:
-            self._unread(warehouse, exc)
-            return
-        self.warehouses[warehouse] = _Warehouse(root=root, namespaces={name: each for each, name in recorded.by_uuid.items()})
-        # Resolved here, so that a lookup under a project's transaction opens no second one.
-        await self.resolver.warehouse_root(warehouse)
+            async with asyncio.timeout(self.reads_at_most), asyncio.TaskGroup() as reads:
+                for warehouse in warehouses:
+                    reads.create_task(_one(warehouse))
+        except TimeoutError:
+            for warehouse in set(warehouses) - self.recorded.keys() - self.unread:
+                self._unread(warehouse, TimeoutError("not read in the time a start has"))
+        for warehouse in self.recorded.keys() & warehouses:
+            # Resolved here, so that a lookup under a project's transaction opens no second one.
+            await self.resolver.warehouse_root(warehouse)
 
     async def project(self, project: str) -> None:
         """Mend every relation of the project's locks.
@@ -251,8 +286,8 @@ class _Repair(BaseModel):
         # With the locks free again: this reads everything beneath a place, and each link is judged on its own before it is written.
         unlinked: dict[str, set[str]] = {}
         for warehouse, place in judged.locked:
-            if (read := self.warehouses.get(warehouse)) is not None:
-                unlinked.setdefault(warehouse, set()).update(await self._unlinked(place, read.namespaces))
+            if warehouse in self.recorded:
+                unlinked.setdefault(warehouse, set()).update(await self._unlinked(place, self.recorded[warehouse]))
         for warehouse, objects in unlinked.items():
             await self._link(warehouse, sorted(objects))
 
@@ -299,8 +334,7 @@ class _Repair(BaseModel):
             for edge in wanted:
                 if row.state == "locked" and _key(edge) not in held and await _keeps_its_relations(session, edge.object):
                     await self._write(edge)
-            read = self.warehouses.get(row.warehouse)
-            if row.namespace is not None and read is not None and (standing := read.namespaces.get(row.namespace)) is not None:
+            if row.namespace is not None and (standing := self.recorded.get(row.warehouse, {}).get(row.namespace)) is not None:
                 [by_index] = locks.edges(row, namespaces=[standing])
                 accounted.add(_key(by_index))
                 lacking = row.state == "locked" and _key(by_index) not in held
@@ -319,13 +353,9 @@ class _Repair(BaseModel):
         """Report each unexplained edge, unless the namespace has the name of a place or a name that could not be read."""
         if not judged.unexplained:
             return
-        async with self.database.reading() as session:
-            # A lock may have been written past the doors where the project has no place, so these were not read yet.
-            others = [one for one in await warehouse_records.standing_warehouses(session) if one.project == project and one.id not in self.warehouses]
-        for one in others:
-            if one.id not in self.found.unread:
-                await self._read(one.id, one.root_uri)
-        names = {fga_ids.namespace_object(each): name for read in self.warehouses.values() for name, each in read.namespaces.items()}
+        # A lock may have been written past the doors where the project has no place, so these were not read yet.
+        await self._read([one.id for one in self.standing.values() if one.project == project and one.id not in self.recorded.keys() | self.unread])
+        names = {fga_ids.namespace_object(each): name for read in self.recorded.values() for name, each in read.items()}
         for edge in judged.unexplained:
             if (name := names.get(edge.object)) is not None and (edge.user, name) not in judged.placed:
                 self._alarm("relation_changed", edge, done="kept")
@@ -359,16 +389,18 @@ class _Repair(BaseModel):
         if not objects:
             return
         context = AuthzContext(client=self.client, settings=self.settings, token=None)
-        root = self.warehouses[warehouse].root
+        root = self.standing[warehouse].root_uri
+
+        def _linked(obj: str, container: str) -> None:
+            self._alarm("relation_changed", ClientTuple(user=container, relation="parent", object=obj), done="written")
+
         try:
-            answer = await rebuild_links(context, objects, resolver=self.resolver, database=self.database, for_a_lock_at=root)
-        except ServiceUnavailableError, ConcurrentModificationError:
-            raise
+            answer = await rebuild_links(context, objects, resolver=self.resolver, database=self.database, for_a_lock_at=root, linked=_linked)
         except (LanceNamespaceError, OSError, ValueError, RuntimeError) as exc:
+            if isinstance(exc, ServiceUnavailableError | ConcurrentModificationError) and not isinstance(exc, StoreCredentialUnavailableError):
+                raise
             self._unread(warehouse, exc)
             return
-        for obj, edges in answer.written.items():
-            self._alarm("relation_changed", ClientTuple(user=edges[0].split(" ")[0], relation="parent", object=obj), done="written")
         for obj, reason in answer.refused.items():
             log.error("lock_repair_link_not_written", extra={"object": obj, "reason": reason})
 
@@ -435,65 +467,80 @@ async def tick(ctx: Tick) -> LockRepairTick:
     forget_measured()
     async with app_wire(ctx.request, "database", Database).reading() as session:
         _measured.append(await locks.measure(session, older_than=lock_steps.STOPPED_AFTER))
-    if (repair := await _judge_every_project(ctx)) is None:
+    if (repair := await _judge(ctx, _Left())) is None:
         return LockRepairTick()
     if repair.failed:
         raise next(iter(repair.failed.values()))
     return repair.found
 
 
-async def _begin(ctx: Tick) -> _Repair | None:
-    if (client := await get_fga_client(ctx.request)) is None:
-        return None
-    database = app_wire(ctx.request, "database", Database)
-    return _Repair(client=client, database=database, resolver=Resolver(ctx.request, ctx.settings), settings=ctx.settings)
+async def _judge(ctx: Tick, left: _Left, *, turn: int = 0, reads_at_most: float | None = None) -> _Repair | None:
+    """Judge each part in `left` whose turn it is, or every part where none is listed yet, and take out what is done.
 
-
-async def _judge_every_project(ctx: Tick) -> _Repair | None:
-    """Judge every project once. `None` without authorization, where no lock refuses anything.
+    `None` without authorization, where no lock refuses anything.
 
     Raises:
         ServiceUnavailableError: OpenFGA or the database did not answer. What was mended before that stands.
     """
-    if (repair := await _begin(ctx)) is None:
+    if (client := await get_fga_client(ctx.request)) is None:
+        left.parts = {}
         return None
-    await repair.apart(repair.clones(), what="the clones")
-    await repair.read_warehouses()
-    async with repair.database.reading() as session:
-        projects = [one.id for one in await project_records.standing_projects(session)]
-        defined = {locks.lock_object(each) for each in (await session.exec(select(LabelDefinitionRow.id).where(col(LabelDefinitionRow.locked)))).all()}
-    for project in projects:
-        await repair.apart(repair.project(project), what=fga_ids.project_object(project))
-    # A lock that refuses and that the database does not know.
-    async for tup in fga_reads.every_tuple(repair.client, user=fga_ids.USER_WILDCARD, obj="lock:"):
-        if tup.object not in defined:
-            await repair.apart(repair.undefined(tup.object), what=tup.object)
+    repair = _Repair(
+        client=client,
+        database=app_wire(ctx.request, "database", Database),
+        resolver=Resolver(ctx.request, ctx.settings),
+        settings=ctx.settings,
+        threads=app_wire(ctx.request, "lock_reads", ThreadSet),
+        reads_at_most=reads_at_most,
+    )
+    if left.parts is None:
+        left.parts = dict.fromkeys(await repair.parts(), 0)
+    due = [what for what, failures in left.parts.items() if turn % 2 ** min(failures, _MOST_DOUBLINGS) == 0]
+    await repair.read_what_holds_places(due)
+    for what in due:
+        await repair.apart(what)
+        failure = repair.failed.get(what)
+        if failure is not None:
+            left.parts[what] += not isinstance(failure, ConcurrentModificationError)
+        elif what not in {fga_ids.project_object(repair.standing[one].project) for one in repair.unread}:
+            del left.parts[what]
     return repair
 
 
-async def before_serving(ctx: Tick) -> set[str]:
-    """Judge every project, and again for a while where one is busy: pods that start together judge the same ones.
+async def before_serving(ctx: Tick) -> Work:
+    """Judge what can be judged in the time a start has, and answer the work that judges the rest.
 
-    Answers the warehouses whose bucket did not answer, for `until_read`. The pod serves without them, since a bucket that is
-    away for good would otherwise keep every other one from being served.
-
-    What fails for a reason of its own, or is busy for too long, is logged and not waited for: no pod would start until
-    somebody had seen to it, and the timer's repairs go on failing. It counts nothing, since a pod that runs no timer would
-    report the count for as long as it lives.
+    The pod serves without the rest, whatever keeps it: a bucket that is away, a project that is busy or that fails, or an
+    estate too large for the time. Waiting for it would keep every pod from serving the others. It counts nothing, since a
+    pod that runs no timer would report the count for as long as it lives.
 
     Raises:
         ServiceUnavailableError: OpenFGA or the database did not answer, so no lock is known to stand.
     """
-    last_try = monotonic() + _BUSY_AT_MOST_SECONDS - _BUSY_RETRY_SECONDS
-    while (repair := await _judge_every_project(ctx)) is not None:
-        if not repair.busy:
-            return repair.found.unread
-        if monotonic() > last_try:
-            for what, failure in repair.busy.items():
-                log.error("lock_repair_part_failed", extra={"judged": what, "error": said(failure)})
-            return repair.found.unread
-        await asyncio.sleep(_BUSY_RETRY_SECONDS)
-    return set()
+    left = _Left()
+    first = asyncio.create_task(_judge(ctx, left, reads_at_most=_START_READS_SECONDS))
+    # It goes on past the time, in what the caller starts: what it is at would otherwise begin again.
+    await asyncio.wait({first}, timeout=_START_SECONDS)
+    if first.done():
+        first.result()
+    if left.parts != {}:
+        log.error("locks_left_by_the_start", extra={"left": "everything" if left.parts is None else list(left.parts)})
+    return partial(_until_judged, ctx, left, first)
+
+
+async def _until_judged(started: Tick, left: _Left, first: Awaitable[object]) -> None:
+    """Judge what the start left again and again, until nothing is left."""
+    if left.parts == {}:
+        return
+    for turn in count():
+        try:
+            await (_judge(Tick(started.app, started.settings), left, turn=turn) if turn else first)
+        except Exception as exc:  # noqa: BLE001 — a failure would end the process, and the next round asks again
+            log.warning("locks_left_not_judged", extra={"error": said(exc)})
+        if left.parts == {}:
+            log.warning("locks_left_by_the_start_judged")
+            return
+        await asyncio.sleep(_RETRY_SECONDS)
 
 
 async def report_sources_by_hand(database: Database, sources: Mapping[str, Collection[str]]) -> None:
@@ -504,38 +551,5 @@ async def report_sources_by_hand(database: Database, sources: Mapping[str, Colle
     Raises:
         ServiceUnavailableError: The database did not answer.
     """
-    async with database.reading() as session:
-        derived = select(BaseEntryRow.location).where(col(BaseEntryRow.role) == BaseRole.DERIVED_FROM)
-        clones = (await session.exec(select(GovernedObjectRow.object_uuid).where(col(GovernedObjectRow.claimed_path).in_(derived)))).all()
-    for table in sources.keys() - {fga_ids.table_object(str(clone)) for clone in clones}:
-        for source in sources[table]:
-            edge = ClientTuple(user=source, relation="source", object=table)
-            try:
-                stays = await source_edges.has_to_stay(database, edge)
-            except ConcurrentModificationError:
-                # One of the two is at a step, such as the clone's registration. The next caller judges it.
-                continue
-            if not stays:
-                lock_alarms.raise_alarm("relation_changed", edge, done="kept")
-
-
-async def until_read(app: FastAPI, settings: Settings, unread: set[str]) -> None:
-    """Judge the projects with a locked namespace in the `unread` warehouses, again and again until each bucket has answered."""
-    while unread:
-        await asyncio.sleep(_UNREAD_RETRY_SECONDS)
-        try:
-            unread = await _judge_what_was_unread(Tick(app, settings), unread)
-        except Exception as exc:  # noqa: BLE001 — a failure would end the process, and the next round asks again
-            log.warning("lock_repair_unread_not_judged", extra={"warehouses": sorted(unread), "error": said(exc)})
-
-
-async def _judge_what_was_unread(ctx: Tick, unread: set[str]) -> set[str]:
-    """Judge them once. Answers the warehouses that have to be judged again."""
-    if (repair := await _begin(ctx)) is None:
-        return set()
-    await repair.read_warehouses(only=unread)
-    async with repair.database.reading() as session:
-        projects = (await session.exec(select(LockPlaceRow.project).where(col(LockPlaceRow.warehouse).in_(unread)).distinct())).all()
-    for project in projects:
-        await repair.apart(repair.project(project), what=fga_ids.project_object(project))
-    return unread if repair.busy else repair.found.unread
+    for edge in await source_edges.on_no_clone(database, sources):
+        lock_alarms.raise_alarm("relation_changed", edge, done="kept")

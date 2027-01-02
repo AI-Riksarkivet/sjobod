@@ -181,7 +181,7 @@ async def _accounted(resolver: Resolver, places: list[tuple[LockPlaceRow, list[s
 async def delete_unplaced(
     database: Database, client: OpenFgaClient, edges: list[ClientTuple], /, *, resolver: Resolver, actor: str, origin: TupleOrigin
 ) -> list[ClientTuple]:
-    """Delete each `lock` edge while no lock of its project can be placed, and return the ones that were there.
+    """Delete each `lock` edge while no lock of its project can be placed, raise its alarm, and return the ones that were there.
 
     A lock the database does not know belongs to no project, and no row can place it.
 
@@ -202,7 +202,11 @@ async def delete_unplaced(
             places = await _places(session, edge.user)
             if not {row.id for row, _ in places} <= known.keys() or await _accounted(resolver, places, edge.object):
                 raise ConcurrentModificationError(f"{edge.user} was placed meanwhile; read its relation to {edge.object} again")
-            deleted += await fga_writes.delete_tuples(client, [edge], actor=actor, origin=origin)  # noqa: TID251
+            gone = await fga_writes.delete_tuples(client, [edge], actor=actor, origin=origin)  # noqa: TID251
+            for each in gone:
+                # Here for the reason `settle_holder` gives, but a repeat would find nothing and tell of nothing.
+                lock_alarms.raise_alarm("relation_changed", each, done="deleted at the tuple door")
+            deleted += gone
     return deleted
 
 

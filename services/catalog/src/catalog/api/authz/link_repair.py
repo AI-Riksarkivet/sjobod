@@ -10,7 +10,7 @@ why no request that moves or ends the object gets past that ("Why a link repair 
 """
 
 import uuid as uuids
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator, Callable, Sequence
 from contextlib import asynccontextmanager
 from functools import partial
 from typing import Final
@@ -61,6 +61,7 @@ class _LinkRepair(BaseModel):
     answer: LinkRebuildResponse = Field(default_factory=LinkRebuildResponse)
     #: The root a lock's repair asks for. It reads no other, so that no other bucket stops it.
     for_a_lock_at: str | None = None
+    linked: Callable[[str, str], None]
 
     @asynccontextmanager
     async def judging(self, obj: str) -> AsyncGenerator[None]:
@@ -153,13 +154,23 @@ class _LinkRepair(BaseModel):
         written = await fga_writes.restore_link(self.client, obj=obj, parent=container, actor=actor, origin="link_repair")  # noqa: TID251
         if not written:
             raise _RefusedError(f"its link to {container} stands")
+        self.linked(obj, container)
         self.answer.written[obj] = [f"{edge.user} {edge.relation} {edge.object}" for edge in written]
 
 
 async def rebuild_links(
-    context: AuthzContext, objects: Sequence[str], *, resolver: Resolver, database: Database, for_a_lock_at: str | None = None
+    context: AuthzContext,
+    objects: Sequence[str],
+    *,
+    resolver: Resolver,
+    database: Database,
+    for_a_lock_at: str | None = None,
+    linked: Callable[[str, str], None] = lambda _obj, _container: None,
 ) -> LinkRebuildResponse:
     """Write the missing tuples of the link between each of `objects` and its container, and say why the others are left.
+
+    `linked` is called with an object and its container as soon as OpenFGA holds the link, which stays where something
+    fails after that.
 
     Raises:
         ServiceUnavailableError: OpenFGA is on but not connected, or it or the catalog's database did not answer. The links
@@ -167,7 +178,7 @@ async def rebuild_links(
     """
     if (client := wired(context.settings, context.client)) is None:
         return LinkRebuildResponse(refused=dict.fromkeys(objects, "authorization is off in the catalog"))
-    repair = _LinkRepair(client=client, context=context, resolver=resolver, database=database, for_a_lock_at=for_a_lock_at)
+    repair = _LinkRepair(client=client, context=context, resolver=resolver, database=database, for_a_lock_at=for_a_lock_at, linked=linked)
     asked = list(dict.fromkeys(objects))
     minted = [obj for obj in asked if obj.startswith(("table:", "namespace:")) and grant_reconcile.minted_uuid(obj) is not None]
     repair.answer.refused = {obj: "it is not a table or namespace by a uuid as the catalog spells it" for obj in asked if obj not in minted}

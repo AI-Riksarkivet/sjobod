@@ -573,16 +573,13 @@ async def delete_access_tuple(
     if body.relation == "source" and await source_edges.has_to_stay(database, granted.tuple):
         _refuse_a_lock(body, token)
     name = await _name_to_announce(settings, body.object, held.object, database=database)
-    alarming = body.relation in _DELETED_WITHOUT_A_RECORD and await fga_writes.is_stored(client, granted.tuple)
     store: fga_writes.TupleStore = fga_writes.delete_tuples  # noqa: TID251
     if body.relation == "lock":
         store = partial(lock_steps.delete_unplaced, database, resolver=resolver)
     elif body.relation == "source":
-        store = partial(source_edges.delete_unaccounted, database)
-    deleted = await _change_tuple(granted, announcer, token, change=_DELETE, name=name, store=store)
-    if alarming:
-        lock_alarms.raise_alarm("relation_changed", granted.tuple, done="deleted at the tuple door")
-    return deleted
+        alarm = partial(lock_alarms.raise_alarm, "relation_changed", done="deleted at the tuple door")
+        store = partial(source_edges.delete_unaccounted, database, alarm=alarm)
+    return await _change_tuple(granted, announcer, token, change=_DELETE, name=name, store=store)
 
 
 @management_router.get("/model")

@@ -1284,11 +1284,13 @@ What git declares raises neither of the two critical alerts. The others can spea
 
 **After a restore of the catalog's database or of OpenFGA's, restart every pod of the catalog**, the rows pods too. A starting
 pod compares the locks before it serves, and does not serve while OpenFGA or the catalog's database does not answer. It does
-serve without a project that cannot be compared for a reason of its own or whose locks another change holds for more than about a
-minute, and without a bucket that it could not read in a few tries. It reads that bucket again every 30 seconds, and until the
-bucket answers a lock that OpenFGA lost on a namespace there lets everybody in who holds a grant. So look that
-`LockBucketUnread` and `LockRepairFailing` are quiet, and that no starting pod logged `lock_repair_bucket_unread` or
-`lock_repair_part_failed`, before anybody is let in. A pod that ran through the restore goes on serving what was restored until
+serve after 120 seconds at the latest, without what it could not compare by then: a bucket that it could not read, a project that
+another change held or that fails for a reason of its own, or the rest of a large estate. It then logs `locks_left_by_the_start`,
+whose `left` names each project, `the clones`, or `everything`. Until those are compared, a lock that OpenFGA lost there lets
+everybody in who holds a grant. The pod compares them again every 30 seconds, and one that fails for a reason of its own after
+1, 2 and then every 4 minutes, so the lock refuses again that soon after the cause is gone. It logs
+`locks_left_by_the_start_judged` once nothing is left. So look that each starting pod which logged the first has logged the
+second, before anybody is let in. A pod that ran through the restore goes on serving what was restored until
 the next five-minute run. The [restore procedure](runbooks/RUNBOOK-restore.md) does this by closing the window, which rolls every pod. `LockChangedOutsideItsDoors` then fires for each difference between the two.
 
 **An older database brings clearances back.** Its record is taken as true, so a clearance that was removed after the restore point

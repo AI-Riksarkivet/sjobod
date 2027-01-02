@@ -258,9 +258,10 @@ async def _build(app: FastAPI, settings: Settings, *, stack: AsyncExitStack, loo
     app.state.health = HealthWatch([*dependencies, *rows_dependency(rows)])
     app.state.health.watch(loops)
     lock_repair.create_series()
+    app.state.lock_reads = ThreadSet("locks")
+    stack.push_async_callback(run_in_threadpool, app.state.lock_reads.close)
     # Before the pod serves: a restored OpenFGA may lack a lock that the database has.
-    unread = await lock_repair.before_serving(Tick(app, settings))
-    loops.start("locks-of-unread-buckets", partial(lock_repair.until_read, app, settings, unread))
+    loops.start("locks-left-by-the-start", await lock_repair.before_serving(Tick(app, settings)))
     if settings.background_work:
         # Last, because a tick uses everything on `app.state`.
         _start_the_background_work(app, settings, bus, loops=loops)
