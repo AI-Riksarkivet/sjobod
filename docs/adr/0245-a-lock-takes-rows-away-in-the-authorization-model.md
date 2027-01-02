@@ -99,6 +99,17 @@ on the table's row. Until the table has its new name, no lock can be lifted from
 at once but is finished after the move; while a lock is being placed or lifted there, no move begins. So a request that stops
 in the middle of a move can keep such a lock in place for 15 minutes, until the catalog finishes the move.
 
+**A table takes no rows while it moves to another namespace.** It is under the destination's locks before the move is final, and a
+move that is undone takes it back out from under them, with every row written meanwhile. So until the move is settled every commit
+and every new branch answers 409 (code 14), and so does a request for a credential that writes; an unasked-for one is left out of
+the answer. Reading goes on. A commit that was authorized before the move began lands only if it was also last checked before. A
+write credential given before the move works until its end, but what it writes still needs a commit. A rename within the namespace
+changes no lock and refuses nothing.
+
+Not closed: a clone follows its source into the destination's locks and back out of them, and takes rows meanwhile. A row that a
+cleared caller writes into a clone under no other lock, while its source moves into a locked namespace, can be read by the
+clone's readers once that move is undone. Closing it takes a look at the rows of a clone's sources at each commit to the clone.
+
 No rename leaves its warehouse, and a warehouse belongs to one project, so a lock never meets a table of another project by a
 move. A table gets there by a copy, which takes a clearance to read it and is under the locks of the place it is written to
 alone; by a deregister, which only the manager of each lock on it may do, and a register; or as a shallow clone, which stays
@@ -132,7 +143,10 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
     it, and `labels/describe` names that project. Who deletes the lock's project must
     hold the right to release it, and the delete takes it off the clone before it deletes the lock.
   - **The locks on the ended source stay on its files.** An end that may leave the files writes each lock that held on the table, its
-    own and those above it, as a place at its location and at each of its data directories, in the transaction that deletes its row.
+    own, those above it and those of every table it reads at any distance, as a place at its location and at each of its data
+    directories, in the transaction that deletes its row. The rows written into a clone lie in its own files, and another table may
+    later be registered where its source was. So a lock lifted from the source after the clone has ended still lies on the clone's
+    files until it is lifted there, which can only refuse too much.
     No place is written where the files are known to be gone: a create that is undone, and the end of a table whose files were
     purged. A registration that is undone before its dataset was admitted writes none either. What covered the files before it
     still lies there, and whoever may register could otherwise lock files for good by failing.
@@ -161,7 +175,8 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
     registration: a credential given before, for an earlier table on the same files, works until its end.
   - **A clone whose source has ended is registered by nobody** until the source is registered again, because the catalog asks for
     the right to read each source and the ended one has none to ask about. The source then has its locks back, and the clone
-    follows them.
+    follows them. Where a lock held on the clone when it ended, its files have it too, and registering them asks
+    `can_register_at_place` besides, whatever is registered where the source was.
   - A registration writes the clone's `source` edges in the transaction that writes its row, before anybody holds anything on the
     table, and again in the one that writes its base record, since a source can end between the two. So a lacking edge is one that
     somebody took away, and the repair that writes it raises `relation_changed`.

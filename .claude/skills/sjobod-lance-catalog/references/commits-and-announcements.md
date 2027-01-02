@@ -257,10 +257,11 @@ owing `register`, through `table_claims.claim`'s `then`), before its native regi
 the tick reads.
 
 The door then admits the dataset, files its announcements and records the admission on the row
-(`registering.record_the_admission`, `{"admitted": true}` in `owed_detail`); the catalog's timer completes a stopped
+(`registering.record_the_admission`, `{"admitted": true}` beside the `reads` in `owed_detail`); the catalog's timer completes a stopped
 register only once its row records it admitted and its name resolves to the location, and otherwise detaches it,
 releases a clone's tags, revokes its grants and ends the row, keeping the base record as a deregister does
-(`catalog.api.name_steps`), so a dataset nobody admitted is never governed, and takes no commit (`table-rows.md`).
+(`catalog.api.name_steps`), so a dataset nobody admitted is never governed, and takes no commit. Nor does a table that moves to another namespace
+(`table-rows.md`).
 While a table's row owes a `create`,
 `register` or `rename`, the relay leaves the filings that judge its name (`announcing._resolves`): the timer decides
 first.

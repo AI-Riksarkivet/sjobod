@@ -12,7 +12,7 @@ Every function runs in its caller's transaction.
 import uuid
 from collections.abc import Collection, Sequence
 from datetime import datetime, timedelta
-from typing import Final, Literal
+from typing import Final, Literal, cast
 
 from lance_namespace import ConcurrentModificationError, PermissionDeniedError, TableNotFoundError
 from openfga_sdk.client.models import ClientTuple
@@ -21,6 +21,7 @@ from sqlalchemy import ColumnElement, func
 from sqlalchemy.dialects.postgresql import insert
 from sqlmodel import and_, col, or_, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
+from sqlmodel.sql.expression import Select
 
 from catalog.core.not_found import WarehouseNotFoundError
 from catalog.core.rows import HolderRole, LabelDefinitionRow, LockHolderRow, LockPlaceRow, PlaceState
@@ -56,6 +57,7 @@ __all__ = [
     "hold_project",
     "holder_tuple",
     "holders",
+    "holding_on",
     "is_named",
     "keep_owed",
     "let_go",
@@ -459,6 +461,15 @@ def above_the_table() -> ColumnElement[bool]:
     name = func.coalesce(col(GovernedObjectRow.name), col(GovernedObjectRow.dropped_as))
     in_its_warehouse = col(LockPlaceRow.warehouse) == func.split_part(name, CATALOG_DELIMITER, 1)
     return and_(in_its_warehouse, func.starts_with(name, col(LockPlaceRow.namespace).concat(CATALOG_DELIMITER)))
+
+
+def holding_on(tables: ColumnElement[bool]) -> Select[uuid.UUID, str]:
+    """Each lock, once with its project, that lies on or above a table whose row `tables` picks. One being lifted is left out."""
+    lies = or_(col(LockPlaceRow.table_uuid) == col(GovernedObjectRow.object_uuid), above_the_table())
+    held = select(LockPlaceRow.definition, LockPlaceRow.project).join(GovernedObjectRow, lies)
+    lying = held.where(col(GovernedObjectRow.kind) == "table", tables, col(LockPlaceRow.state) != "unlocking").distinct()
+    # Only a place on files can outlast its lock.
+    return cast("Select[uuid.UUID, str]", lying)
 
 
 async def _lift_all(session: AsyncSession, *where: ColumnElement[bool], by: str) -> list[uuid.UUID]:

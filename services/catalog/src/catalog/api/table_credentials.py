@@ -31,6 +31,7 @@ from catalog.core.vending import (
     vend_or_refuse,
 )
 from catalog.services import locks
+from catalog.services.table_claims import ResolvedTable
 from lakehouse.governed import fga_ids
 from lakehouse.governed.asker import PresentedPermit
 from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
@@ -64,6 +65,7 @@ async def vend_on_spec_door(
     vendor: CredentialVendor,
     judge: BaseJudge,
     asked: bool,
+    resolved: ResolvedTable | None = None,
 ) -> dict[str, str] | None:
     """Issue the strongest storage credential the caller's permissions on the table allow, and audit it.
 
@@ -77,6 +79,8 @@ async def vend_on_spec_door(
     The store knows nothing of a permit, and a credential it gave cannot be taken back. So one given under a permit only
     reads, lasts the shortest time a store gives one for, and is withheld where it would outlive the permit and where the
     permit ended while the table was opened.
+
+    `resolved` is the table as the door resolved it, or `None` where the door has just made it, so that it cannot be moving.
 
     Raises:
         PermissionDeniedError: The caller asked, and may not read the table's data, or its permit ended or ends too soon.
@@ -93,6 +97,8 @@ async def vend_on_spec_door(
             if asked:
                 await _require_rows(context, resolver, segments=segments, obj=resource)
             return None
+        if tier == "write" and resolved is not None:
+            resolved.require_staying()
         lock = await naming_locks(resolver, segments=segments, table_uuid=table_uuid) if resolver.answered(VEND_UPKEEP_RELATION, resource) else None
         mint = partial(_mint, location, tier=tier, bases=bases, vendor=vendor, session_name=role_session_name(subject))
         if permit is None:

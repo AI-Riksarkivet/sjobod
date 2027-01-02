@@ -108,6 +108,19 @@ class ResolvedTable(BaseModel):
         if self.claim is not None and not self.claim.admitted:
             raise _unfinished(fga_ids.canonical_object_id(self.segments), "register")
 
+    def require_staying(self) -> None:
+        """Refuse to write to a table that is moving to another namespace, or to give a credential that could.
+
+        The move may be undone, which takes out from under the destination's locks the rows written under them. The row as it was
+        read is enough: the mark of a move changes its revision and an undo does not change it back, so a request that read the
+        row before the move is refused by `DoorTable.require_held` if it was authorized after.
+
+        Raises:
+            TableChangedError: The move is not settled.
+        """
+        if self.claim is not None and self.claim.moving:
+            raise _unfinished(fga_ids.canonical_object_id(self.segments), "rename")
+
 
 def resolve(ns: LanceNamespace, database: Database, segments: list[str]) -> ResolvedTable:
     """Resolve a table's name to its location and the row that holds it. Blocking.
@@ -594,9 +607,10 @@ class DoorTable:
 
         Raises:
             UnidentifiedTableError: No row holds the table's location.
-            TableChangedError: The table ended while the request was served.
+            TableChangedError: The table ended while the request was served, or is moving to another namespace.
             ServiceUnavailableError: The database or the store did not answer.
         """
+        self._resolved.require_staying()
         if self._declaration is not None and self._declaration.inputs:
             output = provenance.SeenTable(
                 uuid=UUID(self._resolved.require_uuid()), name=fga_ids.canonical_object_id(self._resolved.segments), location=self.location

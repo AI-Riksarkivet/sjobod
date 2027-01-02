@@ -742,7 +742,7 @@ _REGISTERED_AGAIN = ("/v1/table/lance_catalog$open$t/register", {"json": {"locat
             "alice",
             "/v1/table/lance_catalog$open$t/create?mode=overwrite",
             _ARROW,
-            (200, None),
+            (409, ErrorCode.CONCURRENT_MODIFICATION.value),
             _a_rename_left_it_half_moved,
             _nothing,
             id="an-overwrite-of-a-table-a-rename-left-half-moved",

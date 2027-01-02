@@ -87,26 +87,23 @@ async def hand_on(session: AsyncSession, table_uuid: str, *, owed: ColumnElement
         ConcurrentModificationError: Another request held a place, or the row of the table or a clone, past the wait.
     """
     table = uuid.UUID(table_uuid)
-    above = locks.above_the_table()
     ending = and_(col(GovernedObjectRow.object_uuid) == table, col(GovernedObjectRow.kind) == "table")
-    lying = (
-        select(LockPlaceRow.definition, LockPlaceRow.project)
-        .join(GovernedObjectRow, or_(col(LockPlaceRow.table_uuid) == col(GovernedObjectRow.object_uuid), above))
-        .where(ending, col(GovernedObjectRow.released_at).is_(None), col(LockPlaceRow.state) != "unlocking")
-    )
+    lying = locks.holding_on(and_(ending, col(GovernedObjectRow.released_at).is_(None)))
     async with waiting_at_most(session, what=_THE_CLONES):
+        involved = [table]
         if (await session.exec(lying)).first() is not None:
-            # Those on the clones and the files too, which an insert would lock on its own, out of order.
-            involved = [table, *await source_edges.recorded_readers(session, table_uuid)]
-            on_its_files = col(LockPlaceRow.location).in_(locked_locations.files_of(table_uuid))
-            places = (
-                select(LockPlaceRow.id)
-                .join(GovernedObjectRow, ending)
-                .where(or_(col(LockPlaceRow.table_uuid).in_(involved), above, on_its_files))
-                .order_by(col(LockPlaceRow.id))
-                .with_for_update(of=LockPlaceRow)
-            )
-            await session.exec(places)
+            involved += await source_edges.recorded_readers(session, table_uuid)
+        # Those on the clones and the files too, which an insert would lock on its own, out of order. Those on the files also
+        # where no lock lies here: `locked_locations.remember` writes the locks of the tables this one reads there.
+        on_its_files = col(LockPlaceRow.location).in_(locked_locations.files_of(table_uuid))
+        places = (
+            select(LockPlaceRow.id)
+            .join(GovernedObjectRow, ending)
+            .where(or_(col(LockPlaceRow.table_uuid).in_(involved), locks.above_the_table(), on_its_files))
+            .order_by(col(LockPlaceRow.id))
+            .with_for_update(of=LockPlaceRow)
+        )
+        await session.exec(places)
         # Against a registration that holds the row for a clone.
         row = select(GovernedObjectRow.object_uuid).where(ending, true() if owed is None else owed)
         if (await session.exec(row.with_for_update())).first() is None:

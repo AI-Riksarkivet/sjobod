@@ -57,6 +57,7 @@ __all__ = [
     "on_no_clone",
     "projects_with_a_lock",
     "recorded_readers",
+    "recorded_sources",
     "stand",
     "tables_out_of_reach",
 ]
@@ -247,6 +248,15 @@ async def name_what_it_reads(session: AsyncSession, table_uuid: str, *, reads: C
         await hold_standing(session, uuid.UUID(source))
     registering = (col(GovernedObjectRow.object_uuid) == uuid.UUID(table_uuid), col(GovernedObjectRow.owed_step) == "register")
     await session.exec(update(GovernedObjectRow).where(*registering).values(owed_detail={READS: sorted(reads)}))
+
+
+async def recorded_sources(session: AsyncSession, table_uuid: str) -> list[uuid.UUID]:
+    """Every table whose files the table reads, at any distance, by the records and by what its registration named."""
+    of_the_table = col(GovernedObjectRow.object_uuid) == uuid.UUID(table_uuid)
+    detail = (await session.exec(select(GovernedObjectRow.owed_detail).where(of_the_table))).first() or {}
+    clones = await _clones(session, arriving=table_uuid, reads=detail.get(READS, ()))
+    table = fga_ids.table_object(table_uuid)
+    return [uuid.UUID(source.partition(":")[2]) for source in _reached([table], clones.recorded) - {table}]
 
 
 async def recorded_readers(session: AsyncSession, table_uuid: str) -> list[uuid.UUID]:

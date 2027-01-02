@@ -2751,8 +2751,9 @@ export interface paths {
          *
          *     Refused with 404 when the branch does not exist, and when the table does not or the caller cannot see it (403 where
          *     the caller sees nothing above it); with 409 when the table was replaced while the call ran, when it refers
-         *     to a storage location the catalog has not approved for it, and for the `maintain` tier when its maintenance policy
-         *     keeps the whole history (code 19); and with 503 when the store does not issue the credential.
+         *     to a storage location the catalog has not approved for it, for the `write` tier while the table moves to another
+         *     namespace (code 14), and for the `maintain` tier when its maintenance policy keeps the whole history (code 19); and
+         *     with 503 when the store does not issue the credential.
          */
         post: operations["VendCredentials"];
         delete?: never;
@@ -5057,7 +5058,8 @@ export interface paths {
          *     `can_accept_moved_table` on the destination, which in a namespace with managed access take the right to grant.
          *
          *     A lock on the table goes with it. Where a lock on a namespace holds for the table now and would no longer, a move also
-         *     requires `can_move`, which takes the right to manage every lock on a namespace above the table.
+         *     requires `can_move`, which takes the right to manage every lock on a namespace above the table. Until a move has finished
+         *     or is undone, the table can be read, and a write to it is refused with 409 (code 14).
          *
          *     Send an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with
          *     the first response. The key is refused with 400 for any other request, another destination included.
@@ -5342,10 +5344,10 @@ export interface paths {
          *     run and inputs it must name, the table's data contract, and the files it adds. A refused commit leaves the table at
          *     its version and the staged manifest where it is.
          *
-         *     Refused with 409 when another writer has taken the version. A branch the table does not have is answered 404 (code
-         *     22); create one with `POST /v1/table/{id}/branches/create`. A commit that writes more primary keys, or moves more
-         *     rows, than the catalog can judge in a third of its pod's memory is refused with 400, whose problem body gives the most
-         *     that fit as `rows_that_fit`.
+         *     Refused with 409 when another writer has taken the version, and while the table moves to another namespace. A branch the
+         *     table does not have is answered 404 (code 22); create one with `POST /v1/table/{id}/branches/create`. A commit that
+         *     writes more primary keys, or moves more rows, than the catalog can judge in a third of its pod's memory is refused with
+         *     400, whose problem body gives the most that fit as `rows_that_fit`.
          */
         post: operations["CreateTableVersion"];
         delete?: never;

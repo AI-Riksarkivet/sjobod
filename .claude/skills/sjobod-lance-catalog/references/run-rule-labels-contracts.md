@@ -188,8 +188,11 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
   being registered is found by the `reads` that its row's step carries (`source_edges.name_what_it_reads`), since it has no record
   yet. `locks.place` holds the table's row, so that no place is written on a table after its locks were handed on.
 - **The locks of a table that ends stay on its files** (`catalog.services.locked_locations`). `remember` writes a place with a `location`, a
-  path as `claimed_path` spells it and no edge, for every lock on the table or above it that is not being lifted: at its location and at
-  each data directory. `ended_sources.end_table_row` calls it after `hand_on`, where its caller says `files_stay`: false for a `create`
+  path as `claimed_path` spells it and no edge, for every lock that holds on the table and is not being lifted: at its location and at
+  each data directory. Those are the locks on or above the table and on or above each table it reads, along the whole chain
+  (`source_edges.recorded_sources`; `locks.holding_on` is the one query for the locks on or above a set of tables, which `hand_on`
+  asks too). The chain follows the base record and, until a registration is settled, the `reads` in `owed_detail`, so
+  `table_rows.record` adds to that detail and never replaces it. `ended_sources.end_table_row` calls it after `hand_on`, where its caller says `files_stay`: false for a `create`
   that is undone, a destroyed table whose location is empty, and a table whose files the purge deleted.
   A registration undone before its row recorded `ADMITTED` keeps none: what covered the files still lies there.
   `remember_directories` does it for directories a table gives back, whose places its caller holds (`hold_within`).

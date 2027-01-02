@@ -11,7 +11,7 @@ from collections.abc import Collection
 from typing import Any, Final
 
 from lance_namespace import ConcurrentModificationError, InvalidInputError, PermissionDeniedError
-from sqlalchemy import CompoundSelect, Subquery, and_, delete, func, literal, or_, union_all
+from sqlalchemy import CompoundSelect, Subquery, and_, delete, func, literal, or_, true, union_all
 from sqlalchemy import select as core_select
 from sqlalchemy.dialects.postgresql import insert
 from sqlmodel import col, select
@@ -20,7 +20,7 @@ from sqlmodel.sql.expression import SelectOfScalar
 
 from catalog.core.identifiers import warehouse_of
 from catalog.core.rows import LockPlaceRow
-from catalog.services import locks, warehouses
+from catalog.services import locks, source_edges, warehouses
 from catalog.services.row_locks import waiting_at_most
 from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.records.governed_objects import GovernedObjectRow
@@ -41,7 +41,9 @@ class LocationLockedError(ConcurrentModificationError):
 
 
 async def remember(session: AsyncSession, table_uuid: str) -> None:
-    """Keep each lock that holds on the table, its own or one above it, on the files it leaves. A lock being lifted is not kept.
+    """Keep each lock that holds on the table on the files it leaves: its own, those above it, and those of every table it reads.
+
+    A lock being lifted is not kept.
 
     For `ended_sources` alone, which holds the places and the table's row.
     """
@@ -68,30 +70,33 @@ def _directories_of(table_uuid: str) -> SelectOfScalar[str]:
 
 
 async def _keep(session: AsyncSession, table_uuid: str, *, left: Subquery) -> None:
-    """Write each lock on or above the table at every path in `left`. One that is being lifted from there stays instead.
+    """Write each lock that holds on the table at every path in `left`. One that is being lifted from there stays instead.
+
+    The locks of the tables it reads are among them: rows written into a clone lie in its own files. A released one has handed its
+    locks on to its clones already, and its name says nothing any more.
 
     A table whose registration was never admitted leaves none. What covered the files before it still lies there, and it took no
     rows that would need more.
     """
-    names = (col(GovernedObjectRow.name), col(GovernedObjectRow.dropped_as))
+    table = col(GovernedObjectRow.object_uuid) == uuid.UUID(table_uuid)
+    read = col(GovernedObjectRow.object_uuid).in_(await source_edges.recorded_sources(session, table_uuid))
+    lying = locks.holding_on(or_(table, and_(read, col(GovernedObjectRow.released_at).is_(None)))).subquery()
+    name = func.coalesce(col(GovernedObjectRow.name), col(GovernedObjectRow.dropped_as))
     admitted = or_(col(GovernedObjectRow.owed_step).is_distinct_from("register"), col(GovernedObjectRow.owed_detail).contains({ADMITTED: True}))
-    covers = or_(col(LockPlaceRow.table_uuid) == col(GovernedObjectRow.object_uuid), locks.above_the_table())
-    ending = and_(col(GovernedObjectRow.object_uuid) == uuid.UUID(table_uuid), col(GovernedObjectRow.kind) == "table", admitted)
     places = (
         core_select(
             func.gen_random_uuid(),
-            col(LockPlaceRow.definition),
-            col(LockPlaceRow.project),
-            func.split_part(func.coalesce(*names), CATALOG_DELIMITER, 1),
+            lying.c.definition,
+            lying.c.project,
+            func.split_part(name, CATALOG_DELIMITER, 1),
             left.c.path,
             literal("locked"),
             literal(locks.THE_CLOCK),
         )
-        .join(GovernedObjectRow, covers)
+        .select_from(GovernedObjectRow)
+        .join(lying, true())
         .join(left, left.c.path.is_not(None))
-        .where(ending, col(LockPlaceRow.state) != "unlocking")
-        # A lock lies on the table and above it, and the insert may reach no row twice.
-        .group_by(col(LockPlaceRow.definition), col(LockPlaceRow.project), *names, left.c.path)
+        .where(table, col(GovernedObjectRow.kind) == "table", admitted)
     )
     keeping = insert(LockPlaceRow).from_select(["id", "definition", "project", "warehouse", "location", "state", "changed_by"], places)
     again = {"state": "locked", "changed_by": locks.THE_CLOCK, "changed_at": func.clock_timestamp()}

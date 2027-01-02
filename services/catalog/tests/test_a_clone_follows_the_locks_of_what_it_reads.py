@@ -14,7 +14,7 @@ from functools import partial
 from types import ModuleType
 from typing import Any
 from unittest.mock import AsyncMock, Mock
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import boto3
 import lance
@@ -29,13 +29,14 @@ from sqlalchemy import text
 
 from catalog.api import events_relay, lock_repair, lock_steps, owed_steps
 from catalog.api.authz import object_grants
-from catalog.api.dependencies import app_wire
+from catalog.api.dependencies import app_wire, get_vendor
 from catalog.api.ticks import Tick
-from catalog.api.v1.endpoints import projects
+from catalog.api.v1.endpoints import projects, tables
+from catalog.core import manifest_bytes
 from catalog.core.config import get_settings
 from catalog.services import clone_endings, ended_sources, locks, object_endings, row_locks, source_edges, table_claims, table_rows
 from catalog.services.request_lease import LEASE
-from catalog.services.tables import registering, retirement
+from catalog.services.tables import registering, rename, retirement
 from lakehouse.arrow_ipc import encode_arrow_stream
 from lakehouse.database import Database
 from lakehouse.records import base_registry
@@ -47,6 +48,7 @@ from tests.control_emitter_double import ControlEmitterDouble
 from tests.exported_points import Exported
 from tests.governed_catalog import GovernedCatalog
 from tests.postgres_server import PostgresDatabase
+from tests.vendor_double import RecordingVendor
 
 
 PROJECT = "project:acme"
@@ -103,10 +105,31 @@ class _Lab:
         if base is not None:
             copied.add_bases([base])
 
-    def write(self, name: str) -> None:
+    def write(self, name: str, *, at: str = LAB) -> None:
         """Write a table that reads no other at the location `name`, and register it there."""
+        self._at[name] = at
         self.files(name)
         self.register(name)
+
+    def insert(self, table: str, value: int, *, mode: str = "append") -> Any:  # noqa: ANN401 — an httpx Response
+        """Let `root` write one row."""
+        row = encode_arrow_stream(pa.table({"id": pa.array([value], pa.int64())}))
+        arrow = self.catalog.bearer("root") | {"Content-Type": "application/vnd.apache.arrow.stream"}
+        return self.catalog.client.post(f"/v1/table/{table}/insert?mode={mode}", content=row, headers=arrow)
+
+    def staged_append(self, name: str, value: int) -> dict[str, Any]:
+        """Stage a commit of one row at the location `name` as a stock client does, and answer what it then sends to have it made."""
+        target = f"{self.home.root_uri}/{name}"
+        stands = lance.dataset(target, storage_options=self._store)
+        rows = pa.table({"id": pa.array([value], pa.int64())})
+        append = lance.LanceOperation.Append(lance.fragment.write_fragments(rows, stands, mode="append", storage_options=self._store))
+        detached = lance.LanceDataset.commit(target, append, read_version=stands.version, detached=True, storage_options=self._store).version
+        versions, following = f"{name}/_versions", stands.version + 1
+        bucket = self._s3().Bucket(self.home.bucket)
+        manifest = bucket.Object(f"{versions}/d{detached}.manifest").get()["Body"].read()
+        staged = f"{versions}/{(1 << 64) - 1 - following}.manifest-{uuid4()}"
+        bucket.put_object(Key=staged, Body=manifest_bytes.with_manifest_version(manifest, following))
+        return {"version": following, "manifest_path": staged}
 
     def files(self, location: str, *, bases: list[lance.DatasetBasePath] | None = None) -> None:
         """Write a table's files at `location`, and register nothing."""
@@ -621,6 +644,7 @@ def test_a_change_beside_the_end_of_a_source_leaves_no_clone_open(  # noqa: PLR0
     lab.deregister("both")
     lab.clone("orders", "both")
     assert {("both", "orders"), ("both", "bills")} <= lab.edges()
+    assert _lifts(f"{LAB}$both")(lab).status_code == 200, "its files kept the lock above `bills` when it ended"
     for table in lies:
         assert _places(table)(lab).status_code == 200
     assert lab.send("maud", "DELETE", f"{LOCKS}/locks/pii/places", {"kind": "namespace", "id": RAW}).status_code == 200
@@ -1237,9 +1261,7 @@ def test_a_table_whose_registration_is_unfinished_takes_neither_rows_nor_a_lock(
     assert lab.send("maud", "PUT", f"{LOCKS}/locks/pii/holders", {"role": "cleared", "principal": "dex~root"}).status_code == 200
     _killed_after(registering, "require_registered_where_claimed", partial(_registered, lab, "open", table=f"{LAB}$open"))
 
-    arrow = lab.catalog.bearer("root") | {"Content-Type": "application/vnd.apache.arrow.stream"}
-    secret = encode_arrow_stream(pa.table({"id": pa.array([4711], pa.int64())}))
-    written = lab.catalog.client.post(f"/v1/table/{LAB}$open/insert", content=secret, headers=arrow)
+    written = lab.insert(f"{LAB}$open", 4711)
     placed = lab.place("open")
     figures = lab.catalog.ok("/management/v1/tables/figures", "root", json={"tables": [f"{LAB}$open"]})["tables"]
 
@@ -1250,6 +1272,131 @@ def test_a_table_whose_registration_is_unfinished_takes_neither_rows_nor_a_lock(
         assert (refused.status_code, refused.json().get("code")) == (409, 14), refused.text
         assert refused.json()["detail"].startswith(f"the register of table {LAB}$open is unfinished")
     assert figures == [{"name": f"{LAB}$open", "state": "not_found"}]
+
+
+@pytest.mark.parametrize("stops", ["refused", "as-it-is-undone", "before-its-name-moves"])
+def test_a_table_takes_no_rows_while_it_moves_to_another_namespace(
+    lab: _Lab,
+    catalog_database: PostgresDatabase,
+    dex_issuer: Any,  # noqa: ANN401 — the root conftest's DexIssuer
+    monkeypatch: pytest.MonkeyPatch,
+    stops: str,
+) -> None:
+    """Undone, the move would leave them where no lock of the destination reaches, and `rita` reads."""
+    lab.catalog.ok(f"/v1/namespace/{RAW}/create", "root", json={})
+    lab.catalog.ok(f"/management/v1/namespace/{RAW}/access/grant", "root", json={"user": "dex~rita", "relation": "reader"})
+    lab.write("orders", at=RAW)
+    for rung in ("reader", "maintainer"):
+        lab.catalog.ok(f"/management/v1/table/{RAW}$orders/access/grant", "root", json={"user": "dex-client~tidy", "relation": rung})
+    assert lab.send("maud", "PUT", f"{LOCKS}/locks/pii/places", {"kind": "namespace", "id": LAB}).status_code == 200
+    for role, principal in (("cleared", "dex~root"), ("upkeep", "dex-client~tidy")):
+        assert lab.send("maud", "PUT", f"{LOCKS}/locks/pii/holders", {"role": role, "principal": principal}).status_code == 200
+    app_of(lab.catalog.client).dependency_overrides[get_vendor] = RecordingVendor
+    tidy = {"Authorization": f"Bearer {dex_issuer.mint_client('tidy', audience='lance-catalog')}"}
+    staged = lab.staged_append("orders", 4711)
+    answers: dict[str, Any] = {}
+
+    def _meanwhile(table: str) -> None:
+        answers["append"] = lab.insert(table, 4711)
+        answers["overwrite"] = lab.insert(table, 4711, mode="overwrite")
+        answers["staged"] = lab.send("root", "POST", f"/v1/table/{table}/version/create", staged)
+        answers["branch"] = lab.send("root", "POST", f"/v1/table/{table}/branches/create", {"name": "aside"})
+        answers["credential"] = lab.send("root", "POST", f"/management/v1/table/{table}/credentials?tier=write", {})
+        answers["described"] = lab.catalog.client.post(f"/v1/table/{table}/describe", json={"vend_credentials": True}, headers=tidy)
+        answers["read"] = lab.send("root", "POST", f"/v1/table/{table}/count_rows", {})
+
+    async def _refused(*_: Any, **__: Any) -> None:  # noqa: ANN401 — the step's own arguments
+        if stops == "refused":
+            await run_in_threadpool(_meanwhile, f"{LAB}$orders")
+        raise ServiceUnavailableError("the database did not answer")
+
+    def _ends_after(done: Callable[..., Any]) -> Callable[..., None]:
+        def _dies(*args: Any, **kwargs: Any) -> None:  # noqa: ANN401 — the step's own arguments
+            done(*args, **kwargs)
+            raise _Killed
+
+        return _dies
+
+    def _renamed(name: str, *, into: str) -> Any:  # noqa: ANN401 — an httpx Response
+        return lab.send("root", "POST", f"/v1/table/{RAW}$orders/rename", {"new_table_name": name, "new_namespace_id": into.split("$")})
+
+    with monkeypatch.context() as stopping:
+        stopping.setattr(tables, "_require_destination_admits", _refused)
+        if stops == "as-it-is-undone":
+            stopping.setattr(table_claims, "record", _ends_after(table_claims.record))
+        if stops == "before-its-name-moves":
+            stopping.setattr(rename, "_move_inheritance_to_the_destination", _ends_after(rename._move_inheritance_to_the_destination))
+        assert _renamed("orders", into=LAB).status_code == (503 if stops == "refused" else 500)
+    if stops != "refused":
+        _meanwhile(f"{RAW if stops == 'before-its-name-moves' else LAB}$orders")
+        lab.finish_what_was_stopped(catalog_database)
+
+    shown = lab.send("rita", "POST", f"/v1/table/{RAW}$orders/count_rows", {"predicate": "id = 4711"})
+    assert shown.json() == 0, "a row written under the lock is shown"
+    assert answers.pop("read").json() == 1, "reading goes on"
+    for refused in answers.values():
+        assert (refused.status_code, refused.json().get("code")) == (409, 14), refused.text
+        assert refused.json()["detail"].startswith("the rename of table ")
+
+    with monkeypatch.context() as stopping:
+        stopping.setattr(table_claims, "settle", Mock(side_effect=_Killed))
+        assert _renamed("renamed", into=RAW).status_code == 500
+    within = lab.insert(f"{RAW}$renamed", 8)
+    assert within.status_code == 200, f"a rename that stays in its namespace changes no lock: {within.text}"
+
+
+@pytest.mark.parametrize(
+    ("place", "undone"),
+    [
+        pytest.param({"kind": "table", "id": f"{RAW}$orders"}, False, id="on-it"),
+        pytest.param({"kind": "namespace", "id": RAW}, False, id="above-it"),
+        pytest.param({"kind": "namespace", "id": RAW}, True, id="above-it-and-the-registration-is-undone"),
+    ],
+)
+def test_a_clone_that_ended_keeps_the_locks_of_the_table_it_read(lab: _Lab, monkeypatch: pytest.MonkeyPatch, place: dict[str, str], undone: bool) -> None:
+    """Rows written into the clone lie in its own files, and what is registered later where its source was may be under no lock."""
+    lab.catalog.ok(f"/v1/namespace/{RAW}/create", "root", json={})
+    lab.write("orders", at=RAW)
+    lab.clone("orders", "one")
+    lab.copy("one", "two")
+    assert lab.send("maud", "PUT", f"{LOCKS}/locks/pii/places", place).status_code == 200
+    root = {"role": "cleared", "principal": "dex~root"}
+    assert lab.send("maud", "PUT", f"{LOCKS}/locks/pii/holders", root).status_code == 200
+    _manages(lab, "root", let=True)
+
+    def _written() -> None:
+        written = lab.insert(f"{LAB}$two", 4711, mode="overwrite")
+        assert written.status_code == 200, written.text
+
+    records = table_claims.record
+
+    def _its_answer_is_lost(*args: Any) -> None:  # noqa: ANN401 — the step's own arguments
+        records(*args)
+        _written()
+        raise ServiceUnavailableError("the database did not answer")
+
+    if undone:
+        with monkeypatch.context() as failing:
+            failing.setattr(table_claims, "record", _its_answer_is_lost)
+            assert _registered(lab, "two", table=f"{LAB}$two").status_code == 503
+    else:
+        lab.register("two")
+        _written()
+        lab.deregister("two")
+    for ended in ("one", "orders"):
+        lab.deregister(ended)
+    for opened in ("orders", "one"):
+        lifted = lab.send("maud", "DELETE", f"{LOCKS}/locks/pii/places", {"kind": "location", "id": f"{lab.home.bucket}/{opened}"})
+        assert lifted.status_code in (200, 404), lifted.text
+        assert _registered(lab, opened, table=f"{LAB}${opened}").status_code == 200
+    _manages(lab, "root", let=False)
+    assert lab.send("maud", "DELETE", f"{LOCKS}/locks/pii/holders", root).status_code == 200
+
+    again = _registered(lab, "two", table=f"{LAB}$two")
+    shown = lab.send("rita", "POST", f"/v1/table/{LAB}$two/count_rows", {})
+    assert shown.status_code in (403, 404), f"the row written under the lock is shown: {shown.text}"
+    assert again.status_code == 403, again.text
+    assert ("location", f"{lab.home.bucket}/two") in _lying(lab)
 
 
 def test_only_a_lift_opens_the_files_of_a_locked_table_that_ended(lab: _Lab, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch) -> None:

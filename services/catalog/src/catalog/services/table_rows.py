@@ -14,7 +14,7 @@ from typing import Any, Final, Literal
 from lance_namespace import ConcurrentModificationError
 from sqlalchemy import ColumnElement, Uuid, and_, any_, delete, func, literal, not_, or_, text, true, update
 from sqlalchemy import select as core_select
-from sqlalchemy.dialects.postgresql import ARRAY, insert
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, insert
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -366,8 +366,9 @@ async def settle(session: AsyncSession, *, table_uuid: str, step: str, by: str, 
 
 
 async def record(session: AsyncSession, *, table_uuid: str, step: str, by: str, detail: dict[str, Any]) -> bool:
-    """Replace the detail kept with the `step` the request `by` owes; whether `by` still owed it."""
-    done = await session.exec(update(Row).where(_owed(table_uuid, step=step, by=by)).values(owed_detail=detail).returning(col(Row.object_uuid)))
+    """Add `detail` to what is kept with the `step` the request `by` owes, key by key; whether `by` still owed it."""
+    added = func.coalesce(col(Row.owed_detail), literal({}, JSONB)).concat(literal(detail, JSONB))
+    done = await session.exec(update(Row).where(_owed(table_uuid, step=step, by=by)).values(owed_detail=added).returning(col(Row.object_uuid)))
     return done.scalars().first() is not None
 
 
