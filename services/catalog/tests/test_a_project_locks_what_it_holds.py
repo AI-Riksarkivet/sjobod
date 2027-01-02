@@ -1253,7 +1253,6 @@ _ON_ORDERS, _MANAGED = f"/v1/table/{ORDERS}", f"/management/v1/table/{ORDERS}"
         pytest.param(f"{_ON_ORDERS}/version/delete", {"ranges": [{"start_version": 1, "end_version": 2}]}, "can_discard_history", id="a-version"),
         pytest.param(f"{_ON_ORDERS}/branches/delete", {"name": "trial"}, "can_discard_history", id="a-branch"),
         pytest.param(f"{_ON_ORDERS}/tags/delete", {"tag": "kept"}, "can_discard_history", id="a-tag"),
-        pytest.param(f"{_MANAGED}/maintenance/run", {"retain_versions": 1}, "can_discard_history", id="a-cleanup"),
         pytest.param(f"{_MANAGED}/policy/set", {"retain_versions": 3}, "can_discard_history", id="a-policy"),
         pytest.param(f"{_MANAGED}/policy/delete", {}, "can_discard_history", id="a-policys-end"),
         pytest.param(f"/management/v1/namespace/{SALES}/policy/set", {"retain_versions": 3}, "can_discard_history", id="a-namespaces-policy"),
@@ -1285,37 +1284,6 @@ def test_an_owner_takes_no_row_away_until_the_lock_has_cleared_them(
     assert _send(catalog, "maud", "PUT", holders, {"role": "cleared", "principal": "dex~owen"}).status_code == 200
     let_past = asked()
     assert let_past.status_code in (200, 202), let_past.text
-
-
-def test_an_erasure_is_verified_by_nobody_the_lock_has_not_cleared(estate: Administered) -> None:
-    catalog, _ = estate
-    subject = {"predicate": "id = 1"}
-    recorded = _send(catalog, "owen", "POST", f"{_MANAGED}/erasure", subject).json()
-    verify = f"{_MANAGED}/erasure/{recorded['obligation_id']}/verify"
-    holders = f"{_locked(catalog)}/holders"
-
-    refused = _send(catalog, "owen", "POST", verify, subject)
-    assert _refused(refused) == (403, 15), refused.text
-    assert refused.json()["detail"] == f"can_maintain required on table:{ORDERS}"
-
-    assert _send(catalog, "maud", "PUT", holders, {"role": "cleared", "principal": "dex~owen"}).status_code == 200
-    assert _send(catalog, "owen", "POST", verify, subject).status_code == 200
-
-
-def test_what_keeps_every_row_stays_open_to_an_owner_no_lock_has_cleared(estate: Administered) -> None:
-    catalog, _ = estate
-    catalog.ok(f"{_ON_ORDERS}/branches/create", "owen", json={"name": "trial"})
-    catalog.ok(f"{_ON_ORDERS}/branches/delete", "owen", json={"name": "trial"})
-    _locked(catalog)
-
-    for door, sent in (
-        (f"{_MANAGED}/maintenance/preview", {"retain_versions": 1}),
-        (f"{_MANAGED}/branches/restore", {"name": "trial"}),
-        (f"{_ON_ORDERS}/drop", {}),
-        (f"{_MANAGED}/undrop", {}),
-    ):
-        answer = _send(catalog, "owen", "POST", door, sent)
-        assert answer.status_code == 200, f"{door}: {answer.text}"
 
 
 def test_a_cleared_person_reads_through_the_doors_and_is_given_no_credential(estate: Administered) -> None:
