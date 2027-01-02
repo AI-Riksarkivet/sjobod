@@ -222,12 +222,18 @@ committed and so undoes it. Counted on `catalog.manifest_mend.undone` (`CatalogM
 
 The undone change may have been settled already, and then the rows are right and the list is not. So before that commit
 `mend` compares the version before with every table row beneath the root that owes nothing, and hands the timer a step: a dropped
-table or namespace that is listed owes its `drop` again (`trashing.owe_drops_again`), and a standing table that is not listed
-under its name owes a `rename` marked `undoing`, which registers that name at the row's location (`name_steps._undo`), so the
-uuid, the grants and the locks stay. A row that owes a step or changed since it was read is left. Before the commit, because a
-process that dies in between leaves an index that the next tick repairs, and after it nothing shows what was missed. Not
-recovered: a namespace's create or undrop (its row holds no name) and a deregister (no row); a table whose location is empty is
-logged `table_left_without_its_name`. Pinned by
+table or namespace that is listed owes its `drop` again (`trashing.owe_drop_again`), and a standing table that is not listed
+owes a `rename` marked `undoing`, which registers its name at the row's location (`name_steps._undo`), so the uuid, the grants
+and the locks stay. Before the commit, because a process that dies in between leaves an index that the next tick repairs, and
+after it nothing shows what was missed. Not recovered: a namespace's create or undrop (its row holds no name) and a deregister
+(no row).
+
+One version of `__manifest` adds or removes one name (pylance 15.0.0, `rewrite_manifest`; a catalog rename is two versions), so
+`mend` owes a step on one row at most, and only where that row can be the undone change: a standing table whose location no name
+lists, whose name is free, whose namespace is listed and whose files are there; a drop, where the undone version lists fewer names,
+marked no more than the lease and five minutes before the version that comes back. Anything else came from a restore: the listed name may be a table's only one, or
+what holds the purge back (`purge.still_registered`), so nothing is owed and one ERROR `index_and_rows_differ` carries the count
+and the first five names. Never add a step here that takes a name from a standing table. Pinned by
 `services/catalog/tests/test_each_roots_namespace_index_keeps_a_bounded_history.py`.
 
 ## The `dir` backend's settings

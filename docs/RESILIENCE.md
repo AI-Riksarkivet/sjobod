@@ -193,11 +193,17 @@ What the chart sets on the deployment itself.
      up after 5 s. If the store carries it out only after the timer's next tick (up to 30 s later, or 15 minutes where the
      request died), that tick has read the version whole and settled the step on it. The same follows a change answered 200
      where Lance itself read its own version whole after the store had refused its second try. The repair then takes the change
-     out of the list, while the database's row still says it. Before the repair writes the list, it makes each such row owe a
+     out of the list, while the database's row still says it. Before the repair writes the list, it makes that row owe a
      step again, and the timer carries that step out: a dropped table or namespace loses its name again, and a table gets its
      name back at its own location, under its own uuid, so its grants and locks hold. A process that stops in between leaves a
      list that the next tick repairs. Not recovered is what no row says: a namespace just created or undropped (it was empty,
      and its row holds no name) and a table just deregistered (it has no row). The runbook says what to do.
+   - **A list or a database that came back from another time.** One version holds one change, so a repair puts one row right at
+     most, and only if that row can be the undone change. It takes no name from a table that stands. It takes a dropped table's
+     name only if the undone version took a name away and the drop is at most 20 minutes older than the list, since that name
+     keeps the files from the purge. Any other difference it leaves as it is and logs as `index_and_rows_differ`, and a person
+     decides with the runbook. Until then later repairs leave
+     their own change out as well.
    - **A rollout.** A pod of a release without the repair removes old versions by their own age, also the version that a
      repair needs, while it runs beside a new one.
    - **Two versions in a row that name a missing file** are not repaired.

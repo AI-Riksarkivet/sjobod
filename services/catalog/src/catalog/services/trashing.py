@@ -14,7 +14,7 @@ from typing import Any, Final
 
 from lance_namespace import LanceNamespaceError
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import BigInteger, Boolean, ColumnElement, Text, Uuid, and_, any_, case, cast, column, func, literal, not_, or_
+from sqlalchemy import BigInteger, Boolean, ColumnElement, Text, Uuid, and_, any_, case, column, func, literal, not_, or_
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, insert
 from sqlmodel import col, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -47,7 +47,7 @@ __all__ = [
     "mark_ending",
     "needed_namespaces",
     "note_refusal",
-    "owe_drops_again",
+    "owe_drop_again",
     "owed_the_step",
     "put_back",
     "refused_as",
@@ -459,13 +459,9 @@ async def leave_to_the_catalog(database: Database, object_uuids: Collection[str]
             await session.exec(update(Row).where(owed).values(owed_since=_LEASE_PASSED))
 
 
-async def owe_drops_again(session: AsyncSession, object_uuids: Collection[str], *, by: str) -> None:
-    """Let the timer detach once more each of `object_uuids` that is in the trash and owes nothing.
-
-    A string that is not a uuid names no object.
-    """
-    named = cast(col(Row.object_uuid), Text) == any_(literal(list(object_uuids), ARRAY(Text)))
-    settled = and_(named, col(Row.dropped_at).is_not(None), col(Row.owed_step).is_(None))
+async def owe_drop_again(session: AsyncSession, uuid: str, *, by: str) -> None:
+    """Let the timer detach the object `uuid` once more, if it is in the trash and owes nothing."""
+    settled = and_(col(Row.object_uuid) == _key(uuid), col(Row.dropped_at).is_not(None), col(Row.owed_step).is_(None))
     await session.exec(update(Row).where(settled).values(owed_step="drop", owed_by=by, owed_since=_LEASE_PASSED))
 
 

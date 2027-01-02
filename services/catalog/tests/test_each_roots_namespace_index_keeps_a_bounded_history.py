@@ -19,7 +19,7 @@ import psycopg
 import pyarrow as pa
 import pytest
 from fastapi.testclient import TestClient
-from lance_namespace import CreateNamespaceRequest, DropNamespaceRequest, LanceNamespace, ServiceUnavailableError, connect
+from lance_namespace import CreateNamespaceRequest, DropNamespaceRequest, LanceNamespace, RegisterTableRequest, ServiceUnavailableError, connect
 from pydantic import BaseModel, ConfigDict
 
 from lakehouse.database import Database
@@ -291,6 +291,81 @@ def test_a_table_whose_name_is_undone_after_its_answer_gets_it_back_under_its_uu
     assert after.json() == before.json()
     with psycopg.connect(catalog.database_url) as held:
         assert held.execute("SELECT name, owed_step FROM sjobod.governed_objects WHERE kind = 'table'").fetchall() == [("tenant$n$u", None)]
+
+
+def _sent(catalog: Catalog, path: str, body: dict[str, object] | None = None) -> None:
+    answer = catalog.client.post(path, json=body or {})
+    assert answer.status_code == 200, answer.text
+
+
+def _from_an_older_list(catalog: Catalog, *later: tuple[str, dict[str, object]]) -> None:
+    """Send the requests `later`, give the tenant's root the list it had before them, and create a namespace on that."""
+    from catalog.core.config import get_settings
+
+    root = catalog.warehouse.root_uri
+    older = _index(root)
+    for path, body in later:
+        _sent(catalog, path, body)
+    listed = lance.LanceOperation.Overwrite(older.schema, [fragment.metadata for fragment in older.get_fragments()])
+    lance.LanceDataset.commit(older.uri, listed, read_version=_index(root).version, storage_options=get_settings().storage_options().in_clear())
+    _tenant(catalog).create_namespace(CreateNamespaceRequest(id=["tenant", "lost"]))
+
+
+def _renamed(catalog: Catalog) -> None:
+    _from_an_older_list(catalog, ("/v1/table/tenant$n$t/rename", {"new_table_name": "u", "new_namespace_id": ["tenant", "n"]}))
+
+
+def _declared_with_its_namespace(catalog: Catalog) -> None:
+    _from_an_older_list(catalog, ("/v1/namespace/tenant$new/create", {}), ("/v1/table/tenant$new$t/declare", {}))
+
+
+def _declared_two(catalog: Catalog) -> None:
+    _from_an_older_list(catalog, ("/v1/table/tenant$n$a/declare", {}), ("/v1/table/tenant$n$b/declare", {}))
+
+
+def _listed_since_its_drop(catalog: Catalog) -> None:
+    """A dropped table that the list names, and a namespace created on that list."""
+    place = catalog.client.post("/v1/table/tenant$n$t/describe", json={}).json()["location"].removeprefix(f"{catalog.warehouse.root_uri}/")
+    _sent(catalog, "/v1/table/tenant$n$t/drop?purge=true")
+    _tenant(catalog).register_table(RegisterTableRequest(id=["tenant", "n", "t"], location=place))
+    _tenant(catalog).create_namespace(CreateNamespaceRequest(id=["tenant", "lost"]))
+
+
+def _listed_long_since_its_drop(catalog: Catalog) -> None:
+    """The same with a drop of a day ago, and the namespace dropped again."""
+    _listed_since_its_drop(catalog)
+    with psycopg.connect(catalog.database_url) as held:
+        held.execute("UPDATE sjobod.governed_objects SET dropped_at = dropped_at - interval '1 day' WHERE kind = 'table'")
+    _tenant(catalog).drop_namespace(DropNamespaceRequest(id=["tenant", "lost"]))
+
+
+@pytest.mark.parametrize(
+    ("arrange", "left"),
+    [
+        pytest.param(_renamed, ["tenant$n$u"], id="its-former-name-is-listed"),
+        pytest.param(_declared_with_its_namespace, ["tenant$new$t"], id="its-namespace-is-not-listed"),
+        pytest.param(_declared_two, ["tenant$n$a", "tenant$n$b"], id="more-than-one-table"),
+        pytest.param(_listed_since_its_drop, ["tenant$n$t"], id="dropped-and-the-version-added-a-name"),
+        pytest.param(_listed_long_since_its_drop, ["tenant$n$t"], id="dropped-long-before-the-list-was-written"),
+    ],
+)
+def test_a_repair_leaves_a_difference_that_its_undone_version_cannot_have_made(
+    arrange: Callable[[Catalog], None], left: list[str], catalog: Catalog, moto_url: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The list or the database came back from another time. A name taken away then may be a table's only one, or what keeps its files."""
+    _with_a_table(catalog)
+    arrange(catalog)
+    root = catalog.warehouse.root_uri
+    before = _object_ids(root, _index(root).version - 1)
+    _lose_the_newest_file(catalog, moto_url)
+
+    _settle_owed_steps(catalog)
+
+    with psycopg.connect(catalog.database_url) as held:
+        owed = held.execute("SELECT name FROM sjobod.governed_objects WHERE owed_step IS NOT NULL").fetchall()
+    said = [vars(line) for line in caplog.records if line.getMessage() == "index_and_rows_differ"]
+    assert (_object_ids(root, _index(root).version), owed) == (before, [])
+    assert [(line["root"], line["count"], sorted(line["first"])) for line in said] == [(root, len(left), left)]
 
 
 def test_a_repair_another_writer_outran_undoes_nothing(catalog: Catalog, moto_url: str, monkeypatch: pytest.MonkeyPatch) -> None:

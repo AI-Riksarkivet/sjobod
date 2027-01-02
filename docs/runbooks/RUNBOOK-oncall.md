@@ -543,26 +543,61 @@ at all, and could not be read right after. Lance then took the write as failed a
 although the version landed. The `catalog-owed-steps` timer finds such a version every 30 seconds and writes the version
 before it again as the newest. The change of the undone version is gone from the list. If its request was answered 503, the step
 it left on the table's row is carried out or withdrawn on the repaired list. If the change had been answered or settled already,
-the catalog makes the list say what its database's rows say, in the same tick or the next: a dropped table or namespace loses its
+the catalog makes the list say what its database's row says, in the same tick or the next: a dropped table or namespace loses its
 name again, and a table that was created, declared, registered, renamed or undropped gets its name back, with its uuid and so its
-grants and locks.
+grants and locks. One version holds one change, so the catalog does this for one row at most. Where more differ, or the one cannot
+be that change, the list or the database came back from another time. The catalog then changes no name and logs
+`index_and_rows_differ`.
 
 **Diagnose.** Read the store's latency and errors at the time of the log line. `manifest_mend_failed` WARN logs instead say
 why a root is not repaired yet: a store or a credential that does not answer (the next tick tries again), another writer that
 committed first (nothing is left to do), or two versions that both name a missing file. `manifest_mend_out_of_time` says how
 many roots a tick left out because the store was slow; the next tick takes them in another order.
 
-**Act.** After a repair, nothing for a table; a client sends its refused request again. In a warehouse that is deactivated the
-names are put right once it is activated. Three changes are not in any row, so a person repeats them if they were answered just
-before the log line ([RESILIENCE.md](../RESILIENCE.md), "Where it can bite", 6):
+**Act.** After a repair without an `index_and_rows_differ` log, nothing for a table; a client sends its refused request again. In
+a warehouse that is deactivated the names are put right once it is activated. Three changes are not in any row, so a person
+repeats them if they were answered just before the log line ([RESILIENCE.md](../RESILIENCE.md), "Where it can bite", 6):
 
 - A namespace that was created or undropped and is not listed: create it again. It was empty, and it gets a new uuid, so give its
   grants, its labels and its locks again before anybody writes to it.
 - A table that was deregistered and is listed again, while its describe answers 500: the estate's admin deregisters it again
   (`POST /v1/table/{id}/deregister`). Nobody else may, since its grants are gone.
 
-A `table_left_without_its_name` ERROR log names a table that did not get its name back, because nothing lies at its location or
-(`name_taken`) because another table has the name. Its row stays until its warehouse is deleted.
+An `index_and_rows_differ` ERROR log names the root, how many tables and namespaces differ (`count`) and the first five (`first`).
+Nothing was changed for any of them. It is written only at a repair, and as long as a difference is left, the next repair puts no
+name right either. First find out what was restored, and when. Then read each object's row in the catalog's database:
+
+```sql
+SELECT kind, name, claimed_path, dropped_as, dropped_at, deadline, residue FROM sjobod.governed_objects
+WHERE name = '<name>' OR dropped_as = '<name>';
+```
+
+- **The row stands (`dropped_at` is empty) and the table answers 404.** See first whether the list has it under a former name: the
+  namespace's listing shows the name, and its describe answers this row's location. If it does, rename it from there
+  (`POST /v1/table/{id}/rename`), after creating the namespace it goes to if that is gone too. If no name has it, create its
+  namespace if that is gone, and register the name with Lance, as below. The register door refuses, since the row holds the
+  location. The table has its old uuid, and so its grants and locks. A namespace that you create has a new uuid, so give its
+  grants and locks again first. If nothing lies at the location, the table's data is gone: restore the files before the name.
+- **The row says dropped, the name is listed, and the table or namespace is still wanted.** Before its `deadline`, undrop it
+  (`POST /management/v1/table/{id}/undrop`, or `/namespace/`). After the deadline, or where `residue` is true, the undrop is
+  refused: read the files at the location with Lance and create a new table from them, before you take the name away.
+- **The row says dropped, and nobody wants it.** Take the name away with Lance, as below. **The listed name is what keeps the files
+  from the purge**, so after that the purge may delete them for good.
+
+With Lance's own library and a credential that may write to the root, one call for each name. The location is `claimed_path` without
+the bucket, as it stands in the row, not percent-encoded:
+
+```python
+from lance_namespace import DeregisterTableRequest, DropNamespaceRequest, RegisterTableRequest, connect
+
+# `store` holds Lance's storage options for the warehouse's bucket: aws_endpoint, aws_region and the credential.
+options = {"root": "s3://<bucket>", "dir_listing_enabled": "false", "inline_optimization_enabled": "false"}
+root = connect("dir", options | {f"storage.{key}": value for key, value in store.items()})
+
+root.register_table(RegisterTableRequest(id=["<warehouse>", "<namespace>", "<table>"], location="<path in the bucket>"))
+root.deregister_table(DeregisterTableRequest(id=["<warehouse>", "<namespace>", "<table>"]))  # a dropped table's name
+root.drop_namespace(DropNamespaceRequest(id=["<warehouse>", "<namespace>"]))  # a dropped namespace's name
+```
 
 Where both versions name a missing file, no timer repairs the list: bring the files named by the `manifest_reclaim_failed` log
 back under `<root>/__manifest/data/` from the bucket's own versioning or its backup, and the next tick goes on. The tables'
