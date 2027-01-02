@@ -12,7 +12,7 @@ Every function that takes a `Database` blocks. Call it from a thread.
 """
 
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from enum import StrEnum
 from functools import partial
 from typing import Final
@@ -54,6 +54,7 @@ __all__ = [
     "needed_elsewhere",
     "read_base_record",
     "record_at",
+    "records_with_a_base_in",
     "release_claim",
     "release_clone_sources",
     "strike",
@@ -246,6 +247,18 @@ async def needed_elsewhere(session: AsyncSession, directory: str, *, location: s
     # An entry's path is kept as it was spelled, so one holding an escape is compared here, decoded.
     spelled = await session.exec(select(path).where(others, or_(table_rows.overlapping(path, place), func.strpos(path, "%") > 0)))
     return any(location_within(named, directory) or location_within(directory, named) for named in spelled.all())
+
+
+async def records_with_a_base_in(session: AsyncSession, bucket: str, *, roles: Collection[BaseRole]) -> list[str]:
+    """The decoded location of every record that names a base of one of `roles` in the S3 `bucket`, sorted."""
+    location, path = col(BaseEntryRow.location), col(BaseEntryRow.path)
+    named = select(location, path).where(
+        col(BaseEntryRow.store) == "s3",
+        col(BaseEntryRow.role).in_([role.value for role in roles]),
+        # An entry's path is kept as it was spelled, so one holding an escape is compared here, decoded.
+        or_(path == bucket, table_rows.beneath(path, bucket), func.strpos(path, "%") > 0),
+    )
+    return sorted({record for record, spelled in (await session.exec(named)).all() if location_within(bucket, spelled)})
 
 
 def _distinct(entries: Sequence[RecordedBase]) -> list[RecordedBase]:

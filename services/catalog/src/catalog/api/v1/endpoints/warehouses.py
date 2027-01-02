@@ -55,9 +55,10 @@ from catalog.services.warehouses import BucketClaim, Provisioned, WantedWarehous
 from lakehouse.database import Database
 from lakehouse.governed import fga_ids, fga_writes
 from lakehouse.governed.door_caller import caller_subject
+from lakehouse.lancekit.base_refs import location_within, store_of
 from lakehouse.naming import ANONYMOUS, CATALOG_DELIMITER, CONTROL_ID_RE
 from lakehouse.process.log_handler import said
-from lakehouse.records import trash, warehouse_records
+from lakehouse.records import base_registry, trash, warehouse_records
 from lakehouse.records.project_records import ProjectRecord
 from lakehouse.records.trash import TrashRecord
 from lakehouse.records.warehouse_records import WarehouseRecord, WarehouseStatus
@@ -79,6 +80,8 @@ _TRASH_LISTING: Final = "warehouse-trash"
 _ID_RE = CONTROL_ID_RE
 #: Held on the estate by who may give a project a bucket that already stands and carries no warehouse's mark.
 _ADOPTS_BUCKET: Final = "can_adopt_bucket"
+#: How many bases, and how many tables with one, the log names at most where they refuse a bucket.
+_LOGGED_BASES: Final = 10
 
 
 def _validate_id(value: str, *, what: str) -> str:
@@ -110,8 +113,9 @@ async def create_warehouse(
     `managed_by: git` creates a warehouse that is managed by a declaration. It requires `can_declare_warehouses` on the
     estate instead, and grants the caller nothing. A warehouse that is not managed that way is taken over only with `adopt`.
 
-    Refused with 400 when an id is malformed or reserved, when `endpoint` names another object store, or when the store
-    fails its test, which `POST /management/v1/warehouses/{warehouse_id}/validate` describes. It is refused with 403 when
+    Refused with 400 when an id is malformed or reserved, when `endpoint` names another object store, when tables may point
+    to files in the bucket or keep files there without a warehouse, or when the store fails its test, which
+    `POST /management/v1/warehouses/{warehouse_id}/validate` describes. It is refused with 403 when
     the warehouse is managed by a declaration and the request is not, 404 when the project does not exist, 406 when the
     warehouse stands in another object store and the request sends no `endpoint`, and 409 when the id or the bucket belongs
     to another warehouse, the warehouse has another bucket, or the bucket or the warehouse stands and may be taken over only
@@ -355,7 +359,7 @@ async def _refuse_a_taken_id_or_bucket(database: Database, wanted: WantedWarehou
         NamespaceAlreadyExistsError: The id or the bucket is another warehouse's, or the warehouse has another bucket.
         PermissionDeniedError: Git declares the warehouse, and the create does not claim it.
         NotDeclaredByGitError: The create claims a warehouse git does not declare, without adopting it.
-        InvalidInputError: The bucket is reserved.
+        InvalidInputError: The bucket is reserved, or tables have a base in it.
         UnsupportedOperationError: The standing warehouse names another store, and the create names none.
         ProjectNotFoundError: The project is gone, or it is being deleted.
         ConcurrentModificationError: Another request is creating or deleting the warehouse, or held its row too long.
@@ -386,11 +390,36 @@ async def _refuse_a_taken_id_or_bucket(database: Database, wanted: WantedWarehou
         if wanted.claim is None:
             refuse_what_git_declares(held.managed_by, obj=obj, token=owner)
         judge_claim(held.managed_by, wanted.claim, obj=obj)
+        # A warehouse that stands, or was deleted with its data kept, governed its bucket all along.
+        if held.is_claim:
+            await _refuse_a_bucket_of_bases(session, wanted, approved=settings.external_blob_base_list)
         # The bucket is always made in the estate's store, whatever store the standing row names.
         taken_by = _Taken(held=held)
         if taken_by.standing is not None and wanted.endpoint is None:
             require_estate_store(taken_by.standing.endpoint, estate=settings.s3_endpoint, subject=f"warehouse {warehouse_id!r}")
     return taken_by
+
+
+async def _refuse_a_bucket_of_bases(session: AsyncSession, wanted: WantedWarehouse, *, approved: Sequence[str]) -> None:
+    """Refuse a new warehouse on a bucket in which tables have a base, or may be given one.
+
+    The catalog would govern the bucket from then on, which refuses every table that points to files there, and a purge of
+    the warehouse would delete the data files that other tables keep there.
+
+    Raises:
+        InvalidInputError: There is such a base. The answer does not say whose, and the log does.
+    """
+    bucket = wanted.bucket
+    bases = [base for base in approved if store_of(base) == "s3" and location_within(bucket, base)]
+    tables = await base_registry.records_with_a_base_in(session, bucket, roles=[base_registry.BaseRole.EXTERNAL_BLOB, base_registry.BaseRole.DATA])
+    if not bases and not tables:
+        return
+    extra = {"warehouse": wanted.id, "bucket": bucket, "approved": bases[:_LOGGED_BASES], "tables": tables[:_LOGGED_BASES]}
+    log.warning("warehouse_refused_bucket_of_bases", extra=extra)
+    raise InvalidInputError(
+        f"bucket {bucket!r} holds files that tables use as a base outside every warehouse, or may use so, and cannot back a warehouse: "
+        "name another bucket, or ask the estate's administrator to free this one"
+    )
 
 
 def _taken_by(

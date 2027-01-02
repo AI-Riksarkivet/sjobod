@@ -51,7 +51,7 @@ from lakehouse.lancekit.base_refs import key_uri, store_of
 from lakehouse.naming import CONTROL_ID_RE, uuid_of
 from lakehouse.process.log_handler import said
 from lakehouse.process.supervision import is_fault
-from lakehouse.records import table_rows, trash, warehouse_records
+from lakehouse.records import base_registry, table_rows, trash, warehouse_records
 from lakehouse.records.project_records import ProjectRow
 from lakehouse.records.table_rows import TableRow
 from lakehouse.records.trash import TrashKind, TrashRecord
@@ -294,7 +294,7 @@ def governed_storage(settings: Settings, database: Database) -> GovernedStorage:
 
 
 def _bucket_held(database: Database, bucket: str) -> bool:
-    """Whether a warehouse holds `bucket`. Blocking, so call it from a worker thread.
+    """Whether a warehouse holds `bucket`, or a table keeps data files there. Blocking, so call it from a worker thread.
 
     True also for a deleted warehouse whose files remain, and false while a warehouse is only being created on it.
     """
@@ -303,7 +303,10 @@ def _bucket_held(database: Database, bucket: str) -> bool:
 
 async def _holds(session: AsyncSession, *, bucket: str) -> bool:
     holder = await warehouses.bucket_holder(session, bucket)
-    return holder is not None and not holder.is_claim
+    if holder is not None and not holder.is_claim:
+        return True
+    # A table's data files stay where they are when the settings name their data base no more.
+    return bool(await base_registry.records_with_a_base_in(session, bucket, roles=[base_registry.BaseRole.DATA]))
 
 
 def warehouse_object(settings: FgaSettings, warehouse_id: str) -> str | None:

@@ -171,7 +171,8 @@ rewrite the files and ask for the proof.
 - **It does not reach back.** Tables made from the data before it was locked stay open. Lock them too.
 - **It does not take back a key given before.** A key to a table's files works until it ends, 15 minutes by default.
 - **It does not cover files outside the lakehouse.** A table can point at pictures or recordings that lie elsewhere. Another
-  table may point at the same files.
+  table may point at the same files. Once a warehouse keeps its data in the same bucket, the lakehouse refuses a table that points
+  there, so nobody reads a locked table's files that way.
 - **It does not keep old versions.** Whoever decides for the whole project, or for a namespace above the lock, how long old
   versions are kept also decides it for the locked tables that have no rule of their own. That shows nobody a row.
 - **It does not stop whoever runs the lakehouse.** The administrator can appoint themselves lock manager, which raises an alarm.

@@ -3792,8 +3792,9 @@ export interface paths {
          *     `managed_by: git` creates a warehouse that is managed by a declaration. It requires `can_declare_warehouses` on the
          *     estate instead, and grants the caller nothing. A warehouse that is not managed that way is taken over only with `adopt`.
          *
-         *     Refused with 400 when an id is malformed or reserved, when `endpoint` names another object store, or when the store
-         *     fails its test, which `POST /management/v1/warehouses/{warehouse_id}/validate` describes. It is refused with 403 when
+         *     Refused with 400 when an id is malformed or reserved, when `endpoint` names another object store, when tables may point
+         *     to files in the bucket or keep files there without a warehouse, or when the store fails its test, which
+         *     `POST /management/v1/warehouses/{warehouse_id}/validate` describes. It is refused with 403 when
          *     the warehouse is managed by a declaration and the request is not, 404 when the project does not exist, 406 when the
          *     warehouse stands in another object store and the request sends no `endpoint`, and 409 when the id or the bucket belongs
          *     to another warehouse, the warehouse has another bucket, or the bucket or the warehouse stands and may be taken over only

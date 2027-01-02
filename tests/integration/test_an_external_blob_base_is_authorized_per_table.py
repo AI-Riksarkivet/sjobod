@@ -22,10 +22,12 @@ from pydantic import SecretStr
 
 from catalog.core.blobs import EXTERNAL_KIND
 from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE, encode_arrow_stream
+from lakehouse.records.base_registry import BaseOrigin, BaseRole, RecordedBase, claim_bases
 from lakehouse.storage.client import S3Client
 from lakehouse.storage.credential import S3KeyPair
 from lakehouse.storage.objectfs import lance_storage_options
 from lakehouse.storage.store_session import IssuedSession, WebIdentity
+from tests.app_state import app_of
 
 
 _INVALID_INPUT = 13
@@ -83,6 +85,7 @@ def estate(moto_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> It
             {
                 f"s3://{bucket}/models/": ["lance_catalog"],
                 f"s3://{corpus}/media/": ["lance_catalog"],
+                f"s3://kept-{bucket}/": ["lance_catalog"],
                 f"s3://{corpus}/rented/": ["another-tenants-warehouse"],
                 f"s3://{bucket}/leased/": ["another-tenants-warehouse"],
             }
@@ -146,9 +149,13 @@ def test_a_create_is_vended_nothing_outside_its_table_prefix(estate: _Estate, re
             "not inside an external blob base approved for warehouse 'lance_catalog'",
             id="a-create-naming-a-base-the-store-opens-as-its-parent",
         ),
+        # `%2D` is a hyphen. Another table's record names a data base in the bucket, and no setting does.
+        pytest.param("s3://kept%2D{bucket}/pages/", "overlaps storage the catalog governs", id="a-create-naming-a-bucket-that-holds-another-tables-data"),
     ],
 )
 def test_a_create_pointing_at_another_tenants_object_is_refused(estate: _Estate, requested: str | None, refusal: str) -> None:
+    data = RecordedBase(path=f"s3://kept-{estate.bucket}/pages", role=BaseRole.DATA, origin=BaseOrigin.CREATE)
+    claim_bases(app_of(estate.client).state.database, "s3://elsewhere/spread", [data])
     rows = pa.table({"id": pa.array([1], pa.int64()), "payload": blob_array([Blob.from_uri(estate.victim)])})
 
     created = estate.create("lance_catalog$db$thief", rows, requested.format(bucket=estate.bucket, corpus=estate.corpus) if requested else None)
@@ -282,7 +289,7 @@ def test_a_tables_size_is_what_its_latest_version_stores_and_not_what_it_points_
         assert _size_answered(estate, "registered") == _size_of(written, version=version)
 
 
-def test_a_base_over_the_model_tree_is_sanctioned_by_nothing_but_a_record(estate: _Estate) -> None:
+def test_a_base_over_the_model_tree_is_sanctioned_by_nothing(estate: _Estate) -> None:
     """A writer adds a base under `models/` to its table's manifest directly. The blob door serves nothing through it,
     and a dataset that declares it cannot be registered."""
     created = estate.create("lance_catalog$db$plant", pa.table({"id": pa.array([1], pa.int64()), "payload": blob_array([b"own"])}), None)

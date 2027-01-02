@@ -324,6 +324,15 @@ another warehouse is refused 409 whatever the create says.
 
 - A platform that makes its own buckets sets the tag when it makes one, and the declared warehouse takes the bucket with
   no step by hand.
+- A bucket that `vending.externalBlobBases` names, or in which a table has a base outside every warehouse, backs no new
+  warehouse: the create is refused 400 code 13, also with `adopt_bucket` or from git, and a `LakehouseWarehouse` then
+  reads `Ready=False`, reason `Refused`, with the catalog's answer. The answer does not say whose base it is. The
+  catalog's log does, in `warehouse_refused_bucket_of_bases`, with ten bases and ten tables at most. Name another bucket,
+  or free this one: take the base out of `vending.externalBlobBases`, and drop the tables with `purge=true`. The
+  operator asks again at its next recheck.
+- A table whose external blob base comes to lie in a warehouse's bucket all the same, as when both are made at once, is
+  refused 409 code 19 at every door that reads it, writes it or gives a key for it. Make the table again with its files
+  in another bucket.
 - A bucket without the tag is taken over only by a create with `adopt_bucket: true`, which asks `can_adopt_bucket` on
   the estate root and writes the mark. The operator's resource carries no such field, so the estate's administrator
   adopts the bucket once before git declares the warehouse.

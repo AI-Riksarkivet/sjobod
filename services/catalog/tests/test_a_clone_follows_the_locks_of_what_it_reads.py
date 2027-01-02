@@ -24,6 +24,7 @@ import pyarrow as pa
 import pytest
 from announcement_filings import age_filings
 from fastapi.concurrency import run_in_threadpool
+from lance.blob import Blob, blob_array
 from lance_namespace import ConcurrentModificationError, InternalError, LanceNamespace, LanceNamespaceError, ServiceUnavailableError
 from openfga_sdk import OpenFgaClient
 from sqlalchemy import text
@@ -35,7 +36,7 @@ from catalog.api.ticks import Tick
 from catalog.api.v1.endpoints import projects, tables, trash_reclaim
 from catalog.core import manifest_bytes
 from catalog.core.config import get_settings
-from catalog.services import clone_endings, ended_sources, locks, object_endings, row_locks, source_edges, table_claims, table_rows, trashing
+from catalog.services import clone_endings, ended_sources, locks, object_endings, row_locks, source_edges, table_claims, table_rows, trashing, warehouses
 from catalog.services.request_lease import LEASE
 from catalog.services.tables import registering, rename, retirement
 from lakehouse.arrow_ipc import encode_arrow_stream
@@ -1554,6 +1555,62 @@ def test_a_data_directory_whose_lock_went_with_its_project_is_taken_by_a_lock_ma
     assert (second().status_code, second().json().get("code")) == (403, 15)
     _manages_other(lab, let=True)
     assert second().status_code == 200, second().text
+
+
+def test_a_blob_base_recorded_while_a_warehouse_is_made_on_its_bucket_gives_out_nothing_that_lies_there(lab: _Lab, monkeypatch: pytest.MonkeyPatch) -> None:
+    """`mallory` writes in `lab`, owns the namespace of the locked table, and is cleared for nothing."""
+    bucket, mine = f"late-{lab.home.bucket}", f"{LAB}$mine"
+    lab.catalog.ok(f"/management/v1/namespace/{LAB}/access/grant", "root", json={"user": "dex~mallory", "relation": "writer"})
+    who = lab.catalog.bearer("mallory")
+    arrow = who | {"Content-Type": "application/vnd.apache.arrow.stream"}
+    provision, staged = warehouses.provision_bucket, []
+
+    def _points_at(uri: str) -> Any:  # noqa: ANN401 — an httpx Response
+        rows = encode_arrow_stream(pa.table({"id": pa.array([1], pa.int64()), "payload": blob_array([Blob.from_uri(uri)])}))
+        return lab.catalog.client.post(f"/v1/table/{mine}/insert?mode=append", content=rows, headers=arrow)
+
+    def _reads(row: int) -> Any:  # noqa: ANN401 — an httpx Response
+        return lab.catalog.client.get(f"/management/v1/table/{mine}/blobs", params={"column": "payload", "row": row}, headers=who)
+
+    def _and_the_table_is_made(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — the step's own arguments and answer
+        provisioned = provision(*args, **kwargs)
+        # The create has judged the bucket by now, on a replica that does not know the approval yet.
+        monkeypatch.setenv("LANCE_EXTERNAL_BLOB_BASES", json.dumps({f"s3://{bucket}/": ["wh-acme"]}))
+        get_settings.cache_clear()
+        lab._s3().Bucket(bucket).put_object(Key="photo", Body=b"a photo")
+        rows = encode_arrow_stream(pa.table({"id": pa.array([0], pa.int64()), "payload": blob_array([b"x"])}))
+        made = lab.catalog.client.post(f"/v1/table/{mine}/create", params={"external_blob_base": f"s3://{bucket}/"}, content=rows, headers=arrow)
+        assert made.status_code == 200, made.text
+        assert _points_at(f"s3://{bucket}/photo").status_code == 200
+        assert _reads(1).content == b"a photo"
+        for clone in ("before", "after"):
+            lab.copy("mine", clone)
+        lab.register("before")
+        staged.append(lab.staged_append(made.json()["location"].removeprefix(f"{lab.home.root_uri}/"), 2))
+        return provisioned
+
+    monkeypatch.setattr(warehouses, "provision_bucket", _and_the_table_is_made)
+    lab.catalog.ok("/management/v1/warehouses", "root", json={"id": "wh-late", "project": "acme", "bucket": bucket})
+    lab.catalog.ok("/v1/namespace/wh-late$vault/create", "root", json={})
+    lab.catalog.ok("/management/v1/namespace/wh-late$vault/access/grant", "root", json={"user": "dex~mallory", "relation": "owner"})
+    lab.catalog.create_table("root", "wh-late$vault$orders")
+    placed = lab.send("maud", "PUT", f"{LOCKS}/locks/pii/places", {"kind": "table", "id": "wh-late$vault$orders"})
+    assert placed.status_code == 200, placed.text
+    location = lab.send("mallory", "POST", "/v1/table/wh-late$vault$orders/describe", {}).json()["location"]
+
+    doors = {
+        # First, since a commit that lands after it was staged is refused too.
+        "staged commit": lab.send("mallory", "POST", f"/v1/table/{mine}/version/create", staged[0]),
+        "insert": _points_at(f"{location}/_versions/{(1 << 64) - 2}.manifest"),
+        "blob": _reads(1),
+        "blob of the locked table": _reads(3),
+        "key": lab.send("mallory", "POST", f"/management/v1/table/{mine}/credentials?tier=read", {}),
+        "rows of a clone": lab.send("root", "POST", f"/v1/table/{LAB}$before/count_rows", {}),
+    }
+    answered = {door: (answer.status_code, None if answer.is_success else answer.json().get("code")) for door, answer in doors.items()}
+    assert answered == dict.fromkeys(doors, (409, 19))
+    refused = _registered(lab, "after", table=f"{LAB}$after")
+    assert (refused.status_code, refused.json().get("code")) == (400, 13), refused.text
 
 
 def test_a_registration_refused_once_it_holds_the_files_leaves_no_lock_on_its_table(lab: _Lab, monkeypatch: pytest.MonkeyPatch) -> None:

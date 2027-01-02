@@ -88,6 +88,16 @@ every approved multi-base data bucket, and `LANCE_RESERVED_BUCKETS`), and the wa
 storage. A dataset in platform storage that needs retention or protection gets a platform-level mechanism or moves
 into a tenant warehouse, never a warehouse over the reserved bucket.
 
+## A bucket that tables have a base in
+
+A create that files a claim refuses a bucket that an approved external blob base lies in, or a recorded `external_blob` or
+`data` base (`warehouses._refuse_a_bucket_of_bases`, `base_registry.records_with_a_base_in`): 400 code 13, as for a reserved
+bucket, `adopt_bucket` and git's create included. The answer names no table; the log line
+`warehouse_refused_bucket_of_bases` does. A re-sent create of a warehouse that stands, or a revive, is not asked. A base
+recorded while the create is under way is refused at the doors instead (`vending.md` § External blob bases). Pinned by
+`services/catalog/tests/test_a_warehouse_takes_only_a_bucket_marked_for_it.py` and, for the race,
+`test_a_clone_follows_the_locks_of_what_it_reads.py`.
+
 ## A warehouse where a lock lies
 
 Its delete asks `can_release_place` on the warehouse (on the project once a delete of it has begun, since the link to the

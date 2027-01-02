@@ -132,7 +132,9 @@ and still vends direct; external bytes are served by the blob door.
 
 The doors that read or vend judge a base by the table's record alone (`BaseJudge.from_settings`): an approved entry
 admits a base only where a door records it, the create naming it or the register door, which asks the entries approved
-for the table's warehouse and no governed storage (`BaseJudge.judge`, `GovernedStorage`). A base planted inside an
+for the table's warehouse. Neither an entry nor the record sanctions an external blob base that reaches governed storage,
+asked at every judgement (`BaseJudge.judge`, `GovernedStorage.covers`), since a bucket can become a warehouse's after the
+base was recorded; a bucket holding a table's recorded `data` base counts as governed too (`dependencies._holds`). A base planted inside an
 approved entry past every door is therefore sanctioned by nothing and refuses the table (409 code 19); maintenance
 keeps configuration's standing for protection.
 

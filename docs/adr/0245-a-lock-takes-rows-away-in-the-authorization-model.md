@@ -382,6 +382,19 @@ warehouse (ADR 0094). Whoever may create a table in that warehouse and knows the
 it, and read it there. So confidential files need a base of their own, approved for a warehouse where only cleared people create
 tables.
 
+**A bucket outside the lakehouse can become a warehouse's, and then no older base reads it.** A base recorded when the bucket was
+nobody's would otherwise open the manifests and data files of a locked table there. Two rules hold:
+
+- Every door that judges a table's bases asks at each request whether an external blob base reaches storage the catalog governs: its
+  root, a reserved bucket, a warehouse's bucket, or one where a table keeps data files. The record sanctions no such base, so the
+  table is refused (409, code 19), and so is a clone of it. This holds also for a base recorded while the warehouse is being made.
+- A new warehouse is refused a bucket that an approved or a recorded base lies in (400, code 13). Without this rule whoever may make
+  a warehouse could stop other people's tables by naming their bucket. The answer names no table and no other project. It is the
+  status of a reserved bucket: sending it again does not help until an estate administrator frees the bucket.
+
+One window is accepted: a key given out before a warehouse was made on the bucket it opens works until its end, 15 minutes by default
+(`vending.ttlSeconds`). No key opens an external blob base.
+
 ## Alternatives considered
 
 - **`cleared from lock` beside the rung.** A clearance for one of several locks would do, and a table without a lock would admit
