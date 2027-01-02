@@ -4,7 +4,7 @@ The estate's admin owns the tenant, and the job identity holds only the relation
 the end.
 """
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Generator, Sequence
 
 import tenants
 from byo_scenario import ADMIN_USER, CATALOG, PIPELINE_USER, Identity, end_tenant, ok
@@ -41,7 +41,7 @@ class Tenant:
         return end_tenant(self.project)
 
 
-def provisioned(purpose: str, grants: Sequence[str]) -> Iterator[Tenant]:
+def provisioned(purpose: str, grants: Sequence[str]) -> Generator[Tenant]:
     """A created tenant for a module fixture to yield, taken down afterwards; anything left behind fails the module."""
     made = Tenant(purpose, grants)
     try:

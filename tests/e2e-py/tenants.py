@@ -35,6 +35,7 @@ INTENTS: Final = frozenset(
         "judge",
         "lifecycle",
         "load",
+        "lock",
         "multibase",
         "permit",
         "registered",

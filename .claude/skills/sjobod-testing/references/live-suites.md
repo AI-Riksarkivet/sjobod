@@ -35,7 +35,8 @@
 - **A chaos drill runs only when the run asks for it.** A test marked `chaos` takes a dependency of the release down, so
   `tests/e2e-py/conftest.py` deselects it unless the run passes `--chaos`: a plain live drive, `-m phase1` included,
   runs none, and a run that asks for them runs them after every other test it selected
-  (`tests/unit/test_e2e_collection_gate.py`). Criterion 5's drills (`test_the_estate_is_resilient.py`) carry both
+  (`tests/unit/test_e2e_collection_gate.py`). Criterion 5's drills (`test_the_estate_is_resilient.py`) and a lock's
+  (`test_a_lock_holds_while_a_part_of_the_release_is_down.py`) carry both
   `phase1` and `chaos`; the e2e-stack lane runs them with `--chaos`, and the deployed release only through an explicit
   `bash scripts/e2e_live.sh -m phase1 --require-live --chaos` or `make e2e-chaos`. A drill acts through
   `tests/e2e-py/chaos.py`, which takes each dependency down without destroying what it holds, and restores it in a

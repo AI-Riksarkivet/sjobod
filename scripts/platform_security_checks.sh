@@ -58,6 +58,8 @@ worked "the operator reaches the API server" test_the_estate_is_what_git_declare
   test_every_declared_tenant_is_ready_and_stands_managed_by_git_with_its_grants
 worked "a machine account reads and writes under a person's permit" test_an_agent_acts_only_as_far_as_its_permit_reaches.py \
   test_an_agent_reads_and_writes_under_a_permit_and_the_record_names_it_the_person_and_the_permit
+worked "a lock refuses its table's owner and lets in whom it clears" test_a_locked_table_opens_only_to_whom_its_lock_lets_in.py \
+  test_a_lock_on_a_namespace_opens_to_whom_it_lets_in_and_gives_all_back_when_it_is_lifted
 
 # The live test of what git declares passes where no lock is declared too, or where one lies on nothing yet.
 stands="a lock that git declares lies on its namespace, with its manager and whom it lets in"

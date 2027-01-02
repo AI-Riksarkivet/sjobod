@@ -6,6 +6,8 @@ What happens when a service goes down, can we get corrupted state, and how do we
 > object store, OpenFGA, the bus, the issuer, the secret store) or kills the catalog mid-commit, drives the doors a
 > pipeline uses while it is gone, and restores it. CI runs it on every push. Against a deployed release it runs only
 > when asked for: `bash scripts/e2e_live.sh -m phase1 --require-live --chaos`.
+> `tests/e2e-py/test_a_lock_holds_while_a_part_of_the_release_is_down.py` runs with it: the catalog is killed while locks
+> change, and OpenFGA is stopped under a locked table. No row is given to anybody the lock shuts out.
 
 ## The core guarantee: at-least-once and idempotent, so no corruption and no loss (within bounds)
 
