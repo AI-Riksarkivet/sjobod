@@ -1649,6 +1649,27 @@ def test_a_place_waits_for_a_move_that_has_read_the_places_and_a_move_finds_one_
         assert placing[0].result(timeout=30).status_code in (200, 409)
 
 
+def test_the_repair_and_a_namespace_that_arrives_under_two_locks_do_not_wait_for_each_other(two_connections: PostgresDatabase, estate: Administered) -> None:
+    catalog, _ = estate
+    catalog.ok(f"/v1/namespace/{OPEN}/create", "root", json={})
+    _lay(catalog, ("pii", OPEN), ("gdpr", OPEN))
+    catalog.ok(f"/v1/namespace/{OPEN}/drop", "root", json={})
+    with psycopg.connect(two_connections.url) as holder, ThreadPoolExecutor(max_workers=2) as pool:
+        # Written again, the row with the lowest id is the last one a read without an order finds.
+        lowest = "(SELECT id FROM sjobod.lock_places ORDER BY id LIMIT 1)"
+        holder.execute(f"UPDATE sjobod.lock_places SET changed_at = changed_at WHERE id = {lowest}")
+        holder.commit()
+        holder.execute(f"SELECT id FROM sjobod.lock_places WHERE id = {lowest} FOR SHARE")
+        repairing = pool.submit(_repair, estate)
+        until_waiting_on_a_lock(two_connections, 1)
+        creating = pool.submit(_send, catalog, "root", "POST", f"/v1/namespace/{OPEN}/create", {})
+        until_waiting_on_a_lock(two_connections, 2, unless=creating.done)
+        holder.commit()
+        created = creating.result(timeout=30)
+        assert created.status_code == 200, created.text
+        assert repairing.result(timeout=30) == {}
+
+
 class _Died(BaseException):
     """The process that served the move was killed. A `BaseException`, so that the move undoes nothing."""
 

@@ -296,7 +296,9 @@ class _Repair(BaseModel):
         defined = select(LabelDefinitionRow.id).where(col(LabelDefinitionRow.project) == project, col(LabelDefinitionRow.locked))
         definitions = (await session.exec(defined)).all()
         holders = (await session.exec(select(LockHolderRow).where(col(LockHolderRow.project) == project).with_for_update())).all()
-        places = (await session.exec(select(LockPlaceRow).where(col(LockPlaceRow.project) == project).with_for_update())).all()
+        # In the order of `locks.hold_places_at`, or this and a namespace that arrives could each wait for a row the other holds.
+        of_it = select(LockPlaceRow).where(col(LockPlaceRow.project) == project)
+        places = (await session.exec(of_it.order_by(col(LockPlaceRow.id)).with_for_update())).all()
         held = [tup async for tup in fga_reads.every_tuple(self.client, obj=fga_ids.project_object(project), relation="lock_manager")]
         await self._mend([], [row for row in holders if row.definition is None], held)
         unexplained: list[ClientTuple] = []
