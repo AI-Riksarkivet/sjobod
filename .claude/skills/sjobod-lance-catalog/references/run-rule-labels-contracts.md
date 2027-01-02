@@ -191,7 +191,7 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
   path as `claimed_path` spells it and no edge, for every lock on the table or above it that is not being lifted: at its location and at
   each data directory. `ended_sources.end_table_row` calls it after `hand_on`, where its caller says `files_stay`: false for a `create`
   that is undone, a destroyed table whose location is empty, and a table whose files the purge deleted.
-  A registration undone before its row recorded `ADMITTED` keeps only the locks on the table itself, none from above it.
+  A registration undone before its row recorded `ADMITTED` keeps none: what covered the files still lies there.
   `remember_directories` does it for directories a table gives back, whose places its caller holds (`hold_within`).
   `registering.claim_the_location` calls `take_up` after the claim, so an ending of the last holder has committed and its places
   are seen: it raises `LocationLockedError` with the projects nobody asked about, the door asks `can_register_at_place` on each

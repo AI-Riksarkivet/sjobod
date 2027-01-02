@@ -134,8 +134,8 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
   - **The locks on the ended source stay on its files.** An end that may leave the files writes each lock that held on the table, its
     own and those above it, as a place at its location and at each of its data directories, in the transaction that deletes its row.
     No place is written where the files are known to be gone: a create that is undone, and the end of a table whose files were
-    purged. A registration that is undone before its dataset was admitted writes its own locks there, which it took up from the
-    files, and none from above it: those never covered the files, and whoever may register could lock files for good by failing.
+    purged. A registration that is undone before its dataset was admitted writes none either. What covered the files before it
+    still lies there, and whoever may register could otherwise lock files for good by failing.
     OpenFGA holds no edge for such a place. `GET` shows it as a `location`, a manager lifts it like any other, and it keeps the
     definition from being deleted.
   - **Deleting a warehouse or a project opens no file.** Where the bucket is kept, the places on its files outlive the warehouse, and a
@@ -155,6 +155,10 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
     the new table's location stays for good, since it covers other files too. A table that names such a data directory is refused
     unless each lock there lies on the table itself; where the lock went with its project, `can_register_at_place` is asked as for
     the location.
+  - **A table takes nothing until its registration has admitted its dataset.** Undone, it would leave rows written under its locks
+    in files that no lock covers. So every door that opens, reads, describes or commits to it or gives a credential for it answers
+    409 (code 14), and so does a lock placed on it by hand. The catalog settles it after 15 minutes. The file store knows no
+    registration: a credential given before, for an earlier table on the same files, works until its end.
   - **A clone whose source has ended is registered by nobody** until the source is registered again, because the catalog asks for
     the right to read each source and the ended one has none to ask about. The source then has its locks back, and the clone
     follows them.
@@ -215,6 +219,9 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
   in the transaction that takes the table, which the catalog's timer shares with the request. So a cascade that was under way
   when the lock was placed waits: its drop stays owed, the timer asks again at each tick and finishes it once the lock is lifted,
   and it counts as no failure. The warehouse's trash says so in `waiting`.
+- **An edge that can outlast a table whose registration was undone, accepted.** It takes a repair that writes the `lock` edge between
+  the two revokes of the undoing, and OpenFGA failing at the second. The edge lies on a uuid that no row has, so it opens nothing,
+  but each repair raises `relation_changed` until an estate administrator (`can_administer_authz`) deletes it at the tuple door.
 - **Two windows the repair closes, accepted.** Both leave a table or a namespace without the `parent` edge over which a lock above
   reaches it, and let in only who holds a grant on the object itself:
   - An estate administrator deletes the edge at the tuple door. The door raises no alarm of a lock. The repair writes the edge back

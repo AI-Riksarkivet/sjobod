@@ -347,7 +347,7 @@ async def record_the_admission(registration: Registration, admission: Admission)
     """
     owed = admission.owed
     try:
-        recorded = await run_in_threadpool(table_claims.record, registration.database, owed, {locked_locations.ADMITTED: True})
+        recorded = await run_in_threadpool(table_claims.record, registration.database, owed, {table_rows.ADMITTED: True})
     except Exception as failure:
         await _release_or_leave(registration, admission, failure)
         raise

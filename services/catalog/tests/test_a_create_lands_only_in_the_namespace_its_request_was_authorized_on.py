@@ -154,7 +154,7 @@ def test_a_refused_namespace_create_leaves_the_namespace_another_request_made_un
     [
         pytest.param("/v1/table/lance_catalog$db$t/declare", {"json": {}}, "deregister_table", "/v1/table/lance_catalog$db$t", 200, id="declare"),
         pytest.param(
-            "/v1/table/lance_catalog$db$t/register", {"json": {"location": _OUTSIDE}}, "deregister_table", "/v1/table/lance_catalog$db$t", 200, id="register"
+            "/v1/table/lance_catalog$db$t/register", {"json": {"location": _OUTSIDE}}, "deregister_table", "/v1/table/lance_catalog$db$t", 409, id="register"
         ),
         pytest.param(f"{_NAMESPACE}$sub/create", {"json": {}}, "drop_namespace", f"{_NAMESPACE}$sub", 200, id="namespace-create"),
     ],
@@ -170,7 +170,7 @@ def test_a_raced_create_whose_undo_fails_says_what_stands_and_keeps_its_grants(
     stands: int,
 ) -> None:
     """The answer is a 503 naming the remedy, because a retry after a 409 would meet `AlreadyExists`. The object keeps its
-    grants, so its creator can read it and remove it."""
+    grants, so its creator can read it and remove it. A registered table takes nothing until the catalog has detached it."""
     call = native.call
 
     def _no_undo(ns: Any, method: str, request: Any, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — the backend's own request and answer

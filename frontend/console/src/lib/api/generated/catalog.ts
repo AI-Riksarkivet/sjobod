@@ -2068,10 +2068,10 @@ export interface paths {
          *     changes nothing.
          *
          *     Refused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)
-         *     while the lock is being lifted from there, when the project has no lock manager, who alone could lift it, or when a
-         *     table of the project is in a chain of more than 8 shallow clones, or in one that leads back to itself, where a lock could
-         *     miss a clone. Refused with 409 too while the table, or a table into or out of the namespace, is being moved. The lock then
-         *     holds all the same, and the catalog finishes the request after the move.
+         *     while the lock is being lifted from there, while the table's registration is unfinished, when the project has no lock
+         *     manager, who alone could lift it, or when a table of the project is in a chain of more than 8 shallow clones, or in one
+         *     that leads back to itself, where a lock could miss a clone. Refused with 409 too while the table, or a table into or out of
+         *     the namespace, is being moved. The lock then holds all the same, and the catalog finishes the request after the move.
          */
         put: operations["PlaceLock"];
         post?: never;
@@ -11681,8 +11681,9 @@ export interface components {
          *     - `declared`: the table holds no version, and the catalog knows of none it ever held.
          *     - `unreadable`: the table exists and its figures cannot be read: its store refuses the catalog or is gone, its files are
          *       damaged or gone, its warehouse is deactivated, or it changed during the request.
-         *     - `not_found`: no table has the name, or the caller may not see it. Also where a create, a drop or another change of the
-         *       name was left unfinished and the store that tells whether the name holds a table refuses the catalog or is gone.
+         *     - `not_found`: no table has the name, its registration is unfinished, or the caller may not see it. Also where a create, a
+         *       drop or another change of the name was left unfinished and the store that tells whether the name holds a table refuses
+         *       the catalog or is gone.
          */
         TableFigures: {
             /** Committed At */

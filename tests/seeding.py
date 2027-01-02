@@ -21,7 +21,7 @@ from lakehouse.records.base_registry import RecordedBase
 from lakehouse.records.clone_sources import location_digest
 from lakehouse.records.maintenance_due import DueRecord
 from lakehouse.records.project_records import ProjectRecord, ProjectRow, project_record
-from lakehouse.records.table_rows import TableRow, claimed_path
+from lakehouse.records.table_rows import ADMITTED, TableRow, claimed_path
 from lakehouse.records.warehouse_records import WarehouseRecord, WarehouseRow, warehouse_record
 
 
@@ -322,6 +322,7 @@ def _table_row(found: dict[str, Any] | None) -> TableRow | None:
         residue=found["residue"],
         owed_step=found["owed_step"],
         owed_by=found["owed_by"],
+        admitted=found["owed_step"] != "register" or ADMITTED in (found["owed_detail"] or {}),
     )
 
 

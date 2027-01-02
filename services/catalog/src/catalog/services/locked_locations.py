@@ -24,14 +24,12 @@ from catalog.services import locks, warehouses
 from catalog.services.row_locks import waiting_at_most
 from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.records.governed_objects import GovernedObjectRow
-from lakehouse.records.table_rows import DataDirectoryRow, beneath, claimed_path, overlapping
+from lakehouse.records.table_rows import ADMITTED, DataDirectoryRow, beneath, claimed_path, overlapping
 
 
 log = logging.getLogger(__name__)
 
 _THE_PLACES: Final = "a lock on the files there"
-#: The key a registration records on its row once its dataset is admitted. Without it, the catalog undoes the registration.
-ADMITTED: Final = "admitted"
 
 
 class LocationLockedError(ConcurrentModificationError):
@@ -72,13 +70,13 @@ def _directories_of(table_uuid: str) -> SelectOfScalar[str]:
 async def _keep(session: AsyncSession, table_uuid: str, *, left: Subquery) -> None:
     """Write each lock on or above the table at every path in `left`. One that is being lifted from there stays instead.
 
-    A registration that was never admitted leaves no lock from above it: whoever may register could otherwise lock files for
-    good by a registration that fails.
+    A table whose registration was never admitted leaves none. What covered the files before it still lies there, and it took no
+    rows that would need more.
     """
     names = (col(GovernedObjectRow.name), col(GovernedObjectRow.dropped_as))
-    stood = or_(col(GovernedObjectRow.owed_step).is_distinct_from("register"), col(GovernedObjectRow.owed_detail).contains({ADMITTED: True}))
-    covers = or_(col(LockPlaceRow.table_uuid) == col(GovernedObjectRow.object_uuid), and_(stood, locks.above_the_table()))
-    ending = and_(col(GovernedObjectRow.object_uuid) == uuid.UUID(table_uuid), col(GovernedObjectRow.kind) == "table")
+    admitted = or_(col(GovernedObjectRow.owed_step).is_distinct_from("register"), col(GovernedObjectRow.owed_detail).contains({ADMITTED: True}))
+    covers = or_(col(LockPlaceRow.table_uuid) == col(GovernedObjectRow.object_uuid), locks.above_the_table())
+    ending = and_(col(GovernedObjectRow.object_uuid) == uuid.UUID(table_uuid), col(GovernedObjectRow.kind) == "table", admitted)
     places = (
         core_select(
             func.gen_random_uuid(),
@@ -212,7 +210,6 @@ async def forget(session: AsyncSession, held: Collection[uuid.UUID]) -> None:
 
 
 __all__ = [
-    "ADMITTED",
     "LocationLockedError",
     "files_of",
     "forget",

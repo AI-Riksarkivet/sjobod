@@ -614,6 +614,7 @@ async def door_table_named(resolver: Resolver, segments: list[str]) -> DoorTable
 
     Raises:
         PermissionDeniedError: The warehouse is deactivated.
+        TableChangedError: The table's registration has not admitted its dataset yet.
         ServiceUnavailableError: The database did not answer.
     """
     ns = await namespace_for_table(resolver.request, resolver.settings, segments)

@@ -35,7 +35,7 @@ from catalog.api.ticks import Tick
 from catalog.core import native
 from catalog.core.config import Settings
 from catalog.core.table_objects import RESERVED_MARKER, delete_table_object
-from catalog.services import ended_sources, locked_locations, object_endings, table_claims, table_rows
+from catalog.services import ended_sources, object_endings, table_claims, table_rows
 from catalog.services.table_claims import ResolvedTable
 from catalog.services.tables.rename import RenameDetail
 from lakehouse.database import Database
@@ -44,7 +44,7 @@ from lakehouse.lancekit.base_refs import key_uri, store_of
 from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.process.log_handler import said
 from lakehouse.records import base_registry, data_directories
-from lakehouse.records.table_rows import TableRow, claimed_path
+from lakehouse.records.table_rows import ADMITTED, TableRow, claimed_path
 from lakehouse.table_paths import holds_a_version
 
 
@@ -225,7 +225,7 @@ async def _admitted(database: Database, owed: table_claims.Marked) -> bool:
     """Whether the register's request recorded that its dataset was admitted."""
     async with database.reading() as session:
         detail = await table_rows.owed_detail(session, table_uuid=owed.row.uuid, step=owed.step, by=owed.by)
-    return bool(detail and detail.get(locked_locations.ADMITTED))
+    return bool(detail and detail.get(ADMITTED))
 
 
 async def _settle_a_rename(settling: _Settling, owed: table_claims.Marked) -> bool:

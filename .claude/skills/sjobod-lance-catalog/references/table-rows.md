@@ -143,6 +143,12 @@ of the same name 409 code 14, so a RegisterTable of the destination landed insid
 to the renamed table's bytes. Two renames into ONE destination are arbitrated by `register_table` itself: the loser
 answers the name's conflict (409 code 5) with its source put back.
 
+A table whose row owes `register` and does not record `ADMITTED` (`TableRow.admitted`) takes nothing but its own registration:
+its undoing leaves the files without the locks of its name. `DoorTable` refuses to be built for one
+(`ResolvedTable.require_admitted`, 409 code 14), so every door that opens, reads, describes, commits to or vends for a table
+does, and `locks._spot` refuses a lock placed on it. A door that takes `ResolvedTableDep` instead passes, so it must touch no
+file. An admitted table never goes back, so the row as the request resolved it is enough and costs no further read.
+
 ## A stopped rename is settled by the timer
 
 A request that stops between its mark and its settle leaves the step owed; once a request's lease has passed

@@ -7,7 +7,7 @@ tables be registered at one location. A dropped table keeps its row, and so its 
 
 import uuid as uuids
 from collections.abc import Collection
-from typing import Any
+from typing import Any, Final
 
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import Column, ColumnElement, ForeignKey, Index, Text, Uuid, and_, any_, func, literal, or_
@@ -22,6 +22,7 @@ from lakehouse.records.governed_objects import GovernedObjectRow, OwedStep
 
 
 __all__ = [
+    "ADMITTED",
     "DataDirectoryRow",
     "TableRow",
     "at_keys",
@@ -36,6 +37,9 @@ __all__ = [
     "table_row",
 ]
 
+
+#: The key a registration records on its row once its dataset is admitted. Without it, the catalog undoes the registration.
+ADMITTED: Final = "admitted"
 
 #: Rows that one statement of `every_table` returns.
 TABLES_A_PAGE = 1000
@@ -71,6 +75,8 @@ class TableRow(BaseModel):
     residue: bool
     owed_step: OwedStep | None
     owed_by: str | None
+    #: False while the table's own registration has not recorded that its dataset was admitted. It may still be undone.
+    admitted: bool
 
     @property
     def segments(self) -> list[str]:
@@ -119,6 +125,7 @@ def table_row(row: GovernedObjectRow) -> TableRow:
         residue=row.residue,
         owed_step=row.owed_step,
         owed_by=row.owed_by,
+        admitted=row.owed_step != "register" or ADMITTED in (row.owed_detail or {}),
     )
 
 

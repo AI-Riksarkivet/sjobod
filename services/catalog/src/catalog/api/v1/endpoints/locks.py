@@ -246,6 +246,7 @@ async def _spot(resolver: Resolver, project: str, body: LockPlaceRequest) -> loc
         InvalidInputError: It names the root or a whole warehouse, or too few segments for a table.
         NamespaceNotFoundError: No such namespace in the project.
         TableNotFoundError: No such table in the project.
+        TableChangedError: The table's registration has not admitted its dataset yet.
     """
     segments = parse_identifier(body.id)
     if len(segments) < _FEWEST_SEGMENTS[body.kind]:
@@ -254,9 +255,11 @@ async def _spot(resolver: Resolver, project: str, body: LockPlaceRequest) -> loc
     if await resolver.project_of(segments[0]) != project:
         raise absent
     if body.kind == "table":
-        if (table := await resolver.table_uuid(segments)) is None:
+        table = await resolver.table(segments)
+        if table.location is None:
             raise absent
-        return locks.Spot(warehouse=segments[0], table_uuid=uuid.UUID(table))
+        table.require_admitted()
+        return locks.Spot(warehouse=segments[0], table_uuid=uuid.UUID(table.require_uuid()))
     if await resolver.namespace_uuid(segments) is None:
         raise absent
     return locks.Spot(warehouse=segments[0], namespace=fga_ids.canonical_object_id(segments))
@@ -280,10 +283,10 @@ async def place_lock(
     changes nothing.
 
     Refused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)
-    while the lock is being lifted from there, when the project has no lock manager, who alone could lift it, or when a
-    table of the project is in a chain of more than 8 shallow clones, or in one that leads back to itself, where a lock could
-    miss a clone. Refused with 409 too while the table, or a table into or out of the namespace, is being moved. The lock then
-    holds all the same, and the catalog finishes the request after the move.
+    while the lock is being lifted from there, while the table's registration is unfinished, when the project has no lock
+    manager, who alone could lift it, or when a table of the project is in a chain of more than 8 shallow clones, or in one
+    that leads back to itself, where a lock could miss a clone. Refused with 409 too while the table, or a table into or out of
+    the namespace, is being moved. The lock then holds all the same, and the catalog finishes the request after the move.
     """
     lock = await _opened(context, database, project=project_id, name=name, verb="can_place")
     settling = settling_of(context, database, control)

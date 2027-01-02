@@ -45,6 +45,7 @@ from lakehouse.problems.ns_errors import CommitOutcomeUnknownError
 from lakehouse.process.log_handler import said
 from lakehouse.records import committed_files, history_holds
 from lakehouse.records import table_rows as rows
+from lakehouse.records.governed_objects import OwedStep
 from lakehouse.records.table_rows import TableRow
 from lakehouse.storage.options import StorageOptions
 from lakehouse.storage.outage import reads_as_store_outage
@@ -95,6 +96,18 @@ class ResolvedTable(BaseModel):
             raise UnidentifiedTableError(self.segments, location=self.location)
         return self.claim
 
+    def require_admitted(self) -> None:
+        """Refuse a table whose registration has not admitted its dataset yet.
+
+        The registration may be undone, which leaves the files without the locks of this name. So until then nothing may put
+        rows into them or place a lock on the table. An admitted table stays admitted, so the row as it was read is enough.
+
+        Raises:
+            TableChangedError: The dataset is not admitted yet.
+        """
+        if self.claim is not None and not self.claim.admitted:
+            raise _unfinished(fga_ids.canonical_object_id(self.segments), "register")
+
 
 def resolve(ns: LanceNamespace, database: Database, segments: list[str]) -> ResolvedTable:
     """Resolve a table's name to its location and the row that holds it. Blocking.
@@ -132,6 +145,9 @@ class DoorTable:
 
     A call to the native backend takes the name and no location. A read is therefore checked after the call
     (`read_natively`), and a write right before it (`write_natively`, `finalize_version`).
+
+    Raises:
+        TableChangedError: The table's registration has not admitted its dataset yet.
     """
 
     def __init__(
@@ -145,6 +161,7 @@ class DoorTable:
         originator: Originator | None,
         standing: Callable[[], None] | None = None,
     ) -> None:
+        resolved.require_admitted()
         self._ns = ns
         self._resolved = resolved
         self._judge = judge
@@ -678,7 +695,11 @@ def _dropped(holder: str, now: TableRow) -> TableChangedError | TableNotFoundErr
     """The error of a door on a table that is dropped, or that a drop or an undrop has not finished with."""
     if now.owed_step is None:
         return TableNotFoundError(f"table not found: {holder}")
-    return TableChangedError(f"the {now.owed_step} of table {holder} is unfinished; the catalog settles it within about 15 minutes, so retry then")
+    return _unfinished(holder, now.owed_step)
+
+
+def _unfinished(holder: str, step: OwedStep) -> TableChangedError:
+    return TableChangedError(f"the {step} of table {holder} is unfinished; the catalog settles it within about 15 minutes, so retry then")
 
 
 async def lost_turn(session: AsyncSession, holder: str, *, location: str, verb: str) -> ConcurrentModificationError | TableNotFoundError:

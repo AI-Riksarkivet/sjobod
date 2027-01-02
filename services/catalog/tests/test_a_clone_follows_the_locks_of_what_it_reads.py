@@ -36,6 +36,7 @@ from catalog.core.config import get_settings
 from catalog.services import clone_endings, ended_sources, locks, object_endings, row_locks, source_edges, table_claims, table_rows
 from catalog.services.request_lease import LEASE
 from catalog.services.tables import registering, retirement
+from lakehouse.arrow_ipc import encode_arrow_stream
 from lakehouse.database import Database
 from lakehouse.records import base_registry
 from lakehouse.records.warehouse_records import WarehouseRecord
@@ -1020,17 +1021,6 @@ def _stopped_while_taken_off(lab: _Lab, database: PostgresDatabase) -> None:
     lab.finish_what_was_stopped(database)
 
 
-def _registered_by_halves(lab: _Lab, database: PostgresDatabase) -> None:
-    """The lock is being lifted from the files, and not from the new table, when the timer undoes its registration."""
-    _taken_off(lab)
-    _killed_after(registering, "claim_the_location", lambda: _registered(lab, "shelf/orders"))
-    files = {"kind": "location", "id": f"{lab.home.bucket}/shelf/orders"}
-    with pytest.MonkeyPatch.context() as stopping:
-        stopping.setattr(lock_steps, "settle_place", AsyncMock(side_effect=_Killed))
-        assert lab.send("maud", "DELETE", f"{LOCKS}/locks/pii/places", files).status_code == 500
-    lab.finish_what_was_stopped(database)
-
-
 def _dropped_with_its_namespace(lab: _Lab, _: PostgresDatabase) -> None:
     """The deregister that took its name away stopped, and a drop of the namespace ends what is left of it."""
     _half_taken_off(lab)
@@ -1063,7 +1053,6 @@ _ITSELF, _ABOVE = {"kind": "table", "id": _SHELVED}, {"kind": "namespace", "id":
         pytest.param(_ITSELF, lambda lab, _: _taken_off(lab), "shelf/orders/data", id="inside-it"),
         pytest.param(_ITSELF, _stopped_while_taken_off, "shelf/orders", id="the-timer-ended-it"),
         pytest.param(_ITSELF, _dropped_with_its_namespace, "shelf/orders", id="its-namespace-was-dropped"),
-        pytest.param(_ITSELF, _registered_by_halves, "shelf/orders", id="a-registration-was-undone"),
         pytest.param(_ITSELF, _found_gone, "shelf/orders", id="the-census-ended-it"),
     ],
 )
@@ -1208,36 +1197,63 @@ def test_a_registration_refused_once_it_holds_the_files_leaves_no_lock_on_its_ta
 
 
 def test_an_undone_registration_leaves_the_files_as_locked_as_they_were(lab: _Lab, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch) -> None:
-    lab.catalog.ok(f"/v1/namespace/{RAW}/create", "root", json={})
     lab.create("taken")
     lab.files("open", bases=[_directory_elsewhere(lab, monkeypatch)])
-    lab.write("kept")
-    lab.lock("kept")
-    _manages(lab, "root", let=True)
-    lab.deregister("kept")
+    _shelved(lab, _ITSELF)
+    _taken_off(lab)
+    lab.files("shelf/other")
     assert lab.send("maud", "PUT", f"{LOCKS}/locks/pii/places", {"kind": "namespace", "id": LAB}).status_code == 200
     assert lab.send("maud", "PUT", f"{LOCKS}/locks/pii/holders", {"role": "cleared", "principal": "dex~root"}).status_code == 200
     before = _lying(lab)
-    assert before == [("namespace", LAB), ("location", f"{lab.home.bucket}/kept")]
+    assert before == [("namespace", LAB), ("location", f"{lab.home.bucket}/shelf/orders")]
 
-    for files in ("open", "kept"):
+    for files in ("open", "shelf/orders"):
         assert _registered(lab, files, table=f"{LAB}$taken").status_code == 409
         assert _lying(lab) == before, "its name was taken"
         with monkeypatch.context() as failing:
             failing.setattr(table_claims, "record", Mock(side_effect=ServiceUnavailableError("the database did not answer")))
-            assert _registered(lab, files, table=f"{LAB}${files}").status_code == 503
+            assert _registered(lab, files).status_code == 503
         assert _lying(lab) == before, "its admission was released"
-        _killed_after(registering, "claim_the_location", partial(_registered, lab, files, table=f"{LAB}${files}"))
+        _killed_after(registering, "claim_the_location", partial(_registered, lab, files))
         lab.finish_what_was_stopped(catalog_database)
         assert _lying(lab) == before, "the timer undid it"
+    _killed_after(registering, "claim_the_location", partial(_registered, lab, "shelf"))
+    lab.finish_what_was_stopped(catalog_database)
 
     _manages(lab, "root", let=False)
-    assert _registered(lab, "kept", table=f"{RAW}$kept").status_code == 403
-    opened = _registered(lab, "open", table=f"{RAW}$open")
-    assert opened.status_code == 200, opened.text
+    for files in ("open", "shelf/other"):
+        opened = _registered(lab, files, table=f"{RAW}${files.replace('/', '_')}")
+        assert opened.status_code == 200, opened.text
+    assert _registered(lab, "shelf/orders", table=f"{RAW}$kept").status_code == 403
+    assert _lying(lab) == before, "one that holds the locked files and others was undone"
+
+
+def test_a_table_whose_registration_is_unfinished_takes_neither_rows_nor_a_lock(lab: _Lab, catalog_database: PostgresDatabase) -> None:
+    """Its registration may be undone, and then no lock stays on the files, which another namespace may take."""
+    lab.catalog.ok(f"/v1/namespace/{RAW}/create", "root", json={})
+    lab.catalog.ok(f"/management/v1/namespace/{RAW}/access/grant", "root", json={"user": "dex~rita", "relation": "reader"})
+    lab.files("open")
+    assert lab.send("maud", "PUT", f"{LOCKS}/locks/pii/places", {"kind": "namespace", "id": LAB}).status_code == 200
+    assert lab.send("maud", "PUT", f"{LOCKS}/locks/pii/holders", {"role": "cleared", "principal": "dex~root"}).status_code == 200
+    _killed_after(registering, "require_registered_where_claimed", partial(_registered, lab, "open", table=f"{LAB}$open"))
+
+    arrow = lab.catalog.bearer("root") | {"Content-Type": "application/vnd.apache.arrow.stream"}
+    secret = encode_arrow_stream(pa.table({"id": pa.array([4711], pa.int64())}))
+    written = lab.catalog.client.post(f"/v1/table/{LAB}$open/insert", content=secret, headers=arrow)
+    placed = lab.place("open")
+    figures = lab.catalog.ok("/management/v1/tables/figures", "root", json={"tables": [f"{LAB}$open"]})["tables"]
+
+    lab.finish_what_was_stopped(catalog_database)
+    assert _registered(lab, "open", table=f"{RAW}$open").status_code == 200
+    assert lab.send("rita", "POST", f"/v1/table/{RAW}$open/count_rows", {}).json() == 1, "the row written under the lock is not shown"
+    for refused in (written, placed):
+        assert (refused.status_code, refused.json().get("code")) == (409, 14), refused.text
+        assert refused.json()["detail"].startswith(f"the register of table {LAB}$open is unfinished")
+    assert figures == [{"name": f"{LAB}$open", "state": "not_found"}]
 
 
 def test_only_a_lift_opens_the_files_of_a_locked_table_that_ended(lab: _Lab, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A registration that holds the files while the lift is asked for, and is undone, does not lock them again."""
     _shelved(lab, _ITSELF)
     _taken_off(lab)
     [(kind, files)] = _lying(lab)
@@ -1247,9 +1263,11 @@ def test_only_a_lift_opens_the_files_of_a_locked_table_that_ended(lab: _Lab, cat
     assert lab.send("maud", "DELETE", f"{LOCKS}/locks/pii/places", there | {"trashed": True}).status_code == 400
     assert lab.send("maud", "PUT", f"{LOCKS}/locks/pii/places", there).status_code in (400, 422)
 
+    _killed_after(registering, "claim_the_location", lambda: _registered(lab, "shelf/orders"))
     with monkeypatch.context() as stopping:
         stopping.setattr(lock_steps, "settle_place", AsyncMock(side_effect=_Killed))
         assert lab.send("maud", "DELETE", f"{LOCKS}/locks/pii/places", there).status_code == 500
+    lab.finish_what_was_stopped(catalog_database)
     meanwhile = _registered(lab, "shelf/orders")
     assert (meanwhile.status_code, meanwhile.json().get("code")) == (409, 14), meanwhile.text
 

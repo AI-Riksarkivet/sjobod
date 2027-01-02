@@ -39,8 +39,9 @@ class TableFigures(BaseModel):
     - `declared`: the table holds no version, and the catalog knows of none it ever held.
     - `unreadable`: the table exists and its figures cannot be read: its store refuses the catalog or is gone, its files are
       damaged or gone, its warehouse is deactivated, or it changed during the request.
-    - `not_found`: no table has the name, or the caller may not see it. Also where a create, a drop or another change of the
-      name was left unfinished and the store that tells whether the name holds a table refuses the catalog or is gone.
+    - `not_found`: no table has the name, its registration is unfinished, or the caller may not see it. Also where a create, a
+      drop or another change of the name was left unfinished and the store that tells whether the name holds a table refuses
+      the catalog or is gone.
     """
 
     model_config = ConfigDict(frozen=True)
@@ -111,11 +112,16 @@ async def _object(resolver: Resolver, name: str, segments: list[str]) -> str | N
 
 
 async def _door_table(resolver: Resolver, name: str, segments: list[str]) -> DoorTable | _Unread:
-    """The table. `unreadable` where its warehouse is deactivated or its store can never answer, `not_found` where it is gone."""
+    """The table. `unreadable` where its warehouse is deactivated or its store can never answer.
+
+    `not_found` where it is gone, or is not registered yet.
+    """
     try:
         table = await door_table_named(resolver, segments)
     except PermissionDeniedError:
         return "unreadable"
+    except TableChangedError:
+        return "not_found"
     except (InternalError, OSError, RuntimeError, UnsupportedOperationError) as exc:
         if not table_pages.store_can_never_tell(exc):
             raise
