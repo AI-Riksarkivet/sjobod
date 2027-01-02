@@ -324,6 +324,8 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
     finished by the timer within about a minute, and until then whoever could read still can. One that stops while it opens
     leaves the gate shut or open, with the row saying shut, and the timer judges it again. A storage credential given out before
     stays valid until it expires.
+    So does the key an upkeep account already holds, 15 minutes by default (`vending.ttlSeconds`), also when a manager or
+    git takes the account off, or the lock is handed back.
   - A lock that stops standing later does not shut the gate again, and neither does a place that git adds later. A lock nobody
     manages has an alarm of its own (`catalog.locks.unmanaged_projects`).
     A project that waits is counted (`catalog.locks.waiting_projects`), and a warning follows after 15 minutes.

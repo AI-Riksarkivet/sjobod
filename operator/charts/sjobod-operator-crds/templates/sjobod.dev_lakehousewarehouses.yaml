@@ -115,6 +115,7 @@ spec:
                   ID is the warehouse's id in the catalog, the first segment of every name beneath it, fixed once the resource
                   exists. Where the catalog refuses the id, the Ready condition carries its reason.
                 minLength: 1
+                pattern: ^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$
                 type: string
                 x-kubernetes-validations:
                 - message: id is fixed after creation

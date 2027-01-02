@@ -1372,7 +1372,7 @@ lock in `expectsLocks`.
 |---|---|
 | `Ready=True` | The lock stands as declared. `status.places` shows each place, and `exists: false` there is a namespace that is not made yet, or a misspelled name |
 | `Waiting`, `ProjectMissing` | The catalog has no such project yet |
-| `Waiting`, `WarehouseMissing` | The project has no warehouse for a place yet. The lock lies on the others, and nothing is lifted meanwhile |
+| `Waiting`, `WarehouseMissing` | The project has no warehouse yet for at least one place, which also shows where that warehouse is another project's. The message names every place and not which one. Places in the project's own warehouses may not be locked yet, and nothing is lifted meanwhile |
 | `Waiting`, `ConcurrentChange` | Something else in the project comes first, as the message says: mostly a table that the catalog is ending, which takes a minute, and up to 15 minutes where a catalog pod was stopped meanwhile. Where the release of a table from the trash failed, it takes until maintenance asks for it again, within the hour. The operator sends the change again within a minute. It also shows on a `LakehouseProject` whose `expectsLocks` changed |
 | `Conflict`, `NotAllowed` | The namespace may not declare locks of this project: see `lockNamespaces` |
 | `Conflict`, `DeclaredElsewhere` | An older resource declares this lock |

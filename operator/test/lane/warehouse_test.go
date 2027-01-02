@@ -397,6 +397,18 @@ func TestAnExistingWarehouseIsAdoptedOnlyIntoItsOwnProject(t *testing.T) {
 	}
 }
 
+// An id no warehouse can have is one the catalog cannot answer about, so a deleted resource with it would never go.
+func TestAnIdNoWarehouseCanHaveIsRefusedAtAdmission(t *testing.T) {
+	t.Parallel()
+
+	resource := &sjobodv1alpha1.LakehouseWarehouse{
+		Name: "impossible-warehouse", Namespace: elsewhere, Spec: ofProject("impossible-home", "Not A Warehouse"),
+	}
+	if err := admin.Create(t.Context(), resource); !apierrors.IsInvalid(err) || !strings.Contains(err.Error(), "spec.id") {
+		t.Errorf("applying it answered %v, want the schema's refusal of the id", err)
+	}
+}
+
 func TestAWarehousesIdProjectAndBucketAreFixedAfterCreation(t *testing.T) {
 	t.Parallel()
 	key := applyWarehouse(t, elsewhere, "fixed-warehouse", ofProject("fixed-home", "lane-wh-fixed"))

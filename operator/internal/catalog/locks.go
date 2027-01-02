@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"k8s.io/utils/ptr"
@@ -22,6 +23,12 @@ var ErrConcurrentChange = errors.New("something else in the project comes first"
 
 // concurrentModification is the code such a refusal carries.
 const concurrentModification = 14
+
+// ErrForeignPlace is the catalog's refusal of a place that lies in the warehouse of another project.
+var ErrForeignPlace = errors.New("a place lies in the warehouse of another project")
+
+// namespaceNotFound ends the problem type of such a refusal. A project that is not there has a type of its own.
+const namespaceNotFound = "/namespacenotfounderror"
 
 // LockRef names a lock by its project's id and its own name.
 type LockRef struct {
@@ -85,8 +92,8 @@ func (c *Client) ReadLock(ctx context.Context, ref LockRef) (*Lock, error) {
 }
 
 // DefineLock defines the lock as git's, or makes the one that stands git's, with description and every namespace it is to
-// lie on. It lays none of them, and replaces those named before. It is ErrNotFound where there is no such project. The
-// catalog refuses a name that an ordinary label has.
+// lie on. It lays none of them, and replaces those named before. It is ErrNotFound where there is no such project, and
+// ErrForeignPlace where a place lies in the warehouse of another. The catalog refuses a name that an ordinary label has.
 func (c *Client) DefineLock(ctx context.Context, ref LockRef, description *string, places []string) error {
 	defined, err := c.api.DefineLabelWithResponse(ctx, ref.Project,
 		&doors.DefineLabelParams{},
@@ -96,6 +103,11 @@ func (c *Client) DefineLock(ctx context.Context, ref LockRef, description *strin
 		})
 	if err != nil {
 		return fmt.Errorf("defining lock %q of project %q: %w", ref.Name, ref.Project, err)
+	}
+
+	if problem := defined.ApplicationproblemJSONDefault; defined.StatusCode() == http.StatusNotFound && problem != nil &&
+		strings.HasSuffix(problem.Type, namespaceNotFound) {
+		return ErrForeignPlace
 	}
 
 	return lockOutcome(defined.JSON200 != nil, defined.HTTPResponse, defined.ApplicationproblemJSON400,

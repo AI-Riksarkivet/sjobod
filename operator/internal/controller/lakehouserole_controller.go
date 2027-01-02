@@ -237,7 +237,7 @@ func (r *LakehouseRoleReconciler) ending(role *sjobodv1alpha1.LakehouseRole) end
 // endedRole is the id of the role a deleted resource ends in project, and whether finding it made it. It is found by the
 // id the status reports, or, where the status reports none because the create's answer was never written, by the
 // declared create without adoption. It is errNotHeld where the role that stands is not the one the resource declares,
-// and ErrNotFound where none stands that is git's.
+// ErrNotFound where none stands that is git's, and errCannotExist where no role can have the name.
 func (r *LakehouseRoleReconciler) endedRole(ctx context.Context, role *sjobodv1alpha1.LakehouseRole, project string) (openapi_types.UUID, bool, error) {
 	if role.Status.ID == "" {
 		declared, err := r.Catalog.DeclareRole(ctx, wantedRole(role.Spec, project, false))
@@ -246,7 +246,8 @@ func (r *LakehouseRoleReconciler) endedRole(ctx context.Context, role *sjobodv1a
 		}
 
 		if err != nil {
-			return openapi_types.UUID{}, false, err
+			// The name is all the catalog can refuse with 400 here, since the description is bounded at admission.
+			return openapi_types.UUID{}, false, cannotExist(err)
 		}
 
 		return declared.Role.Id, declared.Made, nil

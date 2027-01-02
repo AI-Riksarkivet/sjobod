@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -264,10 +263,7 @@ func (r *LakehouseGrantReconciler) grantAccess(ctx context.Context, access catal
 		return catalog.Outcome{}, err
 	}
 
-	// The door names a principal by its key and a role's members as written; subjectOf spells both as the status does.
-	held := slices.ContainsFunc(declared, func(d doors.DeclaredGrant) bool {
-		return d.Held && d.Relation == access.Relation && subjectOf(d.Grantee) == user
-	})
+	held := slices.ContainsFunc(declared, func(d doors.DeclaredGrant) bool { return d.Held && grants(d, access) })
 	if held {
 		return catalog.Outcome{Object: reported.Object, User: reported.User}, nil
 	}
@@ -315,15 +311,11 @@ func (r *LakehouseGrantReconciler) ending(grant *sjobodv1alpha1.LakehouseGrant) 
 			_, err = r.Catalog.RevokeAccess(ctx, access)
 		}
 
-		// With no grant in the status there may be none to revoke. The catalog judges a revoke as it judges the grant,
-		// so one it refuses for the request itself names a grant it would have refused too. A 403 refuses the
-		// operator and says nothing of the grant.
-		if problem, refused := errors.AsType[*catalog.ProblemError](err); refused && problem.Status != http.StatusForbidden &&
-			grant.Status.Granted == nil {
-			return errNothingToEnd
+		if _, refused := errors.AsType[*catalog.ProblemError](err); !refused {
+			return err
 		}
 
-		return err
+		return r.refusedRevoke(ctx, access, err)
 	}
 
 	return ending{
@@ -342,6 +334,29 @@ func (r *LakehouseGrantReconciler) ending(grant *sjobodv1alpha1.LakehouseGrant) 
 		unprotect: func(context.Context) error { return nil },
 		remove:    revoke,
 	}
+}
+
+// refusedRevoke is what a refused revoke of access leaves: errNothingToEnd where the catalog has no record of git's grant, and
+// refusal where it has one. The refusal itself does not tell, since a relation no endpoint grants and an operator without its
+// role are both answered 403, and neither does the status, which whoever writes in the namespace can set. The catalog lists its
+// record only to an identity that may declare grants.
+func (r *LakehouseGrantReconciler) refusedRevoke(ctx context.Context, access catalog.Access, refusal error) error {
+	recorded, err := r.Catalog.DeclaredGrants(ctx, access.Kind, access.ID)
+	if err != nil {
+		return cannotExist(err)
+	}
+
+	if slices.ContainsFunc(recorded, func(d doors.DeclaredGrant) bool { return grants(d, access) }) {
+		return refusal
+	}
+
+	return errNothingToEnd
+}
+
+// grants says whether d is a declared grant of access. The catalog names a principal by its key and a role's members as written,
+// and subjectOf spells both alike.
+func grants(d doors.DeclaredGrant, access catalog.Access) bool {
+	return d.Relation == access.Relation && subjectOf(d.Grantee) == subjectOf(access.User)
 }
 
 // revoked is the grant a deleted resource revokes. Where everything the resource names is Ready, the grant is read from

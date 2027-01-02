@@ -277,6 +277,30 @@ func TestARungTheModelDoesNotAdmitForThePrincipalIsRefusedShownAndItsResourceSti
 	gone[sjobodv1alpha1.LakehouseGrant](t, key)
 }
 
+// TestAResourceTheCatalogNeverTakesStillGoes declares a relation no endpoint grants and a name no role can have.
+func TestAResourceTheCatalogNeverTakesStillGoes(t *testing.T) {
+	t.Parallel()
+
+	const home = "never-home"
+
+	declareProject(t, namespace, home, "lane-never")
+
+	grant := applyGrant(t, namespace, "never-grant", sjobodv1alpha1.LakehouseGrantSpec{Target: onProject(home), Relation: "lock_manager", Principal: bob})
+	role := applyRole(t, namespace, "never-role", inProject(home, "not$a-name"))
+
+	conditionOf[sjobodv1alpha1.LakehouseGrant](t, grant, controller.ConditionReady, metav1.ConditionFalse, controller.ReasonRefused)
+	conditionOf[sjobodv1alpha1.LakehouseRole](t, role, controller.ConditionReady, metav1.ConditionFalse, controller.ReasonRefused)
+
+	project := client.ObjectKey{Namespace: namespace, Name: home}
+
+	remove[sjobodv1alpha1.LakehouseGrant](t, grant)
+	remove[sjobodv1alpha1.LakehouseRole](t, role)
+	gone[sjobodv1alpha1.LakehouseGrant](t, grant)
+	gone[sjobodv1alpha1.LakehouseRole](t, role)
+	remove[sjobodv1alpha1.LakehouseProject](t, project)
+	gone[sjobodv1alpha1.LakehouseProject](t, project)
+}
+
 func TestAGrantRevokedBehindTheDeclarationIsReportedAndMadeAgain(t *testing.T) {
 	t.Parallel()
 	declareWarehouse(t, "grant-drift-home", "lane-grant-drift")

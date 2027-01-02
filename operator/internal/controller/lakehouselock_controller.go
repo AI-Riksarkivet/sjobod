@@ -273,13 +273,16 @@ func (r *LakehouseLockReconciler) unmade(ctx context.Context, lock *sjobodv1alph
 	})
 }
 
-// warehousesMissingError names the declared places whose warehouse the project does not have.
+// warehousesMissingError names every declared place where the project lacks the warehouse of at least one. It does not say
+// which: the catalog answers a place in another project's warehouse otherwise than one in none, and the author of the resource may
+// not learn that the warehouse of another project exists.
 type warehousesMissingError struct {
 	places []string
 }
 
 func (e *warehousesMissingError) Error() string {
-	return "the project has no warehouse for " + strings.Join(e.places, ", ") + "; the lock is placed there once it does, and lifted from nowhere before"
+	return "the project has no warehouse for at least one of " + strings.Join(e.places, ", ") +
+		"; the lock is placed there once it does, and lifted from nowhere before"
 }
 
 // correct makes the catalog hold what differs as declared. A refusal of somebody the lock names, or of one place, is kept
@@ -288,7 +291,9 @@ func (e *warehousesMissingError) Error() string {
 // of them before any is laid, since a project that waits for the lock opens once every place it names is locked.
 func (r *LakehouseLockReconciler) correct(ctx context.Context, ref catalog.LockRef, spec sjobodv1alpha1.LakehouseLockSpec, differs lockDifference) error {
 	if differs.definition {
-		if err := r.Catalog.DefineLock(ctx, ref, spec.Description, placesOf(spec)); err != nil {
+		if err := r.Catalog.DefineLock(ctx, ref, spec.Description, placesOf(spec)); errors.Is(err, catalog.ErrForeignPlace) {
+			return &warehousesMissingError{places: placesOf(spec)}
+		} else if err != nil {
 			return err
 		}
 	}
@@ -344,12 +349,12 @@ func (r *LakehouseLockReconciler) name(ctx context.Context, ref catalog.LockRef,
 // place places the lock where it is missing, and lifts it from the places git no longer names only once every one it
 // does name is locked and nothing was refused, so that what moves from one to another is never open.
 func (r *LakehouseLockReconciler) place(ctx context.Context, ref catalog.LockRef, spec sjobodv1alpha1.LakehouseLockSpec, differs lockDifference, refused refusals) error {
-	var absent []string
+	absent := false
 
 	for _, namespace := range differs.unplaced {
 		_, err := r.Catalog.PlaceLock(ctx, ref, namespace)
 		if errors.Is(err, catalog.ErrNotFound) {
-			absent = append(absent, namespace)
+			absent = true
 
 			continue
 		}
@@ -359,8 +364,8 @@ func (r *LakehouseLockReconciler) place(ctx context.Context, ref catalog.LockRef
 		}
 	}
 
-	if len(absent) > 0 {
-		refused = append(refused, &warehousesMissingError{places: absent})
+	if absent {
+		refused = append(refused, &warehousesMissingError{places: placesOf(spec)})
 	}
 
 	if len(refused) > 0 {

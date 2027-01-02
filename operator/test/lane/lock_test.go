@@ -321,3 +321,33 @@ func TestAProjectOpensOnlyOnceItsLockLiesOnEveryPlaceGitNames(t *testing.T) {
 		t.Errorf("a table answered %d once the lock lies on both places, want 200", status)
 	}
 }
+
+func TestALockSaysTheSameOfAnotherProjectsWarehouseAsOfNone(t *testing.T) {
+	t.Parallel()
+
+	const project, others = "lane-lock-foreign", "lane-lock-foreign-other"
+
+	declareProject(t, namespace, "lock-foreign", project)
+	declareProject(t, namespace, "lock-foreign-other", others)
+	warehouseReady(t, applyWarehouse(t, namespace, "lock-foreign-wh", ofProject("lock-foreign", project)))
+	warehouseReady(t, applyWarehouse(t, namespace, "lock-foreign-other-wh", ofProject("lock-foreign-other", others)))
+
+	said := map[string]string{}
+
+	for name, warehouse := range map[string]string{"another": others, "none": "lane-lock-foreign-none"} {
+		spec := lockOn(project, name, project)
+		spec.Places = append(spec.Places, sjobodv1alpha1.LockedPlace{Warehouse: warehouse, Path: []string{rawPath}})
+
+		_, waiting := conditionOf[sjobodv1alpha1.LakehouseLock](t, applyLock(t, locksHome, "foreign-"+name, spec),
+			controller.ConditionWaiting, metav1.ConditionTrue, controller.ReasonWarehouseMissing)
+		if !strings.Contains(waiting.Message, warehouse+"$raw") {
+			t.Errorf("the lock says %q, want the place %s$raw named", waiting.Message, warehouse)
+		}
+
+		said[name] = strings.ReplaceAll(waiting.Message, warehouse, "<warehouse>")
+	}
+
+	if said["another"] != said["none"] {
+		t.Errorf("the lock says %q of another project's warehouse and %q of one that is not there", said["another"], said["none"])
+	}
+}

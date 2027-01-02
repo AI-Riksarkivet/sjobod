@@ -46,6 +46,7 @@ type LakehouseWarehouseSpec struct {
 	// ID is the warehouse's id in the catalog, the first segment of every name beneath it, fixed once the resource
 	// exists. Where the catalog refuses the id, the Ready condition carries its reason.
 	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:Pattern=`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`
 	// +kubebuilder:validation:XValidation:rule="self == oldSelf",message="id is fixed after creation"
 	ID string `json:"id"`
 
