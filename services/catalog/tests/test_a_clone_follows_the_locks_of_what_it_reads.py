@@ -27,7 +27,7 @@ from lance_namespace import ConcurrentModificationError, LanceNamespaceError, Se
 from openfga_sdk import OpenFgaClient
 from sqlalchemy import text
 
-from catalog.api import events_relay, lock_repair, lock_steps, owed_steps
+from catalog.api import events_relay, lock_repair, lock_steps, name_steps, owed_steps
 from catalog.api.authz import object_grants
 from catalog.api.dependencies import app_wire, get_vendor
 from catalog.api.ticks import Tick
@@ -574,6 +574,28 @@ def test_an_end_that_stopped_waits_for_the_timer_while_its_project_waits(lab: _L
     _expects(lab)
     lab.finish_what_was_stopped(catalog_database)
     assert lab.reads("one", "carl")
+
+
+def test_an_admitted_registration_is_not_undone_while_its_project_waits(lab: _Lab, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch) -> None:
+    lab.catalog.ok(f"/v1/namespace/{RAW}/create", "root", json={})
+    lab.write("orders", at=RAW)
+    lab.deregister("orders")
+    registers = partial(lab.send, "root", "POST", f"/v1/table/{RAW}$orders/register", {"location": "orders"})
+    _killed_after(registering, "record_the_admission", registers)
+    _open_the_other_project(lab, OTHER)
+    lab.catalog.ok(f"/management/v1/namespace/{OTHER}/access/grant", "root", json={"user": "dex~rita", "relation": "reader"})
+    lab.clone("orders", "one", at=OTHER)
+    assert lab.reads("one"), "an admitted table can be cloned before its registration is settled"
+
+    _expects(lab, "secret")
+    monkeypatch.setattr(name_steps, "_namespace_admits", AsyncMock(return_value=False))
+    assert (len(lab.left_owed(catalog_database)), lab.reads("one")) == (1, False)
+    assert lab.send("root", "POST", f"/v1/table/{RAW}$orders/describe", {}).status_code == 200, "nothing of it is undone"
+
+    _expects(lab)
+    lab.finish_what_was_stopped(catalog_database)
+    assert lab.send("root", "POST", f"/v1/table/{RAW}$orders/describe", {}).status_code == 404
+    assert lab.reads("one")
 
 
 @pytest.mark.parametrize(

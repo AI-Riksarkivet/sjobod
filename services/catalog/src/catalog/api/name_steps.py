@@ -171,6 +171,7 @@ async def _settle_a_claim(settling: _Settling, owed: table_claims.Marked) -> boo
     Raises:
         ConcurrentModificationError: Something above a table with no committed version, or above a register, is being
             dropped. The step is settled once that is over.
+        ProjectWaitsError: An admitted register would be undone while the project waits for its locks. Nothing was undone.
         OSError: The store did not say whether the create committed a version.
     """
     row = owed.row
@@ -182,6 +183,8 @@ async def _settle_a_claim(settling: _Settling, owed: table_claims.Marked) -> boo
         committed = owed.step == "create" and await run_in_threadpool(holds_a_version, location, so)
         if committed or await _namespace_admits(settling, row.segments, parents=await _parents_of(settling, row)):
             return await run_in_threadpool(table_claims.settle, settling.database, owed)
+    async with settling.database.writing() as session:
+        await project_gates.refuse_an_end(session, row.uuid)
     if resolves:
         ns = await namespace_for_table(settling.request, settling.settings, row.segments)
         undo = ("drop_table", DropTableRequest(id=row.segments)) if owed.step == "create" else ("deregister_table", DeregisterTableRequest(id=row.segments))

@@ -13,8 +13,8 @@ from typing import Final
 
 from lance_namespace import ConcurrentModificationError, InvalidInputError
 from openfga_sdk.client.models import ClientTuple
-from sqlalchemy import Text, cast, exists, func
-from sqlmodel import col, not_, or_, select, update
+from sqlalchemy import Text, cast, exists, false, func
+from sqlmodel import and_, col, not_, or_, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.core.not_found import ProjectNotFoundError
@@ -26,6 +26,7 @@ from lakehouse.governed import fga_ids
 from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.records.governed_objects import GovernedObjectRow
 from lakehouse.records.project_records import ProjectRecord, ProjectRow, project_record
+from lakehouse.records.table_rows import ADMITTED
 from lakehouse.records.warehouse_records import WarehouseRow
 
 
@@ -178,13 +179,15 @@ _NAME: Final = func.coalesce(col(GovernedObjectRow.name), col(GovernedObjectRow.
 async def refuse_an_end(session: AsyncSession, table_uuid: str) -> None:
     """Refuse the end of a table while its project's gate is shut, and keep the gate from shutting until the transaction ends.
 
-    A clone in another project is under the gate only through the table it reads. A table whose create or registration is
-    undone may end, since no clone of it was let through.
+    A clone in another project is under the gate only through the table it reads. A table whose create is undone may end, and
+    one whose registration is undone before it was admitted, since no clone of it was let through.
 
     Raises:
         ProjectWaitsError: The project waits for its locks.
     """
-    unfinished = func.coalesce(col(GovernedObjectRow.owed_step), "").in_(("create", "register"))
+    step = func.coalesce(col(GovernedObjectRow.owed_step), "")
+    admitted = func.coalesce(col(GovernedObjectRow.owed_detail).contains({ADMITTED: True}), false())
+    unfinished = or_(step == "create", and_(step == "register", not_(admitted)))
     held = (
         select(ProjectRow.id, ProjectRow.gate_shut)
         .join(WarehouseRow, col(WarehouseRow.project) == col(ProjectRow.id))
