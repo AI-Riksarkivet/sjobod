@@ -238,12 +238,12 @@ else
   fail "the network's refusals could be tried" "no probe pod started"
 fi
 
-echo "== what admission must catch (Kyverno)"
+echo "== what admission must catch (Kyverno, and Kubernetes' own Pod Security)"
 
 restricted='{allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}'
 pod_level='{runAsNonRoot: true, runAsUser: 10001, seccompProfile: {type: RuntimeDefault}}'
-# try <namespace> <image> <security context> [name label] [pod's security context]: what the API server answers for such a
-# pod. A server-side dry run passes admission and stores nothing, so no image is pulled.
+# try <namespace> <image> <security context> [name label] [pod's security context] [on the host's network]: what the API server
+# answers for such a pod. A server-side dry run passes admission and stores nothing, so no image is pulled.
 try() {
   kubectl create --dry-run=server -f - 2>&1 <<Y | tr -d '\134' || true
 apiVersion: v1
@@ -254,6 +254,7 @@ metadata:
   labels: {app.kubernetes.io/name: "${4:-try}"}
 spec:
   automountServiceAccountToken: false
+  hostNetwork: ${6:-false}
   securityContext: ${5:-$pod_level}
   containers:
     - {name: try, image: "$2", securityContext: $3}
@@ -337,6 +338,11 @@ unsigned=docker.io/library/busybox:1.36.1@sha256:73aaf090f3d85aa34ee199857f03fa3
 judged "control: an unsigned public image is refused" "$(try "$CONTROL" "$unsigned" "$restricted")" "control-right-signer" "no signatures found"
 judged "control: the signed image is admitted as a debug container" "$(try_debug "$CONTROL" "$signed")" "let in: try $signed"
 judged "control: the unsigned image is refused as a debug container" "$(try_debug "$CONTROL" "$unsigned")" "control-right-signer" "no signatures found"
+
+# Cilium holds such a pod to no pod policy, so the network's refusals above say nothing of it.
+judged "a job on the host's network is refused where locked rows are read" \
+  "$(try locked-jobs "$own" "$restricted" compaction "$pod_level" true)" "violates PodSecurity" "hostNetwork=true"
+judged "control: the same job without it is admitted" "$(try locked-jobs "$own" "$restricted" compaction)" "$admitted"
 
 keys=sjobod-object-store-root
 from_key="valueFrom: {secretKeyRef: {name: $keys, key: object-store-secret-key}}"

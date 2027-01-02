@@ -1,9 +1,4 @@
-# The jobs that read locked rows run in the one. In the other git declares the lock; the operator's chart writes a Role there.
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: locked-jobs
----
+# Where git declares the lock. The operator's chart writes a Role there.
 apiVersion: v1
 kind: Namespace
 metadata:

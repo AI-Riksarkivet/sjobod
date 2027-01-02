@@ -38,7 +38,7 @@ cluster() {
   kubectl wait crd/ciliumnetworkpolicies.cilium.io --for=condition=Established --timeout=120s
   # Before Sjöbod is installed, since its pods call the API as they start.
   kubectl apply -f "$FILES/cilium-apiserver.yaml" -f "$FILES/lane/store-clients.yaml" -f "$FILES/lane/namespaces.yaml"
-  kubectl apply -f "$FILES/locked-jobs-network.yaml"
+  kubectl apply -f "$FILES/locked-jobs-namespace.yaml" -f "$FILES/locked-jobs-network.yaml"
 }
 
 kyverno() {

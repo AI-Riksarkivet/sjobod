@@ -23,7 +23,7 @@ development stand-ins for the platform's services. **Not checked** means that no
 | Somebody not cleared asks for rows, or for a key to a locked table's files | the lakehouse | not by this run, which checks only that a lock git declares stands; the catalog's own tests do |
 | A key copied out of a job is used from somewhere else | [Cilium](#only-known-workloads-reach-the-store): only known workloads reach the store | for the development store: a named job is admitted, its neighbour in the same namespace is not |
 | Somebody writes to OpenFGA past the catalog, and opens a lock | [Cilium](#only-the-catalog-reaches-openfga): only the catalog reaches it. The lakehouse mends the lock within five minutes and raises an alarm | the refusals, for the OpenFGA the chart runs. Not the mending or the alarm |
-| A job that reads locked rows sends them out | [Cilium](#a-job-that-reads-locked-rows-sends-nothing-out): it reaches the catalog and the store alone | yes, with the development store. Not with a store outside the cluster (`toFQDNs`) |
+| A job that reads locked rows sends them out | [Cilium](#a-job-that-reads-locked-rows-sends-nothing-out): it reaches the catalog and the store alone. Kubernetes' Pod Security refuses a pod on the host's network, which Cilium's policy would not hold | yes, both, with the development store. Not with a store outside the cluster (`toFQDNs`) |
 | A pod takes the store's administrator keys | [Kyverno](#only-the-store-uses-its-administrator-keys): only the store's own workloads start with them | yes, for the development store |
 | A changed image runs under Sjöbod's name | [Kyverno's signature rule](OPERATORS.md#admission-kyverno) | an unsigned image is refused; that a released one is admitted is not proven yet |
 | Another program runs in one of Sjöbod's pods | [Tetragon](OPERATORS.md#runtime-tetragon) reports it | yes |
@@ -46,6 +46,10 @@ is of no use elsewhere. The same holds for the store's administrator keys.
 The platform's own store needs the same rule where it runs: a policy on its pods, or the cloud's own (a private endpoint and a
 bucket policy). No setting of Sjöbod's reaches it. Everybody who reads unlocked tables with a key has to be admitted too.
 
+**What it does not do.** The rule goes by labels, and a pod chooses its own. Whoever may start pods in a namespace on the list, or
+in Sjöbod's own, can take the label of an admitted one and reach the store. Who may start pods there is Kubernetes' access control
+(RBAC).
+
 **See that it works.** From a pod that is not on the list, a connection to the store times out, and Cilium records the refusal:
 
 ```bash
@@ -65,6 +69,9 @@ can open a lock until the catalog's next comparison.
 publishes the model, and nobody else. The platform's own OpenFGA needs the same rule, and should admit only
 [the two accounts](runbooks/RUNBOOK-prod-install.md#2-render-the-provisioning-documents-offline) the install names.
 
+**What it does not do.** This rule goes by a label too. Whoever may start pods in Sjöbod's namespace can take the catalog's and reach
+OpenFGA.
+
 **See that it works.** From any other pod, a connection to OpenFGA's port (8080, or 8081 for gRPC) times out. The weekly run tries both
 ports from maintenance, from a pod without a rule in Sjöbod's namespace, and from another namespace. An alert
 `LockChangedOutsideItsDoors` means that somebody got past
@@ -74,7 +81,20 @@ ports from maintenance, from a pod without a rule in Sjöbod's namespace, and fr
 
 **Why.** An upkeep account reads the files it tends, and a pipeline reads the rows. The lakehouse cannot see what they do with them.
 
-**The setting.** Run these jobs in a namespace of their own, and let them reach the cluster's DNS, the catalog and the store alone
+**The setting.** Run these jobs in a namespace of their own, with Kubernetes' own Pod Security label
+([`locked-jobs-namespace.yaml`](https://github.com/AI-Riksarkivet/sjobod/blob/main/deploy/platform-security/locked-jobs-namespace.yaml)):
+
+```yaml
+--8<-- "deploy/platform-security/locked-jobs-namespace.yaml"
+```
+
+The network policy below needs the label. It is a policy for pods, and a pod on the host's network (`hostNetwork: true`) counts as the
+host, which [Cilium's host policies](https://docs.cilium.io/en/stable/security/host-firewall/) alone apply to. Such a pod would reach
+everything. The [`restricted` level](https://kubernetes.io/docs/concepts/security/pod-security-standards/) refuses it, and asks each
+job to run without root, with no added rights and with a seccomp profile. `baseline` refuses the host's network too, if a job cannot
+meet that. Whoever may change the namespace can take the label off.
+
+Then let the jobs reach the cluster's DNS, the catalog and the store alone
 ([`locked-jobs-network.yaml`](https://github.com/AI-Riksarkivet/sjobod/blob/main/deploy/platform-security/locked-jobs-network.yaml)):
 
 ```yaml
@@ -100,7 +120,8 @@ python -c "import socket; socket.create_connection(('example.org', 443), 5); pri
 ```
 
 Try the second with an address in place of the name too, since a refused name alone does not prove that connections are refused.
-The weekly run tries both, a name in another namespace, another service and the node. Its development store gives out keys for an
+The weekly run tries both, a name in another namespace, another service and the node, and that a job on the host's network is
+refused. Its development store gives out keys for an
 address on the node, so it opens connections to the store and runs no whole job.
 
 ## Only the store uses its administrator keys

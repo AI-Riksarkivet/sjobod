@@ -15,7 +15,8 @@ Each file says `default` where your namespace goes, and `locked-jobs` where that
 | `kyverno-policies.yaml` | Values for Kyverno's own `kyverno-policies` chart: the `restricted` level, in Sjöbod's namespace |
 | `kyverno-images.yaml` | Kyverno: an image under Sjöbod's name runs only when Sjöbod's release workflow signed it |
 | `tetragon-programs.yaml` | Tetragon: reports each program started in Sjöbod's pods, and stops none. Without Tetragon's runtime hooks it misses a container's first programs |
-| `locked-jobs-network.yaml` | Cilium: a job that reads locked rows reaches the catalog and the store, and nothing else |
+| `locked-jobs-namespace.yaml` | Kubernetes: the namespace of the jobs that read locked rows, which refuses a pod on the host's network |
+| `locked-jobs-network.yaml` | Cilium: a job that reads locked rows reaches the catalog and the store, and nothing else. It needs the file above |
 | `locked-jobs-store.yaml` | Values for the Sjöbod chart: the one workload outside its namespace that reaches the development store |
 | `kyverno-store-keys.yaml` | Kyverno: only the development store's own workloads start with its administrator keys |
 | `tetragon-locked-jobs.yaml` | Tetragon: reports each program started in the namespace of those jobs |

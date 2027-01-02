@@ -1,0 +1,8 @@
+# The namespace of the jobs that read locked rows. Kubernetes itself refuses a pod there that is not `restricted`, one on the
+# host's network among them, which locked-jobs-network.yaml would not hold.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: locked-jobs
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
