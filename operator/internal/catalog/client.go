@@ -16,6 +16,8 @@ import (
 // ProblemError is a refusal the catalog answered, read from its RFC 9457 problem body.
 type ProblemError struct {
 	Status int
+	// Code is the specification's error code.
+	Code   int
 	Type   string
 	Title  string
 	Detail string
@@ -293,7 +295,7 @@ func refusal(answer *http.Response, problems ...*doors.ProblemDetails) error {
 	case answer.StatusCode == http.StatusNotFound:
 		return ErrNotFound
 	default:
-		return &ProblemError{Status: answer.StatusCode, Type: problem.Type, Title: problem.Title, Detail: problem.Detail}
+		return &ProblemError{Status: answer.StatusCode, Code: problem.Code, Type: problem.Type, Title: problem.Title, Detail: problem.Detail}
 	}
 }
 

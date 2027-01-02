@@ -456,7 +456,7 @@ func TestAResourceSaysWhetherTheCatalogAnswersAndIsTriedAgainWithinTheRecheck(t 
 	doors := catalogBehindASwitch(t)
 
 	layOutNamespace(t, cutOff)
-	logged := startOperator(t, cutOff, doors.url, "")
+	logged := startOperator(t, cutOff, doors.url, "", "")
 
 	key := apply(t, cutOff, "waiting", sjobodv1alpha1.LakehouseProjectSpec{ID: "lane-waiting", Admins: []string{alice}})
 	conditionOf[sjobodv1alpha1.LakehouseProject](t, key, controller.ConditionReady, metav1.ConditionFalse, controller.ReasonCatalogUnreachable)
@@ -547,7 +547,7 @@ func TestANamespaceDeletedBeforeItsResourcesIsFinishedUnderATemporaryClusterRole
 	t.Parallel()
 	layOutNamespace(t, "leaving-operator")
 	layOutNamespace(t, leaving)
-	logged := startOperator(t, "leaving-operator", catalogURL, `{"leaving": {"projects": ["lane-leaving"], "warehouses": ["lane-leaving"]}}`)
+	logged := startOperator(t, "leaving-operator", catalogURL, `{"leaving": {"projects": ["lane-leaving"], "warehouses": ["lane-leaving"]}}`, "")
 
 	project := apply(t, leaving, "tenant", sjobodv1alpha1.LakehouseProjectSpec{ID: "lane-leaving", Admins: []string{alice}})
 	warehouse := applyWarehouse(t, leaving, "tenant", ofProject("tenant", "lane-leaving"))
@@ -669,8 +669,9 @@ func layOutNamespace(t *testing.T, name string) {
 var probePort sync.Mutex
 
 // startOperator runs the operator's binary as the release of namespace own against the catalog at doors, watching the
-// namespaces of watch (SJOBOD_WATCH, or empty for its own alone) until the test ends, and returns its log.
-func startOperator(t *testing.T, own, doors, watch string) *operatorLog {
+// namespaces of watch (SJOBOD_WATCH, or empty for its own alone) and taking locks from those of locks (SJOBOD_LOCKS) until the test
+// ends, and returns its log.
+func startOperator(t *testing.T, own, doors, watch, locks string) *operatorLog {
 	t.Helper()
 	probePort.Lock()
 	t.Cleanup(probePort.Unlock)
@@ -703,6 +704,7 @@ current-context: lane
 		"SJOBOD_CATALOG_TOKEN_FILE=" + catalogTokenFile,
 		"POD_NAMESPACE=" + own,
 		"SJOBOD_WATCH=" + watch,
+		"SJOBOD_LOCKS=" + locks,
 		"SJOBOD_RECHECK_SECONDS=3",
 		"HOME=" + dir,
 	}

@@ -257,7 +257,7 @@ func (r *LakehouseLockReconciler) corrected(ctx context.Context, lock *sjobodv1a
 // catalog's answer.
 func (r *LakehouseLockReconciler) unmade(ctx context.Context, lock *sjobodv1alpha1.LakehouseLock, object string, err error) (ctrl.Result, error) {
 	waiting := wait{}
-	if missing, ok := errors.AsType[*warehousesMissingError](err); ok && !partRefused(err) {
+	if missing, ok := errors.AsType[*warehousesMissingError](err); ok && !partRefused(err) && !concurrent(err) {
 		waiting = wait{ReasonWarehouseMissing, missing.Error()}
 	} else if errors.Is(err, catalog.ErrNotFound) {
 		waiting = wait{ReasonProjectMissing, fmt.Sprintf("the catalog holds no project %q; the lock is made once it does", lock.Spec.ProjectRef.ID)}

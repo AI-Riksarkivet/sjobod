@@ -16,6 +16,13 @@ import (
 // answer the declaring identity 403 for no other reason.
 var ErrMayNotDeclareLocks = errors.New("the catalog does not take the operator as the identity that declares locks")
 
+// ErrConcurrentChange says that something else under way in the project, such as the end of a table, keeps a lock from being
+// placed or expected now. The same request is sent again.
+var ErrConcurrentChange = errors.New("something else in the project comes first")
+
+// concurrentModification is the code such a refusal carries.
+const concurrentModification = 14
+
 // LockRef names a lock by its project's id and its own name.
 type LockRef struct {
 	Project, Name string
@@ -166,7 +173,7 @@ func (c *Client) RemoveLockHolder(ctx context.Context, ref LockRef, role LockRol
 }
 
 // PlaceLock places the lock on namespace, as git's, and answers the lock. The namespace need not exist. It is ErrNotFound
-// where the project has no such warehouse.
+// where the project has no such warehouse, and ErrConcurrentChange where it can be placed only later.
 func (c *Client) PlaceLock(ctx context.Context, ref LockRef, namespace string) (*Lock, error) {
 	placed, err := c.api.PlaceLockWithResponse(ctx, ref.Project, ref.Name,
 		&doors.PlaceLockParams{},
@@ -175,8 +182,10 @@ func (c *Client) PlaceLock(ctx context.Context, ref LockRef, namespace string) (
 		return nil, fmt.Errorf("placing lock %q of project %q on %q: %w", ref.Name, ref.Project, namespace, err)
 	}
 
-	return lockAnswered(placed.JSON200, placed.HTTPResponse, placed.ApplicationproblemJSON400, placed.ApplicationproblemJSON503,
+	lock, err := lockAnswered(placed.JSON200, placed.HTTPResponse, placed.ApplicationproblemJSON400, placed.ApplicationproblemJSON503,
 		placed.ApplicationproblemJSONDefault)
+
+	return lock, laterOr(err)
 }
 
 // LiftLock lifts the lock from a namespace git placed it on. The catalog leaves a place a lock manager chose.
@@ -212,7 +221,7 @@ func (c *Client) ReleaseLock(ctx context.Context, ref LockRef, managers []string
 }
 
 // ExpectLocks names the locks project waits for, in place of those it expected. A name added whose lock does not stand
-// keeps everybody from the project's rows until it does.
+// keeps everybody from the project's rows until it does. It is ErrConcurrentChange where they can be named only later.
 func (c *Client) ExpectLocks(ctx context.Context, project string, names []string) error {
 	expected, err := c.api.ExpectLocksWithResponse(ctx, project,
 		&doors.ExpectLocksParams{},
@@ -221,8 +230,18 @@ func (c *Client) ExpectLocks(ctx context.Context, project string, names []string
 		return fmt.Errorf("naming the locks project %q expects: %w", project, err)
 	}
 
-	return lockOutcome(expected.JSON200 != nil, expected.HTTPResponse, expected.ApplicationproblemJSON400,
-		expected.ApplicationproblemJSON503, expected.ApplicationproblemJSONDefault)
+	return laterOr(lockOutcome(expected.JSON200 != nil, expected.HTTPResponse, expected.ApplicationproblemJSON400,
+		expected.ApplicationproblemJSON503, expected.ApplicationproblemJSONDefault))
+}
+
+// laterOr is err, as ErrConcurrentChange too where the refusal carries its code. A lock's other doors answer that code for what
+// does not pass by itself.
+func laterOr(err error) error {
+	if problem, ok := errors.AsType[*ProblemError](err); ok && problem.Code == concurrentModification {
+		return fmt.Errorf("%w: %w", ErrConcurrentChange, err)
+	}
+
+	return err
 }
 
 // lockAnswered is the lock a door answered, or its refusal.

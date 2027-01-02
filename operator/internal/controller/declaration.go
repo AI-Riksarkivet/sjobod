@@ -103,6 +103,8 @@ const (
 	ReasonRoleNotReady = "RoleNotReady"
 	// ReasonNamespaceMissing: the catalog holds no namespace of the path the grant names.
 	ReasonNamespaceMissing = "NamespaceMissing"
+	// ReasonConcurrentChange: something else under way in the project comes first, as the message says.
+	ReasonConcurrentChange = "ConcurrentChange"
 	// ReasonResolved: everything the grant names stands.
 	ReasonResolved = "Resolved"
 )
@@ -144,6 +146,24 @@ type declarations struct {
 // next is the recheck, spread by up to a fifth, so resources reconciled together at start are not always read together.
 func (d declarations) next() time.Duration {
 	return d.recheck + rand.N(d.recheck/5+1) //nolint:gosec // G404: a spread of timers, which nobody gains by predicting
+}
+
+// retryConcurrent bounds the wait for what comes first in the project, which the catalog ends within a minute.
+const retryConcurrent = time.Minute
+
+// afterAnother waits for what the catalog said comes first in the project, and sends the change again soon.
+func (d declarations) afterAnother(ctx context.Context, resource declaring, refusal error) (ctrl.Result, error) {
+	waiting := wait{ReasonConcurrentChange, refusal.Error()}
+
+	return ctrl.Result{RequeueAfter: min(d.next(), retryConcurrent)}, d.awaiting(ctx, resource, waiting, func() {
+		noConflict(resource.Declared(), resource.GetGeneration())
+		setAnswered(resource.Declared(), resource.GetGeneration())
+	})
+}
+
+// concurrent says whether err is nothing but a wait for what comes first in the project.
+func concurrent(err error) bool {
+	return errors.Is(err, catalog.ErrConcurrentChange) && !partRefused(err)
 }
 
 // inScope keeps resource and those of others whose namespace may declare the id, so a resource outside its list cannot
@@ -247,10 +267,14 @@ func (d declarations) drifted(ctx context.Context, resource declaring, differs s
 // answered writes the catalog's answer about object to the resource's status and says when to read it again: on the
 // controller's backoff when the catalog gave no answer, and on the recheck otherwise. No answer leaves a true Ready
 // condition as it stands, since the resources naming this one would otherwise stop on one dropped connection, and is
-// said by CatalogAnswered.
+// said by CatalogAnswered. A refusal until something else in the project is over makes the resource wait for it.
 //
 // also changes the status in the same write.
 func (d declarations) answered(ctx context.Context, resource declaring, object string, answer error, also ...func()) (ctrl.Result, error) {
+	if concurrent(answer) {
+		return d.afterAnother(ctx, resource, answer)
+	}
+
 	generation := resource.GetGeneration()
 	ready := readyCondition(object, generation, answer)
 
@@ -269,6 +293,10 @@ func (d declarations) answered(ctx context.Context, resource declaring, object s
 			setUnanswered(status, generation, ready.Message)
 		} else {
 			setAnswered(status, generation)
+
+			if meta.IsStatusConditionTrue(status.Conditions, ConditionWaiting) {
+				setWaiting(status, generation, ReasonResolved, "this resource waits for nothing")
+			}
 		}
 
 		switch drifted := meta.FindStatusCondition(status.Conditions, ConditionDrifted); {
@@ -596,9 +624,15 @@ func partRefused(err error) bool {
 // refusals are the steps of a declaration refused so far.
 type refusals []error
 
-// keep adds err where the catalog refused step alone, and otherwise returns it. An outage or a role the operator lacks
-// would meet every other step too.
+// keep adds err where the catalog refused step alone, or takes it only after something else, and otherwise returns it. An
+// outage or a role the operator lacks would meet every other step too.
 func (r *refusals) keep(step string, err error) error {
+	if errors.Is(err, catalog.ErrConcurrentChange) {
+		*r = append(*r, fmt.Errorf("%s: %w", step, err))
+
+		return nil
+	}
+
 	problem, ok := errors.AsType[*catalog.ProblemError](err)
 	if !ok || errors.Is(err, catalog.ErrMayNotDeclareLocks) {
 		return err
