@@ -43,6 +43,7 @@ dev = [
     "datamodel-code-generator>=0.117.0",
     "yamllint>=1.38.0",
     "hypothesis>=6.179.0",
+    "pytest-split>=0.11",
 ]
 
 [tool.ruff]

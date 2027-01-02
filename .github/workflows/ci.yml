@@ -24,16 +24,22 @@ jobs:
   # `ms-*` jobs check the services, the chart and the operator, `web-*` the console, and `e2e-*` the parts together. Each
   # gate is a job of its own, because a failed step skips the ones after it.
 
-  # The e2e jobs wait for this one alone, so it is not a leg of `ms-gates`. The chart's render tests are `chart-tests` there.
+  # The suite in four groups, each on a runner of its own. The e2e jobs but the backup lane wait for all four, so it is not a
+  # leg of `ms-gates`. The chart's render tests are `chart-tests` there.
   ms-test:
+    name: ms-test (${{ matrix.group }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/dagger
       - name: Tests — offline pytest suite, -m "not e2e" (Dagger)
         env:
           DAGGER_NO_NAG: "1"
-        run: dagger call test
+        run: dagger call test --splits=${{ strategy.job-total }} --group=${{ matrix.group }}
 
   # Each gate's comment is on its function in .dagger/ (`dagger functions` lists them). `fail-fast: false` keeps one
   # failed leg from cancelling the others.
@@ -275,11 +281,10 @@ jobs:
             dagger call ${{ matrix.lane }}
           fi
 
-  # This takes about 40 minutes, with two 15-minute waits for vended credentials to expire. So it runs nightly, and on a
-  # change to a file it depends on, which `paths` below lists.
+  # This takes about an hour, with two 15-minute waits for vended credentials to expire. So it runs nightly, and on a
+  # change to a file it depends on, which `paths` below lists. It waits for no other job, or a run would take that much longer.
   e2e-backup-restore:
     runs-on: ubuntu-latest
-    needs: ms-test
     if: contains('schedule workflow_dispatch push', github.event_name) || github.event.pull_request.head.repo.full_name == github.repository
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

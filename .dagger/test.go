@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"strconv"
 
 	"dagger/sjobod/internal/dagger"
 )
@@ -30,19 +31,30 @@ func withRenderableChart(src *dagger.Directory) dagger.WithContainerFunc {
 //
 // The suite's Postgres server is laid out where `make postgres` puts it, `.localbin/postgres`, and root conftest.py
 // starts it.
+//
+// With `splits` above 1 it runs one group of that many, numbered from 1. `least_duration` with no stored durations deals
+// the tests out in turn, so each test runs in exactly one group and no file of durations has to be kept up to date.
 func (m *Sjobod) Test(
 	ctx context.Context,
 	// +defaultPath="/"
 	// +optional
 	src *dagger.Directory,
+	// +optional
+	// +default=1
+	splits int,
+	// +optional
+	// +default=1
+	group int,
 ) (string, error) {
 	postgres, err := postgresInstall(ctx, src.File(postgresValues))
 	if err != nil {
 		return "", err
 	}
+	argv := append(pytestArgv(), "-m", "not e2e", "--ignore-glob=tests/chart/*",
+		"--splitting-algorithm=least_duration", "--splits", strconv.Itoa(splits), "--group", strconv.Itoa(group))
 	return m.pytestLane(src).
 		WithDirectory("/src/.localbin/postgres", postgres).
-		WithExec(append(pytestArgv(), "-m", "not e2e", "--ignore-glob=tests/chart/*")).
+		WithExec(argv).
 		Stdout(ctx)
 }
 
