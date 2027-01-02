@@ -1,6 +1,7 @@
 /**
- * Labels: names a project defines, attached to its tables and namespaces. A label authorizes nothing. An object
- * in the estate's own warehouse belongs to no project, and its label doors answer 400.
+ * Labels: names a project defines, attached to its tables and namespaces. A label authorizes nothing; a definition that
+ * is `locked` is a lock, which `#lib/locks` is about. An object in the estate's own warehouse belongs to no project, and
+ * its label doors answer 400.
  */
 import * as v from 'valibot';
 import type { components } from '#lib/api/generated/catalog.ts';
@@ -36,6 +37,9 @@ export const LabelDefinitionSchema = mirrors<DefinitionWire>()(
 		allowed_values: v.optional(v.nullable(v.array(v.string()))),
 		defined_by: v.optional(v.nullable(v.string())),
 		defined_at: v.string(),
+		locked: v.boolean(),
+		/** `git` where git declares it. Only a lock has one. */
+		managed_by: v.optional(v.nullable(v.literal('git'))),
 	}),
 );
 export type LabelDefinition = v.InferOutput<typeof LabelDefinitionSchema>;

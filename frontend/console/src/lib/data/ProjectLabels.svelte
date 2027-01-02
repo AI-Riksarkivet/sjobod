@@ -33,7 +33,9 @@
 	const read = $derived(fetchLabelDefinitions(project));
 	const definitions = $derived(read.current);
 	const sorted = $derived(
-		definitions?.ok ? [...definitions.data].sort((a, b) => a.name.localeCompare(b.name)) : [],
+		(definitions?.ok ? definitions.data : [])
+			.filter((d) => !d.locked)
+			.sort((a, b) => a.name.localeCompare(b.name)),
 	);
 
 	let name = $state('');

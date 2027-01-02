@@ -22,6 +22,9 @@
 		fetchEstateWarehouses,
 		fetchWarehouseNamespaces,
 	} from '#lib/data/remote/warehouses.api.ts';
+	import { seesAsMember } from '#lib/catalog.ts';
+	import WaitingForLocks from '#lib/locks/WaitingForLocks.svelte';
+	import { gatesFor } from '#lib/remote/my-permissions.svelte.ts';
 	import { fetchProject } from '#lib/remote/warehouses.api.ts';
 	import ProjectSwitcher from '#lib/sidebar/ProjectSwitcher.svelte';
 	import { ancestorNodes, rowOf } from '#lib/sidebar/tree.ts';
@@ -41,6 +44,17 @@
 		return answer?.ok === false && [403, 404].includes(answer.status) ? null : project;
 	});
 
+	// The project's members read its locks by their names, and so does a lock manager, who may hold nothing else there.
+	const asMember = $derived.by((): boolean | null => {
+		const answer = projectRead?.current;
+		return answer?.ok ? seesAsMember(answer.data) : null;
+	});
+	const lockGates = gatesFor(
+		() => (project !== null && asMember === false ? { kind: 'project', id: project } : null),
+		['can_define_lock'],
+	);
+	const locks = $derived(asMember === true || lockGates.may('can_define_lock'));
+
 	// Only an estate admin sees the estate's own warehouses in the sidebar, and only those that hold something: the
 	// catalog makes its own on every estate, whether or not it is used.
 	const estateRead = $derived(isEstateAdmin(data.me) ? fetchEstateWarehouses() : null);
@@ -58,7 +72,7 @@
 	);
 
 	const pageNav = $derived(
-		consoleSidebar(data.me, shownProject, { tree: warehouseTree, estateWarehouses }),
+		consoleSidebar(data.me, shownProject, { tree: warehouseTree, estateWarehouses, locks }),
 	);
 
 	// Kept here, so that the tree is as the reader left it when they come back from a page without it.
@@ -209,6 +223,9 @@
 			</div>
 		{/if}
 		<OutOfDate />
+		{#if project !== null}
+			<WaitingForLocks {project} here={page.route.id === '/projects/[project]/locks'} />
+		{/if}
 		{#if canvasArea}
 			<div class="flex min-h-0 flex-[1_1_0] flex-col overflow-y-auto">
 				{@render children()}

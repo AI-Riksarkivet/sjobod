@@ -17,6 +17,7 @@ type Definition = {
 	allowed_values?: string[] | null;
 	defined_by?: string | null;
 	defined_at: string;
+	locked: false;
 };
 
 type Labelled = {
@@ -58,10 +59,12 @@ const TITLES: Record<number, string> = {
 	2: 'NamespaceAlreadyExistsError',
 	3: 'NamespaceNotEmptyError',
 	13: 'InvalidInputError',
+	14: 'ConcurrentModificationError',
+	15: 'PermissionDeniedError',
 };
 
 /** The catalog's error body: RFC 9457 with `code` and `error` added. */
-const problem = (status: number, code: number, detail: string): Response => {
+export const problem = (status: number, code: number, detail: string): Response => {
 	const title = TITLES[code] ?? 'InternalError';
 	const body = {
 		type: `https://lance.org/problems/${title.toLowerCase()}`,
@@ -155,6 +158,7 @@ function define(world: World, project: string, b: Record<string, unknown>): Resp
 		allowed_values: kind === 'enumerated' ? allowed : null,
 		defined_by: 'user:e2e',
 		defined_at: DEFINED_AT,
+		locked: false,
 	};
 	world.definitions = [...world.definitions.filter((d) => d !== held), definition];
 	return json(definition);
@@ -279,6 +283,10 @@ export async function labelDoor(req: Request, url: URL, bearer: string): Promise
 	}
 	return null;
 }
+
+/** The labels a project defines. */
+export const definitionsOf = (bearer: string, project: string): Definition[] =>
+	worldOf(bearer).definitions.filter((d) => d.project === project);
 
 /** The labels of one object, by name. */
 export function labelsOf(bearer: string, kind: Scope, id: string): Labelled['labels'] {

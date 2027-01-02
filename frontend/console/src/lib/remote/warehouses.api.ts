@@ -38,6 +38,16 @@ const ProjectSchema = mirrors<Wire['ProjectResponse']>()(
 		protected_by: v.optional(v.nullable(v.string())),
 		/** The catalog refuses to delete or protect a project that is managed by `git`. */
 		managed_by: v.optional(v.picklist(['git', 'self'])),
+		/** Nobody reads or writes rows of the project while it `waits`. `null` where the reader is not told. */
+		expected_locks: v.optional(
+			v.nullable(
+				v.object({
+					names: v.array(v.string()),
+					missing: v.array(v.string()),
+					waits: v.boolean(),
+				}),
+			),
+		),
 	}),
 );
 

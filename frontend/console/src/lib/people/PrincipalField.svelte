@@ -8,6 +8,7 @@
 	import {
 		fetchProjectMembers,
 		fetchProjectRoles,
+		roleIdOf,
 		roleSubject,
 		searchPrincipals,
 	} from '#lib/remote/people.api.ts';
@@ -22,6 +23,7 @@
 		name = null,
 		searchable = false,
 		project,
+		roles: withRoles = true,
 		id,
 		class: className,
 	}: {
@@ -35,6 +37,8 @@
 		/** Whose roles and members to offer: `null` when the reader cannot see the object's project, absent to offer
 		 *  none. */
 		project?: string | null;
+		/** Off for what the catalog gives to nobody but a person or an account. */
+		roles?: boolean;
 		/** The control's id, by which a visible label names it. */
 		id?: string;
 		class?: ClassValue;
@@ -48,10 +52,10 @@
 		project ? fetchProjectMembers(project) : null,
 	);
 	const rolesRead = gates.read('can_list_roles', () =>
-		project ? fetchProjectRoles(project) : null,
+		project && withRoles ? fetchProjectRoles(project) : null,
 	);
 	const members = $derived(membersRead.current);
-	const roles = $derived(rolesRead.current);
+	const roles = $derived(withRoles ? rolesRead.current : { ok: true as const, data: [] });
 
 	/** The project's roles, then its members, each once. */
 	const people = $derived.by((): PickRow[] => {
@@ -62,7 +66,9 @@
 		const rungs: Record<string, string[]> = {};
 		for (const m of members?.ok ? members.data : []) (rungs[m.user] ??= []).push(m.relation);
 		const memberRows = Object.entries(rungs)
-			.filter(([user]) => !roleRows.some((r) => r.value === user))
+			.filter(([user]) =>
+				withRoles ? !roleRows.some((r) => r.value === user) : roleIdOf(user) === null,
+			)
 			.map(([user, held]) => ({
 				value: user,
 				label: principalLabel(principalKey(user)).text,
@@ -153,10 +159,16 @@
 			{shown}
 			{groups}
 			noun={{ one: 'principal', other: 'principals' }}
-			placeholder={searchable ? 'Find a person, or paste a key' : 'Pick a person or role'}
+			placeholder={searchable
+				? 'Find a person, or paste a key'
+				: withRoles
+					? 'Pick a person or role'
+					: 'Pick a person, or paste a key'}
 			searchPlaceholder={searchable
 				? 'name, email or principal key'
-				: 'role, member or principal id'}
+				: withRoles
+					? 'role, member or principal id'
+					: 'member or principal key'}
 			empty="Type a name, or paste a principal key."
 			loading={peopleLoading || searching}
 		/>

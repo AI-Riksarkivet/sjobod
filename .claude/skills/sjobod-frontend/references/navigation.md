@@ -9,7 +9,7 @@ memberships), which `/`, the picker (`galleryOf`) and the switcher all read: a l
 shown, with a retry, never read as empty. A reader who is no member of the project (`seesAsMember`, `#lib/catalog.ts`) opens it
 all the same, and its Overview says that they see only what they were given (ADR 0240). Which project is open is the URL alone (`page.params.project`): nothing is kept in a
 cookie or storage. `consoleSidebar(me, project, …)` in `#lib/nav.ts` builds the rows: with a project open (none for one that answers 403 or 404), its Overview,
-Warehouses, Members, Roles, Access and Activity;
+Warehouses, Members, Roles, Access, Locks (for a member and for a lock manager, whom the root layout asks `can_define_lock` about) and Activity;
 then an Estate group (Users & roles, Events, and a row for each warehouse the root listing names
 and the registry does not, the estate's own, `/estate/warehouses/<id>`, while something lies in it); and Workbench pinned at the foot. The console's shell
 (`#lib/shell`) renders it (`app-sidebar`, `page-nav`) inside one `<nav aria-label="Pages">`, the switcher above it. The
@@ -30,7 +30,8 @@ their choice, and marks its heading while it holds the current page.
 included. The tree is `#lib/sidebar/WarehouseTree.svelte` on the design system's `FileTree`: the project's warehouses from
 its record (on an `/estate` page, the one warehouse the page lies in), each opening into its namespaces and a namespace into
 its own namespaces and tables. A level is read when it opens, and not again because another row or the open project changed.
-Each row is a link to its object's page (an ARIA treeitem: arrows move and open, the chevron opens without following). The
+Each row is a link to its object's page (an ARIA treeitem: arrows move and open, the chevron opens without following); with
+`onpick` the tree picks a row in its place, as the dialog that places a lock does. The
 row of the page on screen is selected and brought into view; the levels above it open by themselves, and so does a lone
 warehouse. A row's id is its kind and catalog id (`#lib/sidebar/tree.ts`). What is open is kept in the root layout, so it
 survives a page without the tree: arriving at an object's page opens the levels above its row, and they stay open on the

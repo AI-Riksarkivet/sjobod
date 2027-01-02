@@ -40,7 +40,10 @@
 		if (labelsRead === null) return 'Shown to the members of this project';
 		if (definitions === undefined) return 'Reading…';
 		if (!definitions.ok) return `Could not be read: ${failedInWords(definitions)}`;
-		const names = definitions.data.map((d) => d.name).toSorted((a, b) => a.localeCompare(b));
+		const names = definitions.data
+			.filter((d) => !d.locked)
+			.map((d) => d.name)
+			.toSorted((a, b) => a.localeCompare(b));
 		if (names.length === 0) return 'None defined yet';
 		const rest = names.length - NAMED;
 		return names.slice(0, NAMED).join(', ') + (rest > 0 ? ` and ${figure(rest)} more` : '');

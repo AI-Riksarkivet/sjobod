@@ -10,7 +10,6 @@
 	import * as Alert from '@ui-kit/core/alert';
 	import { Badge } from '@ui-kit/core/badge';
 	import { Button } from '@ui-kit/core/button';
-	import * as Empty from '@ui-kit/core/empty';
 	import { Spinner } from '@ui-kit/core/spinner';
 	import { formatBytes } from '@ui-kit/core/utils';
 	import { page } from '$app/state';
@@ -29,10 +28,10 @@
 	import TableContract from './TableContract.svelte';
 	import TablePreview from './TablePreview.svelte';
 	import DeactivatedWarehouse from '#lib/pages/DeactivatedWarehouse.svelte';
+	import NotVisible from '#lib/pages/NotVisible.svelte';
 	import ScopeCheck from '#lib/pages/ScopeCheck.svelte';
 	import ExistingAncestors from '#lib/pages/ExistingAncestors.svelte';
 	import { markMissing } from '#lib/pages/missing-object.svelte.ts';
-	import { catalogPath } from '#lib/catalog-trail.ts';
 	import { workbenchHref, type Scope } from '#lib/scope.ts';
 	import DeclaredTable from './table-detail/DeclaredTable.svelte';
 	import InTheTrash from './table-detail/InTheTrash.svelte';
@@ -113,13 +112,8 @@
 	);
 </script>
 
-<!-- The catalog answers a missing table and a hidden one alike, so the text says both. -->
 {#snippet notVisible()}
-	<Empty.Root size="sm" align="start" data-testid="table-not-visible">
-		<Empty.Title
-			>No table {catalogPath(table)} that you can see: it does not exist, or you hold no grant on it.</Empty.Title
-		>
-	</Empty.Root>
+	<NotVisible {scope} kind="table" id={table} />
 {/snippet}
 
 {#snippet access()}

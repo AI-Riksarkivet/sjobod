@@ -90,6 +90,16 @@ const LABELS = {
 	],
 };
 
+const LOCK = {
+	uuid: 'uuid-lock-acme-staff',
+	project: 'acme',
+	name: 'staff',
+	scope: ['namespace', 'table'],
+	kind: 'marker',
+	defined_at: '2026-12-20T09:00:00Z',
+	locked: true,
+};
+
 type Control = readonly [role: 'button' | 'menuitem' | 'switch', name: string];
 const buttons = (...names: string[]): Control[] => names.map((name) => ['button', name]);
 const items = (...names: string[]): Control[] => names.map((name) => ['menuitem', name]);
@@ -127,6 +137,31 @@ const PLACES: {
 		refusals: [
 			{ deny: ['can_create_warehouse'], gone: items('Stop or start…') },
 			{ deny: ['can_administer'], gone: items('Protect or delete…') },
+		],
+	},
+	{
+		place: 'a project’s Locks',
+		path: '/projects/acme/locks',
+		routes: {
+			'GET /management/v1/projects/acme/labels': [LOCK],
+			'GET /management/v1/projects/acme/lock-managers': { project: 'acme', managers: [] },
+			'GET /management/v1/projects/acme/locks/staff': {
+				definition: LOCK,
+				places: [],
+				cleared: [],
+				upkeep: [],
+			},
+		},
+		refusals: [
+			{
+				deny: ['can_define_lock'],
+				gone: buttons(
+					'New lock',
+					'Lock a place with staff',
+					'Let somebody in past staff',
+					'More for staff',
+				),
+			},
 		],
 	},
 	{

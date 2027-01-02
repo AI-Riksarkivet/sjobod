@@ -1,7 +1,7 @@
 <script lang="ts">
 	// A project's warehouses with their namespaces and tables, as a tree of links, or the estate's own warehouse that the
 	// page lies in. A level is read when it is opened. The levels above the current page open by themselves, and so does a
-	// lone warehouse.
+	// lone warehouse. With `onpick` its rows are no links, and one of them is picked.
 	import { Database, Folder, FolderOpen, RotateCw, Warehouse } from '@lucide/svelte';
 	import { Spinner } from '@ui-kit/core/spinner';
 	import { FileTree, type FileTreeNode } from '@ui-kit/core/file-tree';
@@ -26,17 +26,25 @@
 	let {
 		scope,
 		chosen = $bindable(),
+		picked = null,
+		onpick = undefined,
 	}: {
 		scope: Scope;
 		/** By row, what the reader opened or closed. It wins over the levels that open by themselves. */
 		chosen: Record<string, boolean>;
+		/** The row picked, by its id in the tree (`nodeOf`). */
+		picked?: string | null;
+		onpick?: (node: string) => void;
 	} = $props();
+
+	const link = (kind: TreeKind, id: string): { href?: string } =>
+		onpick === undefined ? { href: objectHref(scope, kind, id) } : {};
 
 	const read = $derived(scope === null ? null : fetchProject(scope));
 	const answer = $derived(read?.current);
 
 	/** The row of the current page. */
-	const current = $derived(rowOf(page.params));
+	const current = $derived(onpick === undefined ? rowOf(page.params) : null);
 
 	const warehouses = $derived(
 		scope !== null
@@ -118,7 +126,7 @@
 		return {
 			id: nodeOf('table', id),
 			name: leafSegment(id),
-			href: objectHref(scope, 'table', id),
+			...link('table', id),
 			data: 'table',
 		};
 	}
@@ -130,7 +138,7 @@
 		const base: Row = {
 			id: node,
 			name: leafSegment(id),
-			href: objectHref(scope, kind, id),
+			...link(kind, id),
 			folder: true,
 			data: kind,
 		};
@@ -172,8 +180,9 @@
 	const tree = $derived(warehouses.map((id) => folderNode('warehouse', id)));
 
 	const sidebar = useSidebar();
-	function picked(id: string): void {
+	function select(id: string): void {
 		if (id.startsWith(AGAIN)) readAgain(id.slice(AGAIN.length));
+		else if (onpick !== undefined) onpick(id);
 		else if (sidebar.isMobile) sidebar.setOpenMobile(false);
 	}
 
@@ -224,8 +233,8 @@
 			{expandedIds}
 			onExpandedIdsChange={expandedChange}
 			defaultExpanded={false}
-			selected={current}
-			onSelectedChange={picked}
+			selected={onpick === undefined ? current : picked}
+			onSelectedChange={select}
 			icon={kindIcon}
 			indent={12}
 			class="font-sans [&_[data-slot=file-tree-message]]:whitespace-normal"

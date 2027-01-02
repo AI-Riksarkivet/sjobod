@@ -28,6 +28,7 @@ export const PROJECT_ROUTES = {
 	members: '/projects/[project]/members',
 	roles: '/projects/[project]/roles',
 	access: '/projects/[project]/access',
+	locks: '/projects/[project]/locks',
 	activity: '/projects/[project]/activity',
 } as const;
 

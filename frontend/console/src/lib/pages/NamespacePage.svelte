@@ -5,7 +5,6 @@
 	import { Plus } from '@lucide/svelte';
 	import * as Alert from '@ui-kit/core/alert';
 	import { Button } from '@ui-kit/core/button';
-	import * as Empty from '@ui-kit/core/empty';
 	import { Spinner } from '@ui-kit/core/spinner';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -35,6 +34,7 @@
 	} from '#lib/data/remote/namespace.api.ts';
 	import type { TrashEntry } from '#lib/data/remote/catalog.api.ts';
 	import { newestDrop } from '#lib/data/trash.ts';
+	import NotVisible from './NotVisible.svelte';
 	import ObjectHead from '#lib/data/ObjectHead.svelte';
 	import Trash from '#lib/data/Trash.svelte';
 	import Dropped from '#lib/data/Dropped.svelte';
@@ -185,12 +185,9 @@
 			<ExistingAncestors {scope} kind="namespace" id={ns} />
 		</div>
 	{:else if presence.kind === 'not-visible'}
-		<Empty.Root size="sm" align="start" data-testid="namespace-not-visible">
-			<Empty.Title
-				>No namespace {catalogPath(ns)} that you can see: it does not exist, or you hold no grant on it.</Empty.Title
-			>
-			<Empty.Content><ExistingAncestors {scope} kind="namespace" id={ns} /></Empty.Content>
-		</Empty.Root>
+		<NotVisible {scope} kind="namespace" id={ns}>
+			<ExistingAncestors {scope} kind="namespace" id={ns} />
+		</NotVisible>
 	{:else if presence.kind === 'unavailable'}
 		<ReadFailed
 			what="The namespace"

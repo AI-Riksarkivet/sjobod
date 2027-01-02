@@ -24,6 +24,7 @@ export const PROJECT_PAGE_NAMES = {
 	members: 'Members',
 	roles: 'Roles',
 	access: 'Access',
+	locks: 'Locks',
 	activity: 'Activity',
 } as const satisfies Record<ProjectPage, string>;
 

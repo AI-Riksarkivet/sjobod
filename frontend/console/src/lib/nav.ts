@@ -5,6 +5,7 @@ import {
 	House,
 	KeyRound,
 	LayoutDashboard,
+	LockKeyhole,
 	Radio,
 	ShieldCheck,
 	UserRound,
@@ -88,7 +89,7 @@ function inEstateWarehouse(id: string): (p: string) => boolean {
 	};
 }
 
-function projectRows(project: string, tree: Snippet): PageNavLeaf[] {
+function projectRows(project: string, tree: Snippet, locks: boolean): PageNavLeaf[] {
 	const base = projectHref(project);
 	return [
 		{ title: PROJECT_PAGE_NAMES.overview, href: base, match: exact(base), icon: House },
@@ -121,6 +122,16 @@ function projectRows(project: string, tree: Snippet): PageNavLeaf[] {
 			match: seg(projectHref(project, 'access')),
 			icon: ShieldCheck,
 		},
+		...(locks
+			? [
+					{
+						title: PROJECT_PAGE_NAMES.locks,
+						href: projectHref(project, 'locks'),
+						match: seg(projectHref(project, 'locks')),
+						icon: LockKeyhole,
+					},
+				]
+			: []),
 		{
 			title: PROJECT_PAGE_NAMES.activity,
 			href: projectHref(project, 'activity'),
@@ -133,12 +144,12 @@ function projectRows(project: string, tree: Snippet): PageNavLeaf[] {
 /**
  * The sidebar for `me` (null: signed out or unresolved) with `project` open (null: none in the URL).
  * `estateWarehouses` are the ids of the warehouses no project owns; `tree` draws the project's warehouses,
- * which stand beneath their row where the sidebar is a sheet.
+ * which stand beneath their row where the sidebar is a sheet; `locks` says whether the reader may read its locks.
  */
 export function consoleSidebar(
 	me: Me | null,
 	project: string | null,
-	parts: { tree: Snippet; estateWarehouses: readonly string[] },
+	parts: { tree: Snippet; estateWarehouses: readonly string[]; locks: boolean },
 ): PageNav {
 	const admin = isEstateAdmin(me);
 	const denial = me
@@ -157,7 +168,10 @@ export function consoleSidebar(
 			: ESTATE.map((leaf) => refused(leaf, denial)),
 	};
 	return {
-		groups: [...(project === null ? [] : [{ items: projectRows(project, parts.tree) }]), estate],
+		groups: [
+			...(project === null ? [] : [{ items: projectRows(project, parts.tree, parts.locks) }]),
+			estate,
+		],
 		footer: { items: [WORKBENCH] },
 	};
 }

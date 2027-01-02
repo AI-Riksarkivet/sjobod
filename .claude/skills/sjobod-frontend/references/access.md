@@ -29,7 +29,7 @@ day with the whole moment in its title (`Since.svelte`), as on every list of dir
 **A person is picked, never typed as a tuple**, in the console's ONE person picker (`#lib/people/PrincipalField.svelte`): the
 project's roles and members as the catalog names them (`#lib/remote/people.api.ts`), the principal directory
 (`principals/search`) where the page says the reader may grant, and whatever is typed offered as itself ("Use …"), so a pasted key
-always works; a refused members or roles read says why in one line.
+always works; a refused members or roles read says why in one line. `roles={false}` leaves the roles out, for what the catalog gives to none.
 
 **A principal is shown by its name, with its key behind a copy control** (`#lib/access/identity`'s `Subject`, used
 wherever the console shows one, the bell included through its `about` snippet). A stored subject is first

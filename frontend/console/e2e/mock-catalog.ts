@@ -6,6 +6,7 @@
 
 import { contractDoor } from './mock-contracts';
 import { labelDoor } from './mock-labels';
+import { lockDoor } from './mock-locks';
 import { SELF_VIEW_PATH, selfViewDoor } from './mock-permissions';
 import { TABLES_PATH, tablesDoor } from './mock-tables';
 import { MOCK_CATALOG_PORT } from './ports';
@@ -285,6 +286,8 @@ Bun.serve({
 		}
 
 		if (!isSeeded) {
+			const locked = await lockDoor(req, url, bearer);
+			if (locked) return locked;
 			const labelled = await labelDoor(req, url, bearer);
 			if (labelled) return labelled;
 			const contract = contractDoor(req, url);
