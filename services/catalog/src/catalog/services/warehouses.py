@@ -451,6 +451,14 @@ async def hold_while_granted(session: AsyncSession, warehouse_id: str) -> dateti
     return held.first()
 
 
+async def keep_out_changes(session: AsyncSession, warehouse_id: str) -> None:
+    """Wait for the transactions that hold the warehouse's row, those that record a table's rename among them, and keep others out.
+
+    It is held until the transaction ends.
+    """
+    await session.exec(select(WarehouseRow.id).where(col(WarehouseRow.id) == warehouse_id).with_for_update(key_share=True))
+
+
 async def standing_since(session: AsyncSession, warehouse_id: str) -> datetime | None:
     """When the warehouse was made, or `None` when it does not exist or its delete has started."""
     return (await session.exec(select(WarehouseRow.created_at).where(*_standing(warehouse_id)))).first()

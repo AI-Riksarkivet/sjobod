@@ -161,11 +161,27 @@ moves a pointer in one directory catalog and never bytes, so no rename crosses t
 
 ## A rename into another namespace moves grants
 
-A rename into another namespace takes the table's grants along, so it asks grant authority: `can_move` on the table
-(`manage_grants and can_drop`) in `can_drop`'s place (`rungs.rename_relation`, asked by the router) and
+A rename into another namespace takes the table's grants along, so it asks grant authority: `can_move_under_same_locks` on
+the table (`manage_grants and can_drop`) in `can_drop`'s place (`rungs.rename_relation`, asked by the router) and
 `can_accept_moved_table` on the namespace it enters in `can_create_table`'s (`rungs.rename_landing_rung`), so under
 managed access a writer brings no table in and an owner inside takes none out; a rename that keeps its namespace asks
-`can_drop` on the table and `can_create_table` on that namespace.
+`can_drop` on the table and `can_rename_within` on that namespace (a create's rung without its locks: no row moves).
+
+## A move is judged by the locks it crosses
+
+Which locks a move crosses only the recorded places tell (`sjobod.lock_places`), so `locks.require_judged` reads them in the
+transaction that marks the rename, one statement, and raises `MoveCrossesLocksError` with the locks left behind and those
+entered; nothing is marked then. The door asks `can_move` for the first and `can_accept_moved_table` again for the second
+(`write_doors.require_past_locks`) and runs the rename once more with what it asked about as `judged`; a lock that is new by
+then answers 409 code 14. A lock on the table itself goes with it, by its uuid, and so do the clones that read it, by their
+`source` edge.
+
+The mark holds the warehouse's row FOR SHARE and a place's step takes it FOR NO KEY UPDATE (`lock_steps.settle_place`,
+`warehouses.keep_out_changes`), so one of the two sees the other: a mark refuses 409 where a place on the way is not
+`locked`, and a place's step finds the rename owed across it (`lock_steps._moved_past`). It then deletes no edge, or writes
+the edges and leaves the place `locking`, and answers 409; the timer takes the step again once the rename is settled. So
+while the edge and the name of a table disagree, no place changes around it. Pinned by
+`services/catalog/tests/test_a_project_locks_what_it_holds.py`.
 
 ## The edges of a renamed table
 

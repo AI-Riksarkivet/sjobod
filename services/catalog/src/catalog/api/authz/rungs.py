@@ -168,8 +168,9 @@ OWNER_SUFFIX_RELATION: Final[frozendict[str, frozendict[str, str]]] = frozendict
 
 
 #: What a rename into another namespace asks on the table. The table takes its grants along: leaving a managed namespace
-#: would give its owner back the right to grant that managed access took.
-_MOVE_RELATION: Final = "can_move"
+#: would give its owner back the right to grant that managed access took. It does not ask about the locks left behind, which
+#: only the recorded places tell: `write_doors.require_past_locks` does, for those that `locks.require_judged` finds.
+_MOVE_RELATION: Final = "can_move_under_same_locks"
 
 
 #: What such a rename asks on the namespace the table enters: under managed access, only a caller with grant authority
@@ -188,8 +189,11 @@ def rename_relation(source: Sequence[str], destination: Sequence[str]) -> str:
 
 
 def rename_landing_rung(source: Sequence[str], destination: Sequence[str]) -> write_judge.Rung:
-    """What a rename of table `source` to `destination` asks on the namespace it lands in; within its own, what a create asks."""
-    relation = _ACCEPT_MOVED_TABLE_RELATION if moves_namespace(source, destination) else "can_create_table"
+    """What a rename of table `source` to `destination` asks on the namespace it lands in.
+
+    Within its own that is what a create asks, whatever locks lie there, since no row moves.
+    """
+    relation = _ACCEPT_MOVED_TABLE_RELATION if moves_namespace(source, destination) else "can_rename_within"
     return write_judge.Rung(relation=relation, on=write_judge.Named(kind="namespace", segments=tuple(destination[:-1])))
 
 

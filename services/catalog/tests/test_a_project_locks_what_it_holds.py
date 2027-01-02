@@ -10,7 +10,7 @@ import threading
 import time
 import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
-from concurrent.futures import CancelledError
+from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
 from contextvars import Context
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -28,7 +28,9 @@ from fastapi.concurrency import run_in_threadpool
 from fastapi.testclient import TestClient
 from lance_namespace import ConcurrentModificationError, ServiceUnavailableError
 from openfga_sdk import OpenFgaClient
+from openfga_sdk.client.models import ClientCheckRequest
 from openfga_sdk.exceptions import ApiException
+from openfga_sdk.models.consistency_preference import ConsistencyPreference
 from sqlalchemy import text
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -41,6 +43,8 @@ from catalog.api.timers import LOCK_REPAIR_TIMER, catalog_timers
 from catalog.api.v1.endpoints import access_admin, labels, namespaces, projects
 from catalog.core.config import get_settings
 from catalog.services import locks, row_locks, source_edges, trashing
+from catalog.services.request_lease import LEASE
+from catalog.services.tables import rename
 from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE
 from lakehouse.governed.audit import AUDIT_LOGGER
 from lakehouse.governed.machine_identity import ServicePrincipal
@@ -48,8 +52,9 @@ from lakehouse.governed.principal import Principal
 from lakehouse.storage.credential import StoreCredentialUnavailableError
 from tests import seeding
 from tests.app_state import app_of
-from tests.catalog_sessions import end_open_transactions
+from tests.catalog_sessions import end_open_transactions, until_waiting_on_a_lock
 from tests.control_emitter_double import ControlEmitterDouble
+from tests.database_statements import statements_naming
 from tests.exported_points import Exported
 from tests.governed_catalog import ROWS, GovernedCatalog
 from tests.postgres_server import PostgresDatabase
@@ -215,8 +220,8 @@ def _lies(catalog: GovernedCatalog) -> list[tuple[str, str, str]]:
     return [(lock["name"], lock["lies"], lock["state"]) for lock in described["locks"]]
 
 
-def _reads(catalog: GovernedCatalog, user: str) -> bool:
-    return _send(catalog, user, "POST", f"/v1/table/{ORDERS}/count_rows", {}).status_code == 200
+def _reads(catalog: GovernedCatalog, user: str, table: str = ORDERS) -> bool:
+    return _send(catalog, user, "POST", f"/v1/table/{table}/count_rows", {}).status_code == 200
 
 
 def _tick(estate: Administered) -> owed_steps.OwedStepsTick:
@@ -1168,6 +1173,7 @@ def test_a_refusal_by_a_lock_is_told_in_the_audit_record_and_not_to_the_caller( 
 ) -> None:
     catalog, _ = estate
     catalog.ok("/v1/namespace/wh-acme$open/create", "root", json={})
+    catalog.ok("/management/v1/namespace/wh-acme$open/access/grant", "root", json={"user": "dex~owen", "relation": "writer"})
     _locked(catalog)
     app_of(catalog.client).dependency_overrides[get_vendor] = RecordingVendor
     caplog.clear()
@@ -1475,3 +1481,232 @@ def test_a_lock_manager_is_told_nothing_of_a_table_but_its_name(estate: Administ
 
     assert catalog.ok("/management/v1/tables/figures", "maud", json={"tables": [ORDERS]})["tables"] == [{"name": ORDERS, "state": "not_found"}]
     assert _send(catalog, "maud", "GET", "/management/v1/tables").json()["tables"] == [], "the search also tells uuids, protection and labels"
+
+
+OPEN = "wh-acme$open"
+_PII, _GDPR, _AT_BOTH = (("pii", SALES),), (("gdpr", SALES),), (("pii", SALES), ("pii", OPEN))
+_NOT_THERE = f"can_accept_moved_table required on namespace:{OPEN}"
+_LEFT_BEHIND = f"can_move required on table:{ORDERS}"
+
+
+def _may_rename(catalog: GovernedCatalog) -> None:
+    """Let `owen` and `maud` move the table to `OPEN`, and `mila` and `cora` only rename it where it is."""
+    catalog.ok(f"/v1/namespace/{OPEN}/create", "root", json={})
+    grants = [(f"table/{ORDERS}", who, rung) for who, rung in (("mila", "modifier"), ("cora", "owner"), ("maud", "owner"))]
+    grants += [(f"namespace/{where}", who, "creator" if who == "cora" else "writer") for where in (SALES, OPEN) for who in ("owen", "mila", "cora", "maud")]
+    for where, who, rung in grants:
+        catalog.ok(f"/management/v1/{where}/access/grant", "root", json={"user": f"dex~{who}", "relation": rung})
+
+
+def _places(catalog: GovernedCatalog, method: str, lock: str, where: str) -> Any:  # noqa: ANN401 — an httpx Response
+    return _send(catalog, "maud", method, f"{LOCKS}/locks/{lock}/places", {"kind": "table" if where == ORDERS else "namespace", "id": where})
+
+
+def _lay(catalog: GovernedCatalog, *lies: tuple[str, str], cleared: str | None = None) -> None:
+    """Define the locks `pii` and `gdpr`, let each lie where `lies` says, and let `cleared` past both."""
+    _locked_by_maud(catalog)
+    assert _define(catalog, "maud", name="gdpr").status_code == 200
+    for lock, where in lies:
+        assert _places(catalog, "PUT", lock, where).status_code == 200
+    for lock in ("pii", "gdpr") if cleared else ():
+        let_in = _send(catalog, "maud", "PUT", f"{LOCKS}/locks/{lock}/holders", {"role": "cleared", "principal": f"dex~{cleared}"})
+        assert let_in.status_code == 200, let_in.text
+
+
+def _rename(catalog: GovernedCatalog, user: str, *, into: str) -> Any:  # noqa: ANN401 — an httpx Response
+    return _send(catalog, user, "POST", f"/v1/table/{ORDERS}/rename", {"new_table_name": "moved", "new_namespace_id": into.split("$")})
+
+
+@pytest.mark.parametrize(
+    ("user", "cleared", "lies", "into", "refusal"),
+    [
+        pytest.param("owen", False, _PII, SALES, None, id="an-owner-within-a-locked-namespace"),
+        pytest.param("mila", False, _PII, SALES, None, id="a-modifier-within-a-locked-namespace"),
+        pytest.param("cora", False, _PII, SALES, None, id="a-creator-within-a-locked-namespace"),
+        pytest.param("owen", False, (), OPEN, None, id="an-owner-between-two-open-namespaces"),
+        pytest.param("mila", False, (), OPEN, f"can_move_under_same_locks required on table:{ORDERS}", id="a-modifier-moves-no-table"),
+        pytest.param("cora", False, (), OPEN, _NOT_THERE, id="a-creator-brings-no-table-in"),
+        pytest.param("owen", False, _PII, OPEN, _LEFT_BEHIND, id="a-lock-left-behind"),
+        pytest.param("owen", True, _PII, OPEN, _LEFT_BEHIND, id="a-lock-left-behind-by-a-cleared-owner"),
+        pytest.param("maud", False, _PII, OPEN, None, id="a-lock-left-behind-by-its-manager"),
+        pytest.param("owen", False, (("pii", OPEN),), OPEN, _NOT_THERE, id="into-a-lock"),
+        pytest.param("owen", True, (("pii", OPEN),), OPEN, None, id="into-a-lock-by-a-cleared-owner"),
+        pytest.param("maud", False, (("pii", OPEN),), OPEN, _NOT_THERE, id="into-a-lock-by-its-manager"),
+        pytest.param("owen", False, _AT_BOTH, OPEN, _NOT_THERE, id="under-one-lock"),
+        pytest.param("owen", True, _AT_BOTH, OPEN, None, id="under-one-lock-by-a-cleared-owner"),
+        pytest.param("owen", True, _PII, f"{SALES}$eu", None, id="under-one-place-above-both"),
+        pytest.param("owen", True, (*_AT_BOTH, *_GDPR), OPEN, _LEFT_BEHIND, id="one-of-two-left-behind"),
+        pytest.param("owen", True, (*_AT_BOTH, ("gdpr", OPEN)), OPEN, None, id="one-more-at-the-target"),
+        pytest.param("owen", False, (("pii", ORDERS),), OPEN, None, id="a-lock-of-its-own"),
+        pytest.param("owen", False, (*_PII, ("pii", ORDERS)), OPEN, None, id="a-lock-of-its-own-that-lies-above-too"),
+        pytest.param("owen", False, (*_GDPR, ("pii", ORDERS)), OPEN, _LEFT_BEHIND, id="a-lock-of-its-own-and-another-left-behind"),
+    ],
+)
+def test_a_rename_is_refused_only_where_a_lock_would_stop_holding_or_has_not_cleared_the_mover(  # noqa: PLR0913 — the case
+    estate: Administered, user: str, cleared: bool, lies: tuple[tuple[str, str], ...], into: str, refusal: str | None
+) -> None:
+    catalog, _ = estate
+    _may_rename(catalog)
+    catalog.ok(f"/v1/namespace/{SALES}$eu/create", "root", json={})
+    _lay(catalog, *lies, cleared=user if cleared else None)
+
+    answer = _rename(catalog, user, into=into)
+
+    assert (answer.status_code, answer.json().get("detail")) == ((200, None) if refusal is None else (403, refusal))
+    named = ORDERS if refusal is not None else f"{into}$moved"
+    described = catalog.ok(f"/management/v1/table/{named}/labels/describe", "root", json={})["locks"]
+    assert _reads(catalog, "rita", named) is not bool(described), "the locks that are shown are those that hold"
+    if refusal is None:
+        assert {lock["name"] for lock in described} == {lock for lock, where in lies if where == ORDERS or f"{into}$".startswith(f"{where}$")}
+
+
+def test_a_rename_where_no_lock_lies_asks_two_questions_and_reads_the_places_once_at_most(estate: Administered, monkeypatch: pytest.MonkeyPatch) -> None:
+    catalog, _ = estate
+    _may_rename(catalog)
+    asked: list[str] = []
+    check = OpenFgaClient.check
+
+    async def one(client: OpenFgaClient, body: Any, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — the SDK call's own arguments
+        asked.append(body.relation)
+        return await check(client, body, *args, **kwargs)
+
+    monkeypatch.setattr(OpenFgaClient, "check", one)
+
+    def costs(into: str) -> tuple[list[str], int]:
+        asked.clear()
+        with statements_naming("sjobod.") as ran:
+            assert _rename(catalog, "owen", into=into).status_code == 200
+        return list(asked), sum("lock_places" in each.statement for each in ran)
+
+    moved = costs(OPEN)
+    catalog.create_table("owen", ORDERS)
+    assert moved == (["can_move_under_same_locks", "can_accept_moved_table"], 1)
+    assert costs(SALES) == (["can_drop", "can_rename_within"], 0)
+
+
+@pytest.mark.parametrize(
+    ("cleared", "lies", "changes", "answered"),
+    [
+        pytest.param(False, (), [("PUT", "pii", OPEN)], (403, 15, _NOT_THERE), id="a-lock-placed-at-the-target"),
+        pytest.param(False, (), [("PUT", "pii", SALES)], (403, 15, _LEFT_BEHIND), id="a-lock-placed-at-the-source"),
+        pytest.param(True, _AT_BOTH, [("DELETE", "pii", OPEN)], (403, 15, _LEFT_BEHIND), id="a-lock-lifted-at-the-target"),
+        pytest.param(True, _AT_BOTH, [(), ("DELETE", "pii", OPEN)], (409, 14, None), id="a-lock-lifted-while-the-others-are-asked-about"),
+    ],
+)
+def test_a_move_is_judged_by_the_places_as_they_are_once_it_is_recorded(  # noqa: PLR0913 — the case
+    estate: Administered,
+    monkeypatch: pytest.MonkeyPatch,
+    cleared: bool,
+    lies: tuple[tuple[str, str], ...],
+    changes: list[tuple[str, str, str]],
+    answered: tuple[int, int, str | None],
+) -> None:
+    catalog, _ = estate
+    _may_rename(catalog)
+    _lay(catalog, *lies, cleared="owen" if cleared else None)
+    left = iter(changes)
+    renames = rename.rename_table
+
+    def _after_a_change(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — the real one's arguments
+        if change := next(left, None):
+            assert _places(catalog, *change).status_code == 200
+        return renames(*args, **kwargs)
+
+    monkeypatch.setattr(rename, "rename_table", _after_a_change)
+
+    answer = _rename(catalog, "owen", into=OPEN)
+
+    status, code, detail = answered
+    assert _refused(answer) == (status, code)
+    assert detail in (None, answer.json()["detail"])
+    assert catalog.uuid("table", ORDERS, "root"), "it kept its name"
+
+
+def test_a_place_waits_for_a_move_that_has_read_the_places_and_a_move_finds_one_that_is_not_laid_yet(
+    two_connections: PostgresDatabase, estate: Administered, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    catalog, _ = estate
+    _may_rename(catalog)
+    _lay(catalog)
+    with monkeypatch.context() as patched:
+        patched.setattr(lock_steps.fga_writes, "write_tuples", _stops)
+        assert _refused(_places(catalog, "PUT", "gdpr", OPEN)) == (503, 17)
+    assert _refused(_rename(catalog, "owen", into=OPEN)) == (409, 14), "whether `gdpr` holds there is not known"
+    assert _places(catalog, "PUT", "gdpr", OPEN).status_code == 200
+    assert _places(catalog, "DELETE", "gdpr", OPEN).status_code == 200
+
+    judges = locks.require_judged
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        placing: list[Future[Any]] = []
+
+        async def _judged_as_a_lock_is_placed(*args: Any, **kwargs: Any) -> None:  # noqa: ANN401 — the real one's arguments
+            await judges(*args, **kwargs)
+            placing.append(pool.submit(_places, catalog, "PUT", "pii", SALES))
+            await run_in_threadpool(until_waiting_on_a_lock, two_connections, 1)
+
+        monkeypatch.setattr(locks, "require_judged", _judged_as_a_lock_is_placed)
+        assert _rename(catalog, "owen", into=OPEN).status_code == 200
+        assert placing[0].result(timeout=30).status_code in (200, 409)
+
+
+class _Died(BaseException):
+    """The process that served the move was killed. A `BaseException`, so that the move undoes nothing."""
+
+
+@pytest.mark.parametrize(
+    ("step", "carried_out", "holds_at", "named"),
+    [
+        pytest.param("_move_inheritance_to_the_destination", False, OPEN, ORDERS, id="recorded"),
+        pytest.param("_move_inheritance_to_the_destination", True, OPEN, ORDERS, id="inheriting-from-the-target"),
+        pytest.param("_move_inheritance_to_the_destination", True, ORDERS, ORDERS, id="inheriting-from-the-target-under-a-lock-of-its-own"),
+        pytest.param("_register_destination", False, OPEN, f"{OPEN}$moved", id="without-a-name"),
+        pytest.param("_register_destination", True, OPEN, f"{OPEN}$moved", id="under-its-new-name"),
+        pytest.param("_arrive", True, OPEN, f"{OPEN}$moved", id="arrived"),
+    ],
+)
+def test_a_move_that_dies_leaves_the_table_under_the_lock_of_both_sides_and_no_place_on_the_way_changes_meanwhile(  # noqa: PLR0913 — the case
+    estate: Administered, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch, step: str, carried_out: bool, holds_at: str, named: str
+) -> None:
+    catalog, _ = estate
+    _may_rename(catalog)
+    _lay(catalog, *_PII, ("pii", holds_at), cleared="owen")
+    table = f"table:{catalog.uuid('table', ORDERS, 'root')}"
+    renames, steps = rename.rename_table, getattr(rename, step)
+
+    def _dies(*args: Any, **kwargs: Any) -> None:  # noqa: ANN401 — the real one's arguments
+        if carried_out:
+            steps(*args, **kwargs)
+        raise _Died
+
+    def _until_it_dies(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — the real one's arguments
+        try:
+            return renames(*args, **kwargs)
+        except _Died:
+            raise ServiceUnavailableError("the process died") from None
+
+    def rita_reads() -> bool:
+        assert catalog.client.portal is not None
+        question = ClientCheckRequest(user=catalog.person("rita"), relation="can_read_data", object=table)
+        past_the_cache = {"consistency": ConsistencyPreference.HIGHER_CONSISTENCY}
+        return bool(catalog.client.portal.call(app_of(catalog.client).state.fga.check, question, past_the_cache).allowed)
+
+    with monkeypatch.context() as patched:
+        patched.setattr(rename, step, _dies)
+        patched.setattr(rename, "rename_table", _until_it_dies)
+        assert _refused(_rename(catalog, "owen", into=OPEN)) == (503, 17)
+    assert not rita_reads()
+
+    assert _refused(_places(catalog, "DELETE", "pii", holds_at)) == (409, 14)
+    assert not rita_reads(), "the table may inherit from there, while its name still shows it at the source"
+    assert _refused(_places(catalog, "PUT", "gdpr", SALES)) == (409, 14), "its door does not say that it holds for the table"
+
+    (owed,) = seeding.owed_tables(catalog_database.url)
+    seeding.age_table_step(catalog_database.url, owed, by=2 * LEASE)
+    _tick(estate)
+    assert catalog.uuid("table", named, "root") == table.removeprefix("table:")
+    assert rita_reads() is False, "the lift is still owed"
+    _a_minute_passes(catalog_database)
+    assert _tick(estate).failed == 0
+    lying = catalog.ok(f"/management/v1/table/{named}/labels/describe", "root", json={})["locks"]
+    assert [lock["name"] for lock in lying] == (["gdpr", "pii"] if named == ORDERS else [])
+    assert rita_reads() is not bool(lying)

@@ -1,7 +1,9 @@
 """A table's rename. The name moves, and no data is read, written or deleted."""
 
 import logging
-from collections.abc import Callable, Collection
+from collections.abc import Awaitable, Callable, Collection
+from typing import Final
+from uuid import UUID
 
 from lance_namespace import (
     ConcurrentModificationError,
@@ -14,10 +16,11 @@ from lance_namespace import (
     TableNotFoundError,
 )
 from pydantic import BaseModel, ConfigDict, SkipValidation
+from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.core.identifiers import rename_destination
 from catalog.core.table_objects import relative_location
-from catalog.services import request_lease, table_claims
+from catalog.services import locks, request_lease, table_claims
 from catalog.services.tables.creation import existing_location
 from lakehouse.database import Database
 from lakehouse.naming import CATALOG_DELIMITER
@@ -34,6 +37,8 @@ __all__ = [
 
 
 log = logging.getLogger(__name__)
+
+_CROSSES_NO_LOCK: Final = locks.Crossing()
 
 
 class Reparent(BaseModel):
@@ -66,6 +71,7 @@ def rename_table(
     force: bool = False,
     above: Collection[str] = (),
     reparent: Reparent | None = None,
+    judged: locks.Crossing = _CROSSES_NO_LOCK,
     admitted: Callable[[], None] | None = None,
 ) -> tuple[list[str], str]:
     """Rename a table by deregistering its name and registering the new one at the same location.
@@ -92,6 +98,7 @@ def rename_table(
         force: Whether the caller overrides the table's protection.
         above: The uuids of the namespaces the table is in. A rename that is undone needs them to stand.
         reparent: How to move what the table inherits from, for a rename into another namespace.
+        judged: The locks that the caller is known to may cross with such a rename.
         admitted: Called once the new name is registered. When it raises, the rename is undone and the error is raised.
 
     Returns:
@@ -102,8 +109,10 @@ def rename_table(
         TableNotFoundError: The table does not exist, or was declared and never written.
         TableAlreadyExistsError: The new name is taken.
         ProtectedTableError: The table is protected and `force` is not set. Nothing changed.
-        ConcurrentModificationError: Another request is at work on the table, or is dropping a namespace of `above` or deleting
-            the warehouse, and nothing changed. Or this one took so long that the catalog settled the rename.
+        MoveCrossesLocksError: The rename crosses a lock that is not among `judged`. Nothing changed.
+        ConcurrentModificationError: Another request is at work on the table, or is dropping a namespace of `above`, deleting
+            the warehouse, or placing or lifting a lock on the way, and nothing changed. Or this one took so long that the
+            catalog settled the rename.
         LeftToTheCatalogError: The new name is registered, but the rename could not be cleared from the row. The catalog
             completes it.
     """
@@ -118,7 +127,17 @@ def rename_table(
     location = relative_location(source_uri, root=root)
     source_id, dest_id = CATALOG_DELIMITER.join(segments), CATALOG_DELIMITER.join(new_segments)
     detail = RenameDetail(destination=new_segments, location=location, left=reparent.left if reparent else None, entered=reparent.entered if reparent else None)
-    marked = table_claims.mark(database, source, step="rename", verb="rename", force=force, detail=detail.model_dump(), above=above)
+
+    marked = table_claims.mark(
+        database,
+        source,
+        step="rename",
+        verb="rename",
+        force=force,
+        detail=detail.model_dump(),
+        above=above,
+        then=None if reparent is None else _judging(source, new_segments, judged),
+    )
     move = _Move(
         ns=ns,
         database=database,
@@ -149,6 +168,15 @@ def rename_table(
         log.warning("rename_settled_by_the_catalog", extra={"source": source_id, "destination": dest_id})
         raise ConcurrentModificationError(f"cannot confirm the rename of {source_id}: it outlived its lease and the catalog settled it; describe it")
     return new_segments, source_uri
+
+
+def _judging(source: table_claims.ResolvedTable, destination: list[str], judged: locks.Crossing) -> Callable[[AsyncSession, str], Awaitable[None]]:
+    """What the transaction that records a move asks about the locks it crosses."""
+
+    async def judge(session: AsyncSession, _by: str) -> None:
+        await locks.require_judged(session, UUID(source.require_uuid()), source=source.segments, destination=destination, judged=judged)
+
+    return judge
 
 
 class RenameDetail(BaseModel):

@@ -52,7 +52,7 @@ from catalog.api.dependencies import Resolver
 from catalog.api.route_path import route_path
 from catalog.core import run_context, vending, write_judge
 from catalog.core.identifiers import parse_identifier
-from catalog.services import object_uuids
+from catalog.services import locks, object_uuids
 from lakehouse.governed import fga_ids
 from lakehouse.governed.asker import Asker, PresentedPermit
 from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
@@ -65,6 +65,7 @@ __all__ = [
     "judge_staged_run",
     "judge_write",
     "require_declared_inputs",
+    "require_past_locks",
     "spec_vend_tier",
     "tends_under_locks",
     "write_door",
@@ -239,6 +240,24 @@ def _rung_check(context: AuthzContext, *, resolver: Resolver, beside: str | None
             await _require_estate_admin_for_unidentified(authz.client, user=authz.asker, root=context.settings.fga_root_object, rung=rung)
 
     return check
+
+
+async def require_past_locks(context: AuthzContext, *, resolver: Resolver, source: Sequence[str], destination: Sequence[str], crossing: locks.Crossing) -> None:
+    """Refuse a table's move between two namespaces unless the caller may take it past the locks it crosses.
+
+    Raises:
+        PermissionDeniedError: The caller does not manage every lock the table would leave, or a lock at the destination has
+            not cleared them. As in `refuse_as_absent`, a not found where they may not see the object.
+        ServiceUnavailableError: FGA is on and unwired, or OpenFGA did not answer.
+        UnauthenticatedError: FGA is on and nobody is signed in.
+    """
+    check = _rung_check(context, resolver=resolver)
+    if check is None:
+        return
+    if crossing.left:
+        await check(write_judge.Rung(relation="can_move", on=write_judge.Named(kind="table", segments=tuple(source))))
+    if crossing.entered:
+        await check(rename_landing_rung(source, destination))
 
 
 async def _require_estate_admin_for_unidentified(client: OpenFgaClient, *, user: Asker, root: str, rung: write_judge.Rung) -> None:

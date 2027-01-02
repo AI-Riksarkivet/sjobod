@@ -34,10 +34,12 @@ __all__ = [
     "LONGEST_CLEARANCE",
     "THE_CLOCK",
     "Asked",
+    "Crossing",
     "Ended",
     "Holding",
     "Lying",
     "Measured",
+    "MoveCrossesLocksError",
     "Spot",
     "Stopped",
     "at_row",
@@ -63,6 +65,7 @@ __all__ = [
     "places_of",
     "refuse_a_hand",
     "refuse_beneath_a_place",
+    "require_judged",
     "stopped",
     "switch_tuples",
     "trashed_at",
@@ -131,6 +134,25 @@ class Lying(BaseModel):
     @property
     def kind(self) -> Literal["namespace", "table"]:
         return "table" if self.row.namespace is None else "namespace"
+
+
+class Crossing(BaseModel):
+    """The locks a table's move crosses, each by its definition. A lock that lies on the table itself goes with it."""
+
+    model_config = ConfigDict(frozen=True)
+
+    #: Those that hold for the table now and would no longer.
+    left: frozenset[uuid.UUID] = frozenset()
+    #: Those that lie above its new name.
+    entered: frozenset[uuid.UUID] = frozenset()
+
+
+class MoveCrossesLocksError(ConcurrentModificationError):
+    """A move crosses locks that nobody has judged yet. Nothing was changed."""
+
+    def __init__(self, crossing: Crossing) -> None:
+        super().__init__("the locks around the table changed while it was being moved; retry")
+        self.crossing = crossing
 
 
 class Ended(BaseModel):
@@ -435,8 +457,7 @@ async def places_of(session: AsyncSession, definition: uuid.UUID) -> list[Lying]
 
 async def lying_on(session: AsyncSession, segments: Sequence[str], *, table_uuid: uuid.UUID | None = None) -> list[Lying]:
     """The locks on an object and on every namespace above it. A namespace is given by `segments`, a table by its uuid too."""
-    namespace = segments if table_uuid is None else segments[:-1]
-    names = [fga_ids.canonical_object_id(list(namespace[:depth])) for depth in range(2, len(namespace) + 1)]
+    names = _names_from_the_top(segments if table_uuid is None else segments[:-1])
     # By the warehouse too, which has an index. The name alone has none.
     at_or_above = and_(col(LockPlaceRow.warehouse) == segments[0], col(LockPlaceRow.namespace).in_(names))
     # Left out for a namespace: compared with no uuid, the column matches every place that is a namespace.
@@ -478,6 +499,33 @@ async def refuse_beneath_a_place(session: AsyncSession, table: Sequence[str]) ->
         raise PermissionDeniedError(
             f"the catalog holds no identity for the table {name!r}, and a lock lies on {lying[0].place!r} above it; a lock manager lifts the lock first"
         )
+
+
+def _names_from_the_top(namespace: Sequence[str]) -> list[str]:
+    """The names of the namespace and of each one above it."""
+    return [fga_ids.canonical_object_id(list(namespace[:depth])) for depth in range(2, len(namespace) + 1)]
+
+
+async def require_judged(session: AsyncSession, table_uuid: uuid.UUID, *, source: Sequence[str], destination: Sequence[str], judged: Crossing) -> None:
+    """Refuse a table's move between two names of one warehouse unless every lock it crosses was `judged`.
+
+    Call it in the transaction that records the move, once that holds the warehouse's row: a step of a place waits for the
+    row, and then finds the move.
+
+    Raises:
+        MoveCrossesLocksError: The move crosses a lock that was not judged.
+        ConcurrentModificationError: A lock is being placed or lifted there, so nobody can say yet whether it holds.
+    """
+    left, entered = set(_names_from_the_top(source[:-1])), set(_names_from_the_top(destination[:-1]))
+    above = and_(col(LockPlaceRow.warehouse) == source[0], col(LockPlaceRow.namespace).in_(sorted(left | entered)))
+    rows = (await session.exec(select(LockPlaceRow).where(or_(above, col(LockPlaceRow.table_uuid) == table_uuid)))).all()
+    if any(row.state != "locked" for row in rows):
+        raise ConcurrentModificationError("a lock is being placed or lifted where the table is or is to go; retry shortly")
+    entering = {row.definition for row in rows if row.namespace in entered}
+    staying = entering | {row.definition for row in rows if row.table_uuid is not None}
+    crossing = Crossing(left=frozenset(row.definition for row in rows if row.namespace in left) - staying, entered=frozenset(entering))
+    if not (crossing.left <= judged.left and crossing.entered <= judged.entered):
+        raise MoveCrossesLocksError(crossing)
 
 
 async def names_in_warehouse(session: AsyncSession, warehouse: str) -> list[str]:

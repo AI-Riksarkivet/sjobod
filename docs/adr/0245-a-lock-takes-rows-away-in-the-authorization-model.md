@@ -87,14 +87,22 @@ A row marked done asks the third column's relation. For the others, the second c
 | Deleting a tag | Done | `can_discard_history` |
 | `maintenance/run` | Done | `can_discard_history`. The platform's own timed pass asks no door and goes on |
 | A namespace's retention policy | Done | `can_discard_history` on the namespace |
-| A rename within its namespace | `can_create_table` on the namespace: refused to an uncleared owner, though no row moves | `can_rename_within` |
-| A rename into another namespace | `can_move`: refused also where no lock is left behind | `can_move_under_same_locks` where the places show it |
+| A rename within its namespace | Done | `can_rename_within` |
+| A rename into another namespace | Done | `can_move_under_same_locks`, and `can_move` too where the places show that a lock is left behind |
 | The two listings that answer table names alone (`GET /v1/table`, a namespace's `table/list`) | Done | `can_see_name`, in place of `can_get_metadata` and as often. `include_declared=false`, which tells whether a table was ever written, and a request under a permit ask `can_get_metadata` still, and so does the table search, which answers uuids, protection and labels. Every other door refuses a lock manager a listed table as it refuses an absent one |
 | Deleting a warehouse or a project that holds a locked place | nothing about locks | `can_release_place` on it, beside what it asks today |
 | Registering files at a location remembered as locked | nothing about locks | `can_register_at_place` on the project, beside what it asks today |
 
 Drop, undrop, `branches/restore` and `maintenance/preview` keep `can_drop` and stay open. Moving a table into a locked
-namespace asks a clearance there (`can_accept_moved_table`). A door that makes views must carry the locks of every table the
+namespace asks a clearance there (`can_accept_moved_table`). The places are judged in the transaction that records the move
+on the table's row. Until the table has its new name, no lock can be lifted from a place on the way, and one placed there holds
+at once but is finished after the move; while a lock is being placed or lifted there, no move begins. So a request that stops
+in the middle of a move can keep such a lock in place for 15 minutes, until the catalog finishes the move.
+
+No rename leaves its warehouse, and a warehouse belongs to one project, so a lock never meets a table of another project by a
+move. A table gets there by a copy, which takes a clearance to read it and is under the locks of the place it is written to
+alone; by a deregister, which only the manager of each lock on it may do, and a register; or as a shallow clone, which stays
+under the locks of the table it reads. A door that makes views must carry the locks of every table the
 view reads: a view has no source edge, so a lock on one of those tables does not reach it.
 
 A retention policy set above the lock, on the project or on a namespace over the locked one, also governs the locked tables that

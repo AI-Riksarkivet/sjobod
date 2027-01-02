@@ -26,15 +26,17 @@ from catalog.api.ticks import Tick
 from catalog.core.identifiers import parse_identifier
 from catalog.core.not_found import ProjectNotFoundError
 from catalog.core.rows import HolderState, LabelDefinitionRow, LockHolderRow, LockPlaceRow, PlaceState
-from catalog.services import events_owed, locks, principals, projects
+from catalog.services import events_owed, locks, principals, projects, table_rows, warehouses
 from catalog.services.object_labels import label_object
 from catalog.services.owed_control import CatalogControl, owe_control
 from catalog.services.row_locks import waiting_at_most
+from catalog.services.tables.rename import RenameDetail
 from lakehouse.database import Database
 from lakehouse.events.control_events import CatalogControlEvent
 from lakehouse.governed import fga_ids, fga_writes
 from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
 from lakehouse.governed.fga_writes import TupleOrigin
+from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.process.log_handler import said
 
 
@@ -261,21 +263,17 @@ async def settle_place(wiring: Settling, resolver: Resolver, row_id: uuid.UUID) 
 
     Raises:
         ServiceUnavailableError: OpenFGA, the database or the store did not answer. The step stays owed.
-        ConcurrentModificationError: Another step held the row past the wait.
+        ConcurrentModificationError: Another step held the row past the wait, or a table is being moved past the place. The
+            step stays owed: a lock that is placed holds already, and one that is lifted holds still.
     """
-    leads_to: list[str] = []
-    async with wiring.database.reading() as session:
-        namespace = (await session.exec(select(LockPlaceRow.namespace).where(col(LockPlaceRow.id) == row_id))).first()
-        if namespace is not None:
-            leads_to += await _not_standing(session, namespace)
-    if namespace is not None:
-        # Outside the transaction, because it asks the store. So the trash is read on both sides of it: a drop marks the
-        # namespace before it detaches it, and an undrop attaches it before it clears the mark, so one of the three finds it.
-        # A create is finished only once its namespace stands, so the creates are read before the store.
-        segments = parse_identifier(namespace)
-        standing = await resolver.unless_bucket_missing(segments, resolver.namespace_uuid_now(segments), absent=None)
-        leads_to += [] if standing is None else [standing]
+    found = await _found_at(wiring, resolver, row_id)
+    if found is None:
+        return None
+    warehouse, leads_to = found
     async with wiring.database.writing() as session, waiting_at_most(session, what="the lock's place"):
+        # Waits for the moves that are judging the places now, and lets none begin meanwhile. One that begins later finds this
+        # step owed and is refused. Before the place's row, as whatever ends a table or a warehouse takes the two.
+        await warehouses.keep_out_changes(session, warehouse)
         row = (await session.exec(select(LockPlaceRow).where(col(LockPlaceRow.id) == row_id).with_for_update())).first()
         if row is None or row.state == "locked":
             return None if row is None else row.state
@@ -283,12 +281,16 @@ async def settle_place(wiring: Settling, resolver: Resolver, row_id: uuid.UUID) 
         by, lock = row.changed_by, locks.lock_object(row.definition)
         lying = await locks.at_row(session, row.id)
         if row.namespace is not None:
-            leads_to += await locks.trashed_at(session, row.namespace)
+            leads_to += await _not_standing(session, row.namespace)
         edges = locks.edges(row, namespaces=leads_to)
+        moving = await _moved_past(session, row)
         if placed:
             # The switch goes with the first edges: an edge to a lock without it refuses nobody.
             tuples = [*locks.switch_tuples(row.project, row.definition), *edges]
             await fga_writes.write_in_turn(wiring.client, tuples, actor=by, origin=_ORIGIN)  # noqa: TID251
+        if moving is not None:
+            raise ConcurrentModificationError(f"table {moving} is being moved past the lock on {lying.place}; retry when it has been")
+        if placed:
             row.state = "locked"
             session.add(row)
         else:
@@ -316,6 +318,43 @@ async def settle_place(wiring: Settling, resolver: Resolver, row_id: uuid.UUID) 
         )
     await wiring.control.send(owed)
     return "locked" if placed else None
+
+
+async def _found_at(wiring: Settling, resolver: Resolver, row_id: uuid.UUID) -> tuple[str, list[str]] | None:
+    """The place's warehouse, and the uuids of the namespaces that have its name, had it or may come to. `None` where the row is gone."""
+    async with wiring.database.reading() as session:
+        row = (await session.exec(select(LockPlaceRow).where(col(LockPlaceRow.id) == row_id))).first()
+        if row is None:
+            return None
+        warehouse, namespace = row.warehouse, row.namespace
+        if namespace is None:
+            return warehouse, []
+        not_standing = await _not_standing(session, namespace)
+    # Outside the transaction, because it asks the store. So the trash is read on both sides of it: a drop marks the
+    # namespace before it detaches it, and an undrop attaches it before it clears the mark, so one of the three finds it.
+    # A create is finished only once its namespace stands, so the creates are read before the store.
+    segments = parse_identifier(namespace)
+    standing = await resolver.unless_bucket_missing(segments, resolver.namespace_uuid_now(segments), absent=None)
+    return warehouse, [*not_standing, *([] if standing is None else [standing])]
+
+
+async def _moved_past(session: AsyncSession, row: LockPlaceRow) -> str | None:
+    """A table whose move into or out of the place, or of itself where the lock lies on it, is not finished.
+
+    Such a table inherits from its new namespace before it has its new name, so nobody can see which locks it is under.
+    """
+    for table, detail in await table_rows.renames_left_beneath(session, row.warehouse, older_than=timedelta()):
+        move = RenameDetail.model_validate(detail)
+        if move.entered is None:
+            continue
+        if row.namespace is None:
+            crosses = table.uuid == str(row.table_uuid)
+        else:
+            beneath = f"{row.namespace}{CATALOG_DELIMITER}"
+            crosses = table.name.startswith(beneath) != CATALOG_DELIMITER.join(move.destination).startswith(beneath)
+        if crosses:
+            return table.name
+    return None
 
 
 class LockStepsTick(BaseModel):

@@ -569,6 +569,26 @@ def test_a_plain_table_is_registered_and_another_ends_while_an_end_reads_the_edg
         lab.deregister("orders")
 
 
+def test_a_clone_comes_under_the_locks_its_original_is_moved_to_and_leaves_those_it_is_moved_from(lab: _Lab) -> None:
+    staff = "wh-acme$staff"
+    lab.catalog.ok(f"/v1/namespace/{staff}/create", "root", json={})
+    lab.create("orders")
+    lab.clone("orders", "one")
+    lab.mend()
+    for where, rung in ((f"table/{LAB}$orders", "owner"), (f"namespace/{LAB}", "writer"), (f"namespace/{staff}", "writer")):
+        lab.catalog.ok(f"/management/v1/{where}/access/grant", "root", json={"user": "dex~maud", "relation": rung})
+    for path, body in (("places", {"kind": "namespace", "id": staff}), ("holders", {"role": "cleared", "principal": "dex~maud"})):
+        assert lab.send("maud", "PUT", f"{LOCKS}/locks/pii/{path}", body).status_code == 200
+
+    def reads_once_moved(source: str, destination: str) -> bool:
+        moved = lab.send("maud", "POST", f"/v1/table/{source}$orders/rename", {"new_table_name": "orders", "new_namespace_id": destination.split("$")})
+        assert moved.status_code == 200, moved.text
+        return lab.reads("one")
+
+    assert lab.reads("one")
+    assert (reads_once_moved(LAB, staff), reads_once_moved(staff, LAB)) == (False, True)
+
+
 @pytest.mark.parametrize("spelled", [pytest.param(lambda _: "no-uuid", id="no-uuid"), pytest.param(lambda uuid: uuid.replace("-", ""), id="without-hyphens")])
 def test_an_edge_to_an_id_no_table_can_have_hides_no_lost_edge_and_can_be_deleted(lab: _Lab, spelled: Callable[[str], str]) -> None:
     lab.create("orders")

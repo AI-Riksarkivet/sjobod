@@ -120,7 +120,11 @@ def test_a_refused_name_is_not_found_alike_absent_or_hidden_to_a_caller_who_sees
         assert (told.status_code, told.json()["code"], told.json()["detail"]) == (404, code, f"{door.kind} '{name}' not found")
         refused = door.send(estate, "carol", name)
         # A rename asks the table it moves first.
-        asked = "can_move on table:lance_catalog$db1$bobs" if door.relation == "can_accept_moved_table" else f"{door.relation} on {door.kind}:{name}"
+        asked = (
+            "can_move_under_same_locks on table:lance_catalog$db1$bobs"
+            if door.relation == "can_accept_moved_table"
+            else f"{door.relation} on {door.kind}:{name}"
+        )
         wording = asked.replace(" on ", " required on ")
         assert (refused.status_code, refused.json()["code"], refused.json()["detail"]) == (403, PERMISSION_DENIED, wording)
     if door.seen is not None:

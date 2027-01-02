@@ -48,7 +48,7 @@ ADDS_TUPLES:     FALSE
   is named by; `can_appoint_lock_manager` and `can_declare_locks` on `estate`. No grant door hands out any of them.
 - **Added:** `can_overwrite`, `can_request_erasure`, `can_see_name`, `can_move_under_same_locks`, `can_vend_read`,
   `can_vend_write` and `can_vend_upkeep` on `table`, `can_discard_history` on `table` and `namespace`, and
-  `can_rename_within` on `namespace`. No door asks them yet.
+  `can_rename_within` on `namespace`. No door asks `can_see_name` yet.
 - **Added:** for the lock manager, `can_define_lock` and `can_register_at_place` on `project`, and `can_release_place` on
   `project` and `warehouse`. No door asks them yet.
 - **Added:** `lock` and the relations that follow it on `warehouse`, where no door places a lock. Without them ListObjects

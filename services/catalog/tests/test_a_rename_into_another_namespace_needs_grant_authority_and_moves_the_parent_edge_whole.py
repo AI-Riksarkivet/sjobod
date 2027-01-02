@@ -119,7 +119,7 @@ def estate(governed_catalog: Any) -> Any:
         pytest.param(
             "lance_catalog$managed",
             "lance_catalog$open",
-            "can_move required on table:lance_catalog$managed$t",
+            "can_move_under_same_locks required on table:lance_catalog$managed$t",
             id="an-owner-inside-a-managed-namespace-takes-no-table-out",
         ),
     ],
@@ -135,7 +135,7 @@ def test_a_move_across_a_managed_boundary_is_refused_to_a_mover_without_grant_au
     estate.ok(f"/v1/table/{source}$t/describe", "bob", json={})
 
 
-def test_a_rename_within_its_namespace_asks_what_a_create_asks_there(estate: Any) -> None:
+def test_a_rename_within_its_namespace_is_refused_to_an_owner_who_may_create_nothing_there(estate: Any) -> None:
     _create_table(estate, "lance_catalog$open$t", caller="bob")
     estate.ok("/management/v1/namespace/lance_catalog$open/access/revoke", "alice", json={"user": "dex~bob", "relation": "writer"})
 
@@ -144,7 +144,7 @@ def test_a_rename_within_its_namespace_asks_what_a_create_asks_there(estate: Any
     assert (refused.status_code, refused.json()["code"], refused.json()["detail"]) == (
         403,
         ErrorCode.PERMISSION_DENIED.value,
-        "can_create_table required on namespace:lance_catalog$open",
+        "can_rename_within required on namespace:lance_catalog$open",
     ), refused.text
     estate.ok("/v1/table/lance_catalog$open$t/describe", "bob", json={})
 

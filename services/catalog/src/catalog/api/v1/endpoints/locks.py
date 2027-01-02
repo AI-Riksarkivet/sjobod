@@ -282,7 +282,8 @@ async def place_lock(
     Refused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)
     while the lock is being lifted from there, when the project has no lock manager, who alone could lift it, or when a
     table of the project is in a chain of more than 8 shallow clones, or in one that leads back to itself, where a lock could
-    miss a clone.
+    miss a clone. Refused with 409 too while the table, or a table into or out of the namespace, is being moved. The lock then
+    holds all the same, and the catalog finishes the request after the move.
     """
     lock = await _opened(context, database, project=project_id, name=name, verb="can_place")
     settling = settling_of(context, database, control)
@@ -311,8 +312,9 @@ async def lift_lock(
     gone. `trashed` lifts the lock from every table of that name in the trash, and without it none of them is reached.
     Lifting the lock from where it does not lie changes nothing, so a request can be repeated.
 
-    Refused with 400 for a namespace with `trashed`, and with 403 for a place that git declares, which its identity alone
-    lifts.
+    Refused with 400 for a namespace with `trashed`, with 403 for a place that git declares, which its identity alone lifts,
+    and with 409 (code 14) while the table, or a table into or out of the namespace, is being moved. The lock then holds until
+    the move is over, and the catalog lifts it.
     """
     lock = await _opened(context, database, project=project_id, name=name, verb="can_lift")
     settling = settling_of(context, database, control)

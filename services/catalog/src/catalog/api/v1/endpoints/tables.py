@@ -32,7 +32,7 @@ from lance_namespace import (
 from catalog.api import idempotency as idem
 from catalog.api import lineage_deps, table_pages
 from catalog.api.announcing import Announcer, AnnouncerDep
-from catalog.api.authz import decisions, door_gates, hierarchy, object_grants, visible_pages
+from catalog.api.authz import decisions, door_gates, hierarchy, object_grants, visible_pages, write_doors
 from catalog.api.authz.context import AuthzContext, AuthzContextDep
 from catalog.api.authz.rungs import SKIP_RECOVERY_WINDOW_RELATION
 from catalog.api.dependencies import (
@@ -646,8 +646,11 @@ async def rename_table(
 
     No data is copied, so it takes the same time for any size. The table keeps its versions, its own grants and its records,
     and after a move it inherits access from its new namespace. Within its namespace this requires `can_drop` on the table
-    and `can_create_table` on the namespace. A move requires `can_move` on the table and `can_accept_moved_table` on the
-    destination, which in a namespace with managed access take the right to grant.
+    and `can_rename_within` on the namespace. A move requires `can_move_under_same_locks` on the table and
+    `can_accept_moved_table` on the destination, which in a namespace with managed access take the right to grant.
+
+    A lock on the table goes with it. Where a lock on a namespace holds for the table now and would no longer, a move also
+    requires `can_move`, which takes the right to manage every lock on a namespace above the table.
 
     Send an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with
     the first response. The key is refused with 400 for any other request, another destination included.
@@ -655,7 +658,7 @@ async def rename_table(
     Refused with 400 when the destination is in another warehouse, 404 when the table or the destination namespace does
     not exist or the caller cannot see it (403 where the caller sees nothing above it), and 409 when the new name is
     taken, while the table is protected, unless `force=true`, or when another request is moving the table, dropping the
-    destination or a namespace the table is in, or deleting the warehouse.
+    destination or a namespace the table is in, deleting the warehouse, or placing or lifting a lock on the way of a move.
     """
     segments = parse_identifier(id)
     body.id = reconcile_body_id(segments, body.id)
@@ -688,23 +691,27 @@ async def rename_table(
         named_by=destination_ids,
     )
     await converge.intend([named], RenameTableResponse())
+    renaming = partial(
+        rename.rename_table,
+        ns,
+        table,
+        body.new_table_name,
+        new_namespace_id=body.new_namespace_id,
+        so=so,
+        database=database,
+        root=root,
+        force=force,
+        above=above,
+        reparent=reparent,
+        admitted=partial(anyio.from_thread.run, partial(_require_destination_admits, ns, resolver=resolver, segments=new_segments)),
+    )
     async with announcer.announcing(door="rename_table", target=renamed, announcements=[moved, moved_event]) as filing:
-        await run_in_threadpool(
-            partial(
-                rename.rename_table,
-                ns,
-                table,
-                body.new_table_name,
-                new_namespace_id=body.new_namespace_id,
-                so=so,
-                database=database,
-                root=root,
-                force=force,
-                above=above,
-                reparent=reparent,
-                admitted=partial(anyio.from_thread.run, partial(_require_destination_admits, ns, resolver=resolver, segments=new_segments)),
-            )
-        )
+        try:
+            await run_in_threadpool(renaming)
+        except locks.MoveCrossesLocksError as crosses:
+            # A lock placed or lifted since is found by the second attempt, which then changes nothing either.
+            await write_doors.require_past_locks(context, resolver=resolver, source=segments, destination=new_segments, crossing=crosses.crossing)
+            await run_in_threadpool(partial(renaming, judged=crosses.crossing))
         await filing.send(moved)
         await filing.send(moved_event)
     response = RenameTableResponse()

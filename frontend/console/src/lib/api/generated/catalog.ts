@@ -2065,7 +2065,8 @@ export interface paths {
          *     Refused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)
          *     while the lock is being lifted from there, when the project has no lock manager, who alone could lift it, or when a
          *     table of the project is in a chain of more than 8 shallow clones, or in one that leads back to itself, where a lock could
-         *     miss a clone.
+         *     miss a clone. Refused with 409 too while the table, or a table into or out of the namespace, is being moved. The lock then
+         *     holds all the same, and the catalog finishes the request after the move.
          */
         put: operations["PlaceLock"];
         post?: never;
@@ -2077,8 +2078,9 @@ export interface paths {
          *     gone. `trashed` lifts the lock from every table of that name in the trash, and without it none of them is reached.
          *     Lifting the lock from where it does not lie changes nothing, so a request can be repeated.
          *
-         *     Refused with 400 for a namespace with `trashed`, and with 403 for a place that git declares, which its identity alone
-         *     lifts.
+         *     Refused with 400 for a namespace with `trashed`, with 403 for a place that git declares, which its identity alone lifts,
+         *     and with 409 (code 14) while the table, or a table into or out of the namespace, is being moved. The lock then holds until
+         *     the move is over, and the catalog lifts it.
          */
         delete: operations["LiftLock"];
         options?: never;
@@ -5039,8 +5041,11 @@ export interface paths {
          *
          *     No data is copied, so it takes the same time for any size. The table keeps its versions, its own grants and its records,
          *     and after a move it inherits access from its new namespace. Within its namespace this requires `can_drop` on the table
-         *     and `can_create_table` on the namespace. A move requires `can_move` on the table and `can_accept_moved_table` on the
-         *     destination, which in a namespace with managed access take the right to grant.
+         *     and `can_rename_within` on the namespace. A move requires `can_move_under_same_locks` on the table and
+         *     `can_accept_moved_table` on the destination, which in a namespace with managed access take the right to grant.
+         *
+         *     A lock on the table goes with it. Where a lock on a namespace holds for the table now and would no longer, a move also
+         *     requires `can_move`, which takes the right to manage every lock on a namespace above the table.
          *
          *     Send an `Idempotency-Key` header holding a UUID to retry safely: the same request sent again under it is answered with
          *     the first response. The key is refused with 400 for any other request, another destination included.
@@ -5048,7 +5053,7 @@ export interface paths {
          *     Refused with 400 when the destination is in another warehouse, 404 when the table or the destination namespace does
          *     not exist or the caller cannot see it (403 where the caller sees nothing above it), and 409 when the new name is
          *     taken, while the table is protected, unless `force=true`, or when another request is moving the table, dropping the
-         *     destination or a namespace the table is in, or deleting the warehouse.
+         *     destination or a namespace the table is in, deleting the warehouse, or placing or lifting a lock on the way of a move.
          */
         post: operations["RenameTable"];
         delete?: never;
