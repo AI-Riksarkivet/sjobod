@@ -124,9 +124,28 @@ A clone that is registered during the move takes no rows either. One that is der
 destination's locks if the move then finishes, and they hold only rows that were written before those locks reached it.
 
 No rename leaves its warehouse, and a warehouse belongs to one project, so a lock never meets a table of another project by a
-move. A table gets there by a copy, which takes a clearance to read it and is under the locks of the place it is written to
-alone; by a deregister, which only the manager of each lock on it may do, and a register; or as a shallow clone, which stays
-under the locks of the table it reads.
+move. A table gets there by a copy, which the next paragraphs hold to its locks; by a deregister, which only the manager of each
+lock on it may do, and a register; or as a shallow clone, which stays under the locks of the table it reads.
+
+A copy is a table of its own, and no lock on what it came from reaches it. So a write that names its inputs is refused, 403, unless
+its target is under every lock that each input is under: on the input, above it, and on or above what the input reads. Whoever
+manages each lock that the target lacks may write all the same (`can_lift` on the lock, under a permit both the account and the
+person), since they could lift it. `can_move` is not asked: it also asks to own the table. One place judges it for every door,
+behind the right to read each input (`catalog.api.authz.locked_inputs`), so an input the writer may not read is refused in the
+words of one that does not exist. What is judged:
+
+- The rows say which locks lie where. OpenFGA is asked whether the input is `locked` too, and where no row accounts for a yes the
+  write is refused for everybody. An input that has a lock with a row and another without one is judged by the row alone.
+- A lock being placed or lifted counts on the input and not on the target, unless one place covers both. A target that does not
+  exist yet is under the locks above its name. The version of an input that was read does not matter.
+- The locks are judged once, at the request, and for a staged commit when it is committed. A lock placed on the input after that,
+  or lifted from the target after that, does not stop the write: the rows were read before the one, and the other is a manager's
+  act.
+- `update`, `add_columns` and `register` put no run into a commit, and the inputs a request names there are judged all the same.
+
+**A writer who names no input is not caught.** The catalog sees what somebody may read and not what a write came from. A namespace
+that declares the run rule (ADR 0211) makes each write name its inputs, and refuses the doors that cannot. Somebody cleared who
+leaves an input out, or writes the rows outside the catalog, is not stopped there either; the audit trail shows what they read.
 
 A door that makes views must carry the locks of every table the view reads: a view has no source edge, so a lock on one of
 those tables does not reach it. No door makes one today: create answers 406, refresh refuses everybody.

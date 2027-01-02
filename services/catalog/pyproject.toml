@@ -105,6 +105,7 @@ layers = [
     "route_guard | raw_tuples",
     "permitted",
     "write_doors | grant_authority | door_gates | visible_pages | object_grants | warehouse_grants | link_repair",
+    "locked_inputs",
     "decisions | hierarchy",
     "objects | request_reads",
     "rungs | context | userset_members",

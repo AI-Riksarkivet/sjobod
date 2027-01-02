@@ -1290,6 +1290,20 @@ A lock takes rights away from whoever it does not let in. What it refuses is dec
 holds the record of it: where each lock lies, who manages it and whom it lets in. The catalog compares the two before a pod
 serves and every five minutes, and puts OpenFGA back to the record. The rules are in `deploy/alerting/rules.yml`.
 
+### Pipelines that read a locked table
+
+A pipeline that names its inputs and reads a locked table can write only where the same lock lies. Otherwise its write is
+refused with 403, "lies under a lock, and ... does not". Before the first run:
+
+1. Place the lock on the target, or on the namespace its tables are made in. A table made there is locked from the start.
+2. Let in whoever reads the target: who is cleared for the source and not for the target's lock sees neither.
+3. Clear the pipeline's account for the lock. It does not have to manage it.
+
+Placing a lock on a table that pipelines already read stops those whose targets are open, at their next write. So lock the targets
+first and the source last. To publish rows that may be open, a manager of the lock writes them. A pipeline that names no
+inputs is not caught: give its target's namespace the run rule (`sjobod.requires_run`), and a write without them is refused. Tables
+made from the data before it was locked stay open until they are locked too.
+
 ### Locks in git
 
 A `LakehouseLock` declares one lock of a project: where it lies, who manages it, whom it lets in, and which machine accounts

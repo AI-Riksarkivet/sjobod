@@ -25,6 +25,7 @@ from catalog.api.authz.decisions import (
     lack_recording_outage,
     require_rung,
 )
+from catalog.api.authz.locked_inputs import LOCKED, refuse_to_leave_locks
 from catalog.api.authz.objects import rung_label, rung_on, standing_ancestors
 from catalog.api.authz.request_reads import json_body_or_none, rename_landing
 from catalog.api.authz.rungs import (
@@ -113,7 +114,7 @@ async def write_door(request: Request) -> write_judge.Write | None:
         return None
     fga_type = FGA_TYPE[resource]
     obj = fga_ids.addressed_object(fga_type, segments)
-    run = run_context.from_headers(request.headers) if suffix in write_judge.STAMPING_DOORS else None
+    run = run_context.from_headers(request.headers) if suffix in write_judge.DATA_DOORS else None
     if suffix in CREATE_ON_PARENT_SUFFIXES.get(resource, frozenset()):
         return write_judge.Write(
             op=suffix,
@@ -151,24 +152,34 @@ async def write_door(request: Request) -> write_judge.Write | None:
     return write_judge.Write(op=suffix, obj=obj, rung=rung_on(relation, fga_type, segments, suffix=suffix), table=tuple(segments), run=run)
 
 
-async def require_declared_inputs(run: run_context.RunContext, context: AuthzContext, *, resolver: Resolver) -> dict[str, run_context.RunInput]:
-    """Each input `run` declares, keyed by the uuid of the table it names now, refused unless the caller may read it.
+async def require_declared_inputs(
+    run: run_context.RunContext, context: AuthzContext, *, resolver: Resolver, target: Sequence[str]
+) -> dict[str, run_context.RunInput]:
+    """Each input `run` declares, keyed by the uuid of the table it names now.
 
-    A name that holds no table is refused in the same words, so the refusal does not tell which tables exist.
+    Refused unless the caller may read each, and may put what they read in the table named `target`
+    (`locked_inputs.refuse_to_leave_locks`). A name that holds no table is refused in the words of one the caller may not read, and
+    both before any lock is judged, so no refusal tells which tables exist or are locked.
 
     Raises:
         InvalidInputError: An input names no table, or one the caller does not hold `can_read_data` on.
-        ServiceUnavailableError: FGA is on and unwired, or OpenFGA did not answer.
+        PermissionDeniedError: As in `refuse_to_leave_locks`.
+        ServiceUnavailableError: FGA is on and unwired, or OpenFGA or the database did not answer.
         UnauthenticatedError: FGA is on and nobody is signed in.
     """
-    check = _rung_check(context, resolver=resolver)
+    check = _rung_check(context, resolver=resolver, beside=(Beside(relation=LOCKED),))
     if check is not None:
         for entry in run.inputs:
             try:
                 await check(write_judge.Rung(relation="can_read_data", on=write_judge.Named(kind="table", segments=tuple(entry.table))))
             except (PermissionDeniedError, TableNotFoundError, object_uuids.UnidentifiedObjectError) as exc:
                 raise _unreadable_input(entry) from exc
-    return await declared_inputs(resolver, run)
+    declared = await declared_inputs(resolver, run)
+    others = {table: fga_ids.canonical_object_id(entry.table) for table, entry in declared.items() if list(entry.table) != list(target)}
+    if others and (authz := authorization(context)) is not None:
+        for ended in await refuse_to_leave_locks(authz, resolver, inputs=others, target=target):
+            raise _unreadable_input(declared[ended])
+    return declared
 
 
 async def declared_inputs(resolver: Resolver, run: run_context.RunContext | None) -> dict[str, run_context.RunInput]:
@@ -299,7 +310,7 @@ async def judge_write(context: AuthzContext, *, resolver: Resolver, write: write
         write,
         caller=caller_subject(context.token),
         check=_rung_check(context, resolver=resolver, beside=(Beside(relation=VEND_FILES_RELATIONS["write"]),) if write.op == "credentials" else ()),
-        inputs=partial(require_declared_inputs, context=context, resolver=resolver),
+        inputs=partial(require_declared_inputs, context=context, resolver=resolver, target=write.table),
         properties=resolver.namespace_properties,
         admits=partial(resolver.require_active_warehouse, write.table[0]),
     )
@@ -322,13 +333,14 @@ async def judge_staged_run(
     Raises:
         InvalidInputError: The table lies under a namespace that requires a run and the commit names no run or no input,
             or an input names no table the committer may read.
+        PermissionDeniedError: As in `refuse_to_leave_locks`.
     """
     required = await write_judge.requires_run(partial(resolver.namespace_properties, ns=ns), segments[:-1]) if adds_data and len(segments) > 1 else False
     names = f"the staged manifest's transaction properties {run_context.RUN_ID_PROPERTY} and {run_context.INPUTS_PROPERTY}"
     declared: dict[str, run_context.RunInput] = {}
 
     async def inputs(named: run_context.RunContext) -> None:
-        declared.update(await require_declared_inputs(named, context, resolver=resolver))
+        declared.update(await require_declared_inputs(named, context, resolver=resolver, target=segments))
 
     # `judge_run` writes no audit record, as `write_judge.judge` does.
     judged = {
@@ -339,7 +351,7 @@ async def judge_staged_run(
     }
     try:
         await write_judge.judge_run(run, required=required, inputs=inputs, names=names)
-    except InvalidInputError:
+    except InvalidInputError, PermissionDeniedError:
         audit(AuditAction.WRITE_JUDGE, AuditOutcome.DENY, **judged)
         raise
     audit(AuditAction.WRITE_JUDGE, AuditOutcome.ALLOW, **judged)

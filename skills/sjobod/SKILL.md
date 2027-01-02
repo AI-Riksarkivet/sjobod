@@ -106,7 +106,8 @@ path joined with `$` and percent-encoded, as in `sales%24orders%24daily`.
 | change rows, or add those that are new | `POST /v1/table/{id}/merge_insert?on=id&when_matched_update_all=true&when_not_matched_insert_all=true` |
 
 The last two take the rows as an Arrow stream, with `Content-Type: application/vnd.apache.arrow.stream`, and name the run in the
-headers `x-sjobod-run-id`, `x-sjobod-job-namespace`, `x-sjobod-job` and `x-sjobod-inputs`.
+headers `x-sjobod-run-id`, `x-sjobod-job-namespace`, `x-sjobod-job` and `x-sjobod-inputs`. A 403 that says an input lies under a
+lock means that the table written to has to get the same lock first, from a manager of that lock; do not leave the input out.
 
 ## Find a table
 

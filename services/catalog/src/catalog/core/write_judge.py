@@ -10,7 +10,7 @@ import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from typing import Final, Literal
 
-from lance_namespace import InternalError, InvalidInputError, UnsupportedOperationError
+from lance_namespace import InternalError, InvalidInputError, PermissionDeniedError, UnsupportedOperationError
 from pydantic import BaseModel, ConfigDict
 
 from catalog.core.provenance_guard import RESERVED_METADATA_PREFIXES, is_reserved_key
@@ -26,16 +26,16 @@ REQUIRES_RUN_PROPERTY: Final = "sjobod.requires_run"
 #: The one value the property takes.
 REQUIRED: Final = "true"
 
-#: The doors that add data and stamp the request's run into their commit.
-STAMPING_DOORS: Final = frozenset({"create", "insert", "merge_insert"})
-
-#: The doors that land data and carry no run into a commit.
+#: The doors that land data and carry no run into a commit. The inputs of a run that a request names there are judged all the same.
 UNSTAMPABLE_DATA_DOORS: Final = frozenset({"update", "add_columns", "register"})
+
+#: The doors that add data. Those not in `UNSTAMPABLE_DATA_DOORS` stamp the request's run into their commit.
+DATA_DOORS: Final = UNSTAMPABLE_DATA_DOORS | {"create", "insert", "merge_insert"}
 
 #: Asks for one grant and raises the spec's error when the caller lacks it.
 type RungCheck = Callable[["Rung"], Awaitable[None]]
 
-#: Raises the spec's error unless every input of the run names a table the caller may read.
+#: Raises the spec's error unless every input of the run names a table the caller may read and may copy to where they write.
 type InputsCheck = Callable[[RunContext], Awaitable[object]]
 
 #: Reads the properties of the namespace with this name; `None` when there is none.
@@ -159,7 +159,8 @@ async def judge(
             warehouse's status, and before the audit, so that a write it refuses is not recorded as allowed.
 
     Raises:
-        PermissionDeniedError: The caller lacks a grant the write asks, or `admits` refused it.
+        PermissionDeniedError: The caller lacks a grant the write asks, `admits` refused it, or an input lies under a lock that
+            the table written to does not.
         UnauthenticatedError: Nobody is signed in and authorization is on.
         InvalidInputError: The write breaks the run rule, or names an input the caller may not read.
         UnsupportedOperationError: The door cannot carry the run the rule requires.
@@ -173,7 +174,7 @@ async def judge(
     required = await _requires_run_for(properties, op.table) if _adds_data(op) else False
     try:
         await _judge_under_the_run_rule(op, required=required, inputs=inputs, properties=properties)
-    except InvalidInputError, UnsupportedOperationError:
+    except InvalidInputError, PermissionDeniedError, UnsupportedOperationError:
         # `check` audits its own denial.
         audit(AuditAction.WRITE_JUDGE, AuditOutcome.DENY, subject=caller, resource=op.obj, op=op.op, requires_run=str(required).lower())
         raise
@@ -185,7 +186,7 @@ def _adds_data(op: Write) -> bool:
     """Whether `op` adds data to the namespace of its table. A rename does when it moves the table there from another."""
     if op.moved_from:
         return op.moved_from[:-1] != op.table[:-1]
-    return op.op in STAMPING_DOORS or op.op in UNSTAMPABLE_DATA_DOORS
+    return op.op in DATA_DOORS
 
 
 async def _judge_under_the_run_rule(op: Write, *, required: bool, inputs: InputsCheck, properties: NamespaceProperties) -> None:
@@ -206,7 +207,7 @@ async def _judge_under_the_run_rule(op: Write, *, required: bool, inputs: Inputs
             f"{op.op} is refused under a namespace that requires a run ({REQUIRES_RUN_PROPERTY}): it cannot carry the run and inputs into "
             "a commit; write the rows with create, insert or merge_insert and the run in the request's Context"
         )
-    if op.op in STAMPING_DOORS:
+    if op.op in DATA_DOORS:
         await judge_run(op.run, required=required, inputs=inputs, names=f"the request's Context headers {RUN_ID_HEADER} and {INPUTS_HEADER}")
 
 

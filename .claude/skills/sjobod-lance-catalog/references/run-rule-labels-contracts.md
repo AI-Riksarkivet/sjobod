@@ -88,8 +88,8 @@ committer can write proves authorship only because of that refusal).
 
 A compaction and a restore add no data, so they name no run. A rename commits nothing a run can reach, so moving a
 table into a namespace under the rule from one that is not is refused, and so is `register` into one, which attaches
-bytes no run produced through the catalog. `update` and `add_columns` read no run from the Context, so the rule
-refuses them 406. The judge answers allow or refuse. Nothing reads the rule from a name.
+bytes no run produced through the catalog. `update`, `add_columns` and `register` stamp no run into a
+commit, so the rule refuses `update` and `add_columns` 406; the inputs a request names at the three are judged like any other's. The judge answers allow or refuse. Nothing reads the rule from a name.
 
 ## Ordinary labels classify and authorize nothing
 
@@ -149,6 +149,12 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
   `can_overwrite` (a create with `mode=Overwrite`, a staged `Overwrite`), `can_request_erasure`, and `can_discard_history` (a
   version, branch or tag deleted, `maintenance/run`, a table's or a namespace's policy). Drop, undrop, `branches/restore` and
   `maintenance/preview` keep `can_drop`. Nobody is given a locked table's files: `vending.md` § A locked table.
+- **A named input hands its locks on.** `write_doors.require_declared_inputs` is the one place every write that names inputs
+  passes, the staged commit too. Once each input may be read, `api/authz/locked_inputs.py` refuses, 403, unless the target is under
+  every lock the input is under, or the writer holds `can_lift` on each it lacks (under a permit both subjects).
+  `services/input_locks.py` reads that from the rows in one statement; a clone among the tables costs three more, and one for all
+  that clones read. On the target only a place that is `locked` counts. `locked` is asked beside `can_read_data`, and a yes that no
+  row accounts for refuses everybody. A new door that takes inputs passes them through the same function.
 - **Alarms** (`catalog.api.lock_alarms`, `catalog.locks.alarms`): a relation changed past the doors, and `manager_appointed`, a
   lock manager whom a person appointed at the door. `settle_holder` raises that one, so the timer does
   too, and a row with `managed_by` git raises none. It and the `lock_change` audit record are made inside the step's transaction,

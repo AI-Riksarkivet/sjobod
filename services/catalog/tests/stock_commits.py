@@ -83,7 +83,8 @@ def serve_catalog(served: Served, env: dict[str, str], monkeypatch: pytest.Monke
         return True
 
     async def check_each(_client: object, questions: Mapping[str, fga_reads.CheckQuestion], **_kw: object) -> dict[str, bool]:
-        return dict.fromkeys(questions, True)
+        # A yes to `locked` refuses, where a yes to anything else allows.
+        return {key: question.relation != "locked" for key, question in questions.items()}
 
     if served.fga is None:
         monkeypatch.setattr(fga_reads, "check", check)

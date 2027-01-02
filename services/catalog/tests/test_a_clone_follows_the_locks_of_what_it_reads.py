@@ -4,6 +4,7 @@
 """
 
 import asyncio
+import json
 import logging
 import threading
 from collections.abc import Callable
@@ -39,12 +40,15 @@ from catalog.services.request_lease import LEASE
 from catalog.services.tables import registering, rename, retirement
 from lakehouse.arrow_ipc import encode_arrow_stream
 from lakehouse.database import Database
+from lakehouse.governed import fga_reads
+from lakehouse.governed.audit import AUDIT_LOGGER
 from lakehouse.records import base_registry
 from lakehouse.records.warehouse_records import WarehouseRecord
 from tests import seeding
 from tests.app_state import app_of
 from tests.catalog_sessions import end_open_transactions, until_waiting_on_a_lock
 from tests.control_emitter_double import ControlEmitterDouble
+from tests.database_statements import statements_naming
 from tests.exported_points import Exported
 from tests.governed_catalog import GovernedCatalog
 from tests.postgres_server import PostgresDatabase
@@ -117,13 +121,14 @@ class _Lab:
         arrow = self.catalog.bearer("root") | {"Content-Type": "application/vnd.apache.arrow.stream"}
         return self.catalog.client.post(f"/v1/table/{table}/insert?mode={mode}", content=row, headers=arrow)
 
-    def staged_append(self, name: str, value: int) -> dict[str, Any]:
+    def staged_append(self, name: str, value: int, *, properties: dict[str, str] | None = None) -> dict[str, Any]:
         """Stage a commit of one row at the location `name` as a stock client does, and answer what it then sends to have it made."""
         target = f"{self.home.root_uri}/{name}"
         stands = lance.dataset(target, storage_options=self._store)
         rows = pa.table({"id": pa.array([value], pa.int64())})
         append = lance.LanceOperation.Append(lance.fragment.write_fragments(rows, stands, mode="append", storage_options=self._store))
-        detached = lance.LanceDataset.commit(target, append, read_version=stands.version, detached=True, storage_options=self._store).version
+        transaction = lance.Transaction(stands.version, append, transaction_properties=properties or {})
+        detached = lance.LanceDataset.commit(target, transaction, detached=True, storage_options=self._store).version
         versions, following = f"{name}/_versions", stands.version + 1
         bucket = self._s3().Bucket(self.home.bucket)
         manifest = bucket.Object(f"{versions}/d{detached}.manifest").get()["Body"].read()
@@ -1591,3 +1596,171 @@ def test_only_a_lift_opens_the_files_of_a_locked_table_that_ended(lab: _Lab, cat
     _manages(lab, "root", let=False)
     assert _registered(lab, "shelf/orders").status_code == 200
     assert lab.send("rita", "POST", f"/v1/table/{_AGAIN}/count_rows", {}).status_code == 200
+
+
+def _reading(*inputs: str, version: int = 1) -> dict[str, str]:
+    """The headers of a write whose run read the tables `inputs`."""
+    read = json.dumps([{"table": table.split("$"), "version": version} for table in inputs])
+    return {"x-sjobod-run-id": str(uuid4()), "x-sjobod-job-namespace": "jobs", "x-sjobod-job": "derive", "x-sjobod-inputs": read}
+
+
+def _derived(lab: _Lab, who: dict[str, str], *inputs: str, into: str = f"{LAB}$copy", action: str = "insert", version: int = 1) -> tuple[int, str]:
+    """Write one row at a door that takes Arrow as a run that read `inputs`, and answer the status and what the writer is told."""
+    row = encode_arrow_stream(pa.table({"id": pa.array([1], pa.int64())}))
+    headers = who | _reading(*inputs, version=version) | {"Content-Type": "application/vnd.apache.arrow.stream"}
+    answer = lab.catalog.client.post(f"/v1/table/{into}/{action}", content=row, headers=headers)
+    return answer.status_code, "" if answer.is_success else answer.json()["detail"]
+
+
+def _clears(lab: _Lab, principal: str, *, lock: str = "pii") -> None:
+    cleared = lab.send("maud", "PUT", f"{LOCKS}/locks/{lock}/holders", {"role": "cleared", "principal": principal})
+    assert cleared.status_code == 200, cleared.text
+
+
+def _refused(lock: str, *, table: str = "orders", into: str = f"{LAB}$copy") -> tuple[int, str]:
+    """What the writer is told, with the lock named as `lock`."""
+    said = f"commit refused: the input '{LAB}${table}' its run declares lies under {lock}, and {into!r} does not"
+    return 403, f"{said}; lock it first, or have somebody who manages that lock write it"
+
+
+def test_every_door_refuses_to_copy_a_locked_table_to_where_its_lock_is_not(lab: _Lab) -> None:
+    lab.create("orders")
+    lab.create("copy")
+    lab.write("staged")
+    lab.files("found")
+    _clears(lab, "dex~root")
+    lab.lock("orders")
+    root, run = lab.catalog.bearer("root"), _reading(f"{LAB}$orders")
+    staged = {name.removeprefix("x-").replace("-", ".", 1).replace("-", "_"): value for name, value in run.items()}
+
+    def _sent(path: str, body: dict[str, Any], **headers: str) -> tuple[int, str]:
+        answer = lab.catalog.client.post(path, json=body, headers=root | headers)
+        return answer.status_code, "" if answer.is_success else answer.json()["detail"]
+
+    told = {
+        "insert": _derived(lab, root, f"{LAB}$orders"),
+        "merge": _derived(lab, root, f"{LAB}$orders", action="merge_insert?on=id&when_not_matched_insert_all=true"),
+        "overwrite": _derived(lab, root, f"{LAB}$orders", action="create?mode=overwrite"),
+        "create": _derived(lab, root, f"{LAB}$orders", into=f"{LAB}$fresh", action="create"),
+        "update": _sent(f"/v1/table/{LAB}$copy/update", {"updates": [["id", "id + 1"]]}, **run),
+        "add_columns": _sent(f"/v1/table/{LAB}$copy/add_columns", {"new_columns": [{"name": "n", "expression": "id + 1"}]}, **run),
+        "register": _sent(f"/v1/table/{LAB}$found/register", {"location": "found"}, **run),
+        "a staged commit": _sent(f"/v1/table/{LAB}$staged/version/create", lab.staged_append("staged", 2, properties=staged)),
+    }
+    into = {"create": f"{LAB}$fresh", "register": f"{LAB}$found", "a staged commit": f"{LAB}$staged"}
+    assert told == {door: _refused("the lock 'pii'", into=into.get(door, f"{LAB}$copy")) for door in told}
+    assert _derived(lab, root, f"{LAB}$copy") == (200, ""), "its input lies under no lock"
+
+    _manages(lab, "root", let=True)
+    assert _derived(lab, root, f"{LAB}$orders") == (200, ""), "a manager could lift the lock"
+    _manages(lab, "root", let=False)
+    lab.lock("copy")
+    assert _derived(lab, root, f"{LAB}$orders") == (200, ""), "whoever reads the copy is cleared for what it came from"
+
+
+@pytest.mark.parametrize(
+    ("places", "read", "into", "lock"),
+    [
+        pytest.param({"pii": RAW}, "orders", f"{LAB}$copy", "pii", id="above-the-input"),
+        pytest.param({"pii": RAW}, "one", f"{LAB}$copy", "pii", id="on-what-the-input-reads"),
+        pytest.param({"pii": f"{RAW}$orders", "secret": f"{LAB}$copy"}, "orders", f"{LAB}$copy", "pii", id="another-lock-on-the-target"),
+        pytest.param({"pii": RAW}, "orders", f"{RAW}$new", None, id="above-a-target-not-made-yet"),
+        pytest.param({"pii": RAW}, "orders", f"{LAB}$one", None, id="on-what-the-target-reads"),
+    ],
+)
+def test_a_lock_counts_wherever_it_reaches_the_input_or_the_target(lab: _Lab, places: dict[str, str], read: str, into: str, lock: str | None) -> None:
+    lab.catalog.ok(f"/v1/namespace/{RAW}/create", "root", json={})
+    lab.create("orders", at=RAW)
+    lab.clone("orders", "one")
+    lab.create("copy")
+    secret = {"name": "secret", "scope": ["table", "namespace"], "kind": "marker", "locked": True}
+    assert lab.send("maud", "POST", f"{LOCKS}/labels/define", secret).status_code == 200
+    for name, place in places.items():
+        _clears(lab, "dex~root", lock=name)
+        where = {"kind": "table" if place.count("$") > 1 else "namespace", "id": place}
+        assert lab.send("maud", "PUT", f"{LOCKS}/locks/{name}/places", where).status_code == 200
+
+    status, said = _derived(lab, lab.catalog.bearer("root"), lab.path(read), into=into, action="insert" if into != f"{RAW}$new" else "create")
+    assert (status, lock is None or f"the lock '{lock}'" in said) == (200 if lock is None else 403, True), said
+
+
+def test_a_lock_that_does_not_stand_yet_counts_on_the_input_and_not_on_the_target(lab: _Lab, catalog_database: PostgresDatabase) -> None:
+    for name in ("orders", "copy"):
+        lab.create(name)
+        lab.lock(name)
+    _clears(lab, "dex~root")
+    with psycopg.connect(catalog_database.url) as owner:
+        owner.execute("UPDATE sjobod.lock_places SET state = 'locking', changed_at = clock_timestamp()")
+    assert _derived(lab, lab.catalog.bearer("root"), f"{LAB}$orders") == _refused("the lock 'pii'")
+
+
+def test_the_refusal_names_a_lock_only_to_who_sees_the_projects_labels(lab: _Lab, dex_issuer: Any, caplog: pytest.LogCaptureFixture) -> None:  # noqa: ANN401 — the root conftest's DexIssuer
+    caplog.set_level(logging.INFO, logger=AUDIT_LOGGER)
+    lab.create("orders")
+    lab.create("copy")
+    agent = {"Authorization": f"Bearer {dex_issuer.mint_client('agent', audience='lance-catalog')}"}
+    for writer in ("dex~wes", "dex~rita", "dex-client~agent"):
+        lab.catalog.ok(f"/management/v1/namespace/{LAB}/access/grant", "root", json={"user": writer, "relation": "writer"})
+    for principal in ("dex~wes", "dex~root", "dex-client~agent"):
+        _clears(lab, principal)
+    lab.lock("orders")
+    covered = {"account": "dex-client~agent", "objects": [{"kind": "namespace", "id": LAB, "rung": "writer"}]}
+    permit = lab.catalog.ok("/management/v1/permits", "root", json=covered | {"ends_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat()})
+    under_it = agent | {"x-lance-permit": permit["id"]}
+
+    absent, uncleared = (_derived(lab, lab.catalog.bearer("rita"), f"{LAB}${name}") for name in ("nothing", "orders"))
+    assert (uncleared[0], uncleared[1].replace("orders", "nothing")) == absent == (400, absent[1]), "she is not told that it is there, or locked"
+
+    caplog.clear()
+    assert _derived(lab, lab.catalog.bearer("wes"), f"{LAB}$orders") == _refused("a lock")
+    denied = [record.__dict__ for record in caplog.records if record.__dict__.get("audit.outcome") == "deny"]
+    assert [(one["audit.action"], one.get("audit.relation"), one.get("audit.lock")) for one in denied] == [
+        ("authz", "can_lift", "refused"),
+        ("write_judge", None, None),
+    ]
+
+    _manages(lab, "root", let=True)
+    assert _derived(lab, under_it, f"{LAB}$orders") == _refused("a lock"), "the person manages it and the account does not"
+    managing = lab.send("root", "PUT", f"{LOCKS}/lock-managers", {"principal": "dex-client~agent"})
+    assert managing.status_code == 200, managing.text
+    assert _derived(lab, under_it, f"{LAB}$orders") == (200, "")
+    _manages(lab, "root", let=False)
+    assert _derived(lab, under_it, f"{LAB}$orders") == _refused("a lock"), "the account manages it and the person does not"
+
+
+def test_an_input_locked_past_the_doors_is_copied_by_nobody(lab: _Lab) -> None:
+    """No row says which lock it is, so nobody can be found to manage it."""
+    lab.create("orders")
+    lab.create("other")
+    lab.create("copy")
+    _clears(lab, "dex~root")
+    _manages(lab, "root", let=True)
+    lab.lock("other")
+    lab.catalog.store.write(lab.edge("orders", "other"))
+    status, said = _derived(lab, lab.catalog.bearer("root"), f"{LAB}$orders")
+    assert (status, "a lock that was not placed at the catalog's doors" in said) == (403, True), said
+
+
+def test_only_a_write_that_names_a_locked_input_pays_for_it(lab: _Lab, monkeypatch: pytest.MonkeyPatch) -> None:
+    lab.create("orders")
+    lab.create("plain")
+    lab.create("copy")
+    _clears(lab, "dex~root")
+    lab.lock("orders")
+    root = lab.catalog.bearer("root")
+    asked: list[int] = []
+    each = fga_reads.check_each
+
+    async def _counted(client: OpenFgaClient, questions: Any, **kwargs: Any) -> dict[str, bool]:  # noqa: ANN401 — the real one's arguments
+        asked.extend(1 for one in questions.values() if one.relation == "can_lift")
+        return await each(client, questions, **kwargs)
+
+    monkeypatch.setattr(fga_reads, "check_each", _counted)
+
+    def _cost(*inputs: str) -> tuple[int, int]:
+        asked.clear()
+        with statements_naming("sjobod.lock_places") as ran:
+            _derived(lab, root, *inputs)
+        return len(ran), len(asked)
+
+    assert [_cost(), _cost(f"{LAB}$plain"), _cost(f"{LAB}$plain", f"{LAB}$orders")] == [(0, 0), (1, 0), (1, 1)]

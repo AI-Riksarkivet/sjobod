@@ -23907,7 +23907,7 @@ export interface operations {
                 "x-sjobod-job-namespace"?: string | null;
                 /** @description The name of the run's job. Required with a run id. */
                 "x-sjobod-job"?: string | null;
-                /** @description The tables the run read, at most 64: a JSON array of `{"table": [<id segment>, ...], "version": <n>, "branch": <name>}`. Leave out `branch` for the main branch. */
+                /** @description The tables the run read, at most 64: a JSON array of `{"table": [<id segment>, ...], "version": <n>, "branch": <name>}`. Leave out `branch` for the main branch. The write is refused (403) where the table written to is not under every lock that an input is under, unless the caller manages the lock. */
                 "x-sjobod-inputs"?: string | null;
             };
             path: {
@@ -25415,7 +25415,7 @@ export interface operations {
                 "x-sjobod-job-namespace"?: string | null;
                 /** @description The name of the run's job. Required with a run id. */
                 "x-sjobod-job"?: string | null;
-                /** @description The tables the run read, at most 64: a JSON array of `{"table": [<id segment>, ...], "version": <n>, "branch": <name>}`. Leave out `branch` for the main branch. */
+                /** @description The tables the run read, at most 64: a JSON array of `{"table": [<id segment>, ...], "version": <n>, "branch": <name>}`. Leave out `branch` for the main branch. The write is refused (403) where the table written to is not under every lock that an input is under, unless the caller manages the lock. */
                 "x-sjobod-inputs"?: string | null;
             };
             path: {
@@ -25544,7 +25544,7 @@ export interface operations {
                 "x-sjobod-job-namespace"?: string | null;
                 /** @description The name of the run's job. Required with a run id. */
                 "x-sjobod-job"?: string | null;
-                /** @description The tables the run read, at most 64: a JSON array of `{"table": [<id segment>, ...], "version": <n>, "branch": <name>}`. Leave out `branch` for the main branch. */
+                /** @description The tables the run read, at most 64: a JSON array of `{"table": [<id segment>, ...], "version": <n>, "branch": <name>}`. Leave out `branch` for the main branch. The write is refused (403) where the table written to is not under every lock that an input is under, unless the caller manages the lock. */
                 "x-sjobod-inputs"?: string | null;
             };
             path: {

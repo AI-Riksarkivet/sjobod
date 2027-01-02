@@ -774,7 +774,9 @@ async def get_run(
         Header(
             alias=run_context.INPUTS_HEADER,
             description=f"The tables the run read, at most {run_context.MAX_INPUTS}: a JSON array of "
-            '`{"table": [<id segment>, ...], "version": <n>, "branch": <name>}`. Leave out `branch` for the main branch.',
+            '`{"table": [<id segment>, ...], "version": <n>, "branch": <name>}`. Leave out `branch` for the main branch. '
+            "The write is refused (403) where the table written to is not under every lock that an input is under, unless the "
+            "caller manages the lock.",
         ),
     ] = None,
 ) -> RunContext | None:

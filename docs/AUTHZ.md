@@ -106,7 +106,8 @@ account that is not in `auth.permitOnly` and presents one is held to it for that
   the permit ends while the body arrives, nothing is read or written. A write may then wait for other writes to the table, and
   one whose permit ends meanwhile writes nothing either. Access that the person or the account loses while it waits no longer
   stops it.
-- **A table the write says it read** (`x-sjobod-inputs`) must be one that the permit, the account and the person may all read.
+- **A table the write says it read** (`x-sjobod-inputs`) must be one that the permit, the account and the person may all read. Where
+  it is under a lock that the table written to is not under, the account and the person must both manage that lock.
 - **What the request claims in `x-lance-originator` is ignored**: the history names the person who gave the permit.
 
 **What a refusal tells.** If the permit does not cover the object, or the account or the person may not see it, the account is

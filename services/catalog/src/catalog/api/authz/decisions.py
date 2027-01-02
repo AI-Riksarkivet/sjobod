@@ -37,6 +37,7 @@ from lakehouse.records.trash import TrashRecord
 
 
 __all__ = [
+    "SEES_LABELS",
     "Authorization",
     "Beside",
     "Right",
@@ -48,6 +49,7 @@ __all__ = [
     "holds_any",
     "lack_recording_outage",
     "record_undeclared",
+    "recording_outage",
     "refusal_of_absent",
     "refusal_of_any",
     "refuse_as_absent",
@@ -66,7 +68,7 @@ log = logging.getLogger(__name__)
 #: The relation that shows an object.
 _SIGHT: Final = "can_get_metadata"
 #: The relations on a project that show its labels.
-_SEES_LABELS: Final = ("member", "can_define_lock")
+SEES_LABELS: Final = ("member", "can_define_lock")
 #: Said of a lock where OpenFGA did not answer whether one refused.
 _LOCK_UNKNOWN: Final = "unknown"
 
@@ -80,7 +82,7 @@ def record_undeclared(path: str, fga_type: str, suffix: str, *, user: Asker, obj
     audit(AuditAction.AUTHZ, AuditOutcome.FAILURE, subject=user.subject, resource=obj, reason="undeclared_door", suffix=suffix)
 
 
-async def _recording_outage[T](answer: Awaitable[T], *, user: Asker, relation: str, obj: str, **recorded: str) -> T:
+async def recording_outage[T](answer: Awaitable[T], *, user: Asker, relation: str, obj: str, **recorded: str) -> T:
     """`answer`, an OpenFGA outage audited as a failure of `relation` on `obj`."""
     try:
         return await answer
@@ -107,7 +109,7 @@ async def check_recording_outage(
         ServiceUnavailableError: OpenFGA did not answer.
     """
     answer = fga_reads.check(client, user=user, relation=relation, obj=obj, context=context)
-    return await _recording_outage(answer, user=user, relation=relation, obj=obj, **recorded)
+    return await recording_outage(answer, user=user, relation=relation, obj=obj, **recorded)
 
 
 async def lack_recording_outage(
@@ -121,7 +123,7 @@ async def lack_recording_outage(
         ServiceUnavailableError: OpenFGA did not answer.
     """
     answer = fga_reads.lacking(client, user=user, permit=permit, relation=relation, objects=[obj], context=context)
-    return (await _recording_outage(answer, user=user, relation=relation, obj=obj, **recorded))[obj]
+    return (await recording_outage(answer, user=user, relation=relation, obj=obj, **recorded))[obj]
 
 
 class Beside(BaseModel):
@@ -152,7 +154,7 @@ async def check_all_recording_outage(
         f"beside {one.relation}": fga_reads.CheckQuestion(fga_user=subject, relation=one.relation, obj=obj, context=one.context) for one in beside
     }
     answer = fga_reads.check_each(client, questions, context=None if context is None else dict(context))
-    held = await _recording_outage(answer, user=user, relation=relation, obj=obj, **recorded)
+    held = await recording_outage(answer, user=user, relation=relation, obj=obj, **recorded)
     return held["asked"], {one.relation: held[f"beside {one.relation}"] for one in beside}
 
 
@@ -375,7 +377,7 @@ async def said_of_the_wait(client: OpenFgaClient, resolver: Resolver, *, user: A
     if fga_model.lock_subtracted(named.kind, relation) is None or (project := await resolver.waiting_project(named.segments[0])) is None:
         return None
     on = fga_ids.project_object(project)
-    asked = dict.fromkeys((*_SEES_LABELS, _SIGHT), on) | {"can_list_all_projects": resolver.settings.fga_root_object}
+    asked = dict.fromkeys((*SEES_LABELS, _SIGHT), on) | {"can_list_all_projects": resolver.settings.fga_root_object}
     subject = fga_ids.user_object(user.subject)
     questions = {right: fga_reads.CheckQuestion(fga_user=subject, relation=right, obj=obj) for right, obj in asked.items()}
     try:
@@ -386,7 +388,7 @@ async def said_of_the_wait(client: OpenFgaClient, resolver: Resolver, *, user: A
         return None
     said = f"project {project!r} waits for the locks it expects, and until they stand nobody reads or writes rows in it"
     # An agent that a person lets act for them is told no more than that.
-    if user.permit is not None or not any(held[right] for right in (*_SEES_LABELS, "can_list_all_projects")):
+    if user.permit is not None or not any(held[right] for right in (*SEES_LABELS, "can_list_all_projects")):
         return said
     database = await resolver.database()
     async with database.reading() as session:
@@ -432,7 +434,7 @@ async def _ask_as_of_a_hidden_one(
     reaching, beneath = permit.reaching(chain), tuple(edges)
     for asked in dict.fromkeys((relation, _SIGHT)):
         answer = fga_reads.lacking(client, user=user, permit=reaching, relation=asked, objects=chain[-1:], contextual_tuples=beneath)
-        await _recording_outage(answer, user=user, relation=relation, obj=label, **_named(label, label))
+        await recording_outage(answer, user=user, relation=relation, obj=label, **_named(label, label))
         if asked == relation:
             refused = user.model_copy(update={"permit": reaching})
             await _what_locks_refuse(client, user=refused, relation=relation, objects=chain[-1:], contextual_tuples=beneath)

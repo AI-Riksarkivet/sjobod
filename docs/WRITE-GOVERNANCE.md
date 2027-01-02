@@ -42,7 +42,8 @@ takes nothing from; what the lakehouse records of the pipeline's work is the run
   transaction properties, and a stock commit carries those properties in its staged manifest, which `version/create`
   judges. `update`, `add_columns` and `register` cannot carry a run and are refused there, and so is a rename into such a
   namespace from one that does not declare it. Every named input, under the rule or not, must be a table the committer
-  may read. [Use Sjöbod from Python](getting-started/python.md) shows both ways from the stock clients.
+  may read, and the table written to must be under every lock that the input is under, unless the committer manages the lock
+  (`catalog.api.authz.locked_inputs`, [ADR 0245](adr/0245-a-lock-takes-rows-away-in-the-authorization-model.md)). [Use Sjöbod from Python](getting-started/python.md) shows both ways from the stock clients.
 - **The platform's keys and the table's key are reserved.** The `lineage.*` / `sjobod.*` schema-metadata keys cannot be
   set or removed by a writer, and the table's primary key cannot be dropped, renamed or retyped
   (`catalog/core/provenance_guard.py`). Every column is the writer's: no table carries a workload-shaped schema.
