@@ -22,11 +22,13 @@ import lance_namespace
 import pyarrow as pa
 import pytest
 from moto.sts.models import sts_backends
+from stock_commits import TABLE, TOKEN, Served, governed_by, serve_catalog
 from vending_catalog import REGION, VendingStore, refused_key, vending_catalog_env, vending_store
 
 from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE, encode_arrow_stream
 from lakehouse.lancekit.base_refs import decoded_path
 from lakehouse.naming import UUID_PROPERTY
+from tests.callers import person
 from tests.iam_verdict import permits
 from tests.live_server import serve
 
@@ -182,6 +184,46 @@ def test_a_stock_client_off_the_cluster_creates_and_appends_through_the_endpoint
 
 def _rows(*ids: int) -> pa.Table:
     return pa.table({"id": pa.array(list(ids), pa.int64())})
+
+
+@pytest.fixture
+def governed(store: VendingStore, monkeypatch: pytest.MonkeyPatch, openfga_store: Any, dex_issuer: Any) -> Iterator[Served]:  # noqa: ANN401 — the root conftest's OpenFgaStore and DexIssuer
+    """The catalog of `catalog_url`, deciding every authorization on a real OpenFGA, with alice signed in."""
+    vending_catalog_env(store, monkeypatch)
+    served = Served(url="", root=None, storage_options=refused_key(store), fga=openfga_store)
+    yield from serve_catalog(served, governed_by(openfga_store, dex_issuer), monkeypatch)
+
+
+def test_an_upkeep_account_compacts_a_locked_table_and_changes_no_row(governed: Served) -> None:
+    from catalog.main import app
+
+    alice, bob, stock, own = "user:dex~alice", "user:dex~bob", governed.stock(), governed.storage_options
+    governed.fga.write((alice, "writer", "warehouse:lance_catalog"))
+    stock.create_namespace(lance_namespace.CreateNamespaceRequest(id=TABLE[:2]))
+    lance.write_dataset(
+        _rows(1, 2, 3), namespace_client=stock, table_id=TABLE, mode="create", data_storage_version="2.2", enable_stable_row_ids=True, storage_options=own
+    )
+    lance.write_dataset(_rows(4), namespace_client=stock, table_id=TABLE, mode="append", storage_options=own)
+    table = f"table:{(stock.describe_table(lance_namespace.DescribeTableRequest(id=TABLE)).properties or {})[UUID_PROPERTY]}"
+    governed.fga.delete(*(held for held in governed.fga.tuples() if held[0] == alice))
+    governed.fga.write(("user:*", "everyone", "lock:pii"), ("lock:pii", "lock", table))
+    governed.fga.write((alice, "reader", table), (alice, "maintainer", table), (alice, "upkeep", "lock:pii"))
+    governed.fga.write((bob, "reader", table), (bob, "cleared", "lock:pii"))
+
+    lance.dataset(namespace_client=stock, table_id=TABLE, storage_options=own).optimize.compact_files(target_rows_per_fragment=1024)
+
+    # The credential writes files, so it is the commit that is refused, which pylance words so.
+    with pytest.raises(Exception, match="Commit result for version 5 is unknown"):
+        lance.write_dataset(_rows(5), namespace_client=stock, table_id=TABLE, mode="append", storage_options=own)
+    with httpx.Client(base_url=f"{governed.url}/v1/table/{'$'.join(TABLE)}", headers=TOKEN, timeout=60) as doors:
+        refused = {door: doors.post(door, json=body).status_code for door, body in (("/delete", {"predicate": "id = 1"}), ("/drop", None))}
+        assert refused == {"/delete": 403, "/drop": 403}
+        app.state.oidc.verify.return_value = person("bob")
+        read = doors.post("/query", json={"k": 10, "vector": {"single_vector": []}, "columns": {"column_names": ["id"]}})
+        assert read.status_code == 200, read.text
+        assert sorted(pa.ipc.open_file(read.content).read_all()["id"].to_pylist()) == [1, 2, 3, 4]
+        described = doors.post("/describe", json={"load_detailed_metadata": True}).json()
+    assert (described["version"], described["stats"]["num_fragments"]) == (4, 1)
 
 
 def _created(catalog: httpx.Client, _two_stores: Any, namespace: str, name: str) -> None:  # noqa: ANN401 — conftest.TwoStores

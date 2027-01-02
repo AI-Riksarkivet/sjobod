@@ -1,5 +1,6 @@
 """The served catalog a stock Lance client commits to, and the manifests a client can stage there by hand."""
 
+import json
 import struct
 import uuid
 from collections.abc import Callable, Iterator, Mapping
@@ -49,6 +50,21 @@ def local_root(tmp_path: Path) -> dict[str, str]:
         "LANCE_S3_SECRET_ACCESS_KEY": "unused",
         # The reconciler runs, so `version/create` files each commit; its timer claims one window at the start and no other.
         "LANCE_COMMIT_RECONCILE_PERIOD_SECONDS": "86400",
+    }
+
+
+def governed_by(openfga_store: Any, dex_issuer: Any) -> dict[str, str]:  # noqa: ANN401 — the root conftest's OpenFgaStore and DexIssuer
+    """The settings a catalog deciding on `openfga_store` boots with, its people signing in at `dex_issuer`."""
+    return {
+        "SJOBOD_OIDC_ENABLED": "true",
+        "SJOBOD_OIDC_ISSUER": dex_issuer.issuer,
+        "SJOBOD_OIDC_AUDIENCE": "lance",
+        "SJOBOD_OIDC_ALLOW_INSECURE": "true",
+        "SJOBOD_OIDC_IDP_ID": "dex",
+        "SJOBOD_OIDC_CONNECTORS": json.dumps({"local": "dex"}),
+        "SJOBOD_FGA_ENABLED": "true",
+        "SJOBOD_FGA_API_URL": openfga_store.url,
+        "SJOBOD_FGA_STORE_ID": openfga_store.store_id,
     }
 
 

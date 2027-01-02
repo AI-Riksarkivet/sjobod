@@ -216,7 +216,7 @@ type lock
     define everyone: [user:*]
     # People and accounts by name, never a role: a project's administrator fills those.
     define cleared: [user, user with non_expired_grant]
-    # The machine accounts that tend the files of the lock's tables, and so are given a credential for them.
+    # The machine accounts that tend the files of the lock's tables, and so may be given a credential for them.
     define upkeep: [user]
     define lock_manager: lock_manager from project
     define blocked: everyone but not cleared
@@ -519,9 +519,9 @@ type table
     # a clearance taken away counts from the next request.
     define can_vend_read: reader_effective but not locked
     define can_vend_write: writer_effective but not locked
-    # The one credential for a locked table's files: an account every one of its locks names for upkeep, and that may
-    # maintain the table. Nobody holds it where no lock lies.
-    define can_vend_upkeep: (maintainer_effective and locked) but not untended
+    # The one way to a locked table's files: an account every one of its locks names for upkeep, and whose own rungs would
+    # open them without the locks, as `can_vend_read` with `can_maintain` does. Nobody holds it where no lock lies.
+    define can_vend_upkeep: (reader_effective and maintainer_effective and locked) but not untended
     define can_classify: classifier_effective
     # Open under a lock: a drop shows nothing, and can be undone until the trash is emptied.
     define can_drop: modifier_effective

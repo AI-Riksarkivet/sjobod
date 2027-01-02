@@ -32,8 +32,12 @@ relations are the one place they all share.
 5. **A lock manager sees names.** It sees the project, its warehouses and its namespaces, as a creator does, and of a table the
    name alone (`can_see_name`): not its columns, its path or its history.
 6. **Nobody gets a locked table's files but its upkeep account.** `can_vend_read` and `can_vend_write` are false for everybody
-   under a lock, the cleared included. `can_vend_upkeep` needs the maintainer's rung and a name on every lock of the table, and is
-   false where no lock lies.
+   under a lock, the cleared included. `can_vend_upkeep` needs the reader's and the maintainer's rung and a name on every lock of
+   the table, and is false where no lock lies. It gives the account what it would be given without the locks and never more: the
+   write tier a compaction job gets (ADR 0162) where the table is described or declared, and a credential that reads at the
+   credentials door. What it commits is a compaction or an update of an index the table has; a new index takes a writer's rung.
+   It is never given the maintain tier, which deletes files. What an erasure leaves is deleted by the catalog when the erasure is
+   verified, which the account may ask for.
 
 ### What a lock does to each relation
 
@@ -48,7 +52,7 @@ relations are the one place they all share.
 | `can_maintain` | refused unless each lock cleared the caller or named it for upkeep; the platform's maintenance passes | Compaction, and verifying an erasure |
 | `can_create_version` | blocked for a writer; else as `can_maintain` | The staged operation then asks its own relation |
 | `can_vend_read`, `can_vend_write` (new) | refused to all | No direct file access |
-| `can_vend_upkeep` (new) | the upkeep account alone | The one exception |
+| `can_vend_upkeep` (new) | the upkeep account alone, if it also reads and maintains by its grants | The one exception |
 | `can_vend_maintain` | open | The platform's maintenance alone holds it, and it goes on |
 | `can_deregister` | refused unless the caller manages each lock | The files could be registered again without the lock |
 | `can_move` | refused unless the caller manages each lock above the table (`unmanaged_above`) | Those locks stay behind; the table's own travel |
@@ -78,7 +82,7 @@ A row marked done asks the third column's relation. For the others, the second c
 | --- | --- | --- |
 | Create with `mode=Overwrite`, and a staged `Overwrite` | Done | `can_overwrite` |
 | `erasure` | Done | `can_request_erasure` |
-| `credentials`, and a describe or declare that gives one | Done | `can_vend_read`, `can_vend_write`, `can_vend_upkeep`. A cleared caller is answered without a key, as for a classified column, and is refused nothing. The maintain tier that `can_vend_upkeep` opens reads and deletes files and puts none |
+| `credentials`, and a describe or declare that gives one | Done | `can_vend_read`, `can_vend_write`, `can_vend_upkeep`. A cleared caller is answered without a key, as for a classified column, and is refused nothing. `can_vend_upkeep` opens the write tier at a describe or declare and the read tier at `credentials`, each recorded with its locks; `credentials` still asks `can_write_data` for the write tier and `can_vend_maintain` for the maintain tier |
 | Deleting a version or a branch, and a table's retention policy | Done | `can_discard_history` |
 | Deleting a tag | Done | `can_discard_history` |
 | `maintenance/run` | Done | `can_discard_history`. The platform's own timed pass asks no door and goes on |

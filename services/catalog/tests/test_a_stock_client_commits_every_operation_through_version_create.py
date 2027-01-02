@@ -42,6 +42,7 @@ from stock_commits import Served, serve_catalog, staged_manifests
 from stock_commits import answer_to_the_staged_commit as _answer_to_the_staged_commit
 from stock_commits import carrying as _carrying
 from stock_commits import detached as _detached
+from stock_commits import governed_by as _governed
 from stock_commits import local_root as _local_root
 from stock_commits import opened as _opened
 from stock_commits import s3_of as _s3
@@ -75,21 +76,6 @@ def served_governed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, openfga_sto
     """`served`, deciding every authorization on a real OpenFGA, with a store of this test's own."""
     served = Served(url="", root=tmp_path / "root", fga=openfga_store)
     yield from serve_catalog(served, {**_local_root(tmp_path), **_governed(openfga_store, dex_issuer)}, monkeypatch)
-
-
-def _governed(openfga_store: Any, dex_issuer: Any) -> dict[str, str]:  # noqa: ANN401 — the root conftest's OpenFgaStore and DexIssuer
-    """The settings a catalog deciding on `openfga_store` boots with, its people signing in at `dex_issuer`."""
-    return {
-        "SJOBOD_OIDC_ENABLED": "true",
-        "SJOBOD_OIDC_ISSUER": dex_issuer.issuer,
-        "SJOBOD_OIDC_AUDIENCE": "lance",
-        "SJOBOD_OIDC_ALLOW_INSECURE": "true",
-        "SJOBOD_OIDC_IDP_ID": "dex",
-        "SJOBOD_OIDC_CONNECTORS": json.dumps({"local": "dex"}),
-        "SJOBOD_FGA_ENABLED": "true",
-        "SJOBOD_FGA_API_URL": openfga_store.url,
-        "SJOBOD_FGA_STORE_ID": openfga_store.store_id,
-    }
 
 
 def _holding(

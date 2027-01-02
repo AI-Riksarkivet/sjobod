@@ -7,16 +7,19 @@ only what that tier may change (ADR 0170).
 import logging
 from functools import partial
 from typing import Annotated
-from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from lance_namespace import InvalidTableStateError
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
-from catalog.api.authz.rungs import VEND_FILES_RELATIONS, VEND_UPKEEP_RELATION
+from catalog.api.authz.context import AuthzContextDep
+from catalog.api.authz.decisions import authorization
+from catalog.api.authz.rungs import VEND_FILES_RELATIONS
+from catalog.api.authz.write_doors import tends_under_locks
 from catalog.api.dependencies import DatabaseDep, DoorTableDep, ResolverDep, SettingsDep, VendorDep
 from catalog.api.security import CurrentSubject, CurrentToken
+from catalog.api.table_credentials import naming_locks
 from catalog.core.vending import (
     Tier,
     dataset_facts,
@@ -28,7 +31,6 @@ from catalog.core.vending import (
 )
 from catalog.core.version_retention import recorded_branch
 from catalog.schemas import CredentialResponse, VendedCredentials
-from catalog.services import locks
 from lakehouse.governed import fga_ids
 from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
 from lakehouse.governed.door_caller import caller_subject
@@ -64,32 +66,28 @@ class UnderLock(BaseModel):
 
     model_config = ConfigDict(frozen=True)
 
-    #: The caller may use the rows, and a lock gives nobody the files they lie in.
+    #: The caller may use the rows, and a lock on the table does not name it for upkeep, so it is not given the files.
     files_withheld: bool = False
-    #: The caller is not the platform's own maintenance, but an account that every lock on the table names for upkeep.
-    for_upkeep: bool = False
-    #: Those locks, for the audit record.
-    upkeep_locks: tuple[str, ...] = ()
+    #: What the audit record says of the locks where they name the caller for upkeep (`naming_locks`).
+    named: dict[str, str] = Field(default_factory=dict)
 
 
-async def judge_the_locks(request: Request, table: DoorTableDep, resolver: ResolverDep, *, settings: SettingsDep, database: DatabaseDep) -> UnderLock:
-    """Read what the router asked about the table beside the tier's permission.
+async def judge_the_locks(request: Request, table: DoorTableDep, resolver: ResolverDep, *, context: AuthzContextDep) -> UnderLock:
+    """Whether the caller, whom the router let pass, is also given the files.
 
     Raises:
-        ServiceUnavailableError: The locks that name an upkeep account could not be read.
+        ServiceUnavailableError: OpenFGA did not answer, or the locks that name an upkeep account could not be read.
     """
-    if not settings.fga_enabled:
+    tier = requested_tier(request.query_params)
+    if (authz := authorization(context)) is None or tier == "maintain":
         return UnderLock()
-    table_uuid, tier = table.resolved.require_uuid(), requested_tier(request.query_params)
+    table_uuid = table.resolved.require_uuid()
     obj = fga_ids.table_object(table_uuid)
-    if tier != "maintain":
-        given = tier is not None and resolver.answered(VEND_FILES_RELATIONS[tier], obj) is True
-        return UnderLock(files_withheld=not given)
-    if resolver.answered(VEND_UPKEEP_RELATION, obj) is not True:
+    if tier is not None and resolver.answered(VEND_FILES_RELATIONS[tier], obj) is True:
         return UnderLock()
-    async with database.reading() as session:
-        lying = await locks.lying_on(session, table.resolved.segments, table_uuid=UUID(table_uuid))
-    return UnderLock(for_upkeep=True, upkeep_locks=tuple(sorted({one.lock for one in lying})))
+    if not await tends_under_locks(authz.client, resolver, user=authz.asker, obj=obj):
+        return UnderLock(files_withheld=True)
+    return UnderLock(named=await naming_locks(resolver, segments=table.resolved.segments, table_uuid=table_uuid))
 
 
 @management_router.post("/{id}/credentials", response_model_exclude_none=True, dependencies=[Depends(require_reclaimable_history)])
@@ -105,12 +103,13 @@ async def vend_credentials(
     tier: Annotated[
         Tier,
         Query(
-            description="What the credential may do. `read` reads the table and needs `can_read_data`. `write` also puts data, "
-            "transaction, deletion and index files and a staged manifest, which the `CreateTableVersion` operation then "
-            "commits, and needs `can_write_data`. `maintain` reads every file of the table and deletes any of them, "
-            "the branches' files included, but not the entries under `_refs/` that define its tags and branches. It puts "
-            "nothing, and needs `can_vend_maintain`, which the platform's own maintenance holds, or on a locked table "
-            "`can_vend_upkeep`, which a maintainer holds that every lock on it names for upkeep."
+            description="What the credential may do. `read` reads the table and needs `can_read_data`, or on a locked table "
+            "`can_vend_upkeep`, which a reader and maintainer holds that every lock on it names for upkeep. `write` also puts "
+            "data, transaction, deletion and index files and a staged manifest, which the `CreateTableVersion` operation then "
+            "commits, and needs `can_write_data`. An account that only compacts is given one by the `DescribeTable` operation. "
+            "`maintain` reads every file of the table and deletes any of them, the branches' files included, but not the "
+            "entries under `_refs/` that define its tags and branches. It puts nothing, and needs `can_vend_maintain`, which "
+            "the platform's own maintenance alone holds."
         ),
     ] = "read",
     branch: Annotated[
@@ -126,9 +125,9 @@ async def vend_credentials(
     Requires the permission of the tier asked for. With `mode` `direct`, the answer holds storage options limited to
     the table's files, the table's `location`, and the version a writer's commit follows. With `mode` `server_mediated`
     it holds no credential: read and write the table through its data endpoints. That is the answer in an estate that
-    vends none, to whoever a lock has cleared for a locked table, and to anyone but the platform's own maintenance for a table
-    with a classified column, for one that reads another table's files, as a clone does, and for one that keeps files where no
-    credential can be given.
+    vends none, for a locked table to whoever its locks have cleared and do not name for upkeep, and to anyone but the
+    platform's own maintenance for a table with a classified column, for one that reads another table's files, as a clone
+    does, and for one that keeps files where no credential can be given.
 
     Refused with 404 when the branch does not exist, and when the table does not or the caller cannot see it (403 where
     the caller sees nothing above it); with 409 when the table was replaced while the call ran, when it refers
@@ -155,8 +154,8 @@ async def vend_credentials(
         log.info("vend_server_mediated_locked", extra={"location": location})
         return CredentialResponse(mode="server_mediated", file_format=facts.file_format)
     # The maintenance identity already reads every byte of the estate, and could reclaim nothing without a credential, so
-    # no server-mediated answer below applies to it. An account that a lock names for upkeep is a client like any other.
-    to_a_client = tier != "maintain" or lock.for_upkeep
+    # no server-mediated answer below applies to it.
+    to_a_client = tier != "maintain"
     # A credential covers whole files, and Lance may write a classified column into the same file as others, so no policy can
     # leave the column out. The data endpoints do not mask it either; they only keep the files from leaving.
     if to_a_client and facts.classified:
@@ -185,7 +184,6 @@ async def vend_credentials(
     creds = None if vended is None else VendedCredentials(storage_options=vended.as_storage_options().in_clear(), expires_at_millis=vended.expires_at_millis)
     mode = "server_mediated" if creds is None else "direct"
     if mode == "direct":
-        named = {"lock": ",".join(lock.upkeep_locks)} if lock.upkeep_locks else {}
         obj = fga_ids.table_object(table_uuid)
-        audit(AuditAction.VEND_CREDENTIALS, AuditOutcome.SUCCESS, subject=caller_subject(token), resource=obj, tier=tier, door="credentials", **named)
+        audit(AuditAction.VEND_CREDENTIALS, AuditOutcome.SUCCESS, subject=caller_subject(token), resource=obj, tier=tier, door="credentials", **lock.named)
     return CredentialResponse(mode=mode, credentials=creds, location=location, read_version=facts.read_version, file_format=facts.file_format)

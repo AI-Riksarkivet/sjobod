@@ -372,7 +372,7 @@ VEND_TIER_RUNGS: Final[frozendict[str, str]] = frozendict({"write": "can_write_d
 #: whom it has cleared included, who then goes through the catalog's own doors.
 VEND_FILES_RELATIONS: Final[frozendict[Literal["read", "write"], str]] = frozendict({"read": "can_vend_read", "write": "can_vend_write"})
 
-#: What opens the maintain tier of a locked table, beside the relation of `VEND_TIER_RUNGS`, to an account its locks name.
+#: What gives an account the files of a locked table in place of `VEND_FILES_RELATIONS`: every lock on it names it for upkeep.
 VEND_UPKEEP_RELATION: Final = "can_vend_upkeep"
 
 

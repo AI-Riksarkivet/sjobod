@@ -77,7 +77,7 @@ key.
 
 ## Who holds the maintain tier
 
-The maintain tier of a table without a lock opens to `can_vend_maintain` alone (ADR 0156 C4): the model's `maintenance`
+The maintain tier opens to `can_vend_maintain` alone, under a lock too (ADR 0156 C4): the model's `maintenance`
 relation, which the catalog writes for `LANCE_FGA_MAINTAINERS` on every warehouse (`cascade_tuples`, backfilled at startup; on the
 estate's own warehouse, which has no record, the declaration converge) and no grant door hands out. The list holds
 principals, maintenance's service-account principal (`kubernetes~system:serviceaccount:<ns>:<release>-sa-maintenance`,
@@ -98,16 +98,18 @@ maintenance's probe asks no vend for such a table.
 ## A locked table
 
 `can_vend_read` and `can_vend_write` are the reader's and the writer's rung on a table no lock lies on or above, so under a
-lock nobody holds them (ADR 0245). Whom the locks have cleared still passes the door and is answered as for a classified
+lock nobody holds them (ADR 0245). Whom the locks have cleared and do not name for upkeep still passes the door and is answered as for a classified
 column: the spec doors name the store and give no key, also to one who asks, and the management door answers
 `mode: server_mediated`. It reads and writes through the catalog's own doors. Whom a lock has not cleared is refused as
 before, `can_read_data` or `can_write_data` named. A spec door asks `can_read_data` only after a request with
 `vend_credentials` true that found no tier, to tell the two apart (`table_credentials._require_rows`).
 
-The maintain tier also opens on `can_vend_upkeep`: a maintainer that every lock on the table names for upkeep, and nobody on
-a table without a lock. It is asked only once `can_vend_maintain` is refused. Such an account is a client like any other, so
-a classified column, a clone or an unreachable base answers it `server_mediated`, and the `vend_credentials` record carries
-the locks (`audit.lock`). The tier puts nothing, so it does not let the account write a compaction's files.
+`can_vend_upkeep` is the exception: a reader and maintainer that every lock on the table names for upkeep, and nobody on a
+table without a lock. It gives the account what it would be given without the locks (`write_doors.tends_under_locks`, asked once
+a request and never under a permit): at the spec doors the write tier, to compact with, and at the management door a read
+credential. That door's write tier still asks `can_write_data`, which a compaction job lacks with or without a lock, and its
+maintain tier `can_vend_maintain`. Such an account is a client like any other, so a classified column, a clone or an
+unreachable base gets it no key, and every `vend_credentials` record of a key given this way carries the locks (`audit.lock`).
 
 ## External blob bases
 

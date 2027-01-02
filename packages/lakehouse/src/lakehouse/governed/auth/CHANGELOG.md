@@ -24,6 +24,18 @@ To check an estate, read the catalog's log and the root's `tuple_migration` tupl
 - `openfga_tuple_migration_step_skipped`: a migration lacked an input. `waiting` lists the ones held back behind it.
 - `openfga_tuple_migrations_current`: logged at each boot.
 
+## 2027-01-02: an account named for upkeep gets the files of a locked table only as a reader and maintainer
+
+```text
+MODIFIES_TUPLES: FALSE
+ADDS_TUPLES:     FALSE
+```
+
+- **Changed:** `can_vend_upkeep` on `table` asks for the reader's rung beside the maintainer's. Without it a maintainer, who is
+  given no credential for a table without a lock, was given one for a locked table. A lock only takes away.
+- **Tuples:** none.
+- **To do:** grant `reader` to an upkeep account that holds `maintainer` alone. Until then it is given no files.
+
 ## 2027-01-01: a lock takes the rows of what it covers from whoever it has not cleared
 
 ```text

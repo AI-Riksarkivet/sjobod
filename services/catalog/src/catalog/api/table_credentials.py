@@ -4,6 +4,7 @@ import logging
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from functools import partial
+from uuid import UUID
 
 from fastapi.concurrency import run_in_threadpool
 from lance_namespace import InternalError, LanceNamespace, LanceNamespaceError, PermissionDeniedError
@@ -12,6 +13,7 @@ from catalog.api.authz import write_doors
 from catalog.api.authz.context import AuthzContext
 from catalog.api.authz.decisions import authorization, require_audited
 from catalog.api.authz.objects import within
+from catalog.api.authz.rungs import VEND_UPKEEP_RELATION
 from catalog.api.dependencies import Resolver
 from catalog.api.permit_standing import read_standing
 from catalog.core.base_judge import BaseJudge
@@ -28,6 +30,7 @@ from catalog.core.vending import (
     unsanctioned_bases,
     vend_or_refuse,
 )
+from catalog.services import locks
 from lakehouse.governed import fga_ids
 from lakehouse.governed.asker import PresentedPermit
 from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
@@ -68,8 +71,8 @@ async def vend_on_spec_door(
     for (`asked` is false), a refusal or a failure is logged and `None` returned, so that a metadata read does not fail
     with the object store.
 
-    `None` is also the answer, asked or not, to somebody a lock on the table has cleared, and for a table that only the catalog
-    may read (`_vendable_bases`).
+    `None` is also the answer, asked or not, to somebody whom the locks on the table have cleared and do not name for upkeep, and
+    for a table that only the catalog may read (`_vendable_bases`).
 
     The store knows nothing of a permit, and a credential it gave cannot be taken back. So one given under a permit only
     reads, lasts the shortest time a store gives one for, and is withheld where it would outlive the permit and where the
@@ -90,6 +93,7 @@ async def vend_on_spec_door(
             if asked:
                 await _require_rows(context, resolver, segments=segments, obj=resource)
             return None
+        named = await naming_locks(resolver, segments=segments, table_uuid=table_uuid) if resolver.answered(VEND_UPKEEP_RELATION, resource) else {}
         mint = partial(_mint, location, tier=tier, bases=bases, vendor=vendor, session_name=role_session_name(subject))
         if permit is None:
             vended = await run_in_threadpool(mint)
@@ -107,9 +111,21 @@ async def vend_on_spec_door(
         return None
     if vended is None:
         return None
-    audit(AuditAction.VEND_CREDENTIALS, AuditOutcome.SUCCESS, subject=subject, resource=resource, tier=tier, door=door)
+    audit(AuditAction.VEND_CREDENTIALS, AuditOutcome.SUCCESS, subject=subject, resource=resource, tier=tier, door=door, **named)
     # The secrets leave the catalog in this answer and nowhere else. Lance clients look for the expiry among the options.
     return {**vended.as_storage_options().in_clear(), "expires_at_millis": str(vended.expires_at_millis)}
+
+
+async def naming_locks(resolver: Resolver, *, segments: list[str], table_uuid: str) -> dict[str, str]:
+    """The `lock` field of the audit record of a credential given for upkeep: every lock on the table, which all name its account.
+
+    Raises:
+        ServiceUnavailableError: The locks could not be read, so the credential is not given.
+    """
+    database = await resolver.database()
+    async with database.reading() as session:
+        lying = await locks.lying_on(session, segments, table_uuid=UUID(table_uuid))
+    return {"lock": ",".join(sorted({one.lock for one in lying}))} if lying else {}
 
 
 async def _require_rows(context: AuthzContext, resolver: Resolver, *, segments: list[str], obj: str) -> None:

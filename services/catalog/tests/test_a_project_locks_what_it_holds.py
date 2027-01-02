@@ -1133,38 +1133,55 @@ def test_a_cleared_person_reads_through_the_doors_and_is_given_no_credential(est
         assert _refused(_send(catalog, "rita", "POST", f"{_MANAGED}/credentials?tier={tier}")) == (403, 15), "nobody the lock has not cleared is told more"
 
 
-def test_an_account_named_for_upkeep_alone_is_given_a_credential_and_the_trail_names_the_lock(estate: Administered, caplog: pytest.LogCaptureFixture) -> None:
+@pytest.mark.parametrize(
+    ("rungs", "cleared", "given"),
+    [
+        pytest.param(("maintainer",), False, {}, id="a-maintainer"),
+        pytest.param(("reader", "maintainer"), False, {"describe": "write", "read": "read"}, id="a-reader-and-maintainer"),
+        pytest.param(("writer", "maintainer"), True, {"describe": "write", "read": "read", "write": "write"}, id="a-cleared-writer-and-maintainer"),
+    ],
+)
+def test_an_upkeep_account_is_given_the_credentials_it_would_be_given_without_the_locks(  # noqa: PLR0913 — the case and the trail
+    estate: Administered, caplog: pytest.LogCaptureFixture, rungs: tuple[str, ...], *, cleared: bool, given: dict[str, str]
+) -> None:
     catalog, _ = estate
     tidy = ServicePrincipal(principal=Principal.parse("dex-client~tidy"))
-    for principal in (tidy.subject, "dex~owen"):
-        catalog.ok(f"{_MANAGED}/access/grant", "root", json={"user": principal, "relation": "maintainer"})
+    for rung in rungs:
+        catalog.ok(f"{_MANAGED}/access/grant", "root", json={"user": tidy.subject, "relation": rung})
     vendor = RecordingVendor()
     overrides = app_of(catalog.client).dependency_overrides
     overrides[get_vendor] = lambda: vendor
-    holders = f"{_locked(catalog)}/holders"
-    assert _send(catalog, "maud", "PUT", holders, {"role": "cleared", "principal": "dex~owen"}).status_code == 200
-    resource = f"table:{catalog.uuid('table', ORDERS, 'root')}"
 
-    def asked_by_tidy(tier: str) -> Any:  # noqa: ANN401 — an httpx Response
+    def credentials() -> dict[str, str]:
+        """The tier of the credential `tidy` is given at the describe door and for each tier of the management door."""
+        asks = {"describe": f"{_ON_ORDERS}/describe"} | {tier: f"{_MANAGED}/credentials?tier={tier}" for tier in ("read", "write", "maintain")}
+        tiers: dict[str, str] = {}
         overrides[authenticate] = lambda: tidy
         try:
-            return catalog.client.post(f"{_MANAGED}/credentials?tier={tier}")
+            for door, path in asks.items():
+                vendor.calls.clear()
+                answer = catalog.client.post(path, json={"vend_credentials": True})
+                assert answer.status_code == 200 or _refused(answer) == (403, 15), answer.text
+                if vendor.calls:
+                    tiers[door] = vendor.calls[-1]["tier"]
         finally:
             del overrides[authenticate]
+        return tiers
 
-    assert _refused(asked_by_tidy("maintain")) == (403, 15), "the lock does not name it yet"
-    assert _refused(_send(catalog, "owen", "POST", f"{_MANAGED}/credentials?tier=maintain")) == (403, 15), "a cleared maintainer is no upkeep account"
-    assert _send(catalog, "maud", "PUT", holders, {"role": "upkeep", "principal": tidy.subject}).status_code == 200
+    assert credentials() == given
+    holders = f"{_locked(catalog)}/holders"
+    assert credentials() == {}, "the lock does not name it yet"
+    for role in ("upkeep", "cleared") if cleared else ("upkeep",):
+        assert _send(catalog, "maud", "PUT", holders, {"role": role, "principal": tidy.subject}).status_code == 200
     caplog.clear()
 
-    given = asked_by_tidy("maintain")
-
-    assert (given.status_code, given.json().get("mode")) == (200, "direct"), given.text
-    assert [call["tier"] for call in vendor.calls] == ["maintain"]
-    assert _denials(caplog) == []
+    assert credentials() == given
     issued = [r.__dict__ for r in caplog.records if r.__dict__.get("audit.action") == "vend_credentials"]
-    assert [(r["audit.subject"], r["audit.resource"], r["audit.tier"], r["audit.lock"]) for r in issued] == [(tidy.subject, resource, "maintain", "pii")]
-    assert _refused(asked_by_tidy("read")) == (403, 15), "it is named for upkeep and not for the rows"
+    assert [(r["audit.subject"], r["audit.tier"], r.get("audit.lock")) for r in issued] == [(tidy.subject, tier, "pii") for tier in given.values()]
+
+    assert _define(catalog, "maud", name="secret").status_code == 200
+    assert _send(catalog, "maud", "PUT", f"{LOCKS}/locks/secret/places", {"kind": "table", "id": ORDERS}).status_code == 200
+    assert credentials() == {}, "one of the two locks does not name it"
 
 
 def test_a_refusal_alone_asks_about_a_lock_and_stands_where_that_goes_unanswered(

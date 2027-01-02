@@ -2562,15 +2562,21 @@ tests:
       - { user: user:v_both, relation: cleared, object: lock:pers }
       # Cleared, and granted nothing.
       - { user: user:v_bare, relation: cleared, object: lock:conf }
-      # v_tender tends the files of both locks, v_tender_one those of `conf`. v_tender_bare may maintain nothing.
+      # v_tender tends the files of both locks, v_tender_one those of `conf`. v_tender_bare may maintain nothing, and
+      # v_tender_blind may maintain and not read.
       - { user: user:v_tender, relation: maintainer, object: warehouse:vault_wh }
+      - { user: user:v_tender, relation: reader, object: warehouse:vault_wh }
       - { user: user:v_tender, relation: upkeep, object: lock:conf }
       - { user: user:v_tender, relation: upkeep, object: lock:pers }
       - { user: user:v_tender_one, relation: maintainer, object: warehouse:vault_wh }
+      - { user: user:v_tender_one, relation: reader, object: warehouse:vault_wh }
       - { user: user:v_tender_one, relation: upkeep, object: lock:conf }
+      - { user: user:v_tender_blind, relation: maintainer, object: warehouse:vault_wh }
+      - { user: user:v_tender_blind, relation: upkeep, object: lock:conf }
       - { user: user:v_tender_bare, relation: upkeep, object: lock:conf }
       # Cleared for one lock and upkeep on the other.
       - { user: user:v_mixed, relation: maintainer, object: warehouse:vault_wh }
+      - { user: user:v_mixed, relation: reader, object: warehouse:vault_wh }
       - { user: user:v_mixed, relation: cleared, object: lock:conf }
       - { user: user:v_mixed, relation: upkeep, object: lock:pers }
       # A role, whose assignee v_hand is not cleared.
@@ -2684,10 +2690,13 @@ tests:
       - user: user:v_writer
         object: table:vault_plain
         assertions: { can_write_data: true, can_create_version: true, can_vend_write: true, can_restore: false, can_overwrite: false, can_discard_history: false, can_request_erasure: false, can_maintain: false }
-      # An account for upkeep is a maintainer like any other here.
-      - users: [user:v_maintainer, user:v_tender]
+      # An account for upkeep has what its own rungs give it here.
+      - users: [user:v_maintainer, user:v_tender_blind]
         object: table:vault_plain
         assertions: { can_maintain: true, can_create_version: true, can_vend_upkeep: false, can_vend_read: false, can_read_data: false }
+      - user: user:v_tender
+        object: table:vault_plain
+        assertions: { can_maintain: true, can_create_version: true, can_vend_upkeep: false, can_vend_read: true, can_vend_write: false, can_read_data: true, can_write_data: false, can_drop: false }
       - user: user:v_creator
         object: namespace:vault_open
         assertions: { can_create_table: true, can_create_namespace: true, can_rename_within: true, can_discard_history: false, can_register_table: false, can_create_materialized_view: false }
@@ -2816,7 +2825,7 @@ tests:
       - { user: "role:v_hands#assignee", object: table:vault_t, assertions: { can_read_data: true, can_vend_read: true } }
       - { user: user:v_hand, object: table:vault_t, assertions: { can_read_data: false, can_vend_read: false } }
 
-  - name: only an account each lock names for upkeep gets a credential for a locked table's files, and platform maintenance goes on
+  - name: only a reader and maintainer whom each lock names for upkeep gets a locked table's files, and platform maintenance goes on
     tuples: *vault
     check:
       - users: [user:v_tender, user:v_tender_one]
@@ -2838,6 +2847,9 @@ tests:
       - user: user:v_tender_bare
         object: table:vault_t
         assertions: { can_maintain: false, can_vend_upkeep: false, can_get_metadata: false }
+      - user: user:v_tender_blind
+        object: table:vault_t
+        assertions: { can_maintain: true, can_vend_upkeep: false, can_vend_read: false }
       - user: user:v_tender
         object: table:vault_two
         assertions: { can_maintain: true, can_vend_upkeep: true }
@@ -2941,13 +2953,13 @@ tests:
         context: { current_time: "2026-01-01T02:00:00Z" }
         assertions:
           can_read_data:
-            users: [user:v_boss, user:v_keeper, user:v_owner, user:v_modifier, user:v_writer, user:v_reader, user:v_one, user:v_both, user:v_hand, user:v_timed]
+            users: [user:v_boss, user:v_keeper, user:v_owner, user:v_modifier, user:v_writer, user:v_reader, user:v_one, user:v_both, user:v_hand, user:v_timed, user:v_tender, user:v_tender_one, user:v_mixed]
       - object: table:vault_t
         user_filter: [{ type: user }]
         context: { current_time: "2026-01-01T02:00:00Z" }
         assertions:
           reader_effective:
-            users: [user:v_boss, user:v_keeper, user:v_owner, user:v_modifier, user:v_writer, user:v_reader, user:v_one, user:v_both, user:v_hand, user:v_timed]
+            users: [user:v_boss, user:v_keeper, user:v_owner, user:v_modifier, user:v_writer, user:v_reader, user:v_one, user:v_both, user:v_hand, user:v_timed, user:v_tender, user:v_tender_one, user:v_mixed]
 
   - name: at the deepest namespace the catalog creates, a clone of a table as deep is still judged
     tuples:

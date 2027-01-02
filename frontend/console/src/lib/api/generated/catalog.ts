@@ -2737,9 +2737,9 @@ export interface paths {
          *     Requires the permission of the tier asked for. With `mode` `direct`, the answer holds storage options limited to
          *     the table's files, the table's `location`, and the version a writer's commit follows. With `mode` `server_mediated`
          *     it holds no credential: read and write the table through its data endpoints. That is the answer in an estate that
-         *     vends none, to whoever a lock has cleared for a locked table, and to anyone but the platform's own maintenance for a table
-         *     with a classified column, for one that reads another table's files, as a clone does, and for one that keeps files where no
-         *     credential can be given.
+         *     vends none, for a locked table to whoever its locks have cleared and do not name for upkeep, and to anyone but the
+         *     platform's own maintenance for a table with a classified column, for one that reads another table's files, as a clone
+         *     does, and for one that keeps files where no credential can be given.
          *
          *     Refused with 404 when the branch does not exist, and when the table does not or the caller cannot see it (403 where
          *     the caller sees nothing above it); with 409 when the table was replaced while the call ran, when it refers
@@ -18815,7 +18815,7 @@ export interface operations {
     VendCredentials: {
         parameters: {
             query?: {
-                /** @description What the credential may do. `read` reads the table and needs `can_read_data`. `write` also puts data, transaction, deletion and index files and a staged manifest, which the `CreateTableVersion` operation then commits, and needs `can_write_data`. `maintain` reads every file of the table and deletes any of them, the branches' files included, but not the entries under `_refs/` that define its tags and branches. It puts nothing, and needs `can_vend_maintain`, which the platform's own maintenance holds, or on a locked table `can_vend_upkeep`, which a maintainer holds that every lock on it names for upkeep. */
+                /** @description What the credential may do. `read` reads the table and needs `can_read_data`, or on a locked table `can_vend_upkeep`, which a reader and maintainer holds that every lock on it names for upkeep. `write` also puts data, transaction, deletion and index files and a staged manifest, which the `CreateTableVersion` operation then commits, and needs `can_write_data`. An account that only compacts is given one by the `DescribeTable` operation. `maintain` reads every file of the table and deletes any of them, the branches' files included, but not the entries under `_refs/` that define its tags and branches. It puts nothing, and needs `can_vend_maintain`, which the platform's own maintenance alone holds. */
                 tier?: "read" | "write" | "maintain";
                 /** @description The branch the credential is for. Writes and deletes are then limited to that branch's own files under `<table>/tree/<branch>/`, and the rest of the table is read-only. Omit for main. */
                 branch?: string;
