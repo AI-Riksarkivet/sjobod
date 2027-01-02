@@ -184,7 +184,7 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
   clone that reads the table directly, for every lock on it or above it that is not being lifted. `end_table_row`, the
   only way a table's row is deleted, calls it before the delete, which takes the table's own places along, and
   `revoke_relations` where the row still stands, as after a release from the trash. `revoke_relations` then writes the edges of those
-  places (`_lay`) and only after them deletes the table's relations. The timer settles the rows, with no actor in the event. A clone
+  places (`lay`) and only after them deletes the table's relations. The timer settles the rows, with no actor in the event. A clone
   being registered is found by the `reads` that its row's step carries (`source_edges.name_what_it_reads`), since it has no record
   yet. `locks.place` holds the table's row, so that no place is written on a table after its locks were handed on.
 - **The locks of a table that ends stay on its files** (`catalog.services.locked_locations`). `remember` writes a place with a `location`, a
@@ -193,14 +193,18 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
   that is undone, a destroyed table whose location is empty, and a table whose files the purge deleted.
   `remember_directories` does it for directories a table gives back. `registering.claim_the_location` calls `take_up` after the claim, so an
   ending of the last holder has committed and its places are seen: it raises `LocationLockedError` with the projects nobody asked about,
-  the door asks `can_register_at_place` on each and claims again. `take_up` then lays the locks on the new table and deletes the places it
-  covers. A place that is `unlocking` refuses, 409.
+  the door asks `can_register_at_place` on each and claims again. `take_up` then writes `locking` places on the new table, and
+  `registering.lay_its_locks` their edges after the commit and before any grant. The places on the files stay until
+  `table_claims.settle` ends them with the step `register`, for the request and the timer alike, so an undone registration has
+  nothing to put back. A place that is `unlocking` refuses, 409. Hold these places (`locked_locations.hold`) before a path is
+  claimed or a table's row is held.
 - **A place lies where the table is, and belongs to its lock.** So a lock can lie in another project than its own, and what asks in
   which projects locks lie goes by the warehouses of the places (`source_edges.projects_with_a_lock`). A delete of a
   warehouse or a project where a lock lies asks `can_release_place` on it (`lock_release.released_by`; 409 code 3 without it). It lifts
   the locks from names and tables (`locks.lift_from_names`, `locks.lift_all_of`) and settles them itself, the project's before its
   grants go. Places on files stay: they name no warehouse that must exist, and after their project's delete no `definition` or
-  `project`, so read `row.of` only where a lock is certain. Only a purge of the bucket ends them (`locks.forget_files_in`).
+  `project`, so read `row.of` only where a lock is certain. Besides a lift
+  and a registration, only a purge of the files ends them (`locked_locations.forget`, `kept_directories.end_all`).
   The repair keeps a `lock` edge on a table that
   has ended without an alarm (`lock_repair._ended_tables`): a request stopped before it deleted the table's relations.
 - **Offboarding is never refused** for a lock: it marks the principal's rows before it revokes, and answers

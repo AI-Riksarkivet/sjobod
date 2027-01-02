@@ -20,6 +20,7 @@ from lance_namespace import (
     InvalidInputError,
     InvalidTableStateError,
     LanceNamespace,
+    PermissionDeniedError,
     RegisterTableRequest,
     UnsupportedOperationError,
 )
@@ -31,9 +32,20 @@ from catalog.core.config import Settings
 from catalog.core.formats import refuse_properties_kept_nowhere, reject_unsupported_properties
 from catalog.core.modes import RegisterMode
 from catalog.core.namespace import RegisteredDataset, registered_dataset_facts
-from catalog.services import clone_endings, commit_reconcile, commit_rows, locked_locations, object_endings, source_edges, table_bases, table_claims
+from catalog.services import (
+    clone_endings,
+    commit_reconcile,
+    commit_rows,
+    ended_sources,
+    locked_locations,
+    object_endings,
+    source_edges,
+    table_bases,
+    table_claims,
+)
 from catalog.services import table_rows as table_rows_catalog
 from lakehouse.database import Database
+from lakehouse.governed import fga_ids
 from lakehouse.lancekit.base_refs import key_uri, store_of
 from lakehouse.process.log_handler import said
 from lakehouse.process.supervision import is_fault
@@ -186,10 +198,12 @@ async def _converge_the_base_record(registration: Registration, registered: str,
     held = False
     try:
         await run_in_threadpool(partial(table_bases.claim_registered_directories, registration.context, entries, table_uuid=table_uuid))
-    except InvalidInputError:
+    except InvalidInputError, locked_locations.LocationLockedError, PermissionDeniedError:
         held = True
     if held:
         return
+    async with registration.database.writing() as session:
+        await locked_locations.forget(session, await locked_locations.hold_on_directories_of(session, table_uuid))
     await run_in_threadpool(base_registry.claim_bases, registration.context.database, registered, entries)
     log.info("register_converged_base_record", extra={"table": registration.id, "location": registered})
 
@@ -236,7 +250,7 @@ async def claim_the_location(registration: Registration, *, reads: set[str], ask
     """Claim the table's location with a new row, and lead every lock on the files there and on the tables it `reads` to it.
 
     `reads` holds the uuids of the tables it was cloned from, and `asked` the projects whose locks the caller may register
-    under. A refusal leaves no row.
+    under. A refusal leaves no row. The locks on the files reach the table once `lay_its_locks` has run.
 
     Raises:
         LocationLockedError: A lock of a project that is not in `asked` covers the files.
@@ -251,16 +265,7 @@ async def claim_the_location(registration: Registration, *, reads: set[str], ask
     context = registration.context
 
     async def once_it_has_a_row(session: AsyncSession) -> None:
-        # First, because whoever changes a lock holds its places before it holds the row of any table.
-        await locked_locations.take_up(
-            session,
-            context.client,
-            registration.table_uuid,
-            table=registration.canonical,
-            location=registration.location,
-            asked=asked,
-            actor=context.actor,
-        )
+        await locked_locations.take_up(session, registration.table_uuid, table=registration.canonical, location=registration.location, asked=asked)
         await commit_rows.raise_marks(session, table_uuid=registration.table_uuid, refs=heads)
         # Ask only once the row is there, so that this registration and the end of a clone at the location cannot miss each
         # other. That clone may still have tags with the names this one would take.
@@ -280,6 +285,8 @@ async def claim_the_location(registration: Registration, *, reads: set[str], ask
                 table=registration.canonical,
                 laid_out=False,
                 step="register",
+                # Whoever changes a lock holds its places before it claims a path or holds the row of any table.
+                first=partial(locked_locations.hold, paths=[registration.location]),
                 then=once_it_has_a_row,
             )
         )
@@ -288,10 +295,26 @@ async def claim_the_location(registration: Registration, *, reads: set[str], ask
         raise table_bases.occupied_location_refusal(registration.relative) from None
 
 
-async def admit_the_registration(registration: Registration, owed: table_claims.Marked, asked: set[str]) -> Admission:
+async def lay_its_locks(registration: Registration) -> None:
+    """Write the edges of the locks the table took over with the files. Call it before anybody holds a grant on the table.
+
+    Raises:
+        ConcurrentModificationError: Another request held one of its locks past the wait.
+        ServiceUnavailableError: OpenFGA or the database did not answer.
+    """
+    if (client := registration.context.client) is not None:
+        await ended_sources.lay(client, registration.database, [fga_ids.table_object(registration.table_uuid)])
+
+
+async def admit_the_registration(registration: Registration, owed: table_claims.Marked, asked: set[str], *, managed: Collection[str] = ()) -> Admission:
     """Judge the registered dataset and admit it.
 
-    `asked` holds the uuids of the clone sources that the caller's permission was checked for.
+    `asked` holds the uuids of the clone sources that the caller's permission was checked for, and `managed` the projects whose
+    locks the caller may register under.
+
+    Raises:
+        LocationLockedError: A lock that went with its project covers a data directory, and the table's project is not in
+            `managed`. Nothing stays admitted, and the call can be made again.
     """
     verdict = await run_in_threadpool(
         table_bases.judge_registered_table,
@@ -305,7 +328,14 @@ async def admit_the_registration(registration: Registration, owed: table_claims.
         log.warning("register_refused_unasked_clone_source", extra={"table": registration.id, "sources": [source.table for source in unasked]})
         raise table_bases.refused_clone(unasked[0].location)
     admitted = await run_in_threadpool(
-        partial(table_bases.admit_registered_table, registration.so, verdict=verdict, clone_uuid=registration.table_uuid, context=registration.context)
+        partial(
+            table_bases.admit_registered_table,
+            registration.so,
+            verdict=verdict,
+            clone_uuid=registration.table_uuid,
+            context=registration.context,
+            managed=managed,
+        )
     )
     return Admission(owed=owed, location=verdict.location, admitted=admitted)
 

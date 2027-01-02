@@ -17,7 +17,7 @@ from typing import Final, Literal
 from lance_namespace import ConcurrentModificationError, PermissionDeniedError, TableNotFoundError
 from openfga_sdk.client.models import ClientTuple
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import ColumnElement, delete, func
+from sqlalchemy import ColumnElement, func
 from sqlalchemy.dialects.postgresql import insert
 from sqlmodel import and_, col, or_, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -28,6 +28,7 @@ from catalog.services import principal_profiles, principals, projects, source_ed
 from catalog.services.registries import GIT
 from catalog.services.row_locks import hold_key
 from lakehouse.governed import fga_ids, fga_writes
+from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.records.governed_objects import GovernedObjectRow
 from lakehouse.records.table_rows import beneath
 
@@ -39,17 +40,18 @@ __all__ = [
     "Crossing",
     "Ended",
     "Holding",
+    "LockLiesAboveError",
     "Lying",
     "Measured",
     "MoveCrossesLocksError",
     "Spot",
     "Stopped",
+    "above_the_table",
     "at_row",
     "definition_of",
     "edges",
     "end_lapsed",
     "end_those_of",
-    "forget_files_in",
     "hold_places_at",
     "hold_project",
     "holder_tuple",
@@ -85,8 +87,8 @@ THE_CLOCK: Final = "system:catalog"
 LONGEST_CLEARANCE: Final = timedelta(days=270 * 365)
 #: Orders the changes of one project's locks. Judging a last manager needs it: a place and a removal write different rows.
 _PROJECT_KEY: Final = "sjobod.locks:"
-#: Stands where a lock's name would, for files whose lock went with its project.
-_OF_A_DELETED_PROJECT: Final = "a lock of a deleted project"
+#: Stands where a lock's name would. The project may be deleted, and its lock with it.
+_OF_ANOTHER_PROJECT: Final = "a lock of another project"
 
 _RELATIONS: Final[frozendict[HolderRole, str]] = frozendict({"manager": "lock_manager", "cleared": "cleared", "upkeep": "upkeep"})
 
@@ -450,11 +452,17 @@ async def lift_all_of(session: AsyncSession, project: str, *, by: str) -> list[u
     return lifted
 
 
+def above_the_table() -> ColumnElement[bool]:
+    """Whether a place is a namespace above the table whose row the statement joins, by its name now or when it was dropped."""
+    name = func.coalesce(col(GovernedObjectRow.name), col(GovernedObjectRow.dropped_as))
+    in_its_warehouse = col(LockPlaceRow.warehouse) == func.split_part(name, CATALOG_DELIMITER, 1)
+    return and_(in_its_warehouse, func.starts_with(name, col(LockPlaceRow.namespace).concat(CATALOG_DELIMITER)))
+
+
 async def _lift_all(session: AsyncSession, *where: ColumnElement[bool], by: str) -> list[uuid.UUID]:
-    rows = (await session.exec(select(LockPlaceRow).where(*where).order_by(col(LockPlaceRow.id)).with_for_update())).all()
-    for row in rows:
-        await _change_place(session, row, state="unlocking", changed_by=by)
-    return [row.id for row in rows]
+    held = select(LockPlaceRow.id).where(*where).order_by(col(LockPlaceRow.id)).with_for_update()
+    lifted = update(LockPlaceRow).where(col(LockPlaceRow.id).in_(held)).values(state="unlocking", changed_by=by, changed_at=func.clock_timestamp())
+    return list((await session.exec(lifted.returning(col(LockPlaceRow.id)))).scalars().all())
 
 
 async def trashed_at(session: AsyncSession, namespace: str) -> list[str]:
@@ -580,18 +588,16 @@ async def names_in_warehouse(session: AsyncSession, warehouse: str) -> list[str]
     return sorted({one.lock for one in await _lying(session, col(LockPlaceRow.warehouse) == warehouse)})
 
 
-async def names_in_or_left_in(session: AsyncSession, warehouse: str, *, bucket: str) -> list[str]:
-    """The names of the locks that lie in the warehouse or on files in its `bucket`, whichever warehouse had those files."""
+async def names_in_or_left_in(session: AsyncSession, warehouse: str, *, project: str, bucket: str) -> list[str]:
+    """The names of the locks that lie in the warehouse or on files in its `bucket`, whichever warehouse had those files.
+
+    Only the locks of `project`, the warehouse's own, are named: who may delete the warehouse may not see another's.
+    """
     in_bucket = or_(col(LockPlaceRow.location) == bucket, beneath(col(LockPlaceRow.location), bucket))
     lying = or_(and_(col(LockPlaceRow.warehouse) == warehouse, col(LockPlaceRow.location).is_(None)), in_bucket)
-    named = select(LabelDefinitionRow.name).select_from(LockPlaceRow).outerjoin(LabelDefinitionRow, col(LabelDefinitionRow.id) == col(LockPlaceRow.definition))
-    found = await session.exec(named.where(lying).distinct())
-    return sorted(name or _OF_A_DELETED_PROJECT for name in found.all())
-
-
-async def forget_files_in(session: AsyncSession, bucket: str) -> None:
-    """End the locks kept on files in a bucket that was emptied."""
-    await session.exec(delete(LockPlaceRow).where(or_(col(LockPlaceRow.location) == bucket, beneath(col(LockPlaceRow.location), bucket))))
+    of_it = and_(col(LabelDefinitionRow.id) == col(LockPlaceRow.definition), col(LabelDefinitionRow.project) == project)
+    found = await session.exec(select(LabelDefinitionRow.name).select_from(LockPlaceRow).outerjoin(LabelDefinitionRow, of_it).where(lying).distinct())
+    return sorted(name or _OF_ANOTHER_PROJECT for name in found.all())
 
 
 async def names_of_project_lying(session: AsyncSession, project: str) -> list[str]:

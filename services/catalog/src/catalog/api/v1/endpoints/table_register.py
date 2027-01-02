@@ -1,6 +1,7 @@
 """The endpoint that registers a table which already lies in storage, and what undoes a registration that is refused."""
 
 import logging
+from collections.abc import Collection
 from functools import partial
 from typing import NoReturn, cast
 from uuid import uuid4
@@ -197,13 +198,34 @@ async def _claim_under_the_locks_there(registration: registering.Registration, c
         return await registering.claim_the_location(registration, reads=reads)
     except LocationLockedError as locked:
         projects = locked.projects
+    await _require_a_lock_manager(registration, context, projects=projects)
+    return await registering.claim_the_location(registration, reads=reads, asked=projects)
+
+
+async def _require_a_lock_manager(registration: registering.Registration, context: AuthzContext, *, projects: Collection[str]) -> None:
+    """Refuse unless the caller may register files under the locks of each of `projects`. The answer names none of them."""
     try:
         for project in sorted(projects):
             await door_gates.require_relation(context, relation="can_register_at_place", obj=fga_ids.project_object(project))
     except PermissionDeniedError:
         log.warning("register_refused_files_beneath_a_lock", extra={"table": registration.id, "projects": sorted(projects)})
         raise _a_lock_covers(registration) from None
-    return await registering.claim_the_location(registration, reads=reads, asked=projects)
+
+
+async def _admit_under_the_locks_there(
+    registration: registering.Registration, owed: table_claims.Marked, asked: set[str], *, context: AuthzContext
+) -> registering.Admission:
+    """Admit the dataset. Where a lock that went with its project covers a data directory, only a lock manager may.
+
+    Raises:
+        PermissionDeniedError: The caller manages no locks in the project the table is registered in.
+    """
+    try:
+        return await registering.admit_the_registration(registration, owed, asked)
+    except LocationLockedError as locked:
+        projects = locked.projects
+    await _require_a_lock_manager(registration, context, projects=projects)
+    return await registering.admit_the_registration(registration, owed, asked, managed=projects)
 
 
 async def _refuse_a_held_location(registration: registering.Registration, held: TableRow) -> NoReturn:
@@ -232,7 +254,7 @@ async def _refuse_a_held_location(registration: registering.Registration, held: 
 async def _register_or_take_back(
     registration: registering.Registration, body: RegisterTableRequest, owed: table_claims.Marked, *, context: AuthzContext, resolver: Resolver
 ) -> RegisterTableResponse:
-    """Write the table's grants and register it with Lance, taking both back when nothing was registered.
+    """Lay its locks on the table, write its grants and register it with Lance, taking all back when nothing was registered.
 
     When a failure leaves that unknown, both stay and the catalog settles them later.
     """
@@ -246,6 +268,7 @@ async def _register_or_take_back(
         reason="not_registered",
     )
     try:
+        await registering.lay_its_locks(registration)
         await object_grants.seed_before_write(context, resolver=resolver, segments=registration.segments, uuid=registration.table_uuid)
     except Exception:
         await take_back()
@@ -314,7 +337,7 @@ async def _admit_or_detach(
     """
     table_id = registration.id
     try:
-        return await registering.admit_the_registration(registration, owed, asked)
+        return await _admit_under_the_locks_there(registration, owed, asked, context=context)
     except Exception as refusal:
         try:
             await registering.detach_the_registration(registration, owed)

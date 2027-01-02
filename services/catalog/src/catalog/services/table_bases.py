@@ -8,7 +8,7 @@ accepts such a location (pylance 12.0.0).
 import json
 import logging
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from functools import cache, partial
 from typing import Final, cast
 from uuid import UUID
@@ -638,7 +638,9 @@ def _refuse_an_unservable_dataset(facts: RegisteredDataset, *, table: str, locat
         raise InvalidInputError(f"the dataset at {location!r} cannot be registered: {facts.index_overlap.describe()}")
 
 
-def admit_registered_table(so: StorageOptions, *, verdict: RegistrationVerdict, clone_uuid: str, context: RegistrationContext) -> Admitted:
+def admit_registered_table(
+    so: StorageOptions, *, verdict: RegistrationVerdict, clone_uuid: str, context: RegistrationContext, managed: Collection[str] = ()
+) -> Admitted:
     """Tag a judged clone's sources, claim the data directories, write the base record, and link a clone to its sources.
 
     Call it on a worker thread. The order matters:
@@ -654,8 +656,10 @@ def admit_registered_table(so: StorageOptions, *, verdict: RegistrationVerdict, 
     Raises:
         InvalidInputError: A source no longer holds the version the clone reads, or another table holds one of the data
             directories.
-        ConcurrentModificationError: A reclaim holds a source's history, or a chain of clones would be too long for a lock to
-            follow.
+        LocationLockedError: As `claim_registered_directories`, which reads `managed`. The call can be made again.
+        PermissionDeniedError: As `claim_registered_directories`.
+        ConcurrentModificationError: A reclaim holds a source's history, a chain of clones would be too long for a lock to
+            follow, or a lock on a data directory is held or being lifted.
         ServiceUnavailableError: The store, the catalog's database or OpenFGA did not answer.
     """
     admitted = Admitted(uuid=clone_uuid)
@@ -665,7 +669,7 @@ def admit_registered_table(so: StorageOptions, *, verdict: RegistrationVerdict, 
         for source in verdict.sources:
             _tag(source, clone_location=verdict.location, so=so, context=context)
             admitted.tagged.append(source.location)
-        admitted.directories = claim_registered_directories(context, verdict.entries, table_uuid=clone_uuid)
+        admitted.directories = claim_registered_directories(context, verdict.entries, table_uuid=clone_uuid, managed=managed)
         if verdict.holds_dataset:
             reads = {source.table_uuid for source in verdict.sources}
 
@@ -763,12 +767,19 @@ def release_admitted(admitted: Admitted, *, clone_location: str, so: StorageOpti
     settle_admitted(admitted, context=context)
 
 
-def claim_registered_directories(context: RegistrationContext, entries: Sequence[base_registry.RecordedBase], *, table_uuid: str) -> list[str]:
+def claim_registered_directories(
+    context: RegistrationContext, entries: Sequence[base_registry.RecordedBase], *, table_uuid: str, managed: Collection[str] = ()
+) -> list[str]:
     """Claim each data directory in `entries` for the table `table_uuid`, and return the directories claimed.
+
+    `managed` are the projects at which the caller was found to hold `can_register_at_place`.
 
     Raises:
         InvalidInputError: Another table, a trashed one included, holds a location that equals, contains or lies in one of
             them, or a lock that does not lie on the table itself covers one. The table could otherwise read those files.
+        LocationLockedError: A lock that went with its project covers one, and the table's project is not in `managed`.
+        PermissionDeniedError: The same, and the table's warehouse belongs to no project.
+        ConcurrentModificationError: A lock is being lifted from one, or another transaction held one past the wait.
         ServiceUnavailableError: The catalog's database did not answer.
     """
     directories = [entry.path for entry in entries if entry.role is base_registry.BaseRole.DATA]
@@ -776,10 +787,10 @@ def claim_registered_directories(context: RegistrationContext, entries: Sequence
         return []
 
     async def _claim(session: AsyncSession) -> None:
-        await locked_locations.hold_directories(session, directories)
+        await locked_locations.hold(session, directories)
         await catalog_rows.add_directories(session, table_uuid=table_uuid, directories=directories)
         # Read only after the claim, which waits for a table that held one of them and may have left its locks there.
-        await locked_locations.take_up_directories(session, table_uuid, directories)
+        await locked_locations.take_up_directories(session, table_uuid, directories, table=context.holder, asked=managed)
 
     try:
         context.database.write_blocking(_claim)

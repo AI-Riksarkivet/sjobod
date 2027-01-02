@@ -788,28 +788,29 @@ def test_a_deregister_whose_purge_the_store_refuses_leaves_the_table_registered(
 def test_a_branch_step_arriving_while_a_deregister_ends_the_tables_rows_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, catalog_database: PostgresDatabase, catalog_pool: Database
 ) -> None:
-    from catalog.services import object_endings
+    from catalog.services.tables import retirement
 
     with _a_table_with_a_branch_holding_a_commit(tmp_path, monkeypatch) as catalog:
         uuid = catalog.post(f"/v1/table/{_TABLE}/describe", json={}).json()["properties"][UUID_PROPERTY]
         history = TableHistory(database=catalog_pool, table_uuid=uuid)
-        rows_ended = object_endings.end_what_it_keeps
+        detach = retirement.detach
         taken: list[str] = []
 
-        async def a_branch_step_first(*args: Any, **kwargs: Any) -> None:
-            # A branch delete that resolved the table before the deregister detached it, and asks for the history now.
+        async def a_branch_step_first(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — the step's own arguments
+            # A branch delete that resolved the table before the deregister, and asks for the history while its row stands.
             try:
                 await run_in_threadpool(history.take, HistoryWork.BRANCH)
                 taken.append("taken")
-            except HistoryFencedError:
-                taken.append("refused")
-            await rows_ended(*args, **kwargs)
+            except HistoryFencedError as refused:
+                taken.append(type(refused).__name__)
+            return await detach(*args, **kwargs)
 
-        monkeypatch.setattr(object_endings, "end_what_it_keeps", a_branch_step_first)
+        monkeypatch.setattr(retirement, "detach", a_branch_step_first)
 
         deregister = catalog.post(f"/v1/table/{_TABLE}/deregister", json={})
 
-        assert (deregister.status_code, taken) == (200, ["refused"])
+        # Not its subclass, which says that the row is gone.
+        assert (deregister.status_code, taken) == (200, ["HistoryFencedError"])
 
 
 async def _on_one_thread[R](tick: Callable[[Any], Awaitable[R]], ctx: Any) -> R:

@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from types import ModuleType
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from uuid import UUID
 
 import boto3
@@ -33,7 +33,7 @@ from catalog.api.dependencies import app_wire
 from catalog.api.ticks import Tick
 from catalog.api.v1.endpoints import projects
 from catalog.core.config import get_settings
-from catalog.services import ended_sources, locks, object_endings, row_locks, source_edges, table_rows
+from catalog.services import clone_endings, ended_sources, locks, object_endings, row_locks, source_edges, table_rows
 from catalog.services.request_lease import LEASE
 from catalog.services.tables import registering, retirement
 from lakehouse.database import Database
@@ -92,13 +92,15 @@ class _Lab:
         self.copy(source, name, at=at)
         self.register(name)
 
-    def copy(self, source: str, name: str, *, at: str = LAB) -> None:
-        """Write the files of a clone of `source` at the location `name`, and register nothing."""
+    def copy(self, source: str, name: str, *, at: str = LAB, base: lance.DatasetBasePath | None = None) -> None:
+        """Write the files of a clone of `source` at the location `name`, and register nothing. It may write to `base` too."""
         self._at[name] = at
         location = self.catalog.ok(f"/v1/table/{self.path(source)}/describe", "root", json={})["location"]
         self._clear(name)
         original = lance.dataset(location, storage_options=self._store)
-        original.shallow_clone(f"{self.home.root_uri}/{name}", original.version, storage_options=self._store)
+        copied = original.shallow_clone(f"{self.home.root_uri}/{name}", original.version, storage_options=self._store)
+        if base is not None:
+            copied.add_bases([base])
 
     def write(self, name: str) -> None:
         """Write a table that reads no other at the location `name`, and register it there."""
@@ -119,9 +121,14 @@ class _Lab:
     def deregister(self, name: str) -> None:
         self.catalog.ok(f"/v1/table/{self.path(name)}/deregister", "root", json={})
 
+    def _s3(self) -> Any:  # noqa: ANN401 — boto3 types no resource
+        return boto3.resource("s3", endpoint_url=self._moto_url, region_name="us-east-1", aws_access_key_id="test", aws_secret_access_key="test")
+
+    def make_bucket(self, bucket: str) -> None:
+        self._s3().create_bucket(Bucket=bucket)
+
     def _clear(self, name: str) -> None:
-        s3 = boto3.resource("s3", endpoint_url=self._moto_url, region_name="us-east-1", aws_access_key_id="test", aws_secret_access_key="test")
-        s3.Bucket(self.home.bucket).objects.filter(Prefix=f"{name}/").delete()
+        self._s3().Bucket(self.home.bucket).objects.filter(Prefix=f"{name}/").delete()
 
     def mend(self) -> Changed:
         """Run the repair of the locks, and answer what it told as changed past the doors."""
@@ -464,10 +471,10 @@ def test_the_locks_of_a_table_that_ended_hold_for_its_clones_until_they_are_lift
         pytest.param("deregistered", retirement, "_deregister", id="deregistered-its-name-is-gone"),
         pytest.param("deregistered", retirement, "detach", id="deregistered-its-row-is-gone"),
         pytest.param("deregistered", source_edges, "go_around", id="deregistered-its-clones-are-led-around-it"),
-        pytest.param("deregistered", ended_sources, "_lay", id="deregistered-the-edges-are-written"),
+        pytest.param("deregistered", ended_sources, "lay", id="deregistered-the-edges-are-written"),
         pytest.param("deregistered", ended_sources, "revoke_relations", id="deregistered-its-relations-are-gone"),
         pytest.param("dropped", ended_sources, "hand_on", id="released-in-the-transaction-that-writes-the-places"),
-        pytest.param("dropped", ended_sources, "_lay", id="released-the-edges-are-written"),
+        pytest.param("dropped", ended_sources, "lay", id="released-the-edges-are-written"),
         pytest.param("dropped", ended_sources, "revoke_relations", id="released-its-relations-are-gone"),
     ],
 )
@@ -716,6 +723,10 @@ def test_a_project_whose_lock_lies_in_another_one_is_deleted_by_its_lock_manager
     bucket = lab.home.bucket
     assert _lying(lab) == [("table", f"{OTHER}$one"), ("location", f"{bucket}/left")], "the files in the purged bucket are gone"
 
+    lab.catalog.store.write(("user:dex~olle", "admin", "project:other"))
+    unnamed = lab.send("olle", "DELETE", "/management/v1/warehouses/wh-other?cascade=true", {})
+    assert (unnamed.status_code, unnamed.json().get("holds"), "pii" in unnamed.text) == (409, ["a lock of another project"], False), unnamed.text
+
     _manages(lab, "root", let=False)
     refused = lab.send("root", "DELETE", LOCKS, {})
     assert (refused.status_code, refused.json().get("code"), refused.json().get("holds")) == (409, 3, ["pii"]), refused.text
@@ -734,11 +745,16 @@ def test_a_project_whose_lock_lies_in_another_one_is_deleted_by_its_lock_manager
 
     lab.files("left")
     again = partial(_registered, lab, "left", table=f"{OTHER}$left")
+    _manages_other(lab, let=True)
+    assert _registered(lab, "left", table=f"{OTHER}$one").status_code == 409, "the name is taken"
+    _killed_after(registering, "claim_the_location", again)
+    lab.finish_what_was_stopped(catalog_database)
+    _manages_other(lab, let=False)
     assert (again().status_code, again().json()["detail"]) == (
         403,
         "a lock covers the files at register location 'left'; a lock manager lifts the lock first",
     )
-    assert lab.send("root", "PUT", "/management/v1/projects/other/lock-managers", {"principal": "dex~root"}).status_code == 200
+    _manages_other(lab, let=True)
     assert again().status_code == 200
     assert lab.reads("left"), "the project it was registered in chose so, and has no lock there"
 
@@ -959,6 +975,21 @@ def _manages(lab: _Lab, who: str, *, let: bool) -> None:
     assert answer.status_code == 200, answer.text
 
 
+def _manages_other(lab: _Lab, *, let: bool) -> None:
+    """`root` manages the locks of the project `other`, or no longer."""
+    answer = lab.send("root", "PUT" if let else "DELETE", "/management/v1/projects/other/lock-managers", {"principal": "dex~root"})
+    assert answer.status_code == 200, answer.text
+
+
+def _directory_elsewhere(lab: _Lab, monkeypatch: pytest.MonkeyPatch) -> lance.DatasetBasePath:
+    """A data directory in a bucket of no warehouse, where the catalog lets tables keep their data."""
+    bulk = f"bulk-{lab.home.bucket}"
+    lab.make_bucket(bulk)
+    monkeypatch.setenv("LANCE_MULTIBASE_DATA_BASES", f"s3://{bulk}")
+    get_settings.cache_clear()
+    return lance.DatasetBasePath(f"s3://{bulk}/wide", is_dataset_root=False, name="data")
+
+
 def _registered(lab: _Lab, location: str, *, table: str = _AGAIN) -> Any:  # noqa: ANN401 — an httpx Response
     return lab.send("root", "POST", f"/v1/table/{table}/register", {"location": location})
 
@@ -986,8 +1017,13 @@ def _stopped_while_taken_off(lab: _Lab, database: PostgresDatabase) -> None:
 
 
 def _registered_by_halves(lab: _Lab, database: PostgresDatabase) -> None:
+    """The lock is being lifted from the files, and not from the new table, when the timer undoes its registration."""
     _taken_off(lab)
     _killed_after(registering, "claim_the_location", lambda: _registered(lab, "shelf/orders"))
+    files = {"kind": "location", "id": f"{lab.home.bucket}/shelf/orders"}
+    with pytest.MonkeyPatch.context() as stopping:
+        stopping.setattr(lock_steps, "settle_place", AsyncMock(side_effect=_Killed))
+        assert lab.send("maud", "DELETE", f"{LOCKS}/locks/pii/places", files).status_code == 500
     lab.finish_what_was_stopped(database)
 
 
@@ -1067,7 +1103,7 @@ def test_the_files_of_a_locked_table_that_ended_are_registered_by_its_lock_manag
     ],
 )
 def test_a_warehouse_that_holds_a_lock_is_deleted_by_a_lock_manager_alone_and_what_its_bucket_keeps_stays_locked(
-    lab: _Lab, catalog_database: PostgresDatabase, place: dict[str, str], before: Callable[[_Lab], None]
+    lab: _Lab, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch, place: dict[str, str], before: Callable[[_Lab], None]
 ) -> None:
     _shelved(lab, place)
     before(lab)
@@ -1095,6 +1131,11 @@ def test_a_warehouse_that_holds_a_lock_is_deleted_by_a_lock_manager_alone_and_wh
     assert _registered(lab, "shelf/orders").status_code == 200
     assert (_lying(lab), lab.reads("again")) == ([("table", _AGAIN)], False)
 
+    lab.files("wide", bases=[_directory_elsewhere(lab, monkeypatch)])
+    lab.register("wide")
+    lab.lock("wide")
+    lab.deregister("wide")
+    assert ("location", f"bulk-{lab.home.bucket}/wide") in _lying(lab)
     purged = delete(f"{warehouse}?cascade=true&purge_bucket=true", {})
     assert purged.status_code == 200, purged.text
     assert _lying(lab) == []
@@ -1133,6 +1174,42 @@ def test_a_data_directory_of_a_locked_table_that_ended_is_read_by_no_other_table
 
     lab.register("orders")
     assert not lab.reads("orders")
+
+
+def test_a_data_directory_whose_lock_went_with_its_project_is_taken_by_a_lock_manager_alone(lab: _Lab, monkeypatch: pytest.MonkeyPatch) -> None:
+    lab.create("orders")
+    lab.lock("orders")
+    assert lab.send("maud", "PUT", f"{LOCKS}/locks/pii/holders", {"role": "cleared", "principal": "dex~root"}).status_code == 200
+    _manages(lab, "root", let=True)
+    _open_the_other_project(lab, OTHER)
+    directory = _directory_elsewhere(lab, monkeypatch)
+    lab.copy("orders", "left", at=OTHER, base=directory)
+    lab.register("left")
+    lab.deregister("orders")
+    lab.deregister("left")
+    for gone in ("/management/v1/warehouses/wh-acme?cascade=true&purge_bucket=true", LOCKS):
+        deleted = lab.send("root", "DELETE", gone, {})
+        assert deleted.status_code == 200, deleted.text
+
+    lab.files("second", bases=[directory])
+    second = partial(_registered, lab, "second", table=f"{OTHER}$second")
+    assert (second().status_code, second().json().get("code")) == (403, 15)
+    _manages_other(lab, let=True)
+    assert second().status_code == 200, second().text
+
+
+def test_a_registration_refused_once_it_holds_the_files_leaves_no_lock_on_its_table(lab: _Lab, monkeypatch: pytest.MonkeyPatch) -> None:
+    lab.write("orders")
+    lab.clone("orders", "one")
+    lab.lock("one")
+    _manages(lab, "root", let=True)
+    with monkeypatch.context() as stopping:
+        stopping.setattr(clone_endings, "clear_ending", Mock(side_effect=_Killed))
+        assert lab.send("root", "POST", f"/v1/table/{LAB}$one/deregister", {}).status_code == 500
+
+    refused = _registered(lab, "one", table=f"{LAB}$one")
+    assert (refused.status_code, refused.json().get("code")) == (409, 14), refused.text
+    assert lab.mend() == []
 
 
 def test_only_a_lift_opens_the_files_of_a_locked_table_that_ended(lab: _Lab, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch) -> None:

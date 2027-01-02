@@ -31,7 +31,7 @@ from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.records.governed_objects import GovernedObjectRow, hold_standing
 
 
-__all__ = ["end_table_row", "hand_on", "keep_its_locks", "revoke_relations", "still_in"]
+__all__ = ["end_table_row", "hand_on", "keep_its_locks", "lay", "revoke_relations", "still_in"]
 
 _THE_CLONES: Final = "the clones of the table"
 
@@ -87,11 +87,7 @@ async def hand_on(session: AsyncSession, table_uuid: str, *, owed: ColumnElement
         ConcurrentModificationError: Another request held a place, or the row of the table or a clone, past the wait.
     """
     table = uuid.UUID(table_uuid)
-    name = func.coalesce(col(GovernedObjectRow.name), col(GovernedObjectRow.dropped_as))
-    above = and_(
-        col(LockPlaceRow.warehouse) == func.split_part(name, CATALOG_DELIMITER, 1),
-        func.starts_with(name, col(LockPlaceRow.namespace).concat(CATALOG_DELIMITER)),
-    )
+    above = locks.above_the_table()
     ending = and_(col(GovernedObjectRow.object_uuid) == table, col(GovernedObjectRow.kind) == "table")
     lying = (
         select(LockPlaceRow.definition, LockPlaceRow.project)
@@ -100,12 +96,13 @@ async def hand_on(session: AsyncSession, table_uuid: str, *, owed: ColumnElement
     )
     async with waiting_at_most(session, what=_THE_CLONES):
         if (await session.exec(lying)).first() is not None:
-            # Those on the clones too, which the insert below would lock on its own, out of order.
+            # Those on the clones and the files too, which an insert would lock on its own, out of order.
             involved = [table, *await source_edges.recorded_readers(session, table_uuid)]
+            on_its_files = col(LockPlaceRow.location).in_(locked_locations.files_of(table_uuid))
             places = (
                 select(LockPlaceRow.id)
                 .join(GovernedObjectRow, ending)
-                .where(or_(col(LockPlaceRow.table_uuid).in_(involved), above))
+                .where(or_(col(LockPlaceRow.table_uuid).in_(involved), above, on_its_files))
                 .order_by(col(LockPlaceRow.id))
                 .with_for_update(of=LockPlaceRow)
             )
@@ -159,12 +156,17 @@ async def revoke_relations(
             async with database.writing() as session:
                 await hand_on(session, ended)
         if readers:
-            await _lay(client, database, readers)
+            await lay(client, database, readers)
     return await fga_writes.revoke_object_tuples(client, obj, actor=actor, origin=origin, ending=ending)  # noqa: TID251
 
 
-async def _lay(client: OpenFgaClient, database: Database, clones: Collection[str]) -> None:
-    """Write the edges of the locks that were handed on to `clones`, which the timer would write too late."""
+async def lay(client: OpenFgaClient, database: Database, clones: Collection[str]) -> None:
+    """Write the edges of the locks that were handed on to `clones`, or to a table just registered, which the timer would write too late.
+
+    Raises:
+        ConcurrentModificationError: Another request held a place past the wait.
+        ServiceUnavailableError: OpenFGA or the database did not answer.
+    """
     uuids = [uuid.UUID(each) for clone in clones if (each := minted_uuid(clone)) is not None]
     owed = (col(LockPlaceRow.table_uuid).in_(uuids), col(LockPlaceRow.state) == "locking")
     async with database.reading() as session:

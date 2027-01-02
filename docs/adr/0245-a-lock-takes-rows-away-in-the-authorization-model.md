@@ -137,17 +137,22 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
     purged. OpenFGA holds no edge for such a place. `GET` shows it as a `location`, a manager lifts it like any other, and it keeps
     the definition from being deleted.
   - **Deleting a warehouse or a project opens no file.** Where the bucket is kept, the places on its files outlive the warehouse, and a
-    warehouse made over the bucket again, in any project, finds them. A purge of the bucket ends them with the files. Places on
-    namespace names end with the warehouse, since the names are gone.
+    warehouse made over the bucket again, in any project, finds them. A purge of the bucket ends them with the files, those on the
+    data directories it deletes from other buckets among them. Places on namespace names end with the warehouse, since the names
+    are gone. The 409 of a warehouse's delete names the locks of the warehouse's own project, and says of any other only that a
+    lock of another project lies there.
   - **The files outlast the lock's project too.** Its delete lifts its locks from every table and namespace, and leaves the places on
     files without a lock. Registering there asks `can_register_at_place` of the project the files are registered in, and the new
     table is under no lock: whoever deleted the project held the right to release all of its locks. The estate's own warehouse
     belongs to no project, so nobody registers them there.
   - **Registering never opens files; a lift does.** A register at such a location, at one that contains it or at one within it asks
     `can_register_at_place` on the project of each lock there, whoever calls, and its refusal names neither the lock nor the table.
-    The new table gets the locks as places of its own in the transaction that writes its row, before anybody holds anything on it,
-    and the places it covers go in the same transaction. One that contains the new table's location stays, since it covers other
-    files too. A table that names such a data directory is refused unless each lock there lies on the table itself.
+    The new table gets the locks as places of its own in the transaction that writes its row. Their edges are written once that has
+    committed, and before anybody holds anything on the table. The places on its files stay beside them until the registration is
+    settled, and go in that transaction, so one that is refused or stops leaves the files locked as they were. One that contains
+    the new table's location stays for good, since it covers other files too. A table that names such a data directory is refused
+    unless each lock there lies on the table itself; where the lock went with its project, `can_register_at_place` is asked as for
+    the location.
   - **A clone whose source has ended is registered by nobody** until the source is registered again, because the catalog asks for
     the right to read each source and the ended one has none to ask about. The source then has its locks back, and the clone
     follows them.

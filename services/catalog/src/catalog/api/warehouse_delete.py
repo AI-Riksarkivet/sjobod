@@ -37,6 +37,7 @@ from catalog.services import (
     delete_runs,
     ended_sources,
     kept_directories,
+    locked_locations,
     locks,
     namespace_subtrees,
     protections,
@@ -264,7 +265,7 @@ async def carry_out(
 async def _what_lifts_its_locks(record: WarehouseRecord, *, context: AuthzContext, database: Database, control: CatalogControl) -> lock_steps.Settling | None:
     """What the delete lifts the locks in the warehouse with. `None` where none lies there, or the caller may not release them."""
     async with database.reading() as session:
-        if not await locks.names_in_or_left_in(session, record.id, bucket=record.bucket):
+        if not await locks.names_in_or_left_in(session, record.id, project=record.project, bucket=record.bucket):
             return None
     # The warehouse has the right from its project alone, and loses that link when it is deleted, or before a delete that
     # stopped is sent again.
@@ -298,7 +299,7 @@ async def _start_delete(database: Database, record: WarehouseRecord, *, by: str,
                 "goes through after about 15 minutes"
             )
         # The locks are named and not their places, whose names a lock may hide from the caller.
-        if not released and (lying := await locks.names_in_or_left_in(session, record.id, bucket=record.bucket)):
+        if not released and (lying := await locks.names_in_or_left_in(session, record.id, project=record.project, bucket=record.bucket)):
             raise hierarchy.ContainerHoldsError(
                 f"cannot delete warehouse {record.id!r}: locks lie in it ({', '.join(lying)}); a manager of each lock lifts it first", holds=lying
             )
@@ -608,7 +609,7 @@ async def _cascade_the_delete(
             await declaration.forget_grants_on(session, fga_ids.warehouse_object(delete.warehouse_id))
             if delete.purge_bucket and not delete.bucket_missing:
                 # With the row, which reserves the bucket's name: until then nobody can put other files there.
-                await locks.forget_files_in(session, delete.bucket)
+                await locked_locations.forget(session, await locked_locations.hold_within(session, [delete.bucket]))
             owed = await owe(session, so_far)
     except Exception:
         # The grants are gone although the transaction failed, so the answer counts them.

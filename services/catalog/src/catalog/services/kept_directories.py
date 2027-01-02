@@ -15,7 +15,7 @@ from lance_namespace import ConcurrentModificationError, LanceNamespaceError, Se
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.core.config import CatalogStore
-from catalog.services import directory_endings, table_rows
+from catalog.services import directory_endings, locked_locations, table_rows
 from catalog.services.request_lease import LEASE
 from lakehouse.database import Database
 from lakehouse.lancekit.base_refs import key_uri
@@ -62,6 +62,9 @@ async def end_all(
         ending = partial(directory_endings.decide_and_delete, database, location, table_uuid=held.uuid, storage_options=so, before_each_delete=still_held)
         try:
             yield (await run_in_threadpool(ending)).files
+            async with database.writing() as session:
+                # Those at the location stay until the bucket is emptied.
+                await locked_locations.forget(session, await locked_locations.hold_on_directories_of(session, held.uuid))
             await run_in_threadpool(forget)
             await _give_back(database, held)
         except Exception:

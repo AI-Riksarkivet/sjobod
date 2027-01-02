@@ -33,7 +33,7 @@ from catalog.core.base_judge import BaseJudge
 from catalog.core.namespace import open_resolved_dataset, open_resolved_dataset_unchecked
 from catalog.core.run_context import Originator
 from catalog.core.version_retention import recorded_branch
-from catalog.services import commit_rows, commit_turns, contracts, hidden_branch_rows, locks, namespace_fences, provenance, table_rows
+from catalog.services import commit_rows, commit_turns, contracts, hidden_branch_rows, locked_locations, locks, namespace_fences, provenance, table_rows
 from catalog.services.hidden_branch_rows import HiddenBranch
 from catalog.services.object_uuids import UnidentifiedTableError
 from catalog.services.protections import require_not_protected
@@ -835,10 +835,22 @@ def mark(
 def settle(database: Database, marked: Marked, *, name: str | None = None) -> bool:
     """Clear the owed step, and give the row the name `name` if there is one. `False` when the request owed it no more. Blocking.
 
+    A settled register ends the locks kept on the table's files, which lie on the table itself since it claimed them.
+
     Raises:
+        ConcurrentModificationError: Another transaction held one of those locks past the wait.
         ServiceUnavailableError: The catalog's database did not answer.
     """
-    return database.write_blocking(partial(table_rows.settle, table_uuid=marked.row.uuid, step=marked.step, by=marked.by, name=name))
+
+    async def settling(session: AsyncSession) -> bool:
+        # Before the row, as whoever changes a lock does.
+        kept = await locked_locations.hold_those_of(session, marked.row.uuid) if marked.step == "register" else []
+        settled = await table_rows.settle(session, table_uuid=marked.row.uuid, step=marked.step, by=marked.by, name=name)
+        if settled:
+            await locked_locations.forget(session, kept)
+        return settled
+
+    return database.write_blocking(settling)
 
 
 def settle_the_create(database: Database, owed: Marked | None) -> None:
@@ -957,6 +969,7 @@ def claim(
     laid_out: bool,
     step: table_rows.ClaimingStep,
     directories: Collection[str] = (),
+    first: Callable[[AsyncSession], Awaitable[object]] | None = None,
     then: Callable[[AsyncSession], Awaitable[object]] | None = None,
 ) -> Marked:
     """Make a new table the only holder of a location, with a step this request owes. Blocking.
@@ -971,6 +984,7 @@ def claim(
         laid_out: `True` for a create, `False` for a register of a location that was given.
         step: The step the request owes.
         directories: Data directories outside the location to claim too.
+        first: Called before the location is claimed, for what the transaction has to hold before that.
         then: Called after the row is written, to write more in the same transaction.
 
     Raises:
@@ -981,6 +995,8 @@ def claim(
     by = uuid4().hex
 
     async def claiming(session: AsyncSession) -> TableRow:
+        if first is not None:
+            await first(session)
         row = await table_rows.claim(
             session, location=location, table_uuid=table_uuid, name=table, laid_out=laid_out, step=step, by=by, directories=directories
         )

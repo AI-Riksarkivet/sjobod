@@ -89,7 +89,7 @@ def test_an_ending_beside_a_set_leaves_none_of_what_was_set(  # noqa: PLR0913 â€
         def end_the_object(*_: object) -> None:
             """Start the ending, and return once it is done or waits for the set's transaction."""
             if not endings:
-                endings.append(beside.submit(another.run, object_endings.end_what_it_keeps, kind=kind, uuid=uuid))
+                endings.append(beside.submit(another.run, object_endings.end_what_it_keeps, kind=kind, uuid=uuid, files_stay=True))
                 until_waiting_on_a_lock(catalog_database, 1, unless=endings[0].done)
 
         @asynccontextmanager

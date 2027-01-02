@@ -8,21 +8,20 @@ the registration of files there reads them. They outlast the warehouse and the l
 import logging
 import uuid
 from collections.abc import Collection
-from typing import Final
+from typing import Any, Final
 
 from lance_namespace import ConcurrentModificationError, InvalidInputError, PermissionDeniedError
-from openfga_sdk import OpenFgaClient
-from sqlalchemy import ColumnElement, Subquery, and_, delete, func, literal, or_, union_all
+from sqlalchemy import CompoundSelect, Subquery, and_, delete, func, literal, or_, union_all
 from sqlalchemy import select as core_select
 from sqlalchemy.dialects.postgresql import insert
 from sqlmodel import col, select
 from sqlmodel.ext.asyncio.session import AsyncSession
+from sqlmodel.sql.expression import SelectOfScalar
 
 from catalog.core.identifiers import warehouse_of
 from catalog.core.rows import LockPlaceRow
 from catalog.services import locks, warehouses
 from catalog.services.row_locks import waiting_at_most
-from lakehouse.governed import fga_writes
 from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.records.governed_objects import GovernedObjectRow
 from lakehouse.records.table_rows import DataDirectoryRow, beneath, claimed_path, overlapping
@@ -46,79 +45,77 @@ async def remember(session: AsyncSession, table_uuid: str) -> None:
 
     For `ended_sources` alone, which holds the places and the table's row.
     """
-    key = uuid.UUID(table_uuid)
-    left = union_all(
-        core_select(col(GovernedObjectRow.claimed_path).label("path")).where(col(GovernedObjectRow.object_uuid) == key),
-        core_select(col(DataDirectoryRow.path)).where(col(DataDirectoryRow.object_uuid) == key),
-    )
-    await _keep(session, table_uuid, left=left.subquery())
+    await _keep(session, table_uuid, left=files_of(table_uuid).subquery())
 
 
 async def remember_directories(session: AsyncSession, table_uuid: str, directories: Collection[str]) -> None:
     """Keep the table's locks on those of its data `directories` that it is about to give back."""
-    given = col(DataDirectoryRow.path).in_(sorted(map(claimed_path, directories)))
-    left = core_select(col(DataDirectoryRow.path).label("path")).where(col(DataDirectoryRow.object_uuid) == uuid.UUID(table_uuid), given)
-    await _keep(session, table_uuid, left=left.subquery())
+    paths = sorted(map(claimed_path, directories))
+    await hold_within(session, paths)
+    await _keep(session, table_uuid, left=_directories_of(table_uuid).where(col(DataDirectoryRow.path).in_(paths)).subquery())
+
+
+def files_of(table_uuid: str) -> CompoundSelect[Any]:
+    """The paths a table has files at: its location and its data directories."""
+    location = core_select(col(GovernedObjectRow.claimed_path).label("path")).where(col(GovernedObjectRow.object_uuid) == uuid.UUID(table_uuid))
+    return union_all(location, _directories_of(table_uuid))
+
+
+def _directories_of(table_uuid: str) -> SelectOfScalar[str]:
+    return select(DataDirectoryRow.path).where(col(DataDirectoryRow.object_uuid) == uuid.UUID(table_uuid))
 
 
 async def _keep(session: AsyncSession, table_uuid: str, *, left: Subquery) -> None:
-    """Write each lock on or above the table at every path in `left`."""
-    name = func.coalesce(col(GovernedObjectRow.name), col(GovernedObjectRow.dropped_as))
-    above = and_(
-        col(LockPlaceRow.warehouse) == func.split_part(name, CATALOG_DELIMITER, 1),
-        func.starts_with(name, col(LockPlaceRow.namespace).concat(CATALOG_DELIMITER)),
-    )
+    """Write each lock on or above the table at every path in `left`. One that is being lifted from there stays instead."""
+    names = (col(GovernedObjectRow.name), col(GovernedObjectRow.dropped_as))
     ending = and_(col(GovernedObjectRow.object_uuid) == uuid.UUID(table_uuid), col(GovernedObjectRow.kind) == "table")
     places = (
         core_select(
             func.gen_random_uuid(),
             col(LockPlaceRow.definition),
             col(LockPlaceRow.project),
-            func.split_part(name, CATALOG_DELIMITER, 1),
+            func.split_part(func.coalesce(*names), CATALOG_DELIMITER, 1),
             left.c.path,
             literal("locked"),
             literal(locks.THE_CLOCK),
         )
-        .join(GovernedObjectRow, or_(col(LockPlaceRow.table_uuid) == col(GovernedObjectRow.object_uuid), above))
+        .join(GovernedObjectRow, or_(col(LockPlaceRow.table_uuid) == col(GovernedObjectRow.object_uuid), locks.above_the_table()))
         .join(left, left.c.path.is_not(None))
         .where(ending, col(LockPlaceRow.state) != "unlocking")
-        .distinct(col(LockPlaceRow.definition), left.c.path)
+        # A lock lies on the table and above it, and the insert may reach no row twice.
+        .group_by(col(LockPlaceRow.definition), col(LockPlaceRow.project), *names, left.c.path)
     )
-    columns = ["id", "definition", "project", "warehouse", "location", "state", "changed_by"]
-    kept = await session.exec(insert(LockPlaceRow).from_select(columns, places).on_conflict_do_nothing().returning(col(LockPlaceRow.location)))
+    keeping = insert(LockPlaceRow).from_select(["id", "definition", "project", "warehouse", "location", "state", "changed_by"], places)
+    again = {"state": "locked", "changed_by": locks.THE_CLOCK, "changed_at": func.clock_timestamp()}
+    lifting = col(LockPlaceRow.state) == "unlocking"
+    keeping = keeping.on_conflict_do_update(constraint="lock_places_location_once", set_=again, where=lifting)
+    kept = await session.exec(keeping.returning(col(LockPlaceRow.location)))
     if locations := sorted(set(kept.scalars().all())):
         log.info("lock_kept_on_the_files_of_an_ended_table", extra={"uuid": table_uuid, "locations": locations})
 
 
-async def take_up(
-    session: AsyncSession, client: OpenFgaClient | None, table_uuid: str, *, table: str, location: str, asked: Collection[str], actor: str
-) -> None:
-    """Lay the locks kept on the files at `location` on the table that has just claimed it, before anybody holds a grant on it.
+async def take_up(session: AsyncSession, table_uuid: str, *, table: str, location: str, asked: Collection[str]) -> None:
+    """Lay the locks kept on the files at `location` on the table that has just claimed it. Their edges are still to be written.
 
     Call it in the transaction that claims the location, after the claim: an ending of the table that held it has committed by
     then, so its places are seen. `asked` are the projects at which the caller was found to hold `can_register_at_place`.
-    A place that contains `location` stays, since it covers other files too. Where the lock went with its project, the project
-    the table is registered in decides, and the table is then under no lock.
+    The places stay, and keep the files locked should the registration be undone. Where the lock went with its project, the
+    project the table is registered in decides, and the table is then under no lock.
 
     Raises:
         LocationLockedError: A lock of a project that is not in `asked` covers the files.
         PermissionDeniedError: The lock went with its project, and the table's warehouse belongs to none.
-        ConcurrentModificationError: A lock is being lifted from there, or another transaction held one past the wait.
+        ConcurrentModificationError: A lock is being lifted from there, or another transaction holds one that `hold` missed.
     """
-    path = claimed_path(location)
     async with waiting_at_most(session, what=_THE_PLACES):
-        kept = await _hold(session, [path])
-    if not kept:
-        return
+        kept = await _covering(session, [claimed_path(location)], wait=False)
     deciding = {place.project for place in kept if place.project is not None}
     if any(place.project is None for place in kept):
-        if (registering := await warehouses.project_of(session, warehouse_of(table))) is None:
-            raise PermissionDeniedError("a lock covers the files there, and only a lock manager of the project they are registered in may take them")
-        deciding.add(registering)
+        deciding.add(await _registering_project(session, table))
     if unasked := deciding - set(asked):
         raise LocationLockedError(unasked)
     of_a_lock = {place.definition: place.project for place in kept if place.definition is not None and place.project is not None}
-    laid = [
+    session.add_all(
         LockPlaceRow(
             id=uuid.uuid4(),
             definition=definition,
@@ -129,51 +126,91 @@ async def take_up(
             changed_by=locks.THE_CLOCK,
         )
         for definition, project in of_a_lock.items()
-    ]
-    session.add_all(laid)
-    await _let_go(session, [path])
-    if client is not None:
-        switches = [each for definition, project in of_a_lock.items() for each in locks.switch_tuples(project, definition)]
-        tuples = [*switches, *(edge for row in laid for edge in locks.edges(row, namespaces=()))]
-        await fga_writes.write_in_turn(client, tuples, actor=actor, origin="lock")  # noqa: TID251
+    )
 
 
-async def hold_directories(session: AsyncSession, directories: Collection[str]) -> None:
-    """Hold the locks kept on the `directories`, before the rows of a table that adds them."""
-    async with waiting_at_most(session, what=_THE_PLACES):
-        await _hold(session, sorted(map(claimed_path, directories)))
-
-
-async def take_up_directories(session: AsyncSession, table_uuid: str, directories: Collection[str]) -> None:
+async def take_up_directories(session: AsyncSession, table_uuid: str, directories: Collection[str], *, table: str, asked: Collection[str]) -> None:
     """Let the table have the data `directories` it has just claimed, if each lock kept on them lies on the table itself.
+
+    For a place whose lock went with its project, see `take_up`.
 
     Raises:
         InvalidInputError: A lock covers one of them and does not lie on the table itself.
+        LocationLockedError: Such a lock went with its project, and the one the table is registered in is not in `asked`.
+        PermissionDeniedError: As `take_up`.
+        ConcurrentModificationError: As `take_up`.
     """
-    paths = sorted(map(claimed_path, directories))
-    its_own = select(LockPlaceRow.definition).where(col(LockPlaceRow.table_uuid) == uuid.UUID(table_uuid), col(LockPlaceRow.state) != "unlocking")
-    another = or_(col(LockPlaceRow.definition).is_(None), col(LockPlaceRow.definition).not_in(its_own))
-    covering = (await session.exec(select(LockPlaceRow.location).where(_covering(paths), another))).first()
-    if covering is not None:
+    async with waiting_at_most(session, what=_THE_PLACES):
+        kept = await _covering(session, sorted(map(claimed_path, directories)), wait=False)
+    on_it = select(LockPlaceRow.definition).where(col(LockPlaceRow.table_uuid) == uuid.UUID(table_uuid), col(LockPlaceRow.state) != "unlocking")
+    if {place.definition for place in kept if place.definition is not None} - set((await session.exec(on_it)).all()):
         raise InvalidInputError("a lock covers the data directory of a table that ended, and does not lie on this table; a lock manager lifts the lock first")
-    await _let_go(session, paths)
+    if any(place.definition is None for place in kept) and (registering := await _registering_project(session, table)) not in asked:
+        raise LocationLockedError([registering])
 
 
-def _covering(paths: Collection[str]) -> ColumnElement[bool]:
-    return or_(*(overlapping(col(LockPlaceRow.location), path) for path in paths))
+async def _registering_project(session: AsyncSession, table: str) -> str:
+    """The project that decides over files whose lock went with its own project: the one they are registered in."""
+    if (registering := await warehouses.project_of(session, warehouse_of(table))) is None:
+        raise PermissionDeniedError("a lock covers the files there, and only a lock manager of the project they are registered in may take them")
+    return registering
 
 
-async def _hold(session: AsyncSession, paths: Collection[str]) -> list[LockPlaceRow]:
-    """The places that cover `paths`, held until the transaction ends."""
-    kept = (await session.exec(select(LockPlaceRow).where(_covering(paths)).order_by(col(LockPlaceRow.id)).with_for_update())).all()
+async def hold(session: AsyncSession, paths: Collection[str]) -> None:
+    """Hold the places that cover `paths`, before the transaction claims any of those or holds the row of a table.
+
+    Raises:
+        ConcurrentModificationError: A lock is being lifted from there, or another transaction held one past the wait.
+    """
+    async with waiting_at_most(session, what=_THE_PLACES):
+        await _covering(session, sorted(map(claimed_path, paths)), wait=True)
+
+
+async def _covering(session: AsyncSession, paths: Collection[str], *, wait: bool) -> list[LockPlaceRow]:
+    """The places that cover `paths`, held. After the claim only without a wait, since their holder may wait for the claim."""
+    covering = or_(*(overlapping(col(LockPlaceRow.location), path) for path in paths))
+    kept = (await session.exec(select(LockPlaceRow).where(covering).order_by(col(LockPlaceRow.id)).with_for_update(nowait=not wait))).all()
     if any(place.state == "unlocking" for place in kept):
         raise ConcurrentModificationError("a lock is being lifted from the files there; retry shortly")
     return list(kept)
 
 
-async def _let_go(session: AsyncSession, paths: Collection[str]) -> None:
+async def hold_those_of(session: AsyncSession, table_uuid: str) -> list[uuid.UUID]:
+    """Hold the places on the files of a table, as `hold_within` does."""
+    found = await (await session.connection()).execute(files_of(table_uuid))
+    return await hold_within(session, [path for path in found.scalars().all() if path is not None])
+
+
+async def hold_on_directories_of(session: AsyncSession, table_uuid: str) -> list[uuid.UUID]:
+    """Hold the places on the data directories of a table and not those at its location, as `hold_within` does."""
+    return await hold_within(session, (await session.exec(_directories_of(table_uuid))).all())
+
+
+async def hold_within(session: AsyncSession, paths: Collection[str]) -> list[uuid.UUID]:
+    """Hold the places at or beneath `paths`, one being lifted among them, and answer their ids, for `forget`."""
+    if not paths:
+        return []
     within = or_(*(or_(col(LockPlaceRow.location) == path, beneath(col(LockPlaceRow.location), path)) for path in paths))
-    await session.exec(delete(LockPlaceRow).where(within))
+    async with waiting_at_most(session, what=_THE_PLACES):
+        return list((await session.exec(select(LockPlaceRow.id).where(within).order_by(col(LockPlaceRow.id)).with_for_update())).all())
 
 
-__all__ = ["LocationLockedError", "hold_directories", "remember", "remember_directories", "take_up", "take_up_directories"]
+async def forget(session: AsyncSession, held: Collection[uuid.UUID]) -> None:
+    """End places on files that are gone, or that a table under the same locks has taken for good."""
+    if held:
+        await session.exec(delete(LockPlaceRow).where(col(LockPlaceRow.id).in_(held)))
+
+
+__all__ = [
+    "LocationLockedError",
+    "files_of",
+    "forget",
+    "hold",
+    "hold_on_directories_of",
+    "hold_those_of",
+    "hold_within",
+    "remember",
+    "remember_directories",
+    "take_up",
+    "take_up_directories",
+]
