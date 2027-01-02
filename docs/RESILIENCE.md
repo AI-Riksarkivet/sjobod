@@ -175,6 +175,17 @@ What the chart sets on the deployment itself.
   lock the server ended cancels its running tick, so two replicas do not work at once. A timer whose claims stop moving
   pages (`LakehouseTimerStopped`).
 
+6. **A store that answers a change of a warehouse's table list too late.** Every create, declare, register, rename and
+   drop of a table or a namespace writes the root's `__manifest` again. When the store takes that write but its answer comes
+   after `LANCE_STORE_REQUEST_TIMEOUT_S` (5 s), or the store is out for longer, the door answers 503, and Lance 15.0.0
+   deletes the data file of a version that stands: no name in that warehouse resolves. The `catalog-owed-steps` timer brings
+   back the version before within 30 seconds of the store answering again, and `CatalogManifestVersionUndone` fires. It
+   repairs only on the store's own word that the file is gone, and only as the next version, so it never undoes a whole
+   version nor another writer's. The reclaim keeps the version before for the whole retention, and keeps everything while
+   the newest does not read. With `catalog.manifestReclaim.retainSeconds` at 0 that protection is gone. A table's own
+   commit does not have this fault: Lance keeps the files of a commit whose outcome it could not learn (measured for
+   insert, merge, update, delete, add columns and `version/create`).
+
 ## Invariants of the lakehouse's own background work
 
 The lakehouse runs no batch pipeline ([ADR 0155](adr/0155-the-medallion-is-tier-governance-in-the-catalog.md)); a

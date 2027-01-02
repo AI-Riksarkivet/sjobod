@@ -78,6 +78,13 @@ measuring on the installed pylance"). Measured examples of the gap:
   planner (`rust/lance-datafusion/src/planner.rs`) still leaves out a cast's length, size and `FORMAT`, and what stands in or
   after a call beside its arguments. At the upgrade take each out in turn: its tests must then show the right answer in place
   of the refusal.
+- **The `dir` namespace deletes the data file of a `__manifest` version that landed.** When the store's answer to the commit
+  is late or lost and the version cannot be read right after, `manifest_commit_landed`
+  (`rust/lance-namespace-impls/src/dir/manifest.rs`) takes it as not landed and `cleanup_staged_manifest_files` deletes its
+  file, so no name of the root resolves (measured 2027-01-02 on pylance 15.0.0, over moto and RustFS: one write answered
+  after the request timeout is enough). v16.0.0-rc.4 does the same; `main` keeps the files of an unknown outcome
+  (`cb9ae0e65`, #13616). `catalog.services.manifest_mend` brings back the version before, and goes with the first release
+  that holds that fix. A table's own commit (`lance-table-runtime/src/commit/publish.rs`) keeps them already.
 - **A JSON path with a range of positions** (`$.items[0 to 1]`) never returns over a list too short for it (measured
   2026-12-28; fixed in v17.0.0-beta.6), so `catalog.core.expression_bounds` refuses every range.
 - **Searches of an index that pylance 15.0.0 answers wrong and the catalog lets through** (measured 2026-12-28).

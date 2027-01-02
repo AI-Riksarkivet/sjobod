@@ -712,7 +712,7 @@
               "minimum": 1
             },
             "retainSeconds": {
-              "description": "Seconds a `__manifest` version is kept (LANCE_MANIFEST_RETAIN_SECONDS); a dropped name stays readable in the history this long.",
+              "description": "Seconds a `__manifest` version is kept once a later one replaced it (LANCE_MANIFEST_RETAIN_SECONDS); a dropped name stays readable in the history this long.",
               "type": "integer",
               "minimum": 0
             }

@@ -17,7 +17,7 @@ writer on it would commit into a version slot the cleanup emptied.
 ## Decision
 
 1. **The catalog reclaims the history.** It is the table's only writer, so a timer in the catalog runs Lance's own
-   `cleanup_old_versions(older_than=manifest_retain_seconds)` on its root and on every registered warehouse's, deactivated ones
+   `cleanup_old_versions`, of the versions replaced longer than `manifest_retain_seconds` ago, on its root and on every registered warehouse's, deactivated ones
    included. Maintenance does not, because the condition below lives in the catalog's connections, and one setting holds both
    halves.
 2. **No connection is served past a quarter of the retention.** The catalog builds it again at the index's latest version. A

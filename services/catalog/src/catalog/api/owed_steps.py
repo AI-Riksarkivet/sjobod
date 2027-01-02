@@ -9,7 +9,8 @@ request acts on the object. Past `LEASE`, this tick settles it on what the store
 - A release is withdrawn. The grants it revoked stay revoked, and the next release revokes the rest.
 
 The tick also settles owed changes of a table's name (`catalog.api.name_steps`) and of a project's locks
-(`catalog.api.lock_steps`), and withdraws the lapsed claims of warehouse creates and of the drift repair.
+(`catalog.api.lock_steps`), and withdraws the lapsed claims of warehouse creates and of the drift repair. Before them it
+repairs a root's index that names a deleted file (`catalog.api.manifest_mend`).
 """
 
 import logging
@@ -33,7 +34,7 @@ from lance_namespace import (
 from opentelemetry import metrics
 from pydantic import BaseModel
 
-from catalog.api import lock_steps, name_steps
+from catalog.api import lock_steps, manifest_mend, name_steps
 from catalog.api.announcing import get_announcer
 from catalog.api.authz import object_grants, objects
 from catalog.api.dependencies import Resolver, app_wire, get_fga_client, namespace_for_table
@@ -94,6 +95,8 @@ async def tick(ctx: Tick) -> OwedStepsTick:
     # First, because a failing read below ends the tick, and a lapsed claim keeps its project undeletable meanwhile.
     claims = await _withdraw_lapsed_claims(database)
     judgements = await _withdraw_lapsed_judgements(database)
+    # Before the steps that read a root's names, since none of them can be settled while its index does not read.
+    await manifest_mend.mend_roots(ctx, database)
     at_locks = await _take_the_steps_of_locks(ctx)
     async with database.reading() as session:
         left = await trashing.left_owed(session, older_than=LEASE, limit=BATCH_LIMIT)

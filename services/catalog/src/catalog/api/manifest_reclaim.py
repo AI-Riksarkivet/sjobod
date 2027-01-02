@@ -9,6 +9,7 @@ from datetime import timedelta
 from functools import partial
 
 from fastapi.concurrency import run_in_threadpool
+from lance_namespace import InternalError
 from opentelemetry import metrics
 from pydantic import BaseModel, Field
 
@@ -44,15 +45,15 @@ class ManifestReclaimTick(BaseModel):
 
 
 async def tick(ctx: Tick) -> ManifestReclaimTick:
-    """Remove the versions older than `manifest_retain_seconds` from each root; one that fails is left to the next tick."""
+    """Remove the versions replaced longer than `manifest_retain_seconds` ago from each root; one that fails is left to the next tick."""
     settings = ctx.settings
-    older_than = timedelta(seconds=settings.manifest_retain_seconds)
+    retention = timedelta(seconds=settings.manifest_retain_seconds)
     done_this_tick = ManifestReclaimTick()
     for root in await manifest_reclaim.roots(await get_database(ctx.request), settings):
         try:
-            done = await run_in_threadpool(partial(manifest_reclaim.reclaim, root, settings.storage_options(), older_than=older_than))
-        # pylance 13 raises every Lance error as one of these three.
-        except OSError, ValueError, RuntimeError:
+            done = await run_in_threadpool(partial(manifest_reclaim.reclaim, root, settings.storage_options(), retention=retention, now=ctx.clock()))
+        # pylance 15 raises every Lance error as one of the last three.
+        except InternalError, OSError, ValueError, RuntimeError:
             log.warning("manifest_reclaim_failed", extra={"root": root}, exc_info=True)
             _failed.add(1)
             done_this_tick.failed += 1

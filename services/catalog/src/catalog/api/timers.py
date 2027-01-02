@@ -18,6 +18,7 @@ from catalog.api import (
     events_relay,
     idempotency_expiry,
     lock_repair,
+    manifest_mend,
     manifest_reclaim,
     name_steps,
     owed_steps,
@@ -82,6 +83,7 @@ def start_timers(app: FastAPI, settings: Settings, loops: Supervisor) -> None:
     events_relay.create_series()
     commit_reconcile.create_series()
     erasure_release.create_series()
+    manifest_mend.create_series()
     manifest_reclaim.create_series()
     declaration_converge.create_series()
     name_steps.create_series()

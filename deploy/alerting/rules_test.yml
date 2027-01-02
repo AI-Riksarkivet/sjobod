@@ -1338,6 +1338,25 @@ tests:
         alertname: CatalogListingLoadReachedInteractiveFrequency
         exp_alerts: []
 
+  # One undone version fires at once, and not before it.
+  - interval: 1m
+    input_series:
+      - series: 'catalog_manifest_mend_undone_total'
+        values: "0x9 1x40"
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: CatalogManifestVersionUndone
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: CatalogManifestVersionUndone
+        exp_alerts:
+          - exp_labels:
+              severity: "warning"
+              service: "catalog"
+            exp_annotations:
+              summary: "The catalog repaired a warehouse's table list"
+              description: "The newest version of a root's `__manifest` named a data file that no longer exists, so no table of that warehouse opened, and the catalog brought back the version before. It follows a store that answered a commit late or not at all, and the request that made the undone version was answered 503. Read the catalog's `manifest_version_undone` logs for the root and both versions, then the store's latency. Runbook: docs/runbooks/RUNBOOK-oncall.md#a-warehouses-table-list-was-repaired"
+
   # The manifest reclaim fails on every tick, one in ten minutes: fires after twenty minutes.
   - interval: 1m
     input_series:

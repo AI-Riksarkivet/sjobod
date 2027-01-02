@@ -45,6 +45,7 @@ user's report.
 | `MaintenanceArrivalRefusingEvents` or `CatalogControlLaneRefusingEvents` firing, `<service>_signature_refused` WARN logs | [A bus door refusing events](#a-bus-door-refusing-events) |
 | `CatalogCommitsReannounced`, `CatalogCommitsUnauthored` or `CatalogCommitReconcileBlocked` firing | [Committed versions re-announced](#committed-versions-re-announced) |
 | `CatalogCommitFeedUnreadable` firing, `commit_feed_unreadable` WARN logs, followers of `/management/v1/commit-events` answered 503 | [The commit feed cannot be read](#the-commit-feed-cannot-be-read) |
+| `CatalogManifestVersionUndone` firing, `manifest_version_undone` ERROR or `manifest_mend_failed` WARN logs; every table of one warehouse answers 500 | [A warehouse's table list was repaired](#a-warehouses-table-list-was-repaired) |
 | `CatalogManifestReclaimFailing` firing, `manifest_reclaim_failed` WARN logs | [A root's namespace index is not reclaimed](#a-roots-namespace-index-is-not-reclaimed) |
 | `CatalogNameStepUnsettled` firing, `name_step_not_settled` ERROR logs | [A table's owed name step is not settled](#a-tables-owed-name-step-is-not-settled) |
 | `CatalogDeclarationNotConverging` firing, `declaration_converge_failed` WARN or `declaration_unreadable` ERROR logs | [The estate is not what git declares](#the-estate-is-not-what-git-declares) |
@@ -531,19 +532,42 @@ declares locks only where the lakehouse's chart sets `operator.declaresLocks`; w
 the data to whoever holds a grant. If nothing is missing and the project still waits, a step is owed: read
 [A change of a lock is not finished](#a-change-of-a-lock-is-not-finished). If the project is being deleted, finish that.
 
+## A warehouse's table list was repaired
+
+**Symptom.** `CatalogManifestVersionUndone` (warning) fires, and the catalog's `manifest_version_undone` ERROR log names
+the root, the version undone and the version brought back. For at most half a minute before it, every door of that
+warehouse that resolves a name answered 500.
+
+**Cause.** The store answered a write of the root's `__manifest` later than `LANCE_STORE_REQUEST_TIMEOUT_S` (5 s), or not
+at all, and could not be read right after. Lance then took the write as failed and deleted the data file it had uploaded,
+although the version landed. The `catalog-owed-steps` timer finds such a version every 30 seconds and writes the version
+before it again as the newest. The change of the undone version is gone; its request was answered 503.
+
+**Diagnose.** Read the store's latency and errors at the time of the log line. `manifest_mend_failed` WARN logs instead say
+why a root is not repaired yet: a store that does not answer (the next tick tries again), another writer that committed
+first (nothing is left to do), or two versions that both name a missing file.
+
+**Act.** After a repair, nothing in the catalog; a client sends its refused request again. Where both versions name a
+missing file, no timer repairs the list: bring the files named by the `manifest_reclaim_failed` log back under
+`<root>/__manifest/data/` from the bucket's own versioning or its backup, and the next tick goes on. The tables' data is
+whole in either case. Delete nothing under `<root>/__manifest/` meanwhile; the reclaim leaves that root alone while its
+list does not read.
+
 ## A root's namespace index is not reclaimed
 
 **Symptom.** `CatalogManifestReclaimFailing` (warning) fires, and the catalog's `manifest_reclaim_failed` WARN logs
 carry the root and the error, on consecutive ticks.
 
 **Cause.** Every namespace operation writes a root's `__manifest` again as a new version, and only the catalog's
-`catalog-manifest-reclaim` tick removes the versions older than `catalog.manifestReclaim.retainSeconds` (ADR 0185).
+`catalog-manifest-reclaim` tick removes the versions replaced longer than `catalog.manifestReclaim.retainSeconds` ago (ADR
+0185).
 While it fails on a root, that root's index keeps every version again, so a describe or a listing there slows as the
 history grows, and a namespace or table dropped there stays readable in the history.
 
 **Diagnose.** The error says which: a store that does not answer, or refuses the catalog's identity a delete under
 `<root>/__manifest/` (its canned policy grants `s3:DeleteObject` on every bucket; a platform store may not), a bucket
-that no longer exists under a warehouse record, or Lance refusing the index. The tick reports every root it reclaimed
+that no longer exists under a warehouse record, Lance refusing the index, or a newest version that names missing data files
+([A warehouse's table list was repaired](#a-warehouses-table-list-was-repaired)). The tick reports every root it reclaimed
 beside it (`manifest_reclaimed`, with `versions_kept`), so the failing root is the one missing there.
 
 **Act.** Restore the store or the grant; the next tick reclaims everything past the retention in one pass. Never run

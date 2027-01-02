@@ -6,9 +6,11 @@ held `__manifest` by probing only the version after it, so it would never see pa
 
 import importlib.util
 from collections.abc import Callable, Iterator, Sequence
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from secrets import token_hex
 from typing import TYPE_CHECKING, cast
+from unittest.mock import create_autospec
 
 import boto3
 import lance
@@ -17,10 +19,15 @@ from fastapi.testclient import TestClient
 from lance_namespace import CreateNamespaceRequest, DropNamespaceRequest, LanceNamespace, connect
 from pydantic import BaseModel, ConfigDict
 
+from lakehouse.lancekit.versions import committed_at
 from lakehouse.records.warehouse_records import WarehouseRecord
+from lakehouse.storage import stored_objects
+from lakehouse.storage.errors import StorageError
+from lakehouse.storage.options import StorageOptions
 from tests import seeding, served_warehouses
 from tests.app_state import app_of
 from tests.postgres_server import PostgresDatabase
+from tests.store_answers import answered
 
 
 if TYPE_CHECKING:
@@ -69,14 +76,14 @@ def _tenant(catalog: Catalog) -> LanceNamespace:
     return served_warehouses.catalog_of(get_settings(), catalog.warehouse)
 
 
-def _reclaim(catalog: Catalog) -> ManifestReclaimTick:
-    """Run one reclaim tick on the catalog's own event loop."""
+def _reclaim(catalog: Catalog, *, now: datetime | None = None) -> ManifestReclaimTick:
+    """Run one reclaim tick on the catalog's own event loop, judging ages at `now` if given."""
     from catalog.api import manifest_reclaim
     from catalog.api.ticks import Tick
     from catalog.core.config import get_settings
 
     assert catalog.client.portal is not None, "the reclaim ticks inside the app's lifespan"
-    return catalog.client.portal.call(manifest_reclaim.tick, Tick(app_of(catalog.client), get_settings()))
+    return catalog.client.portal.call(manifest_reclaim.tick, Tick(app_of(catalog.client), get_settings(), clock=lambda: now or datetime.now(UTC)))
 
 
 @pytest.fixture
@@ -168,6 +175,97 @@ def test_a_root_the_reclaim_cannot_read_is_counted_and_leaves_the_others(failed_
 
     expected = ([0], 1, [catalog.estate, catalog.warehouse.root_uri], [1])
     assert (at_start, tick.failed, [done.root for done in tick.reclaimed], failed_roots()) == expected
+
+
+def _with_a_lost_file(catalog: Catalog, moto_url: str) -> str:
+    """The tenant's root with namespace `kept`, whose index's newest version, the one that adds `lost`, names a deleted file."""
+    for name in ("kept", "lost"):
+        assert catalog.client.post(f"/v1/namespace/tenant${name}/create", json={}).status_code == 200
+    root = catalog.warehouse.root_uri
+    (written,) = [file.path for fragment in _index(root).get_fragments() for file in fragment.data_files()]
+    store = boto3.client("s3", endpoint_url=moto_url, aws_access_key_id="test", aws_secret_access_key="test", region_name="us-east-1")
+    store.delete_object(Bucket=catalog.warehouse.bucket, Key=f"__manifest/data/{written}")
+    return root
+
+
+def test_an_index_whose_newest_version_lost_its_file_is_brought_back_to_the_version_before(
+    catalog: Catalog, moto_url: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A commit whose answer was lost leaves such a version, and the owed-steps tick undoes it; a whole index is left as it is."""
+    from catalog.api import owed_steps
+    from catalog.api.ticks import Tick
+    from catalog.core.config import get_settings
+
+    root = _with_a_lost_file(catalog, moto_url)
+    newest, estate = _index(root).version, _versions(catalog.estate)
+    assert catalog.client.portal is not None, "the timer ticks inside the app's lifespan"
+
+    catalog.client.portal.call(owed_steps.tick, Tick(app_of(catalog.client), get_settings()))
+
+    said = [vars(line) for line in caplog.records if line.getMessage() == "manifest_version_undone"]
+    assert [(line["root"], line["undone"], line["restored"]) for line in said] == [(root, newest, newest - 1)]
+    listed = catalog.client.get("/v1/namespace/tenant/list")
+    assert (listed.status_code, listed.json()["namespaces"]) == (200, ["kept"])
+    assert _versions(catalog.estate) == estate
+
+
+def test_a_repair_another_writer_outran_undoes_nothing(catalog: Catalog, moto_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Another replica repairs the index, and a namespace is created on it, after this repair read the index."""
+    from catalog.core.config import get_settings
+    from catalog.services import manifest_mend
+
+    root, so = _with_a_lost_file(catalog, moto_url), get_settings().storage_options()
+    missing_files = manifest_mend.missing_files
+
+    def outrun(*read: str | lance.LanceDataset | StorageOptions) -> list[str]:
+        monkeypatch.setattr(manifest_mend, "missing_files", missing_files)
+        assert manifest_mend.mend(root, so) is not None
+        _tenant(catalog).create_namespace(CreateNamespaceRequest(id=["tenant", "rival"]))
+        return ["lost.lance"]
+
+    monkeypatch.setattr(manifest_mend, "missing_files", outrun)
+    with pytest.raises(OSError, match="Commit conflict"):
+        manifest_mend.mend(root, so)
+
+    assert "tenant$rival" in _object_ids(root, _index(root).version)
+
+
+def test_an_index_is_not_repaired_while_the_store_does_not_answer(catalog: Catalog, moto_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    from catalog.core.config import get_settings
+    from catalog.services import manifest_mend
+
+    root = _with_a_lost_file(catalog, moto_url)
+    before = _versions(root)
+    store = create_autospec(boto3.client("s3", region_name="us-east-1"), instance=True)
+    store.head_object.side_effect = answered(503, "SlowDown", operation="HeadObject")
+    monkeypatch.setattr(stored_objects, "object_client", lambda _options: store)
+
+    with pytest.raises(StorageError):
+        manifest_mend.mend(root, get_settings().storage_options())
+
+    assert _versions(root) == before
+
+
+def test_the_reclaim_leaves_an_index_it_cannot_read_every_version(catalog: Catalog, moto_url: str) -> None:
+    """The version before the newest is the only whole copy of the list, whatever its age."""
+    root = _with_a_lost_file(catalog, moto_url)
+    before = _versions(root)
+
+    tick = _reclaim(catalog)
+
+    assert (tick.failed, _versions(root)) == (1, before)
+
+
+def test_the_reclaim_keeps_a_version_that_was_replaced_within_the_retention(catalog: Catalog) -> None:
+    """The newest version may still lose its file, and the one before it may be older than the retention by then."""
+    tenant, root = _tenant(catalog), catalog.warehouse.root_uri
+    for name in ("one", "two"):
+        tenant.create_namespace(CreateNamespaceRequest(id=["tenant", name]))
+    *_, before, newest = _index(root).versions()
+
+    _reclaim(catalog, now=committed_at(newest) - timedelta(microseconds=1))
+
+    assert _versions(root) == [before["version"], newest["version"]]
 
 
 class _Clock:

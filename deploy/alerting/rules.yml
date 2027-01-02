@@ -225,6 +225,21 @@ groups:
             `commit_feed_unreadable` logs for the error, then the bus.
             Runbook: docs/runbooks/RUNBOOK-oncall.md#the-commit-feed-cannot-be-read
 
+      # No `for:`: one undone version is a store that answers too slowly, and the repair leaves nothing else to see.
+      - alert: CatalogManifestVersionUndone
+        expr: sum(increase(catalog_manifest_mend_undone_total[15m])) > 0
+        labels:
+          severity: warning
+          service: catalog
+        annotations:
+          summary: "The catalog repaired a warehouse's table list"
+          description: >-
+            The newest version of a root's `__manifest` named a data file that no longer exists, so no table of that
+            warehouse opened, and the catalog brought back the version before. It follows a store that answered a commit
+            late or not at all, and the request that made the undone version was answered 503. Read the catalog's
+            `manifest_version_undone` logs for the root and both versions, then the store's latency. Runbook:
+            docs/runbooks/RUNBOOK-oncall.md#a-warehouses-table-list-was-repaired
+
       # The tick runs every ten minutes. The 20m `for:` outlasts the 15m window, so one failed tick does not page.
       - alert: CatalogManifestReclaimFailing
         expr: sum(increase(catalog_manifest_reclaim_failed_total[15m])) > 0

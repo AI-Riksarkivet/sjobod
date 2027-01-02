@@ -195,9 +195,10 @@ the table's row alone, in every bucket. An outage or a refusal still raises.
 
 `__manifest` is the catalog's to reclaim, and its connections are why (ADR 0185). Every namespace operation rewrites a
 root's index whole as a new version, and the backend's rewrite skips `lance.auto_cleanup.*`, so nothing but the
-`catalog-manifest-reclaim` timer (`catalog.api.manifest_reclaim`) bounds it: Lance's own
-`cleanup_old_versions(older_than=catalog.manifestReclaim.retainSeconds)` on the catalog's root and every registered
-warehouse's. A root it keeps failing on pages (`CatalogManifestReclaimFailing`, counted on
+`catalog-manifest-reclaim` timer (`catalog.api.manifest_reclaim`) bounds it: Lance's own `cleanup_old_versions`, on the
+catalog's root and every registered warehouse's, of the versions replaced longer than
+`catalog.manifestReclaim.retainSeconds` ago. Never by a version's own age, and never while the newest names a missing file:
+the version before is then the only whole list. A root it keeps failing on pages (`CatalogManifestReclaimFailing`, counted on
 `catalog.manifest_reclaim.failed`, whose log line names the root). Maintenance never touches it: a pass runs on a
 table a row holds, and `discovery` skips `__` directories.
 
@@ -206,6 +207,18 @@ A `dir` connection reloads by probing only the version after the one it holds (l
 `InternalError` for good (measured); that is why `NamespaceConnections` builds a connection again once it is a quarter
 of the retention old. Never run a cleanup on an index with a shorter `older_than` than the chart's retention, and
 never by hand on a live root.
+
+## A `__manifest` version that names a deleted file
+
+When the store's answer to a `__manifest` commit is late or lost, the `dir` backend may delete the data file of a version
+that landed, and no name of the root resolves (`lance_docs/PROVENANCE.md`). The `catalog-owed-steps` tick looks for it at
+every root first (`catalog.api.manifest_mend`, `catalog.services.manifest_mend.mend`): where the store answers 404 for a file
+the newest version names, it commits the rows of the version before as exactly the next version. A store that does not
+answer, or a writer that commits first, leaves the index as it is. Not `restore()`, which lands after whatever a rival
+committed and so undoes it. Counted on `catalog.manifest_mend.undone` (`CatalogManifestVersionUndone`). Pinned by
+`services/catalog/tests/test_each_roots_namespace_index_keeps_a_bounded_history.py`.
+
+## The `dir` backend's settings
 
 The catalog sets `dir_listing_enabled=false`, so a table is a row of its root's `__manifest` and nothing else: left
 on, the backend also reads every `<name>.lance` directory at a root as a table of the root namespace (measured on

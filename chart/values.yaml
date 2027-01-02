@@ -312,7 +312,7 @@ catalog:
   manifestReclaim:
     # -- Seconds between two ticks of the timer that removes old `__manifest` versions (LANCE_MANIFEST_RECLAIM_PERIOD_SECONDS).
     periodSeconds: 600 # @schema type: integer; minimum: 1
-    # -- Seconds a `__manifest` version is kept (LANCE_MANIFEST_RETAIN_SECONDS); a dropped name stays readable in the history this long.
+    # -- Seconds a `__manifest` version is kept once a later one replaced it (LANCE_MANIFEST_RETAIN_SECONDS); a dropped name stays readable in the history this long.
     retainSeconds: 3600 # @schema type: integer; minimum: 0
 
 pubsub:
