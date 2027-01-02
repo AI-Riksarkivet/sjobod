@@ -115,10 +115,11 @@ tables somebody was let in to read.
 - **A copy you write** is a table of its own, and the lock does not follow the rows into it. So a write that says which tables it
   read must go to a table under the same locks. Otherwise it is refused, unless a manager of those locks sends it.
 - **A shallow clone**, a table that reads the files of another, stays under the locks of that other table, also those placed
-  later. The clone's own list of locks shows them as coming from what it reads. If you may not see the labels of the lock's
-  project, the list says only that such a lock holds, without its name.
+  later. The clone's own list of locks shows them as coming from what it reads.
 - **A table that ends.** If a locked table ends, its clones and the files it leaves stay locked until a lock manager lifts
   the lock there.
+- **A lock of another project** can hold for a table of yours in these ways. If you may not see the labels of that project, the
+  table's list of locks says only that such a lock holds, without its name.
 - **A table that is dropped and restored** has its locks back.
 - **A locked namespace that is dropped and made again** is locked from the start.
 

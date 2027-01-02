@@ -6,7 +6,7 @@ caller itself.
 """
 
 import logging
-from collections.abc import Collection, Sequence
+from collections.abc import Sequence
 from typing import Annotated, Final, Literal
 from uuid import UUID
 
@@ -27,6 +27,7 @@ from catalog.schemas import (
     LabelDefinitionRequest,
     LabelledObjectsResponse,
     LabelScope,
+    LockLies,
     LockOnObject,
     ObjectLabelsResponse,
     RemoveLabelRequest,
@@ -84,21 +85,23 @@ def _is_clone(table: ResolvedTable) -> bool:
     return table.reads_another or table.require_row().owed_step == "register"
 
 
-async def _locks_read(context: AuthzContext, read: Collection[tuple[NamedLock, PlaceState]]) -> list[LockOnObject]:
-    """What the caller is told of the locks that reach a clone through what it reads.
+async def _locks_told(context: AuthzContext, holding: Sequence[tuple[NamedLock, LockLies, PlaceState]], *, project: str) -> list[LockOnObject]:
+    """What the caller is told of the locks that hold for an object of `project`.
 
-    The source may lie in a project the caller knows nothing of. So a lock whose project's labels the caller may not see is told
-    without its name, and several such as one, since their number would tell of that project too.
+    A lock follows files into a project whose people may know nothing of the lock's own. So another project's lock is named only
+    to who may see the labels there. The others are told as one for each `lies`, since their number would tell of it too.
     """
-    projects = {lock.project for lock, _ in read}
+    others = {lock.project for lock, _, _ in holding} - {project}
     authz = decisions.authorization(context)
-    shown = projects if authz is None else await decisions.shown_labels_of(authz, projects, root=context.settings.fga_root_object)
-    told = [
-        LockOnObject(name=lock.name, project=lock.project, uuid=str(lock.definition), lies="source", state=state)
-        for lock, state in sorted(read, key=lambda one: (one[0].name, one[0].project, one[1]))
-        if lock.project in shown
+    shown = others if authz is None else await decisions.shown_labels_of(authz, others, root=context.settings.fga_root_object)
+    hidden = others - shown
+    named = [
+        LockOnObject(name=lock.name, project=lock.project, uuid=str(lock.definition), lies=lies, state=state)
+        for lock, lies, state in holding
+        if lock.project not in hidden
     ]
-    return told if projects <= shown else [*told, LockOnObject(lies="source")]
+    unnamed = dict.fromkeys(lies for lock, lies, _ in holding if lock.project in hidden)
+    return named + [LockOnObject(lies=lies) for lies in unnamed]
 
 
 async def _describe(
@@ -112,22 +115,21 @@ async def _describe(
         defined = await object_labels.definitions(session, project)
         lying = await locks.lying_on(session, segments, table_uuid=UUID(uuid) if kind == "table" else None)
         read = await input_locks.on_sources(session, UUID(uuid), name=canonical) if is_clone else set()
+    holding: list[tuple[NamedLock, LockLies, PlaceState]] = [
+        (
+            NamedLock(definition=one.row.of.definition, name=one.lock, project=one.row.of.project),
+            "own" if kind == one.kind and one.place == canonical else "above",
+            one.row.state,
+        )
+        for one in lying
+    ]
+    holding += [(lock, "source", state) for lock, state in sorted(read, key=lambda one: (one[0].name, one[0].project, one[1]))]
     return carried.answer(
         kind,
         id=canonical,
         uuid=uuid,
         available=[d for d in defined if kind in d.scope and not d.locked],
-        locks=[
-            LockOnObject(
-                name=one.lock,
-                project=one.row.of.project,
-                uuid=str(one.row.of.definition),
-                lies="own" if kind == one.kind and one.place == canonical else "above",
-                state=one.row.state,
-            )
-            for one in lying
-        ]
-        + await _locks_read(context, read),
+        locks=await _locks_told(context, holding, project=project),
     )
 
 

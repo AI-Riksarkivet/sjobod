@@ -894,6 +894,7 @@ class ProtectionResponse(BaseModel):
 
 type LabelKind = Literal["marker", "free_text", "enumerated"]
 type LabelScope = Literal["namespace", "table"]
+type LockLies = Literal["own", "above", "source"]
 
 
 class LabelDefinition(BaseModel):
@@ -970,14 +971,15 @@ class LockOnObject(BaseModel):
     """A lock that holds for an object. `project` is the lock's, which may not be the object's.
 
     `lies` is `own` on the object itself, `above` on a namespace above it, and `source` where the object is a shallow clone and
-    the lock reaches it through a table whose files it reads, at any distance. One with `source` is named to who may see the
-    labels of the lock's project. To anybody else a single entry with `lies` alone stands for all the others.
+    the lock reaches it through a table whose files it reads, at any distance. A lock of another project than the object's
+    is named to who may see the labels of that project. To anybody else one entry with `lies` alone stands for all of those with
+    the same `lies`.
     """
 
     name: str | None = None
     project: str | None = None
     uuid: str | None = None
-    lies: Literal["own", "above", "source"]
+    lies: LockLies
     state: Literal["locking", "locked", "unlocking"] | None = None
 
 

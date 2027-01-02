@@ -2019,6 +2019,34 @@ def test_a_lock_on_what_a_clone_reads_is_named_only_to_who_sees_the_labels_of_it
     assert [told for told in ("pii", "acme", "raw", "orders", named[0]["uuid"], source) if told in unnamed.text] == []
 
 
+def test_a_lock_handed_on_from_another_project_is_named_only_to_who_sees_the_labels_there(lab: _Lab, catalog_database: PostgresDatabase) -> None:
+    _raw_orders_cloned(lab, OTHER, {"kind": "table", "id": f"{RAW}$orders"})
+    lab.catalog.ok(f"{LOCKS}/labels/define", "maud", json={"name": "vip", "scope": ["table", "namespace"], "kind": "marker", "locked": True})
+    assert lab.send("maud", "PUT", f"{LOCKS}/locks/vip/places", {"kind": "table", "id": f"{RAW}$orders"}).status_code == 200
+    of_other = "/management/v1/projects/other"
+    assert lab.send("root", "PUT", f"{of_other}/lock-managers", {"principal": "dex~olga"}).status_code == 200
+    for person in ("maud", "olga"):
+        lab.catalog.ok(f"/management/v1/namespace/{OTHER}/access/grant", "root", json={"user": f"dex~{person}", "relation": "reader"})
+    lab.catalog.ok(f"{of_other}/labels/define", "olga", json={"name": "hr", "scope": ["table", "namespace"], "kind": "marker", "locked": True})
+    assert lab.send("olga", "PUT", f"{of_other}/locks/hr/places", {"kind": "table", "id": lab.path("one")}).status_code == 200
+    source = lab.catalog.uuid("table", f"{RAW}$orders", "root")
+    assert _ENDS["deregistered"](lab, catalog_database)().status_code == 200
+    lab.age_places(catalog_database)
+    lab.finish_what_was_stopped(catalog_database)
+
+    def _shown(answer: Any) -> list[tuple[str | None, str | None, str]]:  # noqa: ANN401 — an httpx Response
+        return [(lock.get("name"), lock.get("project"), lock["lies"]) for lock in answer.json()["locks"]]
+
+    for clone, lies in (("one", "own"), ("two", "source")):
+        managed = _described(lab, clone, "maud")
+        assert _shown(managed) == [("hr", "other", lies), ("pii", "acme", lies), ("vip", "acme", lies)]
+        uuids = [lock["uuid"] for lock in managed.json()["locks"][1:]]
+        hidden = _described(lab, clone, "olga")
+        assert _shown(hidden) == [("hr", "other", lies), (None, None, lies)], "one entry for both"
+        assert hidden.json()["locks"][1] == {"lies": lies}
+        assert [told for told in ("pii", "vip", "acme", "raw", "orders", *uuids, source) if told in hidden.text] == []
+
+
 def test_only_a_clone_pays_for_the_locks_of_what_it_reads(lab: _Lab) -> None:
     _raw_orders_cloned(lab, LAB, {"kind": "table", "id": f"{RAW}$orders"})
     lab.create("plain")

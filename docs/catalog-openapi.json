@@ -10166,6 +10166,14 @@
         "title": "LockHolderRequest",
         "type": "object"
       },
+      "LockLies": {
+        "enum": [
+          "own",
+          "above",
+          "source"
+        ],
+        "type": "string"
+      },
       "LockLiftRequest": {
         "additionalProperties": false,
         "description": "A place to lift the lock from, as the lock shows it.",
@@ -10236,16 +10244,10 @@
         "type": "object"
       },
       "LockOnObject": {
-        "description": "A lock that holds for an object. `project` is the lock's, which may not be the object's.\n\n`lies` is `own` on the object itself, `above` on a namespace above it, and `source` where the object is a shallow clone and\nthe lock reaches it through a table whose files it reads, at any distance. One with `source` is named to who may see the\nlabels of the lock's project. To anybody else a single entry with `lies` alone stands for all the others.",
+        "description": "A lock that holds for an object. `project` is the lock's, which may not be the object's.\n\n`lies` is `own` on the object itself, `above` on a namespace above it, and `source` where the object is a shallow clone and\nthe lock reaches it through a table whose files it reads, at any distance. A lock of another project than the object's\nis named to who may see the labels of that project. To anybody else one entry with `lies` alone stands for all of those with\nthe same `lies`.",
         "properties": {
           "lies": {
-            "enum": [
-              "own",
-              "above",
-              "source"
-            ],
-            "title": "Lies",
-            "type": "string"
+            "$ref": "#/components/schemas/LockLies"
           },
           "name": {
             "anyOf": [

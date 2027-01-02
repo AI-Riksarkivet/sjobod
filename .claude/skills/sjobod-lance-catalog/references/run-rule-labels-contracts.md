@@ -205,8 +205,8 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
   finds a `source` edge on any other table (`source_edges.on_no_clone`, one snapshot for all of them), within the hour that
   maintenance's audit asks it. A registration and `locks.place` refuse (409, code 14) a chain of more than 8 clones or a ring;
   `clone_chain_too_long_for_locks` is a warning only where a project of the chain has a lock. `labels/describe` tells of these
-  locks with `lies` `source` (`input_locks.on_sources`), and names one only to a caller who may see the labels of its project
-  (`decisions.shown_labels_of`). Pinned by
+  locks with `lies` `source` (`input_locks.on_sources`). Whatever `lies` says, it names a lock of another project than the
+  object's only to a caller who may see the labels there (`decisions.shown_labels_of`). Pinned by
   `services/catalog/tests/test_a_clone_follows_the_locks_of_what_it_reads.py`.
 - **The locks of a table that ends go to its clones** (`catalog.services.ended_sources`). `hand_on` writes a `locking` place on each
   clone that reads the table directly, for every lock on it or above it that is not being lifted. `end_table_row`, the

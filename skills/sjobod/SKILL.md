@@ -263,8 +263,8 @@ see is the table's name, columns, size and history.
 
 - **See whether one lies there**: `POST /management/v1/table/{id}/labels/describe`, without a body. `locks` in the answer names each
   lock on the table or above it, and its `project`. A permit does not open this request: ask the person to look. An entry whose
-  `lies` is `source` reaches a shallow clone through a table it reads. Without a `name`, it lies in a project whose labels you
-  may not see: say that a lock holds, and do not guess which.
+  `lies` is `source` reaches a shallow clone through a table it reads. An entry without a `name` is a lock of a project whose
+  labels you may not see: say that a lock holds, and do not guess which.
 - **Nobody gets past a lock by asking again**, by another door, through a copy or with a storage credential. Stop, and tell the
   person which table and which lock.
 - **Only a lock manager of that project can let somebody in.** The table's owner and the project's administrator cannot. Under

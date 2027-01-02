@@ -9897,6 +9897,8 @@ export interface components {
              */
             role: "cleared" | "upkeep";
         };
+        /** @enum {string} */
+        LockLies: "own" | "above" | "source";
         /**
          * LockLiftRequest
          * @description A place to lift the lock from, as the lock shows it.
@@ -9934,15 +9936,12 @@ export interface components {
          * @description A lock that holds for an object. `project` is the lock's, which may not be the object's.
          *
          *     `lies` is `own` on the object itself, `above` on a namespace above it, and `source` where the object is a shallow clone and
-         *     the lock reaches it through a table whose files it reads, at any distance. One with `source` is named to who may see the
-         *     labels of the lock's project. To anybody else a single entry with `lies` alone stands for all the others.
+         *     the lock reaches it through a table whose files it reads, at any distance. A lock of another project than the object's
+         *     is named to who may see the labels of that project. To anybody else one entry with `lies` alone stands for all of those with
+         *     the same `lies`.
          */
         LockOnObject: {
-            /**
-             * Lies
-             * @enum {string}
-             */
-            lies: "own" | "above" | "source";
+            lies: components["schemas"]["LockLies"];
             /** Name */
             name?: string | null;
             /** Project */
