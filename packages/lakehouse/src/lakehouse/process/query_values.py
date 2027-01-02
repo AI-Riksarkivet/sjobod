@@ -17,8 +17,29 @@ _LANCE_SOURCE_LINE: Final = re.compile(r"\.rs:\d+")
 #: The same line in an error written out as its Rust structure, and one text in such a structure, its own quotes escaped.
 _LANCE_STRUCTURE_LINE: Final = re.compile(r'\.rs\\*", line: \d+')
 _STRUCTURE_TEXT: Final = re.compile(r'"(?:[^"\\]|\\.)*"', re.DOTALL)
-#: A number, a date or a time, but not the digits of a name such as `int64`.
-_BARE_NUMBER: Final = re.compile(r"(?<!\w)\d(?:[\w.:+-]*\w)?")
+_UUID: Final = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+#: The address of a file that Lance named itself, as pylance 15.0.0 names them. A file named by its writer is not told from
+#: a path that a row holds.
+_TABLE_FILE: Final = (
+    r"(?:[a-z][a-z0-9]*://)?/?(?:[^\s,'\"<>()@/]+/)+(?:"
+    r"[01]{24}[0-9a-f]{26}(?:\.lance|/[01]{32}\.blob)"
+    r"|_deletions/\d+-\d+-\d+\.(?:arrow|bin)"
+    rf"|_indices/{_UUID}/\w+\.(?:lance|idx)"
+    rf"|_transactions/\d+-{_UUID}\.txn"
+    rf"|_versions/d?\d+\.manifest(?:-{_UUID})?"
+    r")(?=[:.]?(?:[\s,'\"<>()]|$))"
+)
+#: The place in the source that Lance ends an error with. A part that begins with a digit is no name of a source directory.
+_SOURCE_LINE: Final = r"(?<=, )/(?:rustc/[0-9a-f]{40}/)?(?:[A-Za-z_][\w.-]*/)+\w+\.rs:\d+:\d+(?=[\s,]|$)"
+#: The places, each kept, and what may be a value: any other word with a slash, but for Lance's own `N/A`, and a number, a
+#: date or a time, but not the digits of a name such as `int64`.
+_PLACE_OR_VALUE: Final = re.compile(
+    rf"(?P<place>{_SOURCE_LINE}|(?<![^\s,'\"<>(]){_TABLE_FILE})"
+    r"|(?<![^\s,'\">(])(?!N/A\b)[^\s,'\"<>(/]*/[^\s,'\"<>]*"
+    r"|(?<!\w)\d(?:[\w.:+-]*\w)?"
+)
+#: How Lance quotes the address of a file it could not read whole.
+_QUOTED_TABLE_FILE: Final = re.compile(rf"[^'\"]* for object '{_TABLE_FILE}'[^'\"]*")
 
 
 def query_names(query: str) -> str:
@@ -45,10 +66,13 @@ def without_values(text: str) -> str:
 def failure_without_values(failure: BaseException) -> str:
     """`failure` as the last lines of its traceback say it, its notes included, cleaned as `without_values` cleans.
 
-    An error pyarrow raised also loses what it quotes and its bare numbers: either may be a value of a row.
+    An error pyarrow raised also loses what it quotes, its paths and its bare numbers: each may be a value of a row. Lance's
+    errors in a scan arrive as pyarrow's, so the address of a table's file and the line of Lance's source stay.
     """
     text = without_values("".join(traceback.format_exception_only(failure)).strip())
-    return _BARE_NUMBER.sub(REDACTED, _without_what_it_quotes(text)) if _is_pyarrows(failure) else text
+    if not _is_pyarrows(failure):
+        return text
+    return _PLACE_OR_VALUE.sub(lambda found: found["place"] or REDACTED, _without_what_it_quotes(text))
 
 
 def message_without_values(failure: BaseException) -> str:
@@ -84,7 +108,12 @@ def _without_its_query(word: re.Match[str]) -> str:
 
 
 def _without_what_it_quotes(text: str) -> str:
-    """`text` without what stands from its first quote to its last: a value may hold a quote, so no pair can be trusted."""
+    """`text` without what stands from its first quote to its last: a value may hold a quote, so no pair can be trusted.
+
+    One whose only quotes hold the address of a table's file stays whole.
+    """
+    if _QUOTED_TABLE_FILE.fullmatch(text):
+        return text
     first = min((at for quote in "'\"" if (at := text.find(quote)) >= 0), default=-1)
     if first < 0:
         return text

@@ -8,7 +8,9 @@ import io
 import logging
 import re
 from collections.abc import Iterator, Sequence
+from pathlib import Path
 
+import lance
 import pyarrow as pa
 import pytest
 from opentelemetry.instrumentation.logging.handler import LoggingHandler
@@ -146,6 +148,34 @@ def test_an_error_pyarrow_raised_as_a_builtin_keeps_its_type_and_place_and_no_ba
     assert "19800101123001" not in " ".join(lines)
     assert lines[-1].startswith("ValueError: Nanosecond resolution temporal type REDACTED is not safely convertible")
     assert any(line.startswith('File "pyarrow/scalar.pxi", line ') for line in lines)
+
+
+def test_a_failed_scan_is_written_with_the_tables_file_and_the_source_line_and_without_a_path_a_row_holds(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    link = tmp_path / "1980/01/01/ohara.tif"
+    link.parent.mkdir(parents=True)
+    link.write_bytes(b"page")
+    rows = pa.table([lance.blob_array([link.as_uri()])], schema=pa.schema([lance.blob_field("scan")]))
+    table = lance.write_dataset(rows, tmp_path / "1f0e/pages", data_storage_version="2.2", allow_external_blob_outside_bases=True)
+    [data_file] = (tmp_path / "1f0e/pages/data").glob("*.lance")
+    scan = table.scanner(blob_handling="all_binary")
+
+    def logged() -> str:
+        with pytest.raises(pa.ArrowInvalid) as raised:
+            scan.to_table()
+        return _stdout_after(("catalog.api", logging.INFO), monkeypatch=monkeypatch, error=raised.value)[-1]
+
+    link.unlink()
+    of_the_link = logged()
+    data_file.write_bytes(b"cut short")
+    of_a_short_file = logged()
+    data_file.unlink()
+    of_a_missing_file = logged()
+
+    assert re.fullmatch(r"pyarrow\.lib\.ArrowInvalid: External error: Not found: REDACTED, /\S+/object_store\.rs:\d+:\d+", of_the_link)
+    assert re.search(rf" for object '{str(data_file)[1:]}' of size REDACTED bytes, /rustc/\S+\.rs:\d+:\d+$", of_a_short_file)
+    assert re.search(rf"Generic N/A error: Not found: {data_file}, /rustc/\S+\.rs:\d+:\d+, /rustc/\S+\.rs:\d+:\d+$", of_a_missing_file)
 
 
 def test_a_value_inside_a_list_or_a_mapping_is_left_out_and_the_callers_own_stays_whole(monkeypatch: pytest.MonkeyPatch) -> None:
