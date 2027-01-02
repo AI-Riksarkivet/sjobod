@@ -1068,16 +1068,19 @@ def test_a_starting_pod_reads_the_buckets_side_by_side(estate: Administered, mon
         assert (len(edges), edges <= catalog.store.tuples()) == (2, True), "one that does not answer would hold up every other"
 
 
-def test_a_project_that_cannot_be_judged_keeps_no_other_one_from_it_and_no_pod_from_serving(estate: Administered, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_project_that_cannot_be_judged_keeps_no_other_one_from_it_and_no_pod_from_serving(
+    estate: Administered, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
     catalog, _ = estate
     _locked(catalog)
     catalog.ok("/management/v1/projects", "root", json={"id": "beta"})
     assert _send(catalog, "root", "PUT", "/management/v1/projects/beta/lock-managers", {"principal": "dex~maud"}).status_code == 200
     manages = (catalog.person("maud"), "lock_manager", "project:beta")
-    switch_tuples = locks.switch_tuples
+    switch_tuples, tried = locks.switch_tuples, threading.Semaphore(0)
 
     def _not_of_acme(project: str, definition: uuid.UUID) -> object:
         if project == "acme":
+            tried.release()
             raise ValueError("something only this project has")
         return switch_tuples(project, definition)
 
@@ -1090,8 +1093,11 @@ def test_a_project_that_cannot_be_judged_keeps_no_other_one_from_it_and_no_pod_f
     edge = next(tup for tup in catalog.store.tuples() if tup[1] == "lock")
     catalog.store.delete(manages, edge)
     monkeypatch.setattr(lock_repair, "_RETRY_SECONDS", 0.1)
+    caplog.clear()
     with TestClient(app_of(catalog.client)):
         assert {manages, edge} & catalog.store.tuples() == {manages}
+        assert all(tried.acquire(timeout=10) for _ in range(5)), "it is tried again and again"
+        assert [r.getMessage() for r in caplog.records].count("lock_repair_part_failed") == 1, "a failure that lasts is an error once"
         monkeypatch.setattr(locks, "switch_tuples", switch_tuples)
         assert _comes_back(catalog, edge), "the timer's next run may be five minutes off"
 
@@ -1331,6 +1337,7 @@ def test_an_upkeep_account_is_given_the_credentials_it_would_be_given_without_th
     assert credentials() == given
     issued = [r.__dict__ for r in caplog.records if r.__dict__.get("audit.action") == "vend_credentials"]
     assert [(r["audit.subject"], r["audit.tier"], r.get("audit.lock")) for r in issued] == [(tidy.subject, tier, "pii") for tier in given.values()]
+    assert any(relation == "can_read_data" for relation, *_ in _denials(caplog)) is not bool(given), "nobody who is let in leaves a refusal"
 
     assert _define(catalog, "maud", name="secret").status_code == 200
     assert _send(catalog, "maud", "PUT", f"{LOCKS}/locks/secret/places", {"kind": "table", "id": ORDERS}).status_code == 200
@@ -1364,13 +1371,14 @@ def test_a_refusal_alone_asks_about_a_lock_and_stands_where_that_goes_unanswered
     monkeypatch.setattr(OpenFgaClient, "check", one)
     monkeypatch.setattr(OpenFgaClient, "batch_check", several)
 
-    def counts(user: str) -> tuple[int, str, list[str], list[tuple[object, ...]]]:
+    def counts(user: str, door: str = f"{_ON_ORDERS}/count_rows") -> tuple[int, str, list[str], list[tuple[object, ...]]]:
         asked.clear()
         caplog.clear()
-        answer = _send(catalog, user, "POST", f"/v1/table/{ORDERS}/count_rows", {})
+        answer = _send(catalog, user, "POST", door, {})
         return answer.status_code, answer.json()["detail"] if answer.status_code != 200 else "", list(asked), _denials(caplog)
 
     assert counts("rita") == (200, "", ["can_read_data"], [])
+    assert counts("rita", f"{_MANAGED}/credentials") == (200, "", ["can_read_data+can_vend_read+can_vend_upkeep"], [])
     status, detail, questions, denied = counts("dina")
     assert (status, questions, denied) == (403, ["can_read_data", "blocked", "can_get_metadata"], [("can_read_data", "table", None)])
     _locked(catalog)

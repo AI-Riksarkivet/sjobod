@@ -62,6 +62,7 @@ __all__ = [
     "lying_on",
     "measure",
     "names_in_warehouse",
+    "names_of_project_lying",
     "place",
     "places_of",
     "refuse_a_hand",

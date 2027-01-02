@@ -90,8 +90,8 @@ A row marked done asks the third column's relation. For the others, the second c
 | A rename within its namespace | Done | `can_rename_within` |
 | A rename into another namespace | Done | `can_move_under_same_locks`, and `can_move` too where the places show that a lock is left behind |
 | The two listings that answer table names alone (`GET /v1/table`, a namespace's `table/list`) | Done | `can_see_name`, in place of `can_get_metadata` and as often. `include_declared=false`, which tells whether a table was ever written, and a request under a permit ask `can_get_metadata` still, and so does the table search, which answers uuids, protection and labels. Every other door refuses a lock manager a listed table as it refuses an absent one |
-| Deleting a warehouse or a project that holds a locked place | nothing about locks | `can_release_place` on it, beside what it asks today |
-| Registering files at a location remembered as locked | nothing about locks | `can_register_at_place` on the project, beside what it asks today |
+| Deleting a warehouse or a project that holds a locked place | Nobody's right to release it. Both are refused with 409, to a lock manager too: a warehouse while a lock lies in it, a project while a lock of its own lies anywhere | `can_release_place` on it, beside what it asks today |
+| Registering files at a location remembered as locked | No right of its own. Files that the warehouse's index names as a table beneath a lock, and that no table's row holds, are refused with 403 to everybody | `can_register_at_place` on the project, beside what it asks today |
 
 Drop, undrop, `branches/restore` and `maintenance/preview` keep `can_drop` and stay open. Moving a table into a locked
 namespace asks a clearance there (`can_accept_moved_table`). The places are judged in the transaction that records the move
@@ -140,8 +140,7 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
   - A starting pod judges the locks for at most 120 seconds, and then serves past what it could not judge: a bucket it cannot
     read, a project that is busy or fails, or the rest of a large estate. A lock lost there refuses nobody until it is judged.
     The other choice is that one of them keeps every pod from starting. What was left is judged again every 30 seconds until
-    it is done, and what fails for a reason of its own after 1, 2 and then every 4 minutes. Only OpenFGA or the database not
-    answering keeps a pod from starting.
+    it is done. Only OpenFGA or the database not answering keeps a pod from starting.
   - A base at which no table is has no edge. A lock lies on a table, so none can lie there, and it refuses no lock either.
 - **A clone reaches every table its base record names.** An edge to one of them is left out where another of them leads to it, so
   a clone of a clone names its direct source alone. The record of a location that was used again also names what the clone

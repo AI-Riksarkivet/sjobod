@@ -471,9 +471,9 @@ error. For a stopped timer, [A timer has stopped](#a-timer-has-stopped).
 **Act.** Bring back what does not answer, and the next run mends what was changed meanwhile. A pod that starts while OpenFGA
 or the database does not answer does not serve, so do not restart the catalog to clear this. A starting pod checks for at most
 120 seconds and then serves past what it could not check by then, which `locks_left_by_the_start` names: a project that is busy or
-fails, or whose bucket cannot be read. It checks that again every 30 seconds, and a project that fails for a reason of its own
-after 1, 2 and then every 4 minutes, until `locks_left_by_the_start_judged`. A lock lost there refuses nobody until then: compare
-`GET /management/v1/projects/{id}/locks/{name}` with who reads there, and take the readers' grants away where that cannot wait.
+fails, or whose bucket cannot be read. It checks that again every 30 seconds until `locks_left_by_the_start_judged`, and logs each
+error once. A lock lost there refuses nobody until then: compare `GET /management/v1/projects/{id}/locks/{name}` with who
+reads there, and take the readers' grants away where that cannot wait.
 
 ## A change of a lock is not finished
 

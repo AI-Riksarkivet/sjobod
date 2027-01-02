@@ -12,7 +12,6 @@ from catalog.api.dependencies import Resolver
 from catalog.core.config import Settings, get_settings
 from catalog.services.table_claims import ResolvedTable
 from lakehouse.naming import UUID_PROPERTY
-from lakehouse.records.table_rows import TableRow
 from lakehouse.records.trash import TrashRecord
 
 
@@ -41,14 +40,11 @@ class NamedResolver(Resolver):
         tables: Callable[[list[str]], ResolvedTable] | None = None,
         request: Request | None = None,
     ) -> None:
-        self._request = request if request is not None else Request({"type": "http"})
+        super().__init__(request if request is not None else Request({"type": "http"}), get_settings())
         self._absent = absent
         self._in_trash = in_trash
         self._table_answer = tables
         self._admitted_trash: dict[tuple[str, tuple[str, ...]], list[TrashRecord]] = {}
-        self._settled: dict[str, TableRow] = {}
-        self._answers: dict[tuple[str, str], bool] = {}
-        self._create_rights: list[bool] = []
 
     @property
     @override

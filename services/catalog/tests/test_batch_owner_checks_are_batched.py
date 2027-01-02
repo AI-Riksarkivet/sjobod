@@ -15,6 +15,7 @@ from catalog.api.authz import route_guard, rungs
 from catalog.api.dependencies import Resolver
 from lakehouse.governed import fga_reads
 from lakehouse.governed.asker import Asker
+from tests.catalog_settings import governed_settings
 
 
 _CLIENT = cast("OpenFgaClient", object())
@@ -24,7 +25,7 @@ class _EveryTableHolds(Resolver):
     """Resolves every table name to a uuid derived from the name, reading no store."""
 
     def __init__(self) -> None:
-        pass
+        super().__init__(Request({"type": "http"}), governed_settings())
 
     @override
     async def object(self, kind: str, segments: list[str]) -> str | None:

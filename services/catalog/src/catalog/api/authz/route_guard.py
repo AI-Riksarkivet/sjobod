@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict
 from catalog.api.authz import permitted
 from catalog.api.authz.context import AuthzContext, AuthzContextDep
 from catalog.api.authz.decisions import (
+    Beside,
     audit_denied,
     record_undeclared,
     refusal_of_absent,
@@ -38,13 +39,14 @@ from catalog.api.authz.rungs import (
     ROOT_READ_SUFFIXES,
     TRANSACTION_SUFFIXES,
     VEND_FILES_RELATIONS,
+    VEND_UPKEEP_RELATION,
     action_relation,
     create_parent_rung,
     resource_for,
     route_suffix,
     undeclared_door,
 )
-from catalog.api.authz.write_doors import judge_write, tends_under_locks, write_door
+from catalog.api.authz.write_doors import judge_write, write_door
 from catalog.api.dependencies import Resolver, ResolverDep
 from catalog.api.permit_gate import require_still_standing
 from catalog.api.route_path import route_path
@@ -252,13 +254,14 @@ async def _decide_on_id(request: Request, context: AuthzContext, resolver: Resol
     await _decide_on_object(request, context, resolver, client=client, token=token, door=door)
 
 
-async def _files_relation(request: Request, context: AuthzContext, *, suffix: str) -> str | None:
-    """What a table's door that gives a credential asks next, so that both questions go in one call. `None` at any other door."""
+async def _asked_for_files(request: Request, context: AuthzContext, *, suffix: str) -> tuple[Beside, ...]:
+    """What a table's door that gives a credential asks next, so that all of it goes in one call. Nothing at any other door."""
     if suffix == "credentials":
-        return VEND_FILES_RELATIONS["read"]
+        # A lock refuses the rows to an account that it names for upkeep, which is still given a credential that reads the files.
+        return Beside(relation=VEND_FILES_RELATIONS["read"]), Beside(relation=VEND_UPKEEP_RELATION, admits=True)
     if suffix == "describe" and context.settings.vending_mode != "mode_b" and not await declines_credentials(request):
-        return VEND_FILES_RELATIONS["write"]
-    return None
+        return (Beside(relation=VEND_FILES_RELATIONS["write"]),)
+    return ()
 
 
 async def _decide_on_object(request: Request, context: AuthzContext, resolver: Resolver, *, client: OpenFgaClient, token: Caller, door: _Addressed) -> None:
@@ -287,12 +290,7 @@ async def _decide_on_object(request: Request, context: AuthzContext, resolver: R
         raise
     rung = rung_on(relation, fga_type, segments, suffix=suffix)
     skips = fga_type == "namespace" and suffix == "drop" and await skips_what_is_absent(request)
-    beside = await _files_relation(request, context, suffix=suffix) if fga_type == "table" else None
-    if beside == VEND_FILES_RELATIONS["read"]:
-        # A lock refuses the rows to an account that it names for upkeep, which is still given a credential that reads the files.
-        obj = await resolve_rung(resolver, rung, user=token.asker)
-        if obj is not None and await tends_under_locks(client, resolver, user=token.asker, obj=obj):
-            return
+    beside = await _asked_for_files(request, context, suffix=suffix) if fga_type == "table" else ()
     try:
         await require_rung(client, resolver, user=token.asker, rung=rung, absent_succeeds=skips, beside=beside)
     except NamespaceNotFoundError:

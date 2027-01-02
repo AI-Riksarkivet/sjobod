@@ -93,7 +93,7 @@ async def vend_on_spec_door(
             if asked:
                 await _require_rows(context, resolver, segments=segments, obj=resource)
             return None
-        named = await naming_locks(resolver, segments=segments, table_uuid=table_uuid) if resolver.answered(VEND_UPKEEP_RELATION, resource) else {}
+        lock = await naming_locks(resolver, segments=segments, table_uuid=table_uuid) if resolver.answered(VEND_UPKEEP_RELATION, resource) else None
         mint = partial(_mint, location, tier=tier, bases=bases, vendor=vendor, session_name=role_session_name(subject))
         if permit is None:
             vended = await run_in_threadpool(mint)
@@ -111,13 +111,15 @@ async def vend_on_spec_door(
         return None
     if vended is None:
         return None
-    audit(AuditAction.VEND_CREDENTIALS, AuditOutcome.SUCCESS, subject=subject, resource=resource, tier=tier, door=door, **named)
+    audit(AuditAction.VEND_CREDENTIALS, AuditOutcome.SUCCESS, subject=subject, resource=resource, tier=tier, door=door, lock=lock)
     # The secrets leave the catalog in this answer and nowhere else. Lance clients look for the expiry among the options.
     return {**vended.as_storage_options().in_clear(), "expires_at_millis": str(vended.expires_at_millis)}
 
 
-async def naming_locks(resolver: Resolver, *, segments: list[str], table_uuid: str) -> dict[str, str]:
+async def naming_locks(resolver: Resolver, *, segments: list[str], table_uuid: str) -> str | None:
     """The `lock` field of the audit record of a credential given for upkeep: every lock on the table, which all name its account.
+
+    `None` where the last lock was lifted since OpenFGA answered.
 
     Raises:
         ServiceUnavailableError: The locks could not be read, so the credential is not given.
@@ -125,7 +127,7 @@ async def naming_locks(resolver: Resolver, *, segments: list[str], table_uuid: s
     database = await resolver.database()
     async with database.reading() as session:
         lying = await locks.lying_on(session, segments, table_uuid=UUID(table_uuid))
-    return {"lock": ",".join(sorted({one.lock for one in lying}))} if lying else {}
+    return ",".join(sorted({one.lock for one in lying})) or None
 
 
 async def _require_rows(context: AuthzContext, resolver: Resolver, *, segments: list[str], obj: str) -> None:

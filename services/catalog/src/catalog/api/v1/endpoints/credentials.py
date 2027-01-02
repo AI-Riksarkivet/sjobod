@@ -11,7 +11,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Request
 from fastapi.concurrency import run_in_threadpool
 from lance_namespace import InvalidTableStateError
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 from catalog.api.authz.context import AuthzContextDep
 from catalog.api.authz.decisions import authorization
@@ -69,7 +69,7 @@ class UnderLock(BaseModel):
     #: The caller may use the rows, and a lock on the table does not name it for upkeep, so it is not given the files.
     files_withheld: bool = False
     #: What the audit record says of the locks where they name the caller for upkeep (`naming_locks`).
-    named: dict[str, str] = Field(default_factory=dict)
+    lock: str | None = None
 
 
 async def judge_the_locks(request: Request, table: DoorTableDep, resolver: ResolverDep, *, context: AuthzContextDep) -> UnderLock:
@@ -87,7 +87,7 @@ async def judge_the_locks(request: Request, table: DoorTableDep, resolver: Resol
         return UnderLock()
     if not await tends_under_locks(authz.client, resolver, user=authz.asker, obj=obj):
         return UnderLock(files_withheld=True)
-    return UnderLock(named=await naming_locks(resolver, segments=table.resolved.segments, table_uuid=table_uuid))
+    return UnderLock(lock=await naming_locks(resolver, segments=table.resolved.segments, table_uuid=table_uuid))
 
 
 @management_router.post("/{id}/credentials", response_model_exclude_none=True, dependencies=[Depends(require_reclaimable_history)])
@@ -99,7 +99,7 @@ async def vend_credentials(
     token: CurrentToken,
     subject: CurrentSubject,
     vendor: VendorDep,
-    lock: Annotated[UnderLock, Depends(judge_the_locks)],
+    under: Annotated[UnderLock, Depends(judge_the_locks)],
     tier: Annotated[
         Tier,
         Query(
@@ -150,7 +150,7 @@ async def vend_credentials(
     await run_in_threadpool(table.require_held)
     # Refuses a table without a uuid before anything is issued.
     table_uuid = table.resolved.require_uuid()
-    if lock.files_withheld:
+    if under.files_withheld:
         log.info("vend_server_mediated_locked", extra={"location": location})
         return CredentialResponse(mode="server_mediated", file_format=facts.file_format)
     # The maintenance identity already reads every byte of the estate, and could reclaim nothing without a credential, so
@@ -185,5 +185,5 @@ async def vend_credentials(
     mode = "server_mediated" if creds is None else "direct"
     if mode == "direct":
         obj = fga_ids.table_object(table_uuid)
-        audit(AuditAction.VEND_CREDENTIALS, AuditOutcome.SUCCESS, subject=caller_subject(token), resource=obj, tier=tier, door="credentials", **lock.named)
+        audit(AuditAction.VEND_CREDENTIALS, AuditOutcome.SUCCESS, subject=caller_subject(token), resource=obj, tier=tier, door="credentials", lock=under.lock)
     return CredentialResponse(mode=mode, credentials=creds, location=location, read_version=facts.read_version, file_format=facts.file_format)

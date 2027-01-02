@@ -14,7 +14,6 @@ import uuid
 from collections import Counter
 from collections.abc import Awaitable, Callable, Collection, Mapping
 from functools import partial
-from itertools import count
 from typing import Final
 
 from lance_namespace import ConcurrentModificationError, LanceNamespaceError, ServiceUnavailableError
@@ -64,8 +63,6 @@ _START_SECONDS: Final = 120.0
 _START_READS_SECONDS: Final = 60.0
 #: How soon what a start left is judged again. Until then a lock lost there refuses nobody.
 _RETRY_SECONDS: Final = 30.0
-#: What fails for a reason of its own waits twice as long after each failure, up to this many doublings (4 minutes).
-_MOST_DOUBLINGS: Final = 3
 #: How many buckets are read at a time. One that never answers holds its thread for about 42 s (pylance 15.0.0).
 _READS_AT_ONCE: Final = 8
 _CLONES: Final = "the clones"
@@ -125,9 +122,11 @@ class LockRepairTick(BaseModel):
 
 
 class _Left(BaseModel):
-    """What is still to be judged, by name, with how often each failed for a reason of its own. `None` until it is listed."""
+    """What is still to be judged, by name. `None` until it is listed."""
 
-    parts: dict[str, int] | None = None
+    parts: list[str] | None = None
+    #: The ERROR lines logged so far, each by its event, what it is about and the error's type. A round logs no line again.
+    told: set[tuple[str, ...]] = Field(default_factory=set)
 
 
 class _Judged(BaseModel):
@@ -169,6 +168,8 @@ class _Repair(BaseModel):
     settings: Settings
     #: The threads on which buckets are read. One that hangs keeps its thread, so no other work may need them.
     threads: SkipValidation[ThreadSet]
+    #: `_Left.told`, the same set and no copy of it.
+    told: SkipValidation[set[tuple[str, ...]]]
     #: How long its reads of buckets may take in all, or `None`.
     reads_at_most: float | None = None
     standing: dict[str, warehouse_records.WarehouseRecord] = Field(default_factory=dict)
@@ -206,8 +207,14 @@ class _Repair(BaseModel):
         except Exception as exc:
             if isinstance(exc, ServiceUnavailableError) and not fga_resilience.is_refusal(exc):
                 raise
-            log.error("lock_repair_part_failed", extra={"judged": what, "error": said(exc)})
+            self._tell("lock_repair_part_failed", exc, judged=what)
             self.failed[what] = exc
+
+    def _tell(self, event: str, exc: Exception, **about: str) -> None:
+        line = (event, *about.values(), type(exc).__name__)
+        if line not in self.told:
+            self.told.add(line)
+            log.error(event, extra={**about, "error": said(exc)})
 
     def _alarm(self, cause: Cause, tup: ClientTuple, *, done: str) -> None:
         # At once, since a later read of the same repair may fail.
@@ -215,7 +222,7 @@ class _Repair(BaseModel):
         self.found.alarms[cause] += 1
 
     def _unread(self, warehouse: str, exc: Exception) -> None:
-        log.error("lock_repair_bucket_unread", extra={"warehouse": warehouse, "error": said(exc)})
+        self._tell("lock_repair_bucket_unread", exc, warehouse=warehouse)
         _buckets_unread.add(1)
         self.unread.add(warehouse)
 
@@ -476,8 +483,8 @@ async def tick(ctx: Tick) -> LockRepairTick:
     return repair.found
 
 
-async def _judge(ctx: Tick, left: _Left, *, turn: int = 0, reads_at_most: float | None = None) -> _Repair | None:
-    """Judge each part in `left` whose turn it is, or every part where none is listed yet, and take out what is done.
+async def _judge(ctx: Tick, left: _Left, *, reads_at_most: float | None = None) -> _Repair | None:
+    """Judge each part in `left`, or every part where none is listed yet, and take out what is done.
 
     `None` without authorization, where no lock refuses anything.
 
@@ -485,7 +492,7 @@ async def _judge(ctx: Tick, left: _Left, *, turn: int = 0, reads_at_most: float 
         ServiceUnavailableError: OpenFGA or the database did not answer. What was mended before that stands.
     """
     if (client := await get_fga_client(ctx.request)) is None:
-        left.parts = {}
+        left.parts = []
         return None
     repair = _Repair(
         client=client,
@@ -493,19 +500,16 @@ async def _judge(ctx: Tick, left: _Left, *, turn: int = 0, reads_at_most: float 
         resolver=Resolver(ctx.request, ctx.settings),
         settings=ctx.settings,
         threads=app_wire(ctx.request, "lock_reads", ThreadSet),
+        told=left.told,
         reads_at_most=reads_at_most,
     )
     if left.parts is None:
-        left.parts = dict.fromkeys(await repair.parts(), 0)
-    due = [what for what, failures in left.parts.items() if turn % 2 ** min(failures, _MOST_DOUBLINGS) == 0]
-    await repair.read_what_holds_places(due)
-    for what in due:
+        left.parts = await repair.parts()
+    await repair.read_what_holds_places(left.parts)
+    for what in tuple(left.parts):
         await repair.apart(what)
-        failure = repair.failed.get(what)
-        if failure is not None:
-            left.parts[what] += not isinstance(failure, ConcurrentModificationError)
-        elif what not in {fga_ids.project_object(repair.standing[one].project) for one in repair.unread}:
-            del left.parts[what]
+        if what not in repair.failed and what not in {fga_ids.project_object(repair.standing[one].project) for one in repair.unread}:
+            left.parts.remove(what)
     return repair
 
 
@@ -525,24 +529,26 @@ async def before_serving(ctx: Tick) -> Work:
     await asyncio.wait({first}, timeout=_START_SECONDS)
     if first.done():
         first.result()
-    if left.parts != {}:
+    if left.parts != []:
         log.error("locks_left_by_the_start", extra={"left": "everything" if left.parts is None else list(left.parts)})
     return partial(_until_judged, ctx, left, first)
 
 
 async def _until_judged(started: Tick, left: _Left, first: Awaitable[object]) -> None:
     """Judge what the start left again and again, until nothing is left."""
-    if left.parts == {}:
+    if left.parts == []:
         return
-    for turn in count():
+    judging = first
+    while True:
         try:
-            await (_judge(Tick(started.app, started.settings), left, turn=turn) if turn else first)
+            await judging
         except Exception as exc:  # noqa: BLE001 — a failure would end the process, and the next round asks again
             log.warning("locks_left_not_judged", extra={"error": said(exc)})
-        if left.parts == {}:
+        if left.parts == []:
             log.warning("locks_left_by_the_start_judged")
             return
         await asyncio.sleep(_RETRY_SECONDS)
+        judging = _judge(Tick(started.app, started.settings), left)
 
 
 async def report_sources_by_hand(database: Database, sources: Mapping[str, Collection[str]]) -> None:

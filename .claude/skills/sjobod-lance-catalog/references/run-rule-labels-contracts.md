@@ -161,7 +161,7 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
   Only OpenFGA or the database not answering stops a repair or a start; whatever else the store or its credential raises is an
   unread bucket. A start has one budget (`_START_SECONDS`, of which `_START_READS_SECONDS` for buckets, read side by side on
   threads of their own). What is not judged by then, for whatever reason, goes to one loop on every pod (`_until_judged`), every
-  30 s, and after 1, 2 and then every 4 minutes for what fails for a reason of its own. The repair reads OpenFGA with `fga_reads.every_tuple`, which has no page limit, and what
+  30 s, which logs each error once. The repair reads OpenFGA with `fga_reads.every_tuple`, which has no page limit, and what
   lies beneath a place only once the project's locks are free again. It lays no edge on a table that is released or being ended.
   It begins with the clones' edges (`source_edges.mend`). Its timer's tick first counts the steps nobody finished, with the
   projects where a lock could miss a clone (`catalog.locks.steps_owed`), and the projects where a lock lies and

@@ -20,7 +20,7 @@ from catalog.api.authz.context import AuthzContext
 from catalog.api.authz.decisions import (
     Beside,
     authorization,
-    check_both_recording_outage,
+    check_all_recording_outage,
     check_recording_outage,
     lack_recording_outage,
     require_rung,
@@ -212,13 +212,13 @@ async def tends_under_locks(client: OpenFgaClient, resolver: Resolver, *, user: 
     if (kept := resolver.answered(VEND_UPKEEP_RELATION, obj)) is not None:
         return kept
     held = await check_recording_outage(client, user=user, relation=VEND_UPKEEP_RELATION, obj=obj)
-    resolver.keep_answer(VEND_UPKEEP_RELATION, obj, held)
+    resolver.keep_answer(VEND_UPKEEP_RELATION, obj, held=held)
     if held:
         audit(AuditAction.AUTHZ, AuditOutcome.ALLOW, relation=VEND_UPKEEP_RELATION, subject=user.subject, resource=obj)
     return held
 
 
-def _rung_check(context: AuthzContext, *, resolver: Resolver, beside: str | None = None) -> write_judge.RungCheck | None:
+def _rung_check(context: AuthzContext, *, resolver: Resolver, beside: Sequence[Beside] = ()) -> write_judge.RungCheck | None:
     """How the write judge asks a rung, or `None` with FGA off, when every rung allows.
 
     `beside` is `require_rung`'s.
@@ -298,7 +298,7 @@ async def judge_write(context: AuthzContext, *, resolver: Resolver, write: write
     await write_judge.judge(
         write,
         caller=caller_subject(context.token),
-        check=_rung_check(context, resolver=resolver, beside=VEND_FILES_RELATIONS["write"] if write.op == "credentials" else None),
+        check=_rung_check(context, resolver=resolver, beside=(Beside(relation=VEND_FILES_RELATIONS["write"]),) if write.op == "credentials" else ()),
         inputs=partial(require_declared_inputs, context=context, resolver=resolver),
         properties=resolver.namespace_properties,
         admits=partial(resolver.require_active_warehouse, write.table[0]),
@@ -362,7 +362,8 @@ async def _granted_vend_tier(client: OpenFgaClient, resolver: Resolver, *, user:
     if writes:
         audit(AuditAction.AUTHZ, AuditOutcome.ALLOW, relation=writing, subject=subject, resource=obj)
         return "write"
-    reads, maintains = await check_both_recording_outage(client, user=user, relation=reading, beside=Beside(relation="can_maintain"), obj=obj)
+    reads, beside = await check_all_recording_outage(client, user=user, relation=reading, beside=(Beside(relation="can_maintain"),), obj=obj)
+    maintains = beside["can_maintain"]
     if not reads:
         # An account named for upkeep may maintain the table, so nobody else is asked about it.
         return "write" if maintains and await tends_under_locks(client, resolver, user=user, obj=obj) else None

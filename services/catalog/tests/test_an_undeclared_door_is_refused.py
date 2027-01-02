@@ -84,7 +84,7 @@ class _EveryNameHolds(Resolver):
     """Every name resolves, to a uuid derived from it, and the trash is empty."""
 
     def __init__(self) -> None:
-        pass
+        super().__init__(Request({"type": "http"}), governed_settings())
 
     @staticmethod
     def _uuid(kind: str, segments: list[str]) -> str:
@@ -108,15 +108,6 @@ class _EveryNameHolds(Resolver):
 
     async def dropped_to_revoke_on(self, kind: str, segments: list[str]) -> list[TrashRecord]:
         return await self.trashed(kind, segments)
-
-    def admit_trashed(self, kind: str, segments: list[str], records: list[TrashRecord]) -> None:
-        del kind, segments, records
-
-    def keep_answer(self, relation: str | None, obj: str, held: bool | None) -> None:
-        del relation, obj, held
-
-    def keep_create_right(self, *, for_good: bool) -> None:
-        del for_good
 
 
 def _authorize(template: str, body: dict[str, object] | None = None, query: str = "") -> None:

@@ -542,13 +542,9 @@ class Resolver:
             return []
         return [record for record in await self.trashed("table", segments[:-1]) if record.uuid == segments[-1]]
 
-    def keep_answer(self, relation: str | None, obj: str, held: bool | None) -> None:  # noqa: FBT001 — the answer kept, not a switch
-        """Keep for the endpoint whether the caller holds `relation` on `obj`, asked beside the one the router decided on.
-
-        Keeps nothing where no second relation was asked, which is `None` for both.
-        """
-        if relation is not None and held is not None:
-            self._answers[relation, obj] = held
+    def keep_answer(self, relation: str, obj: str, *, held: bool) -> None:
+        """Keep for the endpoint whether the caller holds `relation` on `obj`, asked beside the one the router decided on."""
+        self._answers[relation, obj] = held
 
     def answered(self, relation: str, obj: str) -> bool | None:
         """Whether the caller holds `relation` on `obj`; `None` when this request did not ask it beside another."""
