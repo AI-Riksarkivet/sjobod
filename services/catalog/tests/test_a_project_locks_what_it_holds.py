@@ -46,7 +46,7 @@ from catalog.services import locks, namespace_subtrees, row_locks, source_edges,
 from catalog.services.request_lease import LEASE
 from catalog.services.tables import rename, retirement
 from lakehouse.arrow_ipc import ARROW_STREAM_MEDIA_TYPE
-from lakehouse.governed import fga_writes
+from lakehouse.governed import fga_ids, fga_writes
 from lakehouse.governed.audit import AUDIT_LOGGER
 from lakehouse.governed.machine_identity import ServicePrincipal
 from lakehouse.governed.principal import Principal
@@ -1486,10 +1486,35 @@ def test_a_project_in_use_gives_nobody_a_row_from_the_name_it_expects_until_that
     assert _expects(catalog, "maud", "pii").json() == {"names": ["pii"], "missing": ["pii"], "waits": True}
     assert _send(catalog, "maud", "PUT", f"{door}/holders", {"role": "cleared", "principal": "dex~rita"}).status_code == 200
     assert _who_reads(catalog) == [], "the lock lies nowhere yet, so its clearance lets nobody in"
+    assert _send(catalog, "root", "POST", f"/v1/table/{ORDERS}/drop", {}).status_code == 200, "a table in the trash has not ended"
+    assert _send(catalog, "root", "POST", f"/management/v1/table/{ORDERS}/undrop", {}).status_code == 200
 
-    assert _send(catalog, "maud", "PUT", f"{door}/places", {"kind": "namespace", "id": SALES}).status_code == 200
+    sales = {"kind": "namespace", "id": SALES}
+    assert _send(catalog, "maud", "PUT", f"{door}/places", sales).status_code == 200
     assert _expected(catalog) == {"names": ["pii"], "missing": [], "waits": False}
     assert _who_reads(catalog) == ["rita"]
+
+    assert _send(catalog, "maud", "DELETE", f"{door}/places", sales).status_code == 200
+    assert _expects(catalog, "maud", "pii").json() == {"names": ["pii"], "missing": ["pii"], "waits": False}, "only a name that is added shuts it"
+    assert _who_reads(catalog) == ["root", "owen", "rita"]
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "naming", "times"),
+    [
+        pytest.param("POST", f"/v1/table/{ORDERS}/deregister", ("gate_shut", "FOR SHARE"), 2, id="a-table-that-ends-before-its-name-goes-and-with-its-row"),
+        pytest.param("POST", "/v1/namespace/wh-acme$empty/drop", ("gate_shut", "starts_with"), 0, id="a-namespace-looks-for-no-table"),
+        pytest.param("GET", "/management/v1/projects", ("label_definitions",), 1, id="all-the-projects-of-a-list-at-once"),
+    ],
+)
+def test_what_the_gate_of_a_project_that_does_not_wait_costs(estate: Administered, method: str, path: str, naming: tuple[str, ...], times: int) -> None:
+    catalog, _ = estate
+    catalog.ok("/v1/namespace/wh-acme$empty/create", "root", json={})
+    for project in ("first", "second"):
+        catalog.ok("/management/v1/projects", "root", json={"id": project, "expects_locks": ["pii"]})
+    with statements_naming("sjobod.") as ran:
+        assert _send(catalog, "root", method, path, {}).status_code == 200
+    assert sum(all(name in one.statement for name in naming) for one in ran) == times
 
 
 _WAITS = f"can_read_data required on table:{ORDERS}: project 'acme' waits for the locks it expects, and until they stand nobody reads or writes rows in it"
@@ -1501,21 +1526,33 @@ _WAITS = f"can_read_data required on table:{ORDERS}: project 'acme' waits for th
         pytest.param("root", "count_rows", f"{_WAITS}; missing: pii", id="the-estates-admin-sees-the-labels"),
         pytest.param("mo", "count_rows", f"{_WAITS}; missing: pii", id="so-does-a-member"),
         pytest.param("rita", "count_rows", _WAITS, id="a-reader-of-one-table-does-not"),
+        pytest.param("an agent for root", "count_rows", _WAITS, id="nor-an-agent-under-a-permit-though-a-member"),
         pytest.param("nora", "count_rows", f"can_read_data required on table:{ORDERS}", id="a-stranger-learns-nothing"),
         pytest.param("owen", "describe", _WAITS.replace(f"{ORDERS}:", f"{ORDERS} to vend credentials:"), id="a-credential"),
         pytest.param("owen", "batch-commit", _WAITS.replace("can_read_data required", "permission denied"), id="a-batch"),
     ],
 )
-def test_a_refusal_says_that_the_project_waits_and_names_its_locks_to_who_sees_its_labels(estate: Administered, user: str, door: str, detail: str) -> None:
+def test_a_refusal_says_that_the_project_waits_and_names_its_locks_to_who_sees_its_labels(
+    estate: Administered,
+    dex_issuer: Any,  # noqa: ANN401 — the root conftest's DexIssuer
+    user: str,
+    door: str,
+    detail: str,
+) -> None:
     catalog, _ = estate
     app_of(catalog.client).dependency_overrides[get_vendor] = RecordingVendor
-    catalog.store.write((catalog.person("mo"), "member", PROJECT), ("warehouse:wh-acme", "child", PROJECT))
-    catalog.ok(f"/management/v1/table/{ORDERS}/access/grant", "root", json={"user": "dex~mo", "relation": "reader"})
+    catalog.store.write(("warehouse:wh-acme", "child", PROJECT), *((fga_ids.user_object(who), "member", PROJECT) for who in ("dex~mo", "dex-client~agent")))
+    for member in ("dex~mo", "dex-client~agent"):
+        catalog.ok(f"/management/v1/table/{ORDERS}/access/grant", "root", json={"user": member, "relation": "reader"})
+    covered = {"account": "dex-client~agent", "objects": [{"kind": "table", "id": ORDERS, "rung": "reader"}]}
+    permit = catalog.ok("/management/v1/permits", "root", json=covered | {"ends_at": (datetime.now(UTC) + timedelta(hours=1)).isoformat()})
+    under_it = {"Authorization": f"Bearer {dex_issuer.mint_client('agent', audience='lance-catalog')}", "x-lance-permit": permit["id"]}
     _locked_by_maud(catalog)
     _expects(catalog, "maud", "pii")
     path = f"/v1/table/{door}" if door == "batch-commit" else f"/v1/table/{ORDERS}/{door}"
     bodies = {"describe": {"vend_credentials": True}, "batch-commit": {"operations": [{"deregister_table": {"id": ORDERS.split("$")}}]}}
-    answer = _send(catalog, user, "POST", path, bodies.get(door, {}))
+    signed_in = under_it if user == "an agent for root" else catalog.bearer(user)
+    answer = catalog.client.post(path, json=bodies.get(door, {}), headers=signed_in)
     assert (answer.status_code, answer.json().get("title"), answer.json().get("detail", answer.text)) == (403, "PermissionDeniedError", detail)
 
 

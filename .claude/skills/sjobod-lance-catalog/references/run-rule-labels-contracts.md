@@ -168,7 +168,8 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
   handed on, kept on files or lifted. A lock is missing until it lies on every name in its definition's `declared_places`, which git
   sends with the definition (`places`) and only the lock endpoints show; what may change that calls `locks.open_what_waited`. Code that reads `lock` edges asks `project_gates.is_a_gate` before it calls one unaccounted.
 - **While a gate is shut no table ends.** A new way to end a table's row calls `project_gates.refuse_an_end` in the transaction
-  that ends it, and one that ends what may hold tables calls `refuse_to_end_above`. A timer keeps the step owed on
+  that ends it, and one that ends what may hold tables calls `refuse_to_end_above`. One that asked before a transaction asks
+  again in it, since the gate may shut in between. A timer keeps the step owed on
   `ProjectWaitsError`. `name_steps._end` deletes relations before the row, so it first records `REVOKING` on the row while it
   holds the project's locks, and `expect` and `locks.place` refuse, 409, while such a row stands
   (`source_edges.refuse_while_one_ends`).
@@ -191,7 +192,7 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
 - **A clone follows the locks of what it reads** over `source` edges, which `catalog.services.source_edges` derives from the base
   records. A registration writes them (`stand`) with its row and again with its base record, and every door or timer that deletes
   an ended table's relations does it through `ended_sources.revoke_relations`, which first leads each clone around that table
-  (`source_edges.go_around`). All
+  (`source_edges.go_around`), one that owes its own deregister too, since that may fail and give the clone back. All
   of them hold one advisory lock while they judge and write, and ends share it while they look for such clones. A table that reads
   nothing and is in no record takes none: the transaction that writes a record first waits for the claims of the places it names
   (`table_rows.hold_off_claims`), so either it sees the table's row, or the table's registration sees the record. So `mend`, the

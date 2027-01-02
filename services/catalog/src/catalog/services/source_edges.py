@@ -86,6 +86,8 @@ _WHAT_IS_HELD: Final = "the edges of the shallow clones"
 #: Tables by their objects. They are compared as OpenFGA does, as text: another spelling of a uuid is another object there.
 type _Reads = Mapping[str, set[str]]
 type _Changed = Callable[[ClientTuple, Literal["written", "kept"]], None]
+#: The query for those of some tables on which an edge may be written.
+type _Judge = Callable[[Collection[str]], SelectOfScalar[uuid.UUID]]
 
 
 class _Clones(BaseModel):
@@ -195,7 +197,8 @@ async def tables_out_of_reach(session: AsyncSession, projects: Collection[str]) 
 async def refuse_while_one_ends(session: AsyncSession, project: str) -> None:
     """Refuse a new lock or a gate while the catalog deletes the relations of a table of the project.
 
-    A clone no longer reaches a lock through that table, and is handed those that lie on it only as the table's row ends.
+    A clone no longer reaches a lock through that table, and is handed those that lie on it only as the table's row ends. What the
+    table itself reads, in this project or another, its clones reach by then over edges of their own (`go_around`).
 
     Raises:
         ConcurrentModificationError: There is such a table.
@@ -367,7 +370,7 @@ async def go_around(client: OpenFgaClient, database: Database, table: str, *, ac
         await share_keys(session, [_THE_EDGES])
         readers = {tup.object async for tup in fga_reads.every_tuple(client, user=table, relation="source", obj="table:")}
     clones = {clone for clone in readers if minted_uuid(clone) is not None}
-    await _mend_each(client, database, clones, actor=actor, changed=_untold)
+    await _mend_each(client, database, clones, of_these=_keeping_edges, actor=actor, changed=_untold)
     return clones
 
 
@@ -400,7 +403,8 @@ async def mend(client: OpenFgaClient, database: Database, *, actor: str, changed
     stored = dict(zip(clones.recorded, found, strict=True))
     lacking = [clone for clone, edges in clones.edges.items() if edges - stored[clone]]
     try:
-        await _mend_each(client, database, lacking, actor=actor, changed=changed if locked else _untold)
+        # A deregister that stopped may have deleted the edges of its table already, which is no alarm.
+        await _mend_each(client, database, lacking, of_these=_staying, actor=actor, changed=changed if locked else _untold)
     except ConcurrentModificationError as exc:
         busy = exc
     unaccounted = [(clone, source) for clone, sources in stored.items() if clone not in clones.registering for source in sources - clones.recorded[clone]]
@@ -522,7 +526,7 @@ async def _alone_with_the_edges(session: AsyncSession) -> AsyncGenerator[None]:
 async def _lay(session: AsyncSession, client: OpenFgaClient, clone: str, *, edges: Collection[str], actor: str) -> None:
     """Write the edges the clone lacks, unless it is ending."""
     # The end of a table deletes what is stored on it, and waits for this.
-    if await hold_relations(session, clone):
+    if (await session.exec(_keeping_edges([clone]).with_for_update(read=True))).first() is not None:
         lacking = set(edges) - await _stored(client, clone)
         await fga_writes.write_in_turn(client, [_edge(clone, source) for source in lacking], actor=actor, origin="lock")  # noqa: TID251
 
@@ -531,7 +535,7 @@ def _untold(_: ClientTuple, _done: Literal["written", "kept"]) -> None:
     """Stands in for `changed` where an edge that was lacking is nobody's doing."""
 
 
-async def _mend_each(client: OpenFgaClient, database: Database, clones: Collection[str], *, actor: str, changed: _Changed) -> None:
+async def _mend_each(client: OpenFgaClient, database: Database, clones: Collection[str], *, of_these: _Judge, actor: str, changed: _Changed) -> None:
     """Write what the clones still lack, `_MENDED_AT_ONCE` in a transaction, and tell `changed` as `_mend_some` does.
 
     Raises:
@@ -542,7 +546,7 @@ async def _mend_each(client: OpenFgaClient, database: Database, clones: Collecti
     together: deque[tuple[str, ...]] = deque(batched(clones, _MENDED_AT_ONCE, strict=False))
     while together:
         try:
-            left = await _mend_some(client, database, together.popleft(), actor=actor, changed=changed)
+            left = await _mend_some(client, database, together.popleft(), of_these=of_these, actor=actor, changed=changed)
         except ConcurrentModificationError as exc:
             busy = exc
         else:
@@ -551,8 +555,8 @@ async def _mend_each(client: OpenFgaClient, database: Database, clones: Collecti
         raise busy
 
 
-async def _mend_some(client: OpenFgaClient, database: Database, some: Collection[str], *, actor: str, changed: _Changed) -> list[str]:
-    """Write in one transaction what `some` clones still lack, and return those whose row another request holds.
+async def _mend_some(client: OpenFgaClient, database: Database, some: Collection[str], *, of_these: _Judge, actor: str, changed: _Changed) -> list[str]:
+    """Write in one transaction what those of `some` clones still lack that `of_these` keeps, and return those whose row another request holds.
 
     It waits for the row of a clone that is alone in `some`. `changed` is told at once of each edge to a table that its clone did
     not reach another way: the edge stays in OpenFGA if this transaction then fails, and the next call would find it there.
@@ -560,7 +564,7 @@ async def _mend_some(client: OpenFgaClient, database: Database, some: Collection
     async with database.writing() as session, _alone_with_the_edges(session):
         clones = await _clones(session)
         # A cascade marks many rows in one transaction. Waiting for one of them while holding another, the two could block each other.
-        staying = await session.exec(_staying(some).with_for_update(read=True, skip_locked=len(some) > 1))
+        staying = await session.exec(of_these(some).with_for_update(read=True, skip_locked=len(some) > 1))
         held = {fga_ids.table_object(str(each)) for each in staying.all()}
         stored = dict(zip(held, await in_waves(held, partial(_stored, client), at_once=_READS_AT_ONCE), strict=True))
 
@@ -613,9 +617,18 @@ async def hold_relations(session: AsyncSession, obj: str) -> bool:
 
 def _staying(objs: Collection[str]) -> SelectOfScalar[uuid.UUID]:
     """The uuids of those tables and namespaces that are not ending."""
+    return _keeping_edges(objs).where(col(GovernedObjectRow.owed_step).is_distinct_from("deregister"))
+
+
+def _keeping_edges(objs: Collection[str]) -> SelectOfScalar[uuid.UUID]:
+    """The uuids of those tables and namespaces on which an edge written now stays, or goes with the object.
+
+    A table that owes its deregister is among them: the request may fail and give it back, and if not, its relations are deleted
+    once more after its row.
+    """
     ending = or_(
         col(GovernedObjectRow.released_at).is_not(None),
-        func.coalesce(col(GovernedObjectRow.owed_step), "").in_(("release", "deregister")),
+        func.coalesce(col(GovernedObjectRow.owed_step), "") == "release",
         and_(col(GovernedObjectRow.residue), func.coalesce(col(GovernedObjectRow.owed_step), "") == "drop"),
     )
     return select(GovernedObjectRow.object_uuid).where(col(GovernedObjectRow.object_uuid).in_([uuid.UUID(obj.partition(":")[2]) for obj in objs]), not_(ending))

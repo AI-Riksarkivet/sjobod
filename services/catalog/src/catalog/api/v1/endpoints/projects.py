@@ -115,11 +115,8 @@ async def _answered(context: AuthzContext, database: Database, projects: Sequenc
     manages = await visible_pages.seen_among(authz, "can_define_lock", asked) if any(asked) else [False] * len(projects)
     async with database.reading() as session:
         held = await warehouses.warehouses_of(session, [project.record.id for project in projects])
-        expected = {
-            project.record.id: await project_gates.shown(session, project.record)
-            for project, manager in zip(projects, manages, strict=True)
-            if project.whole or manager
-        }
+        told = [project.record for project, manager in zip(projects, manages, strict=True) if project.whole or manager]
+        expected = await project_gates.shown(session, told)
     in_part = [warehouse.id for project in projects if not project.whole for warehouse in held.get(project.record.id, [])]
     listed = await visible_pages.seen_by(authz, "warehouse") if in_part else None
     judged = [fga_ids.warehouse_object(warehouse) for warehouse in in_part]

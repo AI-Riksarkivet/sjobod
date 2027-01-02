@@ -8,12 +8,12 @@ Every function runs in its caller's transaction.
 """
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Final
 
 from lance_namespace import ConcurrentModificationError, InvalidInputError
 from openfga_sdk.client.models import ClientTuple
-from sqlalchemy import Text, cast, exists, false, func
+from sqlalchemy import Text, cast, exists, false, func, tuple_
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlmodel import and_, col, not_, or_, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
@@ -112,21 +112,33 @@ async def missing(session: AsyncSession, project: str, names: Sequence[str]) -> 
     A lock stands when it is defined, the project has a manager for it, and it lies settled on a namespace or a table, and on
     every namespace that git's definition names.
     """
-    if not names:
-        return []
+    standing = await _standing(session, {project: names})
+    return [name for name in names if (project, name) not in standing]
+
+
+async def _standing(session: AsyncSession, expected: Mapping[str, Sequence[str]]) -> set[tuple[str, str]]:
+    """The locks that stand of those each project expects, as the project and the name."""
+    asked = [(project, name) for project, names in expected.items() for name in names]
+    if not asked:
+        return set()
     lies = exists().where(col(LockPlaceRow.definition) == col(LabelDefinitionRow.id), col(LockPlaceRow.state) == "locked", col(LockPlaceRow.location).is_(None))
     settled_on = select(LockPlaceRow.namespace).where(col(LockPlaceRow.definition) == col(LabelDefinitionRow.id), col(LockPlaceRow.state) == "locked")
     everywhere = col(LabelDefinitionRow.declared_places).bool_op("<@")(func.array(settled_on.scalar_subquery(), type_=ARRAY(Text)))
-    managed = exists().where(col(LockHolderRow.project) == project, col(LockHolderRow.role) == "manager", col(LockHolderRow.state) == "held")
-    defined = (col(LabelDefinitionRow.project) == project, col(LabelDefinitionRow.name).in_(names), col(LabelDefinitionRow.locked))
-    standing = set((await session.exec(select(LabelDefinitionRow.name).where(*defined, lies, everywhere, managed))).all())
-    return [name for name in names if name not in standing]
+    its_manager = (col(LockHolderRow.project) == col(LabelDefinitionRow.project), col(LockHolderRow.role) == "manager", col(LockHolderRow.state) == "held")
+    defined = (tuple_(col(LabelDefinitionRow.project), col(LabelDefinitionRow.name)).in_(asked), col(LabelDefinitionRow.locked))
+    found = await session.exec(select(LabelDefinitionRow.project, LabelDefinitionRow.name).where(*defined, lies, everywhere, exists().where(*its_manager)))
+    return set(found.all())
 
 
-async def shown(session: AsyncSession, project: ProjectRecord) -> ExpectedLocks:
-    """What the project expects, for a caller who may see its labels."""
-    names = project.expects_locks
-    return ExpectedLocks(names=names, missing=await missing(session, project.id, names), waits=project.gate_shut)
+async def shown(session: AsyncSession, projects: Sequence[ProjectRecord]) -> dict[str, ExpectedLocks]:
+    """What each project expects, by its id, for a caller who may see its labels."""
+    standing = await _standing(session, {project.id: project.expects_locks for project in projects})
+    return {
+        project.id: ExpectedLocks(
+            names=project.expects_locks, missing=[name for name in project.expects_locks if (project.id, name) not in standing], waits=project.gate_shut
+        )
+        for project in projects
+    }
 
 
 async def waiting(session: AsyncSession) -> list[str]:
@@ -214,9 +226,11 @@ async def refuse_to_end_above(session: AsyncSession, container: Sequence[str]) -
     Raises:
         ProjectWaitsError: The project waits for its locks.
     """
-    beneath = fga_ids.canonical_object_id(list(container)) + CATALOG_DELIMITER
-    holds_a_table = exists().where(col(GovernedObjectRow.kind) == "table", func.starts_with(_NAME, beneath))
     waits = select(ProjectRow.id).join(WarehouseRow, col(WarehouseRow.project) == col(ProjectRow.id))
-    found = (await session.exec(waits.where(col(WarehouseRow.id) == container[0], col(ProjectRow.gate_shut), holds_a_table))).first()
-    if found is not None:
-        raise ProjectWaitsError(found)
+    project = (await session.exec(waits.where(col(WarehouseRow.id) == container[0], col(ProjectRow.gate_shut)))).first()
+    if project is None:
+        return
+    beneath = fga_ids.canonical_object_id(list(container)) + CATALOG_DELIMITER
+    a_table = select(GovernedObjectRow.object_uuid).where(col(GovernedObjectRow.kind) == "table", func.starts_with(_NAME, beneath))
+    if (await session.exec(a_table.limit(1))).first() is not None:
+        raise ProjectWaitsError(project)

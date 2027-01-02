@@ -31,7 +31,7 @@ from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.records.governed_objects import GovernedObjectRow, hold_standing
 
 
-__all__ = ["end_table_row", "hand_on", "keep_its_locks", "lay", "revoke_relations", "still_in"]
+__all__ = ["end_table_row", "hand_on", "has_row", "keep_its_locks", "lay", "revoke_relations", "still_in"]
 
 _THE_CLONES: Final = "the clones of the table"
 
@@ -62,6 +62,12 @@ async def keep_its_locks(session: AsyncSession, table_uuid: str) -> None:
     """
     if await hand_on(session, table_uuid):
         await locked_locations.remember(session, table_uuid)
+
+
+async def has_row(session: AsyncSession, table_uuid: str) -> bool:
+    """Whether the table still has its row. One without it never gets another, and its locks were handed on as that went."""
+    found = select(GovernedObjectRow.object_uuid).where(col(GovernedObjectRow.object_uuid) == uuid.UUID(table_uuid))
+    return (await session.exec(found)).first() is not None
 
 
 async def still_in(session: AsyncSession, warehouse: str) -> list[str]:
@@ -151,18 +157,27 @@ async def revoke_relations(
     """
     if obj.startswith("table:"):
         ended = minted_uuid(obj)
-        if ended is not None:
-            # Before `go_around`, which takes the table out of the chain that leads its clones to the gate.
-            async with database.writing() as session, waiting_at_most(session, what=_THE_CLONES):
-                await project_gates.refuse_an_end(session, ended)
+        # Before `go_around`, which takes the table out of the chain that leads its clones to the gate.
+        stands = ended is not None and await _stands_and_may_end(database, ended)
         readers = await source_edges.go_around(client, database, obj, actor=actor)
         # Also where no edge leads to the table: one that is released keeps its row, and nothing else would hand its locks on.
-        if ended is not None:
+        # It asks about the gate again, since nothing held that while the edges were written.
+        if ended is not None and stands:
             async with database.writing() as session:
                 await hand_on(session, ended)
         if readers:
             await lay(client, database, readers)
     return await fga_writes.revoke_object_tuples(client, obj, actor=actor, origin=origin, ending=ending)  # noqa: TID251
+
+
+async def _stands_and_may_end(database: Database, table_uuid: str) -> bool:
+    """Whether the table still has its row; `ProjectWaitsError` where it has one and its project waits."""
+    async with database.writing() as session:
+        if not await has_row(session, table_uuid):
+            return False
+        async with waiting_at_most(session, what=_THE_CLONES):
+            await project_gates.refuse_an_end(session, table_uuid)
+    return True
 
 
 async def lay(client: OpenFgaClient, database: Database, clones: Collection[str]) -> None:

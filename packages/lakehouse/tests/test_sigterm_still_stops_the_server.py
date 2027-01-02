@@ -14,7 +14,6 @@ in-process double of either one cannot see it.
 import os
 import re
 import signal
-import socket
 import subprocess
 import sys
 import textwrap
@@ -161,9 +160,9 @@ _ARMED_TWICE = textwrap.dedent(
 class _Server:
     """A uvicorn child and the lines it has printed so far."""
 
-    def __init__(self, proc: subprocess.Popen[str], port: int) -> None:
+    def __init__(self, proc: subprocess.Popen[str]) -> None:
         self.proc = proc
-        self.port = port
+        self.port = 0
         self.lines: list[str] = []
         self._pumping = threading.Thread(target=self._pump, daemon=True)
         self._pumping.start()
@@ -187,6 +186,17 @@ class _Server:
             time.sleep(0.05)
         raise AssertionError(f"the server never printed {marker!r}: {self.lines}")
 
+    def port_bound_on(self, host: str) -> int:
+        """The port the system gave the process on `host`, from the line uvicorn prints once it listens there."""
+        listening = re.compile(rf"Uvicorn running on http://{re.escape(host)}:(\d+)")
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline and self.proc.poll() is None:
+            for line in list(self.lines):
+                if (found := listening.search(line)) is not None:
+                    return int(found[1])
+            time.sleep(0.05)
+        raise AssertionError(f"uvicorn never listened on {host}: {self.lines}")
+
     def exited_within(self, seconds: float) -> bool:
         try:
             self.proc.wait(timeout=seconds)
@@ -198,16 +208,9 @@ class _Server:
         return True
 
 
-def _free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
-
-
 @contextmanager
 def _uvicorn(tmp_path: Path, loop: str, source: str = _APP, *, launcher: Sequence[str] = (), extra_env: Mapping[str, str] | None = None) -> Generator[_Server]:
     (tmp_path / "armed_app.py").write_text(source, encoding="utf-8")
-    port = _free_port()
     env = {key: value for key, value in os.environ.items() if not key.startswith(("SJOBOD_", "OTEL_"))} | dict(extra_env or {})
     proc = subprocess.Popen(
         [
@@ -219,7 +222,7 @@ def _uvicorn(tmp_path: Path, loop: str, source: str = _APP, *, launcher: Sequenc
             "--app-dir",
             str(tmp_path),
             "--port",
-            str(port),
+            "0",
             "--loop",
             loop,
             "--http",
@@ -232,17 +235,10 @@ def _uvicorn(tmp_path: Path, loop: str, source: str = _APP, *, launcher: Sequenc
         text=True,
         env=env,
     )
-    server = _Server(proc, port)
+    server = _Server(proc)
     try:
-        deadline = time.monotonic() + 30
-        while True:
-            try:
-                httpx.get(server.url("/ping"), timeout=1)
-                break
-            except httpx.TransportError:
-                if proc.poll() is not None or time.monotonic() > deadline:
-                    raise AssertionError(f"uvicorn never served: {server.lines}") from None
-                time.sleep(0.1)
+        server.port = server.port_bound_on("127.0.0.1")
+        httpx.get(server.url("/ping"), timeout=10)
         yield server
     finally:
         if proc.poll() is None:
@@ -363,10 +359,11 @@ def test_a_stopped_server_has_exported_each_request_it_served_and_no_probe(tmp_p
     the serving port is a line of the access log, and one on the probes' own port is none. The process measures itself, and
     never the host it runs on.
     """
-    launcher, probes_port = [str(Path(sys.executable).with_name("opentelemetry-instrument"))], _free_port()
+    launcher = [str(Path(sys.executable).with_name("opentelemetry-instrument"))]
     with otlp_receiver() as gateway:
-        env = {**_EXPORTING, "OTEL_EXPORTER_OTLP_ENDPOINT": gateway.url, "DEPENDENCY": gateway.url, "PROBES_PORT": str(probes_port)}
+        env = {**_EXPORTING, "OTEL_EXPORTER_OTLP_ENDPOINT": gateway.url, "DEPENDENCY": gateway.url, "PROBES_PORT": "0"}
         with _uvicorn(tmp_path, "uvloop", launcher=launcher, extra_env=env) as server:
+            probes_port = server.port_bound_on("0.0.0.0")
             for path in ("/things/livez", "/livez", "/readyz"):
                 httpx.get(server.url(path), timeout=10)
             for path in ("/livez", "/readyz"):

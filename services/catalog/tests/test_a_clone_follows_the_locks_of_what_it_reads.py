@@ -24,11 +24,11 @@ import pyarrow as pa
 import pytest
 from announcement_filings import age_filings
 from fastapi.concurrency import run_in_threadpool
-from lance_namespace import ConcurrentModificationError, LanceNamespaceError, ServiceUnavailableError
+from lance_namespace import ConcurrentModificationError, LanceNamespace, LanceNamespaceError, ServiceUnavailableError
 from openfga_sdk import OpenFgaClient
 from sqlalchemy import text
 
-from catalog.api import events_relay, lock_repair, lock_steps, name_steps, owed_steps
+from catalog.api import events_relay, lock_repair, lock_steps, name_steps, owed_steps, warehouse_delete
 from catalog.api.authz import object_grants
 from catalog.api.dependencies import app_wire, get_vendor
 from catalog.api.ticks import Tick
@@ -416,6 +416,34 @@ def test_a_clone_is_never_open_while_the_one_it_was_made_from_ends(lab: _Lab, ca
     assert lab.mend() == []
     assert ("two", "orders") in lab.edges()
     assert not lab.reads("two")
+
+
+@pytest.mark.parametrize("ends", [pytest.param(True, id="the-one-it-was-made-from-ends"), pytest.param(False, id="what-it-reads-is-registered-again")])
+def test_a_clone_whose_own_deregister_fails_has_the_edges_it_came_to_need_meanwhile(lab: _Lab, monkeypatch: pytest.MonkeyPatch, ends: bool) -> None:
+    lab.catalog.ok(f"/v1/namespace/{RAW}/create", "root", json={})
+    lab.write("orders", at=RAW)
+    if ends:
+        lab.clone("orders", "one")
+        lab.clone("one", "two")
+    else:
+        lab.clone("orders", "two")
+        lab.deregister("orders")
+    assert lab.send("maud", "PUT", f"{LOCKS}/locks/pii/places", {"kind": "namespace", "id": RAW}).status_code == 200
+    assert lab.send("root", "PUT", f"{LOCKS}/lock-managers", {"principal": "dex~root"}).status_code == 200, "who alone may end them"
+    assert lab.send("maud", "PUT", f"{LOCKS}/locks/pii/holders", {"role": "cleared", "principal": "dex~root"}).status_code == 200, "who may register there"
+    leaves, seen = retirement._deregister, []
+
+    async def _fails_late(ns: LanceNamespace, segments: list[str]) -> Any:  # noqa: ANN401 — the step's own answer
+        if segments[-1] == "one":
+            return await leaves(ns, segments)
+        await run_in_threadpool(Context().run, *((lab.deregister, "one") if ends else (lab.register, "orders")))
+        seen.append(await run_in_threadpool(Context().run, lab.reads, "two"))
+        raise ServiceUnavailableError("the store did not answer")
+
+    monkeypatch.setattr(retirement, "_deregister", _fails_late)
+    assert _deregisters(f"{LAB}$two")(lab).status_code == 503
+    assert (seen, lab.reads("two")) == ([False], False)
+    assert lab.mend() == []
 
 
 def _dropped_and_released(lab: _Lab, database: PostgresDatabase, cascade: bool) -> Callable[[], Any]:
@@ -1079,10 +1107,10 @@ def test_a_chain_of_clones_that_a_lock_could_not_follow_is_neither_made_nor_lock
     assert lab.chains_warned_of() == []
     assert exported.points("catalog.locks.steps_owed") == [({}, 0)], "no lock lies there, so nobody passes one"
 
-    refused = lab.place("other")
-    assert (refused.status_code, refused.json().get("code")) == (409, 14), refused.text
-    assert f"{LAB}${named}" in refused.json()["detail"]
-    assert "wh-other" not in refused.text
+    for refused in (lab.place("other"), lab.send("maud", "PUT", f"{LOCKS}/expected-locks", {"names": ["pii"]})):
+        assert (refused.status_code, refused.json().get("code")) == (409, 14), refused.text
+        assert f"{LAB}${named}" in refused.json()["detail"]
+        assert "wh-other" not in refused.text
     assert lab.out_of_reach("elsewhere") is None
 
     lab.deregister(last)
@@ -1515,6 +1543,50 @@ def test_a_clone_takes_no_rows_while_a_table_it_reads_moves_to_another_namespace
         assert why in refused.json()["detail"], f"{door}: {refused.text}"
         assert "orders" not in refused.json()["detail"], "its caller may not see the table that moves"
     assert lab.insert(two, 8).status_code == 200, "the clone takes rows again"
+
+
+def test_a_write_let_in_while_a_table_it_reads_moved_is_refused_once_that_table_has_ended(
+    lab: _Lab, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The move stopped while the table had no name, its warehouse was deleted, and the timer ended it under the write."""
+    lab.catalog.ok(f"/v1/namespace/{RAW}/create", "root", json={})
+    lab.create("orders", at=RAW)
+    _open_the_other_project(lab, OTHER)
+    lab.clone("orders", "one", at=OTHER)
+    _manages(lab, "root", let=True)
+    authorized, ended = threading.Event(), threading.Event()
+    files = table_claims.DoorTable.file_pending_commit
+
+    def _files_once_it_has_ended(table: table_claims.DoorTable) -> None:
+        authorized.set()
+        assert ended.wait(30)
+        files(table)
+
+    marks = warehouse_delete._start_delete
+
+    async def _begun_as_the_timer_takes_the_step_over(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — the step's own arguments
+        """The step's lease begins again once the delete has found it passed, so the delete does not end the table itself."""
+        run = await marks(*args, **kwargs)
+        seeding.age_table_step(catalog_database.url, orders, by=-2 * LEASE)
+        return run
+
+    with ThreadPoolExecutor(1) as beside, monkeypatch.context() as stopping:
+        stopping.setattr(rename, "_register_destination", Mock(side_effect=_Killed))
+        moving = {"new_table_name": "orders", "new_namespace_id": LAB.split("$")}
+        assert lab.send("root", "POST", f"/v1/table/{RAW}$orders/rename", moving).status_code == 500
+        [orders] = seeding.owed_tables(catalog_database.url)
+        seeding.age_table_step(catalog_database.url, orders, by=2 * LEASE)
+        stopping.setattr(warehouse_delete, "_start_delete", _begun_as_the_timer_takes_the_step_over)
+        gone = lab.send("root", "DELETE", "/management/v1/warehouses/wh-acme?cascade=true", {})
+        assert gone.status_code == 200, gone.text
+        stopping.setattr(table_claims.DoorTable, "file_pending_commit", _files_once_it_has_ended)
+        write = beside.submit(lab.insert, f"{OTHER}$one", 4711)
+        assert authorized.wait(30)
+        lab.finish_what_was_stopped(catalog_database)
+        ended.set()
+        refused = write.result()
+    assert (refused.status_code, refused.json().get("code")) == (409, 14), refused.text
+    assert lab.insert(f"{OTHER}$one", 8).status_code == 200, "the clone takes rows again"
 
 
 @pytest.mark.parametrize(

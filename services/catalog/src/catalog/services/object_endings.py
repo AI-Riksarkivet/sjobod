@@ -88,7 +88,8 @@ async def end_trashed(
 async def _end_rows(session: AsyncSession, kind: Literal["table", "namespace"], *, uuid: str, files_stay: bool) -> bool:
     """Delete the object's row and its policy; whether there was a row."""
     if kind == "table":
-        ended = await ended_sources.end_table_row(session, uuid, files_stay=files_stay)
+        # A deregister has deleted the row with its step by now, and only the policy is left.
+        ended = await ended_sources.has_row(session, uuid) and await ended_sources.end_table_row(session, uuid, files_stay=files_stay)
     else:
         ended = await protections.forget_namespace(session, uuid)
     await kept_policies.forget_policy(session, kind, uuid)

@@ -161,7 +161,8 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
 - **A lock fails open where its tuples are missing**, and the model cannot close that:
   - Without `lock#everyone@user:*` a lock refuses nobody. It is written before the lock's first edge and deleted after the last.
   - A clone follows its source's tuples, and the end of a source deletes every tuple on it. So first each clone that reads it gets
-    an edge to what lies behind it. A lock placed later on the source's own source then reaches the clone too.
+    an edge to what lies behind it, a clone that owes its own deregister too, since that may fail and give the clone back. A
+    lock placed later on the source's own source then reaches the clone, also where the three lie in different projects.
   - **The locks on the ended source go to its clones.** They would go with its tuples, its own and those above it, and a clone that
     still reads its files would be open. So in the transaction that deletes the source's row, and for a table that keeps its row
     (one released from the trash) before its tuples go, each of them gets a place on every clone that reads the source directly.
@@ -300,12 +301,15 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
   - **No table ends for good while it is shut** (409, code 14; a deregister 403). A clone in another project reaches the gate only
     through the table it reads, so the end of that table would open the clone. The timers keep such an end owed. Dropping into
     the trash and undrop stay open. A table that ended before the name was added is out of the gate's reach, as it is out of a
-    lock's. Ending a table runs six more statements (44 for a deregister, 38 before) and asks OpenFGA nothing more.
+    lock's. A deregister runs 40 statements, 43 for a clone, and two of them
+    ask about the gate: one before the name goes, and one in the transaction that ends the row, since the gate may shut in
+    between. It asks OpenFGA nothing more.
   - **Neither a gate shuts nor a lock is placed while the timer ends a table of the project** (409, code 14, for a minute at most).
     The timer deletes the table's relations first and its row after them, because the row alone brings a later tick back to what a
     stopped one left, and the audit that finds such relations without a row is off by default. In between, a clone no longer
     reaches a lock through the table. So the timer first marks the row in a transaction that holds the project's locks, and a
-    request that would shut the gate or place a lock refuses while a marked row stands.
+    request that would shut the gate or place a lock refuses while a marked row stands. It looks at the tables of its own project
+    alone: a clone of a table that ends in another project has its own edge to what lies behind before the relations go.
   - The project's row says that it waits before OpenFGA does, and the request answers after both. One that stops in between is
     finished by the timer within about a minute, and until then whoever could read still can. One that stops while it opens
     leaves the gate shut or open, with the row saying shut, and the timer judges it again. A storage credential given out before

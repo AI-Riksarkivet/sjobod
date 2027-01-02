@@ -186,6 +186,6 @@ writes OpenFGA: only the catalog and the model hook hold a `sjobod-openfga` toke
 Pinned by `tests/integration/test_the_catalog_converges_what_git_declares.py` (the real app, a real OpenFGA, moto, the
 tick run on the app's loop as its timer runs it),
 `tests/chart/test_the_chart_declares_the_estate_the_catalog_converges.py` (the render: the estate's admin and roles,
-and no tenant) and, live, `tests/e2e-py/test_the_estate_is_what_git_declares.py` (every tenant resource Ready, its
+and no tenant) and, live, `tests/e2e-py/test_the_estate_is_what_git_declares.py` (every tenant resource and lock Ready, its
 objects `managed_by: git`, the tuples both declarations ask for held). `docs/OPERATORS.md` § 2 is the operator's
 procedure.

@@ -233,7 +233,7 @@ async def expect_locks(*, project_id: ProjectId, body: ExpectedLocksRequest, con
     async with database.reading() as session:
         if (answer := await projects.get_project(session, project_id)) is None:
             raise hierarchy.project_not_found(project_id)
-        return await project_gates.shown(session, answer)
+        return (await project_gates.shown(session, [answer]))[project_id]
 
 
 async def _may_expect(context: AuthzContext, database: Database, project: str) -> ProjectRecord:
