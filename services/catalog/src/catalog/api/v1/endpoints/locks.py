@@ -160,7 +160,7 @@ async def appoint_lock_manager(
     async with changing(context, database, project=project_id, obj=fga_ids.project_object(project_id)) as session:
         row_id = await locks.let_in(session, holding, asked=asked)
     _require_it_stands(await lock_steps.settle_holder(settling, row_id))
-    await _open_what_waited(context, database, project_id)
+    await open_what_waited(context, database, project_id)
     return await _appointed(database, project_id)
 
 
@@ -194,8 +194,10 @@ async def expect_locks(*, project_id: ProjectId, body: ExpectedLocksRequest, con
 
     A name that is added and whose lock does not stand yet stops the project until it does: nobody reads or writes a row,
     gets a credential for files or makes a table, the cleared and the estate's admin included, and no table ends. So in a
-    project that is in use, place the lock first. A lock stands when it is defined, lies settled on a namespace or a table,
-    and the project has a lock manager. Names, settings, grants and the locks themselves can be changed meanwhile.
+    project that is in use, place the lock first. A lock stands when it is defined, the project has a lock manager, and it
+    lies settled on a namespace or a table, and on every namespace that git's definition names. A lock made by hand names
+    none, so its first place counts: place it everywhere before you name it here. Names, settings, grants and the locks
+    themselves can be changed meanwhile.
 
     The project stops waiting as soon as all of them stand, or the missing names are taken off. It does not wait again when
     a lock stops standing later.
@@ -206,8 +208,8 @@ async def expect_locks(*, project_id: ProjectId, body: ExpectedLocksRequest, con
 
     Refused with 400 for more than 20 names, a name given twice or one that cannot name a label; with 404 when the project
     does not exist; and with 409 (code 14) when the project would wait while a table of it is in a chain of more than 8
-    shallow clones, or in one that leads back to itself. A request that stops before its answer is finished within a minute,
-    and until then rows may still be read.
+    shallow clones, or in one that leads back to itself, or while the catalog finishes the end of a table of it, which takes a
+    minute at most. A request that stops before its answer is finished within a minute, and until then rows may still be read.
     """
     record = await _may_expect(context, database, project_id)
     client = gate_steps.client_of(context)
@@ -258,7 +260,7 @@ async def _may_expect(context: AuthzContext, database: Database, project: str) -
     return record
 
 
-async def _open_what_waited(context: AuthzContext, database: Database, project: str) -> None:
+async def open_what_waited(context: AuthzContext, database: Database, project: str) -> None:
     """Judge again whether the project waits, after a change that may have brought the last thing it waited for."""
     async with database.reading() as session:
         waits = await project_gates.is_shut(session, project)
@@ -346,7 +348,8 @@ async def release_lock(
 
     The lock, its places, whom it lets in and its upkeep accounts can then be changed at the lock endpoints, and so can the
     named managers of the project. Any other manager stays git's. What is not finished is finished as it was asked for.
-    Whatever git does not declare stays as it is, so a request can be repeated.
+    Whatever git does not declare stays as it is, so a request can be repeated. The namespaces that git's definition named in
+    `places` are forgotten, so a project that waited for one of them alone stops waiting.
 
     Requires `can_declare_locks` on the estate. Refused with 404 when the project has no such lock, and with 409 (code 14)
     while a named manager is still being appointed, which takes a minute at most.
@@ -371,7 +374,32 @@ async def release_lock(
             role="manager",
             grantee=manager,
         )
+    await open_what_waited(context, database, project_id)
     return await _shown(database, resolver, lock)
+
+
+def _segments_within(name: str, kind: Literal["namespace", "table"]) -> list[str]:
+    """The segments of an object inside a warehouse; `InvalidInputError` for any other id."""
+    segments = parse_identifier(name)
+    if len(segments) < _FEWEST_SEGMENTS[kind]:
+        raise InvalidInputError(f"{name!r} names no {kind} inside a warehouse: a lock lies on a namespace or a table there, never on a whole warehouse")
+    return segments
+
+
+async def declared_places(resolver: Resolver, project: str, names: list[str]) -> list[str]:
+    """The namespaces git says a lock of the project lies on, as their places are named. Neither they nor their warehouses need be there.
+
+    Raises:
+        InvalidInputError: One names the root or a whole warehouse.
+        NamespaceNotFoundError: One lies in a warehouse of another project.
+    """
+    places = []
+    for name in names:
+        segments = _segments_within(name, "namespace")
+        if await resolver.warehouse_root(segments[0]) is not None and await resolver.project_of(segments[0]) != project:
+            raise NamespaceNotFoundError(f"namespace not found: {name}")
+        places.append(fga_ids.canonical_object_id(segments))
+    return places
 
 
 async def _spot(resolver: Resolver, project: str, body: LockPlaceRequest, *, for_git: bool) -> locks.Spot:
@@ -383,9 +411,7 @@ async def _spot(resolver: Resolver, project: str, body: LockPlaceRequest, *, for
         TableNotFoundError: No such table in the project.
         TableChangedError: The table's registration has not admitted its dataset yet.
     """
-    segments = parse_identifier(body.id)
-    if len(segments) < _FEWEST_SEGMENTS[body.kind]:
-        raise InvalidInputError(f"{body.id!r} names no {body.kind} inside a warehouse: a lock lies on a namespace or a table there, never on a whole warehouse")
+    segments = _segments_within(body.id, body.kind)
     absent = (TableNotFoundError if body.kind == "table" else NamespaceNotFoundError)(f"{body.kind} not found: {body.id}")
     if await resolver.project_of(segments[0]) != project:
         raise absent
@@ -421,10 +447,11 @@ async def place_lock(
     is under the lock once it is made, and `exists` says of each namespace whether it is there.
 
     Refused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)
-    while the lock is being lifted from there, while the table's registration is unfinished, when the project has no lock
-    manager, who alone could lift it, or when a table of the project is in a chain of more than 8 shallow clones, or in one
-    that leads back to itself, where a lock could miss a clone. Refused with 409 too while the table, or a table into or out of
-    the namespace, is being moved. The lock then holds all the same, and the catalog finishes the request after the move.
+    while the lock is being lifted from there, while the table's registration is unfinished, while the catalog finishes the
+    end of a table of the project, when the project has no lock manager, who alone could lift it, or when a table of the
+    project is in a chain of more than 8 shallow clones, or in one that leads back to itself, where a lock could miss a clone.
+    Refused with 409 too while the table, or a table into or out of the namespace, is being moved. The lock then
+    holds all the same, and the catalog finishes the request after the move.
     """
     lock = await _opened(context, database, project=project_id, name=name, verb="can_place")
     settling = settling_of(context, database, control)
@@ -433,7 +460,7 @@ async def place_lock(
         await object_labels.definition(session, lock.definition)
         row_id = await locks.place(session, lock.definition, spot, project=project_id, asked=lock.asked)
     _require_it_stands(await lock_steps.settle_place(settling, resolver, row_id))
-    await _open_what_waited(context, database, project_id)
+    await open_what_waited(context, database, project_id)
     return await _shown(database, resolver, lock)
 
 

@@ -576,6 +576,34 @@ def test_an_end_that_stopped_waits_for_the_timer_while_its_project_waits(lab: _L
     assert lab.reads("one", "carl")
 
 
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        pytest.param("expected-locks", {"names": ["secret"]}, id="a-lock-is-expected"),
+        pytest.param("locks/pii/places", {"kind": "namespace", "id": RAW}, id="a-lock-is-placed-above-it"),
+    ],
+)
+def test_nothing_shuts_over_a_table_whose_end_stopped_after_its_relations_went(
+    lab: _Lab, catalog_database: PostgresDatabase, path: str, body: dict[str, Any]
+) -> None:
+    """Its clone no longer reaches a gate or a lock through it, so a request that answered 200 would leave the clone open."""
+    lab.catalog.ok(f"/v1/namespace/{RAW}/create", "root", json={})
+    lab.create("orders", at=RAW)
+    lab.clone("orders", "one")
+    table = lab.edge("one", "orders")[0]
+    _killed_after(retirement, "_deregister", partial(_deregisters(f"{RAW}$orders"), lab))
+    with pytest.MonkeyPatch.context() as failing:
+        failing.setattr(name_steps.table_claims, "end", Mock(side_effect=ServiceUnavailableError("the database did not answer")))
+        assert lab.left_owed(catalog_database) == [table.removeprefix("table:")]
+    assert not [tup for tup in lab.catalog.store.tuples() if tup[2] == table], "its relations are gone"
+
+    refused = lab.send("maud", "PUT", f"{LOCKS}/{path}", body)
+    assert (refused.status_code, refused.json().get("code")) == (409, 14), refused.text
+
+    lab.finish_what_was_stopped(catalog_database)
+    assert lab.send("maud", "PUT", f"{LOCKS}/{path}", body).status_code == 200
+
+
 def test_an_admitted_registration_is_not_undone_while_its_project_waits(lab: _Lab, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch) -> None:
     lab.catalog.ok(f"/v1/namespace/{RAW}/create", "root", json={})
     lab.write("orders", at=RAW)

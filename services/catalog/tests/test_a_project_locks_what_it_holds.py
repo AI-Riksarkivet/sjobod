@@ -1541,15 +1541,16 @@ def test_who_may_not_change_what_a_project_expects_changes_nothing(  # noqa: PLR
 
 
 def test_an_installation_made_from_git_gives_out_no_row_before_its_locks_stand(estate: Administered) -> None:
-    """The order is the worst one: the tables' warehouse before the lock, and the manager last."""
+    """The order is the worst one: the tables' warehouse before the lock, the manager after it, and one place's warehouse last."""
     catalog, _ = estate
     catalog.store.write(*((catalog.person("gitops"), role, "estate:sjobod") for role in ("operator", "lock_operator")))
-    lab, runs, project = "wh-new$lab", "wh-new$lab$runs", "/management/v1/projects/new"
+    lab, runs, late, project = "wh-new$lab", "wh-new$lab$runs", "wh-late$lab", "/management/v1/projects/new"
     catalog.ok("/management/v1/projects", "gitops", json={"id": "new", "managed_by": "git", "expects_locks": ["pii"]})
     catalog.store.write((catalog.person("nils"), "admin", "project:new"))
     place = {"kind": "namespace", "id": lab}
-    definition = {"name": "pii", "scope": ["table", "namespace"], "kind": "marker", "locked": True}
-    assert _send(catalog, "gitops", "POST", f"{project}/labels/define", definition).status_code == 200
+    definition = {"name": "pii", "scope": ["table", "namespace"], "kind": "marker", "locked": True, "places": [lab, late]}
+    defined = _send(catalog, "gitops", "POST", f"{project}/labels/define", definition)
+    assert (defined.status_code, defined.json().get("places")) == (200, [late, lab]), defined.text
     assert _refused(_send(catalog, "gitops", "PUT", f"{project}/locks/pii/places", place)) == (404, 1), "its warehouse is not there"
     catalog.ok("/management/v1/warehouses", "gitops", json={"id": "wh-new", "project": "new", "bucket": "wh-new-bucket", "managed_by": "git"})
     catalog.ok(f"/v1/namespace/{lab}/create", "nils", json={})
@@ -1561,8 +1562,68 @@ def test_an_installation_made_from_git_gives_out_no_row_before_its_locks_stand(e
     assert _send(catalog, "gitops", "PUT", f"{project}/lock-managers", {"principal": "dex~maud"}).is_success
     assert may_create() == 403, "the lock lies nowhere"
     assert _send(catalog, "gitops", "PUT", f"{project}/locks/pii/places", place).is_success
+    assert _send(catalog, "nils", "GET", project).json()["expected_locks"] == {"names": ["pii"], "missing": ["pii"], "waits": True}
+    catalog.ok("/management/v1/warehouses", "gitops", json={"id": "wh-late", "project": "new", "bucket": "wh-late-bucket", "managed_by": "git"})
+    assert _send(catalog, "gitops", "PUT", f"{project}/locks/pii/places", {"kind": "namespace", "id": late}).is_success
     assert _send(catalog, "nils", "GET", project).json()["expected_locks"] == {"names": ["pii"], "missing": [], "waits": False}
     assert (may_create(), _reads(catalog, "root", runs)) == (403, False), "the lock itself refuses now"
+
+
+_LATER = "wh-acme$later"
+
+
+@pytest.mark.parametrize(
+    ("last", "named", "readers"),
+    [
+        pytest.param(
+            lambda catalog: _send(catalog, "maud", "PUT", f"{LOCKS}/locks/pii/places", {"kind": "namespace", "id": SALES}),
+            [_LATER, SALES],
+            [],
+            id="a-lock-manager-places-it-there",
+        ),
+        pytest.param(lambda catalog: _define(catalog, "gitops", places=[_LATER]), [_LATER], ["root", "owen", "rita"], id="git-names-that-place-no-more"),
+        pytest.param(
+            lambda catalog: _send(catalog, "gitops", "POST", f"{LOCKS}/locks/pii/release", {"managers": []}),
+            [],
+            ["root", "owen", "rita"],
+            id="git-lets-go-of-the-lock",
+        ),
+    ],
+)
+def test_a_project_waits_until_its_lock_lies_on_every_place_that_git_names(
+    estate: Administered, last: Callable[[GovernedCatalog], Any], named: list[str], readers: list[str]
+) -> None:
+    catalog, _ = estate
+    catalog.store.write((catalog.person("gitops"), "lock_operator", "estate:sjobod"))
+    _locked_by_maud(catalog)
+    assert _define(catalog, "gitops", places=[SALES, _LATER]).is_success
+    assert _expects(catalog, "gitops", "pii").is_success
+    assert _send(catalog, "gitops", "PUT", f"{LOCKS}/locks/pii/places", {"kind": "namespace", "id": _LATER}).is_success
+    assert (_expected(catalog), _who_reads(catalog)) == ({"names": ["pii"], "missing": ["pii"], "waits": True}, [])
+
+    assert last(catalog).status_code == 200
+    assert (_expected(catalog), _who_reads(catalog)) == ({"names": ["pii"], "missing": [], "waits": False}, readers)
+    assert _send(catalog, "maud", "GET", f"{LOCKS}/locks/pii").json()["definition"]["places"] == named
+    assert "places" not in _send(catalog, "ann", "GET", f"{LOCKS}/labels").json()[0], "a member of the project may not see every namespace"
+
+
+@pytest.mark.parametrize(
+    ("user", "body", "refused"),
+    [
+        pytest.param("maud", {"places": [SALES]}, (400, 13), id="from-a-lock-manager"),
+        pytest.param("ann", {"places": [SALES], "locked": False}, (400, 13), id="for-a-label"),
+        pytest.param("gitops", {"places": ["wh-acme"]}, (400, 13), id="a-whole-warehouse"),
+        pytest.param("gitops", {"places": ["wh-other$sales"]}, (404, 1), id="in-another-project"),
+    ],
+)
+def test_a_definition_names_places_for_git_alone_and_in_the_project(estate: Administered, user: str, body: dict[str, Any], refused: tuple[int, int]) -> None:
+    catalog, _ = estate
+    catalog.ok("/management/v1/projects", "root", json={"id": "other"})
+    catalog.serve_warehouse({"id": "wh-other", "project": "other"})
+    catalog.store.write((catalog.person("gitops"), "lock_operator", "estate:sjobod"))
+    assert _send(catalog, "root", "PUT", MANAGERS, {"principal": "dex~maud"}).is_success
+    assert _refused(_define(catalog, user, **body)) == refused
+    assert _send(catalog, "ann", "GET", f"{LOCKS}/labels").json() == []
 
 
 def test_git_alone_locks_a_namespace_that_is_not_made_yet(estate: Administered) -> None:

@@ -24,6 +24,7 @@ from lakehouse.records.governed_objects import GovernedObjectRow, OwedStep
 __all__ = [
     "ADMITTED",
     "ENTERED",
+    "REVOKING",
     "DataDirectoryRow",
     "TableRow",
     "at_keys",
@@ -43,6 +44,8 @@ __all__ = [
 ADMITTED: Final = "admitted"
 #: The key a rename records the object under that the table inherits from after it, where that is another one than before.
 ENTERED: Final = "entered"
+#: The key the catalog records on a row it is about to end, before it deletes the table's relations.
+REVOKING: Final = "revoking"
 
 #: Rows that one statement of `every_table` returns.
 TABLES_A_PAGE = 1000

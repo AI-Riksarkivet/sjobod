@@ -36,6 +36,7 @@ from lakehouse.database import Database
 from lakehouse.governed import fga_ids, fga_reads, fga_writes
 from lakehouse.governed.fga_writes import TupleOrigin
 from lakehouse.lancekit.base_refs import decoded_path
+from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.records import table_rows
 from lakehouse.records.base_registry import BaseEntryRow, BaseRole
 from lakehouse.records.governed_objects import GovernedObjectRow, hold_standing
@@ -62,6 +63,7 @@ __all__ = [
     "reads_a_moving_table",
     "recorded_readers",
     "recorded_sources",
+    "refuse_while_one_ends",
     "stand",
     "table_at",
     "tables_out_of_reach",
@@ -188,6 +190,28 @@ async def tables_out_of_reach(session: AsyncSession, projects: Collection[str]) 
         if (project := project_of.get(warehouse_of(name))) is not None:
             found.setdefault(project, name)
     return found
+
+
+async def refuse_while_one_ends(session: AsyncSession, project: str) -> None:
+    """Refuse a new lock or a gate while the catalog deletes the relations of a table of the project.
+
+    A clone no longer reaches a lock through that table, and is handed those that lie on it only as the table's row ends.
+
+    Raises:
+        ConcurrentModificationError: There is such a table.
+    """
+    named = func.coalesce(col(GovernedObjectRow.name), col(GovernedObjectRow.dropped_as))
+    ending = (
+        select(GovernedObjectRow.object_uuid)
+        .join(WarehouseRow, func.split_part(named, CATALOG_DELIMITER, 1) == col(WarehouseRow.id))
+        .where(
+            col(WarehouseRow.project) == project,
+            col(GovernedObjectRow.owed_step).is_not(None),
+            col(GovernedObjectRow.owed_detail).contains({table_rows.REVOKING: True}),
+        )
+    )
+    if (await session.exec(ending.limit(1))).first() is not None:
+        raise ConcurrentModificationError(f"a table of project {project!r} is being ended, and a clone of it could be missed; retry in a minute")
 
 
 async def projects_with_a_lock(session: AsyncSession) -> set[str]:

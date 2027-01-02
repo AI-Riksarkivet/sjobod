@@ -1329,7 +1329,7 @@ the operator, not the author. So:
 - `managers` is as strong as `cleared`: a lock manager lets in whom they like, at the lock's doors.
 
 **The order of installing does not matter.** A new project with `expectsLocks` refuses everybody its rows until each of
-those locks lies somewhere in it, whichever resource lands first. A project without it is open until its lock is placed.
+those locks lies on every namespace its resource names, whichever resource lands first. A project without it is open until its lock is placed.
 For a project that is in use, apply the lock first and name it in `expectsLocks` once it is `Ready`, or its pipelines stop until then.
 
 **What the operator does with a change.** It judges the whole resource before it calls the catalog, and one that is wrong
@@ -1381,11 +1381,15 @@ What git declares raises neither of the two critical alerts. The others can spea
 A project can name the locks it expects (`expects_locks` when it is made, `PUT /management/v1/projects/{id}/expected-locks`
 later). Until every one of them stands, nobody reads or writes a row there, makes a table or gets a storage credential, the
 cleared and the estate's administrator included, and no table ends for good. So an installation made again from git gives out
-nothing before its locks are there, in whatever order its resources land. A lock stands when it is defined, lies settled on a
-namespace or a table, and the project has a lock manager.
+nothing before its locks are there, in whatever order its resources land. A lock stands when it is defined, the project has a
+lock manager, and it lies settled on a namespace or a table, and on every namespace that git's definition of it names.
 
 - **In a project that is in use, place the lock first** and name it after that. The other way round, every pipeline of the project
   stops until the lock stands.
+- **A lock made by hand stands with its first place.** Place it on everything it is to cover, then name it. Otherwise the project
+  opens while the other places are still without it.
+- **A 409 that says a table is being ended** passes within a minute: the catalog is finishing that end, and a clone of the table
+  could be missed. Send the request again.
 - **What stays open while a project waits**: names, columns, settings, namespaces, roles, grants, the lock endpoints, dropping a
   table into the trash and restoring it. A storage credential given out before works until it expires.
 - **It opens by itself** once every lock stands. It does not wait again when one stops standing later: `LockWithoutManager` speaks of

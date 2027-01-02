@@ -93,7 +93,8 @@ rows of `sjobod.lock_places` and `sjobod.lock_holders` (`LockPlaceRow`, `LockHol
 `catalog.services.locks`): a place is a namespace by name, a table by uuid or the files of an ended table by path,
 and keeps its definition from being deleted. Files have no key to their warehouse, which they may outlast, and no definition
 once their lock's project is deleted. A holder goes with its project or its definition. The locks a project expects and its
-gate are columns of its own row (`sjobod.projects.expects_locks`, `gate`, `gate_shut`)
+gate are columns of its own row (`sjobod.projects.expects_locks`, `gate`, `gate_shut`), and the namespaces git says a lock lies on
+are `sjobod.label_definitions.declared_places`, empty unless `managed_by` is git (a check)
 
 ## Erasure
 

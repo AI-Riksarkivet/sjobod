@@ -36,6 +36,10 @@ def upgrade() -> None:
         "label_definitions_lock", "label_definitions", "NOT locked OR (kind = 'marker' AND scope @> ARRAY['namespace', 'table']::text[])", schema=SCHEMA
     )
     op.create_check_constraint("label_definitions_managed_by", "label_definitions", "managed_by = 'git'", schema=SCHEMA)
+    op.add_column("label_definitions", sa.Column("declared_places", ARRAY(sa.Text(collation="C")), nullable=False, server_default="{}"), schema=SCHEMA)
+    op.create_check_constraint(
+        "label_definitions_declared_places", "label_definitions", "managed_by IS NOT NULL OR cardinality(declared_places) = 0", schema=SCHEMA
+    )
     op.create_unique_constraint("label_definitions_by_lock", "label_definitions", ["id", "project", "locked"], schema=SCHEMA)
 
     op.add_column("labels", sa.Column("locked", sa.Boolean, nullable=False, server_default=sa.false()), schema=SCHEMA)

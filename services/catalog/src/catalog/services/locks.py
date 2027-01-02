@@ -414,7 +414,7 @@ async def release_declared(session: AsyncSession, project: str) -> None:
 
 
 async def _hand_over(session: AsyncSession, *, definitions: ColumnElement[bool], places: ColumnElement[bool], holders: ColumnElement[bool]) -> None:
-    await session.exec(update(LabelDefinitionRow).where(definitions).values(managed_by=None))
+    await session.exec(update(LabelDefinitionRow).where(definitions).values(managed_by=None, declared_places=[]))
     await session.exec(update(LockPlaceRow).where(places).values(managed_by=None))
     await session.exec(update(LockHolderRow).where(holders).values(managed_by=None))
 
@@ -452,7 +452,7 @@ async def place(session: AsyncSession, definition: uuid.UUID, spot: Spot, *, pro
 
     Raises:
         ConcurrentModificationError: The lock is being lifted from there, the project has no lock manager, or a table of the
-            project is in a chain of clones that is too long for a lock to follow.
+            project is being ended or in a chain of clones that is too long for a lock to follow.
         WarehouseNotFoundError: The warehouse is gone, or is being deleted.
         TableNotFoundError: The table has ended.
         PermissionDeniedError: Git declares the place, and `asked` is not for git.
@@ -473,6 +473,7 @@ async def place(session: AsyncSession, definition: uuid.UUID, spot: Spot, *, pro
             f"table {beyond!r} is in a chain of more than {source_edges.LONGEST_CHAIN} shallow clones, or in one that leads back to itself, "
             f"so a lock in project {project!r} could miss a clone; end a clone of the chain first"
         )
+    await source_edges.refuse_while_one_ends(session, project)
     # A delete of the warehouse looks for places once it has marked the row, and waits for this.
     if await warehouses.hold_while_granted(session, spot.warehouse) is None:
         raise WarehouseNotFoundError(f"warehouse not found: {spot.warehouse}")

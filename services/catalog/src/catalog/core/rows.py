@@ -343,6 +343,8 @@ class LabelDefinitionRow(SQLModel, table=True):
     locked: bool = Field(default=False, sa_column=Column(Boolean, nullable=False, server_default=false()))
     #: `git` where git declares the lock. Always `None` for a label.
     managed_by: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
+    #: The namespaces git says the lock lies on, by name. Where it does lie is in `lock_places`.
+    declared_places: list[str] = Field(default_factory=list, sa_column=Column(ARRAY(Text(collation="C")), nullable=False, server_default="{}"))
     defined_by: str | None = Field(default=None, sa_column=Column(Text, nullable=True))
     defined_at: datetime | None = Field(default=None, sa_column=Column(DateTime(timezone=True), nullable=False, server_default=text("clock_timestamp()")))
 

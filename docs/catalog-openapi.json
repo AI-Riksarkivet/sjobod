@@ -9113,6 +9113,20 @@
             "title": "Name",
             "type": "string"
           },
+          "places": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Places"
+          },
           "project": {
             "title": "Project",
             "type": "string"
@@ -9184,6 +9198,21 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "places": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 1000,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Places"
           },
           "renamed_from": {
             "anyOf": [
@@ -23509,7 +23538,7 @@
     },
     "/management/v1/projects/{id}/labels/define": {
       "post": {
-        "description": "Define a label in the project, extend the definition of that name, or rename one.\n\nRequires `can_administer` on the project. Labels already attached must stay valid, so a change of the label's kind, or\na smaller scope or set of allowed values, is refused with 400. Sending the definition again as it stands changes\nnothing.\n\n`renamed_from` names the label to rename to `name`, and the rest of the body is its definition from then on, under the\nsame rules. The objects that carry the label keep it. Refused with 404 when the project defines no label of that name,\nand with 409 (code 2) when it defines another one named `name`.\n\nWith `locked`, define or change a lock instead, which requires `can_define_lock` on the project, or `can_update` on the\nlock that stands. The project's admin holds neither. It lies nowhere until it is placed.",
+        "description": "Define a label in the project, extend the definition of that name, or rename one.\n\nRequires `can_administer` on the project. Labels already attached must stay valid, so a change of the label's kind, or\na smaller scope or set of allowed values, is refused with 400. Sending the definition again as it stands changes\nnothing.\n\n`renamed_from` names the label to rename to `name`, and the rest of the body is its definition from then on, under the\nsame rules. The objects that carry the label keep it. Refused with 404 when the project defines no label of that name,\nand with 409 (code 2) when it defines another one named `name`.\n\nWith `locked`, define or change a lock instead, which requires `can_define_lock` on the project, or `can_update` on the\nlock that stands. The project's admin holds neither. It lies nowhere until it is placed.\n\n`places` is for the identity that applies git's declaration (`can_declare_locks` on the estate): every namespace the lock is\nto lie on, in place of those it named before. It places nothing. A project that expects the lock waits until it lies on each\nof them. Neither the namespace nor its warehouse need be there yet. Refused with 400 from anybody else, for a label and\nfor a whole warehouse, and with 404 for a namespace in another project's warehouse.",
         "operationId": "DefineLabel",
         "parameters": [
           {
@@ -24296,7 +24325,7 @@
     },
     "/management/v1/projects/{project_id}/expected-locks": {
       "put": {
-        "description": "Name the locks the project expects, in place of those it expected, and answer which are missing.\n\nA name that is added and whose lock does not stand yet stops the project until it does: nobody reads or writes a row,\ngets a credential for files or makes a table, the cleared and the estate's admin included, and no table ends. So in a\nproject that is in use, place the lock first. A lock stands when it is defined, lies settled on a namespace or a table,\nand the project has a lock manager. Names, settings, grants and the locks themselves can be changed meanwhile.\n\nThe project stops waiting as soon as all of them stand, or the missing names are taken off. It does not wait again when\na lock stops standing later.\n\nRequires `can_define_lock` on the project, which its lock managers hold and its admin does not, or `can_declare_locks`\non the estate. In a project that git declares it takes git's identity (`can_declare_projects` and `can_declare_locks`),\nand everybody else is refused with 403.\n\nRefused with 400 for more than 20 names, a name given twice or one that cannot name a label; with 404 when the project\ndoes not exist; and with 409 (code 14) when the project would wait while a table of it is in a chain of more than 8\nshallow clones, or in one that leads back to itself. A request that stops before its answer is finished within a minute,\nand until then rows may still be read.",
+        "description": "Name the locks the project expects, in place of those it expected, and answer which are missing.\n\nA name that is added and whose lock does not stand yet stops the project until it does: nobody reads or writes a row,\ngets a credential for files or makes a table, the cleared and the estate's admin included, and no table ends. So in a\nproject that is in use, place the lock first. A lock stands when it is defined, the project has a lock manager, and it\nlies settled on a namespace or a table, and on every namespace that git's definition names. A lock made by hand names\nnone, so its first place counts: place it everywhere before you name it here. Names, settings, grants and the locks\nthemselves can be changed meanwhile.\n\nThe project stops waiting as soon as all of them stand, or the missing names are taken off. It does not wait again when\na lock stops standing later.\n\nRequires `can_define_lock` on the project, which its lock managers hold and its admin does not, or `can_declare_locks`\non the estate. In a project that git declares it takes git's identity (`can_declare_projects` and `can_declare_locks`),\nand everybody else is refused with 403.\n\nRefused with 400 for more than 20 names, a name given twice or one that cannot name a label; with 404 when the project\ndoes not exist; and with 409 (code 14) when the project would wait while a table of it is in a chain of more than 8\nshallow clones, or in one that leads back to itself, or while the catalog finishes the end of a table of it, which takes a\nminute at most. A request that stops before its answer is finished within a minute, and until then rows may still be read.",
         "operationId": "ExpectLocks",
         "parameters": [
           {
@@ -25168,7 +25197,7 @@
         ]
       },
       "put": {
-        "description": "Lock a namespace with everything beneath it, or a table, and answer the lock.\n\nRequires `can_place` on the lock. From the answer on, whoever the lock does not let in is refused there, whatever\ngrants they hold. A request that stops before its answer is finished within a minute. Placing a lock where it lies\nchanges nothing.\n\nThe identity that applies git's declaration may name a namespace that is not there yet, if its warehouse is. The namespace\nis under the lock once it is made, and `exists` says of each namespace whether it is there.\n\nRefused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)\nwhile the lock is being lifted from there, while the table's registration is unfinished, when the project has no lock\nmanager, who alone could lift it, or when a table of the project is in a chain of more than 8 shallow clones, or in one\nthat leads back to itself, where a lock could miss a clone. Refused with 409 too while the table, or a table into or out of\nthe namespace, is being moved. The lock then holds all the same, and the catalog finishes the request after the move.",
+        "description": "Lock a namespace with everything beneath it, or a table, and answer the lock.\n\nRequires `can_place` on the lock. From the answer on, whoever the lock does not let in is refused there, whatever\ngrants they hold. A request that stops before its answer is finished within a minute. Placing a lock where it lies\nchanges nothing.\n\nThe identity that applies git's declaration may name a namespace that is not there yet, if its warehouse is. The namespace\nis under the lock once it is made, and `exists` says of each namespace whether it is there.\n\nRefused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)\nwhile the lock is being lifted from there, while the table's registration is unfinished, while the catalog finishes the\nend of a table of the project, when the project has no lock manager, who alone could lift it, or when a table of the\nproject is in a chain of more than 8 shallow clones, or in one that leads back to itself, where a lock could miss a clone.\nRefused with 409 too while the table, or a table into or out of the namespace, is being moved. The lock then\nholds all the same, and the catalog finishes the request after the move.",
         "operationId": "PlaceLock",
         "parameters": [
           {
@@ -25286,7 +25315,7 @@
     },
     "/management/v1/projects/{project_id}/locks/{name}/release": {
       "post": {
-        "description": "Stop managing a lock from git, lifting nothing and removing nobody, and answer the lock.\n\nThe lock, its places, whom it lets in and its upkeep accounts can then be changed at the lock endpoints, and so can the\nnamed managers of the project. Any other manager stays git's. What is not finished is finished as it was asked for.\nWhatever git does not declare stays as it is, so a request can be repeated.\n\nRequires `can_declare_locks` on the estate. Refused with 404 when the project has no such lock, and with 409 (code 14)\nwhile a named manager is still being appointed, which takes a minute at most.",
+        "description": "Stop managing a lock from git, lifting nothing and removing nobody, and answer the lock.\n\nThe lock, its places, whom it lets in and its upkeep accounts can then be changed at the lock endpoints, and so can the\nnamed managers of the project. Any other manager stays git's. What is not finished is finished as it was asked for.\nWhatever git does not declare stays as it is, so a request can be repeated. The namespaces that git's definition named in\n`places` are forgotten, so a project that waited for one of them alone stops waiting.\n\nRequires `can_declare_locks` on the estate. Refused with 404 when the project has no such lock, and with 409 (code 14)\nwhile a named manager is still being appointed, which takes a minute at most.",
         "operationId": "ReleaseLock",
         "parameters": [
           {

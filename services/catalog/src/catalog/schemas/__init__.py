@@ -917,6 +917,9 @@ class LabelDefinition(BaseModel):
     locked: bool
     #: `git` where git declares the lock.
     managed_by: Literal["git"] | None = None
+    #: The namespaces git's definition says the lock lies on. Answered by the lock endpoints and where a lock is defined, and
+    #: left out of a project's list of labels, whose readers may not see each of them.
+    places: list[str] | None = None
 
 
 class LabelDefinitionRequest(RequestBody):
@@ -938,6 +941,8 @@ class LabelDefinitionRequest(RequestBody):
     allowed_values: list[str] | None = Field(default=None, max_length=1000)
     #: Define a lock: a `marker` that applies to tables and namespaces.
     locked: bool = False
+    #: Every namespace git wants the lock on, in place of those it named before. Left out, it names none.
+    places: list[str] | None = Field(default=None, max_length=1000)
 
 
 class SetLabelRequest(RequestBody):
@@ -1482,8 +1487,9 @@ class ExpectedLocks(BaseModel):
     """
 
     names: list[str]
-    #: Those that do not stand. A lock stands when it is defined, lies settled on a namespace or a table, and the project
-    #: has a lock manager. One that falls away after the project stopped waiting is listed, and the project waits no more.
+    #: Those that do not stand. A lock stands when it is defined, the project has a lock manager, and it lies settled on a
+    #: namespace or a table, and on every namespace that git's definition names. One that falls away
+    #: after the project stopped waiting is listed, and the project waits no more.
     missing: list[str]
     waits: bool
 

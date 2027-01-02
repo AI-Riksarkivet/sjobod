@@ -136,6 +136,7 @@ def proposed(
     actor: str | None,
     locked: bool = False,
     managed_by: str | None = None,
+    declared_places: Collection[str] = (),
 ) -> LabelDefinitionRow:
     """Check the definition a caller asks for, without reading the one that stands. Pass the result to `define`.
 
@@ -170,7 +171,13 @@ def proposed(
         defined_by=actor,
         locked=locked,
         managed_by=managed_by,
+        declared_places=sorted(set(declared_places)),
     )
+
+
+def _shown_with_places(row: LabelDefinitionRow) -> LabelDefinition:
+    """The definition for a caller who may see where its lock lies."""
+    return _shown(row).model_copy(update={"places": row.declared_places if row.locked else None})
 
 
 def _shown(row: LabelDefinitionRow) -> LabelDefinition:
@@ -213,6 +220,7 @@ def _evolution(stored: LabelDefinitionRow, asked: LabelDefinitionRow) -> dict[st
         "scope": asked.scope,
         "allowed_values": asked.allowed_values,
         "managed_by": asked.managed_by,
+        "declared_places": asked.declared_places,
     }
     return {name: value for name, value in asked_columns.items() if getattr(stored, name) != value}
 
@@ -232,7 +240,7 @@ async def define(session: AsyncSession, asked: LabelDefinitionRow) -> tuple[Labe
         insert(LabelDefinitionRow).values(**asked.model_dump(exclude={"defined_at"})).on_conflict_do_nothing().returning(LabelDefinitionRow)
     )
     if (row := created.scalars().first()) is not None:
-        return _shown(row), True
+        return _shown_with_places(row), True
     stored = await _definition_row(session, asked.project, asked.name, for_update=True)
     if stored is None:
         raise InvalidInputError(f"label {asked.name!r} was deleted or renamed while it was defined; define it again")
@@ -241,9 +249,9 @@ async def define(session: AsyncSession, asked: LabelDefinitionRow) -> tuple[Labe
 
 async def _changed(session: AsyncSession, stored: LabelDefinitionRow, changes: dict[str, object]) -> tuple[LabelDefinition, bool]:
     if not changes:
-        return _shown(stored), False
+        return _shown_with_places(stored), False
     changed = await session.exec(update(LabelDefinitionRow).where(col(LabelDefinitionRow.id) == stored.id).values(**changes).returning(LabelDefinitionRow))
-    return _shown(changed.scalars().one()), True
+    return _shown_with_places(changed.scalars().one()), True
 
 
 async def rename(session: AsyncSession, asked: LabelDefinitionRow, *, current: str) -> tuple[LabelDefinition, bool]:
@@ -285,7 +293,7 @@ async def definition(session: AsyncSession, definition_id: uuid.UUID) -> LabelDe
     """
     if (row := await session.get(LabelDefinitionRow, definition_id)) is None:
         raise LabelNotFoundError("the label was deleted meanwhile")
-    return _shown(row)
+    return _shown_with_places(row)
 
 
 async def definitions(session: AsyncSession, project: str) -> list[LabelDefinition]:

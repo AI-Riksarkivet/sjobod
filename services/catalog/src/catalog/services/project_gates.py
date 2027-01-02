@@ -14,6 +14,7 @@ from typing import Final
 from lance_namespace import ConcurrentModificationError, InvalidInputError
 from openfga_sdk.client.models import ClientTuple
 from sqlalchemy import Text, cast, exists, false, func
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlmodel import and_, col, not_, or_, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
@@ -81,7 +82,8 @@ async def expect(session: AsyncSession, before: ProjectRecord, names: Sequence[s
     expected already and that stands no longer leaves it open.
 
     Raises:
-        ConcurrentModificationError: The gate would shut, and a table of the project is in a chain of clones too long for it to follow.
+        ConcurrentModificationError: The gate would shut, and a table of the project is being ended, or is in a chain of clones
+            too long for it to follow.
     """
     added = [name for name in names if name not in before.expects_locks]
     shuts = bool(await missing(session, before.id, added))
@@ -90,6 +92,8 @@ async def expect(session: AsyncSession, before: ProjectRecord, names: Sequence[s
             f"table {beyond!r} is in a chain of more than {source_edges.LONGEST_CHAIN} shallow clones, or in one that leads back to itself, "
             f"so a clone in project {before.id!r} could be read before its locks stand; end a clone of the chain first"
         )
+    if shuts:
+        await source_edges.refuse_while_one_ends(session, before.id)
     gate = before.gate or (uuid.uuid4() if names else None)
     values = {"expects_locks": list(names), "gate": gate, "gate_shut": before.gate_shut or shuts}
     await session.exec(update(ProjectRow).where(col(ProjectRow.id) == before.id).values(**values))
@@ -105,14 +109,17 @@ async def settled(session: AsyncSession, project: ProjectRecord) -> None:
 async def missing(session: AsyncSession, project: str, names: Sequence[str]) -> list[str]:
     """Those of `names` that are no lock of the project which stands.
 
-    A lock stands when it is defined, lies settled on a namespace or a table, and the project has a manager for it.
+    A lock stands when it is defined, the project has a manager for it, and it lies settled on a namespace or a table, and on
+    every namespace that git's definition names.
     """
     if not names:
         return []
     lies = exists().where(col(LockPlaceRow.definition) == col(LabelDefinitionRow.id), col(LockPlaceRow.state) == "locked", col(LockPlaceRow.location).is_(None))
+    settled_on = select(LockPlaceRow.namespace).where(col(LockPlaceRow.definition) == col(LabelDefinitionRow.id), col(LockPlaceRow.state) == "locked")
+    everywhere = col(LabelDefinitionRow.declared_places).bool_op("<@")(func.array(settled_on.scalar_subquery(), type_=ARRAY(Text)))
     managed = exists().where(col(LockHolderRow.project) == project, col(LockHolderRow.role) == "manager", col(LockHolderRow.state) == "held")
     defined = (col(LabelDefinitionRow.project) == project, col(LabelDefinitionRow.name).in_(names), col(LabelDefinitionRow.locked))
-    standing = set((await session.exec(select(LabelDefinitionRow.name).where(*defined, lies, managed))).all())
+    standing = set((await session.exec(select(LabelDefinitionRow.name).where(*defined, lies, everywhere, managed))).all())
     return [name for name in names if name not in standing]
 
 

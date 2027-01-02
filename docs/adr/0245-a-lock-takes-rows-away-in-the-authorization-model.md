@@ -261,7 +261,14 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
 
 - **A project names the locks it expects, and waits behind a gate until each of them stands.** An installation made again from
   git lands its resources in any order, so without this its rows would be open until the lock comes. A lock stands when it is
-  defined, lies settled on a namespace or a table, and the project has a lock manager.
+  defined, the project has a lock manager, and it lies settled on a namespace or a table, and on every namespace that git's
+  definition of it names.
+  - Git's definition names all the places of a lock (`places`), since they are laid one request at a time and the warehouse of one
+    may land later: the first place alone would open the rows at the others. The names are kept on the definition
+    (`sjobod.label_definitions.declared_places`), each definition replaces them whole, and a release empties them. They lay nothing,
+    and neither the namespace nor its warehouse need be there. A place counts whoever laid it, and one being lifted, or whose
+    warehouse was deleted, does not. The lock endpoints show them, and a project's list of labels does not, since its readers may
+    not see each namespace. A lock made by hand names none: place it everywhere, then name it.
   - The gate is an object of type `lock` without a label, a manager or anybody cleared for it. Its edge lies on every warehouse
     of the project, and its `everyone` tuple shuts it. The model does not change, and a project that expects no lock has no gate:
     its doors that read or write rows run the same statements and ask OpenFGA the same questions as before.
@@ -275,11 +282,17 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
     through the table it reads, so the end of that table would open the clone. The timers keep such an end owed. Dropping into
     the trash and undrop stay open. A table that ended before the name was added is out of the gate's reach, as it is out of a
     lock's. Ending a table runs six more statements (44 for a deregister, 38 before) and asks OpenFGA nothing more.
+  - **Neither a gate shuts nor a lock is placed while the timer ends a table of the project** (409, code 14, for a minute at most).
+    The timer deletes the table's relations first and its row after them, because the row alone brings a later tick back to what a
+    stopped one left, and the audit that finds such relations without a row is off by default. In between, a clone no longer
+    reaches a lock through the table. So the timer first marks the row in a transaction that holds the project's locks, and a
+    request that would shut the gate or place a lock refuses while a marked row stands.
   - The project's row says that it waits before OpenFGA does, and the request answers after both. One that stops in between is
     finished by the timer within about a minute, and until then whoever could read still can. One that stops while it opens
     leaves the gate shut or open, with the row saying shut, and the timer judges it again. A storage credential given out before
     stays valid until it expires.
-  - A lock that stops standing later does not shut the gate again. That has an alarm of its own (`catalog.locks.unmanaged_projects`).
+  - A lock that stops standing later does not shut the gate again, and neither does a place that git adds later. A lock nobody
+    manages has an alarm of its own (`catalog.locks.unmanaged_projects`).
     A project that waits is counted (`catalog.locks.waiting_projects`), and a warning follows after 15 minutes.
   - Git may place a lock on a namespace that is not made yet, if its warehouse is there, and the namespace is made locked. The
     answer says of each place whether it exists. A person gets 404, since there it is a typing error.
@@ -289,7 +302,7 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
   `operator.declaresLocks`. No door gives it, and the catalog takes it from whoever git does not name. So an operator of an estate
   that keeps no lock in git can make nobody a lock manager.
 - **What git lets go of passes to the lock doors and goes on standing.** The release door clears the mark of one lock, its places
-  and whom it names, and of the managers it is sent, since a manager belongs to the project and another lock may still declare
+  and whom it names, forgets the places its definition named, and of the managers it is sent, since a manager belongs to the project and another lock may still declare
   them. While git names no `lock_operator` the catalog's tick does it for every lock. A change under way is finished as it was asked
   for: a place being laid is laid, one being lifted is lifted. A manager still being appointed keeps the mark until that is done
   (409 at the door, the next tick otherwise), or the appointment would raise the alarm for one made by hand.

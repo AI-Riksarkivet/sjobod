@@ -159,12 +159,15 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
   and `everyone` while a lock is missing. The change door, the doors that settle a place or a holder, `catalog-owed-steps` and the
   repair all call it. `gate` with no name in `expects_locks` is a gate being taken away. A new warehouse gets its edge
   before its grants (`project_gates.laid_on`). It has no row in `lock_places`, so what reads those never sees it: it is not
-  handed on, kept on files or lifted. Code that reads `lock` edges asks `project_gates.is_a_gate` before it calls one unaccounted.
+  handed on, kept on files or lifted. A lock is missing until it lies on every name in its definition's `declared_places`, which git
+  sends with the definition (`places`) and only the lock endpoints show; what may change that calls `locks.open_what_waited`. Code that reads `lock` edges asks `project_gates.is_a_gate` before it calls one unaccounted.
 - **While a gate is shut no table ends.** A new way to end a table's row calls `project_gates.refuse_an_end` in the transaction
   that ends it, and one that ends what may hold tables calls `refuse_to_end_above`. A timer keeps the step owed on
-  `ProjectWaitsError`.
+  `ProjectWaitsError`. `name_steps._end` deletes relations before the row, so it first records `REVOKING` on the row while it
+  holds the project's locks, and `expect` and `locks.place` refuse, 409, while such a row stands
+  (`source_edges.refuse_while_one_ends`).
 - **A release** (`POST .../locks/{name}/release`, `locks.release`; `locks.release_declared` in the declaration's tick) clears
-  `managed_by` and nothing else: a state that is owed stays owed, and `changed_by` goes on naming who asked for it. A manager
+  `managed_by` and the definition's `declared_places`, and nothing else: a state that is owed stays owed, and `changed_by` goes on naming who asked for it. A manager
   still `adding` is not released, since `lock_steps.settle_holder` raises `manager_appointed` for one that is not git's.
 - **The repair** (`catalog.api.lock_repair`) brings OpenFGA back to the rows, before a pod serves and every 5 minutes, also in
   a read-only window, and counts each difference in `catalog.locks.alarms`. It deletes on OpenFGA and the rows alone, keeps a

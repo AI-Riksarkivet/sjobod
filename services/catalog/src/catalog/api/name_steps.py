@@ -35,7 +35,8 @@ from catalog.api.ticks import Tick
 from catalog.core import native
 from catalog.core.config import Settings
 from catalog.core.table_objects import RESERVED_MARKER, delete_table_object
-from catalog.services import ended_sources, object_endings, project_gates, table_claims, table_rows
+from catalog.services import ended_sources, locks, object_endings, project_gates, table_claims, table_rows, warehouses
+from catalog.services.row_locks import waiting_at_most
 from catalog.services.table_claims import ResolvedTable
 from catalog.services.tables.rename import RenameDetail
 from lakehouse.database import Database
@@ -44,7 +45,7 @@ from lakehouse.lancekit.base_refs import key_uri, store_of
 from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.process.log_handler import said
 from lakehouse.records import base_registry, data_directories
-from lakehouse.records.table_rows import ADMITTED, TableRow, claimed_path
+from lakehouse.records.table_rows import ADMITTED, REVOKING, TableRow, claimed_path
 from lakehouse.table_paths import holds_a_version
 
 
@@ -205,7 +206,18 @@ async def _settle_a_claim(settling: _Settling, owed: table_claims.Marked) -> boo
 
 
 async def _end(settling: _Settling, owed: table_claims.Marked, *, origin: fga_writes.TupleOrigin) -> bool:
-    """Revoke the table's relations and end its row; whether the step was still owed."""
+    """Revoke the table's relations and end its row; whether the step was still owed.
+
+    Its row goes after its relations, since it alone brings the next tick back to what a stopped one left.
+    """
+    row = owed.row
+    async with settling.database.writing() as session, waiting_at_most(session, what=f"the locks over table {row.name!r}"):
+        # From here to the row's end no gate shuts and no lock is placed in the project (`source_edges.refuse_while_one_ends`).
+        if (project := await warehouses.project_of(session, row.segments[0])) is not None:
+            await locks.hold_changes(session, project)
+        await project_gates.refuse_an_end(session, row.uuid)
+        if not await table_rows.record(session, table_uuid=row.uuid, step=owed.step, by=owed.by, detail={REVOKING: True}):
+            return False
 
     async def _revoke() -> None:
         if settling.client is not None:

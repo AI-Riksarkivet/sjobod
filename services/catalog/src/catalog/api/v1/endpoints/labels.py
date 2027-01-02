@@ -350,7 +350,7 @@ async def list_label_definitions(*, id: str, context: AuthzContextDep, database:
 
 @projects_router.post("/{id}/labels/define", response_model_exclude_none=True)
 async def define_label(
-    *, id: str, body: LabelDefinitionRequest, context: AuthzContextDep, database: DatabaseDep, control: ControlEmitterDep
+    *, id: str, body: LabelDefinitionRequest, context: AuthzContextDep, database: DatabaseDep, resolver: ResolverDep, control: ControlEmitterDep
 ) -> LabelDefinition:
     """Define a label in the project, extend the definition of that name, or rename one.
 
@@ -364,6 +364,11 @@ async def define_label(
 
     With `locked`, define or change a lock instead, which requires `can_define_lock` on the project, or `can_update` on the
     lock that stands. The project's admin holds neither. It lies nowhere until it is placed.
+
+    `places` is for the identity that applies git's declaration (`can_declare_locks` on the estate): every namespace the lock is
+    to lie on, in place of those it named before. It places nothing. A project that expects the lock waits until it lies on each
+    of them. Neither the namespace nor its warehouse need be there yet. Refused with 400 from anybody else, for a label and
+    for a whole warehouse, and with 404 for a namespace in another project's warehouse.
     """
     project = _project(id)
     current = object_labels.require_name(body.renamed_from) if body.renamed_from is not None else None
@@ -372,6 +377,8 @@ async def define_label(
         # Here, and not by the row that stands: once the lock is deleted, the change would make a label, which only the
         # project's admin may define.
         raise InvalidInputError(f"{current or body.name!r} is a lock, and a lock never becomes a label; send `locked` as true")
+    if body.places is not None and (by is None or not by.for_git):
+        raise InvalidInputError("only git's definition of a lock names `places`; place the lock at its own endpoint")
     settling = lock_doors.settling_of(context, database, control) if by is not None else None
     await _registered(database, project)
     asked = object_labels.proposed(
@@ -384,6 +391,7 @@ async def define_label(
         actor=actor_of(context.token),
         locked=body.locked,
         managed_by=by.managed_by if by is not None else None,
+        declared_places=await lock_doors.declared_places(resolver, project, body.places or []),
     )
     async with lock_doors.changing(context, database, project=project, obj=fga_ids.project_object(project)) as session:
         defined, changed = await (object_labels.define(session, asked) if current is None else object_labels.rename(session, asked, current=current))
@@ -406,6 +414,7 @@ async def define_label(
     await control.send(owed)
     if changed and by is not None:
         _audit_lock(defined, by, change="define" if current in (None, defined.name) else "rename")
+        await lock_doors.open_what_waited(context, database, project)
     return defined
 
 

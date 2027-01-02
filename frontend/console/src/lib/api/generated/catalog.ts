@@ -1791,6 +1791,11 @@ export interface paths {
          *
          *     With `locked`, define or change a lock instead, which requires `can_define_lock` on the project, or `can_update` on the
          *     lock that stands. The project's admin holds neither. It lies nowhere until it is placed.
+         *
+         *     `places` is for the identity that applies git's declaration (`can_declare_locks` on the estate): every namespace the lock is
+         *     to lie on, in place of those it named before. It places nothing. A project that expects the lock waits until it lies on each
+         *     of them. Neither the namespace nor its warehouse need be there yet. Refused with 400 from anybody else, for a label and
+         *     for a whole warehouse, and with 404 for a namespace in another project's warehouse.
          */
         post: operations["DefineLabel"];
         delete?: never;
@@ -1966,8 +1971,10 @@ export interface paths {
          *
          *     A name that is added and whose lock does not stand yet stops the project until it does: nobody reads or writes a row,
          *     gets a credential for files or makes a table, the cleared and the estate's admin included, and no table ends. So in a
-         *     project that is in use, place the lock first. A lock stands when it is defined, lies settled on a namespace or a table,
-         *     and the project has a lock manager. Names, settings, grants and the locks themselves can be changed meanwhile.
+         *     project that is in use, place the lock first. A lock stands when it is defined, the project has a lock manager, and it
+         *     lies settled on a namespace or a table, and on every namespace that git's definition names. A lock made by hand names
+         *     none, so its first place counts: place it everywhere before you name it here. Names, settings, grants and the locks
+         *     themselves can be changed meanwhile.
          *
          *     The project stops waiting as soon as all of them stand, or the missing names are taken off. It does not wait again when
          *     a lock stops standing later.
@@ -1978,8 +1985,8 @@ export interface paths {
          *
          *     Refused with 400 for more than 20 names, a name given twice or one that cannot name a label; with 404 when the project
          *     does not exist; and with 409 (code 14) when the project would wait while a table of it is in a chain of more than 8
-         *     shallow clones, or in one that leads back to itself. A request that stops before its answer is finished within a minute,
-         *     and until then rows may still be read.
+         *     shallow clones, or in one that leads back to itself, or while the catalog finishes the end of a table of it, which takes a
+         *     minute at most. A request that stops before its answer is finished within a minute, and until then rows may still be read.
          */
         put: operations["ExpectLocks"];
         post?: never;
@@ -2110,10 +2117,11 @@ export interface paths {
          *     is under the lock once it is made, and `exists` says of each namespace whether it is there.
          *
          *     Refused with 400 for a whole warehouse; with 404 when the project has no such namespace or table; and with 409 (code 14)
-         *     while the lock is being lifted from there, while the table's registration is unfinished, when the project has no lock
-         *     manager, who alone could lift it, or when a table of the project is in a chain of more than 8 shallow clones, or in one
-         *     that leads back to itself, where a lock could miss a clone. Refused with 409 too while the table, or a table into or out of
-         *     the namespace, is being moved. The lock then holds all the same, and the catalog finishes the request after the move.
+         *     while the lock is being lifted from there, while the table's registration is unfinished, while the catalog finishes the
+         *     end of a table of the project, when the project has no lock manager, who alone could lift it, or when a table of the
+         *     project is in a chain of more than 8 shallow clones, or in one that leads back to itself, where a lock could miss a clone.
+         *     Refused with 409 too while the table, or a table into or out of the namespace, is being moved. The lock then
+         *     holds all the same, and the catalog finishes the request after the move.
          */
         put: operations["PlaceLock"];
         post?: never;
@@ -2151,7 +2159,8 @@ export interface paths {
          *
          *     The lock, its places, whom it lets in and its upkeep accounts can then be changed at the lock endpoints, and so can the
          *     named managers of the project. Any other manager stays git's. What is not finished is finished as it was asked for.
-         *     Whatever git does not declare stays as it is, so a request can be repeated.
+         *     Whatever git does not declare stays as it is, so a request can be repeated. The namespaces that git's definition named in
+         *     `places` are forgotten, so a project that waited for one of them alone stops waiting.
          *
          *     Requires `can_declare_locks` on the estate. Refused with 404 when the project has no such lock, and with 409 (code 14)
          *     while a named manager is still being appointed, which takes a minute at most.
@@ -9442,6 +9451,8 @@ export interface components {
             managed_by?: "git" | null;
             /** Name */
             name: string;
+            /** Places */
+            places?: string[] | null;
             /** Project */
             project: string;
             /** Scope */
@@ -9469,6 +9480,8 @@ export interface components {
             locked?: boolean;
             /** Name */
             name: string;
+            /** Places */
+            places?: string[] | null;
             /** Renamed From */
             renamed_from?: string | null;
             /** Scope */
