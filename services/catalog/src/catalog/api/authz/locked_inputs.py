@@ -4,7 +4,7 @@ Whoever reads a copy passes the locks on the copy, not those on what it came fro
 lock that an input its run names lies under, or the writer has to manage each lock it lacks, since a manager could lift it anyway.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from uuid import UUID
 
 from lance_namespace import PermissionDeniedError
@@ -13,6 +13,7 @@ from catalog.api.authz.decisions import SEES_LABELS, Authorization, recording_ou
 from catalog.api.dependencies import Resolver
 from catalog.services import input_locks, locks
 from catalog.services.input_locks import LockedInput, NamedLock
+from catalog.services.table_claims import ResolvedTable
 from lakehouse.governed import fga_ids, fga_reads
 from lakehouse.governed.asker import Asker
 from lakehouse.governed.audit import AuditAction, AuditOutcome, audit
@@ -25,8 +26,8 @@ LOCKED = "locked"
 _LIFTS = "can_lift"
 
 
-async def refuse_to_leave_locks(authz: Authorization, resolver: Resolver, *, inputs: Mapping[str, str], target: Sequence[str]) -> set[str]:
-    """Refuse a write whose inputs lie under locks that the table named `target` is not under, unless the writer manages them.
+async def refuse_to_leave_locks(authz: Authorization, resolver: Resolver, *, inputs: Mapping[str, str], target: ResolvedTable) -> set[str]:
+    """Refuse a write whose inputs lie under locks that `target` is not under, unless the writer manages them.
 
     Call it once the writer may read every input, because the refusal tells that one is locked. The locks are judged once:
     one placed on an input or lifted from the target afterwards does not stop the write.
@@ -35,7 +36,7 @@ async def refuse_to_leave_locks(authz: Authorization, resolver: Resolver, *, inp
         authz: The OpenFGA client and the writer.
         resolver: The request's name resolver, with each answer to `LOCKED` that was asked beside the right to read.
         inputs: The name of each input but the target itself, by its uuid.
-        target: The name of the table written to, which need not exist yet.
+        target: What the name of the table written to resolved to. It need not exist yet, and then only the locks above its name count.
 
     Returns:
         The uuids of the inputs that ended meanwhile, on which nothing was judged.
@@ -46,10 +47,10 @@ async def refuse_to_leave_locks(authz: Authorization, resolver: Resolver, *, inp
         ServiceUnavailableError: OpenFGA or the database did not answer.
     """
     database = await resolver.database()
+    where = fga_ids.canonical_object_id(target.segments)
     async with database.reading() as session:
-        found = await input_locks.on_inputs(session, [UUID(table) for table in inputs], target=target)
+        found = await input_locks.on_inputs(session, [UUID(table) for table in inputs], name=where, target=UUID(target.uuid) if target.uuid else None)
     under = {table: found[UUID(table)] for table in inputs if UUID(table) in found}
-    where = fga_ids.canonical_object_id(list(target))
     if (stray := await _locked_past_the_doors(authz, resolver, under)) is not None:
         _audit_denied(authz.asker, resource=fga_ids.table_object(stray), relation=LOCKED, target=where)
         raise PermissionDeniedError(

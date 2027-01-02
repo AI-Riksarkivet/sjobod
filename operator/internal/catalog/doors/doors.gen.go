@@ -2521,7 +2521,8 @@ type ClientInterface interface {
 	// Refused with 400 for more than 20 names, a name given twice or one that cannot name a label; with 404 when the project
 	// does not exist; and with 409 (code 14) when the project would wait while a table of it is in a chain of more than 8
 	// shallow clones, or in one that leads back to itself, or while the catalog finishes the end of a table of it, which takes a
-	// minute at most. A request that stops before its answer is finished within a minute, and until then rows may still be read.
+	// minute, and up to 15 where a catalog pod was stopped meanwhile. A request that stops before its answer is finished within a
+	// minute, and until then rows may still be read.
 	//
 	// Takes any type of body and a specified content type.
 	//
@@ -2549,7 +2550,8 @@ type ClientInterface interface {
 	// Refused with 400 for more than 20 names, a name given twice or one that cannot name a label; with 404 when the project
 	// does not exist; and with 409 (code 14) when the project would wait while a table of it is in a chain of more than 8
 	// shallow clones, or in one that leads back to itself, or while the catalog finishes the end of a table of it, which takes a
-	// minute at most. A request that stops before its answer is finished within a minute, and until then rows may still be read.
+	// minute, and up to 15 where a catalog pod was stopped meanwhile. A request that stops before its answer is finished within a
+	// minute, and until then rows may still be read.
 	//
 	// Takes a body of the `application/json` content type.
 	//
@@ -3966,7 +3968,8 @@ func (c *Client) GetProject(ctx context.Context, projectId string, params *GetPr
 // Refused with 400 for more than 20 names, a name given twice or one that cannot name a label; with 404 when the project
 // does not exist; and with 409 (code 14) when the project would wait while a table of it is in a chain of more than 8
 // shallow clones, or in one that leads back to itself, or while the catalog finishes the end of a table of it, which takes a
-// minute at most. A request that stops before its answer is finished within a minute, and until then rows may still be read.
+// minute, and up to 15 where a catalog pod was stopped meanwhile. A request that stops before its answer is finished within a
+// minute, and until then rows may still be read.
 //
 // Takes any type of body and a specified content type.
 //
@@ -4004,7 +4007,8 @@ func (c *Client) ExpectLocksWithBody(ctx context.Context, projectId string, para
 // Refused with 400 for more than 20 names, a name given twice or one that cannot name a label; with 404 when the project
 // does not exist; and with 409 (code 14) when the project would wait while a table of it is in a chain of more than 8
 // shallow clones, or in one that leads back to itself, or while the catalog finishes the end of a table of it, which takes a
-// minute at most. A request that stops before its answer is finished within a minute, and until then rows may still be read.
+// minute, and up to 15 where a catalog pod was stopped meanwhile. A request that stops before its answer is finished within a
+// minute, and until then rows may still be read.
 //
 // Takes a body of the `application/json` content type.
 //
@@ -9083,7 +9087,8 @@ type ClientWithResponsesInterface interface {
 	// Refused with 400 for more than 20 names, a name given twice or one that cannot name a label; with 404 when the project
 	// does not exist; and with 409 (code 14) when the project would wait while a table of it is in a chain of more than 8
 	// shallow clones, or in one that leads back to itself, or while the catalog finishes the end of a table of it, which takes a
-	// minute at most. A request that stops before its answer is finished within a minute, and until then rows may still be read.
+	// minute, and up to 15 where a catalog pod was stopped meanwhile. A request that stops before its answer is finished within a
+	// minute, and until then rows may still be read.
 	//
 	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -9111,7 +9116,8 @@ type ClientWithResponsesInterface interface {
 	// Refused with 400 for more than 20 names, a name given twice or one that cannot name a label; with 404 when the project
 	// does not exist; and with 409 (code 14) when the project would wait while a table of it is in a chain of more than 8
 	// shallow clones, or in one that leads back to itself, or while the catalog finishes the end of a table of it, which takes a
-	// minute at most. A request that stops before its answer is finished within a minute, and until then rows may still be read.
+	// minute, and up to 15 where a catalog pod was stopped meanwhile. A request that stops before its answer is finished within a
+	// minute, and until then rows may still be read.
 	//
 	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 	//
@@ -13669,7 +13675,8 @@ func (c *ClientWithResponses) GetProjectWithResponse(ctx context.Context, projec
 // Refused with 400 for more than 20 names, a name given twice or one that cannot name a label; with 404 when the project
 // does not exist; and with 409 (code 14) when the project would wait while a table of it is in a chain of more than 8
 // shallow clones, or in one that leads back to itself, or while the catalog finishes the end of a table of it, which takes a
-// minute at most. A request that stops before its answer is finished within a minute, and until then rows may still be read.
+// minute, and up to 15 where a catalog pod was stopped meanwhile. A request that stops before its answer is finished within a
+// minute, and until then rows may still be read.
 //
 // Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
 //
@@ -13703,7 +13710,8 @@ func (c *ClientWithResponses) ExpectLocksWithBodyWithResponse(ctx context.Contex
 // Refused with 400 for more than 20 names, a name given twice or one that cannot name a label; with 404 when the project
 // does not exist; and with 409 (code 14) when the project would wait while a table of it is in a chain of more than 8
 // shallow clones, or in one that leads back to itself, or while the catalog finishes the end of a table of it, which takes a
-// minute at most. A request that stops before its answer is finished within a minute, and until then rows may still be read.
+// minute, and up to 15 where a catalog pod was stopped meanwhile. A request that stops before its answer is finished within a
+// minute, and until then rows may still be read.
 //
 // Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
 //

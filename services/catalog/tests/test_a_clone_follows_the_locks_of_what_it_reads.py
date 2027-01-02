@@ -29,13 +29,13 @@ from openfga_sdk import OpenFgaClient
 from sqlalchemy import text
 
 from catalog.api import events_relay, lock_repair, lock_steps, name_steps, owed_steps, warehouse_delete
-from catalog.api.authz import object_grants
+from catalog.api.authz import object_grants, write_doors
 from catalog.api.dependencies import app_wire, get_vendor
 from catalog.api.ticks import Tick
-from catalog.api.v1.endpoints import projects, tables
+from catalog.api.v1.endpoints import projects, tables, trash_reclaim
 from catalog.core import manifest_bytes
 from catalog.core.config import get_settings
-from catalog.services import clone_endings, ended_sources, locks, object_endings, row_locks, source_edges, table_claims, table_rows
+from catalog.services import clone_endings, ended_sources, locks, object_endings, row_locks, source_edges, table_claims, table_rows, trashing
 from catalog.services.request_lease import LEASE
 from catalog.services.tables import registering, rename, retirement
 from lakehouse.arrow_ipc import encode_arrow_stream
@@ -635,6 +635,79 @@ def test_nothing_shuts_over_a_table_whose_end_stopped_after_its_relations_went(
 
     lab.finish_what_was_stopped(catalog_database)
     assert lab.send("maud", "PUT", f"{LOCKS}/{path}", body).status_code == 200
+
+
+def _release_that_failed(lab: _Lab, database: PostgresDatabase) -> Callable[[], Any]:
+    release = _dropped_and_released(lab, database, cascade=False)
+    with pytest.MonkeyPatch.context() as failing:
+        failing.setattr(trashing, "confirm_release", AsyncMock(side_effect=ServiceUnavailableError("the database did not answer")))
+        assert release().status_code == 503
+    return release
+
+
+def _release_that_was_killed(lab: _Lab, database: PostgresDatabase) -> Callable[[], Any]:
+    """The catalog's timer has given up its step too."""
+    uuid = lab.edge("one", "orders")[0].removeprefix("table:")
+    release = _dropped_and_released(lab, database, cascade=False)
+    _killed_after(trash_reclaim, "_revoke_and_tell", release)
+    seeding.age_trash(database.url, uuid, by=2 * LEASE)
+    lab.finish_what_was_stopped(database)
+    return release
+
+
+def _warehouse_delete_that_was_killed(lab: _Lab, database: PostgresDatabase) -> Callable[[], Any]:
+    _dropped_and_released(lab, database, cascade=False)
+    delete = partial(lab.send, "root", "DELETE", "/management/v1/warehouses/wh-acme?cascade=true", {})
+    _killed_after(object_grants, "revoke_removed_object", delete)
+    return delete
+
+
+_EXPECTS: tuple[str, dict[str, Any]] = ("expected-locks", {"names": ["secret"]})
+
+
+@pytest.mark.parametrize(
+    ("stops", "change"),
+    [
+        pytest.param(_release_that_failed, _EXPECTS, id="a-failed-release-and-an-expected-lock"),
+        pytest.param(_release_that_failed, ("locks/pii/places", {"kind": "namespace", "id": RAW}), id="a-failed-release-and-a-place"),
+        pytest.param(_release_that_was_killed, _EXPECTS, id="a-killed-release"),
+        pytest.param(_warehouse_delete_that_was_killed, _EXPECTS, id="a-killed-warehouse-delete"),
+    ],
+)
+def test_nothing_shuts_over_a_trashed_table_until_what_deleted_its_relations_is_finished(
+    lab: _Lab, catalog_database: PostgresDatabase, stops: Callable[[_Lab, PostgresDatabase], Callable[[], Any]], change: tuple[str, dict[str, Any]]
+) -> None:
+    """Its clone in another project would stay open to `rita` under a lock that the door had answered 200 for."""
+    lab.catalog.ok(f"/v1/namespace/{RAW}/create", "root", json={})
+    lab.create("orders", at=RAW)
+    _open_the_other_project(lab, OTHER)
+    lab.clone("orders", "one", at=OTHER)
+    table = lab.edge("one", "orders")[0]
+    finishes = stops(lab, catalog_database)
+    assert not [tup for tup in lab.catalog.store.tuples() if tup[2] == table], "its relations are gone"
+
+    path, body = change
+    refused = lab.send("maud", "PUT", f"{LOCKS}/{path}", body)
+    assert (refused.status_code, refused.json().get("code")) == (409, 14), refused.text
+
+    finished = finishes()
+    assert finished.status_code == 200, finished.text
+    assert lab.send("maud", "PUT", f"{LOCKS}/{path}", body).status_code == 200
+
+
+def test_a_dropped_table_whose_end_began_is_not_brought_back(lab: _Lab, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Some of its relations may be gone. `root` still holds all of them here, and its recovery has days left."""
+    lab.catalog.ok(f"/v1/namespace/{RAW}/create", "root", json={})
+    lab.create("orders", at=RAW)
+    lab.catalog.ok(f"/v1/table/{RAW}$orders/drop", "root", json={})
+    with monkeypatch.context() as killing:
+        killing.setattr(object_grants, "revoke_removed_object", AsyncMock(side_effect=_Killed))
+        assert lab.send("root", "DELETE", "/management/v1/warehouses/wh-acme?cascade=true", {}).status_code == 500
+
+    undrop = lab.send("root", "POST", f"/management/v1/table/{RAW}$orders/undrop", {})
+
+    assert (undrop.status_code, undrop.json().get("code")) == (409, 19), undrop.text
+    assert lab.send("root", "POST", f"/v1/table/{RAW}$orders/describe", {}).status_code == 404
 
 
 def test_an_admitted_registration_is_not_undone_while_its_project_waits(lab: _Lab, catalog_database: PostgresDatabase, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1728,6 +1801,83 @@ def test_every_door_refuses_to_copy_a_locked_table_to_where_its_lock_is_not(lab:
     _manages(lab, "root", let=False)
     lab.lock("copy")
     assert _derived(lab, root, f"{LAB}$orders") == (200, ""), "whoever reads the copy is cleared for what it came from"
+
+
+def _drops_copy(lab: _Lab) -> None:
+    lab.catalog.ok(f"/v1/table/{LAB}$copy/drop", "root", json={})
+
+
+def _makes_copy_again(lab: _Lab) -> None:
+    _drops_copy(lab)
+    lab.create("copy")
+
+
+def _puts_another_in_place_of_copy(lab: _Lab) -> None:
+    lab.catalog.ok(f"/v1/table/{LAB}$copy/rename", "root", json={"new_table_name": "aside", "new_namespace_id": LAB.split("$")})
+    lab.create("copy")
+
+
+def _declares_fresh(lab: _Lab) -> None:
+    lab.catalog.ok(f"/v1/table/{LAB}$fresh/declare", "root", json={})
+
+
+def _registers_empty_again(lab: _Lab) -> None:
+    _manages(lab, "root", let=True)
+    lab.deregister("empty")
+    lab.register("empty")
+
+
+@pytest.mark.parametrize(
+    ("action", "read", "into", "meanwhile"),
+    [
+        pytest.param("create", "orders", "copy", _drops_copy, id="create-dropped"),
+        pytest.param("create?mode=ExistOk", "orders", "copy", _drops_copy, id="exist-ok-dropped"),
+        pytest.param("create?mode=Overwrite", "orders", "copy", _drops_copy, id="overwrite-dropped"),
+        pytest.param("create?mode=ExistOk", "copy", "copy", _drops_copy, id="dropped-and-itself-the-input"),
+        pytest.param("create?mode=ExistOk", "orders", "copy", _makes_copy_again, id="exist-ok-made-again"),
+        pytest.param("create?mode=Overwrite", "orders", "copy", _puts_another_in_place_of_copy, id="overwrite-another-under-the-name"),
+        pytest.param("create", "orders", "fresh", _declares_fresh, id="create-declared-since"),
+        pytest.param("create?mode=Overwrite", "orders", "fresh", _declares_fresh, id="overwrite-declared-since"),
+        pytest.param("create", "orders", "empty", _registers_empty_again, id="create-registered-again-in-its-place"),
+        pytest.param("register", "orders", "copy", _drops_copy, id="register-dropped"),
+    ],
+)
+def test_a_create_that_names_a_locked_input_writes_no_table_but_the_one_whose_locks_were_judged(
+    lab: _Lab, monkeypatch: pytest.MonkeyPatch, action: str, read: str, into: str, meanwhile: Callable[[_Lab], None]
+) -> None:
+    lab.create("orders")
+    lab.create("copy")
+    lab.register("empty")
+    _clears(lab, "dex~root")
+    for name in ("orders", "copy", "empty"):
+        lab.lock(name)
+    if into == "fresh":
+        _manages(lab, "root", let=True)
+    lab.files("found")
+    judged = write_doors.require_declared_inputs
+    left: list[Any] = []
+
+    def _stands() -> Any:  # noqa: ANN401 — a count, or the reason there is none
+        answer = lab.send("root", "POST", f"/v1/table/{LAB}${into}/count_rows", {})
+        return answer.json() if answer.is_success else answer.json()["detail"]
+
+    async def _then(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 — the judgement's own arguments
+        declared = await judged(*args, **kwargs)
+        if not left:
+            await asyncio.to_thread(meanwhile, lab)
+            left.append(await asyncio.to_thread(_stands))
+        return declared
+
+    monkeypatch.setattr(write_doors, "require_declared_inputs", _then)
+    row, sent_as = encode_arrow_stream(pa.table({"id": pa.array([1], pa.int64())})), "application/vnd.apache.arrow.stream"
+    code = 14
+    if action == "register":
+        row, sent_as, code = b'{"location": "found"}', "application/json", 5
+    headers = lab.catalog.bearer("root") | _reading(f"{LAB}${read}") | {"Content-Type": sent_as}
+    answer = lab.catalog.client.post(f"/v1/table/{LAB}${into}/{action}", content=row, headers=headers)
+
+    assert (answer.status_code, answer.json().get("code")) == (409, code), answer.text
+    assert [_stands()] == left, "no row landed under the name"
 
 
 @pytest.mark.parametrize(

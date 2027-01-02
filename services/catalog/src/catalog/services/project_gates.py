@@ -21,7 +21,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from catalog.core.not_found import ProjectNotFoundError
 from catalog.core.rows import LabelDefinitionRow, LockHolderRow, LockPlaceRow
 from catalog.schemas import ExpectedLocks
-from catalog.services import locks, object_labels, source_edges
+from catalog.services import locks, object_labels, source_edges, warehouses
 from catalog.services.row_locks import waiting_at_most
 from lakehouse.governed import fga_ids
 from lakehouse.naming import CATALOG_DELIMITER
@@ -193,6 +193,20 @@ def laid_on(project: ProjectRecord, warehouse: str) -> list[ClientTuple]:
 
 #: The name of a table, or the last one of a table in the trash.
 _NAME: Final = func.coalesce(col(GovernedObjectRow.name), col(GovernedObjectRow.dropped_as))
+
+
+async def begin_an_end(session: AsyncSession, table_uuid: str, *, warehouse: str) -> None:
+    """Keep every gate and lock of the project out until the transaction ends, before a table's relations go ahead of its row.
+
+    The caller records `REVOKING` on the row in the same transaction, which keeps them out from then on
+    (`source_edges.refuse_while_one_ends`).
+
+    Raises:
+        ProjectWaitsError: The project waits for its locks.
+    """
+    if (project := await warehouses.project_of(session, warehouse)) is not None:
+        await locks.hold_changes(session, project)
+    await refuse_an_end(session, table_uuid)
 
 
 async def refuse_an_end(session: AsyncSession, table_uuid: str) -> None:

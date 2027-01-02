@@ -820,7 +820,10 @@ shows the resource Degraded or Progressing.
   among them, which keep what the catalog last answered.
 - `Waiting`: something the resource names is missing or not Ready; the `Waiting` condition names it. With the reason
   `ConcurrentChange` the catalog refused a change until something else in the project is over, and the operator sends it again
-  within a minute. Where it stays, the message names what has to be changed, such as a chain of clones that is too long.
+  within a minute. The end of a table takes up to 15 minutes where a catalog pod was stopped meanwhile. Where it stays longer,
+  the message names what has to be changed, such as a chain of clones that is too long. If it still names the end of a table,
+  a release from the trash keeps failing (maintenance asks again within the hour, and the warehouse's trash shows why), or the
+  delete of a warehouse stopped half way and has to be sent again.
 - `DependentsRemain`, `OperatorRoleMissing`: a deleted resource is kept, until the resources that name it are deleted, or
   until the operator holds its role on the estate again (docs/OPERATORS.md § 2). On a `LakehouseLock`, or a project that
   expects locks, the second says that the lakehouse chart lacks `operator.declaresLocks: true`.

@@ -140,6 +140,7 @@ async def register_table(
         await _refuse_a_held_location(registration, held)
     await _refuse_files_beneath_a_lock(registration)
     asked = await _require_clone_sources(context, location=registration.location, so=so, registration_context=registration_context)
+    _refuse_a_name_judged_as_taken(registration, resolver)
     await converge.intend([NameResolves(segments=segments, uuid=registration.table_uuid)], RegisterTableResponse(location=body.location))
     owed = await _claim_under_the_locks_there(registration, context, reads=asked)
     response = await _register_or_take_back(registration, body, owed, context=context, resolver=resolver)
@@ -161,6 +162,18 @@ async def register_table(
     await registering.settle_the_registration(registration, admission)
     await converge.remember(200, response)
     return response
+
+
+def _refuse_a_name_judged_as_taken(registration: registering.Registration, resolver: Resolver) -> None:
+    """Refuse a registration whose named inputs were judged by the locks on the table that had the name then.
+
+    The registered table is a new one, which none of those locks covers, also where the old one is gone by now.
+
+    Raises:
+        TableAlreadyExistsError: A table had the name.
+    """
+    if resolver.judged is not None and resolver.judged.location is not None:
+        raise TableAlreadyExistsError(f"table {registration.canonical} existed when this registration was judged; if it is gone by now, retry")
 
 
 async def _refuse_files_beneath_a_lock(registration: registering.Registration) -> None:

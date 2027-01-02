@@ -529,6 +529,7 @@ def create_table(
     after_register: Callable[[], None] | None = None,
     before_writing_declared: Callable[[str], None] | None = None,
     table_uuid: str | None = None,
+    judged: table_claims.ResolvedTable | None = None,
 ) -> CreatedTable:
     """Create a table from `table`, or write into one that exists, as `mode` says. Blocking.
 
@@ -540,7 +541,8 @@ def create_table(
 
     `database` makes the create governed: it gets the table's row, its bases, its committed files and
     `recorded_author`. `holder`, the table's canonical id, is then required. `overwriting` is the table the caller was
-    authorized to overwrite, and an `Overwrite` of a written table requires it.
+    authorized to overwrite, and an `Overwrite` of a written table requires it. `judged` is what the name led to when the
+    locks on the create's named inputs were judged, and the rows land there or nowhere.
 
     The hooks take the table's uuid and location, and one that raises fails the create:
 
@@ -559,6 +561,7 @@ def create_table(
     external_blob_bases = external_blob_bases or []
     normalized = CreateMode.parse(mode)
     existing = overwriting.location if overwriting is not None else existing_location(ns, segments)
+    table_claims.require_judged(judged, existing)
     only_declared = existing is not None and not holds_a_version(existing, so)
 
     if existing is not None and not only_declared:
@@ -587,7 +590,7 @@ def create_table(
             overwriting.require_held()
         if before_writing_declared is not None:
             before_writing_declared(existing)
-        owed = table_claims.take_declared(database, existing, table=holder) if database is not None else None
+        owed = table_claims.take_declared(database, existing, table=holder, judged=judged) if database is not None else None
         return _write_blob_into(
             ns,
             _named_by_its_uuid(table, owed),

@@ -141,6 +141,12 @@ words of one that does not exist. What is judged:
 - The locks are judged once, at the request, and for a staged commit when it is committed. A lock placed on the input after that,
   or lifted from the target after that, does not stop the write: the rows were read before the one, and the other is a manager's
   act.
+- A write lands in the table whose locks were judged, or in none. Dropping a table is open to its owner under a lock, so the name
+  can hold another table by the time of the write. Every mode of create is therefore held to the uuid that was judged: where that
+  table is gone, or another one has the name, it is refused, 409 (code 14). Where no table had the name, only the locks above the
+  name count, and a table that came meanwhile is refused too. `insert`, `merge_insert`, `update`, `add_columns` and
+  `version/create` open the table by its uuid and revision as they always do. A `register` whose name had a table when it was
+  judged is refused, 409 (code 5).
 - `update`, `add_columns` and `register` put no run into a commit, and the inputs a request names there are judged all the same.
 
 **A writer who names no input is not caught.** The catalog sees what somebody may read and not what a write came from. A namespace
@@ -304,11 +310,15 @@ have none of their own. Its door asks about the object it is set on, so `can_dis
     lock's. A deregister runs 40 statements, 43 for a clone, and two of them
     ask about the gate: one before the name goes, and one in the transaction that ends the row, since the gate may shut in
     between. It asks OpenFGA nothing more.
-  - **Neither a gate shuts nor a lock is placed while the timer ends a table of the project** (409, code 14, for a minute at most).
-    The timer deletes the table's relations first and its row after them, because the row alone brings a later tick back to what a
-    stopped one left, and the audit that finds such relations without a row is off by default. In between, a clone no longer
-    reaches a lock through the table. So the timer first marks the row in a transaction that holds the project's locks, and a
-    request that would shut the gate or place a lock refuses while a marked row stands. It looks at the tables of its own project
+  - **Neither a gate shuts nor a lock is placed while the catalog ends a table of the project** (409, code 14, for a minute, and up
+    to 15 where a catalog pod was stopped meanwhile, since its step is taken over only when its lease ends). The timer, a release
+    from the trash and a warehouse's delete remove the table's relations first and its row after them, because the row alone
+    brings a later try back to what a stopped one left, and the audit that finds such relations without a row is off by default.
+    In between, a clone no longer reaches a lock through the table. So each first marks the row in a transaction that holds the
+    project's locks, and a request that would shut the gate or place a lock refuses while a marked row stands. A release or a
+    delete that stops half way leaves the mark when its step is given up. Maintenance asks for the release again within the hour,
+    and a delete goes on when somebody sends it again. No undrop restores a marked table, since some of its grants may be gone.
+    The check looks at the tables of its own project
     alone: a clone of a table that ends in another project has its own edge to what lies behind before the relations go.
   - The project's row says that it waits before OpenFGA does, and the request answers after both. One that stops in between is
     finished by the timer within about a minute, and until then whoever could read still can. One that stops while it opens

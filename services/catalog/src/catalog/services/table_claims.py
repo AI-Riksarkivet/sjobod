@@ -1110,11 +1110,32 @@ def require_not_dropped(database: Database, location: str, *, table: str) -> Non
     raise _dropped(table, now)
 
 
-def take_declared(database: Database, location: str, *, table: str) -> Marked:
+def _not_the_judged(judged: ResolvedTable) -> TableChangedError:
+    holder = fga_ids.canonical_object_id(judged.segments)
+    log.warning("door_refused_changed_table", extra={"table": holder, "verb": "create", "judged": judged.uuid})
+    return TableChangedError(f"cannot create {holder}: what has that name changed after the locks on its inputs were judged; describe it and retry")
+
+
+def require_judged(judged: ResolvedTable | None, location: str | None) -> None:
+    """Refuse a create where the name leads to `location` now, and led elsewhere when the locks on its inputs were judged.
+
+    `judged` is `None` for a create that names no input. Another table in the same place is `take_declared`'s to refuse.
+
+    Raises:
+        TableChangedError: The table is gone or moved, or another one has the name.
+    """
+    if judged is None:
+        return
+    if (rows.claimed_path(judged.location) if judged.location else None) != (rows.claimed_path(location) if location else None):
+        raise _not_the_judged(judged)
+
+
+def take_declared(database: Database, location: str, *, table: str, judged: ResolvedTable | None = None) -> Marked:
     """Mark the row of a declared table with the first write, which this request owes. Blocking.
 
     Raises:
         UnidentifiedTableError: No row holds the location.
+        TableChangedError: The row is not that of `judged`, as in `require_judged`.
         ConcurrentModificationError: The table was dropped, or a change of its name is under way.
         ServiceUnavailableError: The catalog's database did not answer.
     """
@@ -1122,6 +1143,8 @@ def take_declared(database: Database, location: str, *, table: str) -> Marked:
     if held is None:
         log.warning("table_uuid_unrecorded", extra={"table": table, "location": location})
         raise UnidentifiedTableError(table.split(CATALOG_DELIMITER), location=location)
+    if judged is not None and judged.uuid != held.uuid:
+        raise _not_the_judged(judged)
     taken = _taken_over(database, held.uuid)
     if taken is None:
         log.warning("door_refused_changed_table", extra={"table": table, "verb": "create"})

@@ -209,7 +209,8 @@ async def expect_locks(*, project_id: ProjectId, body: ExpectedLocksRequest, con
     Refused with 400 for more than 20 names, a name given twice or one that cannot name a label; with 404 when the project
     does not exist; and with 409 (code 14) when the project would wait while a table of it is in a chain of more than 8
     shallow clones, or in one that leads back to itself, or while the catalog finishes the end of a table of it, which takes a
-    minute at most. A request that stops before its answer is finished within a minute, and until then rows may still be read.
+    minute, and up to 15 where a catalog pod was stopped meanwhile. A request that stops before its answer is finished within a
+    minute, and until then rows may still be read.
     """
     record = await _may_expect(context, database, project_id)
     client = gate_steps.client_of(context)

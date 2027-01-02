@@ -24,6 +24,7 @@ from catalog.core.vending import reclaim_or_refuse, role_session_name
 from catalog.schemas import CredentialResponse, VendedCredentials
 from catalog.services import directory_endings, object_endings, project_gates, trash_reclaim, trashing
 from catalog.services.announcement_intents import Announcement
+from catalog.services.row_locks import waiting_at_most
 from lakehouse.database import Database
 from lakehouse.events.cloud_events import CloudEvent, control_envelope
 from lakehouse.events.control_events import CatalogControlEvent
@@ -84,7 +85,8 @@ async def _release(kind: TrashKind, uuid: str, *, resolver: Resolver, context: A
         TableNotFoundError: No trashed table holds that uuid.
         NamespaceNotFoundError: No trashed namespace holds that uuid.
         InvalidTableStateError: The release is refused; the refusal is counted on the row unless it waits for the relay.
-        ConcurrentModificationError: Another claim held a place overlapping one of the table's data directories past the wait.
+        ConcurrentModificationError: Another claim held a place overlapping one of the table's data directories past the wait,
+            or another change held the locks of the project. `ProjectWaitsError` where the project waits for its locks.
     """
     record = await _ending_record(database, kind, uuid)
     # Only a wait for the relay, so it is not counted as a refusal of the record.
@@ -98,7 +100,9 @@ async def _release(kind: TrashKind, uuid: str, *, resolver: Resolver, context: A
     if record.is_released:
         return await _revoke_and_tell(record, uuid=uuid, kind=kind, context=context, announcer=announcer, database=database), True
     release = uuid4().hex
-    async with database.writing() as session:
+    async with database.writing() as session, waiting_at_most(session, what=f"the locks over {kind} {record.id!r}"):
+        if kind == "table":
+            await project_gates.begin_an_end(session, uuid, warehouse=parse_identifier(record.id)[0])
         claimed = await trashing.claim_release(session, uuid, kind=kind, by=release)
     if claimed is None:
         raise await _noted(database, kind=kind, uuid=uuid, reason="the record changed while its release was judged: an undrop or another release holds it")

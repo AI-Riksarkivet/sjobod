@@ -154,7 +154,9 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
   every lock the input is under, or the writer holds `can_lift` on each it lacks (under a permit both subjects).
   `services/input_locks.py` reads that from the rows in one statement; a clone among the tables costs three more, and one for all
   that clones read. On the target only a place that is `locked` counts. `locked` is asked beside `can_read_data`, and a yes that no
-  row accounts for refuses everybody. A new door that takes inputs passes them through the same function.
+  row accounts for refuses everybody. A new door that takes inputs passes them through the same function. It leaves the target it
+  judged in `resolver.judged`, and the write lands in that table or in none, 409: `DoorTable` holds the other doors to uuid and
+  revision, and a create of any mode passes `judged` to `table_claims.require_judged` and `take_declared`.
 - **Alarms** (`catalog.api.lock_alarms`, `catalog.locks.alarms`): a relation changed past the doors, and `manager_appointed`, a
   lock manager whom a person appointed at the door. `settle_holder` raises that one, so the timer does
   too, and a row with `managed_by` git raises none. It and the `lock_change` audit record are made inside the step's transaction,
@@ -170,9 +172,10 @@ OpenFGA decides who passes, on the object `lock:<definition uuid>`; the rows say
 - **While a gate is shut no table ends.** A new way to end a table's row calls `project_gates.refuse_an_end` in the transaction
   that ends it, and one that ends what may hold tables calls `refuse_to_end_above`. One that asked before a transaction asks
   again in it, since the gate may shut in between. A timer keeps the step owed on
-  `ProjectWaitsError`. `name_steps._end` deletes relations before the row, so it first records `REVOKING` on the row while it
-  holds the project's locks, and `expect` and `locks.place` refuse, 409, while such a row stands
-  (`source_edges.refuse_while_one_ends`).
+  `ProjectWaitsError`. What deletes relations before the row (`name_steps._end`, a release, a warehouse's delete of its trash)
+  first calls `project_gates.begin_an_end`, which holds the project's locks, and records `REVOKING` in the same transaction.
+  `expect` and `locks.place` refuse, 409, while such a row stands, whether or not it owes a step
+  (`source_edges.refuse_while_one_ends`): a release or a delete that was given up keeps the mark until another finishes it.
 - **A release** (`POST .../locks/{name}/release`, `locks.release`; `locks.release_declared` in the declaration's tick) clears
   `managed_by` and the definition's `declared_places`, and nothing else: a state that is owed stays owed, and `changed_by` goes on naming who asked for it. A manager
   still `adding` is not released, since `lock_steps.settle_holder` raises `manager_appointed` for one that is not git's.

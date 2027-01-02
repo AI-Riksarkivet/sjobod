@@ -44,7 +44,8 @@ __all__ = [
 ADMITTED: Final = "admitted"
 #: The key a rename records the object under that the table inherits from after it, where that is another one than before.
 ENTERED: Final = "entered"
-#: The key the catalog records on a row it is about to end, before it deletes the table's relations.
+#: The key the catalog records on a row before it deletes the table's relations. It stays until they are gone, also on a trashed
+#: table whose step was given up half way, and then without a step.
 REVOKING: Final = "revoking"
 
 #: Rows that one statement of `every_table` returns.

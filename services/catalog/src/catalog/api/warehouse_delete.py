@@ -44,6 +44,7 @@ from catalog.services import (
     protections,
     request_lease,
     table_rows,
+    trashing,
     warehouse_removal,
     warehouses,
 )
@@ -777,6 +778,13 @@ async def _remove_every_subtree(delete: _WarehouseDelete, ns_conn: LanceNamespac
 async def _end_trashed(entry: TrashRecord, delete: _WarehouseDelete, *, context: AuthzContext) -> AsyncGenerator[_Step]:
     """End one object in the trash, its grants first, yielding each step as it lands."""
     await delete.run.require_running()
+    if entry.kind == "table":
+        async with delete.database.writing() as session, waiting_at_most(session, what=f"the locks over table {entry.id!r}"):
+            await project_gates.begin_an_end(session, entry.uuid, warehouse=delete.warehouse_id)
+            await trashing.mark_ending(session, entry.uuid)
+        # No undrop gives the table back from here on, so a later failure must not be answered as a refusal, which lifts the
+        # delete's mark.
+        yield _Step(landed=_Landed(ending_begun=True))
     yield _Step(landed=_Landed(revoked=await object_grants.revoke_removed_object(context, delete.database, fga_ids.object_of(entry.kind, entry.uuid))))
     await delete.run.require_running()
     if entry.location:

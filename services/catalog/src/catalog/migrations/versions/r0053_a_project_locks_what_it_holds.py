@@ -4,6 +4,8 @@
 and nothing is placed or held for a label that is not a lock.
 
 A project may name the locks it expects. Its gate is the lock, without a definition, that refuses everybody until they stand.
+Nothing shuts it, and no lock is placed, over a table whose relations are being deleted. Its row keeps that mark after the
+step that set it was given up, until a later one ends the table.
 
 The previous image would attach, rename or delete a lock as it does any label, so it is not served.
 
@@ -60,6 +62,7 @@ def upgrade() -> None:
     _create_places()
     _create_holders()
     _add_gates()
+    _keep_the_mark_of_an_end()
 
 
 def _add_gates() -> None:
@@ -67,6 +70,16 @@ def _add_gates() -> None:
     op.add_column("projects", sa.Column("gate", sa.Uuid, nullable=True), schema=SCHEMA)
     op.add_column("projects", sa.Column("gate_shut", sa.Boolean, nullable=False, server_default=sa.false()), schema=SCHEMA)
     op.create_check_constraint("projects_gate", "projects", "gate IS NOT NULL OR (cardinality(expects_locks) = 0 AND NOT gate_shut)", schema=SCHEMA)
+
+
+def _keep_the_mark_of_an_end() -> None:
+    op.drop_constraint("governed_objects_owed_detail", "governed_objects", type_="check", schema=SCHEMA)
+    op.create_check_constraint(
+        "governed_objects_owed_detail",
+        "governed_objects",
+        """owed_detail IS NULL OR (jsonb_typeof(owed_detail) = 'object' AND (owed_step IS NOT NULL OR owed_detail = '{"revoking": true}'))""",
+        schema=SCHEMA,
+    )
 
 
 def _create_places() -> None:

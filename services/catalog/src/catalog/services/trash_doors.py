@@ -93,7 +93,7 @@ def require_restorable(record: TrashRecord, *, name: str) -> None:
     drop is final even while the bytes still stand (ADR 0146).
 
     Raises:
-        InvalidTableStateError: `record` is a residue record, or its grace period has ended.
+        InvalidTableStateError: `record` is a residue record, its grace period has ended, or its relations are being deleted.
     """
     if record.is_residue:
         raise InvalidTableStateError(f"cannot undrop {name!r}: a destructive drop left its bytes for the purge to delete, not for an undrop")
@@ -101,3 +101,5 @@ def require_restorable(record: TrashRecord, *, name: str) -> None:
         raise InvalidTableStateError(
             f"cannot undrop {name!r}: its grace period ended at {record.expires_at}, so the drop is final and the trash purge reclaims its bytes"
         )
+    if record.is_ending:
+        raise InvalidTableStateError(f"cannot undrop {name!r}: its end has begun, and some of its grants may be gone already")

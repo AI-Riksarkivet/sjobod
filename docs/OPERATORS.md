@@ -1384,7 +1384,7 @@ in `expectsLocks`.
 | `Ready=True` | The lock stands as declared. `status.places` shows each place, and `exists: false` there is a namespace that is not made yet, or a misspelled name |
 | `Waiting`, `ProjectMissing` | The catalog has no such project yet |
 | `Waiting`, `WarehouseMissing` | The project has no warehouse for a place yet. The lock lies on the others, and nothing is lifted meanwhile |
-| `Waiting`, `ConcurrentChange` | Something else in the project comes first, as the message says: mostly a table that the catalog is ending, which takes a minute at most. The operator sends the change again within a minute. It also shows on a `LakehouseProject` whose `expectsLocks` changed |
+| `Waiting`, `ConcurrentChange` | Something else in the project comes first, as the message says: mostly a table that the catalog is ending, which takes a minute, and up to 15 minutes where a catalog pod was stopped meanwhile. Where the release of a table from the trash failed, it takes until maintenance asks for it again, within the hour. The operator sends the change again within a minute. It also shows on a `LakehouseProject` whose `expectsLocks` changed |
 | `Conflict`, `NotAllowed` | The namespace may not declare locks of this project: see `lockNamespaces` |
 | `Conflict`, `DeclaredElsewhere` | An older resource declares this lock |
 | `Conflict`, `NotDeclaredByGit` | The lock stands and was made at the doors. `adopt: true` takes it over |
@@ -1420,8 +1420,9 @@ lock manager, and it lies settled on a namespace or a table, and on every namesp
   stops until the lock stands.
 - **A lock made by hand stands with its first place.** Place it on everything it is to cover, then name it. Otherwise the project
   opens while the other places are still without it.
-- **A 409 that says a table is being ended** passes within a minute: the catalog is finishing that end, and a clone of the table
-  could be missed. Send the request again.
+- **A 409 that says a table is being ended** passes within a minute, or within 15 where a catalog pod was stopped meanwhile: the
+  catalog is finishing that end, and a clone of the table could be missed. Send the request again. Where a release from the trash
+  failed, maintenance asks for it again within the hour. Where the delete of a warehouse stopped half way, send the delete again.
 - **What stays open while a project waits**: names, columns, settings, namespaces, roles, grants, the lock endpoints, dropping a
   table into the trash and restoring it. A storage credential given out before works until it expires.
 - **It opens by itself** once every lock stands. It does not wait again when one stops standing later: `LockWithoutManager` speaks of

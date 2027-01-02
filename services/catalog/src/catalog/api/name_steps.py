@@ -35,7 +35,7 @@ from catalog.api.ticks import Tick
 from catalog.core import native
 from catalog.core.config import Settings
 from catalog.core.table_objects import RESERVED_MARKER, delete_table_object
-from catalog.services import ended_sources, locks, object_endings, project_gates, table_claims, table_rows, warehouses
+from catalog.services import ended_sources, object_endings, project_gates, table_claims, table_rows
 from catalog.services.row_locks import waiting_at_most
 from catalog.services.table_claims import ResolvedTable
 from catalog.services.tables.rename import RenameDetail
@@ -212,10 +212,7 @@ async def _end(settling: _Settling, owed: table_claims.Marked, *, origin: fga_wr
     """
     row = owed.row
     async with settling.database.writing() as session, waiting_at_most(session, what=f"the locks over table {row.name!r}"):
-        # From here to the row's end no gate shuts and no lock is placed in the project (`source_edges.refuse_while_one_ends`).
-        if (project := await warehouses.project_of(session, row.segments[0])) is not None:
-            await locks.hold_changes(session, project)
-        await project_gates.refuse_an_end(session, row.uuid)
+        await project_gates.begin_an_end(session, row.uuid, warehouse=row.segments[0])
         if not await table_rows.record(session, table_uuid=row.uuid, step=owed.step, by=owed.by, detail={REVOKING: True}):
             return False
 

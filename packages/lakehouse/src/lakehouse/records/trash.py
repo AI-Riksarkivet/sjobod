@@ -22,6 +22,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from lakehouse.naming import ANONYMOUS
 from lakehouse.records.governed_objects import GovernedObjectRow, OwedStep
+from lakehouse.records.table_rows import REVOKING
 
 
 __all__ = [
@@ -81,6 +82,8 @@ class TrashRecord(BaseModel):
     #: may restore, release or end the object.
     owed_step: OwedStep | None = None
     owed_by: str | None = None
+    #: Whether some of a table's relations may be deleted already.
+    is_ending: bool = False
     #: When the object's grants were revoked, past its deadline.
     released_at: datetime | None = None
     #: How many times the purge declined the object.
@@ -110,7 +113,7 @@ class TrashRecord(BaseModel):
 
         Ending its record then takes the undrop from whoever was promised it.
         """
-        return not (self.is_residue or self.is_released or self.past_deadline())
+        return not (self.is_residue or self.is_ending or self.is_released or self.past_deadline())
 
 
 def record(row: GovernedObjectRow, *, read_at: datetime) -> TrashRecord:
@@ -137,6 +140,7 @@ def record(row: GovernedObjectRow, *, read_at: datetime) -> TrashRecord:
         drop=row.drop_id,
         owed_step=row.owed_step,
         owed_by=row.owed_by,
+        is_ending=REVOKING in (row.owed_detail or {}),
         released_at=row.released_at,
         refusals=row.refusals,
         refusal=row.refusal,

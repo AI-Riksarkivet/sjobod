@@ -161,6 +161,8 @@ async def require_declared_inputs(
     (`locked_inputs.refuse_to_leave_locks`). A name that holds no table is refused in the words of one the caller may not read, and
     both before any lock is judged, so no refusal tells which tables exist or are locked.
 
+    `target` may name another table by the time of the write, so the one judged here is kept as `resolver.judged`.
+
     Raises:
         InvalidInputError: An input names no table, or one the caller does not hold `can_read_data` on.
         PermissionDeniedError: As in `refuse_to_leave_locks`.
@@ -175,10 +177,12 @@ async def require_declared_inputs(
             except (PermissionDeniedError, TableNotFoundError, object_uuids.UnidentifiedObjectError) as exc:
                 raise _unreadable_input(entry) from exc
     declared = await declared_inputs(resolver, run)
-    others = {table: fga_ids.canonical_object_id(entry.table) for table, entry in declared.items() if list(entry.table) != list(target)}
-    if others and (authz := authorization(context)) is not None:
-        for ended in await refuse_to_leave_locks(authz, resolver, inputs=others, target=target):
-            raise _unreadable_input(declared[ended])
+    if declared and (authz := authorization(context)) is not None:
+        # An input that is the target itself is judged by nothing, but its rows may still go to no other table.
+        resolver.judged = judged = await resolver.table(list(target))
+        if others := {table: fga_ids.canonical_object_id(entry.table) for table, entry in declared.items() if list(entry.table) != list(target)}:
+            for ended in await refuse_to_leave_locks(authz, resolver, inputs=others, target=judged):
+                raise _unreadable_input(declared[ended])
     return declared
 
 

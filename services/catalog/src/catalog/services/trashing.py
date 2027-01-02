@@ -25,6 +25,7 @@ from lakehouse.database import Database
 from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.records import trash
 from lakehouse.records.governed_objects import GovernedObjectRow, OwedStep
+from lakehouse.records.table_rows import REVOKING
 from lakehouse.records.trash import TrashKind, TrashRecord
 
 
@@ -42,6 +43,7 @@ __all__ = [
     "leave_to_the_catalog",
     "left_owed",
     "mark_dropped",
+    "mark_ending",
     "note_refusal",
     "owed_the_step",
     "refused_as",
@@ -294,6 +296,7 @@ def _restorable() -> ColumnElement[bool]:
         col(Row.dropped_at).is_not(None),
         col(Row.owed_step).is_(None),
         col(Row.released_at).is_(None),
+        col(Row.owed_detail).is_(None),
         col(Row.residue).is_(False),
         col(Row.deadline) > func.clock_timestamp(),
     )
@@ -308,8 +311,8 @@ async def _claim(session: AsyncSession, where: ColumnElement[bool], *, step: Owe
 async def claim_undrop(session: AsyncSession, object_uuids: Collection[str], *, by: str) -> list[TrashRecord]:
     """Claim each object that can be restored for the undrop `by`; the records it claimed.
 
-    One can be restored while it is in the trash before its deadline, was not released or destroyed, and owes no step. A
-    caller that needs all of them compares and raises inside its transaction.
+    One can be restored while it is in the trash before its deadline, was not released or destroyed, has all its relations and
+    owes no step. A caller that needs all of them compares and raises inside its transaction.
     """
     if not object_uuids:
         return []
@@ -328,20 +331,25 @@ async def confirm_undrop(session: AsyncSession, object_uuids: Collection[str], *
 async def finish_undrop(session: AsyncSession, object_uuids: Collection[str], *, by: str) -> set[str]:
     """Make each object live again, including one whose lapsed claim was withdrawn; the uuids it could not finish.
 
-    An object is not finished when a release has revoked its grants or another request has claimed its row. It is then
+    An object is not finished when a release has revoked its grants, or some of them, or another request has claimed its row. It is then
     still in the trash.
     """
     left = set(object_uuids) - await confirm_undrop(session, object_uuids, by=by)
     if not left:
         return set()
-    lapsed = and_(_among(left), col(Row.dropped_at).is_not(None), col(Row.owed_step).is_(None), col(Row.released_at).is_(None))
+    unclaimed = and_(col(Row.dropped_at).is_not(None), col(Row.owed_step).is_(None), col(Row.released_at).is_(None))
+    # A release that took the row meanwhile and was given up has left its mark.
+    lapsed = and_(_among(left), unclaimed, col(Row.owed_detail).is_(None))
     done = await session.exec(update(Row).where(lapsed).values(**_LIVE).returning(col(Row.object_uuid)))
     left -= {str(each) for each in done.scalars().all()}
     return await trash.kept_among(session, left)
 
 
 async def claim_release(session: AsyncSession, uuid: str, *, kind: TrashKind, by: str) -> TrashRecord | None:
-    """Claim a dropped object for the release `by`; `None` unless its deadline has passed, it is unreleased and owes no step."""
+    """Claim a dropped object for the release `by`; `None` unless its deadline has passed, it is unreleased and owes no step.
+
+    A table is marked as one whose relations go. The mark stays when the release is given up, until one is confirmed.
+    """
     due = and_(
         col(Row.object_uuid) == _key(uuid),
         col(Row.kind) == kind,
@@ -351,12 +359,24 @@ async def claim_release(session: AsyncSession, uuid: str, *, kind: TrashKind, by
         col(Row.deadline) <= func.clock_timestamp(),
     )
     claimed = await _claim(session, due, step="release", by=by)
+    if claimed and kind == "table":
+        await mark_ending(session, uuid)
     return claimed[0] if claimed else None
+
+
+async def mark_ending(session: AsyncSession, uuid: str) -> None:
+    """Record on a trashed table that its relations go before its row. No undrop restores it then.
+
+    Call it after `project_gates.begin_an_end`, in the same transaction.
+    """
+    unreleased = and_(col(Row.object_uuid) == _key(uuid), col(Row.dropped_at).is_not(None), col(Row.released_at).is_(None))
+    await session.exec(update(Row).where(unreleased).values(owed_detail={REVOKING: True}))
 
 
 async def confirm_release(session: AsyncSession, uuid: str, *, by: str) -> bool:
     """Record that the release `by` has revoked the object's grants; whether that release still owed it."""
-    return bool(await _confirm(session, col(Row.object_uuid) == _key(uuid), step="release", by=by, values={"released_at": func.clock_timestamp()}))
+    released = {"released_at": func.clock_timestamp(), "owed_detail": None}
+    return bool(await _confirm(session, col(Row.object_uuid) == _key(uuid), step="release", by=by, values=released))
 
 
 async def withdraw_step(session: AsyncSession, object_uuids: Collection[str], *, step: OwedStep, by: str) -> set[str]:

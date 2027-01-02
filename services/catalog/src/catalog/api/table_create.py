@@ -17,7 +17,6 @@ from fastapi.concurrency import run_in_threadpool
 from lance_namespace import (
     ConcurrentModificationError,
     CreateTableResponse,
-    DescribeTableRequest,
     InvalidInputError,
     LanceNamespace,
     TableAlreadyExistsError,
@@ -32,7 +31,7 @@ from catalog.api.authz import door_gates, hierarchy, object_grants, write_doors
 from catalog.api.authz.context import AuthzContext
 from catalog.api.dependencies import Resolver, declared_base_judge, door_commit_filer, governed_storage
 from catalog.api.security import actor_of
-from catalog.core import encoding, native, provenance_guard, run_context
+from catalog.core import encoding, provenance_guard, run_context
 from catalog.core.base_judge import BaseJudge
 from catalog.core.config import Settings
 from catalog.core.formats import reject_unsupported_properties
@@ -53,15 +52,6 @@ from lakehouse.table_paths import holds_a_version
 
 
 log = logging.getLogger(__name__)
-
-
-def table_exists(ns: LanceNamespace, segments: list[str]) -> bool:
-    """Whether a table exists at `segments`, one that is only declared included. Blocks, so call it from a thread."""
-    try:
-        native.call(ns, "describe_table", DescribeTableRequest(id=segments, check_declared=True))
-        return True
-    except TableNotFoundError:
-        return False
 
 
 class CreateShape(BaseModel):
@@ -165,10 +155,10 @@ async def create_governed_table(
         table = stamp_lineage_metadata(table, build_lineage_metadata(namespace=context.settings.lineage_dataset_namespace))
     # Only an Overwrite asks this. Whether an ExistOk kept a table is known from its write (`CreatedTable.readback`),
     # since another create may write the table after a check here.
-    overwrote_existing = mode is CreateMode.OVERWRITE and await run_in_threadpool(table_exists, ns, segments)
+    overwritten = await resolver.table(segments, ns=ns) if mode is CreateMode.OVERWRITE else None
+    overwrote_existing = overwritten is not None and overwritten.location is not None
     overwriting: table_claims.DoorTable | None = None
-    if overwrote_existing:
-        overwritten = await resolver.table(segments, ns=ns)
+    if overwritten is not None and overwrote_existing:
         await door_gates.require_can_overwrite_table(context, table=overwritten)
         # The write is held to the table just authorized, whatever the name resolves to by then.
         overwriting = table_claims.DoorTable(
@@ -210,13 +200,19 @@ async def create_governed_table(
         after_register=partial(grants.parent_as_authorized, ns),
         before_writing_declared=_writer_of_declared(context, segments=segments, database=database),
         table_uuid=planned.minted if planned is not None else None,
+        judged=resolver.judged,
     )
     announced = [] if planned is None else [_created_announcement(planned, mode=mode, table_id=table_id, namespace=namespace, actor=actor_of(context.token))]
     target = fga_ids.table_object(planned.uuid) if planned is not None else table_id
     async with announcer.announcing(door="create_table", target=target, announcements=announced) as filing:
         async with filing.changing():
             written = await _write_the_table(
-                create, kept=partial(creation.kept_table, ns, so, segments, database=database, holder=table_id), ns=ns, mode=mode, grants=grants
+                create,
+                kept=partial(creation.kept_table, ns, so, segments, database=database, holder=table_id),
+                ns=ns,
+                mode=mode,
+                grants=grants,
+                judged=resolver.judged,
             )
         response = await _govern_the_written(
             written,
@@ -372,11 +368,19 @@ async def _write_the_table(
     ns: LanceNamespace,
     mode: CreateMode,
     grants: object_grants.GrantsBeforeWrite,
+    judged: table_claims.ResolvedTable | None,
 ) -> creation.CreatedTable:
-    """Run `create`, revoking its grants if it fails. An ExistOk that loses a race answers the winner's table as kept."""
+    """Run `create`, revoking its grants if it fails. An ExistOk that loses a race answers the winner's table as kept.
+
+    With `judged`, as in `create_table`, a table that is gone is a conflict, and a winner that is another table is not kept.
+    """
     try:
         try:
             written = await run_in_threadpool(create)
+        except TableNotFoundError as gone:
+            if judged is None:
+                raise
+            raise table_claims.TableChangedError(f"{gone}: it ended after the locks on the inputs were judged; retry") from gone
         except object_grants.ParentChangedError:
             # The table an ExistOk would keep is in a namespace this caller was not authorized on.
             raise
@@ -385,6 +389,7 @@ async def _write_the_table(
             # raised and a retry finds the table.
             if mode is not CreateMode.EXIST_OK or (winner := await run_in_threadpool(kept)) is None:
                 raise
+            table_claims.require_judged(judged, winner.location)
             return creation.CreatedTable(response=winner, readback=None)
     except Exception:
         # A declaration that could not be rolled back keeps its grants, or nobody could reach the table.

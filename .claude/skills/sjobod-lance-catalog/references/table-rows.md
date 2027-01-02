@@ -8,7 +8,8 @@ the step a door owes on it, and the timer `catalog-owed-steps` that settles a st
 
 Create, declare and register write the table's row (`table_claims.claim`, owing `create` or `register`; a create into
 a table an earlier request declared, or a version committed to one still owing its create, `DoorTable._finalize`,
-takes the declared row, `take_declared`, and never drops its name); the row stands through a recoverable drop and both
+takes the declared row, `take_declared`, and never drops its name; one that names inputs takes only the row whose locks were
+judged); the row stands through a recoverable drop and both
 undrops, and a deregister, a destructive drop of a table only declared, and the trash's end delete it (a destructive
 drop of a table holding files leaves it, marked residue, for the purge), with the table's `sjobod.data_directories`
 rows.

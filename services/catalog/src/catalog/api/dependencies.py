@@ -332,6 +332,8 @@ class Resolver:
         self._create_rights: list[bool] = []
         #: What the request's permit covers and shows, once it was asked (`catalog.api.authz.permitted`).
         self.permitted: list[GovernedObject] | None = None
+        #: The table whose locks a write with named inputs was judged by. It may write to no other (`table_claims.require_judged`).
+        self.judged: ResolvedTable | None = None
 
     @property
     def request(self) -> Request:

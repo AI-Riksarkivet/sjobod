@@ -209,12 +209,14 @@ async def refuse_while_one_ends(session: AsyncSession, project: str) -> None:
         .join(WarehouseRow, func.split_part(named, CATALOG_DELIMITER, 1) == col(WarehouseRow.id))
         .where(
             col(WarehouseRow.project) == project,
-            col(GovernedObjectRow.owed_step).is_not(None),
             col(GovernedObjectRow.owed_detail).contains({table_rows.REVOKING: True}),
         )
     )
     if (await session.exec(ending.limit(1))).first() is not None:
-        raise ConcurrentModificationError(f"a table of project {project!r} is being ended, and a clone of it could be missed; retry in a minute")
+        raise ConcurrentModificationError(
+            f"a table of project {project!r} is being ended, and a clone of it could be missed; retry in a minute. Where a catalog pod was "
+            "stopped meanwhile it can take 15 minutes, and where the table is in the trash until the next release or delete ends it"
+        )
 
 
 async def projects_with_a_lock(session: AsyncSession) -> set[str]:

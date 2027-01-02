@@ -206,8 +206,9 @@ client `maintenance.services.credentials`), each asking `can_reclaim_trash` on t
 `lance.fgaEstateRoles`):
 
 - `POST .../release` revokes the object's grants once the record is past its deadline on the database's clock,
-  claiming the row for the release in one statement (`trashing.claim_release`), announces a catalog-signed
-  `grant_revoked` per person and stamps the row (`trashing.confirm_release`);
+  claiming a row for the release (`trashing.claim_release`, which marks a table `REVOKING`), announces a catalog-signed
+  `grant_revoked` per person and stamps the row (`trashing.confirm_release`, which takes the mark away). A release that is given
+  up keeps the mark: no undrop restores the table (409 code 19), and no lock or gate comes into the project until a release ends;
 - `POST .../credentials` vends a released table record's bytes session (`vending.ReclaimScope`: list and delete over
   its location in both spellings and its data directories and nothing else, a whole-bucket place refused,
   and none while a registered clone's tag stands on the table, `trash_reclaim.clone_refusal`, ADR 0198 §1);

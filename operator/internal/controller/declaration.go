@@ -148,7 +148,8 @@ func (d declarations) next() time.Duration {
 	return d.recheck + rand.N(d.recheck/5+1) //nolint:gosec // G404: a spread of timers, which nobody gains by predicting
 }
 
-// retryConcurrent bounds the wait for what comes first in the project, which the catalog ends within a minute.
+// retryConcurrent bounds the wait for what comes first in the project. The catalog mostly ends it within a minute, and within 15
+// where one of its pods was stopped meanwhile.
 const retryConcurrent = time.Minute
 
 // afterAnother waits for what the catalog said comes first in the project, and sends the change again soon.

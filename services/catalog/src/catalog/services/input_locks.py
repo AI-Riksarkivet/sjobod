@@ -5,7 +5,7 @@ files it reads.
 """
 
 import uuid
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Iterable
 from typing import cast
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -16,7 +16,6 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from catalog.core.rows import LabelDefinitionRow, LockPlaceRow
 from catalog.services import source_edges
-from lakehouse.governed import fga_ids
 from lakehouse.naming import CATALOG_DELIMITER
 from lakehouse.records.base_registry import BaseEntryRow, BaseRole
 from lakehouse.records.governed_objects import GovernedObjectRow
@@ -62,17 +61,19 @@ class _Reached(BaseModel):
     places: set[_Place] = Field(default_factory=set)
 
 
-async def on_inputs(session: AsyncSession, inputs: Collection[uuid.UUID], *, target: Sequence[str]) -> dict[uuid.UUID, LockedInput]:
-    """What lies on each of `inputs`, and what of it the table named `target` is not under. The target need not exist yet.
+async def on_inputs(session: AsyncSession, inputs: Collection[uuid.UUID], *, name: str, target: uuid.UUID | None) -> dict[uuid.UUID, LockedInput]:
+    """What lies on each of `inputs`, and what of it the table `target` is not under, which was found at `name`.
+
+    Where `target` is `None` no table was found there, and only what lies above the name counts.
 
     A lock that is being laid or lifted counts on an input and not on the target, unless one place covers both. An input that has
     ended is left out of the answer. One statement, and where the target or an input is a clone three more for each and one for
     all they read.
     """
-    name = fga_ids.canonical_object_id(list(target))
-    reached = await _reached(session, inputs, name)
+    reached = await _reached(session, inputs, name_of_target=name, target=target)
     read = {table: await source_edges.recorded_sources(session, str(table)) for table, one in reached.items() if table is not None and one.is_clone}
-    behind = await _reached(session, {source for sources in read.values() for source in sources}, name) if read else {}
+    sources_read = {source for sources in read.values() for source in sources}
+    behind = await _reached(session, sources_read, name_of_target=name, target=target) if read else {}
 
     def lying_over(tables: Iterable[uuid.UUID | None]) -> set[_Place]:
         over: set[_Place] = set()
@@ -92,10 +93,10 @@ async def on_inputs(session: AsyncSession, inputs: Collection[uuid.UUID], *, tar
     return found
 
 
-async def _reached(session: AsyncSession, tables: Collection[uuid.UUID], target: str) -> dict[uuid.UUID | None, _Reached]:
-    """Each of `tables` that has not ended, the table that holds the name `target`, and under `None` the name itself."""
+async def _reached(session: AsyncSession, tables: Collection[uuid.UUID], *, name_of_target: str, target: uuid.UUID | None) -> dict[uuid.UUID | None, _Reached]:
+    """Each of `tables` that has not ended, the table `target` unless it is dropped, and under `None` the name it was found at."""
     row = GovernedObjectRow
-    is_target = and_(col(row.kind) == "table", col(row.dropped_at).is_(None), col(row.name) == target)
+    is_target = and_(col(row.object_uuid) == target, col(row.dropped_at).is_(None))
     reads = exists().where(col(BaseEntryRow.location) == col(row.claimed_path), col(BaseEntryRow.role) == BaseRole.DERIVED_FROM)
     # A table being registered has no base record yet, and `recorded_sources` knows what it reads.
     is_clone = or_(reads, func.coalesce(col(row.owed_step) == "register", false()))
@@ -105,7 +106,7 @@ async def _reached(session: AsyncSession, tables: Collection[uuid.UUID], target:
         func.coalesce(is_target, false()).label("is_target"),
         is_clone.label("is_clone"),
     ).where(col(row.released_at).is_(None), or_(col(row.object_uuid).in_(tables), is_target))
-    asked = union_all(standing, core_select(null().cast(Uuid), literal(target, Text), true(), false())).subquery("asked")
+    asked = union_all(standing, core_select(null().cast(Uuid), literal(name_of_target, Text), true(), false())).subquery("asked")
     above = and_(
         col(LockPlaceRow.warehouse) == func.split_part(asked.c.name, CATALOG_DELIMITER, 1),
         func.starts_with(asked.c.name, col(LockPlaceRow.namespace).concat(CATALOG_DELIMITER)),
