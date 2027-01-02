@@ -29,7 +29,8 @@ flowchart LR
 ```
 
 So a permit never gives anybody more than they had. If you lose your access to a table, the agent loses it there too. And the
-account needs access of its own: if it has none, ask whoever manages access to the table to give it some.
+account needs access of its own: if it has none, ask whoever manages access to the table to give it some. Where the table is
+under a [lock](../LOCKS.md), the lock has to let in both the account and you.
 
 ## Give a permit
 

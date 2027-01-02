@@ -24,6 +24,7 @@ description: "What Sjöbod is, what each of its parts does, and where to read on
     [The console](getting-started/console.md), page by page. [Use Sjöbod from Python](getting-started/python.md), or
     [with an AI assistant](getting-started/assistants.md).
     What a write must fulfil: [write governance](WRITE-GOVERNANCE.md) and [the data contract](DATA-CONTRACT.md).
+    Who may read confidential rows: [locks](LOCKS.md).
     How a person's rows are erased: [step by step](ERASURE.md).
     Where data came from: [lineage](LINEAGE.md).
 
@@ -32,7 +33,8 @@ description: "What Sjöbod is, what each of its parts does, and where to read on
     ---
 
     [Quick start](getting-started/index.md) on one machine. [Deployment](architecture/deployment.md) and
-    [what the platform brings](OPERATORS.md). When something fails: [the on-call runbook](runbooks/RUNBOOK-oncall.md).
+    [what the platform brings](OPERATORS.md). What Cilium, Kyverno and Tetragon
+    [add to a lock](PLATFORM-SECURITY.md). When something fails: [the on-call runbook](runbooks/RUNBOOK-oncall.md).
 
 -   __You build something beside it__
 

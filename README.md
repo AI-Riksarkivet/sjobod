@@ -29,7 +29,7 @@ Sjöbod has four parts of its own:
 | **Catalog** | The one door to every table. It checks who is asking and what they may do, judges each write by the table's own rules, hands out keys to a table's files that soon expire, and announces every commit. It speaks the Lance Namespace API, so the normal Lance libraries work with it as they are. |
 | **Maintenance** | The housekeeping, without anybody asking. It removes old versions and files nobody needs, empties the trash after its deadline, and checks that the files, the catalog and the permissions agree. |
 | **Console** | The website for people. They look at tables, rows, versions and where data came from, and they give or take back access. |
-| **Operator** | Keeps what git says. Projects, warehouses, roles and grants written as files in git are created and stay that way. |
+| **Operator** | Keeps what git says. Projects, warehouses, roles, grants and locks written as files in git are created and stay that way. |
 
 It stands on services your platform already runs:
 
@@ -84,6 +84,7 @@ make k3s-operator k3s-tenants    # the operator, and the projects git declares
 | see what the console offers | [The console](docs/getting-started/console.md) |
 | read and write tables from Python | [Use Sjöbod from Python](docs/getting-started/python.md) |
 | let an AI assistant work with your tables | [Use Sjöbod with an AI assistant](docs/getting-started/assistants.md) |
+| keep confidential rows to the people named for them | [Locks](docs/LOCKS.md), and [what the platform adds](docs/PLATFORM-SECURITY.md) |
 | erase a person's rows, and prove it | [Erase a person's rows](docs/ERASURE.md) |
 | know what a write must fulfil | [Write governance](docs/WRITE-GOVERNANCE.md) and [the data contract](docs/DATA-CONTRACT.md) |
 | follow commits, or tell people about them | [Commit events](docs/COMMIT-EVENTS.md) |

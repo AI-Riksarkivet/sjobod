@@ -46,6 +46,7 @@ The tree beside the menu opens warehouses, namespaces and tables. A table's **Ov
 and three things that say how to treat it:
 
 - **Labels** are words the project defines, such as how sensitive a table is. They describe and forbid nothing.
+  Only a [lock](../LOCKS.md) forbids: it keeps the rows from everybody it does not let in.
 - **The data contract** names the columns the table's owner promises to keep. The catalog refuses a write that breaks it
   ([more](../DATA-CONTRACT.md)).
 - **A classified column** is marked in the list of columns. The catalog then hands out no key to the table's files, and its

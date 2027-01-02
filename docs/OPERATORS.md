@@ -1284,25 +1284,24 @@ The audit trail (the `lance.audit` scope, [Observability](architecture/deploymen
 says who asked for which table and what was decided, and each record carries the trace of its request. A runtime monitor says
 which program ran in which pod. Neither replaces the other: keep both, and match them by pod and time.
 
-## 12 · Locks: what the alerts mean, and what a restore brings back
+## 12 · Locks
+
+[Locks](LOCKS.md) says what a lock is and what people meet. This section is for whoever runs the platform, in the order of the
+work: the first lock, locks in git, projects that wait for theirs, pipelines, the alerts, and a restore. What Cilium, Kyverno and
+Tetragon add is in [What the platform adds](PLATFORM-SECURITY.md).
 
 A lock takes rights away from whoever it does not let in. What it refuses is decided in OpenFGA, and the catalog's database
 holds the record of it: where each lock lies, who manages it and whom it lets in. The catalog compares the two before a pod
-serves and every five minutes, and puts OpenFGA back to the record. The rules are in `deploy/alerting/rules.yml`.
+serves and every five minutes, and puts OpenFGA back to the record.
 
-### Pipelines that read a locked table
+### Before the first lock
 
-A pipeline that names its inputs and reads a locked table can write only where the same lock lies. Otherwise its write is
-refused with 403, "lies under a lock, and ... does not". Before the first run:
-
-1. Place the lock on the target, or on the namespace its tables are made in. A table made there is locked from the start.
-2. Let in whoever reads the target: who is cleared for the source and not for the target's lock sees neither.
-3. Clear the pipeline's account for the lock. It does not have to manage it.
-
-Placing a lock on a table that pipelines already read stops those whose targets are open, at their next write. So lock the targets
-first and the source last. To publish rows that may be open, a manager of the lock writes them. A pipeline that names no
-inputs is not caught: give its target's namespace the run rule (`sjobod.requires_run`), and a write without them is refused. Tables
-made from the data before it was locked stay open until they are locked too.
+1. Wait until the rollout of the release that brings locks has ended, on both of the catalog's Deployments (§ 9, revision `0053`):
+   a pod of the older release knows no lock and gives out the rows.
+2. Decide who manages the locks of the project. The estate's administrator appoints them at
+   `PUT /management/v1/projects/{id}/lock-managers`, and each appointment raises an alert. Or git declares them, which raises
+   none. A project without a lock manager gets no lock placed.
+3. See which pipelines read what is to be locked ([below](#pipelines-that-read-a-locked-table)).
 
 ### Locks in git
 
@@ -1338,46 +1337,36 @@ It takes two values. `operator.declaresLocks: true` in the lakehouse chart gives
 locks of which projects. It is empty by default, and neither `watchNamespaces` nor the release's own namespace stands in for it.
 
 **Whoever can change such a file can let themselves in.** The operator applies what the namespace holds, and the catalog sees
-the operator, not the author. So:
+the operator, not the author. `managers` is as strong as `cleared`, since a lock manager lets in whom they like at the lock's
+doors. So:
 
 - Keep the locks in a namespace of their own, and in a directory or a repository of their own. Only Argo CD (or whatever applies
   it) and the cluster's administrators should be able to write to that namespace.
 - Require the review of somebody who decides over the locked data, a lock manager or the security owner, for each change there,
   and not of its author alone. A `CODEOWNERS` entry with a protected branch does that.
-- Taking a name off `expectsLocks` ends the wait for that lock and can open rows. So the operator does it only for a
-  `LakehouseProject` in a namespace that `lockNamespaces` lists for that project. From any other, also one that adopts the project,
-  names are only added: the name stays, the rest of the project is made, and the resource is not `Ready` and says so. To take one
-  off, list the project's namespace there for the change, which lets it declare locks too, so review that change as one of a lock.
-- `managers` is as strong as `cleared`: a lock manager lets in whom they like, at the lock's doors.
-
-**The order of installing does not matter.** A new project with `expectsLocks` refuses everybody its rows until each of
-those locks lies on every one of its `places`, whichever resource lands first and also where a place's warehouse lands last.
-A project without it is open until its lock is placed.
-For a project that is in use, apply the lock first and name it in `expectsLocks` once it is `Ready`, or its pipelines stop until then.
 
 **What the operator does with a change.** It judges the whole resource before it calls the catalog, and one that is wrong
-changes nothing. Then it goes in this order: the lock with the names of all its places, whoever is no longer let in, the managers,
-whoever is let in now, the new places, and last the old places, once the lock refuses at every new one. An account the catalog
-refuses, one of an unknown issuer for example, does not stop it: the others are named and the places are laid, and the resource
-then reports every refusal. Until that is corrected no old place is lifted, and after a refused manager none is dismissed. A project
-without any lock manager gets no lock placed, so there a refused manager leaves the places open, unless the project names the lock
-in `expectsLocks`.
+changes nothing. Then it goes in this order:
+
+1. the lock, with the names of all its places
+2. whoever is no longer let in
+3. the managers
+4. whoever is let in now
+5. the new places
+6. the old places, once the lock refuses at every new one
+
+An account the catalog refuses, one of an unknown issuer for example, does not stop it: the others are named and the places are
+laid, and the resource then reports every refusal. Until that is corrected no old place is lifted, and after a refused manager
+none is dismissed. In a project without any lock manager a refused manager leaves the places open, unless the project names the
+lock in `expectsLocks`.
 
 - Managers belong to the project. The project has those of all its `LakehouseLock` resources together, and the operator removes one
   only when none of them names it.
 - What a lock manager gave at the doors stays. What git declares can only be changed in git, and comes back if somebody takes it
   off past the doors.
 - A clearance whose `until` has passed lets nobody in and is no error. Take it out of the file when it suits.
-- **Deleting the resource unlocks nothing**, and neither does removing the operator. The lock, its managers and its clearances
-  stay, and the lock managers change them at the doors from then on. To unlock a place, take it out of `places` while another one
-  remains, or delete the resource and let a lock manager lift it.
-- **Taking a namespace off `lockNamespaces` releases nothing.** For a resource in a namespace that is not listed the operator
-  changes nothing, in the catalog or on another resource. If it is deleted, its lock stays git's: no lock manager can lift it
-  or change what git gave. The resource itself goes, or waits on its finalizer where `watchNamespaces` does not list the
-  namespace either. So delete the resource first, wait until it is gone, and take the namespace off the list after that. Where
-  it is too late, declare the lock again from a listed namespace, which takes it over without `adopt`, and delete that
-  resource if the lock is to go to its managers. Setting `operator.declaresLocks` to `false` releases it too, with every other
-  lock of git's.
+
+**What the status says.**
 
 | Status | Meaning |
 |---|---|
@@ -1391,10 +1380,67 @@ in `expectsLocks`.
 | `Refused` | The declaration is wrong and nothing was changed, or the catalog refused what the message names and the rest was made. On a `LakehouseProject` also: a name taken off `expectsLocks` stays |
 | `OperatorRoleMissing` | The lakehouse chart lacks `operator.declaresLocks: true` |
 
-Setting `operator.declaresLocks` back to `false` hands every lock that git declares to its lock managers. Turned on again, each
-resource needs `adopt: true` to take its lock back.
+**How a lock leaves git.** None of these ways unlocks anything. The lock, its managers and its clearances stay.
+
+- **You delete the resource.** The lock managers change the lock at the doors from then on. To unlock a place, take it out of
+  `places` while another one remains, or delete the resource and let a lock manager lift it.
+- **You set `operator.declaresLocks` back to `false`.** Every lock that git declares goes to its lock managers. Turned on again,
+  each resource needs `adopt: true` to take its lock back.
+- **You remove the operator.** What git declared stays as it stands, and stays git's until `operator.declaresLocks` is `false`.
+- **You take a namespace off `lockNamespaces`.** This releases nothing. For a resource in a namespace that is not listed the
+  operator changes nothing, in the catalog or on another resource. If it is deleted, its lock stays git's: no lock manager can
+  lift it or change what git gave. The resource itself goes, or waits on its finalizer where `watchNamespaces` does not list the
+  namespace either. So delete the resource first, wait until it is gone, and take the namespace off the list after that. Where
+  it is too late, declare the lock again from a listed namespace, which takes it over without `adopt`, and delete that
+  resource if the lock is to go to its managers.
+
+### A project that waits for its locks
+
+A project can name the locks it expects: `expectsLocks` in git, `expects_locks` when it is made at its door,
+`PUT /management/v1/projects/{id}/expected-locks` later. Until every one of them stands, nobody reads or writes a row there, makes a
+table or gets a storage credential, the cleared and the estate's administrator included, and no table ends for good. So an
+installation made again from git gives out nothing before its locks are there, in whatever order its resources land, also where a
+place's warehouse lands last. A project that names none is open until its lock is placed.
+
+A lock stands when it is defined, the project has a lock manager, and it lies settled on a namespace or a table, and on every
+namespace that git's definition of it names.
+
+- **In a project that is in use, place the lock first** and name it after that. In git, name it in `expectsLocks` once the
+  `LakehouseLock` is `Ready`. The other way round, every pipeline of the project stops until the lock stands.
+- **A lock made by hand stands with its first place.** Place it on everything it is to cover, then name it. Otherwise the project
+  opens while the other places are still without it.
+- **What stays open while a project waits**: names, columns, settings, namespaces, roles, grants, the lock endpoints, dropping a
+  table into the trash and restoring it. A storage credential given out before works until it expires.
+- **It opens by itself** once every lock stands. It does not wait again when one stops standing later: `LockWithoutManager` speaks of
+  that.
+- **A 409 that says a table is being ended** passes within a minute, or within 15 where a catalog pod was stopped meanwhile: the
+  catalog is finishing that end, and a clone of the table could be missed. Send the request again. Where a release from the trash
+  failed, maintenance asks for it again within the hour. Where the delete of a warehouse stopped half way, send the delete again.
+
+**Taking a name off `expectsLocks`** ends the wait for that lock and can open rows. So the operator does it only for a
+`LakehouseProject` in a namespace that `lockNamespaces` lists for that project. From any other, also one that adopts the project,
+names are only added: the name stays, the rest of the project is made, and the resource is not `Ready` and says so. To take one
+off, list the project's namespace there for the change. That lets it declare locks too, so review the change as one of a lock.
+
+### Pipelines that read a locked table
+
+A pipeline that names its inputs and reads a locked table can write only where the same lock lies. Otherwise its write is
+refused with 403, "lies under a lock, and ... does not". Before the first run:
+
+1. Place the lock on the target, or on the namespace its tables are made in. A table made there is locked from the start.
+2. Let in whoever reads the target: who is cleared for the source and not for the target's lock sees neither.
+3. Clear the pipeline's account for the lock. It does not have to manage it.
+
+Placing a lock on a table that pipelines already read stops those whose targets are open, at their next write. So lock the targets
+first and the source last. To publish rows that may be open, a manager of the lock writes them. A pipeline that names no
+inputs is not caught: give its target's namespace the run rule (`sjobod.requires_run`), and a write without them is refused. Tables
+made from the data before it was locked stay open until they are locked too.
 
 ### What each lock alert means
+
+The rules are in `deploy/alerting/rules.yml`, and each step is in the
+[runbook](runbooks/RUNBOOK-oncall.md#a-lock-was-changed-past-the-catalog). What git declares raises neither of the two critical
+alerts. The others can speak about it too.
 
 | Alert | What it means | What to do |
 |---|---|---|
@@ -1406,39 +1452,21 @@ resource needs `adopt: true` to take its lock back.
 | `LockWithoutManager` (warning) | A lock lies in a project where nobody can change it | Appoint a lock manager, or declare one in git |
 | `ProjectWaitsForItsLocks` (warning) | For 15 minutes a project has given out no row, because a lock it expects is missing | See which one under `expected_locks.missing` of `GET /management/v1/projects/{id}`. Place it, or take its name off |
 
-What git declares raises neither of the two critical alerts. The others can speak about it too. Each step is in the [runbook](runbooks/RUNBOOK-oncall.md#a-lock-was-changed-past-the-catalog).
-
-### A project that waits for its locks
-
-A project can name the locks it expects (`expects_locks` when it is made, `PUT /management/v1/projects/{id}/expected-locks`
-later). Until every one of them stands, nobody reads or writes a row there, makes a table or gets a storage credential, the
-cleared and the estate's administrator included, and no table ends for good. So an installation made again from git gives out
-nothing before its locks are there, in whatever order its resources land. A lock stands when it is defined, the project has a
-lock manager, and it lies settled on a namespace or a table, and on every namespace that git's definition of it names.
-
-- **In a project that is in use, place the lock first** and name it after that. The other way round, every pipeline of the project
-  stops until the lock stands.
-- **A lock made by hand stands with its first place.** Place it on everything it is to cover, then name it. Otherwise the project
-  opens while the other places are still without it.
-- **A 409 that says a table is being ended** passes within a minute, or within 15 where a catalog pod was stopped meanwhile: the
-  catalog is finishing that end, and a clone of the table could be missed. Send the request again. Where a release from the trash
-  failed, maintenance asks for it again within the hour. Where the delete of a warehouse stopped half way, send the delete again.
-- **What stays open while a project waits**: names, columns, settings, namespaces, roles, grants, the lock endpoints, dropping a
-  table into the trash and restoring it. A storage credential given out before works until it expires.
-- **It opens by itself** once every lock stands. It does not wait again when one stops standing later: `LockWithoutManager` speaks of
-  that.
-
 ### Locks after a restore
 
-**After a restore of the catalog's database or of OpenFGA's, restart every pod of the catalog**, the rows pods too. A starting
-pod compares the locks before it serves, and does not serve while OpenFGA or the catalog's database does not answer. It does
-serve after 120 seconds at the latest, without what it could not compare by then: a bucket that it could not read, a project that
-another change held or that fails for a reason of its own, or the rest of a large estate. It then logs `locks_left_by_the_start`,
-whose `left` names each project, `the clones`, or `everything`. Until those are compared, a lock that OpenFGA lost there lets
-everybody in who holds a grant. The pod compares them again every 30 seconds, so the lock refuses again that soon after the
-cause is gone. It logs `locks_left_by_the_start_judged` once nothing is left. So look that each starting pod which logged the
-first has logged the second, before anybody is let in. A pod that ran through the restore goes on serving what was restored until
-the next five-minute run. The [restore procedure](runbooks/RUNBOOK-restore.md) does this by closing the window, which rolls every pod. `LockChangedOutsideItsDoors` then fires for each difference between the two.
+**After a restore of the catalog's database or of OpenFGA's, restart every pod of the catalog**, the rows pods too. The
+[restore procedure](runbooks/RUNBOOK-restore.md) does this by closing the window, which rolls every pod. A pod that ran through the
+restore goes on serving what was restored until the next five-minute run. `LockChangedOutsideItsDoors` then fires for each
+difference between the two.
+
+**Let nobody in before each starting pod has judged every lock.** A starting pod compares the locks before it serves, and does not
+serve while OpenFGA or the catalog's database does not answer. It does serve after 120 seconds at the latest, without what it
+could not compare by then: a bucket that it could not read, a project that another change held or that fails for a reason of its
+own, or the rest of a large estate. Until those are compared, a lock that OpenFGA lost there lets everybody in who holds a grant.
+
+- Such a pod logs `locks_left_by_the_start`, whose `left` names each project, `the clones`, or `everything`.
+- It compares them again every 30 seconds, so the lock refuses again that soon after the cause is gone.
+- It logs `locks_left_by_the_start_judged` once nothing is left. Look that each pod which logged the first has logged the second.
 
 **An older database brings clearances back.** Its record is taken as true, so a clearance that was removed after the restore point
 lets its holder in again, and a lock manager who was removed manages again. Nothing can tell these from the ones that should

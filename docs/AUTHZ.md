@@ -37,6 +37,9 @@ itself. The frontend never decides authorization: it decides **disclosure**.
    person's bearer, and each runs the real FGA check against that bearer. **This is the only layer that cannot be
    bypassed**, and it is the one that actually authorizes.
 
+A [lock](LOCKS.md) refuses the rows of a table to everybody it does not let in, its owner and the estate admin included,
+whatever grants they hold.
+
 ## What the console holds
 
 The console is a single-page app with no backend of its own:

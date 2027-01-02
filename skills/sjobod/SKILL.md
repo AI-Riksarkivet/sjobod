@@ -246,6 +246,9 @@ or more lie beyond: say so with the answer.
 | --- | --- | --- |
 | 401 | the token has expired, or is not for this catalog | ask the person for a new one |
 | 403 | the caller lacks the grant that `detail` names, or gave a wrong name in a warehouse they may not see | check the name, then say so; whoever manages access to the object can give it |
+| 403 although the caller was given access to the table | a lock may lie on the table. The answer names the missing right, such as `can_read_data`, and not the lock | see "When a table is locked" |
+| 403, "lies under a lock" | the write names an input that is locked, and the table written to is not under that lock | have the target locked first; see "When a table is locked" |
+| 403, "waits for the locks it expects" | nobody reads or writes rows in that project until its locks are in place | say so, and stop |
 | 403, "this door takes no request that presents a permit" | a permit never opens this, whatever your account was granted | leave it to the person, and say so |
 | 403 with `permit_state` | the permit has ended | stop, and ask the person for a new one |
 | 404 | it does not exist, or the caller may not see it | say both; look again with `find_tables` |
@@ -253,7 +256,28 @@ or more lie beyond: say so with the answer.
 | 409 | it exists already, is protected, or a contract or another write stands in the way | read `detail`; never work around it |
 | 429, 503 | busy, or a part is away | wait as long as `Retry-After` says, or a minute where you do not see it, then send the same request again |
 
+## When a table is locked
+
+A lock keeps the rows from everybody it does not let in, the table's owner and the administrators included. What you can still
+see is the table's name, columns, size and history.
+
+- **See whether one lies there**: `POST /management/v1/table/{id}/labels/describe`, without a body. `locks` in the answer names each
+  lock on the table or above it, and its `project`. A permit does not open this request: ask the person to look. For a
+  shallow clone, look at the table it reads too, since its locks hold for the clone and are not listed there.
+- **Nobody gets past a lock by asking again**, by another door, through a copy or with a storage credential. Stop, and tell the
+  person which table and which lock.
+- **Only a lock manager of that project can let somebody in.** The table's owner and the project's administrator cannot. Under
+  a permit, the lock has to let in both your account and the person. If the person does not know a lock manager, whoever
+  administers the lakehouse does.
+- **Once you are let in**, read and write through the catalog's own requests, as in the table under "Under a permit". Being
+  let in gives you no credential for the files of the table, so opening it with `lance.dataset` fails.
+- **Lock the target first.** What you make from a locked table must go where the same lock lies, so ask for a lock on the
+  target, or on its namespace, before the first write. Name every table you read in the run's inputs. Do not leave one out to
+  get a write through: the copy would then lie open.
+
 ## More
+
+- [Locks](https://github.com/AI-Riksarkivet/sjobod/blob/main/docs/LOCKS.md): what a lock refuses, what stays open, who decides.
 
 - [Use Sjöbod from Python](https://github.com/AI-Riksarkivet/sjobod/blob/main/docs/getting-started/python.md): row changes
   under a run, a request that is safe to send twice, many workers writing one table, `lancedb`.
