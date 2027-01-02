@@ -590,12 +590,12 @@ def _descriptors(scanned: pa.RecordBatch, table: lance.LanceDataset, columns: Se
     ids = dict(_field_ids(table.lance_schema.fields(), ()))
     for column in columns:
         declared = table.schema.field(column)
-        for value, address in zip(scanned.column(column).to_pylist(), scanned.column("_rowaddr").to_pylist(), strict=True):
+        for value, address in zip(scanned.column(column), scanned.column("_rowaddr").to_pylist(), strict=True):
             fragment, row = int(address) >> 32, int(address) & 0xFFFFFFFF
             yield from _value_descriptors(value, declared, fragment=fragment, row=row, ids=ids)
 
 
-def _value_descriptors(value: object, declared: pa.Field, *, fragment: int, row: int, ids: dict[tuple[str, ...], int]) -> Iterator[_Descriptor]:
+def _value_descriptors(value: pa.Scalar, declared: pa.Field, *, fragment: int, row: int, ids: dict[tuple[str, ...], int]) -> Iterator[_Descriptor]:
     """The blob descriptors in one value of the column `declared`; refuses a kind outside `_SERVED_KINDS`."""
     for path, names, blob in blobs.blob_descriptors(value, declared):
         where = f"fragment {fragment} row {row} of blob column {path!r}"

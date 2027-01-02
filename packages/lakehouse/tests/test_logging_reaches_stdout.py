@@ -136,6 +136,18 @@ def test_a_service_module_record_reaches_stdout_and_the_export_with_its_fields_b
     assert "Hara" not in f"{lines} {attributes}"
 
 
+def test_an_error_pyarrow_raised_as_a_builtin_keeps_its_type_and_place_and_no_bare_number(monkeypatch: pytest.MonkeyPatch) -> None:
+    held = pa.array([19800101123001], pa.int64()).cast(pa.time64("ns"))
+    with pytest.raises(ValueError, match="Nanosecond") as raised:
+        held.to_pylist()
+
+    lines = _stdout_after(("catalog.api", logging.INFO), monkeypatch=monkeypatch, error=raised.value, fields={"reason": told(raised.value)})
+
+    assert "19800101123001" not in " ".join(lines)
+    assert lines[-1].startswith("ValueError: Nanosecond resolution temporal type REDACTED is not safely convertible")
+    assert any(line.startswith('File "pyarrow/scalar.pxi", line ') for line in lines)
+
+
 def test_a_value_inside_a_list_or_a_mapping_is_left_out_and_the_callers_own_stays_whole(monkeypatch: pytest.MonkeyPatch) -> None:
     failed: list[object] = [(_LANCE, 2), {"why": OSError(_LANCE)}]
     said = [(_LANCE_SAID, 2), {"why": _LANCE_SAID}]

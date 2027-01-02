@@ -168,7 +168,7 @@ def _blob_bytes(schema: pa.Schema, sample: pa.Table) -> int:
     """The bytes of the blobs a row of `sample` names."""
     # A scan answers a blob column as a plain struct, so only the table's own schema tells it from a user's.
     blobs = [schema.field(name) for name in sample.column_names if name in schema.names and holds_blob(schema.field(name))]
-    named = (found for field in blobs for value in sample.column(field.name).to_pylist() for _, _, found in blob_descriptors(value, field))
+    named = (found for field in blobs for value in sample.column(field.name) for _, _, found in blob_descriptors(value, field))
     return _each(sum(cast("int", descriptor["size"]) for descriptor in named), sample.num_rows)
 
 

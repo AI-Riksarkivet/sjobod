@@ -50,7 +50,7 @@ _NESTED_BLOB_SCHEMA = pa.schema(
     [
         _BLOB_SCHEMA.field("id"),
         _BLOB_SCHEMA.field("source_uri"),
-        pa.field("page", pa.struct([_NESTED_IMG])),
+        pa.field("page", pa.struct([_NESTED_IMG, pa.field("taken", pa.time64("ns"))])),
         pa.field("pages", pa.list_(blob_field("item", inline_size_threshold=64 * 1024, dedicated_size_threshold=4 * 1024 * 1024))),
         pa.field("scan", pa.opaque(pa.struct([_NESTED_IMG]), "scan", "acme")),
     ]
@@ -60,7 +60,8 @@ _NESTED_BLOB_SCHEMA = pa.schema(
 def _blob_rows(units: list[tuple[str, bytes]], external_base: str | None = None, *, nested: bool = False) -> pa.Table:
     """Rows for `(source uri, bytes)` units: an external blob naming the uri when the table has a base, else the bytes.
 
-    `nested` puts each payload in `page.img`, as the one element of `pages`, and in `scan.img`.
+    `nested` puts each payload in `page.img`, as the one element of `pages`, and in `scan.img`. `page.taken` is a time that
+    pyarrow cannot make a Python object of.
     """
     ids = pa.array([int(hashlib.sha256(uri.encode()).hexdigest()[:15], 16) for uri, _ in units], pa.int64())
     sources = pa.array([uri for uri, _ in units], pa.string())
@@ -68,11 +69,12 @@ def _blob_rows(units: list[tuple[str, bytes]], external_base: str | None = None,
     if not nested:
         return pa.table({"id": ids, "source_uri": sources, "payload": blob_array(values)})
     pages = _NESTED_BLOB_SCHEMA.field("pages").type
+    taken = pa.array([1] * len(units), pa.int64()).cast(pa.time64("ns"))
     return pa.Table.from_arrays(
         [
             ids,
             sources,
-            pa.StructArray.from_arrays([blob_array(values)], fields=[_NESTED_IMG]),
+            pa.StructArray.from_arrays([blob_array(values), taken], fields=list(_NESTED_BLOB_SCHEMA.field("page").type)),
             pa.ListArray.from_arrays(pa.array(range(len(units) + 1), pa.int32()), blob_array(values), type=pages),
             pa.ExtensionArray.from_storage(_NESTED_BLOB_SCHEMA.field("scan").type, pa.StructArray.from_arrays([blob_array(values)], fields=[_NESTED_IMG])),
         ],
@@ -512,11 +514,11 @@ def test_a_writers_own_blob_fragments_commit_through_every_check(estate: _Estate
     landed = estate.open(location)
     assert landed.version == before + 1
     assert landed.count_rows() == len(_PAYLOADS) + 1
-    payloads = landed.scanner(blob_handling="all_binary").to_table().to_pylist()
+    payloads = landed.scanner(blob_handling="all_binary").to_table().combine_chunks()
     expected = [*_PAYLOADS, b"external-page"]
-    assert [row["page"]["img"] for row in payloads] == expected
-    assert [row["pages"] for row in payloads] == [[payload] for payload in expected]
-    assert [row["scan"]["img"] for row in payloads] == expected
+    assert [page["img"].as_py() for page in payloads["page"]] == expected
+    assert payloads["pages"].to_pylist() == [[payload] for payload in expected]
+    assert [scan["img"] for scan in payloads["scan"].to_pylist()] == expected
     assert estate.version_residue(location) == []
 
 

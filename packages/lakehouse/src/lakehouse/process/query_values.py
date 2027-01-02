@@ -17,6 +17,8 @@ _LANCE_SOURCE_LINE: Final = re.compile(r"\.rs:\d+")
 #: The same line in an error written out as its Rust structure, and one text in such a structure, its own quotes escaped.
 _LANCE_STRUCTURE_LINE: Final = re.compile(r'\.rs\\*", line: \d+')
 _STRUCTURE_TEXT: Final = re.compile(r'"(?:[^"\\]|\\.)*"', re.DOTALL)
+#: A number, a date or a time, but not the digits of a name such as `int64`.
+_BARE_NUMBER: Final = re.compile(r"(?<!\w)\d(?:[\w.:+-]*\w)?")
 
 
 def query_names(query: str) -> str:
@@ -41,9 +43,12 @@ def without_values(text: str) -> str:
 
 
 def failure_without_values(failure: BaseException) -> str:
-    """`failure` as the last lines of its traceback say it, its notes included, cleaned as `without_values` cleans."""
+    """`failure` as the last lines of its traceback say it, its notes included, cleaned as `without_values` cleans.
+
+    An error pyarrow raised also loses what it quotes and its bare numbers: either may be a value of a row.
+    """
     text = without_values("".join(traceback.format_exception_only(failure)).strip())
-    return _without_what_it_quotes(text) if type(failure).__module__.startswith("pyarrow") else text
+    return _BARE_NUMBER.sub(REDACTED, _without_what_it_quotes(text)) if _is_pyarrows(failure) else text
 
 
 def message_without_values(failure: BaseException) -> str:
@@ -61,6 +66,16 @@ def traceback_without_values(failure: BaseException) -> str:
             return "\n".join(told.values())
         text = text.replace(raw, told[raw])
     return text
+
+
+def _is_pyarrows(failure: BaseException) -> bool:
+    """Whether `failure` is of a class of pyarrow's, or was raised in its code, which raises builtin errors too."""
+    modules, raised = [type(failure).__module__], failure.__traceback__
+    while raised is not None and raised.tb_next is not None:
+        raised = raised.tb_next
+    if raised is not None:
+        modules.append(str(raised.tb_frame.f_globals.get("__name__")))
+    return any(module.partition(".")[0] == "pyarrow" for module in modules)
 
 
 def _without_its_query(word: re.Match[str]) -> str:

@@ -17,7 +17,6 @@ import pyarrow as pa
 import pyarrow.fs as pafs
 import pytest
 from fastapi.testclient import TestClient
-from lance.arrow import bfloat16_array
 from lance_namespace import CreateNamespaceRequest, DescribeTableRequest
 from pydantic import BaseModel, ConfigDict
 
@@ -82,9 +81,10 @@ def _every_stored_type() -> pa.Table:
         "json": pa.array(['{"a": 1}'], pa.json_()),
         "bool8": pa.array([1], pa.bool8()),
         "opaque": pa.ExtensionArray.from_storage(pa.opaque(pa.binary(), "t", "v"), pa.array([b"x"])),
-        "bf16": bfloat16_array([1.0]),
     }
-    return pa.table(columns).replace_schema_metadata({"owner": "pipeline"})
+    # `lance.arrow`, which registers this type with pyarrow, does not import without pandas (pylance 15.0.0).
+    bfloat16 = pa.field("bf16", pa.binary(2), metadata={"ARROW:extension:name": "lance.bfloat16", "ARROW:extension:metadata": ""})
+    return pa.table(columns).append_column(bfloat16, pa.array([b"\x80\x3f"], pa.binary(2))).replace_schema_metadata({"owner": "pipeline"})
 
 
 class Held(BaseModel):

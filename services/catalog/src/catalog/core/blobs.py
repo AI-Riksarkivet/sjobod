@@ -56,8 +56,11 @@ def holds_blob(field: pa.Field) -> bool:
     return is_blob_field(field) or any(holds_blob(child) for child in nested_fields(field))
 
 
-def blob_descriptors(value: object, field: pa.Field) -> Iterator[tuple[str, tuple[str, ...], dict[str, object]]]:
-    """The non-null blob descriptors in `value`, one value of `field` from a descriptor scan's `to_pylist`.
+def blob_descriptors(value: pa.Scalar, field: pa.Field) -> Iterator[tuple[str, tuple[str, ...], dict[str, object]]]:
+    """The non-null blob descriptors in `value`, one value of `field` from a descriptor scan.
+
+    Only the descriptors become Python objects. What lies beside them may be a value Python cannot hold, such as a time of
+    nanoseconds, and pyarrow's error for it holds the value.
 
     Yields:
         The descriptor's place in the value (`page.img`, `pages[0]`), the schema's field names from the column down
@@ -66,26 +69,28 @@ def blob_descriptors(value: object, field: pa.Field) -> Iterator[tuple[str, tupl
     yield from _descriptors(value, field, field.name, names=(field.name,))
 
 
-def _descriptors(value: object, field: pa.Field, path: str, *, names: tuple[str, ...]) -> Iterator[tuple[str, tuple[str, ...], dict[str, object]]]:
+def _descriptors(value: pa.Scalar | None, field: pa.Field, path: str, *, names: tuple[str, ...]) -> Iterator[tuple[str, tuple[str, ...], dict[str, object]]]:
     # The schema says what is a descriptor, since a user's struct may hold a `kind` too. The casts follow it: pyarrow is untyped.
-    if value is None:
+    while isinstance(value, pa.ExtensionScalar):
+        value = value.value
+    if value is None or not value.is_valid:
         return
     if is_blob_field(field):
-        descriptor = cast(dict[str, object], value)
+        descriptor = cast(dict[str, object], value.as_py())
         # A null blob is a null descriptor, or in some released schemas one whose `kind` is null
         # (`lance_docs/lance/format/table/blob.md` § Null Descriptors).
         if descriptor.get("kind") is not None:
             yield path, names, descriptor
         return
     if pa.types.is_struct(storage_type(field.type)):
-        struct = cast(dict[str, object], value)
+        struct = cast(pa.StructScalar, value)
         for child in nested_fields(field):
             if holds_blob(child):
                 yield from _descriptors(struct.get(child.name), child, f"{path}.{child.name}", names=(*names, child.name))
         return
     (item,) = nested_fields(field) or (None,)
     if item is not None:
-        for position, element in enumerate(cast(list[object], value)):
+        for position, element in enumerate(cast(pa.ListScalar, value).values):
             yield from _descriptors(element, item, f"{path}[{position}]", names=(*names, item.name))
 
 

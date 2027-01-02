@@ -1584,12 +1584,13 @@ def _external_payloads(root: Path, catalog_pool: Database) -> LanceNamespace:
 
 
 def _external_payloads_in_a_list(root: Path, catalog_pool: Database) -> LanceNamespace:
-    """Each row's payload is the one element of a list of blob-v2 values."""
+    """Each row's payload is in the one element of a list of structs, beside a time pyarrow cannot make a Python object of."""
 
     def table(base: Path) -> pa.Table:
         flat = _payloads(base)
-        scans = pa.ListArray.from_arrays(pa.array(range(flat.num_rows + 1), pa.int32()), flat.column("scan").combine_chunks())
-        return pa.table({"pii": flat.column("pii"), "scans": scans})
+        taken = pa.array([1] * flat.num_rows, pa.int64()).cast(pa.time64("ns"))
+        pages = pa.StructArray.from_arrays([flat.column("scan").combine_chunks(), taken], fields=[lance.blob_field("scan"), pa.field("taken", taken.type)])
+        return pa.table({"pii": flat.column("pii"), "scans": pa.ListArray.from_arrays(pa.array(range(flat.num_rows + 1), pa.int32()), pages)})
 
     return _created(root, table, external=True, catalog_pool=catalog_pool)
 
@@ -1832,7 +1833,7 @@ def _holds_identifier(path: Path) -> bool:
         if "projection specified the column index" not in str(refused):
             raise
         return False
-    return any(_IDENTIFIER in str(value) for column in decoded.columns for value in column.to_pylist())
+    return _IDENTIFIER.encode() in encode_arrow_stream(decoded)
 
 
 def _history(location: str) -> tuple[dict[str, Any], list[int], list[int], int]:

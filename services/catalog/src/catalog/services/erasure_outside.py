@@ -149,7 +149,7 @@ def _scanned_descriptors(handle: lance.LanceDataset, batches: Iterable[pa.Record
     declared = {column: handle.schema.field(column) for column in columns}
     for batch in batches:
         for column, field in declared.items():
-            for value in batch.column(column).to_pylist():
+            for value in batch.column(column):
                 yield from (descriptor for _, _, descriptor in blob_descriptors(value, field))
 
 

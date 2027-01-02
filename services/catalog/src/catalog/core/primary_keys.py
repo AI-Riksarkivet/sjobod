@@ -41,6 +41,9 @@ _SAMPLE: Final = 5
 #: it the scan reads every carried key: the filter costs 1.5 KB a key as Lance plans it (measured on pylance 15.0.0, 1.5 GB
 #: for a million).
 _MOST_KEYS_IN_A_FILTER: Final = 10_000
+_FILTERED_TYPES: Final = frozenset(
+    {pa.int8(), pa.int16(), pa.int32(), pa.int64(), pa.float32(), pa.float64(), pa.bool_(), pa.date32(), pa.string(), pa.binary()}
+)
 
 #: The most rows a table may hold when a key is named over them. Comparing 8M keys takes 105 MiB for integers and 155 MiB for
 #: strings of 36 characters, in about a second, and 20M take 210 and 270 MiB (pylance 15.0.0, a local disk).
@@ -102,6 +105,21 @@ def _key_rows(rows: pa.Table, keys: Sequence[str]) -> pa.Table:
     return pa.table({key: _column(rows, key) for key in keys})
 
 
+def _as_text(key: pa.Table) -> str:
+    """The one key row `key` as Arrow writes it, such as `{'id': 2}`.
+
+    Python cannot hold every value of a key, such as a time of nanoseconds, and pyarrow's error for it holds the value.
+    """
+    return f"{{{', '.join(f'{name!r}: {_value_text(key.column(name))}' for name in key.column_names)}}}"
+
+
+def _value_text(column: pa.ChunkedArray) -> str:
+    values = storage_array(column.combine_chunks())
+    if isinstance(values, pa.DictionaryArray):
+        values = values.dictionary_decode()
+    return str(values.to_string(skip_new_lines=True))[1:-1]
+
+
 def _top_columns(keys: Sequence[str]) -> list[str]:
     """The top-level columns holding the key paths, each once, in key order."""
     return list(dict.fromkeys(key.split(".", 1)[0] for key in keys))
@@ -127,9 +145,9 @@ def refuse_repeats_within(rows: pa.Table, keys: Sequence[str], *, door: str) -> 
     runs = np.flatnonzero(again & ~np.concatenate([[False], again[:-1]]))
     if len(runs):
         # The sort is stable, so a run's first row is the earliest that holds its key.
-        sample = held.take(pa.array(np.sort(order.to_numpy()[runs])[:_SAMPLE])).to_pylist()
+        sample = ", ".join(_as_text(held.slice(row, 1)) for row in np.sort(order.to_numpy()[runs])[:_SAMPLE].tolist())
         raise InvalidInputError(
-            f"{door} refused: {len(runs)} value(s) of the table's primary key ({', '.join(keys)}) repeat within the rows written, e.g. {sample}. "
+            f"{door} refused: {len(runs)} value(s) of the table's primary key ({', '.join(keys)}) repeat within the rows written, e.g. [{sample}]. "
             "A repeated key makes every later merge on it ambiguous; send each key once"
         )
 
@@ -264,7 +282,7 @@ def _first_repeat(dataset: lance.LanceDataset, keys: Sequence[str], fragments: l
         seen: set[bytes] = set()
         for key, row in _keys_hashed_to(dataset, keys, fragments, among=met):
             if key in seen:
-                return str(row.to_pylist()[0])
+                return _as_text(row)
             seen.add(key)
     return None
 
@@ -285,13 +303,24 @@ def _refuse_a_key_the_rows_repeat(dataset: lance.LanceDataset, keys: Sequence[st
         )
 
 
+def _can_be_filtered_by(kind: pa.DataType) -> bool:
+    """Whether Lance takes an Arrow filter that names any value of `kind` (measured on pylance 15.0.0 and pyarrow 27.0.0).
+
+    For most other types, such as an unsigned integer or a time of nanoseconds, the scan fails, and the error may hold a
+    value. A timestamp of seconds or milliseconds is not found when it is out of the range of microseconds.
+    """
+    if pa.types.is_timestamp(kind):
+        return str(kind.unit) == "us"
+    return kind in _FILTERED_TYPES or bool(pa.types.is_decimal128(kind) or pa.types.is_fixed_size_binary(kind))
+
+
 def _first_held_key(
     dataset: lance.LanceDataset, keys: Sequence[str], hashes: npt.NDArray[np.int64], *, new: list[LanceFragment], carried: list[LanceFragment]
 ) -> str | None:
     """The first key found that a row of `carried` and one of `new` both hold, as text. `hashes` are the sorted hashes of the new keys."""
     first, narrowed = keys[0], None
-    if "." not in first and len(hashes) <= _MOST_KEYS_IN_A_FILTER:
-        # The filter only narrows the scan, and is left out for a field inside a struct; the comparison below decides.
+    if "." not in first and len(hashes) <= _MOST_KEYS_IN_A_FILTER and _can_be_filtered_by(dataset.schema.field(first).type):
+        # The filter only narrows the scan, and is left out where Lance takes none; the comparison below decides.
         narrowed = pc.field(first).isin(pa.concat_tables(held.select([first]) for held, _ in _held_keys(dataset, keys, new)).column(first).unique())
     for _, keyed in _held_keys(dataset, keys, carried, narrowed=narrowed):
         hashed = _hashes(keyed)
@@ -300,7 +329,7 @@ def _first_held_key(
             continue
         shared = {keyed[row].as_py() for row in np.flatnonzero(met).tolist()}
         if repeated := next((row for key, row in _keys_hashed_to(dataset, keys, new, among=hashed[met]) if key in shared), None):
-            return str(repeated.to_pylist()[0])
+            return _as_text(repeated)
     return None
 
 

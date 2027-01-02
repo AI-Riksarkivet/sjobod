@@ -35,9 +35,6 @@ dev = [
     "ty>=1.5.0",
     "pylance>=15.0.0",
     "lancedb>=0.42.1",
-    # pylance 15.0.0's `lance.arrow` fails to import without pandas, and a test builds a bfloat16 column through it. Drop
-    # this once pylance imports `PandasBFloat16Array` optionally.
-    "pandas>=3.1",
     # Dagger shows a step's output only when the step ends, so a hung suite says nothing. `.dagger/test.go` passes a timeout
     # that dumps every thread's stack; `addopts` does not, or it would cut off a run under a debugger.
     "pytest-timeout>=2.4",

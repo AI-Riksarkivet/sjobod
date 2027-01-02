@@ -86,12 +86,14 @@ def test_rows_that_waited_past_a_type_change_are_cast_to_the_new_type(real_ns_cl
         pytest.param(
             pa.array([0, 86_400_000], pa.date64()), {"id": [2], "tag": pa.array([5], pa.int64())}, "don't match the table schema", id="a-date-within-a-day"
         ),
+        pytest.param(TEXTS, {"id": [2, None], "tag": ["b", "c"]}, "a null in column(s) that take none: id", id="a-null-its-column-takes-not"),
     ],
 )
 def test_rows_that_do_not_fit_are_refused_and_the_corrected_retry_runs_under_the_same_key(
     real_ns_client: TestClient, tags: pa.Array, rows: dict[str, list[object] | pa.Array], refusal: str
 ) -> None:
-    location = _create(real_ns_client, pa.table({"id": [1], "tag": tags[:1]}))
+    schema = pa.schema([pa.field("id", pa.int64(), nullable=False), pa.field("tag", tags.type)])
+    location = _create(real_ns_client, pa.table({"id": [1], "tag": tags[:1]}, schema=schema))
 
     refused = _insert(real_ns_client, pa.table(rows), **{"Idempotency-Key": KEY})
     corrected = _insert(real_ns_client, pa.table({"id": [2], "tag": tags[1:]}), **{"Idempotency-Key": KEY})

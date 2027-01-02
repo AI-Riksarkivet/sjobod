@@ -125,6 +125,42 @@ def test_a_write_repeating_the_primary_key_is_refused_and_the_table_keeps_each_k
         assert _files_no_version_names(location) == ([], []), "a refused write left files no version of the table names"
 
 
+@pytest.mark.parametrize(
+    ("kind", "shown"),
+    [
+        pytest.param(pa.time64("ns"), "05:30:00.101123001", id="time"),
+        pytest.param(pa.duration("ns"), "19800101123001", id="duration"),
+        pytest.param(pa.timestamp("ns"), "1970-01-01 05:30:00.101123001", id="timestamp"),
+    ],
+)
+def test_a_repeated_key_that_python_cannot_hold_is_refused_and_logged_nowhere(
+    real_ns_client: TestClient, caplog: pytest.LogCaptureFixture, kind: pa.DataType, shown: str
+) -> None:
+    """Python's times end at the microsecond, and pyarrow's error for a finer one holds the value."""
+    client = TestClient(real_ns_client.app, raise_server_exceptions=False)
+    mark = {"lance-schema:unenforced-primary-key": "true"}
+
+    def rows(*names: str, metadata: dict[str, str] | None = mark) -> bytes:
+        schema = pa.schema([pa.field("at", kind, nullable=False, metadata=metadata), pa.field("v", pa.string())])
+        return encode_arrow_stream(pa.table([pa.array([19800101123001] * len(names), pa.int64()).cast(kind), pa.array(names)], schema=schema))
+
+    assert client.post("/v1/namespace/lance_catalog$keyed/create", json={}).status_code == 200
+    for table, content in ((TABLE, rows("a")), (f"{TABLE}2", rows("a", "b", metadata=None))):
+        created = client.post(f"/v1/table/{table}/create", content=content, headers=ARROW)
+        assert created.status_code == 200, created.text
+
+    merged = {"on": "v", "when_not_matched_insert_all": "true"}
+    answers = {
+        "sent twice": client.post(f"/v1/table/{TABLE}/insert", content=rows("b", "c"), headers=ARROW),
+        "sent and stored": client.post(f"/v1/table/{TABLE}/merge_insert", params=merged, content=rows("b"), headers=ARROW),
+        "stored twice": client.post(f"/v1/table/{TABLE}2/update_field_metadata", json={"updates": [{"path": "at", "metadata": mark}]}),
+    }
+
+    assert {asked: answer.status_code for asked, answer in answers.items()} == dict.fromkeys(answers, 400), caplog.text[-2000:]
+    assert all(f"{{'at': {shown}}}" in answer.json()["detail"] for answer in answers.values()), [answer.text for answer in answers.values()]
+    assert not [value for value in ("19800101123001", "101123001") if value in caplog.text]
+
+
 _KEYED_STRUCT = pa.struct([_SCHEMA.field("id")])
 
 

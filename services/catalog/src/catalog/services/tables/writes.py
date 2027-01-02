@@ -805,6 +805,8 @@ def _aligned(incoming: pa.Table, target: pa.Schema, *, mode: InsertMode, max_byt
     unexpected = sorted(present - {f.name for f in target})
     if unexpected:
         raise InvalidInputError(f"insert rows carry column(s) the table does not have: {_beginning(', '.join(unexpected))}")
+    if without_a_value := [f.name for f in target if not f.nullable and incoming.column(f.name).null_count]:
+        raise InvalidInputError(f"insert rows hold a null in column(s) that take none: {_beginning(', '.join(without_a_value))}")
     selected = pa.table({f.name: _with_blobs(incoming.column(f.name), incoming.schema.field(f.name), f) for f in target})
     # Before the cast: a small dictionary column can grow far beyond the limit in it, and a null becomes an array for each
     # field of a struct.
