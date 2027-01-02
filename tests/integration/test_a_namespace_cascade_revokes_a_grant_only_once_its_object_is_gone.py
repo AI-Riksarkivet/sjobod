@@ -71,7 +71,7 @@ def _uuid(client: TestClient, kind: str, name: str) -> str:
     "row_goes",
     [
         pytest.param(False, id="a-reissue-finishes-a-cascade-a-failed-deregister-stopped"),
-        pytest.param(True, id="a-lost-answer-is-finished-in-place"),
+        pytest.param(True, id="a-reissue-finishes-a-cascade-a-lost-answer-stopped"),
     ],
 )
 def test_a_finished_cascade_leaves_a_destroyed_tables_grants_to_its_release_and_its_bytes_to_the_purge(
@@ -100,14 +100,13 @@ def test_a_finished_cascade_leaves_a_destroyed_tables_grants_to_its_release_and_
     app.dependency_overrides[get_namespace] = lambda: failing
     control = ControlEmitterDouble()
     app.dependency_overrides[get_control_emitter] = lambda: control
-    if not row_goes:
-        stopped = real_ns_client.post("/v1/namespace/lance_catalog$db/drop", params={"purge": "true"}, json={"behavior": "Cascade"})
-        assert stopped.status_code == 503, stopped.text
-        # The table whose deregister failed was already marked dropped, so the catalog's own timer finishes its drop.
-        portal = real_ns_client.portal
-        assert portal is not None, "the catalog's lifespan is not running"
-        settled = portal.call(owed_steps.tick, Tick(app, get_settings()))
-        assert (settled.settled, settled.failed) == (1, 0), settled
+    stopped = real_ns_client.post("/v1/namespace/lance_catalog$db/drop", params={"purge": "true"}, json={"behavior": "Cascade"})
+    assert stopped.status_code == 503, stopped.text
+    # The table whose deregister failed was already marked dropped, so the catalog's own timer finishes its drop.
+    portal = real_ns_client.portal
+    assert portal is not None, "the catalog's lifespan is not running"
+    settled = portal.call(owed_steps.tick, Tick(app, get_settings()))
+    assert (settled.settled, settled.failed) == (1, 0), settled
 
     finished = real_ns_client.post("/v1/namespace/lance_catalog$db/drop", params={"purge": "true"}, json={"behavior": "Cascade"})
 

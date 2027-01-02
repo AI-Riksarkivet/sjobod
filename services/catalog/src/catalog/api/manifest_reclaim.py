@@ -9,7 +9,7 @@ from datetime import timedelta
 from functools import partial
 
 from fastapi.concurrency import run_in_threadpool
-from lance_namespace import InternalError
+from lance_namespace import LanceNamespaceError
 from opentelemetry import metrics
 from pydantic import BaseModel, Field
 
@@ -53,7 +53,7 @@ async def tick(ctx: Tick) -> ManifestReclaimTick:
         try:
             done = await run_in_threadpool(partial(manifest_reclaim.reclaim, root, settings.storage_options(), retention=retention, now=ctx.clock()))
         # pylance 15 raises every Lance error as one of the last three.
-        except InternalError, OSError, ValueError, RuntimeError:
+        except LanceNamespaceError, OSError, ValueError, RuntimeError:
             log.warning("manifest_reclaim_failed", extra={"root": root}, exc_info=True)
             _failed.add(1)
             done_this_tick.failed += 1

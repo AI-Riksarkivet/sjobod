@@ -5,6 +5,7 @@ held `__manifest` by probing only the version after it, so it would never see pa
 """
 
 import importlib.util
+import io
 from collections.abc import Callable, Iterator, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -14,9 +15,11 @@ from unittest.mock import create_autospec
 
 import boto3
 import lance
+import psycopg
+import pyarrow as pa
 import pytest
 from fastapi.testclient import TestClient
-from lance_namespace import CreateNamespaceRequest, DropNamespaceRequest, LanceNamespace, connect
+from lance_namespace import CreateNamespaceRequest, DropNamespaceRequest, LanceNamespace, ServiceUnavailableError, connect
 from pydantic import BaseModel, ConfigDict
 
 from lakehouse.lancekit.versions import committed_at
@@ -181,32 +184,85 @@ def _with_a_lost_file(catalog: Catalog, moto_url: str) -> str:
     """The tenant's root with namespace `kept`, whose index's newest version, the one that adds `lost`, names a deleted file."""
     for name in ("kept", "lost"):
         assert catalog.client.post(f"/v1/namespace/tenant${name}/create", json={}).status_code == 200
-    root = catalog.warehouse.root_uri
-    (written,) = [file.path for fragment in _index(root).get_fragments() for file in fragment.data_files()]
+    _lose_the_newest_file(catalog, moto_url)
+    return catalog.warehouse.root_uri
+
+
+def _lose_the_newest_file(catalog: Catalog, moto_url: str) -> None:
+    (written,) = [file.path for fragment in _index(catalog.warehouse.root_uri).get_fragments() for file in fragment.data_files()]
     store = boto3.client("s3", endpoint_url=moto_url, aws_access_key_id="test", aws_secret_access_key="test", region_name="us-east-1")
     store.delete_object(Bucket=catalog.warehouse.bucket, Key=f"__manifest/data/{written}")
-    return root
 
 
-def test_an_index_whose_newest_version_lost_its_file_is_brought_back_to_the_version_before(
-    catalog: Catalog, moto_url: str, caplog: pytest.LogCaptureFixture
-) -> None:
-    """A commit whose answer was lost leaves such a version, and the owed-steps tick undoes it; a whole index is left as it is."""
+def _settle_owed_steps(catalog: Catalog) -> None:
     from catalog.api import owed_steps
     from catalog.api.ticks import Tick
     from catalog.core.config import get_settings
 
-    root = _with_a_lost_file(catalog, moto_url)
-    newest, estate = _index(root).version, _versions(catalog.estate)
     assert catalog.client.portal is not None, "the timer ticks inside the app's lifespan"
-
     catalog.client.portal.call(owed_steps.tick, Tick(app_of(catalog.client), get_settings()))
+
+
+def _with_lost_index_files(catalog: Catalog, moto_url: str) -> str:
+    """As `_with_a_lost_file`, but `lost` was added by a client that builds indexes over the list, and only their files are gone."""
+    from catalog.core.config import get_settings
+
+    assert catalog.client.post("/v1/namespace/tenant$kept/create", json={}).status_code == 200
+    root, so = catalog.warehouse.root_uri, get_settings().storage_options()
+    options = {"root": root, "inline_optimization_enabled": "true"} | {f"storage.{key}": value for key, value in so.in_clear().items()}
+    connect("dir", options).create_namespace(CreateNamespaceRequest(id=["tenant", "lost"]))
+    store = boto3.client("s3", endpoint_url=moto_url, aws_access_key_id="test", aws_secret_access_key="test", region_name="us-east-1")
+    for held in store.list_objects_v2(Bucket=catalog.warehouse.bucket, Prefix="__manifest/_indices/")["Contents"]:
+        store.delete_object(Bucket=catalog.warehouse.bucket, Key=held["Key"])
+    return root
+
+
+@pytest.mark.parametrize("with_lost", [pytest.param(_with_a_lost_file, id="data-file"), pytest.param(_with_lost_index_files, id="index-files")])
+def test_an_index_whose_newest_version_lost_its_file_is_brought_back_to_the_version_before(
+    with_lost: Callable[[Catalog, str], str], catalog: Catalog, moto_url: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A commit whose answer was lost leaves such a version, and the owed-steps tick undoes it; a whole index is left as it is."""
+    root = with_lost(catalog, moto_url)
+    newest, estate = _index(root).version, _versions(catalog.estate)
+
+    _settle_owed_steps(catalog)
 
     said = [vars(line) for line in caplog.records if line.getMessage() == "manifest_version_undone"]
     assert [(line["root"], line["undone"], line["restored"]) for line in said] == [(root, newest, newest - 1)]
     listed = catalog.client.get("/v1/namespace/tenant/list")
     assert (listed.status_code, listed.json()["namespaces"]) == (200, ["kept"])
     assert _versions(catalog.estate) == estate
+
+
+def test_a_drop_whose_version_is_undone_after_its_answer_still_removes_the_name(catalog: Catalog, moto_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The index reads without the table once the deregister has failed, and loses that version's file only then."""
+    from catalog.core import native
+
+    assert catalog.client.post("/v1/namespace/tenant$n/create", json={}).status_code == 200
+    rows = pa.table({"id": [1]})
+    sink = io.BytesIO()
+    with pa.ipc.new_stream(sink, rows.schema) as stream:
+        stream.write_table(rows)
+    made = catalog.client.post("/v1/table/tenant$n$t/create", content=sink.getvalue(), headers={"Content-Type": "application/vnd.apache.arrow.stream"})
+    assert made.status_code == 200, made.text
+    answer = native.call
+
+    def unanswered(ns: LanceNamespace, method: str, request: BaseModel) -> object:
+        done = answer(ns, method, request)
+        if method == "deregister_table":
+            monkeypatch.setattr(native, "call", answer)
+            raise ServiceUnavailableError("the store did not answer")
+        return done
+
+    monkeypatch.setattr(native, "call", unanswered)
+    dropped = catalog.client.post("/v1/table/tenant$n$t/drop?purge=true", json={})
+    _lose_the_newest_file(catalog, moto_url)
+    _settle_owed_steps(catalog)
+
+    listed = catalog.client.get("/v1/namespace/tenant$n/table/list")
+    with psycopg.connect(catalog.database_url) as held:
+        owed = held.execute("SELECT owed_step, dropped_at IS NOT NULL FROM sjobod.governed_objects WHERE kind = 'table'").fetchall()
+    assert (dropped.status_code, listed.status_code, listed.json().get("tables"), owed) == (503, 200, [], [(None, True)])
 
 
 def test_a_repair_another_writer_outran_undoes_nothing(catalog: Catalog, moto_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -244,6 +300,31 @@ def test_an_index_is_not_repaired_while_the_store_does_not_answer(catalog: Catal
         manifest_mend.mend(root, get_settings().storage_options())
 
     assert _versions(root) == before
+
+
+def test_a_repair_that_gets_no_answer_delays_a_tick_by_one_root_and_starves_none(catalog: Catalog, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each look takes as long as Lance tries a store that never answers, and the steps of locks are taken before the first."""
+    from catalog.api import lock_steps, manifest_mend
+
+    clock, met = _Clock(), []
+
+    def unanswered(root: str, _options: StorageOptions) -> None:
+        met.append(root)
+        clock.now += 33
+        raise ServiceUnavailableError("the store's credential is unavailable")
+
+    async def locks(_ctx: object) -> lock_steps.LockStepsTick:
+        met.append("locks")
+        return lock_steps.LockStepsTick()
+
+    monkeypatch.setattr(manifest_mend, "monotonic", clock)
+    monkeypatch.setattr(manifest_mend.manifest_mend, "mend", unanswered)
+    monkeypatch.setattr(lock_steps, "tick", locks)
+    for _ in range(64):
+        _settle_owed_steps(catalog)
+
+    roots = {catalog.estate, catalog.warehouse.root_uri}
+    assert (met[::2], len(met), set(met[1::2])) == (["locks"] * 64, 128, roots)
 
 
 def test_the_reclaim_leaves_an_index_it_cannot_read_every_version(catalog: Catalog, moto_url: str) -> None:

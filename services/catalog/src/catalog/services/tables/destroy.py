@@ -12,13 +12,11 @@ import pyarrow.fs as pafs
 from lance_namespace import (
     DeregisterTableRequest,
     DeregisterTableResponse,
-    DescribeTableRequest,
     DropTableResponse,
     InternalError,
     InvalidTableStateError,
     LanceNamespace,
     ServiceUnavailableError,
-    TableNotFoundError,
 )
 
 from catalog.core import native
@@ -77,8 +75,9 @@ def destroy_table(
     The backend's own DropTable is not used: for a table registered at a nested or non-ASCII location it removes the name
     and deletes nothing (lance 13.0.0). DeregisterTable removes the name and touches no byte.
 
-    Everything is checked before anything changes. Once the name is removed the drop has happened. If the deregister
-    fails and the table can no longer be described, the name is taken as removed and the drop goes on.
+    Everything is checked before anything changes. Once the name is removed the drop has happened. A deregister that fails
+    leaves it unknown whether the name is gone, even where the table no longer resolves, since that version of the index may
+    still be undone (`catalog.services.manifest_mend`). So its error is raised, and the caller's mark lets the catalog finish.
 
     Args:
         ns: The table's namespace.
@@ -108,16 +107,14 @@ def destroy_table(
     require_no_clone_reading(location, so, table=table)
     if before_removal is not None:
         before_removal(holds_data)
-    removed = _deregister_row(ns, segments, table=table, location=location)
+    removed = cast("DeregisterTableResponse", native.call(ns, "deregister_table", DeregisterTableRequest(id=segments)))  # typed by the method's name
     try:
-        if removed is not None and decoded_path(str(removed.location or "")) != decoded_path(location):
+        if decoded_path(str(removed.location or "")) != decoded_path(location):
             raise InternalError(f"the row removed for {table} named {removed.location!r}, not the location judged")
         if not holds_data:
             empty_the_place(location, so, database=database, table_uuid=table_uuid)
     except Exception as exc:
         raise _bytes_left(table, location, exc, held=holds_data) from exc
-    if removed is None:
-        return DropTableResponse(id=segments, location=location)
     return DropTableResponse(id=removed.id, location=removed.location)
 
 
@@ -134,30 +131,6 @@ def empty_the_place(location: str, so: StorageOptions, *, database: Database, ta
     stored, spelled = _table_paths(location)
     _delete_everything_under(location, so, stored, spelled=spelled)
     directory_endings.decide_and_delete(database, location, table_uuid=table_uuid, storage_options=so)
-
-
-def _deregister_row(ns: LanceNamespace, segments: list[str], *, table: str, location: str) -> DeregisterTableResponse | None:
-    """Remove the table's name. `None` when the name is gone but the backend's answer was lost."""
-    try:
-        return cast("DeregisterTableResponse", native.call(ns, "deregister_table", DeregisterTableRequest(id=segments)))  # typed by the method's name
-    except TableNotFoundError:
-        raise
-    except Exception as exc:
-        if _still_described(ns, segments):
-            raise
-        log.warning("drop_deregister_answer_lost", extra={"table": table, "location": location, "error": said(exc)})
-        return None
-
-
-def _still_described(ns: LanceNamespace, segments: list[str]) -> bool:
-    """Whether the table still has its name. `True` also when the backend did not answer."""
-    try:
-        native.call(ns, "describe_table", DescribeTableRequest(id=segments))
-    except TableNotFoundError:
-        return False
-    except Exception:  # noqa: BLE001 — an unreadable table is one whose row may stand
-        return True
-    return True
 
 
 def _bytes_left(table: str, location: str, cause: Exception, *, held: bool) -> TableBytesLeftError:

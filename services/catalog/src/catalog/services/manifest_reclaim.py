@@ -66,7 +66,7 @@ def reclaim(root: str, storage_options: StorageOptions, *, retention: timedelta,
     if (index := namespace_index.open_index(root, storage_options, session=shared_lance_session())) is None:
         return None
     if missing := manifest_mend.missing_files(root, index, storage_options):
-        raise InternalError(f"version {index.version} of the namespace index at {root} names missing data files: {', '.join(missing)}")
+        raise InternalError(f"version {index.version} of the namespace index at {root} names missing files: {', '.join(missing)}")
     replaced = cleanup_candidates(index.versions(), readable_for=retention, now=now)
     with stored_objects.recording_removed_transactions(f"{root}/{MANIFEST_TABLE}", storage_options):
         stats = index.cleanup_old_versions(versions=replaced, error_if_tagged_old_versions=False)

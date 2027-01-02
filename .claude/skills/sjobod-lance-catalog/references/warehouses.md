@@ -211,9 +211,12 @@ never by hand on a live root.
 ## A `__manifest` version that names a deleted file
 
 When the store's answer to a `__manifest` commit is late or lost, the `dir` backend may delete the data file of a version
-that landed, and no name of the root resolves (`lance_docs/PROVENANCE.md`). The `catalog-owed-steps` tick looks for it at
-every root first (`catalog.api.manifest_mend`, `catalog.services.manifest_mend.mend`): where the store answers 404 for a file
-the newest version names, it commits the rows of the version before as exactly the next version. A store that does not
+that landed, and no name of the root resolves (`lance_docs/PROVENANCE.md`). The version may read whole until the store
+carries out that delete, so a door whose change of the index failed never takes what the index then shows for proof that it
+landed: it answers the error and leaves its step owed. The `catalog-owed-steps` tick looks for such a version at every root, after the
+steps of locks and before every other step (`catalog.api.manifest_mend`, `catalog.services.manifest_mend.mend`), and starts on
+no further root after 10 s: where the store answers 404 for a data file the newest version names, or an index of it lacks
+files, it commits the rows of the version before as exactly the next version. A store that does not
 answer, or a writer that commits first, leaves the index as it is. Not `restore()`, which lands after whatever a rival
 committed and so undoes it. Counted on `catalog.manifest_mend.undone` (`CatalogManifestVersionUndone`). Pinned by
 `services/catalog/tests/test_each_roots_namespace_index_keeps_a_bounded_history.py`.

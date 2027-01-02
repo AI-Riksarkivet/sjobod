@@ -186,6 +186,20 @@ What the chart sets on the deployment itself.
    commit does not have this fault: Lance keeps the files of a commit whose outcome it could not learn (measured for
    insert, merge, update, delete, add columns and `version/create`).
 
+   A door never takes what the list shows after a failed change for done, because the version it reads may still lose its
+   file. Accepted limits:
+
+   - **A store that carries out Lance's delete much too late.** Lance sends the delete before the door answers, and gives it
+     up after 5 s. If the store carries it out only after the timer's next tick (up to 30 s later, or 15 minutes where the
+     request died), that tick has read the version whole and settled the step on it. The repair then takes the change back: a
+     dropped table's name is listed again and answers 404, or a table just renamed or undropped has no name while its row
+     and files stand. The same follows a drop answered 200 where Lance itself read its own version whole after the store had
+     refused its second try. No file of a standing table is lost, the alert names the root, and the runbook says what to do.
+   - **A rollout.** A pod of a release without the repair removes old versions by their own age, also the version that a
+     repair needs, while it runs beside a new one.
+   - **Two versions in a row that name a missing file** are not repaired.
+   - **Many slow stores.** A tick starts on no further warehouse after 10 s, so a repair can wait for a later tick.
+
 ## Invariants of the lakehouse's own background work
 
 The lakehouse runs no batch pipeline ([ADR 0155](adr/0155-the-medallion-is-tier-governance-in-the-catalog.md)); a
